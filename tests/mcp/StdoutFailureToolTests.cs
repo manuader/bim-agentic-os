@@ -514,6 +514,27 @@ internal static class StdoutFailureToolTests
             // P5-45 e: the duplication left in tests/mcp/TwiceReadToolTests.cs (P5-38) is stated.
             Check(p541.Contains("tests/mcp/TwiceReadToolTests.cs P5-38 keeps its own inline collapse of the provenance paragraph (a stated duplication", StringComparison.Ordinal),
                 "P5-45: the P5-41 header states the P5-38 inline collapse left in tests/mcp/TwiceReadToolTests.cs | " + Short(p541));
+
+            // P5-47 a: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords (no inline collapse of the provenance paragraph left).
+            var twicePath = Path.Combine(root, "tests", "mcp", "TwiceReadToolTests.cs");
+            var twice = File.Exists(twicePath) ? File.ReadAllText(twicePath).ReplaceLineEndings("\n") : "";
+            var inlineRule = "line.StartsWith(\"//\", StringComparison.Ordinal) ? line[2..] : " + "line";
+            var twiceCall = "StdoutFailureToolTests.CommentWords(hereSource, \"// Provenance (P5-36;\", \"// Provenance addendum (P5-40;\")";
+            Check(twice.Length > 0 && Count(twice, twiceCall) == 1 && Count(twice, inlineRule) == 0,
+                "P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 takes the provenance words from StdoutFailureToolTests.CommentWords (one call, no inline one-'//' collapse left) | calls "
+                + Count(twice, twiceCall).ToString(CultureInfo.InvariantCulture) + " inline " + Count(twice, inlineRule).ToString(CultureInfo.InvariantCulture));
+
+            // P5-47 c: Wide and CommentWords share one range finder, CommentRange.
+            var finder = "Array.FindIndex(lines, " + "start, ";
+            Check(Count(here, finder) == 1 && Count(here, "CommentRange(lines, first, " + "last)") == 2
+                && here.Contains("    internal static (int Start, int End) CommentRange(string[] lines, string first, string last)\n", StringComparison.Ordinal),
+                "P5-47: Wide and CommentWords find their line range through the one class-level CommentRange (one end-marker search in this file) | finders "
+                + Count(here, finder).ToString(CultureInfo.InvariantCulture) + " calls " + Count(here, "CommentRange(lines, first, " + "last)").ToString(CultureInfo.InvariantCulture));
+
+            // P5-47 d: the P5-37 header is at most 125 columns too.
+            var wide537 = Wide(here, "// P5-37: an MCP server stdout that fails", "internal static class StdoutFailureToolTests");
+            Check(wide537.Length == 0,
+                "P5-47: the P5-37 header of tests/mcp/StdoutFailureToolTests.cs is at most 125 characters per line | wider: " + wide537);
         }
 
         check(failures.Count == 0, "P5-41 mcp stderr fallback: every check passed; failing (" + failures.Count.ToString(CultureInfo.InvariantCulture) + "): " + string.Join(" || ", failures));
