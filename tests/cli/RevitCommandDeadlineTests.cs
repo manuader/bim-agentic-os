@@ -48,6 +48,9 @@ using Bim.Core;
 //   P1-50: CliInputsSummary.Escape is internal and called directly (no reflection); a failing run's step summary is at
 //      most warning 21 of the step (3 here, the P10-30 verbs and P10-32 modes counted from DeletedCwdPathTests.cs, then
 //      the summary); each tests/mirror-journal ::warning:: site prints at most once per run (call chains read).
+//   P1-51: RetitledPrefix and CliInputsSummary.Title are tied by the live P1-49 check (a changed-title mutant planted
+//      once through it) and a stated check; FailSummary's fallback line is self-tested through a summary-line seam;
+//      RetitleProblem quotes at most 80 characters; one raw MemberBody costs one MaskPass (MaskPasses).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -903,10 +906,13 @@ internal static class RevitCommandDeadlineTests
 
     // P1-51: the same with the summary line source as a seam, so the fallback line is self-tested on a replica of
     // CliInputsSummary.Line under a changed title (ChangedTitleLine) without touching tests/cli/Program.cs.
+    // P1-53: the fallback escapes once. The problem is a fixed head (no % CR LF) and a quote of the line, which
+    // CliInputsSummary.Line has already escaped, so its '%' is not escaped again (a '%' FAIL name stays %25, not %2525);
+    // only a raw line ending (a seam line that was never escaped) is made %0A, so the annotation stays one line.
     static string FailSummary(IReadOnlyList<string> failed, Func<IReadOnlyList<string>, string> summaryLine)
     {
         var line = summaryLine(failed);
-        return RetitleProblem(line) is { } problem ? "::warning::" + SummaryTitle + ": " + N(failed.Count) + " FAIL, not listed: " + SummaryEscape(problem) : Retitled(line, SummaryTitle);
+        return RetitleProblem(line) is { } problem ? "::warning::" + SummaryTitle + ": " + N(failed.Count) + " FAIL, not listed: " + problem.ReplaceLineEndings("%0A") : Retitled(line, SummaryTitle);
     }
 
     // The check the steps call: records each FAIL name (in order) and passes every call on unchanged.
@@ -937,11 +943,16 @@ internal static class RevitCommandDeadlineTests
     // check LiveRetitleName (CliInputsSummary.Line read through Retitled; a changed title reds it by name, planted once
     // as a self-test with ChangedTitleLine), then the stated check 'P1-51 Retitled: RetitledPrefix is
     // CliInputsSummary.Title'.
+    // P1-53: the live check LiveRetitleName is authoritative: it reads the line Retitled is given, so it holds or reds
+    // whatever the title constant says; the stated tie only names a Title that drifted from RetitledPrefix, and a Line
+    // that stopped using Title passes it while the live check reds.
     const string RetitledPrefix = "cli-inputs step";
+    // P1-53: RetitleProblem quotes at most this many characters of the line, then '...' (the P1-51 cut self-test reads it).
+    const int RetitleQuoteChars = 80;
     static string? RetitleProblem(string line) =>
         line.StartsWith("::warning::" + RetitledPrefix + ": ", StringComparison.Ordinal) || line.StartsWith(RetitledPrefix + ": ", StringComparison.Ordinal) ? null
             : "Retitled: the line does not start with the 'cli-inputs step' prefix ('::warning::cli-inputs step: ' or 'cli-inputs step: '): "
-                + (line.Length > 80 ? line[..80] + "..." : line);
+                + (line.Length > RetitleQuoteChars ? line[..RetitleQuoteChars] + "..." : line);
 
     static string Retitled(string line, string title)
     {
@@ -1218,11 +1229,11 @@ internal static class RevitCommandDeadlineTests
         // P1-51: RetitleProblem quotes at most the line's first 80 characters, then '...': an 80-character line whole, an
         // 81- or 100-character one cut at 80; the fallback line carries the cut quote.
         string Quoted(int length) => "cli-inputs stage: " + new string('y', length - "cli-inputs stage: ".Length);
-        var (line80, line81, line100) = (Quoted(80), Quoted(81), Quoted(100));
+        var (line80, line81, line100) = (Quoted(RetitleQuoteChars), Quoted(RetitleQuoteChars + 1), Quoted(100));
         var cutFallback = FailSummary(new[] { "a" }, _ => line100);
-        check(RetitleProblem(line80) == ProblemHead + line80 && RetitleProblem(line81) == ProblemHead + line81[..80] + "..."
-            && RetitleProblem(line100) == ProblemHead + line100[..80] + "..." && RetitleProblem("") == ProblemHead
-            && cutFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + line100[..80] + "...",
+        check(RetitleProblem(line80) == ProblemHead + line80 && RetitleProblem(line81) == ProblemHead + line81[..RetitleQuoteChars] + "..."
+            && RetitleProblem(line100) == ProblemHead + line100[..RetitleQuoteChars] + "..." && RetitleProblem("") == ProblemHead
+            && cutFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + line100[..RetitleQuoteChars] + "...",
             "P1-51 Retitled self-test: RetitleProblem quotes a line of 80 characters whole and cuts a longer one at 80 with '...' (also in the fallback line)",
             (RetitleProblem(line81) ?? "null") + " | " + cutFallback);
         // P1-53: the fallback line escapes once: CliInputsSummary.Line has already escaped a FAIL name's '%' to %25, so
