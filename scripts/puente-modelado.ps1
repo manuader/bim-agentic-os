@@ -118,6 +118,20 @@ function Update-Corrida([string]$dir) {
     return $estado
 }
 
+# Claude Code se instala en %USERPROFILE%\.local\bin, pero una ventana abierta antes de instalarlo no ve ese PATH:
+# si 'claude' no está en el PATH, se busca en los lugares donde lo deja el instalador.
+function Resolve-Claude {
+    $c = Get-Command $ClaudeCommand -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($c) { return $c.Source }
+    if ($ClaudeCommand -eq 'claude') {
+        $userHome = [Environment]::GetFolderPath('UserProfile')
+        $cands = @((Join-Path $userHome '.local/bin/claude.exe'), (Join-Path $userHome '.local/bin/claude'))
+        if ($env:APPDATA) { $cands += Join-Path $env:APPDATA 'npm/claude.cmd' }
+        foreach ($p in $cands) { if (Test-Path -LiteralPath $p) { return $p } }
+    }
+    throw [InvalidOperationException]::new('No encuentro Claude Code en esta PC. Instalalo (docs/puente-modelado.md) y volvé a abrir puente-modelado.cmd.')
+}
+
 function Start-Claude([string]$dir, [string]$fase, [string]$prompt) {
     $estado = Update-Corrida $dir
     if ($estado.corrida -and !$estado.corrida.terminada) { throw [InvalidOperationException]::new('ya hay una corrida en curso') }
@@ -131,8 +145,7 @@ function Start-Claude([string]$dir, [string]$fase, [string]$prompt) {
     $claudeArgs = @('-p', '--output-format', 'json', '--add-dir', $dir, '--permission-mode', 'acceptEdits',
         '--allowedTools', 'mcp__bim-agentic-os,Read,Write,Edit,Glob,Grep,Bash')
     if ($fase -eq 'modelo' -and $estado.sesion) { $claudeArgs += @('--resume', $estado.sesion) }
-    $cmd = Get-Command $ClaudeCommand -ErrorAction Stop | Select-Object -First 1
-    $file = $cmd.Source; $argList = $claudeArgs
+    $file = Resolve-Claude; $argList = $claudeArgs
     if ($file -like '*.ps1') { $argList = @('-NoProfile', '-File', $file) + $claudeArgs; $file = (Get-Process -Id $PID).Path }
     elseif ($file -like '*.cmd' -or $file -like '*.bat') { $argList = @('/d', '/c', $file) + $claudeArgs; $file = $env:ComSpec }
     $quoted = $argList | ForEach-Object { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }
@@ -275,6 +288,7 @@ catch [Net.HttpListenerException] {
 }
 Write-Host "Puente de Modelado 3D escuchando en http://127.0.0.1:$Port  ·  encargos en $Root"
 Write-Host 'Dejá esta ventana abierta mientras uses la página de Modelado 3D.'
+try { Write-Host "Claude Code: $(Resolve-Claude)" } catch { Write-Host $_.Exception.Message -ForegroundColor Yellow }
 try {
     while ($listener.IsListening) {
         $ctx = $listener.GetContext()
