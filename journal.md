@@ -2492,3 +2492,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay315
 - 2026-11-30T16:53:32Z lock taken (session_014pxpsR564fJUzvyeT1aADd relay315; was TAKEN by relay314 with heartbeat 2026-11-27T18:53:09Z, stale >45 min — relay314 left no work)
+- 2026-11-30T16:53:58Z picked P3-58 (phase 3), P10-61 (phase 10), P7-61 (phase 7) — oldest-touched (relay310); P4-46 serializes with P7-61 (left); disjoint files (tests/mcp/GenerateTypologyToolTests.cs section 9 + P3-34 paragraph; tests/cli/DeletedCwdPathTests.cs P10_41 + P10 paragraph; tests/packaging/test-package.ps1 P7 parts + P7 paragraph). Workers spawned; heartbeat loop in background.
