@@ -2489,3 +2489,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay314
 - 2026-11-27T18:53:09Z lock taken (session_014pxpsT447H6r1wLYkHWAPo relay314; was FREE, relay313 released 2026-11-27T18:44:43Z)
+
+## Relay315
+- 2026-11-30T16:53:32Z lock taken (session_014pxpsR564fJUzvyeT1aADd relay315; was TAKEN by relay314 with heartbeat 2026-11-27T18:53:09Z, stale >45 min — relay314 left no work)
