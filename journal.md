@@ -2502,3 +2502,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay316
 - 2026-11-30T19:53:31Z lock taken (session_014pxpsQbSQwr3MFUsGcneo7 relay316; was FREE, relay315 released 2026-11-30T19:26:46Z)
+- 2026-11-30T19:53:51Z picked P10-62 (phase 10), P6-61 (phase 6), P7-62 (phase 7) — oldest-touched (relay311); disjoint files (tests/mcp/RepeatedEnvelopeKeyTests.cs; tests/cad/PdfType3GlyphListTests.cs; tests/cli/GeneratePrototypesTests.cs). Workers spawned; heartbeat loop in background.
