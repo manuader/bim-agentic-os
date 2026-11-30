@@ -34,6 +34,8 @@ function WaitFor([string]$id, [string]$state) {
 try {
     for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod "$base/salud" -Headers $h | Out-Null; break } catch { Start-Sleep -Milliseconds 250 } }
     Check ((Invoke-RestMethod "$base/salud" -Headers $h).ok) 'salud'
+    & $pwsh -NoProfile -File "$root/scripts/puente-modelado.ps1" -Root $enc -RepoRoot $repo -Port $port -Token $token *> $null
+    Check ($LASTEXITCODE -eq 2) 'segundo puente en el mismo puerto: aviso y salida 2'
     Check ((Code { Invoke-RestMethod "$base/salud" }) -eq 401) 'sin token: 401'
     Check ((Code { Invoke-RestMethod "$base/salud" -Headers (@{ 'X-Puente-Token' = $token; Origin = 'https://malo.test' }) }) -eq 403) 'origen ajeno: 403'
     $pre = Invoke-WebRequest "$base/salud" -Method Options -Headers @{ Origin = 'https://ejemplo.test' }

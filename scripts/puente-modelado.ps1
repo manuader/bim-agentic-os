@@ -265,7 +265,14 @@ function Invoke-Ruta($ctx) {
 Add-Type -AssemblyName System.Web
 $listener = [Net.HttpListener]::new()
 $listener.Prefixes.Add("http://127.0.0.1:$Port/")
-$listener.Start()
+try { $listener.Start() }
+catch [Net.HttpListenerException] {
+    # Otro puente (u otro programa) ya escucha en ese puerto: casi siempre es una ventana del puente que quedó abierta.
+    Write-Host "Ya hay un puente de Modelado 3D abierto en el puerto $Port." -ForegroundColor Yellow
+    Write-Host 'No hace falta abrir otro: usá la página de Modelado 3D. Si la página dice "Revit sin conectar",'
+    Write-Host 'cerrá las ventanas de PowerShell abiertas (o reiniciá la PC) y volvé a abrir puente-modelado.cmd.'
+    exit 2
+}
 Write-Host "Puente de Modelado 3D escuchando en http://127.0.0.1:$Port  ·  encargos en $Root"
 Write-Host 'Dejá esta ventana abierta mientras uses la página de Modelado 3D.'
 try {
