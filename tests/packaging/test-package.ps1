@@ -57,6 +57,8 @@
 # typed, multiple, compound and foreach assignments); the expected reads are Invoke-P753Finally's; the paragraph cites P7-55 runs.
 # P7-59: the planted-run skip decision is one self-tested function; finally reads collect names case-insensitively; the
 # -OutVariable/-PipelineVariable/[ref] limits are self-tested; provided reads ignore $null =; the paragraph cites P7-57 runs.
+# P7-61: an AST check pins the planted finally run to the Get-P759PlantedSkip result (gate-dropping mutant); scope-qualified
+# provided targets keep their qualifier (self-tested); the skip decision compares as sets; the paragraph cites P7-59 runs.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1169,7 +1171,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1260,6 +1262,9 @@ try {
     # '=' assignments (not nested in a block, not compound), sorted ordinally and once each. The P7-53 self-test expects
     # the P7-43 finally to read exactly what Invoke-P753Finally provides this way. P7-59: a '$null =' statement provides
     # nothing (any case); names are collected and sorted as Get-P755FinallyReads does (ordinally ignoring case).
+    # P7-61: a scope- or drive-qualified target ($script:x, $global:x, $local:x, $env:x) is provided under its name as written
+    # (script:x), as Get-P755FinallyReads reads it, so it matches only a read spelled the same way; a plain $x read of it fails
+    # the check closed (self-tested).
     function Get-P757Provided([Management.Automation.Language.FunctionDefinitionAst]$Function) {
         $names = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
         foreach ($s in @(if ($Function -and $Function.Body.EndBlock) { $Function.Body.EndBlock.Statements })) {
@@ -1279,6 +1284,26 @@ try {
         if (!$Provides) { return "$($skip)Invoke-P753Finally provides no variable" }
         if ($Reads -ne $Provides) { return "$($skip)the P7-55 finally-variables check failed (reads '$Reads', provided '$Provides')" }
         return $null
+    }
+    # P7-61: the planted-run gate as one line: calls = Invoke-P753Finally command calls; gated = those inside the else clause
+    # of an if whose one clause tests exactly !$p757RunPlanted; runs = assignments to $p757RunPlanted whose right side is
+    # exactly $null -eq $p759Skip (of all assignments to it); skips = assignments to $p759Skip whose right side is one
+    # Get-P759PlantedSkip call (of all assignments to it). This script reads 'calls 2 gated 2 runs 1 of 1 skips 1 of 1'.
+    function Get-P761PlantedGate([Management.Automation.Language.Ast]$Ast) {
+        $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -eq $Name }, $true)) }
+        $calls = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-P753Finally' }, $true))
+        $gated = @($calls | Where-Object {
+                $call = $_
+                for ($p = $call.Parent; $p; $p = $p.Parent) {
+                    if ($p -is [Management.Automation.Language.IfStatementAst] -and $p.Clauses.Count -eq 1 -and $null -ne $p.ElseClause -and $p.Clauses[0].Item1.Extent.Text -ceq '!$p757RunPlanted' -and $call.Extent.StartOffset -ge $p.ElseClause.Extent.StartOffset -and $call.Extent.EndOffset -le $p.ElseClause.Extent.EndOffset) { return $true }
+                }
+                return $false
+            })
+        $runs = @(& $assigned 'p757RunPlanted')
+        $runsOk = @($runs | Where-Object { $_.Operator -eq [Management.Automation.Language.TokenKind]::Equals -and $_.Right.Extent.Text -ceq '$null -eq $p759Skip' })
+        $skips = @(& $assigned 'p759Skip')
+        $skipsOk = @($skips | Where-Object { $_.Operator -eq [Management.Automation.Language.TokenKind]::Equals -and $_.Right -is [Management.Automation.Language.PipelineAst] -and $_.Right.PipelineElements.Count -eq 1 -and $_.Right.PipelineElements[0] -is [Management.Automation.Language.CommandAst] -and $_.Right.PipelineElements[0].GetCommandName() -eq 'Get-P759PlantedSkip' })
+        return "calls $($calls.Count) gated $($gated.Count) runs $($runsOk.Count) of $($runs.Count) skips $($skipsOk.Count) of $($skips.Count)"
     }
     # P7-57: the shared mutant prefix pin as one line: loops = foreach ($mutant in ...) loops; messages = strings in their
     # bodies (not barewords such as command or member names, not strings inside another expandable string); bad = those that are not an expandable string starting with $($p757MutantPrefix); copies = strings anywhere
@@ -2313,7 +2338,7 @@ try {
                     $p751Paragraphs = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith('P7-39..P7-', [StringComparison]::Ordinal) })
                     $p751Bytes = if ($p751Paragraphs.Count -eq 1) { [Text.Encoding]::UTF8.GetBytes($p751Paragraphs[0]) } else { [byte[]]@() }
                     $p751Sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$p751Bytes))
-                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith('P7-39..P7-59 (package cleanup pin, test-only): ', [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one P7-39..P7-59 cleanup pin paragraph, pinned whole (P7-59: renamed, cites the P7-57 runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
+                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith('P7-39..P7-61 (package cleanup pin, test-only): ', [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one P7-39..P7-61 cleanup pin paragraph, pinned whole (P7-61: renamed, cites the P7-59 runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
                     # P7-51 self-test: the failure summary names mutants by name and other failures by their first 60
                     # characters, in order, in one line; no failure gives no line.
                     $p751Synthetic = Get-P751FailureSummary ([string[]]@("$($p757MutantPrefix)P7-51 one': header x (want y)", '', "P7-49: docs/contracts/module-contracts.md has one P7-39..P7-49 cleanup pin paragraph`nciting"))
@@ -2392,6 +2417,12 @@ try {
                         $p759Function = [Management.Automation.Language.Parser]::ParseInput('function F { $null = $h.Add(1); $a = 2; [void]$b; $NULL = 3 }', [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)
                         $p759Provided = @(Get-P757Provided $p759Function) -join ','
                         Assert ($p759Provided -ceq 'a') "P7-59 self-test: Get-P757Provided ignores '`$null =' statements: '$p759Provided' (want 'a')"
+                        # P7-61 self-test: a scope- or drive-qualified target is provided under its name as written, as the
+                        # reads name it, so a plain read of the same variable does not match it (the check fails closed).
+                        $p761Function = [Management.Automation.Language.Parser]::ParseInput('function F { $script:x = 1; $Global:Y = 2; $local:w = 3; $env:Q = 4; $z = 5 }', [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)
+                        $p761Provided = @(Get-P757Provided $p761Function) -join ','
+                        $p761Reads = @(Get-P755FinallyReads ([Management.Automation.Language.Parser]::ParseInput('$script:x; $x', [ref]$null, [ref]$null))) -join ','
+                        Assert ($p761Provided -ceq 'env:Q,Global:Y,local:w,script:x,z' -and $p761Reads -ceq 'script:x,x') "P7-61 self-test: Get-P757Provided keeps a target's scope or drive qualifier as written: '$p761Provided' (want 'env:Q,Global:Y,local:w,script:x,z'), and Get-P755FinallyReads reads '$p761Reads' for '`$script:x; `$x' (want 'script:x,x')"
                         if (!$p757RunPlanted) { Write-Host $p759Skip }
                         else {
                             $p753Block = [scriptblock]::Create($p753Text.Substring(1, $p753Text.Length - 2))
@@ -2427,6 +2458,43 @@ try {
                             $p759Decision = Get-P759PlantedSkip $p759Case[1] $p759Case[2] $p759Case[3]
                             $p759Ok = if ($null -eq $p759Case[4]) { $null -eq $p759Decision } else { $null -ne $p759Decision -and $p759Decision.StartsWith('SKIP P7-53 planted P7-43 finally run: ', [StringComparison]::Ordinal) -and $p759Decision.Contains($p759Case[4]) }
                             Assert $p759Ok "P7-59 self-test: the planted-run decision on $($p759Case[0]) (found $($p759Case[1]), provided '$($p759Case[2])', reads '$($p759Case[3])') is '$p759Decision' (want $(if ($null -eq $p759Case[4]) { 'no SKIP: the run goes ahead' } else { "a SKIP line naming: $($p759Case[4])" }))"
+                        }
+                        # P7-61 self-test: the decision compares the two lists as sets of names (case-insensitive), so it does
+                        # not rely on both lists being sorted the same way.
+                        foreach ($p761Case in @(
+                                @('the same names in another order', 'a,b,c', 'c,a,b', $true),
+                                @('another order and case', 'a,B', 'b,A', $true),
+                                @('a read added', 'a,b', 'a,b,c', $false),
+                                @('a name replaced in another order', 'a,b', 'c,a', $false))) {
+                            $p761Decision = Get-P759PlantedSkip 1 $p761Case[1] $p761Case[2]
+                            Assert (($null -eq $p761Decision) -eq $p761Case[3]) "P7-61 self-test: the planted-run decision on $($p761Case[0]) (provided '$($p761Case[1])', reads '$($p761Case[2])') is '$p761Decision' (want $(if ($p761Case[3]) { 'no SKIP: the run goes ahead' } else { 'a SKIP line' }))"
+                        }
+                        # P7-61: the planted run is gated on the decision (AST): every Invoke-P753Finally call sits in the else
+                        # clause of the one-clause if on !$p757RunPlanted, which is assigned only from $null -eq $p759Skip, and
+                        # $p759Skip only from Get-P759PlantedSkip; a mutant that drops the gate (the if replaced by its else
+                        # body) reads gated 0, and planted texts are self-tested.
+                        $p761Gate = Get-P761PlantedGate $p743Ast
+                        $p761GateWant = 'calls 2 gated 2 runs 1 of 1 skips 1 of 1'
+                        Assert ($p761Gate -ceq $p761GateWant) "P7-61: the planted P7-43 finally run is gated on the Get-P759PlantedSkip result: '$p761Gate' (want '$p761GateWant')"
+                        $p761Ifs = @($p743Ast.FindAll({ param($n) $n -is [Management.Automation.Language.IfStatementAst] -and $n.Clauses.Count -eq 1 -and $null -ne $n.ElseClause -and $n.Clauses[0].Item1.Extent.Text -ceq '!$p757RunPlanted' }, $true))
+                        if ($p761Ifs.Count -ne 1) { $failures.Add("P7-61 self-test: one if gates the planted run on !`$p757RunPlanted (found $($p761Ifs.Count))") }
+                        else {
+                            $p761Else = $p761Ifs[0].ElseClause.Extent.Text
+                            $p761Mutant = $p743Own.Substring(0, $p761Ifs[0].Extent.StartOffset) + $p761Else.Substring(1, $p761Else.Length - 2) + $p743Own.Substring($p761Ifs[0].Extent.EndOffset)
+                            $p761MutantGate = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p761Mutant, [ref]$null, [ref]$null))
+                            Assert ($p761MutantGate -ceq 'calls 2 gated 0 runs 1 of 1 skips 1 of 1') "P7-61 self-test: a mutant of this script that drops the gate (the if replaced by its else body) reads '$p761MutantGate' (want 'calls 2 gated 0 runs 1 of 1 skips 1 of 1')"
+                        }
+                        $p761Decide = '$p759Skip = Get-P759PlantedSkip 1 ''a'' ''a''; $p757RunPlanted = $null -eq $p759Skip; '
+                        foreach ($p761Case in @(
+                                @('a gated call', 'if (!$p757RunPlanted) { Write-Host $p759Skip } else { Invoke-P753Finally x }', 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a call after the if', 'if (!$p757RunPlanted) { Write-Host $p759Skip } else { }; Invoke-P753Finally x', 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('a call in the skip branch', 'if (!$p757RunPlanted) { Invoke-P753Finally x } else { }', 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('a gate on another variable', 'if (!$other) { } else { Invoke-P753Finally x }', 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('an elseif before the else', 'if (!$p757RunPlanted) { } elseif ($x) { } else { Invoke-P753Finally x }', 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('the run flag set again', '$p757RunPlanted = $true; if (!$p757RunPlanted) { } else { Invoke-P753Finally x }', 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('the decision overwritten', '$p759Skip = $null; if (!$p757RunPlanted) { } else { Invoke-P753Finally x }', 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'))) {
+                            $p761Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p761Decide + $p761Case[1], [ref]$null, [ref]$null))
+                            Assert ($p761Got -ceq $p761Case[2]) "P7-61 self-test: Get-P761PlantedGate on $($p761Case[0]) reads '$p761Got' (want '$($p761Case[2])')"
                         }
                     }
                 } catch { $failures.Add("P7-43 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
