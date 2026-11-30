@@ -1395,6 +1395,36 @@ internal static class GenerateTypologyToolTests
                 (Pad + "echo a\\\n" + Pad + "#b'\n" + Pad + "grep x | cut'", 0),
                 (Pad + "- name: Bob's step\n" + Pad + "  run: |\n" + Pad + "    echo a\\\n" + Pad + "      # don't\n" + Pad + "    tail -n 5 \"$out\" | grep PASS", 1),
                 (Pad + "- name: Bob's step\n" + Pad + "  run: |\n" + Pad + "    echo a\\\n" + Pad + "    #b'x | y' | grep PASS", 1),
+                // P3-58: a block header with a YAML indentation indicator (a digit 1 to 9 before or after the chomping
+                // indicator, also with a comment) is a block header; the digit sets the block indentation (the run key's
+                // column plus the digit), so a deeper line keeps its extra blanks as bash reads them.
+                (Pad + "- name: Bob's step\n" + Pad + "  run: |2\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: |-2\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: |2+ # note\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: >1-\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: >+3\n" + Pad + "     grep PASS \"$out\" | cut -c1-9 || true", 0),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: |2\n" + Pad + "    grep -q PASS \"$out\"\n" + Pad + "  env: { P: grep x | cut }", 0),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: |2\n" + Pad + "    echo a\\\n" + Pad + "    #b'x | y' | grep PASS", 1),
+                (Pad + "- name: Bob's step\n" + Pad + "  run: |2\n" + Pad + "      echo a\\\n" + Pad + "      #b'x | y' | grep PASS", 0),
+                // P3-58: an or-list other than or-true after an and-list in a group piped onward keeps the grep counted
+                // (safe side: the or-list's own status is not read); or-true there, or after the pipeline, guards it.
+                (Pad + "{ grep PASS \"$out\" && echo || echo none; } | cut -c1-9", 1),
+                (Pad + "( grep PASS \"$out\" && echo || exit 0 ) | cut -c1-9", 1),
+                (Pad + "{\n" + Pad + "  grep PASS \"$out\" &&\n" + Pad + "    echo ||\n" + Pad + "    echo none\n" + Pad + "} | cut -c1-9", 1),
+                (Pad + "{ grep PASS \"$out\" && echo || echo none || true; } | cut -c1-9", 0),
+                (Pad + "{ grep PASS \"$out\" && echo || :; } | cut -c1-9", 0),
+                (Pad + "{ grep PASS \"$out\" && echo || echo none; } | cut -c1-9 || true", 0),
+                (Pad + "{ grep PASS \"$out\" && echo || echo none; echo; } | cut -c1-9", 0),
+                // P3-58: a heredoc delimiter is matched exactly: `<<` takes the line verbatim, `<<-` strips its leading tabs
+                // only (the block indentation is removed first), so an indented or blank-trailed delimiter ends nothing.
+                (Pad + "cat <<EOF\n" + Pad + "EOF\n" + Pad + "grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "cat <<EOF\n" + Pad + "  EOF\n" + Pad + "grep PASS \"$out\" | cut -c1-9", 0),
+                (Pad + "cat <<EOF\n" + Pad + "EOF \n" + Pad + "grep PASS \"$out\" | cut -c1-9", 0),
+                (Pad + "cat <<EOF\n" + Pad + "\tEOF\n" + Pad + "grep PASS \"$out\" | cut -c1-9", 0),
+                (Pad + "cat <<-EOF\n" + Pad + "\t\tEOF\n" + Pad + "grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "cat <<-EOF\n" + Pad + "  EOF\n" + Pad + "grep PASS \"$out\" | cut -c1-9", 0),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "    cat <<EOF\n" + Pad + "    grep x | cut\n" + Pad + "    EOF\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "    cat <<EOF\n" + Pad + "      EOF\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 0),
             };
             var failedSelfTests = selfTests.Where(t => BareGrepPipes(t.Line) != t.Bare).Select(t => t.Line.Trim().Replace("\n", " <NL> ", StringComparison.Ordinal)).ToList();
             Check(macTail.Contains("set -o pipefail", StringComparison.Ordinal) && macStepText.Contains(NoticeGrep, StringComparison.Ordinal)
@@ -1422,7 +1452,7 @@ internal static class GenerateTypologyToolTests
             Check(paragraph.Contains("a `${ ... }` expansion is masked whole (a `#`, `)` or `}` inside it, or a backslash-newline splitting it, does not change the group count)", StringComparison.Ordinal)
                 && paragraph.Contains("a quote or `${` left open at the end of the step counts as an open continuation (every grep on its line unguarded)", StringComparison.Ordinal)
                 && paragraph.Contains("a heredoc body (after `<<` or `<<-` and a bare or quoted word, up to the line holding only that word or the end of the step) is masked, not scanned as commands", StringComparison.Ordinal)
-                && paragraph.Contains("only the lines of a YAML `run: |` block are scanned (the `name`, `if` and other YAML-level lines are blanked, so an apostrophe there cannot mask the run lines)", StringComparison.Ordinal)
+                // P3-58: the run-block-only sentence is reconciled with the header forms and pinned by the P3-58 check.
                 && paragraph.Contains("P3-50 relay298 CI red 45796706106, green 45798472088", StringComparison.Ordinal),
                 "P3-52 docs/contracts P3-34 paragraph: ${ ... } masking, open quote at the end, heredoc body, run block only, the P3-50 runs | " + Short(paragraph));
             // P3-54: the contract states the piped-group rule (superseding the P3-52 limits, negatively pinned), the `#` after
@@ -1452,6 +1482,17 @@ internal static class GenerateTypologyToolTests
                 && !paragraph.Contains("a `run: |`, `run: |-`, `run: |+` or `run: >` line opens a block", StringComparison.Ordinal)
                 && !paragraph.Contains("the YAML block indentation is kept", StringComparison.Ordinal),
                 "P3-56 docs/contracts P3-34 paragraph: block header forms with a comment and >-/>+, reconciled header sentence, && in a piped group, block indentation removed, the P3-54 runs (P3-54 wordings superseded) | " + Short(paragraph));
+            // P3-58: the contract states the indentation indicator, the or-list after an and-list in a group piped onward,
+            // the exact heredoc delimiter match, the reconciled run-block scan sentence, and cites the P3-56 runs; the
+            // superseded P3-52 wordings are negatively pinned.
+            Check(paragraph.Contains("a block header may also carry a YAML indentation indicator (a digit 1 to 9 before or after the chomping indicator: `run: |2`, `run: |-2`, `run: >2+`), which sets the block indentation to the `run` key's column plus the digit (a deeper line keeps its extra blanks, as bash reads it)", StringComparison.Ordinal)
+                && paragraph.Contains("an or-list other than `|| true` or `|| :` after such an and-list (`{ grep x && echo || echo n; } | cut`) keeps the grep counted (safe side: the or-list's own status is not read)", StringComparison.Ordinal)
+                && paragraph.Contains("the delimiter line is matched exactly (`<<` takes the line verbatim, `<<-` strips its leading tabs only; the YAML block indentation is removed first, so a delimiter indented deeper than the block or followed by a blank ends nothing)", StringComparison.Ordinal)
+                && paragraph.Contains("only the lines of a YAML `run:` block (any block header form named below) or a single-line `run:` value are scanned (the `name`, `if` and other YAML-level lines are blanked, so an apostrophe there cannot mask the run lines)", StringComparison.Ordinal)
+                && paragraph.Contains("P3-56 relay310 CI red 45978123054, green 45979823600", StringComparison.Ordinal)
+                && !paragraph.Contains("only the lines of a YAML `run: |` block are scanned", StringComparison.Ordinal)
+                && !paragraph.Contains("the delimiter line is matched ignoring its indentation", StringComparison.Ordinal),
+                "P3-58 docs/contracts P3-34 paragraph: indentation indicator, or-list after an and-list in a piped group, exact heredoc delimiter, reconciled run-block scan sentence, the P3-56 runs (P3-52 wordings superseded) | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1459,7 +1500,8 @@ internal static class GenerateTypologyToolTests
             // P3-34 paragraph); a new section-9 check bumps both together.
             // P3-54: 43 → 44 (the P3-54 contract check).
             // P3-56: 44 → 45 (the P3-56 contract check).
-            const int SectionNineChecks = 45;
+            // P3-58: 45 → 46 (the P3-58 contract check).
+            const int SectionNineChecks = 46;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
