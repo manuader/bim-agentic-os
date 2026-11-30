@@ -95,6 +95,13 @@ using Bim.Generative;
 //      ConditionalReadings counts the readings whose ? and : pair up, checking that the P7-58 mixed branch parses one way
 //      only (the collection-first branch parses two ways; which one C# takes is a stated claim); the value self-tests
 //      take their tables without casts (one ValueSelfTests overload per row shape).
+//      P7-62: the LINQ query keywords that an expression may follow (where, select, orderby, group, by, on, equals) are
+//      CallKeywords, so where !(x) and select !(x) are no calls of where / select (stated gap: a delegate named so, say a
+//      lambda's parameter where called where(0), is not seen called); ConditionalReadings is structure-only (it pairs the
+//      ? and : that ConditionalQuestion admits, parsing no operand: c ? : d counts one reading) and has self-tests for
+//      two depth-0 groups (stated limit: a depth-0 comma separates nothing, so a ? of one group may pair with a : of the
+//      other: five readings, not 2 x 2), a parenthesised conditional (depth 1, not counted), 16 ?[ choices (counted) and
+//      17 (-1).
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -2955,11 +2962,19 @@ internal static class GeneratePrototypesTests
     // P7-60:
     //   - a name followed by ! then ( is a null-forgiven call (References): test!(x) of a lambda's parameter is named;
     //   - ConditionalReadings counts the nested / element-access choices of a text's ?[ under which its ? and : pair up.
+    // P7-62:
+    //   - the LINQ query keywords an expression may follow (where, select, orderby, group, by, on, equals) are CallKeywords:
+    //     where !(x) is a query clause, not a null-forgiven call of where. from, join, let and into are followed by a range
+    //     variable (no !( there) and ascending / descending by no expression, so they are not listed. Stated gap: like
+    //     every CallKeyword these names are never references, so a delegate named where called where(0) is not seen;
+    //   - ConditionalReadings is structure-only: it pairs the ? and : that ConditionalQuestion admits, never parsing an
+    //     operand (c ? : d counts one reading), so a count is a claim about bracket structure, not that C# parses the text.
     static readonly HashSet<string> CallKeywords = new(StringComparer.Ordinal)
     {
         "if", "for", "foreach", "while", "do", "switch", "catch", "when", "using", "lock", "return", "throw", "nameof", "typeof", "sizeof",
         "default", "checked", "unchecked", "fixed", "new", "base", "this", "await", "is", "as", "in", "out", "ref", "var", "stackalloc",
         "else", "yield", "case", "not", "and", "or", "with", "goto", "get", "set", "async", "static",
+        "where", "select", "orderby", "group", "by", "on", "equals",
     };
     // P7-48: the modifiers a lambda head may start with.
     static readonly HashSet<string> LambdaModifiers = new(StringComparer.Ordinal) { "async", "static" };
@@ -3221,6 +3236,10 @@ internal static class GeneratePrototypesTests
     // parses when its depth-0 conditional ? and : (not ?? ?. :: nor a nullable type's ?) pair up as brackets do (every :
     // closes an open ?, none is left open). It checks the conditional structure only (operands are not parsed); -1 beyond
     // 16 such ?[.
+    // P7-62: structure-only, stated and pinned: a reading parses when the ? and : that ConditionalQuestion admits pair up
+    // given that predicate; no operand is parsed (c ? : d counts one), so a count says nothing of what C# accepts. Text
+    // inside ( [ { is skipped (depth > 0); the depth-0 groups of a text are one sequence (stated limit: a depth-0 , or ;
+    // separates nothing, so a ? of one group may pair with a : of the next and such readings count too).
     static int ConditionalReadings(string code)
     {
         var marks = new List<(bool Colon, bool Choice)>();
@@ -4275,6 +4294,12 @@ internal static class GeneratePrototypesTests
     //       c ? b ?[x] : a?[0] : d is pinned as read (b ?[x], then a?[0] : d nested); ConditionalReadings counts one
     //       parsing reading of the P7-58 mixed branch and two of the collection-first branch and of ae's
     //       c ? a?[0] : b ?[x] : test; the value self-tests pass their tables to ValueSelfTests uncast.
+    //   P7-62:
+    //   ah. LINQ query clauses where !(x), select !(x), orderby !(x), group !(x) by !(x), on !(x) equals !(y) in a helper
+    //       Execute reaches name no call of their keyword; stated gap: a lambda's parameter named where called where(0)
+    //       names no problem of where (query keywords are CallKeywords); ConditionalReadings is structure-only (c ? : d and
+    //       ? a : b count one reading each) and counts two comma-separated depth-0 groups as one sequence (five readings,
+    //       the stated limit, not 2 x 2), skips a parenthesised conditional, counts 16 ?[ choices and gives -1 for 17.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -4850,6 +4875,49 @@ internal static class GeneratePrototypesTests
         {
             var counted = ConditionalReadings(text);
             Check(counted == readings, "P7-60 reading self-test: " + label + " parses " + readings + " way(s)", "counted " + counted);
+        }
+
+        // P7-62 (ah): ConditionalReadings is structure-only (operands are not parsed, so c ? : d pairs up), reads a text's
+        // depth-0 groups as one sequence (stated limit: two comma-separated collection-first branches count five readings,
+        // the four of 2 x 2 and one pairing the first group's nested ? with the second's last :), skips what ( ) encloses,
+        // counts 16 ?[ choices (only all nested pairs up) and gives -1 beyond 16.
+        string Chained(int choices) => string.Concat(Enumerable.Repeat("c ?[x] : ", choices)) + "d";
+        var edgeReadingTexts = new (string Label, string Code, int Readings)[]
+        {
+            ("structure-only: a missing true branch c ? : d", "c ? : d", 1),
+            ("structure-only: a missing condition ? a : b", "? a : b", 1),
+            ("stated limit: two depth-0 groups c ? b ?[x] : a?[0] : d, e ? f ?[y] : g?[1] : h as one sequence", "c ? b ?[x] : a?[0] : d, e ? f ?[y] : g?[1] : h", 5),
+            ("a parenthesised conditional (c ? b ?[x] : y : d) ? e : f", "(c ? b ?[x] : y : d) ? e : f", 1),
+            ("16 chained collection branches", Chained(16), 1),
+            ("17 chained collection branches (beyond 16)", Chained(17), -1),
+        };
+        foreach (var (label, text, readings) in edgeReadingTexts)
+        {
+            var counted = ConditionalReadings(text);
+            Check(counted == readings, "P7-62 reading self-test: " + label + (readings < 0 ? " is not counted (-1)" : " parses " + readings + " way(s)"), "counted " + counted);
+        }
+
+        // P7-62 (ah): a LINQ query clause's expression after where, select, orderby, group, by, on or equals may start with
+        // !( and is no null-forgiven call of the keyword (query keywords are CallKeywords). Stated gap: a lambda's parameter
+        // named where and called where(0) is therefore not seen called either (no problem names where). Control: each helper
+        // also calls a lambda's parameter test(0), which is named, so the helper is reached.
+        var queryMutants = new (string Label, string Body, string[] Keywords)[]
+        {
+            ("where !(x) select !(x)", "var q = from x in new[] { true } where !(x) select !(x);", new[] { "where", "select" }),
+            ("orderby !(x) select x", "var q = from x in new[] { true } orderby !(x) select x;", new[] { "orderby", "select" }),
+            ("group !(x) by !(x)", "var q = from x in new[] { true } group !(x) by !(x);", new[] { "group", "by" }),
+            ("join on !(x) equals !(y)", "var q = from x in new[] { true } join y in new[] { true } on !(x) equals !(y) select y;", new[] { "on", "equals", "select" }),
+            ("stated gap: a lambda's parameter named where called where(0)", "Func<Func<int>, int> run = where => where(0); run(() => 0);", new[] { "where" }),
+        };
+        foreach (var (label, body, keywords) in queryMutants)
+        {
+            var mutated = Mutate(followed, (ReadBytesCall, Poke), (RequireRegular,
+                "static void Poke(string path) { " + body + " Func<Func<int>, int> control = test => test(0); control(() => 0); } static void RequireUnixRegular("));
+            var problems = mutated is null ? new List<string>() : ExecuteWriteProblems(write, command, mutated);
+            var hit = problems.Where(p => keywords.Any(k => p.Contains("reaches " + k + "(", StringComparison.Ordinal))).ToList();
+            Check(mutated is not null && hit.Count == 0 && problems.Any(p => p.Contains(LambdaCalled, StringComparison.Ordinal)),
+                "P7-62 reach self-test: " + label + " names no call of " + string.Join(" / ", keywords) + " (the control test(0) is named)",
+                (mutated is null ? "an anchor does not match once; " : "") + Problems(problems));
         }
 
         // b. The one-copy ForcedRun pin through delegates, the caller's lambda, generic, qualified and method-group calls.
