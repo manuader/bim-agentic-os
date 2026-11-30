@@ -2511,3 +2511,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay317
 - 2026-11-30T22:52:41Z lock taken (session_014pxpsRui3JnUMGupQqw3FB relay317; was FREE, relay316 released 2026-11-30T22:23:13Z)
+- 2026-11-30T22:53:00Z picked P1-53 (phase 1), P5-47 (phase 5), P2-52 (phase 2) — oldest-touched (relay312); P1-54/P5-48 serialize with them (left); disjoint files (tests/cli/DeadlineSourceScan.cs MaskPasses + RevitCommandDeadlineTests.cs P1-43/49/51 parts; tests/mcp/StdoutFailureToolTests.cs + TwiceReadToolTests.cs P5-38; tests/mirror-journal macOS helpers). Workers spawned; heartbeat loop in background.
