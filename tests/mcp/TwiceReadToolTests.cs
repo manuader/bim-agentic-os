@@ -830,14 +830,21 @@ internal static class TwiceReadToolTests
                 && provenance == Provenance(File.ReadAllText(Path.Combine(root, "tests", "cli", "SkillListTests.cs"))),
                 "P5-36: the drift-hash provenance paragraph is the same text (same runs and OSes) in both files | " + Short(provenance));
             // P5-38: the paragraph was reflowed (line breaks only): its words, with the comment markers removed and runs of
-            // whitespace collapsed, are still the P5-36 text, literally.
+            // whitespace collapsed, are still the P5-36 text, literally. P5-47: the words come from the shared
+            // StdoutFailureToolTests.CommentWords (the paragraph up to the addendum line). It strips every leading '/',
+            // where the P5-38 inline rule stripped one '//': the same words here, as no paragraph line starts with '///'
+            // (checked), and a planted '///' line is the difference self-test.
             const string ProvenanceText = "Provenance (P5-36; this paragraph is the same in tests/cli/SkillListTests.cs and tests/mcp/TwiceReadToolTests.cs): "
                 + "first pinned after the P5-34 red probe run 44911652955; both files' drift lines were re-observed byte for byte, as the prefix of their "
                 + "two-drift lines, in P5-36 probe failure annotations: tests/cli on macOS in run 45316035463, tests/mcp on Linux and Windows in run "
                 + "45318167428; they hash fixture bytes only, so they are the same on every OS.";
-            var words = string.Join(" ", provenance.Split('\n').Select(line => line.StartsWith("//", StringComparison.Ordinal) ? line[2..] : line)
-                .SelectMany(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
+            var words = StdoutFailureToolTests.CommentWords(hereSource, "// Provenance (P5-36;", "// Provenance addendum (P5-40;");
             Check(words == ProvenanceText, "P5-38: the reflowed provenance paragraph keeps the P5-36 words exactly | " + Short(words));
+            var tripleSlash = provenance.Split('\n').Count(line => line.StartsWith("///", StringComparison.Ordinal));
+            var plantedSlashes = StdoutFailureToolTests.CommentWords("x\n// planted P5-47 a\n/// b\n//// c\nend\n", "// planted P5-47", "end");
+            Check(tripleSlash == 0 && plantedSlashes == "planted P5-47 a b c",
+                "P5-47: CommentWords strips every leading '/' (a planted '///' line gives 'b', where the P5-38 one-'//' rule kept '/b'), a difference that cannot apply to the provenance paragraph: no line starts with '///' | lines "
+                + tripleSlash.ToString(CultureInfo.InvariantCulture) + " planted " + Short(plantedSlashes));
             // P5-40: the addendum below the paragraph names the P5-38 runs and states why they re-printed no drift line; it
             // is the same text in both files (the P5-36 paragraph above is unchanged).
             static string Addendum(string source)

@@ -329,14 +329,18 @@ internal static class StdoutFailureToolTests
     //   d. P5-43: the wording of these headers, P5-39 section c's measured check and tests/cli/SkillListTests.cs header
     //      (width, oracle 19 wrapper sentence) is pinned on the sources. P5-45: that is a cross-executable pin (tests/mcp
     //      reads the tests/cli header; both headers state it), so a tests/cli run alone never checks that wording. The
-    //      P5-39 and P5-41 headers of this file are pinned at most 125 columns too (width self-test on a planted header).
-    //      Comment words come from the one class-level helper CommentWords (self-tested on a planted comment);
-    //      tests/mcp/TwiceReadToolTests.cs P5-38 keeps its own inline collapse of the provenance paragraph (a stated
-    //      duplication: that file is not P5-45's to edit; it compiles into this executable, so it can call CommentWords).
+    //      P5-39 and P5-41 headers of this file are pinned at most 125 columns too (width self-test on a planted header),
+    //      and the P5-37 header since P5-47. Comment words come from the one class-level helper CommentWords (self-tested
+    //      on a planted comment). P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance
+    //      paragraph (no inline copy left; CommentWords strips every leading '/', the P5-38 rule one '//': a stated
+    //      difference, self-tested there, with no '///' line in that paragraph), and Wide shares its range finder
+    //      CommentRange.
     //      Reach: section d runs only where tests/mcp runs whole, the core (ubuntu-latest) and core-windows
     //      (windows-latest) jobs through scripts/verify.ps1; the macOS job (ifc-portable, macos-latest) runs tests/mcp
     //      with BIM_TEST_P3_38_SECTION=9 only (P3-38 section 9), so it measures no section d check (the stated reach is
-    //      read against .github/workflows/ci.yml and scripts/verify.ps1).
+    //      read against .github/workflows/ci.yml and scripts/verify.ps1). P5-47: ci.yml is read on the core, core-windows
+    //      and ifc-portable job blocks, not by whole-file counts, so a verify.ps1 job outside them does not change the
+    //      stated reach (planted-job self-test).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -475,9 +479,8 @@ internal static class StdoutFailureToolTests
             static string Wide(string source, string first, string last)
             {
                 var lines = source.Split('\n');
-                var start = Array.FindIndex(lines, line => line.TrimStart().StartsWith(first, StringComparison.Ordinal));
-                var end = start < 0 ? -1 : Array.FindIndex(lines, start, line => line.Contains(last, StringComparison.Ordinal));
-                if (start < 0 || end < 0) return "<header not found>";
+                var (start, end) = CommentRange(lines, first, last);
+                if (start < 0) return "<header not found>";
                 return string.Join(", ", Enumerable.Range(start, end - start).Where(index => lines[index].Length > 125)
                     .Select(index => (index + 1).ToString(CultureInfo.InvariantCulture) + " (" + lines[index].Length.ToString(CultureInfo.InvariantCulture) + ")"));
             }
@@ -505,15 +508,45 @@ internal static class StdoutFailureToolTests
             var ci = File.Exists(ciPath) ? File.ReadAllText(ciPath).ReplaceLineEndings("\n") : "";
             var verifyPath = Path.Combine(root, "scripts", "verify.ps1");
             var verify = File.Exists(verifyPath) ? File.ReadAllText(verifyPath).ReplaceLineEndings("\n") : "";
-            Check(ci.Contains("\n  core:\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) && ci.Contains("\n  core-windows:\n    runs-on: windows-latest\n", StringComparison.Ordinal)
-                && Count(ci, "run: ./scripts/verify.ps1") == 2 && ci.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal)
-                && ci.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) && Count(ci, "tests/mcp/bin/Release") == 1
+            // P5-47 b: read on the job blocks (from the "  <job>:" line to the next line indented at most two spaces).
+            static string JobBlock(string workflow, string job)
+            {
+                var lines = workflow.Split('\n');
+                var start = Array.IndexOf(lines, "  " + job + ":");
+                if (start < 0 || Array.LastIndexOf(lines, "  " + job + ":") != start) return "";
+                var end = Array.FindIndex(lines, start + 1, line => line.Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
+                return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
+            }
+            static string Reach(string workflow)
+            {
+                var core = JobBlock(workflow, "core");
+                var windows = JobBlock(workflow, "core-windows");
+                var portable = JobBlock(workflow, "ifc-portable");
+                var wrong = new List<string>();
+                if (!core.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(core, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
+                if (!windows.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windows, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
+                if (!portable.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portable, "verify.ps1") != 0
+                    || !portable.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) || Count(portable, "tests/mcp/bin/Release") != 1) wrong.Add("ifc-portable");
+                return string.Join(", ", wrong);
+            }
+            Check(ci.Length > 0 && Reach(ci).Length == 0
                 && verify.Contains("Invoke-EvidenceCommand mcp-contract $Dotnet @('run','--project',\"$root/tests/mcp\"", StringComparison.Ordinal),
-                "P5-45: the stated reach matches the workflow: core (ubuntu-latest) and core-windows (windows-latest) run scripts/verify.ps1, which runs tests/mcp whole; the one macOS tests/mcp run is the BIM_TEST_P3_38_SECTION=9 step");
+                "P5-45: the stated reach matches the workflow: core (ubuntu-latest) and core-windows (windows-latest) run scripts/verify.ps1, which runs tests/mcp whole; the one macOS tests/mcp run is the BIM_TEST_P3_38_SECTION=9 step (P5-47: read on the core, core-windows and ifc-portable job blocks) | wrong: " + Reach(ci));
+            const string PortableLine = "\n  ifc-portable:\n";
+            const string ExtraJob = "\n  extra-verify:\n    runs-on: macos-latest\n    steps:\n      - run: ./scripts/verify.ps1\n";
+            var plantedExtra = Count(ci, PortableLine) == 1 ? ci.Replace(PortableLine, ExtraJob + "  ifc-portable:\n", StringComparison.Ordinal) : "";
+            var wholeFile = Count(plantedExtra, "run: ./scripts/verify.ps1") == 2;
+            Check(plantedExtra.Length > 0 && Reach(plantedExtra).Length == 0 && !wholeFile,
+                "P5-47: block-anchored reach self-test: a planted extra verify.ps1 job between core-windows and ifc-portable does not red it (the P5-45 whole-file count, the mutant, does) | wrong: " + Reach(plantedExtra));
+            var plantedRenamed = ci.Replace("\n  core:\n", "\n  core-renamed:\n", StringComparison.Ordinal);
+            var plantedInside = Count(ci, "\n  native-build:\n") == 1 ? ci.Replace("\n  native-build:\n", "\n      - run: ./scripts/verify.ps1\n  native-build:\n", StringComparison.Ordinal) : "";
+            Check(Reach(plantedRenamed) == "core" && Reach(plantedInside) == "ifc-portable",
+                "P5-47: block-anchored reach self-test: a renamed core job reds core, a verify.ps1 step planted at the end of the ifc-portable block reds ifc-portable | "
+                + Reach(plantedRenamed) + " / " + Reach(plantedInside));
 
-            // P5-45 e: the duplication left in tests/mcp/TwiceReadToolTests.cs (P5-38) is stated.
-            Check(p541.Contains("tests/mcp/TwiceReadToolTests.cs P5-38 keeps its own inline collapse of the provenance paragraph (a stated duplication", StringComparison.Ordinal),
-                "P5-45: the P5-41 header states the P5-38 inline collapse left in tests/mcp/TwiceReadToolTests.cs | " + Short(p541));
+            // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
+            Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
+                "P5-45/P5-47: the P5-41 header states that tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords (the P5-45 duplication is gone) | " + Short(p541));
 
             // P5-47 a: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords (no inline collapse of the provenance paragraph left).
             var twicePath = Path.Combine(root, "tests", "mcp", "TwiceReadToolTests.cs");
@@ -546,11 +579,19 @@ internal static class StdoutFailureToolTests
     internal static string CommentWords(string source, string first, string last)
     {
         var lines = source.ReplaceLineEndings("\n").Split('\n');
-        var start = Array.FindIndex(lines, line => line.TrimStart().StartsWith(first, StringComparison.Ordinal));
-        var end = start < 0 ? -1 : Array.FindIndex(lines, start, line => line.Contains(last, StringComparison.Ordinal));
-        if (start < 0 || end < 0) return "";
+        var (start, end) = CommentRange(lines, first, last);
+        if (start < 0) return "";
         var text = string.Join(" ", lines[start..end].Select(line => line.Trim().TrimStart('/')));
         return string.Join(" ", text.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    // P5-47: the one range finder of CommentWords and section d's Wide: the index of the first line starting with `first`
+    // (trimmed) and of the first line from it containing `last`, or (-1, -1) when either marker is missing.
+    internal static (int Start, int End) CommentRange(string[] lines, string first, string last)
+    {
+        var start = Array.FindIndex(lines, line => line.TrimStart().StartsWith(first, StringComparison.Ordinal));
+        var end = start < 0 ? -1 : Array.FindIndex(lines, start, line => line.Contains(last, StringComparison.Ordinal));
+        return start < 0 || end < 0 ? (-1, -1) : (start, end);
     }
 
     // P5-41 documented delta (new text, P5-39 text) of interfaces/mcp/Program.cs, "\n" line endings.
