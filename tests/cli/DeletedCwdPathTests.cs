@@ -956,6 +956,7 @@ internal static class DeletedCwdPathTests
             ScopingSelfTest55(Check);
             ScopingSelfTest57(Check);
             ScopingSelfTest59(Check);
+            ScopingSelfTest61(Check);
         }
     }
 
@@ -1055,6 +1056,51 @@ internal static class DeletedCwdPathTests
         };
         var taken = refused.Where(block => BlockEnd45(block.Text, 0) != -1).Select(block => block.Name).ToArray();
         Check(taken.Length == 0, Label("BlockEnd45 reports a raw format clause closing run of twice the dollars and a lone quote in a non-raw format clause (C# ends the literal there) as unclosed"), string.Join(" | ", taken));
+    }
+
+    // P10-61 self-tests, each measured by a compiled probe (EchoFormat57) and pinned on BlockEnd45. A raw hole's format
+    // clause may hold a quote run shorter than the literal's opening quote run (text, as in raw content); a run as long
+    // ends the literal inside the hole, so the hole is unclosed (refused). In any hole the first ':' outside parentheses,
+    // brackets and braces opens the format clause even when it is the first of a '::': C# reads {global::X} as the
+    // expression global with the format ":X" (a parenthesised global:: is the alias qualifier), so a quote after it is in
+    // the format clause and follows FormatEnd59.
+    const string Alias61 = "alias";
+    static void ScopingSelfTest61(Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-61 static pin scanner self-test: " + what;
+        var echo = new EchoFormat57();
+        var lone = $$"""{{echo:a"b}}""";
+        var pair = $$"""{{echo:a""b}}""";
+        var four = $$""""{{echo:a"""b}}"""";
+        Check(lone == "[a\"b]" && pair == "[a\"\"b]" && four == "[a\"\"\"b]",
+            Label("C# reads a quote run shorter than the opening one as text in a raw format clause (compiled probe, expected [a\"b], [a\"\"b] and [a\"\"\"b])"), lone + " | " + pair + " | " + four);
+        var global = new EchoFormat57();
+        var colon = $"{global::DeletedCwdPathTests.Alias61}";
+        var parenthesised = $"{(global::DeletedCwdPathTests.Alias61)}";
+        Check(colon == "[:DeletedCwdPathTests.Alias61]" && parenthesised == Alias61,
+            Label("C# reads the first ':' of global:: in a hole as the format colon and a parenthesised global:: as the alias qualifier (compiled probe, expected [:DeletedCwdPathTests.Alias61] and " + Alias61 + ")"), colon + " | " + parenthesised);
+        var q3 = "\"\"\"";
+        var q4 = "\"\"\"\"";
+        var accepted = new (string Name, string Text)[]
+        {
+            ("$$ raw format clause holding a lone quote", "{ a = $$" + q3 + "{{y:a\"b}}" + q3 + "; }"),
+            ("$$ raw format clause holding two quotes", "{ a = $$" + q3 + "{{y:a\"\"b}}" + q3 + "; }"),
+            ("$$ four-quote raw format clause holding three quotes", "{ a = $$" + q4 + "{{y:a" + q3 + "b}}" + q4 + "; }"),
+            ("$ global:: read as a format colon", "{ a = $\"{global::X.Y}\"; }"),
+            ("$$ raw global:: read as a format colon", "{ a = $$" + q3 + "{{global::X.Y}}" + q3 + "; }"),
+            ("$ parenthesised global:: then a format clause", "{ a = $\"{(global::X.Y):N2}\"; }"),
+        };
+        var wrong = accepted.Where(block => BlockEnd45(block.Text, 0) != block.Text.Length - 1)
+            .Select(block => block.Name + " (" + BlockEnd45(block.Text, 0).ToString(CultureInfo.InvariantCulture) + " of " + (block.Text.Length - 1).ToString(CultureInfo.InvariantCulture) + ")").ToArray();
+        Check(wrong.Length == 0, Label("BlockEnd45 accepts quote runs shorter than the opening one in raw format clauses and reads global:: in a hole as a format colon"), string.Join(" | ", wrong));
+        var refused = new (string Name, string Text)[]
+        {
+            ("$$ raw format clause holding the closing quote run", "{ a = $$" + q3 + "{{y:a" + q3 + "}}" + q3 + "; }"),
+            ("$$ four-quote raw format clause holding four quotes", "{ a = $$" + q4 + "{{y:a" + q4 + "}}" + q4 + "; }"),
+            ("$ global:: then a call with a string (its quote ends the literal in the format clause)", "{ a = $\"{global::X.Y(\"z\")}\"; }"),
+        };
+        var taken = refused.Where(block => BlockEnd45(block.Text, 0) != -1).Select(block => block.Name).ToArray();
+        Check(taken.Length == 0, Label("BlockEnd45 reports a raw format clause quote run as long as the opening one and a lone quote after global:: in a hole (C# ends the literal there) as unclosed"), string.Join(" | ", taken));
     }
 
     // P10-59 self-test of SelfBody57 on small sources: the declaration may be indented with tabs or any spaces, carry
@@ -1563,9 +1609,9 @@ internal static class DeletedCwdPathTests
             "P10-49 contract: the P10-49 paragraph states format clauses, string or char defaults, the $$ closing brace run and the wiring pin's variable names",
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
-        // P10-59 adds P10-59).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59)", StringComparison.Ordinal),
-            "P10-59 contract: the section heading lists P10-47 through P10-59", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-59 adds P10-59; P10-61 adds P10-61).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61)", StringComparison.Ordinal),
+            "P10-61 contract: the section heading lists P10-47 through P10-61", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -1612,6 +1658,20 @@ internal static class DeletedCwdPathTests
             && p59.Contains("`LockVerbsSelfTest51`", StringComparison.Ordinal) && p59.Contains("red 45978008183", StringComparison.Ordinal),
             "P10-59 contract: the P10-59 paragraph states the raw format clause probe, the non-raw format clause quote and backslash rule, the SelfBody57 assumptions and the CRLF normalisation, and cites red 45978008183",
             section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
+        // P10-61: the P10-59 paragraph cites its green run (not the board placeholder) and keeps its raw format clause limit
+        // sentence, now cross-referenced to the P10-61 quote check, and an own paragraph states the raw format clause quote
+        // run rule and the global:: format colon, each measured by a compiled probe.
+        Check(p59.Contains("green 45981439537", StringComparison.Ordinal) && !p59.Contains("run id on the board", StringComparison.Ordinal),
+            "P10-61 contract: the P10-59 paragraph cites green 45981439537 instead of the board placeholder", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
+        Check(p59.Contains("Stated limit: a raw format clause is still read to its first closing brace without a quote check", StringComparison.Ordinal)
+            && p59.Contains("P10-61 adds the quote check", StringComparison.Ordinal),
+            "P10-61 contract: the P10-59 paragraph keeps its raw format clause limit sentence and cross-references the P10-61 quote check", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
+        var p61 = Paragraph("P10-61 (test tidy");
+        Check(p61.Contains("raw format clause", StringComparison.Ordinal) && p61.Contains("quote run", StringComparison.Ordinal) && p61.Contains("`FormatEnd59`", StringComparison.Ordinal)
+            && p61.Contains("`global::`", StringComparison.Ordinal) && p61.Contains("format colon", StringComparison.Ordinal) && p61.Contains("compiled probe", StringComparison.Ordinal)
+            && p61.Contains("`ScopingSelfTest61`", StringComparison.Ordinal) && p61.Contains("P1-41", StringComparison.Ordinal),
+            "P10-61 contract: the P10-61 paragraph states the raw format clause quote run rule and the global:: format colon, each measured by a compiled probe",
+            section.Length == 0 ? "section not found" : p61.Length == 0 ? "P10-61 paragraph not found" : p61);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
