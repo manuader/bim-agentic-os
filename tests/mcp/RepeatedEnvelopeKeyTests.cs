@@ -1532,6 +1532,16 @@ internal static class RepeatedEnvelopeKeyTests
                 ("using static System.Diagnostics." + "Process;\nref var p = ref " + "Start(info);", 1),
                 ("using static System.Diagnostics." + "Process;\nvar ps = from i in infos where " + "Start(i) != null orderby " + "Start(i).Id select " + "Start(i);", 3),
                 ("using static System.Diagnostics." + "Process;\nvar gs = from i in infos join j in infos on " + "Start(i).Id equals " + "Start(j).Id group " + "Start(i) by " + "Start(j).Id;", 4),
+                // P10-62: BodyFollows reads literals by CodeOf's grammar (CodeOf keeps them): a verbatim literal ending in a
+                // backslash, a raw literal holding a quote and a close paren, a char literal and an interpolated literal
+                // in a parameter list; a comparison a > Start(i); ending a statement is a call (no matching generic open
+                // before the >), a generic or tuple return type stays a declaration.
+                ("using static System.Diagnostics." + "Process;\nstatic void " + "Start(string a = @\"C:\\\") { }", 0),
+                ("using static System.Diagnostics." + "Process;\nstatic void " + "Start(string a = \"\"\"x\")y\"\"\") { }", 0),
+                ("using static System.Diagnostics." + "Process;\nstatic void " + "Start(char a = ')') { } static void " + "Start(string a = $\"(\") => a;", 0),
+                ("using static System.Diagnostics." + "Process;\nvar p = " + "Start($\"{(x)}\");", 1),
+                ("using static System.Diagnostics." + "Process;\nvar b = a > " + "Start(i); return a >" + "Start(i);", 2),
+                ("using static System.Diagnostics." + "Process;\nTask<(int A, int B)> " + "Start(int n); List<Dictionary<int, string>> " + "Start(long n) { }", 0),
             };
             var formsWrong = startForms.Where(form => ProcessStarts(form.Snippet) != form.Expected)
                 .Select(form => form.Snippet + " => " + ProcessStarts(form.Snippet).ToString(CultureInfo.InvariantCulture) + " (expected " + form.Expected.ToString(CultureInfo.InvariantCulture) + ")").ToList();
@@ -1690,7 +1700,7 @@ internal static class RepeatedEnvelopeKeyTests
             var boundPairOk = boundCut == new string('e', StderrBound - 1) + "...(" + (StderrBound + 5).ToString(CultureInfo.InvariantCulture) + " chars)"
                 && boundWhole == new string('e', StderrBound - 2) + SurrogatePair + "...(" + (StderrBound + 4).ToString(CultureInfo.InvariantCulture) + " chars)"
                 && boundAscii == new string('e', StderrBound) + "...(9000 chars)" && BoundedStderr(SurrogatePair) == SurrogatePair;
-            var keptHeadOk = KeptHeadOk(new string('t', StderrKeep), StderrKeep + 9L, StderrKeep) && KeptHeadOk(new string('t', StderrKeep - 1), StderrKeep + 9L, StderrKeep)
+            var keptHeadOk = KeptHeadOk(new string('t', StderrKeep), StderrKeep + 9L, StderrKeep) && !KeptHeadOk(new string('t', StderrKeep - 1), StderrKeep + 9L, StderrKeep)
                 && !KeptHeadOk(new string('t', StderrKeep - 2), StderrKeep + 9L, StderrKeep) && !KeptHeadOk(new string('t', StderrKeep - 1) + "\ud83d", StderrKeep + 9L, StderrKeep)
                 && KeptHeadOk("short", 5, StderrKeep) && !KeptHeadOk("shor", 5, StderrKeep);
             static string Tail(string text) => text.Length <= 24 ? text : "..." + text[^24..];
@@ -1703,9 +1713,27 @@ internal static class RepeatedEnvelopeKeyTests
             var plainPlanted = UsingDeclared("var " + "isolatedRoots = new IsolatedCliCache(\"x\");", "isolated" + "Roots");
             var usingPlanted = UsingDeclared("using var " + "isolatedRoots = new IsolatedCliCache(\"x\");", "isolated" + "Roots");
             var bothPlanted = UsingDeclared("using var " + "isolatedRoots = a; IsolatedCliCache " + "isolatedRoots = b;", "isolated" + "Roots");
-            var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted;
+            // P10-62: also a nullable, generic or array plain declaration, one with no initializer (each after a using one),
+            // and a using declaration with a nullable type; a use of the name is not a declaration.
+            var reachPlanted = new (string Snippet, bool Expected)[]
+            {
+                ("IsolatedCliCache? " + "isolatedRoots = new IsolatedCliCache(\"x\");", false),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache? " + "isolatedRoots = b;", false),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache?" + "isolatedRoots = b;", false),
+                ("using var " + "isolatedRoots = a; Lazy<IsolatedCliCache> " + "isolatedRoots = b;", false),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache[] " + "isolatedRoots = [];", false),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache " + "isolatedRoots;", false),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache " + "isolatedRoots, other = b;", false),
+                ("using IsolatedCliCache? " + "isolatedRoots = null; var made = " + "isolatedRoots.Made; return " + "isolatedRoots;", true),
+                ("await using var " + "isolatedRoots = a; Use(" + "isolatedRoots); x = " + "isolatedRoots;", true),
+                ("using (var " + "isolatedRoots = a) { }", false),
+                ("return " + "isolatedRoots;", false),
+            };
+            var reachWrong = reachPlanted.Where(form => UsingDeclared(form.Snippet, "isolated" + "Roots") != form.Expected).Select(form => form.Snippet).ToList();
+            var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted && reachWrong.Count == 0;
             selfTest.Add((usingPinOk ? "ok" : "FAIL") + " the shared isolated cache stays a using declaration (this file: " + isolatedPinned + "; planted plain declaration: " + plainPlanted
-                + ", planted using declaration: " + usingPlanted + ", using then plain: " + bothPlanted + ")");
+                + ", planted using declaration: " + usingPlanted + ", using then plain: " + bothPlanted + "; P10-62 nullable, generic, array, no-initializer and multiple plain declarations red, a nullable using declaration and uses pass, "
+                + reachPlanted.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", reachWrong) + ")");
             // P10-58: a killed child's stderr not read in time is the marker with no written char counted (the timeout
             // message then shows the marker alone, no char count); stderr read in time is returned as read.
             var notRead = KilledStderr(new TaskCompletionSource<(string Kept, long Chars)>().Task, 50);
