@@ -530,3 +530,7 @@ Relay312 (Claude, cloud scheduled) closed 2026-11-27; LOCK FREE. Merged P1-52, P
 ## Relay313 (2026-11-27)
 
 Relay313 (Claude, cloud scheduled) closed 2026-11-27; LOCK FREE. Merged P3-57, P4-45, P6-60 (test-only / CI+test; review approve, 0 blockers). Progress 468/487 (96.1 %). main = 5e8c3372 (CI 46048251468 green; includes your c798f830 puente commit). No new owner action required; pending items above unchanged (ADR0010, ADR0011, -Catalogue run, N21, git pull).
+
+## Relay315 (2026-11-30)
+
+Relay315 (Claude, cloud scheduled) closed 2026-11-30; LOCK FREE. Merged P3-58, P10-61, P7-61 (test-only; review approve, 0 blockers). Progress 471/491 (95.9 %). main = 57b10466 (CI 46489316680 green; includes your 0ce660b3 puente commit). No new owner action required; pending items above unchanged (ADR0010, ADR0011, -Catalogue run, N21, git pull).
