@@ -996,7 +996,7 @@ internal static class GenerateTypologyToolTests
             {
                 var masked = line.ToCharArray();
                 var frames = new Stack<char>();
-                var heredocs = new List<string>();
+                var heredocs = new List<(string Word, bool Tabs)>();
                 open = false;
                 var wordJoin = false;
                 for (var i = 0; i < line.Length; i++)
@@ -1021,7 +1021,10 @@ internal static class GenerateTypologyToolTests
                             {
                                 var end = line.IndexOf('\n', start);
                                 if (end < 0) end = line.Length;
-                                var terminator = line[start..end].Trim() == delimiter;
+                                // P3-58: matched exactly: `<<` takes the line verbatim, `<<-` strips its leading tabs
+                                // only (ShellOnly has removed the block indentation, so the line is what bash reads).
+                                var body = line[start..end];
+                                var terminator = (delimiter.Tabs ? body.TrimStart('\t') : body) == delimiter.Word;
                                 for (var j = start; j < end; j++) masked[j] = '_';
                                 start = end + 1;
                                 if (terminator) break;
@@ -1061,9 +1064,10 @@ internal static class GenerateTypologyToolTests
                     if (c == '<' && next == '<' && (i + 2 >= line.Length || line[i + 2] != '<') && (i == 0 || line[i - 1] != '<')
                         && !frames.Contains('a'))
                     {
-                        var word = Regex.Match(line[i..], @"^<<-?[ \t]*([^\s;|&<>()]+)").Groups[1].Value.Replace("'", "", StringComparison.Ordinal)
+                        var heredoc = Regex.Match(line[i..], @"^<<(-?)[ \t]*([^\s;|&<>()]+)");
+                        var word = heredoc.Groups[2].Value.Replace("'", "", StringComparison.Ordinal)
                             .Replace("\"", "", StringComparison.Ordinal).Replace("\\", "", StringComparison.Ordinal);
-                        if (Regex.IsMatch(word, @"^[A-Za-z_]\w*$")) heredocs.Add(word);
+                        if (Regex.IsMatch(word, @"^[A-Za-z_]\w*$")) heredocs.Add((word, heredoc.Groups[1].Value.Length > 0));
                         i++;
                         continue;
                     }
@@ -1085,7 +1089,7 @@ internal static class GenerateTypologyToolTests
                 if (frames.Contains('"') || frames.Contains('{')) open = true;
                 return new string(masked);
             }
-            // P3-52: only the lines of a YAML `run: |` block are shell: when the text holds such a header, every other line
+            // P3-52: only the lines of a YAML `run:` block (P3-58: any header form below) are shell: when the text holds such a header, every other line
             // (the `name`, `if`, `id` and later YAML keys) is blanked before masking, so an apostrophe there cannot mask
             // the run lines. The block runs from its header to the first non-blank line indented no deeper than the `run`
             // key. A text without a header (the self-tests) is shell throughout.
@@ -1095,10 +1099,13 @@ internal static class GenerateTypologyToolTests
             // P3-56: the `>-` and `>+` headers open a block too, and a header may carry a YAML comment (`run: | # note`).
             // The block indentation (set by the block's first non-blank line, as YAML reads it) is removed, so the lines
             // are what bash reads; a text without a header loses its least indentation.
+            // P3-58: a header may carry a YAML indentation indicator (a digit 1 to 9 before or after the chomping
+            // indicator: `|2`, `|-2`, `>2+`); the block indentation is then the `run` key's column plus the digit, and a
+            // deeper line keeps its extra blanks.
             static string ShellOnly(string text)
             {
                 var lines = text.Split('\n');
-                const string Header = @"^\s*(?:-\s+)?run:\s*[|>][-+]?(?:\s+#.*)?$";
+                const string Header = @"^\s*(?:-\s+)?run:\s*[|>](?:(?<n>[1-9])[-+]?|[-+](?<n>[1-9])?)?(?:\s+#.*)?$";
                 const string SingleLine = @"^\s*(?:-\s+)?run:[ \t]+(?=[^\s|>])";
                 static int Indent(string l) => l.Length - l.TrimStart().Length;
                 if (!lines.Any(l => Regex.IsMatch(l.TrimEnd(), Header) || Regex.IsMatch(l, SingleLine)))
@@ -1120,7 +1127,14 @@ internal static class GenerateTypologyToolTests
                         lines[k] = lines[k][Math.Min(indent, blockIndent)..];
                         continue;
                     }
-                    if (Regex.IsMatch(lines[k].TrimEnd(), Header)) { inBlock = true; blockIndent = -1; keyIndent = lines[k].IndexOf("run:", StringComparison.Ordinal); continue; }
+                    var header = Regex.Match(lines[k].TrimEnd(), Header);
+                    if (header.Success)
+                    {
+                        inBlock = true;
+                        keyIndent = lines[k].IndexOf("run:", StringComparison.Ordinal);
+                        blockIndent = header.Groups["n"].Success ? keyIndent + (header.Groups["n"].Value[0] - '0') : -1;
+                        continue;
+                    }
                     var single = Regex.Match(lines[k], SingleLine);
                     if (single.Success) { lines[k] = new string(' ', single.Length) + lines[k][single.Length..]; continue; }
                     lines[k] = "";
@@ -1205,7 +1219,15 @@ internal static class GenerateTypologyToolTests
                             }
                             if (depth > 0 || skipping) continue;
                             // P3-48: `|| :` guards as `|| true` does; any other or-list does not.
-                            if (c == '|' && next == '|') { guarded = Regex.IsMatch(line[(i + 2)..], @"^\s*(?:true(?![\w-])|:(?![^\s;)}&|]))"); break; }
+                            // P3-58: inside an and-list any other or-list keeps the walk going (safe side: its own status is
+                            // not read), so the pipe or guard after the group still decides.
+                            if (c == '|' && next == '|')
+                            {
+                                guarded = Regex.IsMatch(line[(i + 2)..], @"^\s*(?:true(?![\w-])|:(?![^\s;)}&|]))");
+                                if (guarded || !andList) break;
+                                i++;
+                                continue;
+                            }
                             if (andList)
                             {
                                 if (c == ';' && !Regex.IsMatch(line[(i + 1)..], @"^[\s;]*[)}]")) break;
