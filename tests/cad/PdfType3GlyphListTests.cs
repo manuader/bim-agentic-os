@@ -927,6 +927,15 @@ internal static class PdfType3GlyphListTests
                 return depth > 0 ? 0 : sections > 0 ? 1 : -1;
             }
             static int LineStart(string text, int at) => at <= 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+            // P6-61: the source stripped once, as one stripped line per source line (open marks a line that ends inside a
+            // comment or literal, which the stripper's output joins to the next line).
+            static string[] StripLines(string source, out bool[] open)
+            {
+                var kept = CodePins.StripCommentsAndLiterals(source).Split('\n');
+                open = new bool[kept.Length];
+                return kept;
+            }
+            static string Rejoin(string[] kept, bool[] open) => string.Concat(kept.Select((text, k) => k < kept.Length - 1 && !open[k] ? text + "\n" : text));
             static string? CommentAbove(string source, string signature, out string why)
             {
                 var code = new List<int>();
@@ -1009,6 +1018,34 @@ internal static class PdfType3GlyphListTests
                 C(got == want && gotWhy == wantWhy, "p6-55 anchored wording self-test: the signature " + what + " gives " + (want is null ? "no comment (" + wantWhy + ")" : "the comment above the code definition"),
                     (got is null ? "null" : "'" + got.Replace("\n", "\\n", StringComparison.Ordinal) + "'") + " (" + gotWhy + ")");
             }
+            // P6-61 line-stripped copy self-test: StripLines keeps one stripped line per source line (a multi-line block
+            // comment, verbatim, raw or unterminated string included), and its lines rejoined (an open line with no line
+            // break) are the stripper's output for the whole source, on samples and on this file.
+            foreach (var (what, sample, want) in new (string, string, string?)[]
+            {
+                ("plain code", "class S\n{\n    int x; // c\n}\n", "class S|{|    int x; |}|"),
+                ("a multi-line block comment", "a /* b\nc\n*/ d\ne\n", "||a   d|e|"),
+                ("a multi-line verbatim string", "var s = @\"x\ny\";\nz\n", "|var s = \"\";|z|"),
+                ("a multi-line raw string", "var r = \"\"\"\nq\n\"\"\";\nw\n", "||var r = \"\";|w|"),
+                ("an unterminated string", "var t = \"x\ny\n", "|var t = \"\"y|"),
+                ("this file", selfSource, null),
+            })
+            {
+                var kept = StripLines(sample, out var open);
+                var lineCount = sample.Split('\n').Length;
+                C(kept.Length == lineCount && open.Length == lineCount && Rejoin(kept, open) == CodePins.StripCommentsAndLiterals(sample) && (want is null || string.Join("|", kept) == want),
+                    "p6-61 line-stripped copy self-test: " + what + " keeps the source's line count and rejoins to the stripped source",
+                    I(kept.Length) + " lines of " + I(lineCount) + (want is null ? "" : " [" + string.Join("|", kept).Replace("\n", "\\n", StringComparison.Ordinal) + "]"));
+            }
+            // P6-61 linear CommentAbove: it strips the source once (StripLines) and indexes into the stripped lines, so no
+            // prefix of the source is stripped inside it (read from this file, comments and literals stripped).
+            var selfCode = CodePins.StripCommentsAndLiterals(selfSource);
+            var finderFrom = selfCode.IndexOf("static string? CommentAbove(", StringComparison.Ordinal);
+            var finderTo = finderFrom < 0 ? -1 : selfCode.IndexOf("const string guardSignature", finderFrom, StringComparison.Ordinal);
+            var finder = finderTo < 0 ? "" : CodePins.Squeeze(selfCode[finderFrom..finderTo]);
+            C(finder.Length > 0 && Occurrences(finder, "StripCommentsAndLiterals(source[") == 0 && Occurrences(finder, "StripLines(source,out var open)") == 1,
+                "p6-61 linear CommentAbove: no prefix of the source is stripped; the source is stripped once through StripLines",
+                "prefix strips x" + I(Occurrences(finder, "StripCommentsAndLiterals(source[")) + ", StripLines calls x" + I(Occurrences(finder, "StripLines(source,out var open)")) + ", finder " + I(finder.Length) + " chars");
             C(!selfSource.Contains("\n\n\n", StringComparison.Ordinal),
                 "p6-53 wording: PdfType3GlyphListTests.cs has no doubled blank line", "at " + I(selfSource.IndexOf("\n\n\n", StringComparison.Ordinal)));
             // P6-39 self-tests: the builder call replaced by one with other options while the original stays in a // or a
