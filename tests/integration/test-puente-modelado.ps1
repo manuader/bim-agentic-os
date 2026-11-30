@@ -66,6 +66,18 @@ try {
     Check ((Code { Invoke-RestMethod "$base/encargos/$id/archivo?ruta=../../repo/x" -Headers $h }) -eq 404) 'descarga fuera del encargo: 404'
     $list = Invoke-RestMethod "$base/encargos" -Headers $h
     Check (@($list.encargos).Count -eq 2) 'listar encargos'
+
+    # Sin Claude Code instalado: la ficha responde 409 con un mensaje claro (no un error de PowerShell en inglés).
+    $port2 = $port + 1; $base2 = "http://127.0.0.1:$port2"
+    $server2 = Start-Process -FilePath $pwsh -PassThru -ArgumentList @('-NoProfile', '-File', "`"$root/scripts/puente-modelado.ps1`"",
+        '-Root', "`"$enc`"", '-RepoRoot', "`"$repo`"", '-Port', $port2, '-Token', $token, '-ClaudeCommand', 'claude-que-no-existe')
+    try {
+        for ($i = 0; $i -lt 40; $i++) { try { Invoke-RestMethod "$base2/salud" -Headers $h | Out-Null; break } catch { Start-Sleep -Milliseconds 250 } }
+        $msg = ''
+        try { Invoke-RestMethod "$base2/encargos/$($e2.id)/ficha" -Method Post -Headers $h | Out-Null; $code = 200 }
+        catch { $code = [int]$_.Exception.Response.StatusCode; $msg = "$($_.ErrorDetails.Message)" }
+        Check ($code -eq 409 -and $msg -like '*No encuentro Claude Code*') "sin Claude Code: 409 y aviso claro ($code)"
+    } finally { Stop-Process -Id $server2.Id -Force -ErrorAction SilentlyContinue }
 } finally {
     Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
