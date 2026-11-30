@@ -1282,7 +1282,10 @@ try {
         $skip = 'SKIP P7-53 planted P7-43 finally run: '
         if ($Found -ne 1) { return "$skip$Found Invoke-P753Finally definitions found (want 1)" }
         if (!$Provides) { return "$($skip)Invoke-P753Finally provides no variable" }
-        if ($Reads -ne $Provides) { return "$($skip)the P7-55 finally-variables check failed (reads '$Reads', provided '$Provides')" }
+        # P7-61: the lists compare as sets of names (case-insensitive), not as joined text, so no shared sort order is assumed.
+        $provided = [Collections.Generic.HashSet[string]]::new([string[]]@($Provides -split ',' | Where-Object { $_ }), [StringComparer]::OrdinalIgnoreCase)
+        $read = [Collections.Generic.HashSet[string]]::new([string[]]@($Reads -split ',' | Where-Object { $_ }), [StringComparer]::OrdinalIgnoreCase)
+        if (!$provided.SetEquals($read)) { return "$($skip)the P7-55 finally-variables check failed (reads '$Reads', provided '$Provides')" }
         return $null
     }
     # P7-61: the planted-run gate as one line: calls = Invoke-P753Finally command calls; gated = those inside the else clause
@@ -2334,7 +2337,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '8FD17EFB576560B2FA9251E14F7F5A9E0B00DF724BF53FA9E3A87FFE298CD6C5'; $p751ParagraphLength = 7297
+                    $p751ParagraphSha = '9742E9AAE648C0563A6C7EA5A1A6FCB6CF3AEA75B939274CEE525813E396EEEA'; $p751ParagraphLength = 8430
                     $p751Paragraphs = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith('P7-39..P7-', [StringComparison]::Ordinal) })
                     $p751Bytes = if ($p751Paragraphs.Count -eq 1) { [Text.Encoding]::UTF8.GetBytes($p751Paragraphs[0]) } else { [byte[]]@() }
                     $p751Sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$p751Bytes))
