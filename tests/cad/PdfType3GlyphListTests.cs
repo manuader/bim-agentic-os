@@ -910,7 +910,15 @@ internal static class PdfType3GlyphListTests
             // is skipped whole), and when the code before it ends in ;, {, } or ] or is empty (so a collection-expression
             // line after =, ( or , is code). Stated limit: a collection-expression line right after ;, {, } or ] reads
             // as an attribute. "no comment" is the branch for a signature directly under a blank line (or at the top).
-            static string LastLine(string text) => text[(text.LastIndexOf('\n') + 1)..];
+            // P6-61: CommentAbove strips the source once, line by line (StripLines), and indexes into the stripped lines,
+            // so its cost is linear in the prefix: a line is code in context when it starts and ends in code (the line
+            // above it and itself are not open), the code before a line is the last non-blank stripped line above it, and
+            // a raw signature occurrence is code when its line's run (from the line after the last line above it that
+            // ends in code) stripped up to its end ends with it. Stated limits: the signature is one line, a multi-line
+            // comment or literal is re-stripped once per line it spans (quadratic in that span only), and the comment
+            // text itself is stripped on its own for the "code above" branch. The collection-expression self-tests are
+            // compilable C# ([1, 2]; under a field initializer, and [1, 2] continued by ; on the signature line), and the
+            // stated limit (a collection-expression line right after ; or {) is pinned as an attribute.
             // Read from the end: 1 when the text is one or more whole [...] sections, 0 when a section is still open
             // (its [ is on a line above), -1 otherwise.
             static int AttributeSections(string text)
@@ -928,44 +936,75 @@ internal static class PdfType3GlyphListTests
             }
             static int LineStart(string text, int at) => at <= 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
             // P6-61: the source stripped once, as one stripped line per source line (open marks a line that ends inside a
-            // comment or literal, which the stripper's output joins to the next line).
+            // comment or literal, which the stripper's output joins to the next line). The stripper drops the line breaks
+            // inside a block comment or a multi-line literal, so each line is stripped with the open lines above it (its
+            // run) and a "\n;" probe: the probe survives only when the line ends in code (or a // comment). A run's code
+            // goes on its last line and its open lines are empty, so the copy has the source's line count (self-test).
             static string[] StripLines(string source, out bool[] open)
             {
-                var kept = CodePins.StripCommentsAndLiterals(source).Split('\n');
-                open = new bool[kept.Length];
+                var lines = source.Split('\n');
+                var kept = new string[lines.Length];
+                open = new bool[lines.Length];
+                var run = 0;
+                for (var k = 0; k < lines.Length; k++)
+                {
+                    var text = string.Join("\n", lines, run, k - run + 1);
+                    if (k == lines.Length - 1) { kept[k] = CodePins.StripCommentsAndLiterals(text); break; }
+                    var probe = CodePins.StripCommentsAndLiterals(text + "\n;");
+                    if (!probe.EndsWith("\n;", StringComparison.Ordinal)) { open[k] = true; kept[k] = ""; continue; }
+                    kept[k] = probe[..^2];
+                    run = k + 1;
+                }
                 return kept;
+            }
+            // The last non-whitespace character of the stripped lines above line below, or null when there is none.
+            static char? LastCode(string[] kept, int below)
+            {
+                for (var k = below - 1; k >= 0; k--)
+                {
+                    var trimmed = kept[k].TrimEnd();
+                    if (trimmed.Length > 0) return trimmed[^1];
+                }
+                return null;
             }
             static string Rejoin(string[] kept, bool[] open) => string.Concat(kept.Select((text, k) => k < kept.Length - 1 && !open[k] ? text + "\n" : text));
             static string? CommentAbove(string source, string signature, out string why)
             {
-                var code = new List<int>();
-                for (var at = source.IndexOf(signature, StringComparison.Ordinal); at >= 0; at = source.IndexOf(signature, at + 1, StringComparison.Ordinal))
+                var lines = source.Split('\n');
+                var kept = StripLines(source, out var open);
+                var starts = new int[lines.Length];
+                for (var k = 1; k < lines.Length; k++) starts[k] = starts[k - 1] + lines[k - 1].Length + 1;
+                var code = new List<(int At, int Line)>();
+                var run = 0;
+                for (var k = 0; k < lines.Length; k++)
                 {
-                    if (CodePins.StripCommentsAndLiterals(source[..(at + signature.Length)]).EndsWith(signature, StringComparison.Ordinal)) code.Add(at);
+                    for (var col = lines[k].IndexOf(signature, StringComparison.Ordinal); col >= 0; col = lines[k].IndexOf(signature, col + 1, StringComparison.Ordinal))
+                    {
+                        var upTo = source[starts[run]..(starts[k] + col + signature.Length)];
+                        if (CodePins.StripCommentsAndLiterals(upTo).EndsWith(signature, StringComparison.Ordinal)) code.Add((starts[k] + col, k));
+                    }
+                    if (!open[k]) run = k + 1;
                 }
-                var stripped = Occurrences(CodePins.StripCommentsAndLiterals(source), signature);
+                var stripped = Occurrences(Rejoin(kept, open), signature);
                 if (code.Count != 1) { why = "code x" + I(code.Count); return null; }
                 if (stripped != 1) { why = "stripped x" + I(stripped); return null; }
                 // Attribute lines directly above the signature line are skipped: the comment ends at the first one's text.
-                var end = code[0];
+                var end = code[0].At;
                 var group = "";
-                for (var line = LineStart(source, end); line > 0;)
+                for (var line = code[0].Line - 1; line >= 0; line--)
                 {
-                    var above = LineStart(source, line - 1);
-                    var text = source[above..(line - 1)];
-                    var bare = CodePins.StripCommentsAndLiterals(text);
-                    if (LastLine(CodePins.StripCommentsAndLiterals(source[..(line - 1)])) != bare) break;
+                    if (open[line] || (line > 0 && open[line - 1])) break;
+                    var text = lines[line];
+                    var bare = kept[line];
                     group = bare + "\n" + group;
                     var sections = AttributeSections(group);
                     if (sections < 0) break;
                     if (sections > 0)
                     {
                         if (bare.Trim().Length == 0) break;
-                        var before = CodePins.StripCommentsAndLiterals(source[..above]).TrimEnd();
-                        if (before.Length > 0 && before[^1] is not (';' or '{' or '}' or ']')) break;
-                        end = above + (text.Length - text.TrimStart().Length);
+                        if (LastCode(kept, line) is char before && before is not (';' or '{' or '}' or ']')) break;
+                        end = starts[line] + (text.Length - text.TrimStart().Length);
                     }
-                    line = above;
                 }
                 // The comment starts on the line after the nearest line above it that is empty or whitespace only.
                 var start = LineStart(source, end);
@@ -1009,7 +1048,10 @@ internal static class PdfType3GlyphListTests
                 ("under a comment split by a blank line (stated: the part below it)", "class S\n{\n\n    // part one\n\n    // part two\n" + guardDefinition + "}\n", "    // part two\n    ", "comment"),
                 ("under a block comment holding a blank line (stated: code above)", "class S\n{\n\n    /* part one\n\n       part two */\n" + guardDefinition + "}\n", null, "code above"),
                 ("under a [...] line inside a block comment (P6-59: not an attribute)", "class S\n{\n\n    /* the guard comment\n    [Obsolete]\n    */ private static string? SwallowGuard(string s) => s;\n}\n", "    /* the guard comment\n    [Obsolete]\n    */ ", "comment"),
-                ("under a collection-expression line (P6-59: not an attribute)", "class S\n{\n    private int[] xs =\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", null, "code above"),
+                ("under a collection-expression field initializer (P6-61: compilable, [1, 2]; is code)", "class S\n{\n    private int[] xs =\n\n    // the guard comment\n    [1, 2];\n" + guardDefinition + "}\n", null, "code above"),
+                ("under a collection-expression line after = continued by ; on the signature line (P6-59, P6-61: not an attribute)", "class S\n{\n    private int[] xs =\n\n    // the guard comment\n    [1, 2]\n    ; private static string? SwallowGuard(string s) => s;\n}\n", null, "code above"),
+                ("under a collection-expression line right after ; (P6-61 stated: read as an attribute)", "class S\n{\n    private int x;\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
+                ("under a collection-expression line right after { (P6-61 stated: read as an attribute)", "class S\n{\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a multi-line attribute (P6-59)", "class S\n{\n\n    // the guard comment\n    [MethodImpl(\n        MethodImplOptions.NoInlining)]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("directly under a blank line (P6-59)", "class S\n{\n    private int x;\n\n" + guardDefinition + "}\n", null, "no comment"),
             })
