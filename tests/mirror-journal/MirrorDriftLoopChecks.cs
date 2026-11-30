@@ -2246,15 +2246,15 @@ static class MirrorDriftLoopChecks
         (received.Skip(PerOsRequestsBefore.Length).Take(2).ToArray(), received.Skip(PerOsRequestsBefore.Length + 2).ToArray());
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
-    // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line and
-    // CliQueued from its first, both only when it logged exactly those two (long.MinValue otherwise); Handed the last
-    // write-progress report (-1 with none). The raised-lever pin in MacSelfTestPins replays a seam run that never
-    // reached its lever through it.
+    // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line, only
+    // when it logged exactly those two (long.MinValue otherwise); CliQueued from its first, the CLI's own line, whenever it
+    // logged one (P2-52; long.MinValue with none); Handed the last write-progress report (-1 with none). The raised-lever
+    // pin in MacSelfTestPins replays a seam run that never reached its lever through it.
     static (long SeamQueued, long Handed, long CliQueued) RaisedSeamFields(IReadOnlyList<(int Written, int Total, long Ms)> reports, IReadOnlyList<string> brokenLines,
         Func<string, long> queued) =>
         (brokenLines.Count == 2 ? queued(brokenLines[1]) : long.MinValue,
          reports.Count > 0 ? reports[reports.Count - 1].Written : -1,
-         brokenLines.Count == 2 ? queued(brokenLines[0]) : long.MinValue);
+         brokenLines.Count is 1 or 2 ? queued(brokenLines[0]) : long.MinValue);
 
     // P2-44/P2-45: what a pair of lever records breaks, read from the records themselves: for each lever (raised, then
     // lowered) 'calls=N' when it did not run exactly once and 'error' when it recorded one. The self-tests check it
@@ -3142,8 +3142,10 @@ static class MirrorDriftLoopChecks
     // MacCultureHelpersPinned each kept a regex copy of it before, which cut a '//' or '/*' inside a string literal):
     // CRLF read as LF, a line comment removed up to its newline and a block comment removed but for its newlines, every
     // literal kept as written: regular, verbatim (@, $@, @$) and raw strings (any quote run) and char literals. An
-    // interpolated string's hole is code, read the same way (a literal or comment inside it, a brace pair kept). Limit:
-    // a raw interpolated string's holes are literal text (none in the scanned files).
+    // interpolated string's hole is code, read the same way (a literal or comment inside it, a brace pair kept).
+    // P2-52: a raw interpolated string's holes are code too (with N '$' a run of at least N '{' opens one after its
+    // first run-N braces, and N '}' close it). Limit: a char literal runs to its closing quote or to the end of its line,
+    // so a lone apostrophe (not valid C#) keeps the rest of its line.
     static string MacCode(string source)
     {
         var s = source.Replace("\r\n", "\n");
@@ -3191,16 +3193,32 @@ static class MirrorDriftLoopChecks
     // interpolated one read as code by MacCodeInto.
     static void MacLiteralInto(string s, ref int i, StringBuilder code)
     {
-        var (interpolated, verbatim) = (false, false);
-        for (; s[i] != '"'; i++) { interpolated |= s[i] == '$'; verbatim |= s[i] == '@'; code.Append(s[i]); }
+        var (interpolated, verbatim, dollars) = (false, false, 0);
+        for (; s[i] != '"'; i++) { interpolated |= s[i] == '$'; verbatim |= s[i] == '@'; dollars += s[i] == '$' ? 1 : 0; code.Append(s[i]); }
         var quotes = 0;
         while (i + quotes < s.Length && s[i + quotes] == '"') quotes++;
         if (!verbatim && quotes >= 3)
         {
-            var end = s.IndexOf(new string('"', quotes), i + quotes, StringComparison.Ordinal);
-            var stop = end < 0 ? s.Length : end + quotes;
-            code.Append(s, i, stop - i);
-            i = stop;
+            var close = new string('"', quotes);
+            code.Append(close);
+            i += quotes;
+            while (i < s.Length && !s.AsSpan(i).StartsWith(close, StringComparison.Ordinal))
+            {
+                if (dollars > 0 && s[i] == '{')
+                {
+                    var run = 0;
+                    while (i + run < s.Length && s[i + run] == '{') run++;
+                    code.Append(s, i, run);
+                    i += run;
+                    if (run < dollars) continue;
+                    MacCodeInto(s, ref i, code, hole: true);
+                    for (var k = 0; k < dollars && i < s.Length && s[i] == '}'; k++) { code.Append('}'); i++; }
+                    continue;
+                }
+                code.Append(s[i]);
+                i++;
+            }
+            if (i < s.Length) { code.Append(close); i += quotes; }
             return;
         }
         code.Append('"');
@@ -3229,13 +3247,16 @@ static class MirrorDriftLoopChecks
 
     // P2-51: a method body of MacCode output, found by its signature at class indentation, up to its closing brace at
     // class indentation (exclusive), that brace followed by spaces or tabs only to its newline (a trailing comment,
-    // stripped, leaves them). Limit: an expression-bodied member has no such brace, so its body runs to the next one's.
+    // stripped, leaves them). P2-52: or, first, the next line after the signature's at class indentation that starts
+    // with no brace or white space (the next member), so an expression-bodied member ends at its own last line.
     static string MacBody(string code, string signature)
     {
         var start = code.IndexOf("\n    " + signature, StringComparison.Ordinal);
         if (start < 0) return "";
-        var end = System.Text.RegularExpressions.Regex.Match(code[start..], @"\n    \}[ \t]*\n");
-        return end.Success ? code[start..(start + end.Index)] : code[start..];
+        var lineEnd = code.IndexOf('\n', start + 1);
+        if (lineEnd < 0) return code[start..];
+        var end = System.Text.RegularExpressions.Regex.Match(code[lineEnd..], @"\n    (\}[ \t]*\n|[^ \t\n{}])");
+        return end.Success ? code[start..(lineEnd + end.Index)] : code[start..];
     }
 
     // P2-50: static pin of the macOS culture helpers in this file's code (comments stripped; the searched text is split
@@ -3322,10 +3343,11 @@ static class MirrorDriftLoopChecks
             "stripped=[" + rawStripped.Replace("\n", "\\n") + "]");
 
         // P2-52: MacBody ends an expression-bodied member at the next line at class indentation (not its brace or a
-        // blank or stripped-comment line), so MacBool's body is its own line, not the next method's too.
+        // blank or stripped-comment line), so MacBool's body is its own line (and the blank lines after it, trimmed here),
+        // not the next method's too.
         const string expressionPlant = "\n    static string A() => a\n        + b;\n    static void B()\n    {\n        b();\n    }\n";
         var expressionA = MacBody(MacCode(expressionPlant), "static string A(");
-        var macBoolLines = MacBody(loop, "static string MacBool(").Split('\n').Length - 1;
+        var macBoolLines = MacBody(loop, "static string MacBool(").TrimEnd().Split('\n').Length - 1;
         var splitCalls = Count(live, "PerOsBrokenLines" + "(");
         check(expressionA == "\n    static string A() => a\n        + b;" && macBoolLines == 1 && splitCalls == 1,
             "static pin self-test (P2-52): MacBody ends an expression-bodied member at its last line (MacBool's body is one line), and the live gate splits the fake's log through PerOsBrokenLines (the helper the replaced-line pin replays)",
