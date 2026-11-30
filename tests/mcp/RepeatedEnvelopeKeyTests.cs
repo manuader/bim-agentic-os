@@ -734,8 +734,9 @@ internal static class RepeatedEnvelopeKeyTests
     // P10-56: a null value removes that variable from the child's environment. stderr is read by ReadBounded: at most
     // StderrKeep chars are kept in memory (Stderr), every char is counted (StderrChars), so a long host trace is not held
     // whole; BoundedStderr(Stderr, StderrChars) states the full size. P10-58: on timeout, stderr not read in time is
-    // KilledStderr's marker with no written char counted.
-    internal readonly record struct Launched(byte[] Stdout, string Stderr, int Exit, bool TimedOut, bool KilledExited, TaskStatus Release, long StderrChars);
+    // KilledStderr's marker with no written char counted. P10-62: StderrPairCut records that ReadBounded's cut fell
+    // between the halves of a surrogate pair (the high half dropped, Stderr is then StderrKeep - 1 chars).
+    internal readonly record struct Launched(byte[] Stdout, string Stderr, int Exit, bool TimedOut, bool KilledExited, TaskStatus Release, long StderrChars, bool StderrPairCut);
 
     static Launched Launch(string dll, byte[] stdin, int timeoutMs, int releaseStdinMs, IEnumerable<string> arguments, IReadOnlyDictionary<string, string?>? environment = null)
     {
@@ -771,13 +772,13 @@ internal static class RepeatedEnvelopeKeyTests
             {
                 try { process.Kill(true); } catch (InvalidOperationException) { }
                 var exited = process.WaitForExit(10000);
-                var (written, writtenChars) = KilledStderr(errors, 5000);
-                return new Launched([], written, -1, true, exited, Ended(), writtenChars);
+                var (written, writtenChars, writtenCut) = KilledStderr(errors, 5000);
+                return new Launched([], written, -1, true, exited, Ended(), writtenChars, writtenCut);
             }
             process.WaitForExit();
             reading.Wait();
-            var (kept, chars) = errors.Result;
-            return new Launched(collected.ToArray(), kept, process.ExitCode, false, true, Ended(), chars);
+            var (kept, chars, pairCut) = errors.Result;
+            return new Launched(collected.ToArray(), kept, process.ExitCode, false, true, Ended(), chars, pairCut);
         }
         finally { release.Cancel(); }
     }
@@ -799,7 +800,8 @@ internal static class RepeatedEnvelopeKeyTests
     }
 
     // P10-56: reads a stream to its end, keeping at most keep chars (the head) and counting every char.
-    internal static async Task<(string Kept, long Chars)> ReadBounded(TextReader reader, int keep)
+    // P10-62: PairCut records that the cut dropped a high half (so a kept keep - 1 is told from a short ASCII head).
+    internal static async Task<(string Kept, long Chars, bool PairCut)> ReadBounded(TextReader reader, int keep)
     {
         var kept = new System.Text.StringBuilder();
         var buffer = new char[4096];
@@ -812,33 +814,54 @@ internal static class RepeatedEnvelopeKeyTests
         }
         // P10-58: a cut between the two halves of a surrogate pair (inside one read or between reads) drops the high half
         // too, so the kept head never ends on a lone high surrogate (it is then keep - 1 chars); every char is still counted.
-        if (chars > kept.Length && kept.Length > 0 && char.IsHighSurrogate(kept[kept.Length - 1])) kept.Length--;
-        return (kept.ToString(), chars);
+        var pairCut = chars > kept.Length && kept.Length > 0 && char.IsHighSurrogate(kept[kept.Length - 1]);
+        if (pairCut) kept.Length--;
+        return (kept.ToString(), chars, pairCut);
     }
 
     // P10-60: the kept head's length as ReadBounded leaves it: all chars when they fit, else keep chars, or keep - 1
     // when the cut fell between the halves of a surrogate pair (the high half dropped); never a lone high surrogate last.
-    internal static bool KeptHeadOk(string kept, long chars, int keep) =>
-        chars >= kept.Length && (chars > keep ? kept.Length == keep || kept.Length == keep - 1 : kept.Length == chars)
+    // P10-62: keep - 1 only when pairCut (ReadBounded's recorded PairCut) says the cut fell on a pair: an ASCII head of
+    // keep - 1 with no pair cut recorded is wrong, and so is keep chars with one recorded; no pair cut when all fit.
+    internal static bool KeptHeadOk(string kept, long chars, int keep, bool pairCut) =>
+        chars >= kept.Length && (chars > keep ? kept.Length == (pairCut ? keep - 1 : keep) : kept.Length == chars && !pairCut)
         && !(chars > kept.Length && kept.Length > 0 && char.IsHighSurrogate(kept[^1]));
 
     // P10-60: the declarations of a local named name in code (comments removed): every one is a using declaration
     // (using var name =, or using with the type), and there is at least one.
+    // P10-62: a declaration is the name (a whole word; literals are kept, so a planted snippet starts each name at a
+    // literal's opening quote, which is not a type) after a type
+    // (TypeBefore, as for Start: an identifier other than a call keyword or out, a generic close >, an array ], a
+    // nullable ?) and before =, ;, , or ) (an initializer, none, a further declarator, a pattern or catch variable), so
+    // a nullable, generic or array type and a declaration with no initializer count. It is a using declaration when its
+    // statement (from the previous ;, { or }) starts with using (or await using) not followed by (; a using statement
+    // using (var name = ...) is not one. Stated limits: a second declarator (using var a = x, name = y) and a
+    // deconstruction (var (a, name) = ...) are not seen (a comparison a > name; is not a declaration: GenericClose).
+    static readonly System.Text.RegularExpressions.Regex UsingStatementStart = new(@"\A(?:await\s+)?using\s+(?!\(|static\b)");
     static bool UsingDeclared(string source, string name)
     {
         var code = DocUpdateLinkTests.CodeOf(source);
-        var declarations = System.Text.RegularExpressions.Regex.Matches(code,
-            @"(?<using>\busing\s+)?\b(?:var|[A-Za-z_][A-Za-z0-9_]*)\s+" + System.Text.RegularExpressions.Regex.Escape(name) + @"\s*=(?![=>])");
-        return declarations.Count > 0 && declarations.All(found => found.Groups["using"].Success);
+        var declarations = 0;
+        foreach (System.Text.RegularExpressions.Match found in System.Text.RegularExpressions.Regex.Matches(code,
+            @"(?<![A-Za-z0-9_@])" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?![A-Za-z0-9_])\s*(?:=(?![=>])|[;,)])"))
+        {
+            if (!TypeBefore(code, found.Index, OutKeyword)) continue;
+            declarations++;
+            var start = code.LastIndexOfAny(StatementEnds, found.Index) + 1;
+            if (!UsingStatementStart.IsMatch(code[start..found.Index].Trim())) return false;
+        }
+        return declarations > 0;
     }
+    static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
+    static readonly char[] StatementEnds = ['{', '}', ';'];
 
     // P10-58: the stderr of a killed child, waited for at most waitMs. When it was not read in time the text is the
     // StderrNotRead marker and no char is counted as written (the marker is not the child's output).
     internal const string StderrNotRead = "<stderr not read>";
-    internal static (string Text, long Chars) KilledStderr(Task<(string Kept, long Chars)> errors, int waitMs)
+    internal static (string Text, long Chars, bool PairCut) KilledStderr(Task<(string Kept, long Chars, bool PairCut)> errors, int waitMs)
     {
         try { if (errors.Wait(waitMs)) return errors.Result; } catch (AggregateException) { }
-        return (StderrNotRead, 0);
+        return (StderrNotRead, 0, false);
     }
 
     // P10-58: the temporary repository roots the L4 parity case runs from (P10-52: a copy of the Release CLI folder under
@@ -959,33 +982,55 @@ internal static class RepeatedEnvelopeKeyTests
     // skipped) is followed by a body {, => or ; so a ternary with no space before ? (ready? Start(i) : null) is a call;
     // ref and the LINQ query keywords (where, select, orderby, group, by, on, equals) and do also precede a call.
     // Stated limit: a comparison a > Start(i); ending a statement still reads as a declaration (not counted).
+    // P10-62: that limit is fixed: a > is a generic close only when a matching < opens it earlier in the same type
+    // (GenericClose), so a comparison a > Start(i); is a call (counted) and a generic or tuple return type stays one.
     static readonly HashSet<string> CallKeywords = new(StringComparer.Ordinal)
     {
         "return", "await", "throw", "in", "else", "case", "when", "and", "or", "not", "is", "yield",
         "ref", "do", "where", "select", "orderby", "group", "by", "on", "equals",
     };
-    internal static bool StartDeclared(string code, int index)
+    internal static bool StartDeclared(string code, int index) => TypeBefore(code, index, null) && BodyFollows(code, code.IndexOf('(', index));
+
+    // P10-62: the token before index (whitespace skipped) ends a type: an identifier other than a call keyword (or one of
+    // extra), a generic close > that GenericClose matches, an array ], or a nullable ? right after a type.
+    static bool TypeBefore(string code, int index, HashSet<string>? extra)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
         var at = index - 1;
         while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
         if (at < 0) return false;
         var before = code[at];
-        bool typeBefore;
-        if (before == '?') typeBefore = at > 0 && (Word(code[at - 1]) || code[at - 1] == '>' || code[at - 1] == ']');
-        else if (before == ']') typeBefore = true;
-        else if (before == '>') typeBefore = at > 0 && code[at - 1] != '=' && code[at - 1] != '-';
-        else if (!Word(before)) typeBefore = false;
-        else
+        if (before == '?') return at > 0 && (Word(code[at - 1]) || code[at - 1] == '>' || code[at - 1] == ']');
+        if (before == ']') return true;
+        if (before == '>') return at > 0 && code[at - 1] != '=' && code[at - 1] != '-' && GenericClose(code, at);
+        if (!Word(before)) return false;
+        var end = at + 1;
+        while (at >= 0 && Word(code[at])) at--;
+        var word = code[(at + 1)..end];
+        return !CallKeywords.Contains(word) && !(extra?.Contains(word) ?? false);
+    }
+
+    // P10-62: the > at close is closed by a matching < before it, reading back only through what a type argument list
+    // holds (identifiers, whitespace, , . ? [ ] ( ) : @ and nested < >); an operator, =, ;, { or } first means it is
+    // not (a comparison).
+    static bool GenericClose(string code, int close)
+    {
+        var depth = 0;
+        for (var at = close; at >= 0; at--)
         {
-            var end = at + 1;
-            while (at >= 0 && Word(code[at])) at--;
-            typeBefore = !CallKeywords.Contains(code[(at + 1)..end]);
+            var c = code[at];
+            if (c == '>') depth++;
+            else if (c == '<') { if (--depth == 0) return true; }
+            else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or ',' or '.' or '?' or '[' or ']' or '(' or ')' or ':' or '@')) return false;
         }
-        return typeBefore && BodyFollows(code, code.IndexOf('(', index));
+        return false;
     }
 
     // P10-60: after the paren list opened at open (its matching close paren), the next token is a body {, => or ;.
+    // P10-62: code is CodeOf output, which removes comments but keeps every literal, so a literal holding a paren does
+    // reach this scan: each literal is skipped by CodeOf's own grammar (LiteralEnd: char, regular with \ escapes,
+    // verbatim with "" escapes, raw with a run of three or more quotes; an interpolated literal by the same rules, its
+    // holes included). Stated limit, as in CodeOf: a quoted literal inside an interpolation hole ends it early.
     static bool BodyFollows(string code, int open)
     {
         if (open < 0) return false;
@@ -996,7 +1041,7 @@ internal static class RepeatedEnvelopeKeyTests
             var c = code[at];
             if (c == '"' || c == '\'')
             {
-                for (at++; at < code.Length && code[at] != c; at++) if (code[at] == '\\') at++;
+                at = LiteralEnd(code, at) - 1;
                 continue;
             }
             if (c == '(') depth++;
@@ -1006,6 +1051,33 @@ internal static class RepeatedEnvelopeKeyTests
         for (at++; at < code.Length && char.IsWhiteSpace(code[at]); at++) { }
         if (at >= code.Length) return false;
         return code[at] == '{' || code[at] == ';' || (code[at] == '=' && at + 1 < code.Length && code[at + 1] == '>');
+    }
+
+    // P10-62: the index just after the literal whose opening quote is at start, by DocUpdateLinkTests.CodeOf's grammar.
+    static int LiteralEnd(string code, int start)
+    {
+        var i = start + 1;
+        if (code[start] == '\'')
+        {
+            while (i < code.Length && code[i] != '\'' && code[i] != '\n') i += code[i] == '\\' ? 2 : 1;
+            return Math.Min(code.Length, i + 1);
+        }
+        var j = start - 1;
+        while (j >= 0 && code[j] == '$') j--;
+        if (j >= 0 && code[j] == '@')
+        {
+            while (i < code.Length && !(code[i] == '"' && (i + 1 >= code.Length || code[i + 1] != '"'))) i += code[i] == '"' ? 2 : 1;
+            return Math.Min(code.Length, i + 1);
+        }
+        var run = 0;
+        while (start + run < code.Length && code[start + run] == '"') run++;
+        if (run >= 3)
+        {
+            var close = code.IndexOf(new string('"', run), start + run, StringComparison.Ordinal);
+            return close < 0 ? code.Length : close + run;
+        }
+        while (i < code.Length && code[i] != '"' && code[i] != '\n') i += code[i] == '\\' ? 2 : 1;
+        return Math.Min(code.Length, i + 1);
     }
 
     static async Task ReleaseAfter(Stream input, int delayMs, CancellationToken token)
@@ -1268,7 +1340,7 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-58: a new map at each use (Traced()), so no local, field or closure holds the environment (structural
             // check below: EnvironmentFields over this file's types, compiler closures included).
             static Dictionary<string, string?> Traced() => new(StringComparer.Ordinal) { ["COREHOST_TRACE"] = "1", ["COREHOST_TRACEFILE"] = null };
-            (string Stdout, int Exit, string Stderr, TaskStatus Release, long StderrChars) Cli(string dll, IReadOnlyDictionary<string, string?>? environment, int timeoutMs, int releaseStdinMs, params string[] arguments)
+            (string Stdout, int Exit, string Stderr, TaskStatus Release, long StderrChars, bool StderrPairCut) Cli(string dll, IReadOnlyDictionary<string, string?>? environment, int timeoutMs, int releaseStdinMs, params string[] arguments)
             {
                 launches++;
                 var launched = Launch(dll, [], timeoutMs, releaseStdinMs, arguments, environment);
@@ -1276,7 +1348,7 @@ internal static class RepeatedEnvelopeKeyTests
                     throw new TimeoutException("CLI timed out after " + timeoutMs.ToString(CultureInfo.InvariantCulture) + " ms, killed (exited " + launched.KilledExited
                         + "), stdin release task " + launched.Release + ": " + string.Join(" ", arguments) + " | stderr " + BoundedStderr(launched.Stderr, launched.StderrChars));
                 using var reader = new StreamReader(new MemoryStream(launched.Stdout), new System.Text.UTF8Encoding(false));
-                return (reader.ReadToEnd().TrimEnd('\r', '\n'), launched.Exit, launched.Stderr, launched.Release, launched.StderrChars);
+                return (reader.ReadToEnd().TrimEnd('\r', '\n'), launched.Exit, launched.Stderr, launched.Release, launched.StderrChars, launched.StderrPairCut);
             }
             var surrogateProject = head + "\"Elements\":[],\"\\ud800\":1}";
             var surrogateElement = head + "\"Elements\":[" + plain[..^1] + ",\"\\udc00\":1}]}";
@@ -1315,7 +1387,7 @@ internal static class RepeatedEnvelopeKeyTests
             // the L4 label self-test reads the label the L4 case actually uses; l4Label replaces it for the mutant
             // self-test only. policyText is planted in L4's temporary repository root (malformed-file self-test). A CLI
             // timeout is a failing entry carrying the timeout message (with the child's stderr), not a crash of the run.
-            (List<string> Failing, List<string> Measured, int Launches, List<string> Labels, List<string> Stderrs, List<long> StderrChars) Parity(string dll, Func<string, string> handle, Action<bool, string> sink,
+            (List<string> Failing, List<string> Measured, int Launches, List<string> Labels, List<string> Stderrs, List<long> StderrChars, List<bool> StderrPairCuts) Parity(string dll, Func<string, string> handle, Action<bool, string> sink,
                 string[]? only = null, string? l4Label = null, string? policyText = null, bool trace = false)
             {
                 // P10-60: a plain local of Parity, read only by the Cli call in the loop below. No lambda or local function
@@ -1326,6 +1398,7 @@ internal static class RepeatedEnvelopeKeyTests
                 var measured = new List<string>();
                 var stderrs = new List<string>();
                 var stderrChars = new List<long>();
+                var stderrPairCuts = new List<bool>();
                 var launchesBefore = launches;
                 var cliWork = Path.Combine(Path.GetTempPath(), "p10-46-cli-" + Guid.NewGuid().ToString("N"));
                 Directory.CreateDirectory(cliWork);
@@ -1343,7 +1416,7 @@ internal static class RepeatedEnvelopeKeyTests
                     var labels = parity.Select(entry => entry.Label).ToList();
                     var exists = File.Exists(dll);
                     sink(exists, "CLI parity precondition: the Release Bim.Cli.dll exists, else no CLI process is launched | " + dll);
-                    if (!exists) return (failing, measured, 0, labels, stderrs, stderrChars);
+                    if (!exists) return (failing, measured, 0, labels, stderrs, stderrChars, stderrPairCuts);
                     foreach (var (label, line, arguments, prefix, isolated) in parity)
                     {
                         if (only is not null && !only.Contains(label, StringComparer.Ordinal)) continue;
@@ -1366,11 +1439,13 @@ internal static class RepeatedEnvelopeKeyTests
                         string stdout, stderr;
                         int exit;
                         long chars;
-                        try { (stdout, exit, stderr, _, chars) = Cli(caseDll, environment, 120000, 0, arguments); }
-                        catch (TimeoutException error) { (stdout, exit, stderr, chars) = ("<" + error.Message + ">", -1, "", 0); }
+                        bool pairCut;
+                        try { (stdout, exit, stderr, _, chars, pairCut) = Cli(caseDll, environment, 120000, 0, arguments); }
+                        catch (TimeoutException error) { (stdout, exit, stderr, chars, pairCut) = ("<" + error.Message + ">", -1, "", 0, false); }
                         var policyState = casePolicy is not null && File.Exists(casePolicy) ? "planted" : "absent";
                         stderrs.Add(stderr);
                         stderrChars.Add(chars);
+                        stderrPairCuts.Add(pairCut);
                         string? text = null;
                         bool? isError = null;
                         try
@@ -1389,7 +1464,7 @@ internal static class RepeatedEnvelopeKeyTests
                     sink(failing.Count == 0,
                         "CLI parity: a nested lone-surrogate name on validate/diff answers the same System.Text.Json 8 message as the CLI, and on revit_query_elements (L4) the same envelope_invalid as CLI revit-command on the same envelope (MCP text == CLI stdout, isError == non-zero exit, no transport send per case; shared P10-43-class runtime-message text) | failing "
                         + string.Join(", ", failing) + " | " + string.Join(" ; ", measured));
-                    return (failing, measured, launches - launchesBefore, labels, stderrs, stderrChars);
+                    return (failing, measured, launches - launchesBefore, labels, stderrs, stderrChars, stderrPairCuts);
                 }
                 finally
                 {
@@ -1445,10 +1520,13 @@ internal static class RepeatedEnvelopeKeyTests
             var plantedErr = planted.Stderrs.Count == 1 ? planted.Stderrs[0] : "";
             // P10-56: the kept text is at most StderrKeep chars, its full size counted and stated.
             var plantedChars = planted.StderrChars.Count == 1 ? planted.StderrChars[0] : -1;
+            // P10-62: the kept length is keep chars when the text was longer, or keep - 1 only when ReadBounded recorded a
+            // cut on a surrogate pair (StderrPairCuts); an ASCII head of keep - 1 with no pair cut recorded reds.
+            var plantedCut = planted.StderrPairCuts.Count == 1 && planted.StderrPairCuts[0];
             var plantedOk = plantedSinks.Count == 2 && plantedSinks[0].Ok && !plantedSinks[1].Ok && planted.Failing.Count == 1 && planted.Failing[0] == "L2"
                 && planted.Measured.Count == 1 && planted.Measured[0].StartsWith("FAIL L2 (sends 1) ", StringComparison.Ordinal)
                 && plantedErr.Contains("Tracing enabled", StringComparison.Ordinal) && plantedErr.Length <= StderrKeep
-                && KeptHeadOk(plantedErr, plantedChars, StderrKeep)
+                && KeptHeadOk(plantedErr, plantedChars, StderrKeep, plantedCut)
                 && planted.Measured[0].EndsWith(" stderr " + BoundedStderr(plantedErr, plantedChars), StringComparison.Ordinal)
                 && planted.Launches == 1;
             selfTest.Add((plantedOk ? "ok" : "FAIL") + " a send planted in L2 (failing " + string.Join(", ", planted.Failing) + "; " + string.Join(" ; ", planted.Measured.Select(entry => entry[..Math.Min(30, entry.Length)]))
@@ -1464,7 +1542,7 @@ internal static class RepeatedEnvelopeKeyTests
                 if (!exists) return (false, true, "not run: no " + dll);
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 string timeout;
-                try { var (stdout, exit, _, _, _) = Cli(dll, Traced(), 3000, 30000); timeout = "returned exit " + exit.ToString(CultureInfo.InvariantCulture) + " stdout " + stdout; }
+                try { var (stdout, exit, _, _, _, _) = Cli(dll, Traced(), 3000, 30000); timeout = "returned exit " + exit.ToString(CultureInfo.InvariantCulture) + " stdout " + stdout; }
                 catch (TimeoutException error) { timeout = error.Message; }
                 var waited = clock.ElapsedMilliseconds;
                 // P10-52: the timeout message ends with the killed child's stderr (bounded). P10-54: the text itself: the child
@@ -1546,7 +1624,7 @@ internal static class RepeatedEnvelopeKeyTests
             var formsWrong = startForms.Where(form => ProcessStarts(form.Snippet) != form.Expected)
                 .Select(form => form.Snippet + " => " + ProcessStarts(form.Snippet).ToString(CultureInfo.InvariantCulture) + " (expected " + form.Expected.ToString(CultureInfo.InvariantCulture) + ")").ToList();
             var formsOk = formsWrong.Count == 0;
-            selfTest.Add((formsOk ? "ok" : "FAIL") + " the start count recognises both start forms (the Start call and the constructor, also target-typed into a declared Process variable) with and without the namespace, also through a using alias of Process and a using static Process Start call, not ProcessStartInfo, comments or (P10-58) a declaration of a method named Start (a type, generic, array or nullable type before the name); not recognised: a namespace alias before Process in a constructor, a target-typed constructor assigned to an untyped or earlier-declared variable; over-counted: a bare Start call of another type's static method in a file with using static Process, and under-counted: a comparison a > Start call ending a statement; (P10-60) counted: a ternary Start call with no space before the question mark, a Start call after ref or a LINQ query keyword ("
+            selfTest.Add((formsOk ? "ok" : "FAIL") + " the start count recognises both start forms (the Start call and the constructor, also target-typed into a declared Process variable) with and without the namespace, also through a using alias of Process and a using static Process Start call, not ProcessStartInfo, comments or (P10-58) a declaration of a method named Start (a type, generic, array or nullable type before the name); not recognised: a namespace alias before Process in a constructor, a target-typed constructor assigned to an untyped or earlier-declared variable; over-counted: a bare Start call of another type's static method in a file with using static Process, and (P10-62, fixed) a comparison a > Start call ending a statement is counted (no matching generic open), literals in a parameter list read by CodeOf's grammar; (P10-60) counted: a ternary Start call with no space before the question mark, a Start call after ref or a LINQ query keyword ("
                 + startForms.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", formsWrong) + ")");
             // P10-52: the L4 label the parity case actually uses (from the case table), and a mutant table with a plain L4
             // label (missing dll: no launch) that must red the same predicate.
@@ -1565,7 +1643,7 @@ internal static class RepeatedEnvelopeKeyTests
             bool failedOk;
             try
             {
-                var (failedOut, failedExit, failedErr, _, failedChars) = Cli(Path.Combine(root, "p10-52-absent", "Bim.Cli.dll"), null, 60000, 0);
+                var (failedOut, failedExit, failedErr, _, failedChars, _) = Cli(Path.Combine(root, "p10-52-absent", "Bim.Cli.dll"), null, 60000, 0);
                 var part = CliPart(failedOut, failedExit, failedErr, failedChars, failedExit != 0);
                 failedOk = failedExit != 0 && failedErr.Trim().Length > 0 && part.Contains(" stderr " + BoundedStderr(failedErr, failedChars), StringComparison.Ordinal);
                 failedLaunch = part;
@@ -1586,7 +1664,7 @@ internal static class RepeatedEnvelopeKeyTests
                     var input = Path.Combine(normalWork, "project.json");
                     File.WriteAllText(input, surrogateProject);
                     var clock = System.Diagnostics.Stopwatch.StartNew();
-                    var (normalOut, normalExit, _, normalRelease, _) = Cli(cliDll, null, 120000, 30000, "validate", input);
+                    var (normalOut, normalExit, _, normalRelease, _, _) = Cli(cliDll, null, 120000, 30000, "validate", input);
                     var waited = clock.ElapsedMilliseconds;
                     normalOk = normalRelease == TaskStatus.Canceled && normalOut.StartsWith(ConvertedPrefix, StringComparison.Ordinal) && waited < 20000;
                     normalEntry = "release task " + normalRelease + ", exit " + normalExit.ToString(CultureInfo.InvariantCulture) + ", " + waited.ToString(CultureInfo.InvariantCulture) + " ms";
@@ -1612,8 +1690,8 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-56: ReadBounded keeps at most keep chars and counts all of them; BoundedStderr states the full size.
             string keptLong, keptShort;
             long charsLong, charsShort;
-            using (var longReader = new StringReader(new string('t', StderrKeep * 3))) { (keptLong, charsLong) = ReadBounded(longReader, StderrKeep).GetAwaiter().GetResult(); }
-            using (var shortReader = new StringReader("short")) { (keptShort, charsShort) = ReadBounded(shortReader, StderrKeep).GetAwaiter().GetResult(); }
+            using (var longReader = new StringReader(new string('t', StderrKeep * 3))) { (keptLong, charsLong, _) = ReadBounded(longReader, StderrKeep).GetAwaiter().GetResult(); }
+            using (var shortReader = new StringReader("short")) { (keptShort, charsShort, _) = ReadBounded(shortReader, StderrKeep).GetAwaiter().GetResult(); }
             var keepOk = keptLong.Length == StderrKeep && charsLong == StderrKeep * 3L && keptShort == "short" && charsShort == 5
                 && BoundedStderr(keptLong, charsLong).EndsWith("...(" + (StderrKeep * 3).ToString(CultureInfo.InvariantCulture) + " chars)", StringComparison.Ordinal)
                 && BoundedStderr("short", 5) == "short";
@@ -1679,34 +1757,40 @@ internal static class RepeatedEnvelopeKeyTests
             const string SurrogatePair = "\U0001F600";
             string keptCut, keptWhole, keptSmall;
             long charsCut, charsWhole, charsSmall;
-            using (var cutReader = new StringReader(new string('t', StderrKeep - 1) + SurrogatePair + "tail")) { (keptCut, charsCut) = ReadBounded(cutReader, StderrKeep).GetAwaiter().GetResult(); }
-            using (var wholeReader = new StringReader(new string('t', StderrKeep - 2) + SurrogatePair + "tail")) { (keptWhole, charsWhole) = ReadBounded(wholeReader, StderrKeep).GetAwaiter().GetResult(); }
-            using (var smallReader = new StringReader("ab" + SurrogatePair + "c")) { (keptSmall, charsSmall) = ReadBounded(smallReader, 3).GetAwaiter().GetResult(); }
+            bool pairCutCut, pairCutWhole, pairCutSmall;
+            using (var cutReader = new StringReader(new string('t', StderrKeep - 1) + SurrogatePair + "tail")) { (keptCut, charsCut, pairCutCut) = ReadBounded(cutReader, StderrKeep).GetAwaiter().GetResult(); }
+            using (var wholeReader = new StringReader(new string('t', StderrKeep - 2) + SurrogatePair + "tail")) { (keptWhole, charsWhole, pairCutWhole) = ReadBounded(wholeReader, StderrKeep).GetAwaiter().GetResult(); }
+            using (var smallReader = new StringReader("ab" + SurrogatePair + "c")) { (keptSmall, charsSmall, pairCutSmall) = ReadBounded(smallReader, 3).GetAwaiter().GetResult(); }
             static string LastOf(string text) => text.Length == 0 ? "<empty>" : "U+" + ((int)text[^1]).ToString("X4", CultureInfo.InvariantCulture);
             var cutOk = keptCut == new string('t', StderrKeep - 1) && charsCut == StderrKeep + 5L
                 && keptWhole == new string('t', StderrKeep - 2) + SurrogatePair && charsWhole == StderrKeep + 4L
-                && keptSmall == "ab" && charsSmall == 5;
+                && keptSmall == "ab" && charsSmall == 5 && pairCutCut && !pairCutWhole && pairCutSmall;
             selfTest.Add((cutOk ? "ok" : "FAIL") + " the kept stderr head never ends on a lone high surrogate (cut between reads: kept " + keptCut.Length.ToString(CultureInfo.InvariantCulture)
                 + " chars ending " + LastOf(keptCut) + " of " + charsCut.ToString(CultureInfo.InvariantCulture) + "; pair kept whole: " + keptWhole.Length.ToString(CultureInfo.InvariantCulture)
                 + " ending " + LastOf(keptWhole) + "; cut inside a read, keep 3: kept " + keptSmall.Length.ToString(CultureInfo.InvariantCulture) + " ending " + LastOf(keptSmall)
-                + " of " + charsSmall.ToString(CultureInfo.InvariantCulture) + ")");
+                + " of " + charsSmall.ToString(CultureInfo.InvariantCulture) + "; P10-62 pair cut recorded: " + pairCutCut + ", " + pairCutWhole + ", " + pairCutSmall + ")");
             // P10-60: BoundedStderr cuts at StderrBound by the same rule as ReadBounded: a cut between the halves of a
             // surrogate pair drops the high half too (StderrBound - 1 chars kept); a pair kept whole before the cut stays;
             // well-formed text (ASCII) reads as before. The planted-L2 check (KeptHeadOk) accepts keep - 1 kept chars when
             // ReadBounded's cut fell on a pair (the dropped high half), and nothing shorter.
+            // P10-62: only when that pair cut is recorded (ReadBounded's PairCut): an ASCII head of keep - 1 with none
+            // recorded reds, keep chars with one recorded reds, and a short text that fit records none.
             var boundCut = BoundedStderr(new string('e', StderrBound - 1) + SurrogatePair + "tail");
             var boundWhole = BoundedStderr(new string('e', StderrBound - 2) + SurrogatePair + "tail");
             var boundAscii = BoundedStderr(new string('e', 5000), 9000);
             var boundPairOk = boundCut == new string('e', StderrBound - 1) + "...(" + (StderrBound + 5).ToString(CultureInfo.InvariantCulture) + " chars)"
                 && boundWhole == new string('e', StderrBound - 2) + SurrogatePair + "...(" + (StderrBound + 4).ToString(CultureInfo.InvariantCulture) + " chars)"
                 && boundAscii == new string('e', StderrBound) + "...(9000 chars)" && BoundedStderr(SurrogatePair) == SurrogatePair;
-            var keptHeadOk = KeptHeadOk(new string('t', StderrKeep), StderrKeep + 9L, StderrKeep) && !KeptHeadOk(new string('t', StderrKeep - 1), StderrKeep + 9L, StderrKeep)
-                && !KeptHeadOk(new string('t', StderrKeep - 2), StderrKeep + 9L, StderrKeep) && !KeptHeadOk(new string('t', StderrKeep - 1) + "\ud83d", StderrKeep + 9L, StderrKeep)
-                && KeptHeadOk("short", 5, StderrKeep) && !KeptHeadOk("shor", 5, StderrKeep);
+            var keptHeadOk = KeptHeadOk(new string('t', StderrKeep), StderrKeep + 9L, StderrKeep, false) && !KeptHeadOk(new string('t', StderrKeep - 1), StderrKeep + 9L, StderrKeep, false)
+                && !KeptHeadOk(new string('t', StderrKeep - 2), StderrKeep + 9L, StderrKeep, false) && !KeptHeadOk(new string('t', StderrKeep - 1) + "\ud83d", StderrKeep + 9L, StderrKeep, false)
+                && KeptHeadOk("short", 5, StderrKeep, false) && !KeptHeadOk("shor", 5, StderrKeep, false)
+                && KeptHeadOk(new string('t', StderrKeep - 1), StderrKeep + 9L, StderrKeep, true) && !KeptHeadOk(new string('t', StderrKeep), StderrKeep + 9L, StderrKeep, true)
+                && !KeptHeadOk(new string('t', StderrKeep - 2), StderrKeep + 9L, StderrKeep, true) && !KeptHeadOk("short", 5, StderrKeep, true)
+                && KeptHeadOk(keptCut, charsCut, StderrKeep, pairCutCut);
             static string Tail(string text) => text.Length <= 24 ? text : "..." + text[^24..];
             selfTest.Add((boundPairOk && keptHeadOk ? "ok" : "FAIL") + " the bounded stderr never splits a surrogate pair at " + StderrBound.ToString(CultureInfo.InvariantCulture)
                 + " (cut on a pair: " + Tail(boundCut) + " ending at " + LastOf(boundCut[..boundCut.IndexOf("...(", StringComparison.Ordinal)]) + "; pair kept whole: " + Tail(boundWhole)
-                + "; ASCII: " + Tail(boundAscii) + "), the planted-L2 kept-length check accepts keep - 1 after a pair cut and nothing shorter: " + keptHeadOk);
+                + "; ASCII: " + Tail(boundAscii) + "), the planted-L2 kept-length check accepts keep - 1 only after a recorded pair cut (an ASCII keep - 1 with none recorded reds) and nothing shorter: " + keptHeadOk);
             // P10-60: the shared isolated cache stays a using declaration (structural pin on this file's source: every
             // declaration of that local is using var), self-tested on a planted plain declaration and a planted using one.
             var isolatedPinned = UsingDeclared(ownSource, "isolated" + "Roots");
@@ -1736,8 +1820,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + reachPlanted.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", reachWrong) + ")");
             // P10-58: a killed child's stderr not read in time is the marker with no written char counted (the timeout
             // message then shows the marker alone, no char count); stderr read in time is returned as read.
-            var notRead = KilledStderr(new TaskCompletionSource<(string Kept, long Chars)>().Task, 50);
-            var readInTime = KilledStderr(Task.FromResult(("trace", 5L)), 50);
+            var notRead = KilledStderr(new TaskCompletionSource<(string Kept, long Chars, bool PairCut)>().Task, 50);
+            var readInTime = KilledStderr(Task.FromResult(("trace", 5L, false)), 50);
             var markerOk = notRead.Text == StderrNotRead && notRead.Chars == 0 && BoundedStderr(notRead.Text, notRead.Chars) == StderrNotRead
                 && readInTime.Text == "trace" && readInTime.Chars == 5;
             selfTest.Add((markerOk ? "ok" : "FAIL") + " a killed child's unread stderr counts no written chars (not read: " + notRead.Text + " " + notRead.Chars.ToString(CultureInfo.InvariantCulture)
@@ -1748,7 +1832,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
                 + "; P10-58: the isolated copy removed in a finally (planted throw) and keyed by source dll, no lone high surrogate at the kept cut, a method declaration named Start not counted, an unread killed stderr counts no chars, no field or closure holds an environment (structural)"
-                + "; P10-60: the bounded stderr keeps surrogate pairs whole, the planted-L2 kept length accepts a pair cut, a ternary, ref or LINQ Start call counted, the shared isolated cache a using declaration (structural) | "
+                + "; P10-60: the bounded stderr keeps surrogate pairs whole, the planted-L2 kept length accepts a pair cut, a ternary, ref or LINQ Start call counted, the shared isolated cache a using declaration (structural)"
+                + "; P10-62: keep - 1 kept only after a recorded pair cut, nullable/generic/array/no-initializer plain declarations of the shared cache red, parameter-list literals by CodeOf's grammar, a comparison a > Start call counted | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
