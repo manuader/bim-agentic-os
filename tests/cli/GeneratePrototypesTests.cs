@@ -2974,6 +2974,7 @@ internal static class GeneratePrototypesTests
         "if", "for", "foreach", "while", "do", "switch", "catch", "when", "using", "lock", "return", "throw", "nameof", "typeof", "sizeof",
         "default", "checked", "unchecked", "fixed", "new", "base", "this", "await", "is", "as", "in", "out", "ref", "var", "stackalloc",
         "else", "yield", "case", "not", "and", "or", "with", "goto", "get", "set", "async", "static",
+        "where", "select", "orderby", "group", "by", "on", "equals",
     };
     // P7-48: the modifiers a lambda head may start with.
     static readonly HashSet<string> LambdaModifiers = new(StringComparer.Ordinal) { "async", "static" };
