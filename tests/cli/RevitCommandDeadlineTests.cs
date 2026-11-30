@@ -972,6 +972,36 @@ internal static class RevitCommandDeadlineTests
         catch (InvalidOperationException error) { return "threw " + error.Message; }
     }
 
+    // P1-53: "" when the stated pins hold, read from comment lines only (trimmed text starting with "//"): the file header
+    // (the lines before the first line that is not empty, a using or a comment) has a '//   P1-51: ' line; the comment
+    // over RetitledPrefix says the live check is authoritative; the comment over DeadlineSourceScan's maskPasses names
+    // the CommentsBlanked and CodeMask callers and the difference reading; RetitleProblem cuts at RetitleQuoteChars.
+    static string StatedCommentProblems(string self, string scan)
+    {
+        static string CommentAbove(string[] lines, string declaration)
+        {
+            var at = Array.FindIndex(lines, line => line.Trim() == declaration);
+            var start = at;
+            while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
+            return at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim().TrimStart('/').Trim()));
+        }
+        var lines = self.ReplaceLineEndings("\n").Split('\n');
+        var header = lines.TakeWhile(line => line.Length == 0 || line.StartsWith("using ", StringComparison.Ordinal) || line.StartsWith("//", StringComparison.Ordinal));
+        var retitled = CommentAbove(lines, "const string RetitledPrefix = \"cli-inputs step\";");
+        var passes = CommentAbove(scan.ReplaceLineEndings("\n").Split('\n'), "[ThreadStatic] static int maskPasses;");
+        var code = StripCode(self.ReplaceLineEndings("\n"));
+        var at = code.IndexOf("static string? RetitleProblem(", StringComparison.Ordinal);
+        var end = at < 0 ? -1 : code.IndexOf(';', at);
+        var problem = end < 0 ? "" : code[at..end];
+        var flat = string.Concat(code.Where(c => !char.IsWhiteSpace(c)));
+        return (header.Any(line => line.StartsWith("//   P1-51: ", StringComparison.Ordinal)) ? "" : "no '//   P1-51: ' header line; ")
+            + (retitled.Contains("LiveRetitleName is authoritative", StringComparison.Ordinal) ? "" : "the RetitledPrefix comment does not say 'LiveRetitleName is authoritative'; ")
+            + (passes.Contains("CommentsBlanked", StringComparison.Ordinal) && passes.Contains("CodeMask", StringComparison.Ordinal) && passes.Contains("difference", StringComparison.Ordinal)
+                ? "" : "the MaskPasses comment does not name the CommentsBlanked and CodeMask callers and the difference reading; ")
+            + (flat.Contains("constintRetitleQuoteChars=80;", StringComparison.Ordinal) && problem.Contains("RetitleQuoteChars", StringComparison.Ordinal) && !problem.Contains("80", StringComparison.Ordinal)
+                ? "" : "RetitleProblem does not cut at the named const int RetitleQuoteChars = 80");
+    }
+
     // ---- P1-45: the step-wide FAIL summary line and the runtime warning's level and place ----
     // (a) Static, on the comment- and literal-stripped tests/cli/Program.cs: its Check records every FAIL name of the
     // step in failedNames, and the step-wide summary line is printed exactly once, from the finally block, so a
@@ -1195,6 +1225,24 @@ internal static class RevitCommandDeadlineTests
             && cutFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + line100[..80] + "...",
             "P1-51 Retitled self-test: RetitleProblem quotes a line of 80 characters whole and cuts a longer one at 80 with '...' (also in the fallback line)",
             (RetitleProblem(line81) ?? "null") + " | " + cutFallback);
+        // P1-53: the fallback line escapes once: CliInputsSummary.Line has already escaped a FAIL name's '%' to %25, so
+        // the quoted line keeps it as %25 (not %2525); a raw line ending a seam line carries is still kept off the line.
+        var percentFallback = FailSummary(new[] { "100%" }, ChangedTitleLine);
+        var endingFallback = FailSummary(new[] { "a" }, _ => "cli-inputs stage: a\r\nb\nc");
+        check(percentFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "::warning::cli-inputs stage: 1 FAIL: #1 100%25"
+            && !percentFallback.Contains("%2525", StringComparison.Ordinal)
+            && endingFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "cli-inputs stage: a%0Ab%0Ac",
+            "P1-53 summary self-test: FailSummary's fallback line does not escape the already-escaped line again (a '%' FAIL name shows as %25, not %2525) and keeps raw line endings off the line",
+            percentFallback + " | " + endingFallback.Replace("\n", "<LF>", StringComparison.Ordinal).Replace("\r", "<CR>", StringComparison.Ordinal));
+        // P1-53: stated pins on this file's and DeadlineSourceScan.cs's comment lines (so a check's own literal is never
+        // read as the statement): the header has a P1-51 line, the comment over RetitledPrefix names the authoritative
+        // tie, the MaskPasses comment states its scope, and the cut is the named RetitleQuoteChars.
+        var scanPath = Path.Combine(root, "tests", "cli", "DeadlineSourceScan.cs");
+        var scanSource = File.Exists(scanPath) ? File.ReadAllText(scanPath) : "";
+        var statedProblems = self.Length == 0 || scanSource.Length == 0 ? "not read" : StatedCommentProblems(self, scanSource);
+        check(statedProblems.Length == 0,
+            "P1-53 stated pins: the header P1-51 line, the RetitledPrefix authority, the MaskPasses scope and the named RetitleQuoteChars cut",
+            statedProblems);
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
@@ -1607,6 +1655,17 @@ internal static class RevitCommandDeadlineTests
         check(onePass == HMember && rawPasses == 1 && noPass == HMember && strippedPasses == 0,
             "P1-51 MemberBody self-test: raw text costs one comment and literal marking pass (blanked mask and marks shared), the stripped path none",
             N(rawPasses) + " raw passes, " + N(strippedPasses) + " stripped; " + (onePass ?? "null") + " ; " + (noPass ?? "null"));
+        // P1-53: MaskPasses counts every mask pass on this thread, CommentsBlanked's and CodeMask's too, so the counter
+        // difference around one call reads that call's passes only when nothing else masks in between: one CodeMask or
+        // CommentsBlanked call is one pass, a raw MemberBody with a CodeMask call between is two, StripCode none.
+        int PassesOf(Action call) { var before = DeadlineSourceScan.MaskPasses; call(); return DeadlineSourceScan.MaskPasses - before; }
+        var maskCall = PassesOf(() => CodeMask(afterLineComment));
+        var blankedCall = PassesOf(() => DeadlineSourceScan.CommentsBlanked(afterLineComment));
+        var twoCalls = PassesOf(() => { MemberBody(afterLineComment, "static void H(", true); CodeMask(afterLineComment); });
+        var stripCall = PassesOf(() => StripCode(afterLineComment));
+        check(maskCall == 1 && blankedCall == 1 && twoCalls == 2 && stripCall == 0,
+            "P1-53 MaskPasses self-test: every mask pass is counted (CodeMask 1, CommentsBlanked 1, raw MemberBody plus CodeMask 2, StripCode 0), so a difference reads one call alone",
+            N(maskCall) + ", " + N(blankedCall) + ", " + N(twoCalls) + ", " + N(stripCall));
 
         // P1-47: on members with interpolated literals the raw path and the stripped path read the same member:
         // StripCode(MemberBody(raw)) == MemberBody(StripCode(source)). (The paths stay two: CodeMask cannot run on
