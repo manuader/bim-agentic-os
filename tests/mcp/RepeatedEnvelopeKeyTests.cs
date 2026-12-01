@@ -837,6 +837,11 @@ internal static class RepeatedEnvelopeKeyTests
     // statement (from the previous ;, { or }) starts with using (or await using) not followed by (; a using statement
     // using (var name = ...) is not one. Stated limits: a second declarator (using var a = x, name = y) and a
     // deconstruction (var (a, name) = ...) are not seen (a comparison a > name; is not a declaration: GenericClose).
+    // P10-64: a later declarator is seen (LaterDeclarator): the name after a comma at its statement's top level (parens,
+    // brackets and braces closed, literals skipped by LiteralEnd) whose first declarator's name follows a type, so
+    // using var a = x, name = y passes and var a = x, name = y reds; a comma inside a call, tuple or collection is a
+    // use. Stated limits (fail closed, self-tested): an attribute or a label before using reads as a plain declaration
+    // (the statement does not start with using); a deconstruction is still not seen.
     static readonly System.Text.RegularExpressions.Regex UsingStatementStart = new(@"\A(?:await\s+)?using\s+(?!\(|static\b)");
     static bool UsingDeclared(string source, string name)
     {
@@ -845,7 +850,7 @@ internal static class RepeatedEnvelopeKeyTests
         foreach (System.Text.RegularExpressions.Match found in System.Text.RegularExpressions.Regex.Matches(code,
             @"(?<![A-Za-z0-9_@])" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?![A-Za-z0-9_])\s*(?:=(?![=>])|[;,)])"))
         {
-            if (!TypeBefore(code, found.Index, OutKeyword)) continue;
+            if (!TypeBefore(code, found.Index, OutKeyword) && !LaterDeclarator(code, found.Index)) continue;
             declarations++;
             var start = code.LastIndexOfAny(StatementEnds, found.Index) + 1;
             if (!UsingStatementStart.IsMatch(code[start..found.Index].Trim())) return false;
@@ -853,6 +858,38 @@ internal static class RepeatedEnvelopeKeyTests
         return declarations > 0;
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
+
+    // P10-64: the name at index follows a comma at the top level of its statement (from the previous ;, { or }) and that
+    // statement's first declarator (its name before the first top-level = or comma) follows a type (TypeBefore).
+    static bool LaterDeclarator(string code, int index)
+    {
+        static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+        var comma = index - 1;
+        while (comma >= 0 && char.IsWhiteSpace(code[comma])) comma--;
+        if (comma < 0 || code[comma] != ',') return false;
+        var start = code.LastIndexOfAny(StatementEnds, comma) + 1;
+        var depth = 0;
+        var head = -1;
+        for (var at = start; at < comma; at++)
+        {
+            var c = code[at];
+            if (c == '"' || c == '\'')
+            {
+                at = LiteralEnd(code, at) - 1;
+                continue;
+            }
+            if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') depth--;
+            else if (depth == 0 && head < 0 && (c == ',' || (c == '=' && at + 1 < code.Length && code[at + 1] != '=' && code[at + 1] != '>'))) head = at;
+        }
+        if (depth != 0) return false;
+        if (head < 0) head = comma;
+        var end = head - 1;
+        while (end >= start && char.IsWhiteSpace(code[end])) end--;
+        var first = end;
+        while (first >= start && Word(code[first])) first--;
+        return first < end && TypeBefore(code, first + 1, OutKeyword);
+    }
     static readonly char[] StatementEnds = ['{', '}', ';'];
 
     // P10-58: the stderr of a killed child, waited for at most waitMs. When it was not read in time the text is the
