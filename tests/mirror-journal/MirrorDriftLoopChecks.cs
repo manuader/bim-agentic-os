@@ -2239,16 +2239,22 @@ static class MirrorDriftLoopChecks
          extraLines.Count == 1 ? queued(extraLines[0]) : long.MinValue,
          reports.Count > 0 ? reports[reports.Count - 1].Written : -1);
 
+    // P2-52: the per-OS fake log after its two queries, as the live gate splits it: the first two lines (the CLI
+    // process's broken-after line, then the seam run's) and the rest (on macOS the lowered seam run's). A run that never
+    // reached the fake leaves no line, so the next run's line takes its place (the replaced-line pin in MacSelfTestPins).
+    static (string[] Broken, string[] Extra) PerOsBrokenLines(IReadOnlyList<string> received) =>
+        (received.Skip(PerOsRequestsBefore.Length).Take(2).ToArray(), received.Skip(PerOsRequestsBefore.Length + 2).ToArray());
+
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
-    // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line and
-    // CliQueued from its first, both only when it logged exactly those two (long.MinValue otherwise); Handed the last
-    // write-progress report (-1 with none). The raised-lever pin in MacSelfTestPins replays a seam run that never
-    // reached its lever through it.
+    // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line, only
+    // when it logged exactly those two (long.MinValue otherwise); CliQueued from its first, the CLI's own line, whenever it
+    // logged one (P2-52; long.MinValue with none); Handed the last write-progress report (-1 with none). The raised-lever
+    // pin in MacSelfTestPins replays a seam run that never reached its lever through it.
     static (long SeamQueued, long Handed, long CliQueued) RaisedSeamFields(IReadOnlyList<(int Written, int Total, long Ms)> reports, IReadOnlyList<string> brokenLines,
         Func<string, long> queued) =>
         (brokenLines.Count == 2 ? queued(brokenLines[1]) : long.MinValue,
          reports.Count > 0 ? reports[reports.Count - 1].Written : -1,
-         brokenLines.Count == 2 ? queued(brokenLines[0]) : long.MinValue);
+         brokenLines.Count is 1 or 2 ? queued(brokenLines[0]) : long.MinValue);
 
     // P2-44/P2-45: what a pair of lever records breaks, read from the records themselves: for each lever (raised, then
     // lowered) 'calls=N' when it did not run exactly once and 'error' when it recorded one. The self-tests check it
@@ -2737,9 +2743,14 @@ static class MirrorDriftLoopChecks
         // leaves the second seam run at the default send buffer, and the run goes on: MacLoweredSeamFields gives LoweredRun
         // True, queued 8192 (the default) and handed 4096 + 8192 = 12288. Replayed, the drift not-run line lists the
         // lever's -1 fields, then LoweredQueued and LoweredHanded at the default (LoweredRun as recorded), after one red.
+        // P2-52: the default the run stays at comes from the lever records through WithLevers (the erred lever read none,
+        // so the raised lever's RaisedDefault), and handed from the gate's read plus it, not from constants of this pin;
+        // the expected 8192 and 12288 below stay literals.
         var erredLever = new LeverRecord { Calls = 1, Error = "no SafePipeHandle.PipeSocket" };
-        var erredSeam = MacLoweredSeamFields(forwarded, "cli line", SeamReports(12288, wire), extra, wire, _ => 8192);
-        var erred = WithLevers(MacRecordedCounts with { LoweredRun = erredSeam.Run, LoweredQueued = erredSeam.Queued, LoweredHanded = erredSeam.Handed }, raisedOkLever, erredLever);
+        var erredLevers = WithLevers(MacRecordedCounts, raisedOkLever, erredLever);
+        var erredDefault = erredLevers.RaisedDefault;
+        var erredSeam = MacLoweredSeamFields(forwarded, "cli line", SeamReports(erredLevers.Read + erredDefault, wire), extra, wire, _ => erredDefault);
+        var erred = erredLevers with { LoweredRun = erredSeam.Run, LoweredQueued = erredSeam.Queued, LoweredHanded = erredSeam.Handed };
         var erredLine = UnderCulture(MacTildeCulture(), () => MacDriftNotRunNotice(erred, MacRecordedCounts));
         var erredLive = Live(erred);
         var erredFailures = LeverFailures(raisedOkLever, erredLever);
@@ -2753,24 +2764,50 @@ static class MirrorDriftLoopChecks
 
         // P2-51: a raised lever that never ran means the first seam run never reached it (no write-progress report) and
         // the fake logged no broken-after line for that run: RaisedSeamFields (the live gate's builder) gives SeamQueued
-        // long.MinValue and Handed -1, and CliQueued long.MinValue too (it reads the CLI's line only beside the seam run's).
+        // long.MinValue and Handed -1. P2-52: CliQueued is read from the CLI's own line, the fake's first, whenever it
+        // logged one (long.MinValue only with no line at all), so here it is the recorded 8192.
         // Replayed with the lowered lever and its run as recorded, the drift not-run line lists the raised lever's -1
-        // fields, then SeamQueued, Handed and CliQueued, after one red. On the recorded lines and reports it gives the
-        // recorded values. (A run whose lowered line takes the seam run's place in the fake's log is not replayed.)
+        // fields, then SeamQueued and Handed, after one red. On the recorded lines and reports it gives the recorded values.
         var raisedGreen = RaisedSeamFields(SeamReports(20480, wire), new[] { "cli line", "seam line" }, line => line == "seam line" ? 16384 : 8192);
         var raisedNeverReached = RaisedSeamFields(Array.Empty<(int Written, int Total, long Ms)>(), new[] { "cli line" }, _ => 8192);
+        var noLine = RaisedSeamFields(Array.Empty<(int Written, int Total, long Ms)>(), Array.Empty<string>(), _ => 8192);
         var raisedSeamNeverRan = WithLevers(MacRecordedCounts with { SeamQueued = raisedNeverReached.SeamQueued, Handed = raisedNeverReached.Handed, CliQueued = raisedNeverReached.CliQueued },
             neverRanLever, loweredOkLever);
         var raisedSeamLine = UnderCulture(MacTildeCulture(), () => MacDriftNotRunNotice(raisedSeamNeverRan, MacRecordedCounts));
         var raisedSeamLive = Live(raisedSeamNeverRan);
-        check(raisedGreen == (16384L, 20480L, 8192L) && raisedNeverReached == (long.MinValue, -1L, long.MinValue)
+        check(raisedGreen == (16384L, 20480L, 8192L) && raisedNeverReached == (long.MinValue, -1L, 8192L) && noLine == (long.MinValue, -1L, long.MinValue)
             && raisedSeamLine == noticeWritten + " hidden_drift=[LeversOk: live=False recorded=True ; RaisedDefault: live=-1 recorded=8192 ; Raised: live=-1 recorded=16384"
-                + " ; SeamQueued: live=-9223372036854775808 recorded=16384 ; Handed: live=-1 recorded=20480 ; CliQueued: live=-9223372036854775808 recorded=8192]"
+                + " ; SeamQueued: live=-9223372036854775808 recorded=16384 ; Handed: live=-1 recorded=20480]"
             && raisedSeamLive.Red.SequenceEqual(new[] { leversWritten }, StringComparer.Ordinal) && raisedSeamLive.NotRun.LastOrDefault() == driftWritten,
-            "macos pin self-test (P2-51): a raised lever that never ran, with its seam run replayed through RaisedSeamFields (no report, only the CLI's broken-after line), gives SeamQueued long.MinValue, Handed -1 and CliQueued long.MinValue, one red (the lever setup check) and a drift not-run line listing them after the lever fields; the recorded lines give the recorded values",
+            "macos pin self-test (P2-51): a raised lever that never ran, with its seam run replayed through RaisedSeamFields (no report, only the CLI's broken-after line), gives SeamQueued long.MinValue and Handed -1 (P2-52: and CliQueued from the CLI's own line, 8192; long.MinValue only with no line), one red (the lever setup check) and a drift not-run line listing them after the lever fields; the recorded lines give the recorded values",
             "green=(" + MacNumber(raisedGreen.SeamQueued) + ", " + MacNumber(raisedGreen.Handed) + ", " + MacNumber(raisedGreen.CliQueued) + ") never_reached=(" + MacNumber(raisedNeverReached.SeamQueued) + ", "
-            + MacNumber(raisedNeverReached.Handed) + ", " + MacNumber(raisedNeverReached.CliQueued) + ") line=" + raisedSeamLine
-            + " red=[" + string.Join(" ; ", raisedSeamLive.Red) + "] not_run=[" + string.Join(" ; ", raisedSeamLive.NotRun) + "]");
+            + MacNumber(raisedNeverReached.Handed) + ", " + MacNumber(raisedNeverReached.CliQueued) + ") no_line=(" + MacNumber(noLine.SeamQueued) + ", " + MacNumber(noLine.Handed) + ", " + MacNumber(noLine.CliQueued)
+            + ") line=" + raisedSeamLine + " red=[" + string.Join(" ; ", raisedSeamLive.Red) + "] not_run=[" + string.Join(" ; ", raisedSeamLive.NotRun) + "]");
+
+        // P2-52: a raised lever that never ran while the lowered seam run went on: the fake logs the CLI's line, then the
+        // lowered run's, which takes the seam run's place. Replayed through PerOsBrokenLines (the live split) and both seam
+        // helpers, pure data: the lowered run's line reads as the second broken-after line, so SeamQueued is its 6144
+        // (misattributed, stated), and the lowered run has no extra line, so LoweredQueued is long.MinValue; Handed is -1
+        // (no report) and CliQueued the CLI's 8192. The drift not-run line lists the raised lever's -1 fields, then
+        // SeamQueued, Handed and LoweredQueued, after one red, the lever setup check. (Live, the extra-line count check is
+        // red besides: no extra line on macOS.)
+        var replaced = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "cli line", "lowered line" }).ToArray());
+        static long ReplacedQueued(string line) => line == "cli line" ? 8192 : line == "lowered line" ? 6144 : long.MinValue;
+        var replacedRaised = RaisedSeamFields(Array.Empty<(int Written, int Total, long Ms)>(), replaced.Broken, ReplacedQueued);
+        var replacedLowered = MacLoweredSeamFields(forwarded, "cli line", greenReports, replaced.Extra, wire, ReplacedQueued);
+        var replacedGate = WithLevers(MacRecordedCounts with { SeamQueued = replacedRaised.SeamQueued, Handed = replacedRaised.Handed, CliQueued = replacedRaised.CliQueued,
+            LoweredRun = replacedLowered.Run, LoweredQueued = replacedLowered.Queued, LoweredHanded = replacedLowered.Handed }, neverRanLever, loweredOkLever);
+        var replacedLine = UnderCulture(MacTildeCulture(), () => MacDriftNotRunNotice(replacedGate, MacRecordedCounts));
+        var replacedLive = Live(replacedGate);
+        check(replaced.Broken.SequenceEqual(new[] { "cli line", "lowered line" }, StringComparer.Ordinal) && replaced.Extra.Length == 0
+            && replacedRaised == (6144L, -1L, 8192L) && replacedLowered == (true, long.MinValue, 10240L)
+            && replacedLine == noticeWritten + " hidden_drift=[LeversOk: live=False recorded=True ; RaisedDefault: live=-1 recorded=8192 ; Raised: live=-1 recorded=16384"
+                + " ; SeamQueued: live=6144 recorded=16384 ; Handed: live=-1 recorded=20480 ; LoweredQueued: live=-9223372036854775808 recorded=6144]"
+            && replacedLive.Red.SequenceEqual(new[] { leversWritten }, StringComparer.Ordinal) && replacedLive.NotRun.LastOrDefault() == driftWritten,
+            "macos pin self-test (P2-52): a raised lever that never ran while the lowered seam run went on (the lowered run's line takes the seam run's place in the fake's log), replayed through PerOsBrokenLines, RaisedSeamFields and MacLoweredSeamFields, reads SeamQueued 6144 (the lowered run's), Handed -1, CliQueued 8192 and LoweredQueued long.MinValue, one red (the lever setup check) and a drift not-run line listing them after the lever fields",
+            "broken=[" + string.Join(",", replaced.Broken) + "] extra=[" + string.Join(",", replaced.Extra) + "] raised=(" + MacNumber(replacedRaised.SeamQueued) + ", " + MacNumber(replacedRaised.Handed) + ", "
+            + MacNumber(replacedRaised.CliQueued) + ") lowered=(" + MacBool(replacedLowered.Run) + ", " + MacNumber(replacedLowered.Queued) + ", " + MacNumber(replacedLowered.Handed) + ") line=" + replacedLine
+            + " red=[" + string.Join(" ; ", replacedLive.Red) + "] not_run=[" + string.Join(" ; ", replacedLive.NotRun) + "]");
     }
 
     // P2-44: the macOS gate's names against the recorded macOS numbers (MacRecordedCounts) written as literals: the
@@ -3004,8 +3041,8 @@ static class MirrorDriftLoopChecks
         var received = h.Received();
 
         // The CLI process's and the first seam run's broken-after lines; on macOS a third (the lowered seam run) follows.
-        var brokenLines = received.Skip(PerOsRequestsBefore.Length).Take(2).ToArray();
-        var extraLines = received.Skip(PerOsRequestsBefore.Length + 2).ToArray();
+        // P2-52: split through PerOsBrokenLines (replayed by the replaced-line pin).
+        var (brokenLines, extraLines) = PerOsBrokenLines(received);
         static string[] Fields(string line) { var p = line.Split(':'); return p.Length == 4 && p[0] + ":" == MidArgsLogPrefix ? p : Array.Empty<string>(); }
         static int Read(string line) => Fields(line) is { Length: 4 } p && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : -1;
         static long Queued(string line) => Fields(line) is { Length: 4 } p && long.TryParse(p[3], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var q) ? q : long.MinValue;
@@ -3105,8 +3142,10 @@ static class MirrorDriftLoopChecks
     // MacCultureHelpersPinned each kept a regex copy of it before, which cut a '//' or '/*' inside a string literal):
     // CRLF read as LF, a line comment removed up to its newline and a block comment removed but for its newlines, every
     // literal kept as written: regular, verbatim (@, $@, @$) and raw strings (any quote run) and char literals. An
-    // interpolated string's hole is code, read the same way (a literal or comment inside it, a brace pair kept). Limit:
-    // a raw interpolated string's holes are literal text (none in the scanned files).
+    // interpolated string's hole is code, read the same way (a literal or comment inside it, a brace pair kept).
+    // P2-52: a raw interpolated string's holes are code too (with N '$' a run of at least N '{' opens one after its
+    // first run-N braces, and N '}' close it). Limit: a char literal runs to its closing quote or to the end of its line,
+    // so a lone apostrophe (not valid C#) keeps the rest of its line.
     static string MacCode(string source)
     {
         var s = source.Replace("\r\n", "\n");
@@ -3154,16 +3193,32 @@ static class MirrorDriftLoopChecks
     // interpolated one read as code by MacCodeInto.
     static void MacLiteralInto(string s, ref int i, StringBuilder code)
     {
-        var (interpolated, verbatim) = (false, false);
-        for (; s[i] != '"'; i++) { interpolated |= s[i] == '$'; verbatim |= s[i] == '@'; code.Append(s[i]); }
+        var (interpolated, verbatim, dollars) = (false, false, 0);
+        for (; s[i] != '"'; i++) { interpolated |= s[i] == '$'; verbatim |= s[i] == '@'; dollars += s[i] == '$' ? 1 : 0; code.Append(s[i]); }
         var quotes = 0;
         while (i + quotes < s.Length && s[i + quotes] == '"') quotes++;
         if (!verbatim && quotes >= 3)
         {
-            var end = s.IndexOf(new string('"', quotes), i + quotes, StringComparison.Ordinal);
-            var stop = end < 0 ? s.Length : end + quotes;
-            code.Append(s, i, stop - i);
-            i = stop;
+            var close = new string('"', quotes);
+            code.Append(close);
+            i += quotes;
+            while (i < s.Length && !s.AsSpan(i).StartsWith(close, StringComparison.Ordinal))
+            {
+                if (dollars > 0 && s[i] == '{')
+                {
+                    var run = 0;
+                    while (i + run < s.Length && s[i + run] == '{') run++;
+                    code.Append(s, i, run);
+                    i += run;
+                    if (run < dollars) continue;
+                    MacCodeInto(s, ref i, code, hole: true);
+                    for (var k = 0; k < dollars && i < s.Length && s[i] == '}'; k++) { code.Append('}'); i++; }
+                    continue;
+                }
+                code.Append(s[i]);
+                i++;
+            }
+            if (i < s.Length) { code.Append(close); i += quotes; }
             return;
         }
         code.Append('"');
@@ -3192,13 +3247,16 @@ static class MirrorDriftLoopChecks
 
     // P2-51: a method body of MacCode output, found by its signature at class indentation, up to its closing brace at
     // class indentation (exclusive), that brace followed by spaces or tabs only to its newline (a trailing comment,
-    // stripped, leaves them). Limit: an expression-bodied member has no such brace, so its body runs to the next one's.
+    // stripped, leaves them). P2-52: or, first, the next line after the signature's at class indentation that starts
+    // with no brace or white space (the next member), so an expression-bodied member ends at its own last line.
     static string MacBody(string code, string signature)
     {
         var start = code.IndexOf("\n    " + signature, StringComparison.Ordinal);
         if (start < 0) return "";
-        var end = System.Text.RegularExpressions.Regex.Match(code[start..], @"\n    \}[ \t]*\n");
-        return end.Success ? code[start..(start + end.Index)] : code[start..];
+        var lineEnd = code.IndexOf('\n', start + 1);
+        if (lineEnd < 0) return code[start..];
+        var end = System.Text.RegularExpressions.Regex.Match(code[lineEnd..], @"\n    (\}[ \t]*\n|[^ \t\n{}])");
+        return end.Success ? code[start..(lineEnd + end.Index)] : code[start..];
     }
 
     // P2-50: static pin of the macOS culture helpers in this file's code (comments stripped; the searched text is split
@@ -3272,6 +3330,28 @@ static class MirrorDriftLoopChecks
         check(stripped == stripWritten && bodyA == "\n    static void A()\n    {\n        a();",
             "static pin self-test (P2-51): MacCode cuts no '//' or '/*' inside a string or char literal (regular, verbatim, interpolated with its hole, raw) and strips line and block comments; MacBody ends a body at a closing brace with a trailing comment",
             "stripped=[" + stripped.Replace("\n", "\\n") + "] body_a=[" + bodyA.Replace("\n", "\\n") + "]");
+
+        // P2-52: a raw interpolated string's holes are code: with one '$' a '{' opens a hole, with '$$' a lone '{' is text
+        // and '{{' opens one (closed by as many '}'); a comment inside a hole (block, or line up to the hole's newline) is
+        // stripped, a '//' in the raw text is kept. Stated limit, pinned: a char literal runs to its closing quote or to the
+        // end of its line, so a lone apostrophe (not valid C#) keeps the rest of its line, a '//' there included.
+        const string rawPlant = "x($\"\"\"a{b(1 /* gone */)}c//d\"\"\", $$\"\"\"{e}{{f // gone\n}}g//h\"\"\") // cut\ny('\\'', '\"'); z = ' //kept\nq(); // cut";
+        const string rawWritten = "x($\"\"\"a{b(1 )}c//d\"\"\", $$\"\"\"{e}{{f \n}}g//h\"\"\") \ny('\\'', '\"'); z = ' //kept\nq(); ";
+        var rawStripped = MacCode(rawPlant);
+        check(rawStripped == rawWritten,
+            "static pin self-test (P2-52): MacCode reads the holes of a raw interpolated string ($ and $$) as code (a comment in a hole stripped, a '//' in the raw text kept); stated limit: a char literal runs to its closing quote or the end of its line (a lone apostrophe keeps a '//' after it)",
+            "stripped=[" + rawStripped.Replace("\n", "\\n") + "]");
+
+        // P2-52: MacBody ends an expression-bodied member at the next line at class indentation (not its brace or a
+        // blank or stripped-comment line), so MacBool's body is its own line (and the blank lines after it, trimmed here),
+        // not the next method's too.
+        const string expressionPlant = "\n    static string A() => a\n        + b;\n    static void B()\n    {\n        b();\n    }\n";
+        var expressionA = MacBody(MacCode(expressionPlant), "static string A(");
+        var macBoolLines = MacBody(loop, "static string MacBool(").TrimEnd().Split('\n').Length - 1;
+        var splitCalls = Count(live, "PerOsBrokenLines" + "(");
+        check(expressionA == "\n    static string A() => a\n        + b;" && macBoolLines == 1 && splitCalls == 1,
+            "static pin self-test (P2-52): MacBody ends an expression-bodied member at its last line (MacBool's body is one line), and the live gate splits the fake's log through PerOsBrokenLines (the helper the replaced-line pin replays)",
+            "body_a=[" + expressionA.Replace("\n", "\\n") + "] mac_bool_lines=" + macBoolLines + " split_calls=" + splitCalls);
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
