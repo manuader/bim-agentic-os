@@ -2266,6 +2266,7 @@ static class MirrorDriftLoopChecks
 
     // P2-54: whether the CLI process reached the fake's break, read from its result: it failed with pipe_io_error, the
     // code of a request broken mid-write on every OS (P2-31). Limit: a pipe_io_error before the break is read as reached.
+    // P2-55: pinned by a planted early pipe_io_error (Core's result carries no byte count to tell it apart).
     static bool CliReached(string cliOut) => Status(cliOut) == "failed" && Text(cliOut, "code") == "pipe_io_error";
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
@@ -2875,6 +2876,21 @@ static class MirrorDriftLoopChecks
             "macos pin self-test (P2-54): a seam run whose last report handed fewer bytes than the fake reads before breaking (3072 < " + MidArgsBreakBytes + ") is not counted as reached (SeamReached): the fake's second line is the extra line and SeamQueued long.MinValue (Handed 3072); a last report of " + MidArgsBreakBytes + " or more reaches it, no report does not",
             "reached=[" + string.Join(",", thresholdReads.Select(MacBool)) + "] split=[" + string.Join(",", shortSplit.Broken) + "|" + string.Join(",", shortSplit.Extra) + "] fields=(" + MacNumber(shortFields.SeamQueued) + ", "
             + MacNumber(shortFields.Handed) + ", " + MacNumber(shortFields.CliQueued) + ")");
+
+        // P2-55: stated limit, pinned: CliReached reads only the result's status and code, and a CLI whose pipe failed
+        // before the break gives the very result of one broken at it (pipe_io_error, field pipe_name, the exception's
+        // type name as detail: Core reports no byte count), so a planted early pipe_io_error is read as reached. With
+        // only the seam run's line logged, that lone line is then read as the CLI's (CliQueued 16384, SeamQueued
+        // long.MinValue, Handed 20480): not told apart, but the lines are fewer than the reached runs, so the live
+        // gate's two-broken-after-lines check is red then.
+        const string cliEarly = "{\"status\":\"failed\",\"code\":\"pipe_io_error\",\"field\":\"pipe_name\",\"detail\":\"IOException\"}";
+        var earlyReached = CliReached(cliEarly);
+        var earlySplit = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "seam line" }).ToArray(), earlyReached, true);
+        var earlyFields = RaisedSeamFields(SeamReports(20480, wire), earlySplit.Broken, earlyReached, LoneQueued);
+        check(earlyReached && earlySplit.Broken.SequenceEqual(new[] { "seam line" }, StringComparer.Ordinal) && earlySplit.Extra.Length == 0 && earlyFields == (long.MinValue, 20480L, 16384L),
+            "macos pin self-test (P2-55): stated limit: a CLI whose pipe failed with pipe_io_error before the break is read as reached by CliReached (status and code only), so with only the seam run's line logged that lone line is read as the CLI's (CliQueued 16384, SeamQueued long.MinValue, Handed 20480) and only the two-broken-after-lines check tells it",
+            "reached=" + MacBool(earlyReached) + " split=[" + string.Join(",", earlySplit.Broken) + "|" + string.Join(",", earlySplit.Extra) + "] fields=(" + MacNumber(earlyFields.SeamQueued) + ", "
+            + MacNumber(earlyFields.Handed) + ", " + MacNumber(earlyFields.CliQueued) + ")");
     }
 
     // P2-44: the macOS gate's names against the recorded macOS numbers (MacRecordedCounts) written as literals: the
@@ -3290,6 +3306,14 @@ static class MirrorDriftLoopChecks
     // P2-54: the name of the check MacCodeChecked gives a scanned file.
     static string MacScanName(string file) => "static pin (P2-54): MacCode reads " + file + " (no malformed raw interpolated string)";
 
+    // P2-55: the other mirror-journal files' de-DE counts ("file=N"), each file read through MacCodeChecked (its own
+    // named scan check, all of them read); null when any is malformed, so the caller skips only the de-DE pin over them.
+    static string[]? MacOtherGermanCounts(IReadOnlyList<(string File, string Source)> files, Func<string, int> count, Action<bool, string, string> check)
+    {
+        var codes = files.Select(x => (x.File, Code: MacCodeChecked("tests/mirror-journal/" + x.File, x.Source, check))).ToArray();
+        return codes.Any(x => x.Code is null) ? null : codes.Select(x => x.File + "=" + count(x.Code!)).ToArray();
+    }
+
     // P2-51: copies the string literal at s[i] (its $/@ prefix, quotes and text) into code as written, the holes of an
     // interpolated one read as code by MacCodeInto. P2-53: a malformed raw interpolated one throws (MacMalformed).
     static void MacLiteralInto(string s, ref int i, StringBuilder code)
@@ -3392,12 +3416,37 @@ static class MirrorDriftLoopChecks
 
     // P2-54: the MacBody calls over this file's code ("loop") in a method body: the literal signatures handed to it, and
     // the argument text of each call handed anything else (a variable or another expression up to the call's first ')'),
-    // which a pin over the literal signatures cannot check.
+    // which a pin over the literal signatures cannot check. P2-55: parsed, not matched: each argument runs to the call's
+    // own closing ')' (parentheses balanced; a string or char literal skipped, a '\' escape in a regular one too), so a
+    // ')' inside a literal neither cuts it nor makes a literal signature a variable one. An argument that is one regular
+    // string literal without '\' or '"' inside is a literal signature; anything else (an escaped literal, a raw,
+    // interpolated or verbatim one, an expression) is named whole as a variable. A call never closed is named from its
+    // argument to the end of the body.
     static (string[] Literal, string[] Variable) MacBodyCalls(string body)
     {
-        var calls = System.Text.RegularExpressions.Regex.Matches(body, @"MacBody\(loop,\s*(?:""(?<literal>[^""]+)""\)|(?<variable>[^)]+)\))");
-        string[] Values(string group) => calls.Where(m => m.Groups[group].Success).Select(m => m.Groups[group].Value.Trim()).Distinct(StringComparer.Ordinal).ToArray();
-        return (Values("literal"), Values("variable"));
+        const string call = "MacBody(loop,";
+        var (literal, variable) = (new List<string>(), new List<string>());
+        for (var at = body.IndexOf(call, StringComparison.Ordinal); at >= 0; at = body.IndexOf(call, at + call.Length, StringComparison.Ordinal))
+        {
+            var (i, depth) = (at + call.Length, 0);
+            while (i < body.Length && (depth > 0 || body[i] != ')'))
+            {
+                var c = body[i];
+                if (c is '"' or '\'')
+                {
+                    var verbatim = body[i - 1] == '@';
+                    for (i++; i < body.Length && body[i] != c; i++)
+                        if (body[i] == '\\' && !verbatim) i++;
+                }
+                else if (c == '(') depth++;
+                else if (c == ')') depth--;
+                i++;
+            }
+            var argument = body[(at + call.Length)..Math.Min(i, body.Length)].Trim();
+            if (argument.Length >= 2 && argument[0] == '"' && argument.IndexOfAny(new[] { '"', '\\' }, 1) == argument.Length - 1) literal.Add(argument[1..^1]);
+            else variable.Add(argument);
+        }
+        return (literal.Distinct(StringComparer.Ordinal).ToArray(), variable.Distinct(StringComparer.Ordinal).ToArray());
     }
 
     // P2-50: static pin of the macOS culture helpers in this file's code (comments stripped; the searched text is split
@@ -3443,15 +3492,18 @@ static class MirrorDriftLoopChecks
             "static pin (P2-50): the live macOS gate builds LoweredRun, LoweredQueued and LoweredHanded through MacLoweredSeamFields (the helper the failed-lever pin replays), not inline",
             "calls=" + seamCalls + " inline_handed=" + inlineHanded);
         var german = "CultureInfo(\"de-" + "DE\")";
-        var otherCodes = new[] { "MirrorDriftAdoptChecks.cs", "MirrorDriftChecks.cs", "MirrorDriftResolveChecks.cs", "MirrorDriftSelectChecks.cs" }
-            .Select(file => (File: file, Code: MacCodeChecked("tests/mirror-journal/" + file, File.ReadAllText(Path.Combine(directory, file)), check))).ToArray();
-        if (otherCodes.Any(x => x.Code is null)) return;
-        var others = otherCodes.Select(x => x.File + "=" + Count(x.Code!, german)).ToArray();
+        // P2-55: a malformed other file reds its own scan check and skips only this de-DE pin (MacOtherGermanCounts null),
+        // not the pins after it.
+        var others = MacOtherGermanCounts(new[] { "MirrorDriftAdoptChecks.cs", "MirrorDriftChecks.cs", "MirrorDriftResolveChecks.cs", "MirrorDriftSelectChecks.cs" }
+            .Select(file => (file, File.ReadAllText(Path.Combine(directory, file)))).ToArray(), code => Count(code, german), check);
         var sets = System.Text.RegularExpressions.Regex.Matches(loop, @"CultureInfo\.CurrentCulture\s*=(?!=)").Count;
         var inUnderCulture = System.Text.RegularExpressions.Regex.Matches(MacBody(loop, "static T UnderCulture<T>("), @"CultureInfo\.CurrentCulture\s*=(?!=)").Count;
-        check(others.All(x => x.EndsWith("=1", StringComparison.Ordinal)) && Count(loop, german) == 0 && sets == 3 && inUnderCulture == 2,
-            "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own; this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset",
-            string.Join(" ", others) + " loop_de_de=" + Count(loop, german) + " culture_sets=" + sets + " in_under_culture=" + inUnderCulture);
+        if (others is not null)
+        {
+            check(others.All(x => x.EndsWith("=1", StringComparison.Ordinal)) && Count(loop, german) == 0 && sets == 3 && inUnderCulture == 2,
+                "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own; this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset",
+                string.Join(" ", others) + " loop_de_de=" + Count(loop, german) + " culture_sets=" + sets + " in_under_culture=" + inUnderCulture);
+        }
         // P2-51: the three static pins strip comments through MacCode (no local Code copy left) and the live gate builds
         // SeamQueued, Handed and CliQueued through RaisedSeamFields (the helper the raised-lever pin replays), not inline.
         var localStrips = Count(loop, "static string " + "Code(");
@@ -3562,6 +3614,33 @@ static class MirrorDriftLoopChecks
         check(expressionRawBody == "\n    static string A() => \"\"\"\n        a;" && expressionRawEnd == (true, 0),
             "static pin self-test (P2-54): stated limit: MacBodyEnd counts no class-indented line for an expression-bodied member, so one cut early by a class-indented raw-string line after a ';' is accepted (True/0)",
             "body=[" + expressionRawBody.Replace("\n", "\\n") + "] end=" + MacBool(expressionRawEnd.Ends) + "/" + expressionRawEnd.ClassLines);
+
+        // P2-55: a malformed raw string in one of the other scanned files reds that file's scan check (every file still
+        // read) and skips only the de-DE pin over them (MacOtherGermanCounts returns null), not the pins after it: this
+        // method returns early only when this file's own code cannot be read.
+        var otherScans = new List<(bool Ok, string Name, string Detail)>();
+        var germanPlant = "var c = new " + german + ";\n";
+        var plantedOthers = MacOtherGermanCounts(new[] { ("A.cs", germanPlant), ("B.cs", malformed[0]), ("C.cs", germanPlant) }, code => Count(code, german),
+            (scanOk, scanName, scanDetail) => otherScans.Add((scanOk, scanName, scanDetail)));
+        var wellOthers = MacOtherGermanCounts(new[] { ("A.cs", germanPlant), ("C.cs", germanPlant + germanPlant) }, code => Count(code, german),
+            (scanOk, scanName, scanDetail) => otherScans.Add((scanOk, scanName, scanDetail)));
+        var earlyReturns = Count(MacBody(loop, "static void MacCultureHelpersPinned("), "return" + ";");
+        check(plantedOthers is null && wellOthers is not null && wellOthers.SequenceEqual(new[] { "A.cs=1", "C.cs=2" }, StringComparer.Ordinal)
+            && otherScans.Select(x => x.Ok).SequenceEqual(new[] { true, false, true, true, true }) && otherScans[1].Name == MacScanName("tests/mirror-journal/B.cs") && earlyReturns == 1,
+            "static pin self-test (P2-55): a malformed raw string in one of the other scanned files reds its own scan check (the others still read) and skips only the de-DE pin over them (MacOtherGermanCounts null), not the MacBody signature pin or the MacCode self-tests after it (one early return, for this file's own code)",
+            "planted=" + (plantedOthers is null ? "<null>" : "[" + string.Join(",", plantedOthers) + "]") + " well=" + (wellOthers is null ? "<null>" : "[" + string.Join(",", wellOthers) + "]")
+            + " scans=[" + string.Join(" ; ", otherScans.Select(x => MacBool(x.Ok) + " " + x.Name)) + "] early_returns=" + earlyReturns);
+
+        // P2-55: MacBodyCalls reads each call's argument up to its own closing ')' (parentheses balanced, string and char
+        // literals skipped), so a ')' inside a literal neither cuts it nor turns a literal signature into a variable one:
+        // a lone literal (spaces before the ')' too) is a literal signature, a literal with a ')' in an expression or a
+        // call is named whole as a variable (the plant is split so this method's own reading does not see it).
+        var parenPlant = "\n    static void P()\n    {\n        d(MacBody" + "(loop, \"static void Y()\" ));\n        e(MacBody" + "(loop, \"a)\" + b));\n        f(MacBody"
+            + "(loop, Sig(\"x)\")));\n        g(MacBody" + "(loop, \"static T Z<T>(\"));\n    }\n";
+        var parenCalls = MacBodyCalls(parenPlant);
+        check(parenCalls.Literal.SequenceEqual(new[] { "static void Y()", "static T Z<T>(" }, StringComparer.Ordinal) && parenCalls.Variable.SequenceEqual(new[] { "\"a)\" + b", "Sig(\"x)\")" }, StringComparer.Ordinal),
+            "static pin self-test (P2-55): MacBodyCalls reads a literal signature containing ')' (a space before the call's ')' too) as a literal, and names a literal with a ')' inside an expression or a call whole as a variable",
+            "literal=[" + string.Join(" ; ", parenCalls.Literal) + "] variable=[" + string.Join(" ; ", parenCalls.Variable) + "]");
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
