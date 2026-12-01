@@ -565,3 +565,9 @@ Relay316 (Claude, cloud scheduled) closed 2026-11-30; LOCK FREE. Merged P10-62, 
 
 ## Relay325 (2026-12-01, cloud)
 - No new owner action. Still open: decide ADR0011 (P9-03) and ADR0010 (P2-11); 🔒 ONE `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` run (Load Once) then catalogue-report; 🔒 N21 `... -Runs 1`; `git pull` (main is now 98d87e45).
+
+Relay326 (Claude, cloud scheduled) closed; LOCK FREE. Merged P5-50 (plus-free oracle 16 and P5-32 headers, named stderr bound, ChildGone with injected exit reader, PipeProbe notice per OS and flake history), P2-55 (malformed other file skips only the de-DE pin, MacBodyCalls argument parser, early pipe_io_error stated limit), P10-67 (P10-65 green pin). Review approve, 0 blockers.
+Progress: 504/524 done (96.2 %; new P5-52, P2-56, P10-69). main = e33faf54 (CI 46759090884 green 9/9, first attempt).
+Phases (board tasks done): P1 56/59 (~95 %) · P2 54/56 (~96 %) · P3 62/64 (~97 %) · P4 48/49 (~98 %) · P5 50/52 (~96 %) · P6 64/66 (~97 %) · P7 65/67 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 67/69 (~97 %).
+Owner: decide ADR0011 (P9-03) and ADR0010 (P2-11); optional decisions unchanged; ONE -Catalogue run then catalogue-report; N21 run 3; git pull.
+Next: P6-65/P6-66, P4-49, P10-68; then P3-63/P3-64, P7-65/P7-67, P1-57/P1-58/P1-59; then P5-51/P5-52, P2-56, P10-69.

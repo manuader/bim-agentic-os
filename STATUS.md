@@ -1,5 +1,5 @@
-Relay325 (Claude, cloud scheduled) closed 2026-12-01T20:14:04Z; LOCK FREE. Merged P3-62 (stale BareGrepPipes join comments rewritten + check, shallow block line stated, P3-34 paragraph: safe-side over-count, reasoned YAML claims, P3-60 runs; section 9 runs 49), P7-66 (block-scoped InQuery, group-bounded ConditionalReadings predicates, comma/generic/string limits pinned, clamp with three 16-choice groups), P1-56 (escape-safe QuoteCut, named FallbackLineEndings pinned, whole-member stated reading, header lines, MaskPasses per-thread self-test). Review approve, 0 blockers.
-Progress: 501/521 done (96.2 %; new P3-64, P7-67, P1-59). main = 98d87e45 (CI 46729532841 green 9/9, first attempt).
-Phases (board tasks done): P1 56/59 (~95 %) · P2 53/55 (~96 %) · P3 62/64 (~97 %) · P4 48/49 (~98 %) · P5 49/51 (~96 %) · P6 64/66 (~97 %) · P7 65/67 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 66/68 (~97 %).
-Owner: decide ADR0011 (P9-03) and ADR0010 (P2-11); optional decisions unchanged; ONE -Catalogue run then catalogue-report; N21 run 3; git pull.
-Next: P5-50/P5-51, P2-55, P10-67; then P6-65/P6-66, P4-49, P10-68; then P3-63/P3-64, P7-65/P7-67, P1-57/P1-58/P1-59.
+# Status (2026-12-01T22:51:42Z, relay326)
+- LOCK FREE (relay326 released 2026-12-01T22:51:42Z). main = e33faf54, CI 46759090884 green 9/9.
+- Merged P5-50, P2-55, P10-67; progress 504/524 (96.2 %).
+- Phases: P1 ~95 % · P2 ~96 % · P3 ~97 % · P4 ~98 % · P5 ~96 % · P6 ~97 % · P7 ~97 % · P8 ~89 % (🔒 Blender) · P9 ~89 % (ADR0011) · P10 ~97 %.
+- Owner: ADR0010/ADR0011, one -Catalogue run, N21 run 3. Next: P6-65/P6-66, P4-49, P10-68.
