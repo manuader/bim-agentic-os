@@ -102,6 +102,10 @@ using Bim.Generative;
 //      two depth-0 groups (stated limit: a depth-0 comma separates nothing, so a ? of one group may pair with a : of the
 //      other: five readings, not 2 x 2), a parenthesised conditional (depth 1, not counted), 16 ?[ choices (counted) and
 //      17 (-1).
+//      P7-64: the seven query keywords (where, select, orderby, group, by, on, equals) are skipped as names only after a
+//      from ... in clause of their statement, so a delegate named group called group(0) is named (P7-62's stated gap is
+//      superseded); ConditionalReadings multiplies the readings of the groups a depth-0 , or ; separates (P7-62's
+//      two-group sample counts 4 = 2 x 2; P7-62's five-reading limit is superseded).
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -2966,16 +2970,30 @@ internal static class GeneratePrototypesTests
     //   - the LINQ query keywords an expression may follow (where, select, orderby, group, by, on, equals) are CallKeywords:
     //     where !(x) is a query clause, not a null-forgiven call of where. from, join, let and into are followed by a range
     //     variable (no !( there) and ascending / descending by no expression, so they are not listed. Stated gap: like
-    //     every CallKeyword these names are never references, so a delegate named where called where(0) is not seen;
+    //     every CallKeyword these names are never references, so a delegate named where called where(0) is not seen
+    //     (superseded by P7-64: QueryKeywords, skipped only inside a query);
     //   - ConditionalReadings is structure-only: it pairs the ? and : that ConditionalQuestion admits, never parsing an
     //     operand (c ? : d counts one reading), so a count is a claim about bracket structure, not that C# parses the text.
+    // P7-64:
+    //   - the seven query keywords (where, select, orderby, group, by, on, equals) are QueryKeywords, no CallKeywords: the
+    //     reach skips one as a name only after a from ... in clause of its statement (InQuery: walking back to an unmatched
+    //     ( [ { or a ; at its depth), so a delegate named group called group(0) is named and P7-62's stated gap is closed.
+    //     Stated limits: a , does not end the walk (orderby a, b select !(x) stays a query), so in M(from x in xs select x,
+    //     where(0)) the where(0) is skipped; nor does a } (a query's new[] { x } holds one), so a query inside a block
+    //     before the statement (if (c) { var q = from x in xs select x; } group(0)) makes its keyword skipped too; a
+    //     from ... in is matched as text, so an identifier named from followed later by
+    //     in (var from = 1; is no query, but from x in after it in one statement is) is taken as a query's start;
+    //   - ConditionalReadings splits a text at each depth-0 , or ; and multiplies the groups' readings (a ? pairs only with
+    //     a : of its own group).
     static readonly HashSet<string> CallKeywords = new(StringComparer.Ordinal)
     {
         "if", "for", "foreach", "while", "do", "switch", "catch", "when", "using", "lock", "return", "throw", "nameof", "typeof", "sizeof",
         "default", "checked", "unchecked", "fixed", "new", "base", "this", "await", "is", "as", "in", "out", "ref", "var", "stackalloc",
         "else", "yield", "case", "not", "and", "or", "with", "goto", "get", "set", "async", "static",
-        "where", "select", "orderby", "group", "by", "on", "equals",
     };
+    // P7-64: the LINQ query keywords an expression may follow (P7-62's list), skipped as names only inside a query
+    // (InQuery); elsewhere they are ordinary identifiers, as C# reads them (contextual keywords).
+    static readonly HashSet<string> QueryKeywords = new(StringComparer.Ordinal) { "where", "select", "orderby", "group", "by", "on", "equals" };
     // P7-48: the modifiers a lambda head may start with.
     static readonly HashSet<string> LambdaModifiers = new(StringComparer.Ordinal) { "async", "static" };
     static readonly HashSet<string> DeclarationBlockers = new(StringComparer.Ordinal) { "return", "throw", "new", "await", "else", "in", "is", "as", "case", "yield", "not", "and", "or", "when", "goto" };
@@ -3239,10 +3257,13 @@ internal static class GeneratePrototypesTests
     // P7-62: structure-only, stated and pinned: a reading parses when the ? and : that ConditionalQuestion admits pair up
     // given that predicate; no operand is parsed (c ? : d counts one), so a count says nothing of what C# accepts. Text
     // inside ( [ { is skipped (depth > 0); the depth-0 groups of a text are one sequence (stated limit: a depth-0 , or ;
-    // separates nothing, so a ? of one group may pair with a : of the next and such readings count too).
+    // separates nothing, so a ? of one group may pair with a : of the next and such readings count too; superseded by P7-64).
+    // P7-64: the text is split at each depth-0 , or ; and the groups' readings multiply (a ? pairs only with a : of its own
+    // group: c ?, d : e parses no way); -1 when any group has more than 16 such ?[ (stated limit: a generic's comma at
+    // depth 0, c ? new D<int, int>() : d, splits too, as < > are not brackets here).
     static int ConditionalReadings(string code)
     {
-        var marks = new List<(bool Colon, bool Choice)>();
+        var groups = new List<List<(bool Colon, bool Choice)>> { new() };
         var depth = 0;
         for (var i = 0; i < code.Length; i++)
         {
@@ -3250,13 +3271,22 @@ internal static class GeneratePrototypesTests
             if (c is '(' or '[' or '{') depth++;
             else if (c is ')' or ']' or '}') depth--;
             else if (depth > 0) continue;
+            else if (c is ',' or ';') groups.Add(new());
             else if (c == '?' && i + 1 < code.Length && code[i + 1] == '?') i++;
-            else if (c == '?' && ConditionalQuestion(code, i, code.Length, false)) marks.Add((false, false));
-            else if (c == '?' && ConditionalQuestion(code, i, code.Length, true)) marks.Add((false, true));
-            else if (c == ':' && !(i + 1 < code.Length && code[i + 1] == ':') && !(i > 0 && code[i - 1] == ':')) marks.Add((true, false));
+            else if (c == '?' && ConditionalQuestion(code, i, code.Length, false)) groups[^1].Add((false, false));
+            else if (c == '?' && ConditionalQuestion(code, i, code.Length, true)) groups[^1].Add((false, true));
+            else if (c == ':' && !(i + 1 < code.Length && code[i + 1] == ':') && !(i > 0 && code[i - 1] == ':')) groups[^1].Add((true, false));
         }
+        if (groups.Any(g => g.Count(m => m.Choice) > 16)) return -1;
+        var product = 1L;
+        foreach (var marks in groups) product = Math.Min(product * GroupReadings(marks), int.MaxValue);
+        return (int)product;
+    }
+
+    // P7-60 / P7-64: the readings of one group's marks (see ConditionalReadings) under which its ? and : pair up.
+    static int GroupReadings(List<(bool Colon, bool Choice)> marks)
+    {
         var choices = marks.Count(m => m.Choice);
-        if (choices > 16) return -1;
         var readings = 0;
         for (var set = 0; set < 1 << choices; set++)
         {
@@ -3944,6 +3974,24 @@ internal static class GeneratePrototypesTests
             || (typed >= 0 && typed < segments.Length - 1) || (typed < 0 && map.FieldTypes(segments[0], index).Count > 0);
     }
 
+    // P7-64: whether the text before index, back to the start of its statement or expression (an unmatched ( [ { or a ; at
+    // its depth; a , does not stop the walk, as a query's orderby a, b holds one), holds a from ... in clause, so a query
+    // keyword at index is a query clause.
+    static bool InQuery(string code, int index)
+    {
+        var depth = 0;
+        var begin = index;
+        while (begin > 0)
+        {
+            var c = code[begin - 1];
+            if (c is ')' or ']' or '}') depth++;
+            else if (c is '(' or '[' or '{') { if (depth == 0) break; depth--; }
+            else if (c == ';' && depth == 0) break;
+            begin--;
+        }
+        return System.Text.RegularExpressions.Regex.IsMatch(code[begin..index], @"\bfrom\s+[A-Za-z_@][\w<>,.?\[\]\s]*?\s+in\b");
+    }
+
     // The references of the text [start, end): (label, the spans it reaches, an unresolved label or null).
     // P7-46: an unresolved label is name( or name( [why], the reason naming the parameter's kind and the limit hit.
     // P7-60: a name followed by ! and ( (a null-forgiven call test!(x)) is called, as a name followed by ( is.
@@ -3959,6 +4007,8 @@ internal static class GeneratePrototypesTests
             var name = m.Groups[1].Value;
             if (CallKeywords.Contains(name) || char.IsDigit(name[0])) continue;
             var at = start + m.Index;
+            // P7-64: a query keyword is a query clause, no name, only inside a query (where !(x) after from x in).
+            if (QueryKeywords.Contains(name) && InQuery(code, at)) continue;
             // P7-60: a ! before ( is a null-forgiven call (test!(x), test! (x)), so the name is called.
             var opener = m.Groups[2].Success ? m.Groups[2].Value.Replace("!", "", StringComparison.Ordinal).Trim() : "";
             var call = opener == "(";
@@ -4296,10 +4346,9 @@ internal static class GeneratePrototypesTests
     //       c ? a?[0] : b ?[x] : test; the value self-tests pass their tables to ValueSelfTests uncast.
     //   P7-62:
     //   ah. LINQ query clauses where !(x), select !(x), orderby !(x), group !(x) by !(x), on !(x) equals !(y) in a helper
-    //       Execute reaches name no call of their keyword; stated gap: a lambda's parameter named where called where(0)
-    //       names no problem of where (query keywords are CallKeywords); ConditionalReadings is structure-only (c ? : d and
-    //       ? a : b count one reading each) and counts two comma-separated depth-0 groups as one sequence (five readings,
-    //       the stated limit, not 2 x 2), skips a parenthesised conditional, counts 16 ?[ choices and gives -1 for 17.
+    //       Execute reaches name no call of their keyword; ConditionalReadings is structure-only (c ? : d and ? a : b count
+    //       one reading each), skips a parenthesised conditional, counts 16 ?[ choices and gives -1 for 17. (P7-62's
+    //       stated gap where(0) and its five-reading two-group limit are superseded by ai.)
     //   P7-64:
     //   ai. a query keyword is skipped only after a from ... in clause of its statement, so a lambda's parameter named where
     //       or group called where(0) / group(0) is named (also after a query statement), while ah's query clauses stay no
@@ -4882,9 +4931,9 @@ internal static class GeneratePrototypesTests
             Check(counted == readings, "P7-60 reading self-test: " + label + " parses " + readings + " way(s)", "counted " + counted);
         }
 
-        // P7-62 (ah): ConditionalReadings is structure-only (operands are not parsed, so c ? : d pairs up), reads a text's
-        // depth-0 groups as one sequence (stated limit: two comma-separated collection-first branches count five readings,
-        // the four of 2 x 2 and one pairing the first group's nested ? with the second's last :), skips what ( ) encloses,
+        // P7-62 (ah): ConditionalReadings is structure-only (operands are not parsed, so c ? : d pairs up), splits a text's
+        // depth-0 groups (P7-64: two comma-separated collection-first branches count 2 x 2, superseding P7-62's five-reading
+        // limit, which also paired the first group's nested ? with the second's last :), skips what ( ) encloses,
         // counts 16 ?[ choices (only all nested pairs up) and gives -1 beyond 16.
         string Chained(int choices) => string.Concat(Enumerable.Repeat("c ?[x] : ", choices)) + "d";
         var edgeReadingTexts = new (string Label, string Code, int Readings)[]
@@ -4920,9 +4969,9 @@ internal static class GeneratePrototypesTests
         }
 
         // P7-62 (ah): a LINQ query clause's expression after where, select, orderby, group, by, on or equals may start with
-        // !( and is no null-forgiven call of the keyword (query keywords are CallKeywords). Stated gap: a lambda's parameter
-        // named where and called where(0) is therefore not seen called either (no problem names where). Control: each helper
-        // also calls a lambda's parameter test(0), which is named, so the helper is reached.
+        // !( and is no null-forgiven call of the keyword (P7-64: query keywords are skipped inside a query, InQuery). The
+        // stated gap of a lambda's parameter named where called where(0) is superseded by P7-64 (ai, below: it is named).
+        // Control: each helper also calls a lambda's parameter test(0), which is named, so the helper is reached.
         var queryMutants = new (string Label, string Body, string[] Keywords)[]
         {
             ("where !(x) select !(x)", "var q = from x in new[] { true } where !(x) select !(x);", new[] { "where", "select" }),
