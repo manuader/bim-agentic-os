@@ -2475,6 +2475,21 @@ try {
                             $p761Decision = Get-P759PlantedSkip 1 $p761Case[1] $p761Case[2]
                             Assert (($null -eq $p761Decision) -eq $p761Case[3]) "P7-61 self-test: the planted-run decision on $($p761Case[0]) (provided '$($p761Case[1])', reads '$($p761Case[2])') is '$p761Decision' (want $(if ($p761Case[3]) { 'no SKIP: the run goes ahead' } else { 'a SKIP line' }))"
                         }
+                        # P7-63 self-test: a name listed twice counts once (sets), so a duplicate cannot stand in for a
+                        # missing name; named limit: a braced name holding a comma (${a,b}) splits into two names, so it
+                        # equals reads of $a and $b (pinned through Get-P757Provided and Get-P755FinallyReads).
+                        foreach ($p763Case in @(
+                                @('a read listed twice', 'a,b', 'a,b,a', $true),
+                                @('a provided name twice in two cases', 'a,A,b', 'b,a', $true),
+                                @('a duplicate in place of a missing name', 'a,b', 'a,a', $false))) {
+                            $p763Decision = Get-P759PlantedSkip 1 $p763Case[1] $p763Case[2]
+                            Assert (($null -eq $p763Decision) -eq $p763Case[3]) "P7-63 self-test: the planted-run decision on $($p763Case[0]) (provided '$($p763Case[1])', reads '$($p763Case[2])') is '$p763Decision' (want $(if ($p763Case[3]) { 'no SKIP: the run goes ahead' } else { 'a SKIP line' }))"
+                        }
+                        $p763Function = [Management.Automation.Language.Parser]::ParseInput('function F { ${a,b} = 1 }', [ref]$null, [ref]$null).Find({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)
+                        $p763Provided = @(Get-P757Provided $p763Function) -join ','
+                        $p763Reads = @(Get-P755FinallyReads ([Management.Automation.Language.Parser]::ParseInput('$a; $b', [ref]$null, [ref]$null))) -join ','
+                        $p763Comma = Get-P759PlantedSkip 1 $p763Provided $p763Reads
+                        Assert ($p763Provided -ceq 'a,b' -and $p763Reads -ceq 'a,b' -and $null -eq $p763Comma) "P7-63 self-test (named limit): `${a,b} is provided as '$p763Provided' (want 'a,b'), `$a; `$b reads '$p763Reads' (want 'a,b'), and the decision is '$p763Comma' (want no SKIP: the comma splits the one name)"
                         # P7-61: the planted run is gated on the decision (AST): every Invoke-P753Finally call sits in the else
                         # clause of the one-clause if on !$p757RunPlanted, which is assigned only from $null -eq $p759Skip, and
                         # $p759Skip only from Get-P759PlantedSkip; a mutant that drops the gate (the if replaced by its else
@@ -2501,6 +2516,35 @@ try {
                                 @('the decision overwritten', '$p759Skip = $null; if (!$p757RunPlanted) { } else { Invoke-P753Finally x }', 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'))) {
                             $p761Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p761Decide + $p761Case[1], [ref]$null, [ref]$null))
                             Assert ($p761Got -ceq $p761Case[2]) "P7-61 self-test: Get-P761PlantedGate on $($p761Case[0]) reads '$p761Got' (want '$($p761Case[2])')"
+                        }
+                        # P7-63 self-test: the gate is matched on its structure, not its text: ! or -not (any spacing, any
+                        # case, parentheses) of the unqualified $p757RunPlanted, and $null -eq $p759Skip in either order;
+                        # anything else reads as no gate (fails closed). Other call forms of Invoke-P753Finally (& or . with
+                        # its name as a string or bareword, a splatted call) are counted; named limit: a call through a
+                        # variable or a scriptblock value is not counted.
+                        $p763Run = '$p759Skip = Get-P759PlantedSkip 1 ''a'' ''a''; $p757RunPlanted = '
+                        $p763Gated = '; if (!$p757RunPlanted) { } else { Invoke-P753Finally x }'
+                        foreach ($p763Case in @(
+                                @('a -not gate', ($p761Decide + 'if (-not $p757RunPlanted) { } else { Invoke-P753Finally x }'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a spaced, other-case ! gate in parentheses', ($p761Decide + 'if (( ! ($P757RUNPLANTED) )) { } else { Invoke-P753Finally x }'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a gate without negation', ($p761Decide + 'if ($p757RunPlanted) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('a -bnot gate', ($p761Decide + 'if (-bnot $p757RunPlanted) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('a scope-qualified gate', ($p761Decide + 'if (!$script:p757RunPlanted) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('a -not gate on another variable', ($p761Decide + 'if (-not $other) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('the swapped $null comparison', ($p763Run + '$p759Skip -eq $null' + $p763Gated), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('the comparison in parentheses', ($p763Run + '($null -eq $p759Skip)' + $p763Gated), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a -ne comparison', ($p763Run + '$null -ne $p759Skip' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('a -ceq comparison', ($p763Run + '$null -ceq $p759Skip' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('a comparison with another variable', ($p763Run + '$null -eq $other' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('two $null operands', ($p763Run + '$null -eq $null' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('& and a quoted name in the skip branch', ($p761Decide + 'if (!$p757RunPlanted) { & ''Invoke-P753Finally'' x } else { }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('& and a double-quoted name, gated', ($p761Decide + 'if (!$p757RunPlanted) { } else { & "Invoke-P753Finally" x }'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a dot-sourced call after the if', ($p761Decide + 'if (!$p757RunPlanted) { } else { }; . Invoke-P753Finally x'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('a splatted call after the if', ($p761Decide + 'if (!$p757RunPlanted) { } else { }; Invoke-P753Finally @p'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('named limit: a call through a variable', ($p761Decide + 'if (!$p757RunPlanted) { } else { }; $f = ''Invoke-P753Finally''; & $f x'), 'calls 0 gated 0 runs 1 of 1 skips 1 of 1'),
+                                @('named limit: a call through a scriptblock value', ($p761Decide + 'if (!$p757RunPlanted) { } else { }; $f = ${function:Invoke-P753Finally}; & $f x'), 'calls 0 gated 0 runs 1 of 1 skips 1 of 1'))) {
+                            $p763Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p763Case[1], [ref]$null, [ref]$null))
+                            Assert ($p763Got -ceq $p763Case[2]) "P7-63 self-test: Get-P761PlantedGate on $($p763Case[0]) reads '$p763Got' (want '$($p763Case[2])')"
                         }
                     }
                 } catch { $failures.Add("P7-43 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
