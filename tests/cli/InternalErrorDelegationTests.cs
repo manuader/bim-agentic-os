@@ -801,8 +801,9 @@ internal static class InternalErrorDelegationTests
             // tests/cli/Bim.Cli.Tests.csproj, either slash after tests), or scripts/verify.ps1 (also ./scripts/verify.ps1).
             // The keys are textual: a step reaching tests/cli through a variable, another script, a solution, a .\ prefix or
             // a command split over lines (--project on an indented continuation line) is not counted, and a key inside a
-            // YAML comment (# ... scripts/verify.ps1) is counted, an over-count the per-job check reports loudly. P3-59:
-            // self-tests below for each except another script and a solution (not counted, untested).
+            // YAML comment (# ... scripts/verify.ps1) is counted, an over-count the per-job check reports loudly. P3-59 and
+            // P3-61: self-tests below for each. P3-61: a command split over lines whose --project sits at column 0 of its
+            // continuation line is counted (the \s before --project takes the line break), a self-tested limit.
             static int CliSteps(string text) => System.Text.RegularExpressions.Regex.Matches(text, @"\bdotnet\s+(?:run|test)\b[^\n]*?\s--project\s+[""']?(?:\./)?tests[/\\]cli(?:[/\\](?:Bim\.Cli\.Tests\.csproj)?)?(?![\w/\\.-])|(?<![\w/.-])(?:\./)?scripts/verify\.ps1\b").Count;
             var testSteps = jobStarts.Select((job, i) => (job.Name, Count: CliSteps(workflow[job.At..(i + 1 < jobStarts.Count ? jobStarts[i + 1].At : workflow.Length)]))).ToArray();
             var verifyRuns = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(root, "scripts", "verify.ps1")), @"""\$root/tests/cli""").Count;
@@ -857,7 +858,8 @@ internal static class InternalErrorDelegationTests
             // swapped-Replace-lines self-test and 1 PlainLiteralPieces named-limit self-test of the tie: 1195. P3-57: plus 2
             // PlainLiteralPieces self-tests (escaped quote, escaped backslash) and 6 CliSteps self-tests: 1203. P3-59: plus
             // 6 CliSteps self-tests (dotnet test, trailing slash, backslash path, .\ prefix, split command, YAML comment
-            // over-count): 1209.
+            // over-count): 1209. P3-61: plus 3 CliSteps self-tests (another script and a solution count 0, a column-0
+            // continuation counts 1) and 2 section-marker self-tests: 1214.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
