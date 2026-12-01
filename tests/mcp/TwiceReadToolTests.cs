@@ -792,6 +792,64 @@ internal static class TwiceReadToolTests
                 Check(plantedHeader != hereSource.ReplaceLineEndings("\n") && !NoPlus(HeaderOf(plantedHeader))
                     && plantedTwoDrift != hereSource.ReplaceLineEndings("\n") && !NoPlus(TwoDriftCommentOf(plantedTwoDrift)),
                     "P5-48 self-test: a plus sign planted in the Ambiguity header or in the P5-36 two-drift comment fails the no-literal-plus rule");
+                // P5-50: the same no-literal-plus rule on tests/cli/SkillListTests.cs oracle 16 (its file-header paragraph,
+                // from the "//  16. P5-34" line up to the "//  17. P5-35" line), which also gains a P5-48 and a P5-50
+                // sentence, and on this file's P5-32 header (the comment lines above Selection); a plus sign planted in
+                // either fails the rule (self-test).
+                static string Oracle16Of(string source)
+                {
+                    var lines = source.ReplaceLineEndings("\n").Split('\n');
+                    var at = Array.FindIndex(lines, line => line.StartsWith("//  16. P5-34 ", StringComparison.Ordinal));
+                    var end = at < 0 ? -1 : Array.FindIndex(lines, at, line => line.StartsWith("//  17. P5-35 ", StringComparison.Ordinal));
+                    return at < 0 || end < 0 ? "" : string.Join("\n", lines[at..end]);
+                }
+                static string SelectionHeaderOf(string source)
+                {
+                    var lines = source.ReplaceLineEndings("\n").Split('\n');
+                    var at = Array.FindIndex(lines, line => line.StartsWith("    static void Selection(", StringComparison.Ordinal));
+                    var first = at;
+                    while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
+                    return at < 0 || first == at ? "" : string.Join("\n", lines[first..at]);
+                }
+                var oracle16 = Oracle16Of(thereSource);
+                var selectionHeader = SelectionHeaderOf(hereSource);
+                Check(NoPlus(oracle16) && oracle16.Contains("P5-48: ", StringComparison.Ordinal) && oracle16.Contains("P5-50: ", StringComparison.Ordinal)
+                    && oracle16.Contains("plus sign", StringComparison.Ordinal) && oracle16.Contains("u002B", StringComparison.Ordinal),
+                    "P5-50: tests/cli/SkillListTests.cs oracle 16 names the plus sign with no literal plus and carries a P5-48 and a P5-50 sentence | " + Short(oracle16));
+                Check(NoPlus(selectionHeader) && selectionHeader.StartsWith("    // P5-32: jurisdiction_resolve with the selection arguments", StringComparison.Ordinal)
+                    && selectionHeader.Contains("System.Text.Json message", StringComparison.Ordinal),
+                    "P5-50: the P5-32 Selection header in tests/mcp/TwiceReadToolTests.cs has no literal plus | " + Short(selectionHeader));
+                var plantedOracle16 = thereSource.ReplaceLineEndings("\n").Replace("//  16. P5-34 ambiguous,", "//  16. P5-34 (" + "+" + ") ambiguous,", StringComparison.Ordinal);
+                var plantedSelection = hereSource.ReplaceLineEndings("\n").Replace("    // P5-32: jurisdiction_resolve with the selection arguments", "    // P5-32: jurisdiction_resolve (" + "+" + ") with the selection arguments", StringComparison.Ordinal);
+                Check(plantedOracle16 != thereSource.ReplaceLineEndings("\n") && Oracle16Of(plantedOracle16).Length > 0 && !NoPlus(Oracle16Of(plantedOracle16))
+                    && plantedSelection != hereSource.ReplaceLineEndings("\n") && SelectionHeaderOf(plantedSelection).Length > 0 && !NoPlus(SelectionHeaderOf(plantedSelection)),
+                    "P5-50 self-test: a plus sign planted in tests/cli/SkillListTests.cs oracle 16 or in the P5-32 Selection header fails the no-literal-plus rule");
+            }
+            // P5-50: section 16's zero-timeout stderr bound is a named constant with its reason; ChildGone takes its exit
+            // reader as an argument so its exception mapping (a Win32Exception read as not gone) is self-tested with planted
+            // readers there; the PipeProbe sightings (and the zero-timeout outcome and stderr size) are printed as one notice
+            // line on each OS; the PipeProbe comment notes the flake history since P5-48 with run ids.
+            {
+                var cli = thereSource.ReplaceLineEndings("\n");
+                var lines = cli.Split('\n');
+                var boundAt = Array.FindIndex(lines, line => line.Trim() == "const int StderrBoundChars = 4096;");
+                var reasonFirst = boundAt;
+                while (reasonFirst > 0 && lines[reasonFirst - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) reasonFirst--;
+                var reason = boundAt < 0 ? "" : string.Join("\n", lines[reasonFirst..boundAt]);
+                Check(boundAt >= 0 && reason.Contains("StderrBoundChars", StringComparison.Ordinal) && reason.Contains("REASON (stated, P5-50)", StringComparison.Ordinal)
+                    && cli.Contains("killed.ErrChars <= StderrBoundChars", StringComparison.Ordinal) && !cli.Contains("ErrChars <= 4096", StringComparison.Ordinal),
+                    "P5-50: SkillListTests.cs section 16's zero-timeout stderr bound is the named constant StderrBoundChars (4096) with its stated reason, used by the check | " + Short(reason));
+                var childGone = DeadlineSourceScan.MemberBody(cli, "ChildGone(int pid, Func<int, bool> hasExited, out string seen)", raw: true) ?? "";
+                Check(childGone.Contains("Win32Exception", StringComparison.Ordinal) && !childGone.Contains("Process.GetProcessById", StringComparison.Ordinal)
+                    && cli.Contains("\"P5-50: ChildGone reads a Win32Exception from the exit reader as not gone", StringComparison.Ordinal)
+                    && cli.Contains("\"P5-50: ChildGone on this test's own live process id is not gone", StringComparison.Ordinal),
+                    "P5-50: SkillListTests.cs ChildGone takes its exit reader as an argument and its Win32Exception-as-not-gone mapping is self-tested (planted readers and the own live process) | ChildGone " + Short(childGone));
+                Check(cli.Contains("Console.WriteLine(\"::" + "notice::skill-list P5-50 section 16 probe records on \"", StringComparison.Ordinal)
+                    && cli.Contains("drainedReal.Sightings", StringComparison.Ordinal) && cli.Contains("drainedEarly.Sightings", StringComparison.Ordinal),
+                    "P5-50: SkillListTests.cs section 16 prints the PipeProbe sightings (Drain and mutant) as one notice line on each OS");
+                var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
+                Check(probe.Contains("FLAKE HISTORY (P5-50)", StringComparison.Ordinal) && probe.Contains("46587357811", StringComparison.Ordinal),
+                    "P5-50: the PipeProbe comment notes the flake history since P5-48 (no rerun needed) with run ids | PipeProbe " + Short(probe));
             }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
             {
