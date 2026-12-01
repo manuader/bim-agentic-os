@@ -1693,8 +1693,9 @@ internal static class DeletedCwdPathTests
         Check(p59.Contains("without a quote check (P10-61 added the quote check).", StringComparison.Ordinal) && !p59.Contains("(P10-61 adds the quote check)", StringComparison.Ordinal),
             "P10-65 contract: the P10-59 paragraph cross-references the P10-61 quote check in the past tense, not as 'adds'", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
         var p65 = Paragraph("P10-65 (test tidy");
-        Check(p65.Contains("green 46575217357", StringComparison.Ordinal) && p65.Contains("(P10-61 added the quote check)", StringComparison.Ordinal) && p65.Contains("past tense", StringComparison.Ordinal),
-            "P10-65 contract: the P10-65 paragraph states the P10-63 green pin and the past tense quote check cross-reference",
+        Check(p65.Contains("green 46575217357", StringComparison.Ordinal) && p65.Contains("(P10-61 added the quote check)", StringComparison.Ordinal) && p65.Contains("past tense", StringComparison.Ordinal)
+            && p65.Contains("red 46641088006", StringComparison.Ordinal),
+            "P10-65 contract: the P10-65 paragraph states the P10-63 green pin and the past tense quote check cross-reference, and cites red 46641088006",
             section.Length == 0 ? "section not found" : p65.Length == 0 ? "P10-65 paragraph not found" : p65);
     }
 
