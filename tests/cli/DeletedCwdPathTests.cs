@@ -1701,8 +1701,9 @@ internal static class DeletedCwdPathTests
         Check(p65.Contains("green 46644308920", StringComparison.Ordinal) && !p65.Contains("run id on the board", StringComparison.Ordinal),
             "P10-67 contract: the P10-65 paragraph cites green 46644308920 instead of the board placeholder", section.Length == 0 ? "section not found" : p65.Length == 0 ? "P10-65 paragraph not found" : p65);
         var p67 = Paragraph("P10-67 (test tidy");
-        Check(p67.Contains("green 46644308920", StringComparison.Ordinal) && p67.Contains("board placeholder", StringComparison.Ordinal),
-            "P10-67 contract: the P10-67 paragraph states the P10-65 green pin", section.Length == 0 ? "section not found" : p67.Length == 0 ? "P10-67 paragraph not found" : p67);
+        Check(p67.Contains("green 46644308920", StringComparison.Ordinal) && p67.Contains("board placeholder", StringComparison.Ordinal)
+            && p67.Contains("red 46743104803", StringComparison.Ordinal),
+            "P10-67 contract: the P10-67 paragraph states the P10-65 green pin and cites red 46743104803", section.Length == 0 ? "section not found" : p67.Length == 0 ? "P10-67 paragraph not found" : p67);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
