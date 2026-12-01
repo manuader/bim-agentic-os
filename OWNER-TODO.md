@@ -541,3 +541,6 @@ Relay316 (Claude, cloud scheduled) closed 2026-11-30; LOCK FREE. Merged P10-62, 
 
 ## Relay317 (2026-12-01)
 - No new required action. main = 5bbb4dab (P1-53, P5-47, P2-52 merged, test-only). Pending owner items unchanged: ADR0010/ADR0011 decisions, -Catalogue run, N21 run 3, `git pull`.
+
+## Relay318 (2026-12-01)
+- No new required action. main = 71befbcd (P3-59, P4-46, P6-62 merged, test/CI-only). Pending owner items unchanged: ADR0010/ADR0011 decisions, -Catalogue run, N21 run 3, `git pull`.
