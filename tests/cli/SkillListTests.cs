@@ -1474,13 +1474,16 @@ internal static class SkillListTests
         // two drifted packs, stdout is exactly the pinned line and the newline as ASCII bytes, holds the six bytes of the
         // escape \u002B (backslash, u, 0, 0, 2, B) and no plus byte (0x2B), exit 1, stderr empty. P5-42: twice, and after
         // a timeout kill RawChild waits for the child and its stdout copy before the buffer is disposed. P5-44: that
-        // path reads the buffer through Drain (after the copy's wait) and RawChild returns the copy task too.
-        (int Exit, byte[] Out, string Err, bool Awaited, Task Copy) RawChild(string[] arguments, int timeoutMilliseconds)
+        // path reads the buffer through Drain (after the copy's wait) and RawChild returns the copy task too. P5-48: it
+        // also returns the child's process id and, on both paths, how much stderr it read and whether that read ended
+        // (ErrChars is -1 when it did not), so the zero-timeout case can check what its own return does not imply.
+        (int Exit, byte[] Out, string Err, bool Awaited, Task Copy, int Pid, int ErrChars, bool ErrRead) RawChild(string[] arguments, int timeoutMilliseconds)
         {
             var start = new ProcessStartInfo(dotnet) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
             start.ArgumentList.Add(packageDll);
             foreach (var argument in arguments) start.ArgumentList.Add(argument);
             using var process = Process.Start(start) ?? throw new InvalidOperationException("CLI process did not start: " + dotnet);
+            var pid = process.Id;
             using var buffer = new MemoryStream();
             var stdout = process.StandardOutput.BaseStream.CopyToAsync(buffer);
             var stderr = process.StandardError.ReadToEndAsync();
@@ -1489,12 +1492,15 @@ internal static class SkillListTests
                 try { process.Kill(true); } catch (InvalidOperationException) { }
                 process.WaitForExit();
                 var drained = Drain(stdout, buffer, 30000);
-                try { stderr.Wait(30000); } catch (AggregateException) { }
-                return (-1, drained.Out, "<timed out>", drained.Copied, stdout);
+                var errRead = false;
+                try { errRead = stderr.Wait(30000); } catch (AggregateException) { }
+                var errChars = stderr.IsCompletedSuccessfully ? stderr.Result.Length : -1;
+                return (-1, drained.Out, "<timed out>", drained.Copied, stdout, pid, errChars, errRead);
             }
             process.WaitForExit();
             stdout.Wait();
-            return (process.ExitCode, buffer.ToArray(), stderr.Result, true, stdout);
+            var err = stderr.Result;
+            return (process.ExitCode, buffer.ToArray(), err, true, stdout, pid, err.Length, true);
         }
         // P5-44: the buffer after the copy's wait (at most milliseconds; Copied: the copy finished), and its mutant that
         // returns at once (no wait before the buffer is read and its owner disposes it).
@@ -1542,8 +1548,39 @@ internal static class SkillListTests
             killedDetail);
         // P5-46: the zero-timeout case's measured outcome is the name of a passing check (killed at the zero wait or exited
         // first), so a green run's log shows which path ran on each OS.
-        Check(exitedFirst ? killed.Exit == 1 : killed.Exit == -1, "P5-46: the zero-timeout case's " + outcome + " (exit " + killed.Exit.ToString(CultureInfo.InvariantCulture) + ")",
+        // P5-48: the verdict has one stable name (a single literal, the same on every run and OS, so a red run's FAIL name
+        // matches the green run's PASS name); the measured outcome and exit code are recorded in their own passing lines
+        // (condition true: records, not verdicts; the verdict is the stable line).
+        Check(exitedFirst ? killed.Exit == 1 : killed.Exit == -1,
+            "P5-48: the zero-timeout case ends in one of its two outcomes with that outcome's exit code",
             killedDetail);
+        Check(true, "P5-46: the zero-timeout case's " + outcome,
+            killedDetail);
+        Check(true, "P5-48: the zero-timeout case's exit code, recorded: " + killed.Exit.ToString(CultureInfo.InvariantCulture),
+            killedDetail);
+        // P5-48: what RawChild's return does not imply. Its killed branch sets the exit (-1), the "<timed out>" stderr and
+        // Awaited itself, so the P5-42 check above restates them; here the OS is asked whether the child's process id
+        // still names a live process (it must not: killed and waited for, or exited first), and the stderr read must have
+        // ended with at most 4096 characters (empty when the child exited first). LIMIT (stated): a process id reused by
+        // an unrelated live process between the wait and this look would red the check (a false red, not a false green).
+        static bool ChildGone(int pid, out string seen)
+        {
+            try
+            {
+                using var other = Process.GetProcessById(pid);
+                var exited = other.HasExited;
+                seen = "id found, exited " + exited.ToString(CultureInfo.InvariantCulture);
+                return exited;
+            }
+            catch (ArgumentException) { seen = "no process with that id"; return true; }
+            catch (InvalidOperationException) { seen = "process ended while read"; return true; }
+            catch (System.ComponentModel.Win32Exception error) { seen = "unreadable: " + error.Message; return false; }
+        }
+        var gone = ChildGone(killed.Pid, out var goneSeen);
+        Check(gone && killed.ErrRead && killed.ErrChars >= 0 && killed.ErrChars <= 4096 && (!exitedFirst || killed.ErrChars == 0),
+            "P5-48: after the zero-timeout case the child process is gone and its stderr was read to the end and is bounded (at most 4096 characters)",
+            "pid " + killed.Pid.ToString(CultureInfo.InvariantCulture) + " " + goneSeen + "; stderr read " + killed.ErrRead.ToString(CultureInfo.InvariantCulture)
+            + " chars " + killed.ErrChars.ToString(CultureInfo.InvariantCulture) + "; " + killedDetail);
         // P5-44: Drain's early-return mutant self-test over an in-process anonymous pipe, the same fixture for both: a
         // writer sends a first chunk, then a second one and closes; the copy runs on the pool into a buffer that is
         // disposed right after the drain returns (as RawChild's using does). Drain returns both chunks and the copy
@@ -1552,10 +1589,11 @@ internal static class SkillListTests
         // own thread and the gate opens once that thread has returned (its buffer is then disposed before the second
         // chunk is sent) or is blocked in a wait (WaitSleepJoin: Drain waits for the copy, which needs the second chunk),
         // so neither outcome rests on a timing margin; Opened names which state opened it, pinned below (blocked for
-        // Drain, returned for the mutant). The watch loop's 30 s cap only bounds a hang.
+        // Drain, returned for the mutant). The watch loop's 30 s cap only bounds a hang. P5-48: the watch no longer spins
+        // on Thread.Yield; see the RISK note in PipeProbe.
         var pipeFirst = Encoding.ASCII.GetBytes("P5-44 first chunk;");
         var pipeSecond = Encoding.ASCII.GetBytes("P5-44 second chunk.");
-        (byte[] Out, bool Copied, bool Faulted, string Opened) PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)
+        (byte[] Out, bool Copied, bool Faulted, string Opened, int Sightings) PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)
         {
             using var server = new System.IO.Pipes.AnonymousPipeServerStream(System.IO.Pipes.PipeDirection.Out);
             using var client = new System.IO.Pipes.AnonymousPipeClientStream(System.IO.Pipes.PipeDirection.In, server.ClientSafePipeHandle);
@@ -1573,13 +1611,29 @@ internal static class SkillListTests
             (byte[] Out, bool Copied) drained = (Array.Empty<byte>(), false);
             var drainer = new Thread(() => drained = drain(copy, sink, 30000)) { IsBackground = true };
             drainer.Start();
+            // P5-48: the watch waits in bounded steps, drainer.Join of 1 ms (it returns at once when the drain has returned),
+            // not a busy Thread.Yield loop. A WaitSleepJoin sighting is not taken as blocked at once: the drain gets a
+            // settle window (drainer.Join of SettleMilliseconds); if it returns in that window it is "returned" (a
+            // transient runtime wait of the mutant's thread on a busy runner: the Linux core flake, jobs 140643056191 and
+            // 142037769119, read the mutant's gate as blocked after it had read the first chunk, so the sink stayed open
+            // and, in the second job, its copy did not fault), otherwise it is "blocked" only if it is still in a wait
+            // after the window. Drain cannot return before the gate opens (its copy needs
+            // the second chunk), so it is always "blocked", after one window (about 2 s per Drain probe).
+            // RISK (stated, P5-48): a mutant that stays in a runtime wait (or is starved) for the whole settle window is
+            // read as blocked and reds the P5-44/P5-46 mutant checks (a false red, never a false green: Drain can only
+            // be read as blocked, the mutant as returned or blocked). The CPU cost is one wake per millisecond while the
+            // drain runs (no spinning); Sightings counts the WaitSleepJoin sightings for the failure detail.
+            const int SettleMilliseconds = 2000;
             var opened = "<not opened: 30 s cap>";
+            var sightings = 0;
             var watch = Stopwatch.StartNew();
             while (watch.ElapsedMilliseconds < 30000)
             {
-                if (!drainer.IsAlive) { sink.Dispose(); opened = "returned"; break; }
+                if (drainer.Join(1)) { sink.Dispose(); opened = "returned"; break; }
+                if ((drainer.ThreadState & System.Threading.ThreadState.WaitSleepJoin) == 0) continue;
+                sightings++;
+                if (drainer.Join(SettleMilliseconds)) { sink.Dispose(); opened = "returned"; break; }
                 if ((drainer.ThreadState & System.Threading.ThreadState.WaitSleepJoin) != 0) { opened = "blocked"; break; }
-                Thread.Yield();
             }
             gate.Release();
             drainer.Join(30000);
@@ -1587,14 +1641,14 @@ internal static class SkillListTests
             var faulted = false;
             try { copy.Wait(30000); } catch (AggregateException) { faulted = true; }
             try { writer.Wait(30000); } catch (AggregateException) { }
-            return (drained.Out, drained.Copied, faulted, opened);
+            return (drained.Out, drained.Copied, faulted, opened, sightings);
         }
         var whole = pipeFirst.Concat(pipeSecond).ToArray();
         var drainedReal = PipeProbe(Drain);
         var drainedEarly = PipeProbe(EarlyDrain);
-        string Shown((byte[] Out, bool Copied, bool Faulted, string Opened) probe) =>
+        string Shown((byte[] Out, bool Copied, bool Faulted, string Opened, int Sightings) probe) =>
             Encoding.ASCII.GetString(probe.Out) + " | copied " + probe.Copied.ToString(CultureInfo.InvariantCulture) + " faulted " + probe.Faulted.ToString(CultureInfo.InvariantCulture)
-            + " gate " + probe.Opened;
+            + " gate " + probe.Opened + " sightings " + probe.Sightings.ToString(CultureInfo.InvariantCulture);
         Check(drainedReal.Out.AsSpan().SequenceEqual(whole) && drainedReal.Copied && !drainedReal.Faulted,
             "P5-44: Drain returns the whole copied buffer after the copy's wait (pipe self-test: both chunks, the copy finished before the buffer is disposed)",
             Shown(drainedReal));

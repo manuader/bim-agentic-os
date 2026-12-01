@@ -379,7 +379,7 @@ internal static class TwiceReadToolTests
         });
     }
 
-    // P5-34: jurisdiction_resolve under lock_path over a generated package (copied CLI + MCP) whose skills hold
+    // P5-34: jurisdiction_resolve under lock_path over a generated package (copied CLI and MCP) whose skills hold
     // xx.p534ma.pack and xx.p534mb.pack (distinct codes, both Fixture Country / Fixture Town: alias_overlap) and
     // xx.p534md.one and xx.p534md.two (both claiming code xx.p534md, Twin Town: claim_duplicate), all pinned in an outside
     // lock. Every case runs the packaged CLI once for its line (exit and empty stderr checked), then the tool twice on the
@@ -393,15 +393,16 @@ internal static class TwiceReadToolTests
     // skill_lock_drift line on xx.p534ma.pack. P5-36: the packaged server's stderr is empty; drift refuses before
     // selection (controls: --code xx.p534mb succeeds and an unclaimed code is jurisdiction_unknown on the valid lock, both
     // are the drift line over the drifted lock); with xx.p534mb.pack drifted too the text is xx.p534ma.pack's line with the
-    // literal " (+1 more lock issue(s))" suffix (packaged CLI, in-process and packaged MCP, twice each); the fixture
+    // literal further-issues suffix (a plus sign, then "1 more lock issue(s)") (packaged CLI, in-process and packaged
+    // MCP, twice each); the fixture
     // builders duplicate tests/cli/SkillListTests.cs section 16 on purpose and are pinned as the same text. P5-38: the
     // pin compares whole builder bodies within the two sections (mutant self-test: a builder grown by a line fails it);
     // an invalid code (xx.p538.bad: jurisdiction_invalid on the valid lock) is the drift line over the drifted lock (drift
-    // before validation); the escaped '+' is pinned as the current encoder behaviour (text \u002B, raw server line
+    // before validation); the escaped plus sign is pinned as the current encoder behaviour (text \u002B, raw server line
     // \\u002B); the provenance paragraph's words are pinned literally across its reflow. P5-40: Section() brace-matches
     // the method on comment- and literal-blanked code (reformat self-test, the P5-38 line scan as mutant); the grown-builder
     // mutant also runs on this file's builders; the depth check carries its own stand-in (independent of section 14); the
-    // escaped '+' is also checked on the code-route request; a provenance addendum names the P5-38 runs. P5-42: Span
+    // escaped plus sign is also checked on the code-route request; a provenance addendum names the P5-38 runs. P5-42: Span
     // masks with the shared DeadlineSourceScan.CodeMask (no lexer of its own; raw-string edge self-test: a comment in a
     // raw-string hole, a longer quote run); the RawChild comment and the contract's P5-40 sentence are checked here.
     // P5-44: section 16's RawChild timeout buffer is read through Drain (early-return mutant there) and its P5-38 encoder
@@ -410,7 +411,10 @@ internal static class TwiceReadToolTests
     // encoder comment names the sign the same way; the QuoteRunWalks comment lists its four spellings and a '\x22' plant
     // is caught; QuoteRunWalks also reads tests/cli/SkillListTests.cs, whose quote-run walks all lie in its StripComments;
     // section 16's PipeProbe gates its second chunk on the drain's state (no sleep) and the zero-timeout outcome is the
-    // name of a passing check (pinned on the source here).
+    // name of a passing check (pinned on the source here). P5-48: this header and the P5-36 two-drift comment name the
+    // plus sign without the character; the PipeProbe watch waits in bounded Join steps with a settle window (residual
+    // risk stated there); the zero-timeout verdict has a stable name and its killed branch checks the child is gone and
+    // its stderr bounded; the CliWalks Walks.Length > 0 coupling to StripComments is stated (pinned on the sources here).
     static void Ambiguity(string root, string work, string dotnet, string cliDll, string mcpDll, Func<string, JsonObject> call, Action<bool, string> check)
     {
         void Check(bool condition, string name) => check(condition, "P5-34 ambiguity twice-read: " + name);
@@ -678,6 +682,11 @@ internal static class TwiceReadToolTests
                 // predates CodeMask; stated, not moved by this task), so no other code in that file walks quote runs; a
                 // walk planted anywhere else in that file is caught. First and Last are StripComments' 1-based lines
                 // (brace matched on CodeMask), the numbers QuoteRunWalks reports.
+                // P5-48: COUPLING (stated, kept): the check below asks Walks.Length > 0, which ties it to StripComments
+                // still walking quote runs with a quote char literal. It is kept, not relaxed to >= 0, because it is what
+                // proves QuoteRunWalks reads tests/cli/SkillListTests.cs at all (a broken reader or an empty source would
+                // otherwise pass vacuously, with no walk outside StripComments); a StripComments rewritten without such a
+                // literal reds this check, which must then be updated with it (the Outside rule is the one that matters).
                 static (string[] Walks, string[] Outside, int First, int Last) CliWalks(string source)
                 {
                     var text = source.ReplaceLineEndings("\n");
@@ -751,6 +760,39 @@ internal static class TwiceReadToolTests
                     && header.Contains("P5-44: ", StringComparison.Ordinal) && header.Contains("P5-46: ", StringComparison.Ordinal),
                     "P5-46: the Ambiguity header in tests/mcp/TwiceReadToolTests.cs carries a P5-44 and a P5-46 sentence | " + Short(header));
             }
+            // P5-48: the Ambiguity header and the P5-36 comment above the two-drift TwoDriftLine pin name the plus sign
+            // without the character itself (checked like P5-38: no literal plus); a copy of this file with a plus sign
+            // planted in either comment fails the same rule (self-test).
+            {
+                static string HeaderOf(string source)
+                {
+                    var lines = source.ReplaceLineEndings("\n").Split('\n');
+                    var at = Array.FindIndex(lines, line => line.StartsWith("    static void Ambiguity(", StringComparison.Ordinal));
+                    var first = at;
+                    while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
+                    return at < 0 ? "" : string.Join("\n", lines[first..at]);
+                }
+                static string TwoDriftCommentOf(string source)
+                {
+                    var lines = source.ReplaceLineEndings("\n").Split('\n');
+                    var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith("// P5-36: two drifted packs.", StringComparison.Ordinal));
+                    var last = at;
+                    while (at >= 0 && last + 1 < lines.Length && lines[last + 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) last++;
+                    return at < 0 ? "" : string.Join("\n", lines[at..(last + 1)]);
+                }
+                static bool NoPlus(string comment) => comment.Length > 0 && !comment.Contains('+');
+                var header = HeaderOf(hereSource);
+                var twoDrift = TwoDriftCommentOf(hereSource);
+                Check(NoPlus(header) && header.Contains("P5-48: ", StringComparison.Ordinal) && header.Contains("plus sign", StringComparison.Ordinal),
+                    "P5-48: the Ambiguity header in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus and carries a P5-48 sentence | " + Short(header));
+                Check(NoPlus(twoDrift) && twoDrift.Contains("u002B", StringComparison.Ordinal) && twoDrift.Contains("further-issues suffix", StringComparison.Ordinal),
+                    "P5-48: the P5-36 two-drift comment above TwoDriftLine in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus | " + Short(twoDrift));
+                var plantedHeader = hereSource.ReplaceLineEndings("\n").Replace("    // P5-34: jurisdiction_resolve under lock_path", "    // P5-34: jurisdiction_resolve (" + "+" + ") under lock_path", StringComparison.Ordinal);
+                var plantedTwoDrift = hereSource.ReplaceLineEndings("\n").Replace("// P5-36: two drifted packs.", "// P5-36: two drifted packs. (" + "+" + ")", StringComparison.Ordinal);
+                Check(plantedHeader != hereSource.ReplaceLineEndings("\n") && !NoPlus(HeaderOf(plantedHeader))
+                    && plantedTwoDrift != hereSource.ReplaceLineEndings("\n") && !NoPlus(TwoDriftCommentOf(plantedTwoDrift)),
+                    "P5-48 self-test: a plus sign planted in the Ambiguity header or in the P5-36 two-drift comment fails the no-literal-plus rule");
+            }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
             {
                 var lines = hereSource.ReplaceLineEndings("\n").Split('\n');
@@ -773,6 +815,37 @@ internal static class TwiceReadToolTests
                     && cli.Contains("\"P5-46: the zero-timeout case's \" + outcome", StringComparison.Ordinal),
                     "P5-46: SkillListTests.cs PipeProbe gates its second chunk with a SemaphoreSlim (no sleep) and pins the drain state that opened it; the zero-timeout outcome is a passing check's name | PipeProbe "
                     + Short(probe));
+            }
+            // P5-48: section 16's PipeProbe watch waits in bounded steps (drainer.Join of 1 ms, no busy Thread.Yield loop)
+            // and counts a WaitSleepJoin sighting as blocked only after a settle window in which the drain neither returned
+            // nor left its wait, with the residual risk stated in its body. The zero-timeout verdict has one stable name
+            // (no measured value in it), the outcome and the exit code are separate passing lines, and the killed branch
+            // checks what RawChild's own return does not imply: the child process is gone and its stderr was read to the
+            // end and is bounded.
+            {
+                var cli = thereSource.ReplaceLineEndings("\n");
+                var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
+                Check(probe.Length > 0 && !probe.Contains("Thread.Yield(", StringComparison.Ordinal) && probe.Contains("drainer.Join(1)", StringComparison.Ordinal)
+                    && probe.Contains("drainer.Join(SettleMilliseconds)", StringComparison.Ordinal) && probe.Contains("RISK (stated, P5-48)", StringComparison.Ordinal),
+                    "P5-48: SkillListTests.cs PipeProbe waits in bounded Join steps (no busy Thread.Yield loop), settles a WaitSleepJoin sighting before calling it blocked and states its residual risk | PipeProbe "
+                    + Short(probe));
+                var stableName = "\"P5-48: the zero-timeout case ends in one of its two outcomes with that outcome's exit code\",";
+                var exitLine = "\"P5-48: the zero-timeout case's exit code, recorded: \" + ";
+                var goneLine = "\"P5-48: after the zero-timeout case the child process is gone and its stderr was read to the end and is bounded";
+                Check(cli.Contains(stableName, StringComparison.Ordinal) && cli.Contains(exitLine, StringComparison.Ordinal) && cli.Contains(goneLine, StringComparison.Ordinal)
+                    && cli.Contains("\"P5-46: the zero-timeout case's \" + outcome,", StringComparison.Ordinal),
+                    "P5-48: SkillListTests.cs names the zero-timeout verdict with one literal (stable across runs), records the outcome and the exit code in separate passing lines and checks the killed child is gone with its stderr bounded");
+            }
+            // P5-48: the comment above CliWalks states the Walks.Length > 0 coupling to StripComments and why it is kept.
+            {
+                var lines = hereSource.ReplaceLineEndings("\n").Split('\n');
+                var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith("static (string[] Walks, string[] Outside, int First, int Last) CliWalks(string source)", StringComparison.Ordinal));
+                var first = at;
+                while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
+                var comment = at < 0 ? "" : string.Join("\n", lines[first..at]);
+                Check(comment.Contains("P5-48: COUPLING (stated, kept)", StringComparison.Ordinal) && comment.Contains("Walks.Length > 0", StringComparison.Ordinal)
+                    && comment.Contains("StripComments", StringComparison.Ordinal),
+                    "P5-48: the CliWalks comment states its Walks.Length > 0 coupling to StripComments and why it is kept (not relaxed to >= 0) | " + Short(comment));
             }
             // P5-38 mutant self-test: a copy of tests/cli/SkillListTests.cs whose section-16 builder grew by one line (the
             // terminating ';' moved to an added `+ "..."` line) must fail the pin, for the Sidecar and for the Manifest.
@@ -1036,8 +1109,9 @@ internal static class TwiceReadToolTests
 
         // P5-36: two drifted packs. xx.p534mb.pack's sidecar note is edited after pinning too; the refusal is the first lock
         // issue in (pack id, code, detail) order (xx.p534ma.pack, the line above) with the further-issues suffix
-        // " (+1 more lock issue(s))" appended to its detail (JurisdictionRegistry.LockRefused). The text carries the '+' as
-        // the JSON escape \u002B (System.Text.Json's default encoder; observed by the P5-36 probe runs 45316035463 and 45318167428).
+        // (a plus sign, then "1 more lock issue(s)", in parentheses) appended to its detail (JurisdictionRegistry.LockRefused).
+        // The text carries the plus sign as the JSON escape \u002B (System.Text.Json's default encoder; observed by the
+        // P5-36 probe runs 45316035463 and 45318167428). P5-48: this comment names the sign without the character.
         File.WriteAllText(Path.Combine(skills, PackB, "jurisdiction.json"), Sidecar(CodeB, PackB, "Fixture Town", "edited after pinning"), new UTF8Encoding(false));
         const string TwoDriftLine = "{\"status\":\"failed\",\"code\":\"skill_lock_drift\",\"subject\":\"xx.p534ma.pack\",\"detail\":\"pinned 1.2.3 sha256 9e32485998aa48cebc4968ac580b1d14c6c2d387badcf3984f77056ff6eda544, found 1.2.3 sha256 5175a2e01235ae2dc54392a9bd79904df5e9ea97c45d5f264e1e43cddf879f6f; an explicit lock update is required to accept it (\\u002B1 more lock issue(s))\"}";
         Phase("two drifted packs", new (string, JsonObject, string[], string, bool)[]
