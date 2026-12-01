@@ -751,6 +751,39 @@ internal static class TwiceReadToolTests
                     && header.Contains("P5-44: ", StringComparison.Ordinal) && header.Contains("P5-46: ", StringComparison.Ordinal),
                     "P5-46: the Ambiguity header in tests/mcp/TwiceReadToolTests.cs carries a P5-44 and a P5-46 sentence | " + Short(header));
             }
+            // P5-48: the Ambiguity header and the P5-36 comment above the two-drift TwoDriftLine pin name the plus sign
+            // without the character itself (checked like P5-38: no literal plus); a copy of this file with a plus sign
+            // planted in either comment fails the same rule (self-test).
+            {
+                static string HeaderOf(string source)
+                {
+                    var lines = source.ReplaceLineEndings("\n").Split('\n');
+                    var at = Array.FindIndex(lines, line => line.StartsWith("    static void Ambiguity(", StringComparison.Ordinal));
+                    var first = at;
+                    while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
+                    return at < 0 ? "" : string.Join("\n", lines[first..at]);
+                }
+                static string TwoDriftCommentOf(string source)
+                {
+                    var lines = source.ReplaceLineEndings("\n").Split('\n');
+                    var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith("// P5-36: two drifted packs.", StringComparison.Ordinal));
+                    var last = at;
+                    while (at >= 0 && last + 1 < lines.Length && lines[last + 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) last++;
+                    return at < 0 ? "" : string.Join("\n", lines[at..(last + 1)]);
+                }
+                static bool NoPlus(string comment) => comment.Length > 0 && !comment.Contains('+');
+                var header = HeaderOf(hereSource);
+                var twoDrift = TwoDriftCommentOf(hereSource);
+                Check(NoPlus(header) && header.Contains("P5-48: ", StringComparison.Ordinal) && header.Contains("plus sign", StringComparison.Ordinal),
+                    "P5-48: the Ambiguity header in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus and carries a P5-48 sentence | " + Short(header));
+                Check(NoPlus(twoDrift) && twoDrift.Contains("u002B", StringComparison.Ordinal) && twoDrift.Contains("further-issues suffix", StringComparison.Ordinal),
+                    "P5-48: the P5-36 two-drift comment above TwoDriftLine in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus | " + Short(twoDrift));
+                var plantedHeader = hereSource.ReplaceLineEndings("\n").Replace("    // P5-34: jurisdiction_resolve under lock_path", "    // P5-34: jurisdiction_resolve (" + "+" + ") under lock_path", StringComparison.Ordinal);
+                var plantedTwoDrift = hereSource.ReplaceLineEndings("\n").Replace("// P5-36: two drifted packs.", "// P5-36: two drifted packs. (" + "+" + ")", StringComparison.Ordinal);
+                Check(plantedHeader != hereSource.ReplaceLineEndings("\n") && !NoPlus(HeaderOf(plantedHeader))
+                    && plantedTwoDrift != hereSource.ReplaceLineEndings("\n") && !NoPlus(TwoDriftCommentOf(plantedTwoDrift)),
+                    "P5-48 self-test: a plus sign planted in the Ambiguity header or in the P5-36 two-drift comment fails the no-literal-plus rule");
+            }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
             {
                 var lines = hereSource.ReplaceLineEndings("\n").Split('\n');
@@ -773,6 +806,37 @@ internal static class TwiceReadToolTests
                     && cli.Contains("\"P5-46: the zero-timeout case's \" + outcome", StringComparison.Ordinal),
                     "P5-46: SkillListTests.cs PipeProbe gates its second chunk with a SemaphoreSlim (no sleep) and pins the drain state that opened it; the zero-timeout outcome is a passing check's name | PipeProbe "
                     + Short(probe));
+            }
+            // P5-48: section 16's PipeProbe watch waits in bounded steps (drainer.Join of 1 ms, no busy Thread.Yield loop)
+            // and counts a WaitSleepJoin sighting as blocked only after a settle window in which the drain neither returned
+            // nor left its wait, with the residual risk stated in its body. The zero-timeout verdict has one stable name
+            // (no measured value in it), the outcome and the exit code are separate passing lines, and the killed branch
+            // checks what RawChild's own return does not imply: the child process is gone and its stderr was read to the
+            // end and is bounded.
+            {
+                var cli = thereSource.ReplaceLineEndings("\n");
+                var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
+                Check(probe.Length > 0 && !probe.Contains("Thread.Yield(", StringComparison.Ordinal) && probe.Contains("drainer.Join(1)", StringComparison.Ordinal)
+                    && probe.Contains("drainer.Join(SettleMilliseconds)", StringComparison.Ordinal) && probe.Contains("RISK (stated, P5-48)", StringComparison.Ordinal),
+                    "P5-48: SkillListTests.cs PipeProbe waits in bounded Join steps (no busy Thread.Yield loop), settles a WaitSleepJoin sighting before calling it blocked and states its residual risk | PipeProbe "
+                    + Short(probe));
+                var stableName = "\"P5-48: the zero-timeout case ends in one of its two outcomes with that outcome's exit code\",";
+                var exitLine = "\"P5-48: the zero-timeout case's exit code, recorded: \" + ";
+                var goneLine = "\"P5-48: after the zero-timeout case the child process is gone and its stderr was read to the end and is bounded";
+                Check(cli.Contains(stableName, StringComparison.Ordinal) && cli.Contains(exitLine, StringComparison.Ordinal) && cli.Contains(goneLine, StringComparison.Ordinal)
+                    && cli.Contains("\"P5-46: the zero-timeout case's \" + outcome,", StringComparison.Ordinal),
+                    "P5-48: SkillListTests.cs names the zero-timeout verdict with one literal (stable across runs), records the outcome and the exit code in separate passing lines and checks the killed child is gone with its stderr bounded");
+            }
+            // P5-48: the comment above CliWalks states the Walks.Length > 0 coupling to StripComments and why it is kept.
+            {
+                var lines = hereSource.ReplaceLineEndings("\n").Split('\n');
+                var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith("static (string[] Walks, string[] Outside, int First, int Last) CliWalks(string source)", StringComparison.Ordinal));
+                var first = at;
+                while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
+                var comment = at < 0 ? "" : string.Join("\n", lines[first..at]);
+                Check(comment.Contains("P5-48: COUPLING (stated, kept)", StringComparison.Ordinal) && comment.Contains("Walks.Length > 0", StringComparison.Ordinal)
+                    && comment.Contains("StripComments", StringComparison.Ordinal),
+                    "P5-48: the CliWalks comment states its Walks.Length > 0 coupling to StripComments and why it is kept (not relaxed to >= 0) | " + Short(comment));
             }
             // P5-38 mutant self-test: a copy of tests/cli/SkillListTests.cs whose section-16 builder grew by one line (the
             // terminating ';' moved to an added `+ "..."` line) must fail the pin, for the Sidecar and for the Manifest.
