@@ -518,8 +518,8 @@ internal static class StdoutFailureToolTests
                 var end = Array.FindIndex(lines, start + 1, line => line.Trim().Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
                 return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
             }
-            // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside" when a job
-            // outside the three named blocks runs it); false is the P5-47 block-only reach, the mutant of the self-test.
+            // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside"
+            // when a job outside the three named blocks runs it); false is the P5-47 block-only reach, the self-test mutant.
             static string Reach(string workflow, bool wholeFileCount = true)
             {
                 var core = JobBlock(workflow, "core");
