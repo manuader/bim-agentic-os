@@ -509,20 +509,25 @@ internal static class StdoutFailureToolTests
             var verifyPath = Path.Combine(root, "scripts", "verify.ps1");
             var verify = File.Exists(verifyPath) ? File.ReadAllText(verifyPath).ReplaceLineEndings("\n") : "";
             // P5-47 b: read on the job blocks (from the "  <job>:" line to the next line indented at most two spaces).
+            // P5-49: whitespace-only lines are blank (YAML), so one inside a run: | block scalar never ends the job block.
             static string JobBlock(string workflow, string job)
             {
                 var lines = workflow.Split('\n');
                 var start = Array.IndexOf(lines, "  " + job + ":");
                 if (start < 0 || Array.LastIndexOf(lines, "  " + job + ":") != start) return "";
-                var end = Array.FindIndex(lines, start + 1, line => line.Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
+                var end = Array.FindIndex(lines, start + 1, line => line.Trim().Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
                 return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
             }
-            static string Reach(string workflow)
+            // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside" when a job
+            // outside the three named blocks runs it); false is the P5-47 block-only reach, the mutant of the self-test.
+            static string Reach(string workflow, bool wholeFileCount = true)
             {
                 var core = JobBlock(workflow, "core");
                 var windows = JobBlock(workflow, "core-windows");
                 var portable = JobBlock(workflow, "ifc-portable");
                 var wrong = new List<string>();
+                const string McpRelease = "tests/mcp/bin/Release";
+                if (wholeFileCount && Count(workflow, McpRelease) != Count(core, McpRelease) + Count(windows, McpRelease) + Count(portable, McpRelease)) wrong.Add("outside");
                 if (!core.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(core, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windows.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windows, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portable.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portable, "verify.ps1") != 0
@@ -569,6 +574,9 @@ internal static class StdoutFailureToolTests
             Check(plantedMcp.Length > 0 && Reach(plantedMcp) == "outside",
                 "P5-49: whole-file reach self-test: a planted extra job outside the named blocks running tests/mcp/bin/Release (no verify.ps1)"
                 + " reds the reach as outside | wrong: " + Reach(plantedMcp));
+            Check(plantedMcp.Length > 0 && Reach(plantedMcp, wholeFileCount: false).Length == 0 && Reach(plantedExtra).Length == 0,
+                "P5-49: whole-file reach mutant: the P5-47 block-only reach does not red that planted job, and the P5-47 planted verify.ps1 job"
+                + " still does not red the reach (no tests/mcp/bin/Release in it) | block-only: " + Reach(plantedMcp, wholeFileCount: false));
 
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
