@@ -980,7 +980,7 @@ internal static class PdfType3GlyphListTests
             static string? CommentAbove(string source, string signature, out string why, long[]? tally = null)
             {
                 var lines = source.Split('\n');
-                var kept = StripLines(source, out var open);
+                var kept = StripLines(source, out var open, tally);
                 var starts = new int[lines.Length];
                 for (var k = 1; k < lines.Length; k++) starts[k] = starts[k - 1] + lines[k - 1].Length + 1;
                 var code = new List<(int At, int Line)>();
