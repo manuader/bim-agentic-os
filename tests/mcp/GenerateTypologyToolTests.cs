@@ -977,8 +977,8 @@ internal static class GenerateTypologyToolTests
             // it (after the whole pipeline as well), and any other `||`, `;`, `&&`, `&` or the line end stops it (2>&1 is a
             // redirection). P3-46 limits, both on the safe side: only a literal `|| true` counts as a guard, and a grep on a
             // backslash-continued line counts as unguarded.
-            // P3-48: continued lines are joined before the scan (a trailing backslash, `|`, `|&`, `||` or `&&`; not a YAML
-            // `run:` block header, P3-56: `|` with or without a YAML comment), so a grep on the next line of a pipeline is checked and a guard on the next line counts; a
+            // P3-48: continued lines are joined before the scan (a trailing backslash, `|`, `|&`, `||` or `&&`; P3-62:
+            // ShellOnly blanks every block header line before the join, so no header's `|` is joined), so a grep on the next line of a pipeline is checked and a guard on the next line counts; a
             // continuation left open at the end counts as unguarded. `&>`, `&>>`, `>&`, `<&` and `|&` do not stop the walk
             // (`|&` is a pipe, before or after the grep). `|| :` guards as `|| true` does; any other or-list does not.
             // P3-50: see Mask and the join below (quoting across lines, multi-line groups, the run block header only).
@@ -1150,15 +1150,15 @@ internal static class GenerateTypologyToolTests
             {
                 var bare = 0;
                 // P3-48: masked lines are joined into logical lines first: a trailing backslash (dropped) or a trailing
-                // `|`, `|&` or `&&` (bare pipe, or-list, and-list; `||` included) continues onto the next line, except a
-                // YAML block scalar header (`run: |`). A continuation left open at the end of the text is marked open.
-                // P3-50: the text is masked whole (quoting across lines); only a YAML `run: |` line is excluded from the
-                // join (P3-54: the `|-`, `|+` and `>` headers ShellOnly recognises do not end in `|`); and a line that
-                // leaves a `{`, `(` or `$(` group open is joined up to the group's closing line, each newline inside it read as `;` (none after a line
+                // `|`, `|&` or `&&` (bare pipe, or-list, and-list; `||` included) continues onto the next line. A
+                // continuation left open at the end of the text is marked open.
+                // P3-50: the text is masked whole (quoting across lines), and a line that leaves a `{`, `(` or `$(` group
+                // open is joined up to the group's closing line, each newline inside it read as `;` (none after a line
                 // already ending in `;`, `{` or `(`), so a pipe or guard on the closing line counts. A `case` pattern's `)`
                 // is not parsed (the step has none).
-                // P3-60: ShellOnly blanks every block header line, so no header is excluded from the join here any more
-                // (a `run: |` line inside a block is shell and ends in a pipe).
+                // P3-60 / P3-62: ShellOnly blanks every block header line before the join (every header form, with or
+                // without a trailing `|`), so the join reads no header and treats every remaining line alike (a `run: |`
+                // line inside a block is shell and ends in a pipe, so it is joined to the next line).
                 var logical = new List<(string Line, bool Open)>();
                 var pending = "";
                 var groupDepth = 0;
@@ -1212,6 +1212,10 @@ internal static class GenerateTypologyToolTests
                         // P3-56: andList is set at a `&&` after the grep inside an enclosing group: bash -e ignores the
                         // grep's failure there, so it reaches the pipe or guard after the group only when the and-list
                         // ends the group; a `;` followed by another command in the group drops it.
+                        // P3-62: despite its name, andList is also set at an or-list other than or-true after the grep
+                        // (P3-58 after an and-list, P3-60 inside an enclosing group): in every case it means the walk goes
+                        // on to the group's end, where the pipe or guard after the group decides, and a `;` followed by
+                        // another command in the group drops the grep.
                         var andList = false;
                         for (var i = grep.Index + 4; i < line.Length; i++)
                         {
@@ -1480,6 +1484,12 @@ internal static class GenerateTypologyToolTests
                 // block is shell and joined to the next line as bash reads it.
                 (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "    run: |\n" + Pad + "    grep PASS \"$out\"", 1),
                 (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "    run: |\n" + Pad + "    grep PASS \"$out\" || true", 0),
+                // P3-62: a block line indented less than the block's first non-blank line but deeper than the `run` key
+                // is scanned with all its indentation removed (YAML ends the block there, so the workflow would not load).
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "    grep PASS \"$out\" | cut -c1-9", 1),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "   grep PASS \"$out\" | cut -c1-9 || true", 0),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\\\n" + Pad + "    #b'x | y' | grep PASS", 1),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "    grep -q PASS \"$out\"\n" + Pad + "  env: { P: grep x | cut }", 0),
             };
             // P3-60: ShellOnly blanks the block header line itself for every header form (the scan never relies on the
             // header's trailing `|` to keep it out of the line join).
@@ -1568,6 +1578,29 @@ internal static class GenerateTypologyToolTests
                 && paragraph.Contains("the header line itself is blanked for every header form (its `|` is never read as a pipe), so a `run: |` line inside a block is shell and joined to the next line", StringComparison.Ordinal)
                 && paragraph.Contains("P3-58 relay315 CI red 46467769272, green 46468194699", StringComparison.Ordinal),
                 "P3-60 docs/contracts P3-34 paragraph: or-list after an unpiped grep in a piped group, oversized indentation indicator, blanked header line, the P3-58 runs | " + Short(paragraph));
+            // P3-62: the comments of this file describe the line join as it is (ShellOnly blanks every block header line
+            // first, so the join reads no header): the superseded P3-48/P3-50 join wording is gone from every comment, and
+            // andList's or-list role is commented. CommentText keeps only the `//` comment lines, their text joined by
+            // single blanks (so a phrase wrapped over two comment lines is found, and the phrases below, in code, are not).
+            static string CommentText(string code) => Regex.Replace(string.Join(" ", code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+                .Select(l => l.Trim()).Where(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l[2..].Trim())), @"\s+", " ");
+            var staleJoinWording = new[] { "except a YAML block scalar header", "is excluded from the join", "not a YAML `run:` block header" };
+            var comments = CommentText(source);
+            var staleFound = staleJoinWording.Where(p => comments.Contains(p, StringComparison.Ordinal)).ToList();
+            const string StaleSample = "    // P3-48: joined, except a\n    // YAML block scalar header (`run: |`).\n    var s = \"is excluded from the join\";";
+            Check(staleFound.Count == 0
+                && comments.Contains("ShellOnly blanks every block header line before the join", StringComparison.Ordinal)
+                && comments.Contains("andList is also set at an or-list", StringComparison.Ordinal)
+                && CommentText(StaleSample).Contains(staleJoinWording[0], StringComparison.Ordinal)
+                && !CommentText(StaleSample).Contains(staleJoinWording[1], StringComparison.Ordinal),
+                "P3-62 tests/mcp/GenerateTypologyToolTests.cs comments: the line join is described without the removed run-header exclusion, andList's or-list role is commented (stale wording self-tested) | stale ["
+                + string.Join(" ; ", staleFound) + "]");
+            // P3-62: the contract calls the counted or-list in a piped group a safe-side over-count, labels the YAML
+            // would-not-load claims as reasoned, states the shallow block line, and cites the P3-60 runs.
+            Check(paragraph.Contains("(`n=$(grep x || echo 0) || true`), a safe-side over-count (bash runs the or-list when the grep fails, so `{ grep x || echo; } | cut` cannot fail the step through the grep, yet it is counted)", StringComparison.Ordinal)
+                && paragraph.Contains("(`run: |4` over a line indented 2); a block line indented less than the block's first non-blank line but deeper than the `run` key is scanned the same way, with all its indentation removed (YAML ends the block there too); both would-not-load claims are reasoned from the YAML block scalar rules (a content line indented less than the block's indentation ends the block), not measured by a YAML load", StringComparison.Ordinal)
+                && paragraph.Contains("P3-60 relay319 CI red 46572362923, green 46574647896", StringComparison.Ordinal),
+                "P3-62 docs/contracts P3-34 paragraph: the or-list in a piped group a safe-side over-count, YAML would-not-load claims reasoned, the shallow block line, the P3-60 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1577,7 +1610,8 @@ internal static class GenerateTypologyToolTests
             // P3-56: 44 → 45 (the P3-56 contract check).
             // P3-58: 45 → 46 (the P3-58 contract check).
             // P3-60: 46 → 47 (the P3-60 contract check).
-            const int SectionNineChecks = 47;
+            // P3-62: 47 → 49 (the P3-62 comment and contract checks).
+            const int SectionNineChecks = 49;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
