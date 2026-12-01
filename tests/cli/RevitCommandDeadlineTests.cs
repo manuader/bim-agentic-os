@@ -2253,6 +2253,82 @@ internal static class RevitCommandDeadlineTests
             "P1-52 static: DeadlineWarningLines (" + N(DeadlineWarningLines) + ") is the length of DeadlineWrites, the console write list WarningBudgetProblems reads (the Windows-only writes among them)", writes);
         check(WriteListProblem(DeadlineWrites.Append("Console.WriteLine(extra);").ToArray(), DeadlineWarningLines).Length > 0,
             "P1-52 write list mutation self-test: a fourth known write while DeadlineWarningLines stays " + N(DeadlineWarningLines) + " is flagged", "no problem flagged");
+        LinkWarningReach(self, cliProgram, d, check);
+    }
+
+    // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
+    // reflection ban's reach (a Type field or property naming CliInputsSummary, property and accessor bodies), the
+    // Windows guard's return unconditional, WindowsOnlyWriteProblems read whitespace-tolerant, and the Windows position
+    // comment (static, self-tests).
+    static void LinkWarningReach(string self, string cliProgram, string d, Action<bool, string, string> check)
+    {
+        var chainTests = DeadlineSourceScan.CallChainSelfTests();
+        check(chainTests.Count == 10, "P1-54 static: DeadlineSourceScan.CallChainSelfTests has its 10 entries (block, branch, loop, expression-bodied, goto and delegate cases)", N(chainTests.Count) + " entries");
+        foreach (var (label, problem) in chainTests)
+            check(problem.Length == 0, "P1-54 call-chain reader self-test: " + label, problem);
+
+        foreach (var (label, extra) in new[]
+        {
+            ("a Type field naming CliInputsSummary read by reflection in another member", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("an expression-bodied Type property naming CliInputsSummary read by reflection in a block member", "\nstatic class G { static Type T => typeof(CliInputsSummary); static object? M() { var t = T; return t.GetMethod(\"Escape\"); } }\n"),
+            ("a Type property with a get accessor body naming CliInputsSummary read by reflection in another member", "\nstatic class G { static Type T { get { return typeof(CliInputsSummary); } } static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("reflection over two statements of a property's get accessor", "\nstatic class G { static object? P { get { var t = typeof(CliInputsSummary); return t.GetMethod(\"Escape\"); } } }\n"),
+            ("reflection over two statements of a property's set accessor", "\nstatic class G { static object? P { set { var t = typeof(CliInputsSummary); _ = t.GetMethod(\"Escape\"); } } }\n"),
+        })
+            check(EscapeDirectProblems(cliProgram, self + extra).Length > 0, "P1-54 reflection reach mutation self-test: " + label + " is flagged", "no problem flagged");
+        foreach (var (label, extra) in new[]
+        {
+            ("a Type field naming another type read by reflection in another member", "\nstatic class G { static readonly Type T = typeof(string); static object? M() => T.GetMethod(\"Trim\"); }\n"),
+            ("reflection on another type in a property's get accessor", "\nstatic class G { static object? P { get { var t = typeof(string); return t.GetMethod(\"Trim\"); } } }\n"),
+        })
+        {
+            var unrelated = EscapeDirectProblems(cliProgram, self + extra);
+            check(unrelated.Length == 0, "P1-54 reflection reach self-test: " + label + " is not flagged", unrelated);
+        }
+
+        const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
+        const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
+        var casesSkip = CasesTail[..CasesTail.IndexOf('\n')];
+        foreach (var (label, mutant) in new[]
+        {
+            ("RunCases' Windows block ending in a braceless foreach whose body is an if return", d.Replace(CasesTail, casesSkip + "\n            foreach (var (verb, _, _, _) in cases)\n                if (verb.Length > 0) return;", StringComparison.Ordinal)),
+            ("RunCases' Windows block ending in an if return", d.Replace(CasesTail, casesSkip + "\n            if (cases.Count > 0) return;", StringComparison.Ordinal)),
+            ("RunUnsearchable's Windows block ending in a braceless foreach return", d.Replace(ModesTail, "foreach (var c in cases)\n                return;", StringComparison.Ordinal)),
+            ("RunUnsearchable's Windows block ending in an else return", d.Replace(ModesTail, ModesTail.Replace("return;", "if (cases.Count == 0) { } else return;", StringComparison.Ordinal), StringComparison.Ordinal)),
+        })
+            check(mutant != d && PerOsSummaryProblems(mutant, self).Length > 0, "P1-54 Windows skip mutation self-test: " + label + " is flagged", "no problem flagged");
+        var plainReturn = d.Replace(CasesTail, casesSkip + "\n            if (cases.Count > 0) skip(\"p1-54\", \"control\");\n            return;", StringComparison.Ordinal);
+        var plainProblems = PerOsSummaryProblems(plainReturn, self);
+        check(plainReturn != d && plainProblems.Length == 0, "P1-54 Windows skip self-test: a return after a braceless if, unconditional, is not flagged", plainProblems);
+
+        var reflowed = self
+            .Replace("if (OperatingSystem.IsWindows() && RuntimeNotice" + "(framework, os) is { } notice) Console.WriteLine(notice);",
+                "if (OperatingSystem.IsWindows()\n            && RuntimeNotice(framework, os) is { } notice)\n            Console.WriteLine(notice);", StringComparison.Ordinal)
+            .Replace("var link = " + "LinkOutcome(linkCreated, resolvedThroughLink, OperatingSystem.IsWindows(), skipReason);",
+                "var link = LinkOutcome(\n            linkCreated,\n            resolvedThroughLink,\n            OperatingSystem.IsWindows(),\n            skipReason);", StringComparison.Ordinal);
+        var reflowedProblems = WindowsOnlyWriteProblems(reflowed);
+        check(CountOf(reflowed, "\n            && RuntimeNotice(framework, os)") == 1 && CountOf(reflowed, "\n            resolvedThroughLink,\n") == 1 && reflowedProblems.Length == 0,
+            "P1-54 Windows-only write self-test: the two writes reflowed over several lines are read whitespace-tolerant", reflowedProblems);
+
+        var position = WindowsPositionProblem(self);
+        check(position.Length == 0, "P1-54 static: the comment over WindowsSummaryWarning says it is DeadlineWarningLines + 1 and that its strength lies in WindowsSkipProblem", position);
+        check(WindowsPositionProblem(self.Replace("is DeadlineWarningLines + 1 (", "is four (", StringComparison.Ordinal)).Length > 0,
+            "P1-54 Windows position comment mutation self-test: the comment without DeadlineWarningLines + 1 is flagged", "no problem flagged");
+    }
+
+    // P1-54: "" when the comment lines right over WindowsSummaryWarning say it is DeadlineWarningLines + 1 and that its
+    // strength lies in WindowsSkipProblem, and PerOsSummary computes the Windows position so.
+    static string WindowsPositionProblem(string self)
+    {
+        var lines = self.ReplaceLineEndings("\n").Split('\n');
+        var at = Array.FindIndex(lines, line => line.Trim() == "const int WindowsSummaryWarning = 4;");
+        var start = at;
+        while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
+        var comment = at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim().TrimStart('/').Trim()));
+        var flat = string.Concat(StripCode(self.ReplaceLineEndings("\n")).Where(c => !char.IsWhiteSpace(c)));
+        return (comment.Contains("is DeadlineWarningLines + 1 (", StringComparison.Ordinal) && comment.Contains("strength", StringComparison.Ordinal) && comment.Contains("WindowsSkipProblem", StringComparison.Ordinal)
+                ? "" : "the comment over WindowsSummaryWarning does not say it is DeadlineWarningLines + 1 and that its strength lies in WindowsSkipProblem; ")
+            + (CountOf(flat, "return(DeadlineWarningLines+1,") == 1 ? "" : "PerOsSummary does not compute the Windows position as DeadlineWarningLines + 1");
     }
 
     // P1-52: the console writes of this file (WarningBudgetProblems' known list) and the Windows-only ones among them.

@@ -518,6 +518,61 @@ internal static class DeadlineSourceScan
         return total;
     }
 
+    // P1-54: the call-chain reader's own self-tests, on small sources read as the pins read theirs (CodeMask, one file):
+    // a block-bodied chain is multiplied out, a branch that returns counts its larger path, a call in a loop is named; and
+    // the stated limits are pinned as measured: a call from an expression-bodied member has no method block (named
+    // "outside a method body", fail closed), a goto jump back over a call is not seen (counted once), a delegate is not
+    // followed (a method group or a lambda around the call is named instead). Each entry: its label and "" when it holds.
+    // RevitCommandDeadlineTests (LinkWarningFollowUps) checks every entry.
+    internal static List<(string Label, string Problem)> CallChainSelfTests()
+    {
+        static (long Runs, List<string> Problems, string Mask, List<SourceBlock> Blocks) Read(string type, string member, string source)
+        {
+            var mask = CodeMask(source.ReplaceLineEndings("\n"));
+            var blocks = SourceBlocks(mask);
+            var files = new Dictionary<string, (string Mask, List<SourceBlock> Blocks)>(StringComparer.Ordinal) { ["S.cs"] = (mask, blocks) };
+            var problems = new List<string>();
+            var runs = CallRuns(files, type, member, new HashSet<string>(StringComparer.Ordinal), problems);
+            return (runs, problems, mask, blocks);
+        }
+        static string Expect((long Runs, List<string> Problems, string Mask, List<SourceBlock> Blocks) read, long runs, string? problem)
+        {
+            var wanted = problem ?? "";
+            var named = problem is null ? read.Problems.Count == 0 : read.Problems.Any(found => found.Contains(wanted, StringComparison.Ordinal));
+            return read.Runs == runs && named ? "" : "runs " + read.Runs.ToString(CultureInfo.InvariantCulture) + ", wanted " + runs.ToString(CultureInfo.InvariantCulture)
+                + "; problems [" + string.Join(" | ", read.Problems) + "]" + (problem is null ? "" : ", wanted one naming '" + wanted + "'");
+        }
+        const string Top = "C.Top();\nstatic class C\n{\n    static void Top()\n    {\n        A(true);\n    }\n";
+        var results = new List<(string Label, string Problem)>();
+
+        var chain = Read("C", "B", "C.Top();\nstatic class C\n{\n    static void Top() { A(); A(); }\n    static void A()\n    {\n        B();\n        // B(); a call in a comment\n        var s = \"B();\";\n        B();\n    }\n    static void B() { }\n}\n");
+        results.Add(("a block-bodied chain: B twice per A, A twice per top-level run (calls in a comment or literal not counted)", Expect(chain, 4, null)));
+        var headers = string.Join(" | ", chain.Blocks.Select(block => block.Header));
+        results.Add(("SourceBlocks reads the block headers of a block-bodied chain",
+            headers == "static class C | static void Top() | static void A() | static void B()" ? "" : "headers " + headers));
+        var inBody = ContextAt(chain.Blocks, chain.Mask.IndexOf("B();", StringComparison.Ordinal));
+        results.Add(("ContextAt places a call in a block body in its type and method",
+            inBody.Type == "C" && inBody.Member == "A" && inBody.MemberBlock is not null && inBody.Inner.Count == 0 && inBody.Problem.Length == 0
+                ? "" : "type " + (inBody.Type ?? "null") + ", member " + (inBody.Member ?? "null") + ", problem '" + inBody.Problem + "'"));
+        results.Add(("a branch that ends with return counts its larger path",
+            Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        if (x)\n        {\n            B();\n            return;\n        }\n        B();\n        B();\n    }\n    static void B() { }\n}\n"), 2, null)));
+        results.Add(("a call in a braceless loop is named",
+            Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        for (var i = 0; i < 2; i++)\n            B();\n    }\n    static void B() { }\n}\n"), 0, "is in a loop or lambda")));
+
+        var expression = Read("C", "B", Top + "    static int A(bool x) => B() + B();\n    static int B() => 1;\n}\n");
+        results.Add(("limit, expression-bodied: a call from an expression-bodied member is named outside a method body (fail closed)", Expect(expression, 0, "is outside a method body")));
+        var arrow = ContextAt(expression.Blocks, expression.Mask.IndexOf("B() +", StringComparison.Ordinal));
+        results.Add(("limit, expression-bodied: ContextAt gives no member for it",
+            arrow.Type == "C" && arrow.Member is null && arrow.MemberBlock is null && arrow.Problem == "outside a method body" ? "" : "member " + (arrow.Member ?? "null") + ", problem '" + arrow.Problem + "'"));
+        results.Add(("limit, goto: a jump back over a call is not read, the call counts once",
+            Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        var n = 0;\n    again:\n        B();\n        if (++n < 2) goto again;\n    }\n    static void B() { }\n}\n"), 1, null)));
+        results.Add(("limit, delegate: a method group is named, not followed",
+            Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        Action f = B;\n        f();\n        f();\n    }\n    static void B() { }\n}\n"), 0, "is used without a call")));
+        results.Add(("limit, delegate: a call in a lambda handed to another method is named, not followed",
+            Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        Twice(() => B());\n    }\n    static void Twice(Action f) { f(); f(); }\n    static void B() { }\n}\n"), 0, "is in a loop or lambda")));
+        return results;
+    }
+
 
     static string N(int value) => value.ToString(CultureInfo.InvariantCulture);
 }
