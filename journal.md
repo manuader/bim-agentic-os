@@ -2520,3 +2520,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay318
 - 2026-12-01T01:53:06Z lock taken (session_014pxpsRNmwQfvTKSBsaR8N9 relay318; was FREE, relay317 released 2026-12-01T01:06:06Z)
+- 2026-12-01T01:53:29Z picked P3-59 (phase 3), P4-46 (phase 4), P6-62 (phase 6) — oldest-touched (relay313); P7-63 serializes with P4-46 (left); disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/packaging/test-package.ps1 P4-31..P4-45 section; ci.yml P6-46 step + minsert_ezdxf_centres.py --check + MinsertEzdxfTests.cs pins). Workers spawned; heartbeat loop in background.
