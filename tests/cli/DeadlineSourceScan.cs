@@ -39,6 +39,9 @@ internal static class DeadlineSourceScan
 
     // P1-51: every comment/literal marking pass over a source (MaskPass), counted per thread, so a self-test can pin how
     // many passes one MemberBody(raw: true) costs (one).
+    // P1-53: it counts every MaskPass on the thread, the CommentsBlanked and CodeMask callers' too (one each), not only
+    // MemberBody's; so the difference around one call is that call's passes only when no other mask call runs between
+    // the two reads on this thread (pinned: CodeMask 1, CommentsBlanked 1, raw MemberBody then CodeMask 2, StripCode 0).
     [ThreadStatic] static int maskPasses;
     internal static int MaskPasses => maskPasses;
 
