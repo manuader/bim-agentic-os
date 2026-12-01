@@ -97,6 +97,9 @@
 # walked; an unclosed property brace is one summary message; the tokenizer cost notice has a named 6x notice threshold.
 # P4-45: a CleanupFailed = whose value starts with a literal refuses every later literal of its expression; 'CleanupFailed ='
 # inside a string literal is a clean control; the P4 header lines are at most 130 characters wide (self-tested).
+# P4-46: a later declarator or initialiser member after a depth-0 comma is refused (a conservative limit: a false positive
+# for a clean Other = "y"); a literal nested in an interpolation hole is refused inside its literal's raw text, not named on
+# its own; the width self-test prints the P4 header section bounds it checked (lines outside it are counted, not checked).
 # Every failure is printed as a GitHub annotation because CI logs are not downloadable.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -2788,7 +2791,11 @@ try {
         # the same way: the first literal keeps its one-message wording and every later literal of the expression is
         # refused as a continued assignment (a second declarator after a depth-0 comma too, conservative as in P4-44; the
         # P4-40..P4-42 concatenation and declarator wants name the later literal). 'CleanupFailed =' text inside a string
-        # literal or comment is blanked code.
+        # literal or comment is blanked code. P4-46: that refusal of a later declarator or initialiser member after a
+        # depth-0 comma (const string CleanupFailed = "...", Other = "y"; new T { CleanupFailed = "x", Other = "o" }) is a
+        # conservative limit (a false positive for clean code), stated in the header and named by its self-test labels. A
+        # literal nested in an interpolation hole ($"x{F("y")}") is part of its outer literal (one Raw, hole as written): it
+        # is refused with that literal, not named on its own, and a prefix inside a hole is still found in the raw value.
         function Get-P435PrefixMismatch([string]$CsText, [string]$Prefix) {
             $problems = [Collections.Generic.List[string]]::new()
             $scan = Get-P437CsLiterals $CsText
@@ -3121,6 +3128,32 @@ try {
             if ($Elapsed -lt 1 -or $Bound / $Elapsed -ge $Threshold) { return '' }
             return "$(Get-P442Headroom $Bound $Elapsed) is under the $($Threshold)x notice threshold, look at the tokenizer cost"
         }
+        # P4-46: the P4 header section of script lines and its width: First and End (0-based line indexes, End exclusive:
+        # the next '# P<n>-<m>: ' or '# Every ' line that is not a P4 line, or the end of the leading comment block; both -1
+        # when no '# P4-31: ' line opens the section), Wide (the section lines over $Width as 'line <n> (<length>)'),
+        # Outside (leading-comment lines outside the section over $Width: counted, not checked, other tasks own them) and
+        # Report (the bounds checked, printed by the run).
+        function Get-P446HeaderWidth([string[]]$Lines, [int]$Width) {
+            $first = -1; $end = -1; $block = 0
+            for ($l = 0; $l -lt $Lines.Count -and $Lines[$l].StartsWith('#'); $l++) {
+                $block = $l + 1
+                if ($first -lt 0) { if ($Lines[$l].StartsWith('# P4-31: ')) { $first = $l } }
+                elseif ($end -lt 0 -and !$Lines[$l].StartsWith('# P4-') -and $Lines[$l] -cmatch '^# (P\d+-\d+:|Every )') { $end = $l }
+            }
+            if ($first -lt 0) { return [pscustomobject]@{ First = -1; End = -1; Wide = @(); Outside = 0; Report = "P4 header section not found (no '# P4-31: ' line in the leading comment block)" } }
+            if ($end -lt 0) { $end = $block }
+            $wide = [Collections.Generic.List[string]]::new(); $widest = 0; $outside = 0
+            for ($l = 0; $l -lt $block; $l++) {
+                $length = $Lines[$l].Length
+                if ($l -ge $first -and $l -lt $end) {
+                    if ($length -gt $widest) { $widest = $length }
+                    if ($length -gt $Width) { $wide.Add("line $($l + 1) ($length)") }
+                }
+                elseif ($length -gt $Width) { $outside++ }
+            }
+            return [pscustomobject]@{ First = $first; End = $end; Wide = $wide.ToArray(); Outside = $outside
+                Report = "P4 header section lines $($first + 1)..$end ($($end - $first) lines) checked: at most $Width characters (widest $widest); $outside leading-comment lines outside it over $Width (not checked here)" }
+        }
         # P4-39: the P4-36 plant source pin on the PowerShell AST of script text: "source <a> prefix <b> neutral <c> other <d>
         # plants <e> hardcoded <f>"; a = Add-P433CleanupFailure calls into $p436Into, b = assignments of $p436Prefix that read
         # $p436Into, c = assignments $p436Neutral = $p436Prefix, d = any other assignment of $p436Neutral, e =
@@ -3324,8 +3357,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-45 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45') "P4-36..P4-45: this script's header lists P4-31..P4-45: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-46 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46') "P4-36..P4-46: this script's header lists P4-31..P4-46: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -3722,18 +3755,64 @@ try {
             }
         } catch { $failures.Add("P4-45 literal-first/string-literal self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-45 self-test: every line of this script's P4 header section (from the P4-31 line up to the line before the next
-        # header section) is at most 130 characters wide; the section is found, not empty.
+        # header section) is at most 130 characters wide; the section is found, not empty. P4-46: Get-P446HeaderWidth finds
+        # the section and the run prints the bounds it checked (and how many leading-comment lines outside it are wider,
+        # not checked here: other tasks own them).
         try {
+            $p446Synthetic = @('#Requires -Version 7.2', ('# P7-1: ' + ('a' * 140)), '# P4-31: a', ('# P4-32: ' + ('b' * 125)), '#   wrapped', '# P7-2: x', '# Every failure', 'param()')
+            $p446Width = Get-P446HeaderWidth $p446Synthetic 130
+            $p446Got = "$($p446Width.First),$($p446Width.End),$($p446Width.Wide -join ';'),$($p446Width.Outside)|$($p446Width.Report)"
+            $p446Want = '2,5,line 4 (134),1|P4 header section lines 3..5 (3 lines) checked: at most 130 characters (widest 134); 1 leading-comment lines outside it over 130 (not checked here)'
+            Assert ($p446Got -ceq $p446Want) "P4-46 self-test: Get-P446HeaderWidth on a synthetic header: '$p446Got' (want '$p446Want')"
+            $p446Tail = Get-P446HeaderWidth @('# P7-1: x', '# P4-31: a', '# P4-32: b', 'param()') 130
+            $p446TailGot = "$($p446Tail.First),$($p446Tail.End)|$($p446Tail.Report)"
+            $p446TailWant = '1,3|P4 header section lines 2..3 (2 lines) checked: at most 130 characters (widest 10); 0 leading-comment lines outside it over 130 (not checked here)'
+            Assert ($p446TailGot -ceq $p446TailWant) "P4-46 self-test: Get-P446HeaderWidth with the P4 section last in the leading block: '$p446TailGot' (want '$p446TailWant')"
+            $p446None = Get-P446HeaderWidth @('# P7-1: x', 'param()', '# P4-31: after the leading block') 130
+            $p446NoneGot = "$($p446None.First),$($p446None.End)|$($p446None.Report)"
+            $p446NoneWant = "-1,-1|P4 header section not found (no '# P4-31: ' line in the leading comment block)"
+            Assert ($p446NoneGot -ceq $p446NoneWant) "P4-46 self-test: Get-P446HeaderWidth without a P4 section: '$p446NoneGot' (want '$p446NoneWant')"
             $p445Width = 130
-            $p445Lines = [IO.File]::ReadAllLines($PSCommandPath)
-            $p445First = -1; $p445End = -1
-            for ($l = 0; $l -lt $p445Lines.Count -and $p445Lines[$l].StartsWith('#'); $l++) {
-                if ($p445First -lt 0) { if ($p445Lines[$l].StartsWith('# P4-31: ')) { $p445First = $l } }
-                elseif ($p445End -lt 0 -and !$p445Lines[$l].StartsWith('# P4-') -and $p445Lines[$l] -cmatch '^# (P\d+-\d+:|Every )') { $p445End = $l }
-            }
-            $p445Wide = @(if ($p445First -ge 0 -and $p445End -gt $p445First) { for ($l = $p445First; $l -lt $p445End; $l++) { if ($p445Lines[$l].Length -gt $p445Width) { "line $($l + 1) ($($p445Lines[$l].Length))" } } })
-            Assert ($p445First -ge 0 -and $p445End -gt $p445First -and $p445Wide.Count -eq 0) "P4-45: this script's P4 header section (lines $($p445First + 1)..$p445End) is at most $p445Width characters wide: $(Format-P431List $p445Wide) (want a found section and [])"
+            $p445Header = Get-P446HeaderWidth ([IO.File]::ReadAllLines($PSCommandPath)) $p445Width
+            Assert ($p445Header.First -ge 0 -and $p445Header.Wide.Count -eq 0) "P4-45: this script's P4 header section is at most $p445Width characters wide: $($p445Header.Report): $(Format-P431List $p445Header.Wide) (want a found section and [])"
+            $p446Outcome = "P4-45/P4-46: $($p445Header.Report)"
+            if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ('::notice title=packaging::' + ($p446Outcome -replace '%', '%25')) } else { Write-Host $p446Outcome }
         } catch { $failures.Add("P4-45 header width self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-46 self-test: the walk's conservative limit is named: a later declarator or initialiser member after a depth-0
+        # comma is refused (a false positive for a clean Other = "y", stated in the P4 header); a literal nested in an
+        # interpolation hole of the first literal ($"x{F("y")}" + "w") is refused inside that literal's raw text, not named
+        # on its own (the stated miss), and the later literals are refused; a prefix inside a hole is still found.
+        try {
+            $p446Into = [Collections.Generic.List[string]]::new()
+            Add-P433CleanupFailure $p446Into 'P4-46' '/p4-46/left' { param($l, $p) 'W' }
+            $p446Prefix = if ($p446Into.Count -eq 1 -and $p446Into[0].EndsWith('W')) { $p446Into[0].Substring(0, $p446Into[0].Length - 1) } else { '<none>' }
+            $p446Decl = 'const string CleanupFailed = "' + $p446Prefix + '";'
+            $p446Later = 'CleanupFailed assignment continued after its first literal refused '
+            $p446Plus = 'CleanupFailed literal followed by + (a concatenation, not one literal) '
+            $p446Cases = @(
+                @{ Label = 'conservative limit (false positive, stated in the P4 header): a later declarator after a depth-0 comma is refused'; Text = 'const string CleanupFailed = "' + $p446Prefix + '", Other = "y";'; Want = "CleanupFailed declaration literal followed by ',' (not one declaration) `"$p446Prefix`"|" + $p446Later + '"y"' }
+                @{ Label = 'conservative limit (false positive, stated in the P4 header): a later initialiser member after a depth-0 comma is refused'; Text = $p446Decl + ' var t = new T { CleanupFailed = "x", Other = "o" };'; Want = 'CleanupFailed assigned outside a const or static readonly declaration "x"|' + $p446Later + '"o"' }
+                @{ Label = 'interpolation hole: $"x{F("y")}" + "w" refuses the first literal (nested "y" in its raw text, not named on its own) and "w"'; Text = $p446Decl + ' void M() { CleanupFailed = $"x{F("y")}" + "w"; }'; Want = $p446Plus + '$"x{F("y")}"|' + $p446Later + '"w"' }
+                @{ Label = 'interpolation hole nested twice, then + "w" + an interpolated literal: each top-level literal refused'; Text = $p446Decl + ' void M() { CleanupFailed = $"x{F($"{G("q")}")}" + "w" + $"{H("v")}"; }'; Want = $p446Plus + '$"x{F($"{G("q")}")}"|' + $p446Later + '"w"|' + $p446Later + '$"{H("v")}"' }
+                @{ Label = 'interpolation hole without +: one assignment refusal for the whole literal'; Text = $p446Decl + ' void M() { CleanupFailed = $"x{F("y")}"; }'; Want = 'CleanupFailed assigned outside a const or static readonly declaration $"x{F("y")}"' }
+                @{ Label = 'a hard-coded prefix nested in a hole of another literal is still found (raw hole text)'; Text = $p446Decl + ' string Z = $"{F("' + $p446Prefix + '")}";'; Want = 'hard-coded prefix literal $"{F("' + $p446Prefix + '")}"' }
+            )
+            foreach ($p446Case in $p446Cases) {
+                $p446Found = Get-P435PrefixMismatch $p446Case.Text $p446Prefix
+                Assert (($p446Found -join '|') -ceq $p446Case.Want) "P4-46 self-test: $($p446Case.Label): $(Format-P431List $p446Found) (want [$($p446Case.Want)])"
+            }
+            # The header states the limit: the P4-46 header paragraph (its lines joined) names it.
+            $p446Paragraph = [Collections.Generic.List[string]]::new(); $p446In = $false
+            foreach ($p446Line in [IO.File]::ReadAllLines($PSCommandPath)) {
+                if (!$p446Line.StartsWith('#')) { break }
+                if ($p446Line.StartsWith('# P4-46: ')) { $p446In = $true }
+                elseif ($p446In -and $p446Line -cmatch '^# (P\d+-\d+:|Every )') { break }
+                if ($p446In) { $p446Paragraph.Add($p446Line.Substring(1).Trim()) }
+            }
+            $p446Stated = $p446Paragraph -join ' '
+            $p446Phrase = 'a later declarator or initialiser member after a depth-0 comma is refused (a conservative limit'
+            Assert ($p446Stated.Contains($p446Phrase, [StringComparison]::Ordinal)) "P4-46: this script's P4-46 header paragraph states the conservative limit '$p446Phrase': '$p446Stated'"
+        } catch { $failures.Add("P4-46 conservative-limit/interpolation-hole self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
