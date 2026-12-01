@@ -18,7 +18,9 @@ internal static class DeadlineSourceScan
     // regular, verbatim (@"..", @$, $@), raw ("""..""", any quote run and $ count) and char literals. The holes of an
     // interpolated literal are code and are kept, with any nested literal, comment or brace read the same way, so a
     // // or a quote inside a hole neither starts a comment nor ends the literal; a format text (':' at hole depth 0) is
-    // literal text. P1-41: '::' (the global:: alias qualifier) is code, never a format colon.
+    // literal text. P1-41: '::' (the global:: alias qualifier) is code, never a format colon (P1-55 stated limit: C# reads
+    // its first ':' as the format colon; see FormatClauseSelfTests). P1-55: a raw hole's format clause that holds a quote
+    // leaves the hole unclosed (C# CS8076), so the rest of the source is literal text.
     internal static string StripCode(string source)
     {
         var text = new StringBuilder(source.Length);
@@ -64,15 +66,16 @@ internal static class DeadlineSourceScan
     // '}' that closes it at depth 0 (the caller writes the hole's braces). P1-44: comments, when given, marks the source
     // positions of every comment (CommentsBlanked). P1-45: literals, when given, marks the positions of every literal —
     // delimiters, text, a hole's braces and a hole's format text — and never those of the code inside a hole (CodeMask).
-    static void StripCodeInto(string s, ref int i, StringBuilder text, int holeBraces, bool[]? comments, bool[]? literals)
+    // P1-55: rawHole when the hole is a raw literal's: a quote in its format clause leaves it unclosed (to the end of s).
+    static void StripCodeInto(string s, ref int i, StringBuilder text, int holeBraces, bool[]? comments, bool[]? literals, bool rawHole = false)
     {
         var depth = 0;
         void Blank(int from, int to) { for (var k = from; k < to && k < s.Length; k++) if (s[k] == '\n') text.Append('\n'); }
         void Mark(bool[]? marks, int from, int to) { if (marks is not null) for (var k = from; k < to && k < s.Length; k++) marks[k] = true; }
-        void Hole(ref int pos, int braces)
+        void Hole(ref int pos, int braces, bool raw)
         {
             text.Append('{');
-            StripCodeInto(s, ref pos, text, braces, comments, literals);
+            StripCodeInto(s, ref pos, text, braces, comments, literals, raw);
             text.Append('}');
         }
         while (i < s.Length)
@@ -130,7 +133,7 @@ internal static class DeadlineSourceScan
                             while (p + run < s.Length && s[p + run] == '{') run++;
                             Mark(literals, p, p + run);
                             p += run;
-                            if (run >= dollars) Hole(ref p, dollars);
+                            if (run >= dollars) Hole(ref p, dollars, true);
                             continue;
                         }
                         if (s[p] == '\n') text.Append('\n');
@@ -154,7 +157,7 @@ internal static class DeadlineSourceScan
                         if (!verbatim && d == '\\') { Mark(literals, p, p + 2); p += 2; continue; }
                         if (!verbatim && d == '\n') break;
                         if (dollars > 0 && (d == '{' || d == '}') && after == d) { Mark(literals, p, p + 2); p += 2; continue; }
-                        if (dollars > 0 && d == '{') { Mark(literals, p, p + 1); p++; Hole(ref p, 1); continue; }
+                        if (dollars > 0 && d == '{') { Mark(literals, p, p + 1); p++; Hole(ref p, 1, false); continue; }
                         if (d == '\n') text.Append('\n');
                         Mark(literals, p, p + 1);
                         p++;
@@ -176,7 +179,15 @@ internal static class DeadlineSourceScan
                 else if (c == ':' && depth == 0 && next != ':' && (i == 0 || s[i - 1] != ':'))
                 {
                     var from = i;
-                    while (i < s.Length && s[i] != '}' && s[i] != '\n') i++;
+                    while (i < s.Length && s[i] != '}' && s[i] != '\n' && !(rawHole && s[i] == '"')) i++;
+                    if (rawHole && i < s.Length && s[i] == '"')
+                    {
+                        // P1-55: C# CS8076, the hole is unclosed: the rest of the source is literal text, newlines kept.
+                        Blank(from, s.Length);
+                        Mark(literals, from, s.Length);
+                        i = s.Length;
+                        return;
+                    }
                     Mark(literals, from, i);
                     continue;
                 }
