@@ -538,3 +538,6 @@ Relay315 (Claude, cloud scheduled) closed 2026-11-30; LOCK FREE. Merged P3-58, P
 ## Relay316 (2026-11-30)
 
 Relay316 (Claude, cloud scheduled) closed 2026-11-30; LOCK FREE. Merged P10-62, P6-61, P7-62 (test-only; review approve, 0 blockers). Progress 474/494 (96.0 %). main = 1818be5f (CI 46516585352 green 9/9). No new owner action required; pending items above unchanged (ADR0010, ADR0011, -Catalogue run, N21, git pull).
+
+## Relay317 (2026-12-01)
+- No new required action. main = 5bbb4dab (P1-53, P5-47, P2-52 merged, test-only). Pending owner items unchanged: ADR0010/ADR0011 decisions, -Catalogue run, N21 run 3, `git pull`.
