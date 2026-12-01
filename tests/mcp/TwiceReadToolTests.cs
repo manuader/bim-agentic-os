@@ -202,7 +202,7 @@ internal static class TwiceReadToolTests
     }
 
     // P5-32: jurisdiction_resolve with the selection arguments (country, municipality) and allow_stub under lock_path, over a
-    // generated package (copied CLI + MCP) whose skills hold a real code pack xx.p532m.pack (Fixture Country / Fixture Town)
+    // generated package (copied CLI and MCP) whose skills hold a real code pack xx.p532m.pack (Fixture Country / Fixture Town)
     // and a stub code pack xx.p532t.pack (Fixture Country / Stub Village), both pinned in an outside lock. Every case runs
     // the packaged CLI once for its line, then the tool twice on the harness's in-process server (base-directory override,
     // restored) and twice on one real packaged mcp/Bim.Mcp.dll process; each text is byte-equal to the CLI line and to the
