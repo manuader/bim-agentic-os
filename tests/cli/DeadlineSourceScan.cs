@@ -18,7 +18,9 @@ internal static class DeadlineSourceScan
     // regular, verbatim (@"..", @$, $@), raw ("""..""", any quote run and $ count) and char literals. The holes of an
     // interpolated literal are code and are kept, with any nested literal, comment or brace read the same way, so a
     // // or a quote inside a hole neither starts a comment nor ends the literal; a format text (':' at hole depth 0) is
-    // literal text. P1-41: '::' (the global:: alias qualifier) is code, never a format colon.
+    // literal text. P1-41: '::' (the global:: alias qualifier) is code, never a format colon (P1-55 stated limit: C# reads
+    // its first ':' as the format colon; see FormatClauseSelfTests). P1-55: a raw hole's format clause that holds a quote
+    // leaves the hole unclosed (C# CS8076), so the rest of the source is literal text.
     internal static string StripCode(string source)
     {
         var text = new StringBuilder(source.Length);
@@ -64,15 +66,16 @@ internal static class DeadlineSourceScan
     // '}' that closes it at depth 0 (the caller writes the hole's braces). P1-44: comments, when given, marks the source
     // positions of every comment (CommentsBlanked). P1-45: literals, when given, marks the positions of every literal —
     // delimiters, text, a hole's braces and a hole's format text — and never those of the code inside a hole (CodeMask).
-    static void StripCodeInto(string s, ref int i, StringBuilder text, int holeBraces, bool[]? comments, bool[]? literals)
+    // P1-55: rawHole when the hole is a raw literal's: a quote in its format clause leaves it unclosed (to the end of s).
+    static void StripCodeInto(string s, ref int i, StringBuilder text, int holeBraces, bool[]? comments, bool[]? literals, bool rawHole = false)
     {
         var depth = 0;
         void Blank(int from, int to) { for (var k = from; k < to && k < s.Length; k++) if (s[k] == '\n') text.Append('\n'); }
         void Mark(bool[]? marks, int from, int to) { if (marks is not null) for (var k = from; k < to && k < s.Length; k++) marks[k] = true; }
-        void Hole(ref int pos, int braces)
+        void Hole(ref int pos, int braces, bool raw)
         {
             text.Append('{');
-            StripCodeInto(s, ref pos, text, braces, comments, literals);
+            StripCodeInto(s, ref pos, text, braces, comments, literals, raw);
             text.Append('}');
         }
         while (i < s.Length)
@@ -130,7 +133,7 @@ internal static class DeadlineSourceScan
                             while (p + run < s.Length && s[p + run] == '{') run++;
                             Mark(literals, p, p + run);
                             p += run;
-                            if (run >= dollars) Hole(ref p, dollars);
+                            if (run >= dollars) Hole(ref p, dollars, true);
                             continue;
                         }
                         if (s[p] == '\n') text.Append('\n');
@@ -154,7 +157,7 @@ internal static class DeadlineSourceScan
                         if (!verbatim && d == '\\') { Mark(literals, p, p + 2); p += 2; continue; }
                         if (!verbatim && d == '\n') break;
                         if (dollars > 0 && (d == '{' || d == '}') && after == d) { Mark(literals, p, p + 2); p += 2; continue; }
-                        if (dollars > 0 && d == '{') { Mark(literals, p, p + 1); p++; Hole(ref p, 1); continue; }
+                        if (dollars > 0 && d == '{') { Mark(literals, p, p + 1); p++; Hole(ref p, 1, false); continue; }
                         if (d == '\n') text.Append('\n');
                         Mark(literals, p, p + 1);
                         p++;
@@ -176,7 +179,15 @@ internal static class DeadlineSourceScan
                 else if (c == ':' && depth == 0 && next != ':' && (i == 0 || s[i - 1] != ':'))
                 {
                     var from = i;
-                    while (i < s.Length && s[i] != '}' && s[i] != '\n') i++;
+                    while (i < s.Length && s[i] != '}' && s[i] != '\n' && !(rawHole && s[i] == '"')) i++;
+                    if (rawHole && i < s.Length && s[i] == '"')
+                    {
+                        // P1-55: C# CS8076, the hole is unclosed: the rest of the source is literal text, newlines kept.
+                        Blank(from, s.Length);
+                        Mark(literals, from, s.Length);
+                        i = s.Length;
+                        return;
+                    }
                     Mark(literals, from, i);
                     continue;
                 }
@@ -558,7 +569,15 @@ internal static class DeadlineSourceScan
         var results = new List<(string Label, string Problem)>();
 
         var chain = Read("C", "B", "C.Top();\nstatic class C\n{\n    static void Top() { A(); A(); }\n    static void A()\n    {\n        B();\n        // B(); a call in a comment\n        var s = \"B();\";\n        B();\n    }\n    static void B() { }\n}\n");
-        results.Add(("a block-bodied chain: B twice per A, A twice per top-level run (calls in a comment or literal not counted)", Expect(chain, 4, null)));
+        // P1-55: the mask's format clause reader's own self-tests are folded into this entry (the entry count is pinned).
+        var formatTests = FormatClauseSelfTests();
+        var formatProblems = new List<string>();
+        if (formatTests.Count != FormatClauseEntries) formatProblems.Add("FormatClauseSelfTests has " + N(formatTests.Count) + " entries, wanted " + N(FormatClauseEntries));
+        formatProblems.AddRange(formatTests.Where(test => test.Problem.Length > 0).Select(test => "P1-55 format clause self-test: " + test.Label + ": " + test.Problem));
+        var chainExpect = Expect(chain, 4, null);
+        if (chainExpect.Length > 0) formatProblems.Insert(0, chainExpect);
+        results.Add(("a block-bodied chain: B twice per A, A twice per top-level run (calls in a comment or literal not counted); P1-55: the mask's format clause reading holds (FormatClauseSelfTests)",
+            string.Join("; ", formatProblems)));
         var headers = string.Join(" | ", chain.Blocks.Select(block => block.Header));
         results.Add(("SourceBlocks reads the block headers of a block-bodied chain",
             headers == "static class C | static void Top() | static void A() | static void B()" ? "" : "headers " + headers));
@@ -585,6 +604,76 @@ internal static class DeadlineSourceScan
         return results;
     }
 
+    // P1-55: the format clause reader's self-tests (StripCode, CodeMask, MemberBody(raw: true)), run from the first
+    // CallChainSelfTests entry (whose entry count P1-54 pins). Each entry: its label and "" when it holds.
+    // A raw hole's format clause may not hold a quote: C# reports the hole unclosed there (CS8076, measured by the P10-61
+    // build in CI run 46467918559: a lone quote, two quotes, and three quotes in a four-quote literal each failed the
+    // build), so the reader takes the hole as unclosed: the rest of the source is literal text, a member around it has no
+    // closing brace and MemberBody returns null (fail closed, as an unclosed raw literal already reads).
+    // Stated limit (P1-55): C# reads the first ':' of a global:: in a hole as the format colon (the P10-61 compiled probe,
+    // repeated here with EchoFormat55: {global::X} is the value named global with the format ":X"; a parenthesised
+    // global:: is the alias qualifier), while the reader keeps P1-41's rule that '::' is code (the P1-41 and P1-43 strip
+    // pins are unchanged), so the text after it is read as code. That is fail closed for the ban and count pins (a call
+    // there is seen and flagged or counted); a presence pin could be met by that format text, which compiles only with a
+    // value named global in scope.
+    const int FormatClauseEntries = 9;
+    const string Alias55 = "alias";
+
+    sealed class EchoFormat55 : IFormattable
+    {
+        public string ToString(string? format, IFormatProvider? formatProvider) => "[" + (format ?? "no format") + "]";
+        public override string ToString() => "[no format]";
+    }
+
+    internal static List<(string Label, string Problem)> FormatClauseSelfTests()
+    {
+        static string Shown(string text) => text.Replace("\n", "<LF>", StringComparison.Ordinal);
+        const string Q3 = "\"\"\"";
+        const string Q4 = "\"\"\"\"";
+        var results = new List<(string Label, string Problem)>();
+
+        foreach (var (name, literal) in new[]
+        {
+            ("a lone quote", "$$" + Q3 + "{{y:a\"b}}" + Q3),
+            ("two quotes", "$$" + Q3 + "{{y:a\"\"b}}" + Q3),
+            ("three quotes in a four-quote literal", "$$" + Q4 + "{{y:a" + Q3 + "b}}" + Q4),
+            ("the closing quote run", "$$" + Q3 + "{{y:a" + Q3 + "}}" + Q3),
+        })
+        {
+            var source = "var t = " + literal + ";\nB();\n";
+            var mask = CodeMask(source);
+            var stripped = StripCode(source);
+            var rest = mask[source.IndexOf(':', StringComparison.Ordinal)..];
+            results.Add(("a raw format clause holding " + name + " leaves the hole unclosed (C# CS8076): the rest of the source is literal text",
+                mask.Length == source.Length && rest.All(c => c is ' ' or '\n') && rest.Count(c => c == '\n') == 2
+                    && !stripped.Contains("B()", StringComparison.Ordinal) && stripped.Count(c => c == '\n') == 2
+                    ? "" : "mask '" + Shown(mask) + "', strip '" + Shown(stripped) + "'"));
+        }
+
+        var closed = "var t = $$" + Q3 + "{{y:ab}}" + Q3 + ";\nB();\n";
+        results.Add(("control: a raw format clause without a quote ends at its closing brace run and the code after the literal is read",
+            StripCode(closed) == "var t = \"{y}\";\nB();\n" && CodeMask(closed).EndsWith(";\nB();\n", StringComparison.Ordinal)
+                ? "" : "strip '" + Shown(StripCode(closed)) + "', mask '" + Shown(CodeMask(closed)) + "'"));
+
+        var quoted = "static void M()\n{\n    var t = $$" + Q3 + "{{y:a\"b}}" + Q3 + ";\n}\nstatic void N() { }\n";
+        results.Add(("MemberBody(raw: true) has no body for a member holding a raw format clause with a quote (unclosed, fail closed)",
+            DeadlineSourceScan.MemberBody(quoted, "static void M(", raw: true) is not { } quotedBody ? "" : "body '" + Shown(quotedBody) + "'"));
+        var unquoted = quoted.Replace("a\"b", "ab", StringComparison.Ordinal);
+        results.Add(("control: MemberBody(raw: true) reads the same member without the quote through its own closing brace",
+            DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) is { } body && body.EndsWith(";\n}", StringComparison.Ordinal) && !body.Contains("N()", StringComparison.Ordinal)
+                ? "" : "body '" + Shown(DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) ?? "null") + "'"));
+
+        var global = new EchoFormat55();
+        var colon = $"{global::DeadlineSourceScan.Alias55}";
+        var parenthesised = $"{(global::DeadlineSourceScan.Alias55)}";
+        results.Add(("limit, global:: in a hole: C# reads its first ':' as the format colon and a parenthesised global:: as the alias qualifier (compiled probe, expected [:DeadlineSourceScan.Alias55] and " + Alias55 + ")",
+            colon == "[:DeadlineSourceScan.Alias55]" && parenthesised == Alias55 ? "" : colon + " | " + parenthesised));
+        var scanned = "var s = $\"{global::X.Y()}\";";
+        results.Add(("limit, global:: in a hole: the reader keeps it as code (P1-41), so a call after it is seen by a ban pin (fail closed) where C# reads format text",
+            StripCode(scanned) == "var s = \"{global::X.Y()}\";" && CodeMask(scanned).Contains("global::X.Y()", StringComparison.Ordinal)
+                ? "" : "strip '" + StripCode(scanned) + "', mask '" + CodeMask(scanned) + "'"));
+        return results;
+    }
 
     static string N(int value) => value.ToString(CultureInfo.InvariantCulture);
 }
