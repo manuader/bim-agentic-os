@@ -2153,8 +2153,9 @@ internal static class MinsertEzdxfTests
             // must exit 1 with the error naming stale_prefix, else the step fails) and on a non-empty one (exit 0, nothing
             // printed), then applied to the prefix read before both greps. The pin reads the step with every line's
             // leading spaces and tabs removed, so it does not depend on ci.yml's indentation: checked on re-indented copies
-            // (four more spaces, a tab, flush left) and on changed copies (guard not applied, applied after the greps, self-check
-            // removed, the self-check run on a non-empty value), each also re-indented.
+            // (the step as written and the step flush left, each with nothing, four spaces or a tab added in front of every
+            // line, the indents array below) and on changed copies (guard not applied, applied after the greps, self-check
+            // removed, the self-check run on a non-empty value), each flush left with the same three indents added.
             const string GuardDef = "prefix_guard() {\nif ! [ -n \"$1\" ]; then\necho \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty ";
             const string GuardExit = "\nexit 1\nfi\n}\n";
             const string GuardRun = "\ngout=$(prefix_guard '') || gstatus=$?\n";
@@ -2171,11 +2172,16 @@ internal static class MinsertEzdxfTests
                 var run = flat.IndexOf(GuardRun, StringComparison.Ordinal);
                 var check = flat.IndexOf(GuardCheck, StringComparison.Ordinal);
                 var checkExit = check < 0 ? -1 : flat.IndexOf("\nexit 1\nfi\n", check, StringComparison.Ordinal);
+                // P6-64: each exit 1 is on the line right after its error line (no line between them), so a later or
+                // doubled exit 1, or return 1 in the guard, is refused.
+                var defLineEnd = def < 0 ? -1 : flat.IndexOf('\n', def + GuardDef.Length);
+                var checkLineEnd = check < 0 ? -1 : flat.IndexOf('\n', check + GuardCheck.Length);
                 var applied = flat.IndexOf(GuardApplied, StringComparison.Ordinal);
                 var first = flat.IndexOf(StaleGrep, StringComparison.Ordinal);
                 var second = first < 0 ? -1 : flat.IndexOf(StaleGrep, first + 1, StringComparison.Ordinal);
                 return read >= 0 && def >= 0 && def < exit && exit < run && run < check && check < checkExit && checkExit < applied && read < applied
-                    && applied < first && first < second && Occurs(flat, GuardDef) == 1 && Occurs(flat, GuardApplied) == 1 && Occurs(flat, GuardRun) == 1;
+                    && applied < first && first < second && Occurs(flat, GuardDef) == 1 && Occurs(flat, GuardApplied) == 1 && Occurs(flat, GuardRun) == 1
+                    && Occurs(flat, GuardCheck) == 1 && exit == defLineEnd && checkExit == checkLineEnd;
             }
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
@@ -2184,7 +2190,19 @@ internal static class MinsertEzdxfTests
             var checkedFull = flatStep.Replace(GuardRun, "\ngout=$(prefix_guard 'x') || gstatus=$?\n", StringComparison.Ordinal);
             string[] indents = { "", "    ", "\t" };
             var reindentedOk = indents.All(i => Guarded(Reindent(stepText, i)) && Guarded(Reindent(flatStep, i)));
-            var guardCopies = new[] { unapplied, appliedLate, unchecked_, checkedFull };
+            // P6-64: the self-check if and its exit 1 occur exactly once each, the exit 1 on the line after the self-check's
+            // error line, and the guard's exit 1 on the line after its error line: checked on changed copies (the
+            // self-check duplicated, its exit 1 moved after its fi or doubled, the guard's exit 1 doubled, and the guard
+            // using return 1 in place of exit 1), each also re-indented.
+            var checkAt = flatStep.IndexOf(GuardCheck, StringComparison.Ordinal);
+            var checkEnd = checkAt < 0 ? -1 : flatStep.IndexOf("\nexit 1\nfi\n", checkAt, StringComparison.Ordinal);
+            var checkBlock = checkAt < 0 || checkEnd < 0 ? "" : flatStep[checkAt..(checkEnd + "\nexit 1\nfi".Length)];
+            var checkDuplicated = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, checkBlock + checkBlock, StringComparison.Ordinal);
+            var checkExitLater = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, checkBlock.Replace("\nexit 1\nfi", "\nfi\nif true; then\nexit 1\nfi", StringComparison.Ordinal), StringComparison.Ordinal);
+            var checkExitDoubled = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, checkBlock.Replace("\nexit 1\nfi", "\nexit 1\nexit 1\nfi", StringComparison.Ordinal), StringComparison.Ordinal);
+            var guardExitDoubled = flatStep.Replace(GuardExit, "\nexit 1" + GuardExit, StringComparison.Ordinal);
+            var guardReturns = flatStep.Replace(GuardExit, "\nreturn 1\nfi\n}\n", StringComparison.Ordinal);
+            var guardCopies = new[] { unapplied, appliedLate, unchecked_, checkedFull, checkDuplicated, checkExitLater, checkExitDoubled, guardExitDoubled, guardReturns };
             var guardCopiesCaught = guardCopies.All(g => g != flatStep) && guardCopies.All(g => indents.All(i => !Guarded(Reindent(g, i))));
             c(Guarded(stepText) && reindentedOk && guardCopiesCaught,
                 "justified: generator: P6-60 the CI step refuses an empty stale_prefix by name ([ -n ] guard, exit 1) before both greps on it; P6-62 the guard is self-checked on an empty value (exit 1 naming stale_prefix) and the pin is indentation-free, checked on re-indented and changed copies",
@@ -2228,14 +2246,38 @@ internal static class MinsertEzdxfTests
                 "print('self-test single a: caught (exit 0)')", "line = \"self-test assigned a: caught (exit 0)\"\nprint(line)",
             };
             var scanMissed = scanLimits.All(t => ScanLabels(t).Count == 0);
-            var codeLines = (docEnd > 0 ? generator[(docEnd + 3)..] : generator).Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)).ToList();
-            var generatorCode = string.Join("\n", codeLines);
+            // P6-64: PythonCode drops comment lines and cuts a code line at a # outside a quoted string ("..." or '...',
+            // with backslash escapes, read per line: a triple-quoted string spanning lines is a stated limit, and the
+            // generator has none after its docstring).
+            static string CutComment(string line)
+            {
+                char quote = '\0';
+                for (var i = 0; i < line.Length; i++)
+                {
+                    var ch = line[i];
+                    if (quote != '\0')
+                    {
+                        if (ch == '\\') i++;
+                        else if (ch == quote) quote = '\0';
+                    }
+                    else if (ch == '"' || ch == '\'') quote = ch;
+                    else if (ch == '#') return line[..i];
+                }
+                return line;
+            }
+            static string PythonCode(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)).Select(CutComment));
+            var generatorCode = PythonCode(docEnd > 0 ? generator[(docEnd + 3)..] : generator);
+            // P6-64: a trailing # comment on a code line is dropped too (a # inside a string literal is kept), so a
+            // "self-test " in it is not counted (self-test on synthetic lines).
+            var trailingDropped = Occurs(PythonCode("x = 1  # \"self-test planted a: caught (1 failures)\"\nprint(\"self-test planted b: caught (1 failures)\")  # \"self-test x\""), "\"self-test ") == 1
+                && PythonCode("print(\"self-test planted a # 'b' \\\" #: caught (1 failures)\")  # c") == "print(\"self-test planted a # 'b' \\\" #: caught (1 failures)\")  "
+                && PythonCode("y = '#'  # \"self-test z\"\n    # whole comment line\nz = 2") == "y = '#'  \nz = 2";
             var selfTestLiterals = Occurs(generatorCode, "\"self-test ");
             var scannedPrints = System.Text.RegularExpressions.Regex.Matches(generatorCode, LabelScan).Count;
             var failureLines = Occurs(generatorCode, "failures.append(\"self-test ");
-            c(scanRead && scanMissed && scannedPrints >= 4 && selfTestLiterals == scannedPrints + failureLines,
+            c(scanRead && scanMissed && trailingDropped && scannedPrints >= 4 && selfTestLiterals == scannedPrints + failureLines,
                 "justified: generator: P6-62 the label scan reads only print literals starting \"self-test <word> \" (stated limit, self-tested on synthetic lines), and every self-test literal in the generator's code is one it reads or a failure line",
-                "scan reads planted/checked " + scanRead + " limits not read " + scanMissed + " literals " + selfTestLiterals.ToString(CultureInfo.InvariantCulture) + " scanned " + scannedPrints.ToString(CultureInfo.InvariantCulture) + " failure lines " + failureLines.ToString(CultureInfo.InvariantCulture));
+                "scan reads planted/checked " + scanRead + " limits not read " + scanMissed + " trailing comments dropped " + trailingDropped + " literals " + selfTestLiterals.ToString(CultureInfo.InvariantCulture) + " scanned " + scannedPrints.ToString(CultureInfo.InvariantCulture) + " failure lines " + failureLines.ToString(CultureInfo.InvariantCulture));
             // P6-62: the header and docstring P6-50 paragraphs (compared whole above) name the two caught self-test labels
             // the annotation filter drops.
             string[] labelProse = { "\"self-test planted \"", "\"self-test checked \"" };
