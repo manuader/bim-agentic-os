@@ -2013,6 +2013,20 @@ internal static class RepeatedEnvelopeKeyTests
                 ("using var a = \"}\", " + "isolatedRoots = y;", true),
                 ("using var " + "isolatedRoots = a; IsolatedCliCache b = new(\"{\"), " + "isolatedRoots = c;", false),
                 ("using var " + "isolatedRoots = a; var b = \";\", " + "isolatedRoots = c;", false),
+                // P10-68: the angle-depth limit (a < before the first = or top-level comma reads as a generic open): inside
+                // parens the comma is a call's (a use), at top level the < swallows the comma (not a declarator; not valid
+                // C# anyway), both pass; a nested generic type's commas before the first declarator, plain reds, using
+                // passes; a ; inside an interpolation hole: a lambda body (no quote in the hole) is inside the literal, so the
+                // later declarator is seen (plain reds, using passes); a quoted literal in the hole cuts the interpolated
+                // literal (CodeOf's limit) and fails closed (red, using or plain).
+                ("using var " + "isolatedRoots = a; F(b < c, " + "isolatedRoots = d);", true),
+                ("using var " + "isolatedRoots = a; b < c, " + "isolatedRoots = d;", true),
+                ("using var " + "isolatedRoots = a; Dictionary<int, List<string>> b = c, " + "isolatedRoots = d;", false),
+                ("using Dictionary<int, List<string>> b = c, " + "isolatedRoots = d;", true),
+                ("using var a = $\"{F(() => { return 1; })}\", " + "isolatedRoots = y;", true),
+                ("using var " + "isolatedRoots = a; var b = $\"{F(() => { return 1; })}\", " + "isolatedRoots = c;", false),
+                ("using var a = $\"{F(\";\")}\", " + "isolatedRoots = y;", false),
+                ("using var " + "isolatedRoots = a; var b = $\"{F(\";\")}\", " + "isolatedRoots = c;", false),
             };
             var declaratorWrong = declaratorPlanted.Where(form => UsingDeclared(form.Snippet, "isolated" + "Roots") != form.Expected).Select(form => form.Snippet).ToList();
             var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted && reachWrong.Count == 0 && declaratorWrong.Count == 0;
