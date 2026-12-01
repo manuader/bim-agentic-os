@@ -842,6 +842,9 @@ internal static class RepeatedEnvelopeKeyTests
     // using var a = x, name = y passes and var a = x, name = y reds; a comma inside a call, tuple or collection is a
     // use. Stated limits (fail closed, self-tested): an attribute or a label before using reads as a plain declaration
     // (the statement does not start with using); a deconstruction is still not seen.
+    // P10-66: the statement start is the last ;, { or } outside a literal (StatementStart), so a ; or brace inside a
+    // string before the name does not cut the statement; a generic type's comma before the first declarator
+    // (Dictionary<int, string> a = x, name = y) is inside angle brackets, not a declarator comma.
     static readonly System.Text.RegularExpressions.Regex UsingStatementStart = new(@"\A(?:await\s+)?using\s+(?!\(|static\b)");
     static bool UsingDeclared(string source, string name)
     {
@@ -852,7 +855,7 @@ internal static class RepeatedEnvelopeKeyTests
         {
             if (!TypeBefore(code, found.Index, OutKeyword) && !LaterDeclarator(code, found.Index)) continue;
             declarations++;
-            var start = code.LastIndexOfAny(StatementEnds, found.Index) + 1;
+            var start = StatementStart(code, found.Index);
             if (!UsingStatementStart.IsMatch(code[start..found.Index].Trim())) return false;
         }
         return declarations > 0;
@@ -861,14 +864,19 @@ internal static class RepeatedEnvelopeKeyTests
 
     // P10-64: the name at index follows a comma at the top level of its statement (from the previous ;, { or }) and that
     // statement's first declarator (its name before the first top-level = or comma) follows a type (TypeBefore).
+    // P10-66: the statement starts at StatementStart (literals skipped), and until the first declarator's end is found
+    // < and > count as angle-bracket depth, so a generic type's comma (Dictionary<int, string>) is not taken for it.
+    // Stated limit: a < before the first = or top-level comma is always read as a generic open (in a declaration it is
+    // one; an expression statement with a < and a top-level comma is not valid C#).
     static bool LaterDeclarator(string code, int index)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
         var comma = index - 1;
         while (comma >= 0 && char.IsWhiteSpace(code[comma])) comma--;
         if (comma < 0 || code[comma] != ',') return false;
-        var start = code.LastIndexOfAny(StatementEnds, comma) + 1;
+        var start = StatementStart(code, comma);
         var depth = 0;
+        var angle = 0;
         var head = -1;
         for (var at = start; at < comma; at++)
         {
@@ -880,7 +888,9 @@ internal static class RepeatedEnvelopeKeyTests
             }
             if (c is '(' or '[' or '{') depth++;
             else if (c is ')' or ']' or '}') depth--;
-            else if (depth == 0 && head < 0 && (c == ',' || (c == '=' && at + 1 < code.Length && code[at + 1] != '=' && code[at + 1] != '>'))) head = at;
+            else if (depth == 0 && head < 0 && c == '<') angle++;
+            else if (depth == 0 && head < 0 && c == '>' && angle > 0) angle--;
+            else if (depth == 0 && angle == 0 && head < 0 && (c == ',' || (c == '=' && at + 1 < code.Length && code[at + 1] != '=' && code[at + 1] != '>'))) head = at;
         }
         if (depth != 0) return false;
         if (head < 0) head = comma;
@@ -891,6 +901,24 @@ internal static class RepeatedEnvelopeKeyTests
         return first < end && TypeBefore(code, first + 1, OutKeyword);
     }
     static readonly char[] StatementEnds = ['{', '}', ';'];
+
+    // P10-66: the start of the statement holding index: just after the last ;, { or } before index that is outside a
+    // literal (literals skipped by LiteralEnd, CodeOf's grammar), else 0.
+    static int StatementStart(string code, int index)
+    {
+        var start = 0;
+        for (var at = 0; at < index; at++)
+        {
+            var c = code[at];
+            if (c == '"' || c == '\'')
+            {
+                at = LiteralEnd(code, at) - 1;
+                continue;
+            }
+            if (Array.IndexOf(StatementEnds, c) >= 0) start = at + 1;
+        }
+        return Math.Min(start, index);
+    }
 
     // P10-58: the stderr of a killed child, waited for at most waitMs. When it was not read in time the text is the
     // StderrNotRead marker and no char is counted as written (the marker is not the child's output).
@@ -1126,7 +1154,24 @@ internal static class RepeatedEnvelopeKeyTests
     // (a quote before and after it: a raw delimiter or a verbatim "" escape) is skipped, since a marker there would split
     // the run. -1 when no position closes it. The text must hold no / or * next to a marker position and no second
     // literal before the first one's end (the self-test samples do not).
+    // P10-66: both assumptions are checked on each sample by MarkerAssumptionsHold (self-test).
     internal const string SpanMarker = "/*!*/";
+
+    // P10-66: CodeOfLiteralEnd's assumptions on a sample whose literal opens at start and ends at end: no / or * at a
+    // marker position's neighbours (text[start] through text[end], the chars before and after each position from
+    // start + 1 to end, where a / or * could join the marker into another comment token), and no quote before start
+    // (one literal before the sample's end). Literals after end do not matter: CodeOfLiteralEnd stops at the first
+    // removed marker.
+    internal static bool MarkerAssumptionsHold(string text, int start, int end) =>
+        start >= 0 && end > start && end <= text.Length
+        && text[start..Math.Min(text.Length, end + 1)].IndexOfAny(MarkerNeighbours) < 0
+        && text[..start].IndexOfAny(LiteralQuotes) < 0;
+    static readonly char[] MarkerNeighbours = ['/', '*'];
+    static readonly char[] LiteralQuotes = ['"', '\''];
+
+    // P10-66: the 1-based LiteralSamples a naive next-quote end gets wrong (an escape, a newline cut, a doubled or raw
+    // quote run, an escaped char quote).
+    static readonly int[] NaiveDiffering = [1, 2, 3, 4, 5, 7, 8, 9];
     internal static int CodeOfLiteralEnd(string text, int start)
     {
         for (var e = start + 1; e <= text.Length; e++)
@@ -1711,11 +1756,23 @@ internal static class RepeatedEnvelopeKeyTests
             var spansWrong = LiteralSamples.Where(sample => LiteralEnd(sample.Text, sample.Start) != sample.End || CodeOfLiteralEnd(sample.Text, sample.Start) != sample.End)
                 .Select(sample => sample.Text.Replace("\n", "\\n", StringComparison.Ordinal) + " => LiteralEnd " + LiteralEnd(sample.Text, sample.Start).ToString(CultureInfo.InvariantCulture)
                     + ", CodeOf " + CodeOfLiteralEnd(sample.Text, sample.Start).ToString(CultureInfo.InvariantCulture) + " (expected " + sample.End.ToString(CultureInfo.InvariantCulture) + ")").ToList();
-            var naiveDiffers = LiteralSamples.Count(sample => sample.Text.IndexOf(sample.Text[sample.Start], sample.Start + 1) + 1 != CodeOfLiteralEnd(sample.Text, sample.Start));
-            var spansOk = spansWrong.Count == 0 && naiveDiffers == 8;
+            // P10-66: the samples that differ are named (1-based) and must be exactly NaiveDiffering; CodeOfLiteralEnd's
+            // marker assumptions are checked on each sample (MarkerAssumptionsHold), and the check reds on planted breaks.
+            var naiveDiffering = LiteralSamples.Select((sample, at) => (Sample: sample, Number: at + 1))
+                .Where(item => item.Sample.Text.IndexOf(item.Sample.Text[item.Sample.Start], item.Sample.Start + 1) + 1 != CodeOfLiteralEnd(item.Sample.Text, item.Sample.Start))
+                .Select(item => item.Number).ToList();
+            var naiveDiffers = naiveDiffering.Count;
+            var assumptionsBroken = LiteralSamples.Select((sample, at) => (Sample: sample, Number: at + 1))
+                .Where(item => !MarkerAssumptionsHold(item.Sample.Text, item.Sample.Start, item.Sample.End)).Select(item => item.Number).ToList();
+            var assumptionsLive = !MarkerAssumptionsHold("\"a/b\" ;", 0, 5) && !MarkerAssumptionsHold("\"ab\"* ;", 0, 4) && !MarkerAssumptionsHold("\"a*\" ;", 0, 4)
+                && !MarkerAssumptionsHold("'a' \"b\" ;", 4, 7) && MarkerAssumptionsHold("\"ab\" ; \"/*\"", 0, 4);
+            var spansOk = spansWrong.Count == 0 && naiveDiffers == NaiveDiffering.Length && naiveDiffering.SequenceEqual(NaiveDiffering) && assumptionsBroken.Count == 0 && assumptionsLive;
             selfTest.Add((spansOk ? "ok" : "FAIL") + " the literal span LiteralEnd skips equals the span CodeOf keeps as that literal (" + LiteralSamples.Length.ToString(CultureInfo.InvariantCulture)
                 + " samples: regular, regular cut by a newline, verbatim, two raw, interpolated regular, verbatim and raw, three char, and the stated hole-quote limit; a naive next-quote end differs on "
-                + naiveDiffers.ToString(CultureInfo.InvariantCulture) + " of them; wrong: " + string.Join(" ; ", spansWrong) + ")");
+                + naiveDiffers.ToString(CultureInfo.InvariantCulture) + " of them, samples " + string.Join(", ", naiveDiffering) + " (expected " + NaiveDiffering.Length.ToString(CultureInfo.InvariantCulture)
+                + ", samples " + string.Join(", ", NaiveDiffering) + ": an escaped quote, a newline cut, a doubled verbatim quote, two raw runs, a doubled interpolated verbatim quote, an interpolated raw run and an escaped char quote"
+                + " each end past the next quote; samples 6, 10, 11 and 12 end at it, so the 8 show the samples tell the grammars apart); marker assumptions (no / or * next to a marker position, no literal before the sample's) broken on samples: "
+                + string.Join(", ", assumptionsBroken) + " (expected none), the check reds on planted / and * breaks and an earlier literal: " + assumptionsLive + "; wrong: " + string.Join(" ; ", spansWrong) + ")");
             // P10-64: the real files' start counts (every .cs file under tests, interfaces, evaluation, core and runtimes,
             // bin and obj skipped) are the same under the P10-62 GenericClose rule and the earlier any-> rule (only a bare
             // Start call in a file with using static Process can move, and the count of such files is printed), this file's
@@ -1735,9 +1792,14 @@ internal static class RepeatedEnvelopeKeyTests
             var comparison = "using static System.Diagnostics." + "Process;\nvar b = a > " + "Start(i); return a >" + "Start(i);";
             var earlierRuleLive = ProcessStarts(comparison) == 2 && ProcessStarts(comparison, matchGenericClose: false) == 0;
             var realStartsOk = realStarts.Count > 100 && startsMoved.Count == 0 && ownStarts.Count == 1 && ownStarts[0] == 1 && earlierRuleLive;
-            selfTest.Add((realStartsOk ? "ok" : "FAIL") + " the P10-62 GenericClose change moves no real file's start count (" + realStarts.Count.ToString(CultureInfo.InvariantCulture) + " files, "
+            // P10-66: the figures are printed beside their expected values with the reason: the file count must exceed 100
+            // (the five folders hold several hundred .cs files; fewer means the walk lost a folder or the filter grew), the
+            // total under both rules must be equal (only that is pinned: the total itself grows as files add launches).
+            selfTest.Add((realStartsOk ? "ok" : "FAIL") + " the P10-62 GenericClose change moves no real file's start count (" + realStarts.Count.ToString(CultureInfo.InvariantCulture)
+                + " files (expected more than 100: the five folders hold several hundred .cs files, fewer means the walk lost a folder), "
                 + realStarts.Sum(file => file.Now).ToString(CultureInfo.InvariantCulture) + " starts now and " + realStarts.Sum(file => file.Before).ToString(CultureInfo.InvariantCulture)
-                + " under the earlier rule; files with using static Process: " + realStarts.Count(file => file.UsingStatic).ToString(CultureInfo.InvariantCulture)
+                + " under the earlier rule (expected equal: GenericClose can only move a bare Start call in a file with using static Process; the total itself is not pinned, it grows as files add launches)"
+                + "; files with using static Process: " + realStarts.Count(file => file.UsingStatic).ToString(CultureInfo.InvariantCulture)
                 + "; this file: " + string.Join(", ", ownStarts) + "; earlier rule live on the comparison snippet: " + earlierRuleLive + "; moved: " + string.Join(" ; ", startsMoved)
                 + "; per file: " + string.Join(", ", realStarts.Where(file => file.Now > 0).Select(file => file.Path + " " + file.Now.ToString(CultureInfo.InvariantCulture))) + ")");
             // P10-52: the L4 label the parity case actually uses (from the case table), and a mutant table with a plain L4
