@@ -559,3 +559,6 @@ Relay316 (Claude, cloud scheduled) closed 2026-11-30; LOCK FREE. Merged P10-62, 
 
 ## Relay323 (2026-12-01, cloud)
 - No new owner action. Merged P5-49, P2-54, P10-65 (test-only). Still open: decide ADR0010/ADR0011; 🔒 `git pull` then `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once); 🔒 N21 `... -Runs 1`.
+
+## Relay324 (2026-12-01, cloud)
+- No new owner action. Merged P6-64, P4-48, P10-66 (test-only). Still open: decide ADR0010/ADR0011; 🔒 `git pull` then `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once); 🔒 N21 `... -Runs 1`.
