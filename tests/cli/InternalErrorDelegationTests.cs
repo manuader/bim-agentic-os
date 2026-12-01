@@ -755,15 +755,38 @@ internal static class InternalErrorDelegationTests
             var capNoteText = string.Join(" ", capNoteLines.Select(l => l.Trim().TrimStart('/').Trim()));
             Check(capNoteText.Contains(LogsNote, StringComparison.Ordinal) && !capNoteText.Contains("cannot be downloaded", StringComparison.Ordinal),
                 "P3-29 seam hygiene: the cap note says [" + LogsNote + "] and no longer that logs cannot be downloaded", capNoteText);
+            // P3-61: SectionBounds finds the section between its start and end markers and names a missing marker, so the
+            // width check reports a renamed marker by name, not only through its over-500-lines guard (self-tested below).
+            const string SectionStartMarker = "// P3-29: SeamHygiene for the Action<string>", SectionEndMarker = "// 2f. MCP audit_verify";
+            static (int Start, int End, string Missing) SectionBounds(string[] lines, string startMarker, string endMarker)
+            {
+                var start = Array.FindIndex(lines, l => l.TrimStart().StartsWith(startMarker, StringComparison.Ordinal));
+                var end = start < 0 ? -1 : Array.FindIndex(lines, start, l => l.TrimStart().StartsWith(endMarker, StringComparison.Ordinal));
+                return (start, end, start < 0 ? "start marker [" + startMarker + "] not found" : end < 0 ? "end marker [" + endMarker + "] not found after the start marker" : "");
+            }
             var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
-            var sectionStart = Array.FindIndex(fileLines, l => l.TrimStart().StartsWith("// P3-29: SeamHygiene for the Action<string>", StringComparison.Ordinal));
-            var sectionEnd = sectionStart < 0 ? -1 : Array.FindIndex(fileLines, sectionStart, l => l.TrimStart().StartsWith("// 2f. MCP audit_verify", StringComparison.Ordinal));
+            var (sectionStart, sectionEnd, sectionMissing) = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker);
             var wideComments = sectionEnd < 0 ? Array.Empty<string>() : Enumerable.Range(sectionStart, sectionEnd - sectionStart)
                 .Where(i => fileLines[i].TrimStart().StartsWith("//", StringComparison.Ordinal) && fileLines[i].Length > ColumnWidth)
                 .Select(i => "line " + (i + 1).ToString(CultureInfo.InvariantCulture) + ": " + fileLines[i].Length.ToString(CultureInfo.InvariantCulture)).ToArray();
-            Check(sectionEnd - sectionStart > 500 && wideComments.Length == 0,
-                "P3-29 seam hygiene: every comment line of the P3-29 section fits ColumnWidth (" + ColumnWidth.ToString(CultureInfo.InvariantCulture) + " columns)",
-                "section lines " + (sectionEnd - sectionStart).ToString(CultureInfo.InvariantCulture) + ", wider [" + string.Join(", ", wideComments) + "]");
+            Check(sectionMissing.Length == 0 && sectionEnd - sectionStart > 500 && wideComments.Length == 0,
+                "P3-29 seam hygiene: every comment line of the P3-29 section (from [" + SectionStartMarker + "] to [" + SectionEndMarker + "]) fits ColumnWidth ("
+                    + ColumnWidth.ToString(CultureInfo.InvariantCulture) + " columns)",
+                (sectionMissing.Length > 0 ? sectionMissing + "; " : "") + "section lines " + (sectionEnd - sectionStart).ToString(CultureInfo.InvariantCulture)
+                    + ", wider [" + string.Join(", ", wideComments) + "]");
+            foreach (var (sectionMarker, renamedMarker, missingMarker) in new[]
+            {
+                (SectionStartMarker, "// P3-29: SeamHygiene for the Action seams", "start marker [" + SectionStartMarker + "] not found"),
+                (SectionEndMarker, "// 2g. MCP audit_verify", "end marker [" + SectionEndMarker + "] not found after the start marker"),
+            })
+            {
+                var markerCopy = fileLines.Select(l => l.Replace(sectionMarker, renamedMarker, StringComparison.Ordinal)).ToArray();
+                var markerBounds = SectionBounds(markerCopy, SectionStartMarker, SectionEndMarker);
+                Check(markerBounds.Missing == missingMarker,
+                    "P3-29 seam hygiene self-test: SectionBounds on a copy of this file with [" + sectionMarker + "] renamed to [" + renamedMarker + "] reports [" + missingMarker + "]",
+                    markerBounds.Missing);
+                selfTests++;
+            }
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -807,6 +830,10 @@ internal static class InternalErrorDelegationTests
                 ("run: |\n          dotnet run --configuration Release \\\n            --project tests/cli", 0,
                     "named limit CliInvocationKeys: a command split over lines, --project on an indented continuation line, is not counted"),
                 ("# the core job's gate is scripts/verify.ps1", 1, "named limit CliInvocationKeys, an over-count: a scripts/verify.ps1 mention in a YAML comment is counted"),
+                ("run: pwsh -NoProfile -File scripts/ci-cli.ps1", 0, "named limit CliInvocationKeys: another script is not read"),
+                ("run: dotnet test bim-agentic-os.sln --configuration Release", 0, "named limit CliInvocationKeys: a solution is not read"),
+                ("run: |\ndotnet run --configuration Release \\\n--project tests/cli", 1,
+                    "named limit CliInvocationKeys: a command split over lines, --project at column 0 of its continuation line, is counted (\\s takes the line break)"),
             })
             {
                 Check(CliSteps(step) == expected, "P3-29 seam hygiene self-test: CliSteps counts [" + step.Replace("\n", "\\n", StringComparison.Ordinal) + "] as " + expected.ToString(CultureInfo.InvariantCulture) + " tests/cli step (" + why + ")",
@@ -957,7 +984,18 @@ internal static class InternalErrorDelegationTests
                 Check(MethodBody(header), "P3-29 seam hygiene self-test: named limit StarOperand: MethodBody reads [" + header + "] as a method header", header);
                 selfTests++;
             }
-            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 && selfTests == 1209, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 && selfTests == 1214, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
+            // continuation counted) and the count note above states this count.
+            var keysNote = string.Join(" ", fileLines.SkipWhile(l => !l.TrimStart().StartsWith("// P3-57: named limit CliInvocationKeys", StringComparison.Ordinal))
+                .TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Select(l => l.Trim().TrimStart('/').Trim()));
+            Check(keysNote.Contains("self-tests below for each.", StringComparison.Ordinal) && !keysNote.Contains("untested", StringComparison.Ordinal)
+                    && keysNote.Contains("--project sits at column 0 of its continuation line is counted", StringComparison.Ordinal),
+                "P3-29 seam hygiene: the CliInvocationKeys comment says [self-tests below for each.] and [--project sits at column 0 of its continuation line is counted], not [untested]",
+                keysNote);
+            var countNote = string.Join(" ", (sectionEnd < 0 ? Array.Empty<string>() : fileLines[sectionStart..sectionEnd]).Where(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal)).Select(l => l.Trim().TrimStart('/').Trim()));
+            Check(countNote.Contains("2 section-marker self-tests: " + selfTests.ToString(CultureInfo.InvariantCulture) + ".", StringComparison.Ordinal),
+                "P3-29 seam hygiene: the self-test count note ends [2 section-marker self-tests: " + selfTests.ToString(CultureInfo.InvariantCulture) + ".]", countNote[Math.Max(0, countNote.IndexOf("P3-59: plus 6 CliSteps", StringComparison.Ordinal))..]);
             // P3-43: the balancing-group header regexes (initializer arguments, leading attribute sections) carry a match
             // timeout, so a pathological header fails the check with RegexMatchTimeoutException instead of hanging it.
             // P3-45: so does every regex InBlockLambda and MethodBody use (the lambda/anonymous-method header, the
