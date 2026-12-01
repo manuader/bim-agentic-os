@@ -1614,9 +1614,10 @@ internal static class SkillListTests
             // P5-48: the watch waits in bounded steps, drainer.Join of 1 ms (it returns at once when the drain has returned),
             // not a busy Thread.Yield loop. A WaitSleepJoin sighting is not taken as blocked at once: the drain gets a
             // settle window (drainer.Join of SettleMilliseconds); if it returns in that window it is "returned" (a
-            // transient runtime wait, as the mutant can show on a busy runner, the likely cause of the Linux flake where
-            // the mutant was read as blocked, the sink stayed open and its copy did not fault), otherwise it is "blocked"
-            // only if it is still in a wait after the window. Drain cannot return before the gate opens (its copy needs
+            // transient runtime wait of the mutant's thread on a busy runner: the Linux core flake, jobs 140643056191 and
+            // 142037769119, read the mutant's gate as blocked after it had read the first chunk, so the sink stayed open
+            // and, in the second job, its copy did not fault), otherwise it is "blocked" only if it is still in a wait
+            // after the window. Drain cannot return before the gate opens (its copy needs
             // the second chunk), so it is always "blocked", after one window (about 2 s per Drain probe).
             // RISK (stated, P5-48): a mutant that stays in a runtime wait (or is starved) for the whole settle window is
             // read as blocked and reds the P5-44/P5-46 mutant checks (a false red, never a false green: Drain can only
