@@ -3228,6 +3228,19 @@ try {
             return [pscustomobject]@{ First = $first; End = $end; Wide = $wide.ToArray(); Outside = $outside
                 Report = "P4 header section lines $($first + 1)..$end ($($end - $first) lines) checked: at most $Width characters (widest $widest); $outside leading-comment lines outside it over $Width (not checked here)" }
         }
+        # P4-47: one header paragraph of script lines: the leading-comment line opening with '# <Id>: ' and the lines after it
+        # up to the next '# P<n>-<m>: ' or '# Every ' line (or the end of the leading comment block), each without its '#' and
+        # trimmed, joined by one space ('' when no such line opens a paragraph).
+        function Get-P447Paragraph([string[]]$Lines, [string]$Id) {
+            $paragraph = [Collections.Generic.List[string]]::new(); $in = $false
+            foreach ($line in $Lines) {
+                if (!$line.StartsWith('#')) { break }
+                if (!$in -and $line.StartsWith("# $($Id): ")) { $in = $true }
+                elseif ($in -and $line -cmatch '^# (P\d+-\d+:|Every )') { break }
+                if ($in) { $paragraph.Add($line.Substring(1).Trim()) }
+            }
+            return $paragraph -join ' '
+        }
         # P4-39: the P4-36 plant source pin on the PowerShell AST of script text: "source <a> prefix <b> neutral <c> other <d>
         # plants <e> hardcoded <f>"; a = Add-P433CleanupFailure calls into $p436Into, b = assignments of $p436Prefix that read
         # $p436Into, c = assignments $p436Neutral = $p436Prefix, d = any other assignment of $p436Neutral, e =
@@ -3431,8 +3444,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-46 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46') "P4-36..P4-46: this script's header lists P4-31..P4-46: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-47 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47') "P4-36..P4-47: this script's header lists P4-31..P4-47: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -3887,6 +3900,33 @@ try {
             $p446Phrase = 'a later declarator or initialiser member after a depth-0 comma is refused (a conservative limit'
             Assert ($p446Stated.Contains($p446Phrase, [StringComparison]::Ordinal)) "P4-46: this script's P4-46 header paragraph states the conservative limit '$p446Phrase': '$p446Stated'"
         } catch { $failures.Add("P4-46 conservative-limit/interpolation-hole self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-47 self-test: the last leading-comment line (the one above param) no longer says CI logs are not downloadable: it
+        # names the actions/jobs/<id>/logs job logs and keeps annotations as the evidence. The Get-P446HeaderWidth end rule
+        # (the first non-P4 '# P<n>-<m>: ' or '# Every ' line ends the P4 section, so a P4 paragraph placed after another
+        # phase's lines is outside it: counted when wider, not checked) is self-tested and stated in the P4-47 header
+        # paragraph. The nested interpolation-hole literal miss (refused inside its literal's raw text, not named on its own)
+        # stays a stated limit, pinned by the P4-46 header text.
+        try {
+            $p447Lines = [IO.File]::ReadAllLines($PSCommandPath)
+            $p447Leading = @(for ($l = 0; $l -lt $p447Lines.Count -and $p447Lines[$l].StartsWith('#'); $l++) { $p447Lines[$l] })
+            $p447Old = @($p447Leading | Where-Object { $_.Contains('not downloadable', [StringComparison]::Ordinal) })
+            Assert ($p447Old.Count -eq 0) "P4-47: no leading-comment line of this script says CI logs are not downloadable: $(Format-P431List $p447Old) (want [])"
+            $p447EveryWant = '# Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.'
+            $p447Last = if ($p447Leading.Count) { $p447Leading[$p447Leading.Count - 1] } else { '<none>' }
+            Assert ($p447Last -ceq $p447EveryWant) "P4-47: this script's line above param is '$p447Last' (want '$p447EveryWant')"
+            $p447After = Get-P446HeaderWidth @('# P4-31: a', '# P7-1: x', ('# P4-40: ' + ('c' * 125)), '# Every failure', 'param()') 130
+            $p447AfterGot = "$($p447After.First),$($p447After.End),$(@($p447After.Wide).Count),$($p447After.Outside)|$($p447After.Report)"
+            $p447AfterWant = '0,1,0,1|P4 header section lines 1..1 (1 lines) checked: at most 130 characters (widest 10); 1 leading-comment lines outside it over 130 (not checked here)'
+            Assert ($p447AfterGot -ceq $p447AfterWant) "P4-47 self-test: Get-P446HeaderWidth with a wide P4 paragraph after another phase's line (outside the section, counted, not checked): '$p447AfterGot' (want '$p447AfterWant')"
+            $p447Synthetic = Get-P447Paragraph @('# P7-1: x', '# P4-1: a', '#   b', '# P7-2: c', '# P4-2: d') 'P4-1'
+            Assert ($p447Synthetic -ceq 'P4-1: a b') "P4-47 self-test: Get-P447Paragraph reads one paragraph up to the next header line: '$p447Synthetic' (want 'P4-1: a b')"
+            $p447Rule = "the P4 header section ends at the first non-P4 '# P<n>-<m>: ' or '# Every ' line, so a P4 paragraph after another phase's lines is outside it"
+            $p447Stated = Get-P447Paragraph $p447Lines 'P4-47'
+            Assert ($p447Stated.Contains($p447Rule, [StringComparison]::Ordinal)) "P4-47: this script's P4-47 header paragraph states the P4 section end rule '$p447Rule': '$p447Stated'"
+            $p447Miss = "a literal nested in an interpolation hole is refused inside its literal's raw text, not named on its own"
+            $p447MissStated = Get-P447Paragraph $p447Lines 'P4-46'
+            Assert ($p447MissStated.Contains($p447Miss, [StringComparison]::Ordinal)) "P4-47: this script's P4-46 header paragraph states the nested hole literal miss '$p447Miss': '$p447MissStated'"
+        } catch { $failures.Add("P4-47 header wording/end-rule/nested-miss self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
