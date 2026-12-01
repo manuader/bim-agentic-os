@@ -2242,7 +2242,7 @@ static class MirrorDriftLoopChecks
     // P2-52: the per-OS fake log after its two queries, as the live gate splits it: the first two lines (the CLI
     // process's broken-after line, then the seam run's) and the rest (on macOS the lowered seam run's). A run that never
     // reached the fake leaves no line, so the next run's line takes its place (the replaced-line pin in MacSelfTestPins).
-    static (string[] Broken, string[] Extra) PerOsBrokenLines(IReadOnlyList<string> received) =>
+    static (string[] Broken, string[] Extra) PerOsBrokenLines(IReadOnlyList<string> received, bool seamReached) =>
         (received.Skip(PerOsRequestsBefore.Length).Take(2).ToArray(), received.Skip(PerOsRequestsBefore.Length + 2).ToArray());
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
@@ -2785,29 +2785,43 @@ static class MirrorDriftLoopChecks
             + ") line=" + raisedSeamLine + " red=[" + string.Join(" ; ", raisedSeamLive.Red) + "] not_run=[" + string.Join(" ; ", raisedSeamLive.NotRun) + "]");
 
         // P2-52: a raised lever that never ran while the lowered seam run went on: the fake logs the CLI's line, then the
-        // lowered run's, which takes the seam run's place. Replayed through PerOsBrokenLines (the live split) and both seam
-        // helpers, pure data: the lowered run's line reads as the second broken-after line, so SeamQueued is its 6144
-        // (misattributed, stated), and the lowered run has no extra line, so LoweredQueued is long.MinValue; Handed is -1
-        // (no report) and CliQueued the CLI's 8192. The drift not-run line lists the raised lever's -1 fields, then
-        // SeamQueued, Handed and LoweredQueued, after one red, the lever setup check. (Live, the extra-line count check is
-        // red besides: no extra line on macOS.)
-        var replaced = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "cli line", "lowered line" }).ToArray());
+        // lowered run's. P2-53: lines are attributed by run: PerOsBrokenLines is told whether the first seam run reached the
+        // pipe (the live gate: a write-progress report, which WriteRequest gives right after the lever ran), and one that
+        // did not leaves no line, so only the CLI's line is broken-after and the lowered run's is the extra line; and
+        // RaisedSeamFields reads a missing report as no seam line (SeamQueued long.MinValue even with two lines handed in).
+        // Replayed, pure data: SeamQueued long.MinValue, Handed -1, CliQueued 8192 and the lowered run as recorded (6144,
+        // 10240), so the drift not-run line lists the raised lever's -1 fields, then SeamQueued and Handed only, after one
+        // red, the lever setup check. A run that reached the pipe keeps the first two lines (the green split).
+        var replaced = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "cli line", "lowered line" }).ToArray(), false);
+        var reachedSplit = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "cli line", "seam line", "lowered line" }).ToArray(), true);
         static long ReplacedQueued(string line) => line == "cli line" ? 8192 : line == "lowered line" ? 6144 : long.MinValue;
         var replacedRaised = RaisedSeamFields(Array.Empty<(int Written, int Total, long Ms)>(), replaced.Broken, ReplacedQueued);
+        var unreported = RaisedSeamFields(Array.Empty<(int Written, int Total, long Ms)>(), new[] { "cli line", "lowered line" }, ReplacedQueued);
         var replacedLowered = MacLoweredSeamFields(forwarded, "cli line", greenReports, replaced.Extra, wire, ReplacedQueued);
         var replacedGate = WithLevers(MacRecordedCounts with { SeamQueued = replacedRaised.SeamQueued, Handed = replacedRaised.Handed, CliQueued = replacedRaised.CliQueued,
             LoweredRun = replacedLowered.Run, LoweredQueued = replacedLowered.Queued, LoweredHanded = replacedLowered.Handed }, neverRanLever, loweredOkLever);
         var replacedLine = UnderCulture(MacTildeCulture(), () => MacDriftNotRunNotice(replacedGate, MacRecordedCounts));
         var replacedLive = Live(replacedGate);
-        check(replaced.Broken.SequenceEqual(new[] { "cli line", "lowered line" }, StringComparer.Ordinal) && replaced.Extra.Length == 0
-            && replacedRaised == (6144L, -1L, 8192L) && replacedLowered == (true, long.MinValue, 10240L)
+        check(replaced.Broken.SequenceEqual(new[] { "cli line" }, StringComparer.Ordinal) && replaced.Extra.SequenceEqual(new[] { "lowered line" }, StringComparer.Ordinal)
+            && reachedSplit.Broken.SequenceEqual(new[] { "cli line", "seam line" }, StringComparer.Ordinal) && reachedSplit.Extra.SequenceEqual(new[] { "lowered line" }, StringComparer.Ordinal)
+            && replacedRaised == (long.MinValue, -1L, 8192L) && unreported == (long.MinValue, -1L, 8192L) && replacedLowered == (true, 6144L, 10240L)
             && replacedLine == noticeWritten + " hidden_drift=[LeversOk: live=False recorded=True ; RaisedDefault: live=-1 recorded=8192 ; Raised: live=-1 recorded=16384"
-                + " ; SeamQueued: live=6144 recorded=16384 ; Handed: live=-1 recorded=20480 ; LoweredQueued: live=-9223372036854775808 recorded=6144]"
+                + " ; SeamQueued: live=-9223372036854775808 recorded=16384 ; Handed: live=-1 recorded=20480]"
             && replacedLive.Red.SequenceEqual(new[] { leversWritten }, StringComparer.Ordinal) && replacedLive.NotRun.LastOrDefault() == driftWritten,
-            "macos pin self-test (P2-52): a raised lever that never ran while the lowered seam run went on (the lowered run's line takes the seam run's place in the fake's log), replayed through PerOsBrokenLines, RaisedSeamFields and MacLoweredSeamFields, reads SeamQueued 6144 (the lowered run's), Handed -1, CliQueued 8192 and LoweredQueued long.MinValue, one red (the lever setup check) and a drift not-run line listing them after the lever fields",
-            "broken=[" + string.Join(",", replaced.Broken) + "] extra=[" + string.Join(",", replaced.Extra) + "] raised=(" + MacNumber(replacedRaised.SeamQueued) + ", " + MacNumber(replacedRaised.Handed) + ", "
-            + MacNumber(replacedRaised.CliQueued) + ") lowered=(" + MacBool(replacedLowered.Run) + ", " + MacNumber(replacedLowered.Queued) + ", " + MacNumber(replacedLowered.Handed) + ") line=" + replacedLine
+            "macos pin self-test (P2-53): a raised lever that never ran while the lowered seam run went on, replayed through PerOsBrokenLines (lines attributed by run: no report, no seam line), RaisedSeamFields (a missing report reads no SeamQueued) and MacLoweredSeamFields, reads SeamQueued long.MinValue, Handed -1, CliQueued 8192 and the lowered run as recorded (6144, 10240), one red (the lever setup check) and a drift not-run line listing the lever fields, SeamQueued and Handed; a run that reached the pipe keeps the first two lines",
+            "broken=[" + string.Join(",", replaced.Broken) + "] extra=[" + string.Join(",", replaced.Extra) + "] reached=[" + string.Join(",", reachedSplit.Broken) + "|" + string.Join(",", reachedSplit.Extra)
+            + "] raised=(" + MacNumber(replacedRaised.SeamQueued) + ", " + MacNumber(replacedRaised.Handed) + ", " + MacNumber(replacedRaised.CliQueued) + ") unreported=(" + MacNumber(unreported.SeamQueued) + ", "
+            + MacNumber(unreported.Handed) + ", " + MacNumber(unreported.CliQueued) + ") lowered=(" + MacBool(replacedLowered.Run) + ", " + MacNumber(replacedLowered.Queued) + ", " + MacNumber(replacedLowered.Handed) + ") line=" + replacedLine
             + " red=[" + string.Join(" ; ", replacedLive.Red) + "] not_run=[" + string.Join(" ; ", replacedLive.NotRun) + "]");
+
+        // P2-53: stated limit, pinned: the CLI process's line is the fake's first broken-after line by position only. When
+        // only the seam run logged (the CLI process never reached the fake), its lone line is read as the CLI's line:
+        // CliQueued is the seam run's 16384 and SeamQueued long.MinValue (Handed from the seam run's own reports, 20480).
+        var loneSplit = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "seam line" }).ToArray(), true);
+        var loneFields = RaisedSeamFields(SeamReports(20480, wire), loneSplit.Broken, line => line == "seam line" ? 16384 : 8192);
+        check(loneSplit.Broken.SequenceEqual(new[] { "seam line" }, StringComparer.Ordinal) && loneSplit.Extra.Length == 0 && loneFields == (long.MinValue, 20480L, 16384L),
+            "macos pin self-test (P2-53): stated limit: when only the seam run logged a broken-after line, RaisedSeamFields reads that lone line as the CLI's (CliQueued 16384, the seam run's; SeamQueued long.MinValue; Handed 20480)",
+            "broken=[" + string.Join(",", loneSplit.Broken) + "] extra=[" + string.Join(",", loneSplit.Extra) + "] fields=(" + MacNumber(loneFields.SeamQueued) + ", " + MacNumber(loneFields.Handed) + ", " + MacNumber(loneFields.CliQueued) + ")");
     }
 
     // P2-44: the macOS gate's names against the recorded macOS numbers (MacRecordedCounts) written as literals: the
@@ -3042,7 +3056,8 @@ static class MirrorDriftLoopChecks
 
         // The CLI process's and the first seam run's broken-after lines; on macOS a third (the lowered seam run) follows.
         // P2-52: split through PerOsBrokenLines (replayed by the replaced-line pin).
-        var (brokenLines, extraLines) = PerOsBrokenLines(received);
+        // P2-53: lines attributed by run: a first seam run with no write-progress report never reached the pipe.
+        var (brokenLines, extraLines) = PerOsBrokenLines(received, reports.Count > 0);
         static string[] Fields(string line) { var p = line.Split(':'); return p.Length == 4 && p[0] + ":" == MidArgsLogPrefix ? p : Array.Empty<string>(); }
         static int Read(string line) => Fields(line) is { Length: 4 } p && int.TryParse(p[1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : -1;
         static long Queued(string line) => Fields(line) is { Length: 4 } p && long.TryParse(p[3], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var q) ? q : long.MinValue;
@@ -3259,6 +3274,26 @@ static class MirrorDriftLoopChecks
         return end.Success ? code[start..(lineEnd + end.Index)] : code[start..];
     }
 
+    // P2-53: MacBody's class-indentation end rule checked against a body found without it. A block-bodied member (a
+    // "\n    {" before its first ';') is read up to its closing brace at class indentation (the P2-51 rule): MacBody must
+    // end there too (Ends) and no line after the signature's but its opening brace may sit at exactly class indentation
+    // (ClassLines; such a line, a raw string's text say, would end MacBody early). An expression-bodied member must end
+    // at a ';' (Ends; ClassLines 0). A signature not found is not Ends.
+    static (bool Ends, int ClassLines) MacBodyEnd(string code, string signature)
+    {
+        var start = code.IndexOf("\n    " + signature, StringComparison.Ordinal);
+        if (start < 0) return (false, 0);
+        var body = MacBody(code, signature);
+        var brace = code.IndexOf("\n    {", start + 1, StringComparison.Ordinal);
+        var semicolon = code.IndexOf(';', start);
+        if (brace < 0 || (semicolon >= 0 && semicolon < brace)) return (body.TrimEnd().EndsWith(';'), 0);
+        var close = System.Text.RegularExpressions.Regex.Match(code[start..], @"\n    \}[ \t]*\n");
+        var braced = close.Success ? code[start..(start + close.Index)] : code[start..];
+        var classLines = braced.Split('\n').Skip(2)
+            .Count(line => line.Length > 4 && line.StartsWith("    ", StringComparison.Ordinal) && line[4] != ' ' && line[4] != '\t' && line.TrimEnd() != "    {");
+        return (body == braced, classLines);
+    }
+
     // P2-50: static pin of the macOS culture helpers in this file's code (comments stripped; the searched text is split
     // in this method so it does not match itself; a method body is found by its signature at class indentation): the '~'
     // culture is built once (MacTildeCulture) and called by both culture pins; LeverFailures is called directly from two
@@ -3352,6 +3387,36 @@ static class MirrorDriftLoopChecks
         check(expressionA == "\n    static string A() => a\n        + b;" && macBoolLines == 1 && splitCalls == 1,
             "static pin self-test (P2-52): MacBody ends an expression-bodied member at its last line (MacBool's body is one line), and the live gate splits the fake's log through PerOsBrokenLines (the helper the replaced-line pin replays)",
             "body_a=[" + expressionA.Replace("\n", "\\n") + "] mac_bool_lines=" + macBoolLines + " split_calls=" + splitCalls);
+
+        // P2-53: MacBody's class-indentation end rule over every body this method pins (each signature handed to MacBody
+        // with this file's code, read from this method's own code): each is found and ends where MacBodyEnd's brace or ';'
+        // end puts it, with no body line at exactly class indentation. Self-test on a raw-string sample: a raw string
+        // whose text lines sit at class indentation ends MacBody early (stated limit of MacBody), and MacBodyEnd rejects
+        // it; the same sample indented deeper is accepted.
+        var pinnedSignatures = System.Text.RegularExpressions.Regex.Matches(MacBody(loop, "static void MacCultureHelpersPinned("), @"MacBody\(loop, ""([^""]+)""\)")
+            .Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
+        var pinnedEnds = pinnedSignatures.Select(signature => (Signature: signature, End: MacBodyEnd(loop, signature))).ToArray();
+        check(pinnedSignatures.Length == 11 && pinnedEnds.All(x => x.End == (true, 0)),
+            "static pin (P2-53): every body pinned through MacBody (11 signatures) ends at its closing brace at class indentation (or, expression-bodied, at its ';') with no body line at exactly class indentation",
+            string.Join(" ; ", pinnedEnds.Select(x => x.Signature + "=" + MacBool(x.End.Ends) + "/" + x.End.ClassLines)));
+        const string rawBodyPlant = "\n    static void A()\n    {\n        var s = \"\"\"\n    text\n    \"\"\";\n        a();\n    }\n    static void B()\n    {\n        b();\n    }\n";
+        const string deepBodyPlant = "\n    static void A()\n    {\n        var s = \"\"\"\n            text\n            \"\"\";\n        a();\n    }\n    static void B()\n    {\n        b();\n    }\n";
+        var rawBody = MacBody(MacCode(rawBodyPlant), "static void A(");
+        var (rawEnd, deepEnd, boolEnd) = (MacBodyEnd(MacCode(rawBodyPlant), "static void A("), MacBodyEnd(MacCode(deepBodyPlant), "static void A("), MacBodyEnd(loop, "static string MacBool("));
+        check(rawBody == "\n    static void A()\n    {\n        var s = \"\"\"" && rawEnd == (false, 2) && deepEnd == (true, 0) && boolEnd == (true, 0),
+            "static pin self-test (P2-53): stated limit: a raw string whose text lines sit at class indentation ends MacBody early, and MacBodyEnd rejects it (two class-indented lines); indented deeper it is accepted, and MacBool ends at its ';'",
+            "raw_body=[" + rawBody.Replace("\n", "\\n") + "] raw=" + MacBool(rawEnd.Ends) + "/" + rawEnd.ClassLines + " deep=" + MacBool(deepEnd.Ends) + "/" + deepEnd.ClassLines + " mac_bool=" + MacBool(boolEnd.Ends) + "/" + boolEnd.ClassLines);
+
+        // P2-53: a malformed raw interpolated string fails closed: MacCode throws a FormatException (so a static pin over
+        // it is a red, never a silent miscount) for a hole never closed, a hole closed by fewer '}' than the string's '$',
+        // a brace run of twice the '$' or more, and a raw interpolated string never closed; a well-formed one does not.
+        static bool Throws(string source) { try { MacCode(source); return false; } catch (FormatException) { return true; } }
+        var malformed = new[] { "x($$\"\"\"{{y\"\"\"); // z\n", "x($$\"\"\"{{y}\"\"\"); // z\n", "x($$\"\"\"{{{{y}}}}\"\"\"); // z\n", "x($$\"\"\"{{y}} // z\n", "x($\"\"\"{y\n" };
+        var wellFormed = "x($$\"\"\"{{y}}{z}\"\"\"); // z\n";
+        var wellStripped = Throws(wellFormed) ? "<threw>" : MacCode(wellFormed);
+        check(malformed.All(Throws) && wellStripped == "x($$\"\"\"{{y}}{z}\"\"\"); \n",
+            "static pin self-test (P2-53): MacCode fails closed (FormatException) on a malformed raw interpolated string: a hole never closed, closed by fewer '}' than its '$', a brace run of twice the '$' or more, or the string never closed; a well-formed one strips as before",
+            "threw=[" + string.Join(",", malformed.Select(x => MacBool(Throws(x)))) + "] well=[" + wellStripped.Replace("\n", "\\n") + "]");
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
