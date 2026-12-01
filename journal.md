@@ -2591,3 +2591,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay326
 - 2026-12-01T20:53:47Z lock taken (session_014pxpsPnX8Fw59kEgWbKdPY relay326; was FREE, relay325 released 2026-12-01T20:14:04Z)
+- 2026-12-01T20:54:07Z picked P5-50 (phase 5), P2-55 (phase 2), P10-67 (phase 10) — oldest-touched (relay323 phases 5/2/10); P5-51/P10-68 same phases (left); disjoint files (tests/cli/SkillListTests.cs section 16 + tests/mcp/TwiceReadToolTests.cs P5-32/P5-48 parts; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Workers spawned; heartbeat loop in background.
