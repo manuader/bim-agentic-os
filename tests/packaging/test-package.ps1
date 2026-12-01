@@ -97,6 +97,9 @@
 # walked; an unclosed property brace is one summary message; the tokenizer cost notice has a named 6x notice threshold.
 # P4-45: a CleanupFailed = whose value starts with a literal refuses every later literal of its expression; 'CleanupFailed ='
 # inside a string literal is a clean control; the P4 header lines are at most 130 characters wide (self-tested).
+# P4-46: a later declarator or initialiser member after a depth-0 comma is refused (a conservative limit: a false positive
+# for a clean Other = "y"); a literal nested in an interpolation hole is refused inside its literal's raw text, not named on
+# its own; the width self-test prints the P4 header section bounds it checked (lines outside it are counted, not checked).
 # Every failure is printed as a GitHub annotation because CI logs are not downloadable.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -2788,7 +2791,11 @@ try {
         # the same way: the first literal keeps its one-message wording and every later literal of the expression is
         # refused as a continued assignment (a second declarator after a depth-0 comma too, conservative as in P4-44; the
         # P4-40..P4-42 concatenation and declarator wants name the later literal). 'CleanupFailed =' text inside a string
-        # literal or comment is blanked code.
+        # literal or comment is blanked code. P4-46: that refusal of a later declarator or initialiser member after a
+        # depth-0 comma (const string CleanupFailed = "...", Other = "y"; new T { CleanupFailed = "x", Other = "o" }) is a
+        # conservative limit (a false positive for clean code), stated in the header and named by its self-test labels. A
+        # literal nested in an interpolation hole ($"x{F("y")}") is part of its outer literal (one Raw, hole as written): it
+        # is refused with that literal, not named on its own, and a prefix inside a hole is still found in the raw value.
         function Get-P435PrefixMismatch([string]$CsText, [string]$Prefix) {
             $problems = [Collections.Generic.List[string]]::new()
             $scan = Get-P437CsLiterals $CsText
@@ -3120,6 +3127,32 @@ try {
         function Get-P444HeadroomNotice([double]$Bound, [double]$Elapsed, [double]$Threshold) {
             if ($Elapsed -lt 1 -or $Bound / $Elapsed -ge $Threshold) { return '' }
             return "$(Get-P442Headroom $Bound $Elapsed) is under the $($Threshold)x notice threshold, look at the tokenizer cost"
+        }
+        # P4-46: the P4 header section of script lines and its width: First and End (0-based line indexes, End exclusive:
+        # the next '# P<n>-<m>: ' or '# Every ' line that is not a P4 line, or the end of the leading comment block; both -1
+        # when no '# P4-31: ' line opens the section), Wide (the section lines over $Width as 'line <n> (<length>)'),
+        # Outside (leading-comment lines outside the section over $Width: counted, not checked, other tasks own them) and
+        # Report (the bounds checked, printed by the run).
+        function Get-P446HeaderWidth([string[]]$Lines, [int]$Width) {
+            $first = -1; $end = -1; $block = 0
+            for ($l = 0; $l -lt $Lines.Count -and $Lines[$l].StartsWith('#'); $l++) {
+                $block = $l + 1
+                if ($first -lt 0) { if ($Lines[$l].StartsWith('# P4-31: ')) { $first = $l } }
+                elseif ($end -lt 0 -and !$Lines[$l].StartsWith('# P4-') -and $Lines[$l] -cmatch '^# (P\d+-\d+:|Every )') { $end = $l }
+            }
+            if ($first -lt 0) { return [pscustomobject]@{ First = -1; End = -1; Wide = @(); Outside = 0; Report = "P4 header section not found (no '# P4-31: ' line in the leading comment block)" } }
+            if ($end -lt 0) { $end = $block }
+            $wide = [Collections.Generic.List[string]]::new(); $widest = 0; $outside = 0
+            for ($l = 0; $l -lt $block; $l++) {
+                $length = $Lines[$l].Length
+                if ($l -ge $first -and $l -lt $end) {
+                    if ($length -gt $widest) { $widest = $length }
+                    if ($length -gt $Width) { $wide.Add("line $($l + 1) ($length)") }
+                }
+                elseif ($length -gt $Width) { $outside++ }
+            }
+            return [pscustomobject]@{ First = $first; End = $end; Wide = $wide.ToArray(); Outside = $outside
+                Report = "P4 header section lines $($first + 1)..$end ($($end - $first) lines) checked: at most $Width characters (widest $widest); $outside leading-comment lines outside it over $Width (not checked here)" }
         }
         # P4-39: the P4-36 plant source pin on the PowerShell AST of script text: "source <a> prefix <b> neutral <c> other <d>
         # plants <e> hardcoded <f>"; a = Add-P433CleanupFailure calls into $p436Into, b = assignments of $p436Prefix that read
