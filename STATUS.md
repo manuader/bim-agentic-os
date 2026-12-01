@@ -1,5 +1,5 @@
-Relay319 (Claude, cloud scheduled) closed 2026-12-01T05:48:13Z; LOCK FREE. Merged P3-60 (or-list in a piped group counted, oversized indicator stated, header line blanked for every header form, section 9 runs 47 checks), P10-63 (P10-61 green pinned, P10-59 raw-clause limit reworded as lifted), P7-63 (planted-run gate matched on the AST structure, other call forms and duplicate/comma names self-tested, paragraph re-pinned). Review approve, 0 blockers.
-Progress: 483/503 done (96.0 %; new P3-62, P10-65, P7-65). main = 4d09bbd1 (CI 46581612812 green 9/9).
-Phases (board tasks done): P1 53/56 (~95 %) · P2 51/53 (~96 %) · P3 60/62 (~97 %) · P4 46/47 (~98 %) · P5 47/49 (~96 %) · P6 62/64 (~97 %) · P7 63/65 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 63/65 (~97 %).
+Relay320 (Claude, cloud scheduled) closed 2026-12-01T07:25:37Z; LOCK FREE. Merged P1-54 (reflection reach over whole member blocks, call-chain self-tests, Windows guard plain return), P5-48 (PipeProbe settle window replaces the busy Thread.Yield loop — root cause of the Linux skill-list flake; stable zero-timeout name, killed child checked gone), P2-53 (seam lines attributed by run, MacBodyEnd pin, MacCode fails closed). Review approve, 0 blockers.
+Progress: 486/506 done (96.0 %; P1-55 unblocked; new P1-57, P5-50, P2-54). main = fc37974f (CI 46594452955 green 9/9).
+Phases (board tasks done): P1 54/57 (~95 %) · P2 52/54 (~96 %) · P3 60/62 (~97 %) · P4 46/47 (~98 %) · P5 48/50 (~96 %) · P6 62/64 (~97 %) · P7 63/65 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 63/65 (~97 %).
 Owner: decide ADR0011 (P9-03) and ADR0010 (P2-11); optional decisions unchanged; ONE -Catalogue run then catalogue-report; N21 run 3; git pull.
-Next: P10-64, P6-63, P7-64; then P1-54, P5-48, P2-53; then P3-61, P4-47, P6-64; then P3-62, P10-65, P7-65.
+Next: P6-63, P4-47, P10-64 or P7-64; then P3-61/P3-62, P10-65, P7-65; then P1-55/P1-56/P1-57, P5-49/P5-50, P2-54.
