@@ -2153,8 +2153,9 @@ internal static class MinsertEzdxfTests
             // must exit 1 with the error naming stale_prefix, else the step fails) and on a non-empty one (exit 0, nothing
             // printed), then applied to the prefix read before both greps. The pin reads the step with every line's
             // leading spaces and tabs removed, so it does not depend on ci.yml's indentation: checked on re-indented copies
-            // (four more spaces, a tab, flush left) and on changed copies (guard not applied, applied after the greps, self-check
-            // removed, the self-check run on a non-empty value), each also re-indented.
+            // (the step as written and the step flush left, each with nothing, four spaces or a tab added in front of every
+            // line, the indents array below) and on changed copies (guard not applied, applied after the greps, self-check
+            // removed, the self-check run on a non-empty value), each flush left with the same three indents added.
             const string GuardDef = "prefix_guard() {\nif ! [ -n \"$1\" ]; then\necho \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty ";
             const string GuardExit = "\nexit 1\nfi\n}\n";
             const string GuardRun = "\ngout=$(prefix_guard '') || gstatus=$?\n";
@@ -2171,11 +2172,16 @@ internal static class MinsertEzdxfTests
                 var run = flat.IndexOf(GuardRun, StringComparison.Ordinal);
                 var check = flat.IndexOf(GuardCheck, StringComparison.Ordinal);
                 var checkExit = check < 0 ? -1 : flat.IndexOf("\nexit 1\nfi\n", check, StringComparison.Ordinal);
+                // P6-64: each exit 1 is on the line right after its error line (no line between them), so a later or
+                // doubled exit 1, or return 1 in the guard, is refused.
+                var defLineEnd = def < 0 ? -1 : flat.IndexOf('\n', def + GuardDef.Length);
+                var checkLineEnd = check < 0 ? -1 : flat.IndexOf('\n', check + GuardCheck.Length);
                 var applied = flat.IndexOf(GuardApplied, StringComparison.Ordinal);
                 var first = flat.IndexOf(StaleGrep, StringComparison.Ordinal);
                 var second = first < 0 ? -1 : flat.IndexOf(StaleGrep, first + 1, StringComparison.Ordinal);
                 return read >= 0 && def >= 0 && def < exit && exit < run && run < check && check < checkExit && checkExit < applied && read < applied
-                    && applied < first && first < second && Occurs(flat, GuardDef) == 1 && Occurs(flat, GuardApplied) == 1 && Occurs(flat, GuardRun) == 1;
+                    && applied < first && first < second && Occurs(flat, GuardDef) == 1 && Occurs(flat, GuardApplied) == 1 && Occurs(flat, GuardRun) == 1
+                    && Occurs(flat, GuardCheck) == 1 && exit == defLineEnd && checkExit == checkLineEnd;
             }
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
@@ -2240,7 +2246,26 @@ internal static class MinsertEzdxfTests
                 "print('self-test single a: caught (exit 0)')", "line = \"self-test assigned a: caught (exit 0)\"\nprint(line)",
             };
             var scanMissed = scanLimits.All(t => ScanLabels(t).Count == 0);
-            static string PythonCode(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)));
+            // P6-64: PythonCode drops comment lines and cuts a code line at a # outside a quoted string ("..." or '...',
+            // with backslash escapes, read per line: a triple-quoted string spanning lines is a stated limit, and the
+            // generator has none after its docstring).
+            static string CutComment(string line)
+            {
+                char quote = '\0';
+                for (var i = 0; i < line.Length; i++)
+                {
+                    var ch = line[i];
+                    if (quote != '\0')
+                    {
+                        if (ch == '\\') i++;
+                        else if (ch == quote) quote = '\0';
+                    }
+                    else if (ch == '"' || ch == '\'') quote = ch;
+                    else if (ch == '#') return line[..i];
+                }
+                return line;
+            }
+            static string PythonCode(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)).Select(CutComment));
             var generatorCode = PythonCode(docEnd > 0 ? generator[(docEnd + 3)..] : generator);
             // P6-64: a trailing # comment on a code line is dropped too (a # inside a string literal is kept), so a
             // "self-test " in it is not counted (self-test on synthetic lines).
