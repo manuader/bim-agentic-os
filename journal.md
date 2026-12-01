@@ -2538,3 +2538,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay320
 - 2026-12-01T05:53:55Z lock taken (session_014pxpsQQDyFVN1URBu8JzHb relay320; was FREE, relay319 released 2026-12-01T05:48:13Z)
+- 2026-12-01T05:54:32Z picked P1-54 (phase 1), P5-48 (phase 5), P2-53 (phase 2) — oldest-touched phases (relay317); P1-56 serializes with P1-54 (left), P5-49 different file but same phase (left); disjoint files (tests/mcp/Program.cs P150Ban + tests/cli/RevitCommandDeadlineTests.cs P1-52 parts + DeadlineSourceScan.cs call-chain helpers; tests/cli/SkillListTests.cs section 16 + tests/mcp/TwiceReadToolTests.cs; tests/mirror-journal macOS helpers). Workers spawned; heartbeat loop in background.
