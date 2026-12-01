@@ -4300,6 +4300,11 @@ internal static class GeneratePrototypesTests
     //       names no problem of where (query keywords are CallKeywords); ConditionalReadings is structure-only (c ? : d and
     //       ? a : b count one reading each) and counts two comma-separated depth-0 groups as one sequence (five readings,
     //       the stated limit, not 2 x 2), skips a parenthesised conditional, counts 16 ?[ choices and gives -1 for 17.
+    //   P7-64:
+    //   ai. a query keyword is skipped only after a from ... in clause of its statement, so a lambda's parameter named where
+    //       or group called where(0) / group(0) is named (also after a query statement), while ah's query clauses stay no
+    //       calls; ConditionalReadings multiplies the readings of the groups a depth-0 , or ; separates: ah's two-group
+    //       sample counts 4 (2 x 2), as does its ; variant, c ?, d : e counts none and a group beyond 16 choices gives -1.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -4886,7 +4891,7 @@ internal static class GeneratePrototypesTests
         {
             ("structure-only: a missing true branch c ? : d", "c ? : d", 1),
             ("structure-only: a missing condition ? a : b", "? a : b", 1),
-            ("stated limit: two depth-0 groups c ? b ?[x] : a?[0] : d, e ? f ?[y] : g?[1] : h as one sequence", "c ? b ?[x] : a?[0] : d, e ? f ?[y] : g?[1] : h", 5),
+            ("two comma-separated depth-0 groups c ? b ?[x] : a?[0] : d, e ? f ?[y] : g?[1] : h (2 x 2)", "c ? b ?[x] : a?[0] : d, e ? f ?[y] : g?[1] : h", 4),
             ("a parenthesised conditional (c ? b ?[x] : y : d) ? e : f", "(c ? b ?[x] : y : d) ? e : f", 1),
             ("16 chained collection branches", Chained(16), 1),
             ("17 chained collection branches (beyond 16)", Chained(17), -1),
@@ -4895,6 +4900,23 @@ internal static class GeneratePrototypesTests
         {
             var counted = ConditionalReadings(text);
             Check(counted == readings, "P7-62 reading self-test: " + label + (readings < 0 ? " is not counted (-1)" : " parses " + readings + " way(s)"), "counted " + counted);
+        }
+
+        // P7-64 (ai): ConditionalReadings splits a text at each depth-0 , or ; and multiplies its groups' readings, so a ?
+        // of one group never pairs with a : of another (c ?, d : e parses no way), a group of no ? : counts one and a group
+        // beyond 16 ?[ choices still gives -1.
+        var groupReadingTexts = new (string Label, string Code, int Readings)[]
+        {
+            ("two semicolon-separated groups c ? b ?[x] : a?[0] : d; e ? f ?[y] : g?[1] : h (2 x 2)", "c ? b ?[x] : a?[0] : d; e ? f ?[y] : g?[1] : h", 4),
+            ("a ? and a : in different groups c ?, d : e", "c ?, d : e", 0),
+            ("a collection-first group beside a plain one c ? b ?[x] : a?[0] : d, e ? f : g (2 x 1)", "c ? b ?[x] : a?[0] : d, e ? f : g", 2),
+            ("a group of no conditional beside a collection-first one a, c ? b ?[x] : a?[0] : d (1 x 2)", "a, c ? b ?[x] : a?[0] : d", 2),
+            ("a group beyond 16 choices beside a plain one", "c ? a : b, " + Chained(17), -1),
+        };
+        foreach (var (label, text, readings) in groupReadingTexts)
+        {
+            var counted = ConditionalReadings(text);
+            Check(counted == readings, "P7-64 reading self-test: " + label + (readings < 0 ? " is not counted (-1)" : " parses " + readings + " way(s)"), "counted " + counted);
         }
 
         // P7-62 (ah): a LINQ query clause's expression after where, select, orderby, group, by, on or equals may start with
@@ -4907,7 +4929,6 @@ internal static class GeneratePrototypesTests
             ("orderby !(x) select x", "var q = from x in new[] { true } orderby !(x) select x;", new[] { "orderby", "select" }),
             ("group !(x) by !(x)", "var q = from x in new[] { true } group !(x) by !(x);", new[] { "group", "by" }),
             ("join on !(x) equals !(y)", "var q = from x in new[] { true } join y in new[] { true } on !(x) equals !(y) select y;", new[] { "on", "equals", "select" }),
-            ("stated gap: a lambda's parameter named where called where(0)", "Func<Func<int>, int> run = where => where(0); run(() => 0);", new[] { "where" }),
         };
         foreach (var (label, body, keywords) in queryMutants)
         {
@@ -4917,6 +4938,27 @@ internal static class GeneratePrototypesTests
             var hit = problems.Where(p => keywords.Any(k => p.Contains("reaches " + k + "(", StringComparison.Ordinal))).ToList();
             Check(mutated is not null && hit.Count == 0 && problems.Any(p => p.Contains(LambdaCalled, StringComparison.Ordinal)),
                 "P7-62 reach self-test: " + label + " names no call of " + string.Join(" / ", keywords) + " (the control test(0) is named)",
+                (mutated is null ? "an anchor does not match once; " : "") + Problems(problems));
+        }
+
+        // P7-64 (ai): a query keyword is skipped as a name only after a from ... in clause of its statement (InQuery), so a
+        // lambda's parameter named where or group and called where(0) / group(0) is named, also after a query statement
+        // ended by ; (supersedes P7-62's stated gap). Control: the helper also calls test(0), which is named.
+        var keywordParameterMutants = new (string Label, string Body, string Keyword)[]
+        {
+            ("a lambda's parameter named where called where(0)", "Func<Func<int>, int> run = where => where(0); run(() => 0);", "where"),
+            ("a lambda's parameter named group called group(0)", "Func<Func<int>, int> run = group => group(0); run(() => 0);", "group"),
+            ("a lambda's parameter named group called group(0) after a query statement",
+                "var q = from x in new[] { true } group x by x; Func<Func<int>, int> run = group => group(0); run(() => 0);", "group"),
+        };
+        foreach (var (label, body, keyword) in keywordParameterMutants)
+        {
+            var mutated = Mutate(followed, (ReadBytesCall, Poke), (RequireRegular,
+                "static void Poke(string path) { " + body + " Func<Func<int>, int> control = test => test(0); control(() => 0); } static void RequireUnixRegular("));
+            var problems = mutated is null ? new List<string>() : ExecuteWriteProblems(write, command, mutated);
+            var named = "Execute reaches " + keyword + "( [a parameter of a lambda: whoever invokes the lambda passes its arguments";
+            Check(mutated is not null && problems.Any(p => p.Contains(named, StringComparison.Ordinal)) && problems.Any(p => p.Contains(LambdaCalled, StringComparison.Ordinal)),
+                "P7-64 reach self-test: " + label + " is named (as is the control test(0))",
                 (mutated is null ? "an anchor does not match once; " : "") + Problems(problems));
         }
 
