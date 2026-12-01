@@ -105,18 +105,26 @@ using Bim.Core;
 //      lock print the literal skill_lock_drift line on xx.p534a.pack. P5-36: drift refuses before selection (controls:
 //      --code xx.p534b succeeds and an unclaimed code is jurisdiction_unknown on the valid lock, both print the drift line
 //      over the drifted lock); with xx.p534b.pack drifted too, the refusal is xx.p534a.pack's line with the literal
-//      " (+1 more lock issue(s))" suffix (in process and as a real process, twice each); the fixture builders are
-//      duplicated in tests/mcp/TwiceReadToolTests.cs on purpose (separate test executables), pinned there as equal text.
+//      further-issues suffix (a plus sign, then "1 more lock issue(s)", in parentheses) (in process and as a real
+//      process, twice each); the fixture builders are duplicated in tests/mcp/TwiceReadToolTests.cs on purpose (separate
+//      test executables), pinned there as equal text.
 //      P5-38: that pin compares whole builder bodies of this section (mutant self-test: a builder grown by a line fails
 //      it); an invalid code (xx.p538.bad: jurisdiction_invalid on the valid lock) prints the drift line over the drifted
-//      lock (drift before validation); the escaped '+' (\u002B, JsonSerializer's default encoder) of the two-drift line is
-//      pinned as the current encoder behaviour. P5-40: a raw stdout byte scan of real processes (selection and code
-//      selection over the two drifted packs) finds the pinned line's ASCII bytes with \u002B and no '+' byte; the
+//      lock (drift before validation); the escaped plus sign (\u002B, JsonSerializer's default encoder) of the two-drift
+//      line is pinned as the current encoder behaviour. P5-40: a raw stdout byte scan of real processes (selection and
+//      code selection over the two drifted packs) finds the pinned line's ASCII bytes with \u002B and no plus byte; the
 //      provenance addendum below the paragraph names the P5-38 runs (pinned equal in both files by tests/mcp). P5-42:
 //      the raw scan runs twice (same bytes) and RawChild awaits its stdout copy after a timeout kill (zero-timeout case).
 //      P5-44: the timeout path reads its buffer through Drain (pipe self-test: an early-return mutant misses bytes and
 //      its copy faults on the disposed buffer); the zero-timeout case checks the buffer read after the wait and names a
 //      child that exited first; the P5-38 encoder comment names the plus sign without the character.
+//      P5-48: the PipeProbe watch waits in bounded Join steps with a settle window (residual risk stated there); the
+//      zero-timeout verdict has one stable name, its outcome and exit code are recorded in their own passing lines, and
+//      its killed branch checks that the child process is gone and that its stderr was read to the end and is bounded.
+//      P5-50: this paragraph names the plus sign without the character (checked from tests/mcp, the P5-48 no-literal-plus
+//      rule); the stderr bound is the named StderrBoundChars with its reason; ChildGone takes its exit reader, so its
+//      reading of a Win32Exception as not gone is self-tested (planted readers, the test's own live process); the
+//      PipeProbe sightings are printed in one notice line per OS, and PipeProbe notes the flake history since P5-48.
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1561,14 +1569,31 @@ internal static class SkillListTests
         // P5-48: what RawChild's return does not imply. Its killed branch sets the exit (-1), the "<timed out>" stderr and
         // Awaited itself, so the P5-42 check above restates them; here the OS is asked whether the child's process id
         // still names a live process (it must not: killed and waited for, or exited first), and the stderr read must have
-        // ended with at most 4096 characters (empty when the child exited first). LIMIT (stated): a process id reused by
-        // an unrelated live process between the wait and this look would red the check (a false red, not a false green).
-        static bool ChildGone(int pid, out string seen)
+        // ended with at most StderrBoundChars characters (empty when the child exited first). LIMIT (stated): a process id
+        // reused by an unrelated live process between the wait and this look would red the check (a false red, not a
+        // false green).
+        // REASON (stated, P5-50): StderrBoundChars is a margin, not a measurement. Both paths are expected to read no
+        // stderr at all: the exited-first path is a jurisdiction-resolve refusal, which never writes stderr (pinned 0
+        // here), and a child killed at the zero wait has had no time to write anything but, at most, a host or runtime
+        // start-up message, far below one 4 KiB page. A longer read means the stream held something other than this
+        // child's first writes (a crash report, a runaway writer), which the check must name; the size read is printed
+        // in the P5-50 notice line below on each OS.
+        const int StderrBoundChars = 4096;
+        // P5-50: ChildGone takes the exit reader as an argument (LiveExited asks the OS) so its exception mapping is
+        // self-tested with planted readers below. A Win32Exception is read as NOT gone, on purpose: it means the OS found
+        // a process under that id and refused to read it (on Windows, access denied opening its handle), so the id names
+        // a live process; a child that ended and was waited for has no such refusal (its id is absent: ArgumentException;
+        // or its handle reports exited). Like the reused-id LIMIT, the mapping can give a false red, never a false green.
+        static bool LiveExited(int pid)
+        {
+            using var other = Process.GetProcessById(pid);
+            return other.HasExited;
+        }
+        static bool ChildGone(int pid, Func<int, bool> hasExited, out string seen)
         {
             try
             {
-                using var other = Process.GetProcessById(pid);
-                var exited = other.HasExited;
+                var exited = hasExited(pid);
                 seen = "id found, exited " + exited.ToString(CultureInfo.InvariantCulture);
                 return exited;
             }
@@ -1576,11 +1601,26 @@ internal static class SkillListTests
             catch (InvalidOperationException) { seen = "process ended while read"; return true; }
             catch (System.ComponentModel.Win32Exception error) { seen = "unreadable: " + error.Message; return false; }
         }
-        var gone = ChildGone(killed.Pid, out var goneSeen);
-        Check(gone && killed.ErrRead && killed.ErrChars >= 0 && killed.ErrChars <= 4096 && (!exitedFirst || killed.ErrChars == 0),
-            "P5-48: after the zero-timeout case the child process is gone and its stderr was read to the end and is bounded (at most 4096 characters)",
+        var gone = ChildGone(killed.Pid, LiveExited, out var goneSeen);
+        Check(gone && killed.ErrRead && killed.ErrChars >= 0 && killed.ErrChars <= StderrBoundChars && (!exitedFirst || killed.ErrChars == 0),
+            "P5-48: after the zero-timeout case the child process is gone and its stderr was read to the end and is bounded (at most "
+            + StderrBoundChars.ToString(CultureInfo.InvariantCulture) + " characters)",
             "pid " + killed.Pid.ToString(CultureInfo.InvariantCulture) + " " + goneSeen + "; stderr read " + killed.ErrRead.ToString(CultureInfo.InvariantCulture)
             + " chars " + killed.ErrChars.ToString(CultureInfo.InvariantCulture) + "; " + killedDetail);
+        // P5-50: the ChildGone mapping self-test. Planted readers: a Win32Exception (access denied) is not gone, an
+        // ArgumentException (no process with that id) and an InvalidOperationException (ended while read) are gone, and a
+        // reader's own answer is returned. Live: this test's own process id is not gone (the check above is not vacuous).
+        var deniedGone = ChildGone(killed.Pid, _ => throw new System.ComponentModel.Win32Exception(5), out var deniedSeen);
+        var absentGone = ChildGone(killed.Pid, _ => throw new ArgumentException("planted"), out var absentSeen);
+        var endedGone = ChildGone(killed.Pid, _ => throw new InvalidOperationException("planted"), out var endedSeen);
+        var answered = ChildGone(killed.Pid, _ => true, out _) && !ChildGone(killed.Pid, _ => false, out _);
+        Check(!deniedGone && deniedSeen.StartsWith("unreadable: ", StringComparison.Ordinal) && absentGone && endedGone && answered,
+            "P5-50: ChildGone reads a Win32Exception from the exit reader as not gone (planted readers: ArgumentException and InvalidOperationException are gone, a reader's answer is returned)",
+            deniedSeen + " / " + absentSeen + " / " + endedSeen);
+        var selfGone = ChildGone(Environment.ProcessId, LiveExited, out var selfSeen);
+        Check(!selfGone,
+            "P5-50: ChildGone on this test's own live process id is not gone",
+            "pid " + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + " " + selfSeen);
         // P5-44: Drain's early-return mutant self-test over an in-process anonymous pipe, the same fixture for both: a
         // writer sends a first chunk, then a second one and closes; the copy runs on the pool into a buffer that is
         // disposed right after the drain returns (as RawChild's using does). Drain returns both chunks and the copy
@@ -1623,6 +1663,11 @@ internal static class SkillListTests
             // read as blocked and reds the P5-44/P5-46 mutant checks (a false red, never a false green: Drain can only
             // be read as blocked, the mutant as returned or blocked). The CPU cost is one wake per millisecond while the
             // drain runs (no spinning); Sightings counts the WaitSleepJoin sightings for the failure detail.
+            // FLAKE HISTORY (P5-50): since the P5-48 green run 46587357811 no engineering-gates run was rerun for these
+            // probes: every run through main 46735312174 (relay325) was read, failed jobs' annotations included, and
+            // none names a P5-44 or P5-46 PipeProbe check; the reruns of that span were macOS runner capacity (for
+            // example 46712175907, 46679748192), one macOS AD0001 analyzer crash (46646275910) and one core
+            // test-puente-modelado 409 (46604519946). P5-50 prints the sightings in a notice line on each OS.
             const int SettleMilliseconds = 2000;
             var opened = "<not opened: 30 s cap>";
             var sightings = 0;
@@ -1658,6 +1703,13 @@ internal static class SkillListTests
         Check(drainedReal.Opened == "blocked" && drainedEarly.Opened == "returned",
             "P5-46: the PipeProbe gate opened on the drain's state, not a sleep: blocked in its wait for Drain, returned for the early-return mutant",
             "Drain: " + Shown(drainedReal) + " | mutant: " + Shown(drainedEarly));
+        // P5-50: the probe records, one notice line on each OS (also in the step log when the annotation cap drops it).
+        var probeOs = OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : OperatingSystem.IsLinux() ? "Linux" : "other";
+        Console.WriteLine("::notice::skill-list P5-50 section 16 probe records on " + probeOs + ": PipeProbe sightings Drain "
+            + drainedReal.Sightings.ToString(CultureInfo.InvariantCulture) + " (gate " + drainedReal.Opened + "), mutant "
+            + drainedEarly.Sightings.ToString(CultureInfo.InvariantCulture) + " (gate " + drainedEarly.Opened + "); zero-timeout "
+            + outcome + ", exit " + killed.Exit.ToString(CultureInfo.InvariantCulture) + ", stderr chars "
+            + killed.ErrChars.ToString(CultureInfo.InvariantCulture));
 
         Check(AppContext.BaseDirectory == originalBase, "AppContext.BaseDirectory is restored after the in-process runs", AppContext.BaseDirectory + " != " + originalBase);
     }

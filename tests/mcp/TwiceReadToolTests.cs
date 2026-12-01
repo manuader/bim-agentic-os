@@ -207,7 +207,8 @@ internal static class TwiceReadToolTests
     // the packaged CLI once for its line, then the tool twice on the harness's in-process server (base-directory override,
     // restored) and twice on one real packaged mcp/Bim.Mcp.dll process; each text is byte-equal to the CLI line and to the
     // literal pin, isError = (CLI exit 1). Then the stub sidecar is truncated and both packs pinned again: the selection
-    // and allow_stub calls are json_invalid whose detail is "$: " + the documented System.Text.Json message.
+    // and allow_stub calls are json_invalid whose detail is "$: " followed by the documented System.Text.Json message.
+    // P5-50: this header names that concatenation in words, with no literal plus (checked like the P5-48 headers).
     static void Selection(string work, string dotnet, string cliDll, string mcpDll, Func<string, JsonObject> call, Action<bool, string> check)
     {
         void Check(bool condition, string name) => check(condition, "P5-32 selection twice-read: " + name);
