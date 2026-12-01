@@ -2266,6 +2266,7 @@ static class MirrorDriftLoopChecks
 
     // P2-54: whether the CLI process reached the fake's break, read from its result: it failed with pipe_io_error, the
     // code of a request broken mid-write on every OS (P2-31). Limit: a pipe_io_error before the break is read as reached.
+    // P2-55: pinned by a planted early pipe_io_error (Core's result carries no byte count to tell it apart).
     static bool CliReached(string cliOut) => Status(cliOut) == "failed" && Text(cliOut, "code") == "pipe_io_error";
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
@@ -3415,12 +3416,37 @@ static class MirrorDriftLoopChecks
 
     // P2-54: the MacBody calls over this file's code ("loop") in a method body: the literal signatures handed to it, and
     // the argument text of each call handed anything else (a variable or another expression up to the call's first ')'),
-    // which a pin over the literal signatures cannot check.
+    // which a pin over the literal signatures cannot check. P2-55: parsed, not matched: each argument runs to the call's
+    // own closing ')' (parentheses balanced; a string or char literal skipped, a '\' escape in a regular one too), so a
+    // ')' inside a literal neither cuts it nor makes a literal signature a variable one. An argument that is one regular
+    // string literal without '\' or '"' inside is a literal signature; anything else (an escaped literal, a raw,
+    // interpolated or verbatim one, an expression) is named whole as a variable. A call never closed is named from its
+    // argument to the end of the body.
     static (string[] Literal, string[] Variable) MacBodyCalls(string body)
     {
-        var calls = System.Text.RegularExpressions.Regex.Matches(body, @"MacBody\(loop,\s*(?:""(?<literal>[^""]+)""\)|(?<variable>[^)]+)\))");
-        string[] Values(string group) => calls.Where(m => m.Groups[group].Success).Select(m => m.Groups[group].Value.Trim()).Distinct(StringComparer.Ordinal).ToArray();
-        return (Values("literal"), Values("variable"));
+        const string call = "MacBody(loop,";
+        var (literal, variable) = (new List<string>(), new List<string>());
+        for (var at = body.IndexOf(call, StringComparison.Ordinal); at >= 0; at = body.IndexOf(call, at + call.Length, StringComparison.Ordinal))
+        {
+            var (i, depth) = (at + call.Length, 0);
+            while (i < body.Length && (depth > 0 || body[i] != ')'))
+            {
+                var c = body[i];
+                if (c is '"' or '\'')
+                {
+                    var verbatim = body[i - 1] == '@';
+                    for (i++; i < body.Length && body[i] != c; i++)
+                        if (body[i] == '\\' && !verbatim) i++;
+                }
+                else if (c == '(') depth++;
+                else if (c == ')') depth--;
+                i++;
+            }
+            var argument = body[(at + call.Length)..Math.Min(i, body.Length)].Trim();
+            if (argument.Length >= 2 && argument[0] == '"' && argument.IndexOfAny(new[] { '"', '\\' }, 1) == argument.Length - 1) literal.Add(argument[1..^1]);
+            else variable.Add(argument);
+        }
+        return (literal.Distinct(StringComparer.Ordinal).ToArray(), variable.Distinct(StringComparer.Ordinal).ToArray());
     }
 
     // P2-50: static pin of the macOS culture helpers in this file's code (comments stripped; the searched text is split
@@ -3466,15 +3492,18 @@ static class MirrorDriftLoopChecks
             "static pin (P2-50): the live macOS gate builds LoweredRun, LoweredQueued and LoweredHanded through MacLoweredSeamFields (the helper the failed-lever pin replays), not inline",
             "calls=" + seamCalls + " inline_handed=" + inlineHanded);
         var german = "CultureInfo(\"de-" + "DE\")";
-        var otherCodes = new[] { "MirrorDriftAdoptChecks.cs", "MirrorDriftChecks.cs", "MirrorDriftResolveChecks.cs", "MirrorDriftSelectChecks.cs" }
-            .Select(file => (File: file, Code: MacCodeChecked("tests/mirror-journal/" + file, File.ReadAllText(Path.Combine(directory, file)), check))).ToArray();
-        if (otherCodes.Any(x => x.Code is null)) return;
-        var others = otherCodes.Select(x => x.File + "=" + Count(x.Code!, german)).ToArray();
+        // P2-55: a malformed other file reds its own scan check and skips only this de-DE pin (MacOtherGermanCounts null),
+        // not the pins after it.
+        var others = MacOtherGermanCounts(new[] { "MirrorDriftAdoptChecks.cs", "MirrorDriftChecks.cs", "MirrorDriftResolveChecks.cs", "MirrorDriftSelectChecks.cs" }
+            .Select(file => (file, File.ReadAllText(Path.Combine(directory, file)))).ToArray(), code => Count(code, german), check);
         var sets = System.Text.RegularExpressions.Regex.Matches(loop, @"CultureInfo\.CurrentCulture\s*=(?!=)").Count;
         var inUnderCulture = System.Text.RegularExpressions.Regex.Matches(MacBody(loop, "static T UnderCulture<T>("), @"CultureInfo\.CurrentCulture\s*=(?!=)").Count;
-        check(others.All(x => x.EndsWith("=1", StringComparison.Ordinal)) && Count(loop, german) == 0 && sets == 3 && inUnderCulture == 2,
-            "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own; this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset",
-            string.Join(" ", others) + " loop_de_de=" + Count(loop, german) + " culture_sets=" + sets + " in_under_culture=" + inUnderCulture);
+        if (others is not null)
+        {
+            check(others.All(x => x.EndsWith("=1", StringComparison.Ordinal)) && Count(loop, german) == 0 && sets == 3 && inUnderCulture == 2,
+                "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own; this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset",
+                string.Join(" ", others) + " loop_de_de=" + Count(loop, german) + " culture_sets=" + sets + " in_under_culture=" + inUnderCulture);
+        }
         // P2-51: the three static pins strip comments through MacCode (no local Code copy left) and the live gate builds
         // SeamQueued, Handed and CliQueued through RaisedSeamFields (the helper the raised-lever pin replays), not inline.
         var localStrips = Count(loop, "static string " + "Code(");
