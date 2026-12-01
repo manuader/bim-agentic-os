@@ -544,6 +544,32 @@ internal static class StdoutFailureToolTests
                 "P5-47: block-anchored reach self-test: a renamed core job reds core, a verify.ps1 step planted at the end of the ifc-portable block reds ifc-portable | "
                 + Reach(plantedRenamed) + " / " + Reach(plantedInside));
 
+            // P5-49 a: block scalars. A whitespace-only line (column 0 included) inside a run: | block is scalar content and
+            // does not end the job block. Stated limit: a non-empty column-0 line ends a YAML block scalar (it cannot be its
+            // content), so JobBlock ends the job there too, as YAML does; a column-0 '#' line stays inside (P5-47 rule).
+            const string ScalarJobs = "jobs:\n  scalar-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo one\n\n  \n \n"
+                + "          echo two\n      - name: after-scalar\n  next-job:\n    runs-on: macos-latest\n";
+            var scalarBlock = JobBlock(ScalarJobs, "scalar-job");
+            Check(scalarBlock.Contains("\n      - name: after-scalar\n", StringComparison.Ordinal) && !scalarBlock.Contains("next-job", StringComparison.Ordinal),
+                "P5-49: JobBlock self-test: a planted run: | block holding empty and whitespace-only lines (two spaces, one space) keeps the job block"
+                + " to its next job | block " + JsonSerializer.Serialize(Short(scalarBlock)));
+            const string ColumnZero = "jobs:\n  column-zero:\n    steps:\n      - run: |\n          echo one\ntop-level: 1\n          echo two\n";
+            Check(JobBlock(ColumnZero, "column-zero") == "  column-zero:\n    steps:\n      - run: |\n          echo one\n",
+                "P5-49: JobBlock stated limit, self-tested: a non-empty column-0 line after a planted run: | block ends the job block (YAML ends the"
+                + " scalar there) | block " + JsonSerializer.Serialize(JobBlock(ColumnZero, "column-zero")));
+            const string ReleaseLine = "\n          tests_dll=\"$PWD/tests/mcp/bin/Release/";
+            var plantedBlank = Count(ci, ReleaseLine) == 1 ? ci.Replace(ReleaseLine, "\n  " + ReleaseLine, StringComparison.Ordinal) : "";
+            Check(plantedBlank.Length > 0 && Reach(plantedBlank).Length == 0,
+                "P5-49: a two-space whitespace-only line planted in the ifc-portable section 9 run: | block before its tests/mcp/bin/Release line"
+                + " keeps the reach | wrong: " + Reach(plantedBlank));
+
+            // P5-49 b: the whole-file tests/mcp/bin/Release count is kept beside the block reach.
+            const string ExtraMcp = "\n  extra-mcp:\n    runs-on: macos-latest\n    steps:\n      - run: dotnet tests/mcp/bin/Release/net8.0/Bim.Mcp.Tests.dll\n";
+            var plantedMcp = Count(ci, PortableLine) == 1 ? ci.Replace(PortableLine, ExtraMcp + "  ifc-portable:\n", StringComparison.Ordinal) : "";
+            Check(plantedMcp.Length > 0 && Reach(plantedMcp) == "outside",
+                "P5-49: whole-file reach self-test: a planted extra job outside the named blocks running tests/mcp/bin/Release (no verify.ps1)"
+                + " reds the reach as outside | wrong: " + Reach(plantedMcp));
+
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
                 "P5-45/P5-47: the P5-41 header states that tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords (the P5-45 duplication is gone) | " + Short(p541));
