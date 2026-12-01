@@ -662,6 +662,19 @@ foreach(var value in new[]{"+5"," 5","99999999999999999999","5 ","\u0665"}) {
         ("a CommentsBlanked( call in the p122 pin",p148Code.Replace("stringP148Blank(","varp150Lines=DeadlineSourceScan.CommentsBlanked(p122Text);stringP148Blank(",StringComparison.Ordinal)),
         ("the p123 pin's end bound gone",p148Code.Replace("varp123Shared=","varp123Moved=",StringComparison.Ordinal))})
         Check(p150Mutant!=p148Code && P150Ban(p150Mutant)!="","P1-50 CommentsBlanked ban mutation self-test: "+p150Label+" is flagged");
+    // P1-54: the p122 end marker (string P148Blank() sits after the P1-48 MemberLines comment, but P150Ban reads this
+    // file's StripCode output (whitespace removed), where every comment is blanked: that comment is never in the p122
+    // pin's code, so a CommentsBlanked( named in it is not read as an own line mapping. Self-test on this file's own text:
+    // the name planted at the end of the comment's first line is not flagged; the same call planted as code just before
+    // that comment (still before the end marker) is.
+    var p154Text=File.ReadAllText(Path.Combine(root,"tests","mcp","Program.cs")).ReplaceLineEndings("\n");
+    const string P154Comment="    // P1-48: the p122 and p123 pins read their member's source lines through one shared helper,\n";
+    var p154At=p154Text.IndexOf(P154Comment,StringComparison.Ordinal);
+    string P154Code(string p154Source)=>string.Concat(DeadlineSourceScan.StripCode(p154Source).Where(p154Char=>!char.IsWhiteSpace(p154Char)));
+    var p154InComment=p154At<0 ? "" : P150Ban(P154Code(p154Text.Insert(p154At+P154Comment.Length-1," DeadlineSourceScan.CommentsBlanked(p122Text);")));
+    var p154InCode=p154At<0 ? "" : P150Ban(P154Code(p154Text.Insert(p154At,"    var p154Lines=DeadlineSourceScan.CommentsBlanked(p122Text);\n")));
+    Check(p154At>=0 && p154InComment=="","P1-54 p122 end marker self-test: a CommentsBlanked( named in the P1-48 MemberLines comment is not read as the p122 pin's (StripCode blanks it) | "+(p154At<0 ? "the P1-48 comment is not found" : p154InComment));
+    Check(p154At>=0 && p154InCode.Contains("the p122 pin",StringComparison.Ordinal),"P1-54 p122 end marker mutation self-test: a CommentsBlanked( call as code before the P1-48 comment is flagged in the p122 pin | "+p154InCode);
     Check(!serverSource.Contains("OptionRefusal(",StringComparison.Ordinal),"McpServer.cs keeps no private option refusal helper");
     // Each project compiles the shared file itself (a Compile Include resolving to interfaces/cli/RevitCommandOptions.cs,
     // either path separator), read as XML so attribute order and layout do not matter.
