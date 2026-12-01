@@ -102,7 +102,10 @@
 # P4-46: a later declarator or initialiser member after a depth-0 comma is refused (a conservative limit: a false positive
 # for a clean Other = "y"); a literal nested in an interpolation hole is refused inside its literal's raw text, not named on
 # its own; the width self-test prints the P4 header section bounds it checked (lines outside it are counted, not checked).
-# Every failure is printed as a GitHub annotation because CI logs are not downloadable.
+# P4-47: the line above param names the actions/jobs/<id>/logs job logs (annotations stay the evidence; the old wording is
+# checked gone); the P4 header section ends at the first non-P4 '# P<n>-<m>: ' or '# Every ' line, so a P4 paragraph after
+# another phase's lines is outside it (counted when wider, not checked); the nested hole literal miss is pinned by text.
+# Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
