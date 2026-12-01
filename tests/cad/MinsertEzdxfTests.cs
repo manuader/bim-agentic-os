@@ -131,8 +131,10 @@ using Point2 = Bim.Cad.Point2;
 // unused row committed, a pinned row that stops drifting). P6-54: a pinned row with kept failures is not named as no
 // longer drifting but listed after "; kept as failures: " on the "C-extension drift: " line, self-tested by planting a
 // pinned row drifting and committed twice (exit 1, its failures kept). The step's notice prints the CPU model (from
-// /proc/cpuinfo) and the exact Python version (all of sys.version). This paragraph and its copy in the other file are
-// compared whole by RunJustified (comment markers, line breaks and the lead-in parenthetical aside).
+// /proc/cpuinfo) and the exact Python version (all of sys.version). P6-62: the caught self-tests left out of the
+// annotations are the lines labelled "self-test planted " (a planted copy) and "self-test checked " (the CLI and
+// separator checks, which plant nothing). This paragraph and its copy in the other file are compared whole by
+// RunJustified (comment markers, line breaks and the lead-in parenthetical aside).
 internal static class MinsertEzdxfTests
 {
     private const double Eps = 1e-6;
@@ -2147,30 +2149,54 @@ internal static class MinsertEzdxfTests
             // P6-60: the step refuses an empty stale_prefix by name (a [ -n ] guard that exits 1) between reading it and
             // both greps on it, as an empty prefix (^ alone) matches every line. Checked on changed copies: the guard
             // removed, and the guard moved after the greps.
-            const string StaleGuard = "if ! [ -n \"$stale_prefix\" ]; then\n            echo \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty";
+            // P6-62: the guard is one function (prefix_guard), run by the step first in a subshell on an empty value (it
+            // must exit 1 with the error naming stale_prefix, else the step fails) and on a non-empty one (exit 0, nothing
+            // printed), then applied to the prefix read before both greps. The pin reads the step with every line's
+            // leading spaces and tabs removed, so it does not depend on ci.yml's indentation: checked on re-indented copies
+            // (four more spaces, a tab, flush left) and on changed copies (guard not applied, applied after the greps, self-check
+            // removed, the self-check run on a non-empty value), each also re-indented.
+            const string GuardDef = "prefix_guard() {\nif ! [ -n \"$1\" ]; then\necho \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty ";
+            const string GuardExit = "\nexit 1\nfi\n}\n";
+            const string GuardRun = "\ngout=$(prefix_guard '') || gstatus=$?\n";
+            const string GuardCheck = "\nif [ \"$gstatus\" -ne 1 ] || [[ \"$gout\" != \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty \"* ]] || ! gquiet=$(prefix_guard 'x') || [ -n \"$gquiet\" ]; then\n";
+            const string GuardApplied = "\nprefix_guard \"$stale_prefix\"\n";
+            static string Dedent(string text) => string.Join("\n", text.Split('\n').Select(l => l.TrimStart(' ', '\t')));
+            static string Reindent(string text, string extra) => string.Join("\n", text.Split('\n').Select(l => extra + l));
             static bool Guarded(string step)
             {
-                var read = step.IndexOf(StalePrefixRead, StringComparison.Ordinal);
-                var guard = step.IndexOf(StaleGuard, StringComparison.Ordinal);
-                var exit = guard < 0 ? -1 : step.IndexOf("\n            exit 1\n          fi\n", guard, StringComparison.Ordinal);
-                var first = step.IndexOf(StaleGrep, StringComparison.Ordinal);
-                var second = first < 0 ? -1 : step.IndexOf(StaleGrep, first + 1, StringComparison.Ordinal);
-                return read >= 0 && read < guard && guard < exit && exit < first && first < second && Occurs(step, StaleGuard) == 1;
+                var flat = Dedent(step);
+                var read = flat.IndexOf(StalePrefixRead, StringComparison.Ordinal);
+                var def = flat.IndexOf(GuardDef, StringComparison.Ordinal);
+                var exit = def < 0 ? -1 : flat.IndexOf(GuardExit, def, StringComparison.Ordinal);
+                var run = flat.IndexOf(GuardRun, StringComparison.Ordinal);
+                var check = flat.IndexOf(GuardCheck, StringComparison.Ordinal);
+                var checkExit = check < 0 ? -1 : flat.IndexOf("\nexit 1\nfi\n", check, StringComparison.Ordinal);
+                var applied = flat.IndexOf(GuardApplied, StringComparison.Ordinal);
+                var first = flat.IndexOf(StaleGrep, StringComparison.Ordinal);
+                var second = first < 0 ? -1 : flat.IndexOf(StaleGrep, first + 1, StringComparison.Ordinal);
+                return read >= 0 && def >= 0 && def < exit && exit < run && run < check && check < checkExit && checkExit < applied && read < applied
+                    && applied < first && first < second && Occurs(flat, GuardDef) == 1 && Occurs(flat, GuardApplied) == 1 && Occurs(flat, GuardRun) == 1;
             }
-            var guardAt = stepText.IndexOf(StaleGuard, StringComparison.Ordinal);
-            var guardEnd = guardAt < 0 ? -1 : stepText.IndexOf("\n          fi\n", guardAt, StringComparison.Ordinal);
-            var guardBlock = guardAt < 0 || guardEnd < 0 ? "" : stepText[guardAt..(guardEnd + "\n          fi\n".Length)];
-            var unguarded = guardBlock.Length == 0 ? stepText : stepText.Replace(guardBlock, "", StringComparison.Ordinal);
-            var guardMoved = unguarded + "\n          " + guardBlock;
-            var guardCopiesCaught = guardBlock.Length > 0 && !Guarded(unguarded) && !Guarded(guardMoved);
-            c(Guarded(stepText) && guardCopiesCaught,
-                "justified: generator: P6-60 the CI step refuses an empty stale_prefix by name ([ -n ] guard, exit 1) before both greps on it, checked on changed copies (guard removed, guard moved after the greps)",
-                "guarded " + Guarded(stepText) + " changed copies caught " + guardCopiesCaught + " guard at " + guardAt.ToString(CultureInfo.InvariantCulture));
+            var flatStep = Dedent(stepText);
+            var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
+            var appliedLate = unapplied + GuardApplied;
+            var unchecked_ = flatStep.Replace(GuardCheck, "\nif false; then\n", StringComparison.Ordinal);
+            var checkedFull = flatStep.Replace(GuardRun, "\ngout=$(prefix_guard 'x') || gstatus=$?\n", StringComparison.Ordinal);
+            string[] indents = { "", "    ", "\t" };
+            var reindentedOk = indents.All(i => Guarded(Reindent(stepText, i)) && Guarded(Reindent(flatStep, i)));
+            var guardCopies = new[] { unapplied, appliedLate, unchecked_, checkedFull };
+            var guardCopiesCaught = guardCopies.All(g => g != flatStep) && guardCopies.All(g => indents.All(i => !Guarded(Reindent(g, i))));
+            c(Guarded(stepText) && reindentedOk && guardCopiesCaught,
+                "justified: generator: P6-60 the CI step refuses an empty stale_prefix by name ([ -n ] guard, exit 1) before both greps on it; P6-62 the guard is self-checked on an empty value (exit 1 naming stale_prefix) and the pin is indentation-free, checked on re-indented and changed copies",
+                "guarded " + Guarded(stepText) + " re-indented copies guarded " + reindentedOk + " changed copies caught " + guardCopiesCaught);
             // P6-60: the two CLI checks and the separator check print a label of their own ("self-test checked "), not
             // "self-test planted " (they plant nothing); the step's annotation filter drops the caught lines of every
             // self-test label the generator prints, read from the filter's -e patterns and run on sample lines.
             const string StaleFilter = "grep -v -e '^self-test planted .*: caught (' -e '^self-test checked .*: caught (' \"$out\" | cut -c1-900 | awk -v level=\"$level\"";
-            var labels = System.Text.RegularExpressions.Regex.Matches(generator, "print\\(\"self-test (\\w+) ").Select(m => m.Groups[1].Value).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();
+            const string LabelScan = "print\\(\"self-test (\\w+) ";
+            static List<string> ScanLabels(string text) =>
+                System.Text.RegularExpressions.Regex.Matches(text, LabelScan).Select(m => m.Groups[1].Value).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();
+            var labels = ScanLabels(generator);
             string[] labelNeeded =
             {
                 "print(\"self-test checked \" + label + \": \" + (\"caught\" if caught else \"NOT caught\") + \" (exit \" + str(run.returncode) + \")\")",
@@ -2189,6 +2215,34 @@ internal static class MinsertEzdxfTests
             c(labels.SequenceEqual(new[] { "checked", "planted" }) && labelAbsent.Count == 0 && !cliPlanted && filterAt >= 0 && Occurs(stepText, "grep -v ") == 1 && filtered && samplesOk,
                 "justified: generator: P6-60 the CLI and separator self-tests print \"self-test checked \" (not the planted label), and the step's annotation filter drops the caught lines of both labels (pinned, run on sample lines)",
                 "labels " + string.Join(",", labels) + " missing " + string.Join(" | ", labelAbsent) + " planted label left " + cliPlanted + " filter at " + filterAt.ToString(CultureInfo.InvariantCulture) + " filtered " + filtered + " samples " + samplesOk);
+            // P6-62: the label scan above reads only print calls whose argument starts with a literal "self-test <word> "
+            // (a stated limit): a label built at run time ("self-test " + kind), an f-string, a single-quoted literal or
+            // a literal assigned before it is printed is not read (self-test on synthetic lines). So that no label
+            // escapes the scan today, every "self-test literal in the generator's code (after the docstring, comment
+            // lines aside) is either one the scan reads or the start of a failure line (failures.append("self-test ...),
+            // which the filter never drops as caught.
+            var scanRead = ScanLabels("print(\"self-test planted a: caught (1 failures)\")\nprint(\"self-test checked b: caught (exit 0)\")").SequenceEqual(new[] { "checked", "planted" });
+            string[] scanLimits =
+            {
+                "print(\"self-test \" + kind + \" a: caught (exit 0)\")", "print(f\"self-test {kind} a: caught (exit 0)\")",
+                "print('self-test single a: caught (exit 0)')", "line = \"self-test assigned a: caught (exit 0)\"\nprint(line)",
+            };
+            var scanMissed = scanLimits.All(t => ScanLabels(t).Count == 0);
+            var codeLines = (docEnd > 0 ? generator[(docEnd + 3)..] : generator).Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)).ToList();
+            var generatorCode = string.Join("\n", codeLines);
+            var selfTestLiterals = Occurs(generatorCode, "\"self-test ");
+            var scannedPrints = System.Text.RegularExpressions.Regex.Matches(generatorCode, LabelScan).Count;
+            var failureLines = Occurs(generatorCode, "failures.append(\"self-test ");
+            c(scanRead && scanMissed && scannedPrints >= 4 && selfTestLiterals == scannedPrints + failureLines,
+                "justified: generator: P6-62 the label scan reads only print literals starting \"self-test <word> \" (stated limit, self-tested on synthetic lines), and every self-test literal in the generator's code is one it reads or a failure line",
+                "scan reads planted/checked " + scanRead + " limits not read " + scanMissed + " literals " + selfTestLiterals.ToString(CultureInfo.InvariantCulture) + " scanned " + scannedPrints.ToString(CultureInfo.InvariantCulture) + " failure lines " + failureLines.ToString(CultureInfo.InvariantCulture));
+            // P6-62: the header and docstring P6-50 paragraphs (compared whole above) name the two caught self-test labels
+            // the annotation filter drops.
+            string[] labelProse = { "\"self-test planted \"", "\"self-test checked \"" };
+            var labelProseAbsent = labelProse.Where(n => !headerParagraph.Contains(n, StringComparison.Ordinal) || !docParagraph.Contains(n, StringComparison.Ordinal)).ToList();
+            c(headerParagraph == docParagraph && labelProseAbsent.Count == 0,
+                "justified: generator: P6-62 the header and docstring P6-50 paragraphs name the planted and checked self-test labels the annotation filter drops when caught",
+                "missing " + string.Join(" | ", labelProseAbsent) + " paragraphs equal " + (headerParagraph == docParagraph));
         }
         catch (Exception error)
         {

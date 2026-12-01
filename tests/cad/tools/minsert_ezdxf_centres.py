@@ -34,8 +34,10 @@ self-tested on planted files (a new drift row, a missing table, an extra row, an
 that stops drifting). P6-54: a pinned row with kept failures is not named as no longer drifting but listed after "; kept
 as failures: " on the "C-extension drift: " line, self-tested by planting a pinned row drifting and committed twice
 (exit 1, its failures kept). The step's notice prints the CPU model (from /proc/cpuinfo) and the exact Python version
-(all of sys.version). This paragraph and its copy in the other file are compared whole by RunJustified (comment
-markers, line breaks and the lead-in parenthetical aside).
+(all of sys.version). P6-62: the caught self-tests left out of the annotations are the lines labelled "self-test
+planted " (a planted copy) and "self-test checked " (the CLI and separator checks, which plant nothing). This
+paragraph and its copy in the other file are compared whole by RunJustified (comment markers, line breaks and the
+lead-in parenthetical aside).
 
 It builds, with ezdxf's own API, the block RECT and the INSERT/MINSERT entities that MinsertEzdxfTests.Drawing()
 writes by hand (same parameters, listed in CASES), and prints, as C# tuples:
@@ -1240,6 +1242,8 @@ def _self_tests(generated, source, cs_path):
     # start with STALE_PREFIX, which --stale-prefix must print alone.
     # P6-60: these checks and the separator check below plant nothing, so they print "self-test checked ", a label of
     # their own that the CI step's annotation filter drops when caught, like "self-test planted ".
+    # P6-62: every self-test result line is printed from a literal starting "self-test <label> ", the only form the
+    # label scan of tests/cad/MinsertEzdxfTests.cs reads (a label built at run time or an f-string would escape it).
     stale_names = _listed(stale_printed, "no longer drifting: ") if stale_printed else []
     cli = [
         ("the --stale-line mode", ["--stale-line"] + stale_names, stale_printed),
