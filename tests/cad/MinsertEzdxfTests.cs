@@ -2173,15 +2173,19 @@ internal static class MinsertEzdxfTests
                 var check = flat.IndexOf(GuardCheck, StringComparison.Ordinal);
                 var checkExit = check < 0 ? -1 : flat.IndexOf("\nexit 1\nfi\n", check, StringComparison.Ordinal);
                 // P6-64: each exit 1 is on the line right after its error line (no line between them), so a later or
-                // doubled exit 1, or return 1 in the guard, is refused.
+                // doubled exit 1, or return 1 in the guard, is refused. P6-66: the guard body (its prefix_guard() { line to
+                // its closing }) holds one exit, its exit 1, and no return.
                 var defLineEnd = def < 0 ? -1 : flat.IndexOf('\n', def + GuardDef.Length);
                 var checkLineEnd = check < 0 ? -1 : flat.IndexOf('\n', check + GuardCheck.Length);
+                var body = def < 0 || exit < 0 ? "" : flat[def..(exit + GuardExit.Length)];
+                var bodyExits = System.Text.RegularExpressions.Regex.Matches(body, "\\bexit\\b").Count;
+                var bodyReturns = System.Text.RegularExpressions.Regex.Matches(body, "\\breturn\\b").Count;
                 var applied = flat.IndexOf(GuardApplied, StringComparison.Ordinal);
                 var first = flat.IndexOf(StaleGrep, StringComparison.Ordinal);
                 var second = first < 0 ? -1 : flat.IndexOf(StaleGrep, first + 1, StringComparison.Ordinal);
                 return read >= 0 && def >= 0 && def < exit && exit < run && run < check && check < checkExit && checkExit < applied && read < applied
                     && applied < first && first < second && Occurs(flat, GuardDef) == 1 && Occurs(flat, GuardApplied) == 1 && Occurs(flat, GuardRun) == 1
-                    && Occurs(flat, GuardCheck) == 1 && exit == defLineEnd && checkExit == checkLineEnd;
+                    && Occurs(flat, GuardCheck) == 1 && exit == defLineEnd && checkExit == checkLineEnd && bodyExits == 1 && bodyReturns == 0;
             }
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
@@ -2194,6 +2198,9 @@ internal static class MinsertEzdxfTests
             // error line, and the guard's exit 1 on the line after its error line: checked on changed copies (the
             // self-check duplicated, its exit 1 moved after its fi or doubled, the guard's exit 1 doubled, and the guard
             // using return 1 in place of exit 1), each also re-indented.
+            // P6-66: exit 1 exactly once rests on the adjacency rule, not on a count: Guarded counts the self-check if,
+            // not its exit 1 lines; a doubled or later exit 1 is refused because the first exit 1 then fi after the
+            // error line must start at that line's end, and an exit 1 elsewhere in the step is not looked at.
             var checkAt = flatStep.IndexOf(GuardCheck, StringComparison.Ordinal);
             var checkEnd = checkAt < 0 ? -1 : flatStep.IndexOf("\nexit 1\nfi\n", checkAt, StringComparison.Ordinal);
             var checkBlock = checkAt < 0 || checkEnd < 0 ? "" : flatStep[checkAt..(checkEnd + "\nexit 1\nfi".Length)];
@@ -2262,6 +2269,12 @@ internal static class MinsertEzdxfTests
             // P6-64: PythonCode drops comment lines and cuts a code line at a # outside a quoted string ("..." or '...',
             // with backslash escapes, read per line: a triple-quoted string spanning lines is a stated limit, and the
             // generator has none after its docstring).
+            // P6-66: string-prefix limit: a prefix letter (r, b, u, f) is read as code and its string like a plain one,
+            // which ends a raw string where Python does (a backslash quote does not end it), but an f-string field that
+            // reuses the outer quote (Python 3.12) ends the string early there, so a # inside the field is cut.
+            // P6-66: backslash-continuation limit: a string continued onto the next line by a trailing backslash is read
+            // per line, so that line starts outside a string (a # in it is cut, and it is dropped if it starts with #);
+            // the generator's code has no line ending in a backslash (pinned and self-tested below).
             static string CutComment(string line)
             {
                 char quote = '\0';
