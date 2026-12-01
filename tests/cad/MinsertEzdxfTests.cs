@@ -2207,6 +2207,19 @@ internal static class MinsertEzdxfTests
             c(Guarded(stepText) && reindentedOk && guardCopiesCaught,
                 "justified: generator: P6-60 the CI step refuses an empty stale_prefix by name ([ -n ] guard, exit 1) before both greps on it; P6-62 the guard is self-checked on an empty value (exit 1 naming stale_prefix) and the pin is indentation-free, checked on re-indented and changed copies",
                 "guarded " + Guarded(stepText) + " re-indented copies guarded " + reindentedOk + " changed copies caught " + guardCopiesCaught);
+            // P6-66: the guard's exit 1 is the only exit and there is no return inside the prefix_guard body (from its
+            // prefix_guard() { line to its closing }), so an exit 0 or a return 0 added to the echo line, or a return 0
+            // before the if, is refused (changed copies, each also re-indented); the self-check block the P6-64 copies
+            // are built from is non-empty and occurs once in the flat step, so those copies change the step.
+            var guardReturnFirst = flatStep.Replace("prefix_guard() {\nif ", "prefix_guard() {\nreturn 0\nif ", StringComparison.Ordinal);
+            var guardEchoReturns = flatStep.Replace(GuardExit, "; return 0" + GuardExit, StringComparison.Ordinal);
+            var guardEchoExits = flatStep.Replace(GuardExit, "; exit 0" + GuardExit, StringComparison.Ordinal);
+            var bodyCopies = new[] { ("return 0 before the if", guardReturnFirst), ("return 0 on the echo line", guardEchoReturns), ("exit 0 on the echo line", guardEchoExits) };
+            var bodyMissed = bodyCopies.Where(b => b.Item2 == flatStep || indents.Any(i => Guarded(Reindent(b.Item2, i)))).Select(b => b.Item1).ToList();
+            var checkBlockOnce = checkBlock.Length > 0 && Occurs(flatStep, checkBlock) == 1;
+            c(bodyMissed.Count == 0 && checkBlockOnce,
+                "justified: generator: P6-66 the guard's exit 1 is the only exit and no return is inside the prefix_guard body (changed copies refused), and the self-check block is non-empty and occurs once in the step",
+                "body copies not refused: " + (bodyMissed.Count == 0 ? "none" : string.Join(" | ", bodyMissed)) + "; self-check block length " + checkBlock.Length.ToString(CultureInfo.InvariantCulture) + " occurs " + (checkBlock.Length == 0 ? 0 : Occurs(flatStep, checkBlock)).ToString(CultureInfo.InvariantCulture));
             // P6-60: the two CLI checks and the separator check print a label of their own ("self-test checked "), not
             // "self-test planted " (they plant nothing); the step's annotation filter drops the caught lines of every
             // self-test label the generator prints, read from the filter's -e patterns and run on sample lines.
@@ -2278,6 +2291,33 @@ internal static class MinsertEzdxfTests
             c(scanRead && scanMissed && trailingDropped && scannedPrints >= 4 && selfTestLiterals == scannedPrints + failureLines,
                 "justified: generator: P6-62 the label scan reads only print literals starting \"self-test <word> \" (stated limit, self-tested on synthetic lines), and every self-test literal in the generator's code is one it reads or a failure line",
                 "scan reads planted/checked " + scanRead + " limits not read " + scanMissed + " trailing comments dropped " + trailingDropped + " literals " + selfTestLiterals.ToString(CultureInfo.InvariantCulture) + " scanned " + scannedPrints.ToString(CultureInfo.InvariantCulture) + " failure lines " + failureLines.ToString(CultureInfo.InvariantCulture));
+            // P6-66: PythonCode reads the generator line by line, so a triple-quoted string spanning lines after the
+            // docstring is refused: the count of """ and ''' after the docstring is 0 (self-test on a copy holding one,
+            // whose # line inside the string PythonCode would drop as a comment). A failures.append line whose trailing
+            // comment holds a self-test literal counts that literal 0 times (self-test). CutComment's string-prefix and
+            // backslash-continuation limits are stated in its comment (pinned below) and self-tested as they behave.
+            static int TriplesAfterDoc(string gen)
+            {
+                var end = gen.StartsWith("\"\"\"", StringComparison.Ordinal) ? gen.IndexOf("\"\"\"", 3, StringComparison.Ordinal) : -1;
+                var rest = end > 0 ? gen[(end + 3)..] : gen;
+                return Occurs(rest, "\"\"\"") + Occurs(rest, "'''");
+            }
+            const string TripleBody = "\n# \"self-test hidden a: caught (exit 0)\"\n";
+            var tripleCopies = new[] { generator + "\nNOTE = \"\"\"" + TripleBody + "\"\"\"\n", generator + "\nNOTE = '''" + TripleBody + "'''\n" };
+            var tripleRefused = TriplesAfterDoc(generator) == 0 && tripleCopies.All(g => TriplesAfterDoc(g) == 2)
+                && TriplesAfterDoc("\"\"\"doc\n\"\"\"\nx = 1\n") == 0 && Occurs(PythonCode("NOTE = \"\"\"" + TripleBody + "\"\"\""), "\"self-test ") == 0;
+            var appendLine = PythonCode("        failures.append(\"self-test planted a: NOT caught\")  # \"self-test planted b\" print(\"self-test checked c: caught (exit 0)\")");
+            var appendCounts = Occurs(appendLine, "\"self-test ") - System.Text.RegularExpressions.Regex.Matches(appendLine, LabelScan).Count - Occurs(appendLine, "failures.append(\"self-test ");
+            var appendOk = appendCounts == 0 && Occurs(appendLine, "failures.append(\"self-test ") == 1 && Occurs(appendLine, "\"self-test ") == 1;
+            var prefixLimit = PythonCode("v = f\"{d[\"#\"]}\"  # c") == "v = f\"{d[\"" && PythonCode("p = r\"a\\\" # b\"  # c") == "p = r\"a\\\" # b\"  ";
+            var continuationLimit = PythonCode("s = \"a \\\n# b\"\nz = 1") == "s = \"a \\\nz = 1";
+            var noContinuation = !(docEnd > 0 ? generator[(docEnd + 3)..] : generator).Split('\n').Any(l => l.EndsWith("\\", StringComparison.Ordinal));
+            string[] limitProse = { "// P6-66: string-prefix " + "limit: ", "// P6-66: backslash-continuation " + "limit: ", "// P6-66: exit 1 exactly once rests on the " + "adjacency rule" };
+            var limitProseAbsent = limitProse.Where(p => Occurs(source, p) != 1).Select(p => p.Trim()).ToList();
+            c(tripleRefused && appendOk && prefixLimit && continuationLimit && noContinuation && limitProseAbsent.Count == 0,
+                "justified: generator: P6-66 no triple-quoted string after the docstring (refused, self-tested), a failures.append trailing-comment literal counts 0, and CutComment's string-prefix and backslash-continuation limits and the adjacency rule are stated",
+                "triples after docstring " + TriplesAfterDoc(generator).ToString(CultureInfo.InvariantCulture) + " refused " + tripleRefused + " append comment counts " + appendCounts.ToString(CultureInfo.InvariantCulture) + " ok " + appendOk
+                + " prefix limit " + prefixLimit + " continuation limit " + continuationLimit + " no continuation " + noContinuation + " comments missing " + string.Join(" | ", limitProseAbsent));
             // P6-62: the header and docstring P6-50 paragraphs (compared whole above) name the two caught self-test labels
             // the annotation filter drops.
             string[] labelProse = { "\"self-test planted \"", "\"self-test checked \"" };
