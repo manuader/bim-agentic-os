@@ -5,7 +5,7 @@
 # whose checksum or entries disagree with SHA256SUMS or the packaged manifest.json. Synthetic packages use the
 # P10-04 manifest helpers; -PackageDirectory/-SecondPackageDirectory add checks against real packages built by
 # scripts/package.ps1 (tests/packaging/test-package.ps1 passes its two clean builds).
-# Failures are printed as 'FAIL ...' lines (and GitHub annotations) because CI logs are not downloadable.
+# Failures print as 'FAIL ...' lines and GitHub annotations (the evidence); job logs also come through actions/jobs/<id>/logs.
 param([string]$PackageDirectory, [string]$SecondPackageDirectory)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)

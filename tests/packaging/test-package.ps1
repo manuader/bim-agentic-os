@@ -105,6 +105,10 @@
 # P4-47: the line above param names the actions/jobs/<id>/logs job logs (annotations stay the evidence; the old wording is
 # checked gone); the P4 header section ends at the first non-P4 '# P<n>-<m>: ' or '# Every ' line, so a P4 paragraph after
 # another phase's lines is outside it (counted when wider, not checked); the nested hole literal miss is pinned by text.
+# P4-48: the install/archive test scripts' logs line names the actions/jobs/<id>/logs job logs (the old wording is checked
+# gone); the P4-46 block reads its paragraph through Get-P447Paragraph (AST check); a wrapped line starting with '# Every '
+# ends a paragraph and the P4 section (a stated limit, self-tested; the leading block keeps one such line, the last); the P4
+# section bounds go to the step summary and a bounds mismatch is a failing check.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -3916,14 +3920,8 @@ try {
                 Assert (($p446Found -join '|') -ceq $p446Case.Want) "P4-46 self-test: $($p446Case.Label): $(Format-P431List $p446Found) (want [$($p446Case.Want)])"
             }
             # The header states the limit: the P4-46 header paragraph (its lines joined) names it.
-            $p446Paragraph = [Collections.Generic.List[string]]::new(); $p446In = $false
-            foreach ($p446Line in [IO.File]::ReadAllLines($PSCommandPath)) {
-                if (!$p446Line.StartsWith('#')) { break }
-                if ($p446Line.StartsWith('# P4-46: ')) { $p446In = $true }
-                elseif ($p446In -and $p446Line -cmatch '^# (P\d+-\d+:|Every )') { break }
-                if ($p446In) { $p446Paragraph.Add($p446Line.Substring(1).Trim()) }
-            }
-            $p446Stated = $p446Paragraph -join ' '
+            # P4-48: read through the shared Get-P447Paragraph (the copied reader is gone; AST-checked in the P4-48 block).
+            $p446Stated = Get-P447Paragraph ([IO.File]::ReadAllLines($PSCommandPath)) 'P4-46'
             $p446Phrase = 'a later declarator or initialiser member after a depth-0 comma is refused (a conservative limit'
             Assert ($p446Stated.Contains($p446Phrase, [StringComparison]::Ordinal)) "P4-46: this script's P4-46 header paragraph states the conservative limit '$p446Phrase': '$p446Stated'"
         } catch { $failures.Add("P4-46 conservative-limit/interpolation-hole self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
