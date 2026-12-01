@@ -1943,6 +1943,14 @@ internal static class RepeatedEnvelopeKeyTests
                 ("using var " + "isolatedRoots = a; Use(b, " + "isolatedRoots); (c, " + "isolatedRoots) = t; F(x, " + "isolatedRoots, y);", true),
                 ("[Obsolete] using var " + "isolatedRoots = a;", false),
                 ("done: using var " + "isolatedRoots = a;", false),
+                // P10-66: a generic type with a comma before the first declarator (angle-bracket depth), and a ;, { or }
+                // inside a literal before the name in its statement (the statement start skips literals).
+                ("using var " + "isolatedRoots = a; Dictionary<int, string> b = c, " + "isolatedRoots = d;", false),
+                ("using Dictionary<int, string> b = c, " + "isolatedRoots = d;", true),
+                ("using var a = F(\";\"), " + "isolatedRoots = y;", true),
+                ("using var a = \"}\", " + "isolatedRoots = y;", true),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache b = new(\"{\"), " + "isolatedRoots = c;", false),
+                ("using var " + "isolatedRoots = a; var b = \";\", " + "isolatedRoots = c;", false),
             };
             var declaratorWrong = declaratorPlanted.Where(form => UsingDeclared(form.Snippet, "isolated" + "Roots") != form.Expected).Select(form => form.Snippet).ToList();
             var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted && reachWrong.Count == 0 && declaratorWrong.Count == 0;
