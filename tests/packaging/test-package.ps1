@@ -109,6 +109,9 @@
 # gone); the P4-46 block reads its paragraph through Get-P447Paragraph (AST check); a wrapped line starting with '# Every '
 # ends a paragraph and the P4 section (a stated limit, self-tested; the leading block keeps one such line, the last); the P4
 # section bounds go to the step summary and a bounds mismatch is a failing check.
+# P4-49: the P4-48 bounds line is printed once by Write-Host (verify.ps1 tees the run output to the job log and the evidence
+# log) and, in CI, appended to the step summary; the install/archive scripts are scanned whole for 'not downloadable' and
+# their leading comment lines are at most 130 characters wide; one width value and one leading-block reader are pinned.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -3475,8 +3478,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-48 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48') "P4-36..P4-48: this script's header lists P4-31..P4-48: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-49 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49') "P4-36..P4-49: this script's header lists P4-31..P4-49: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4014,6 +4017,60 @@ try {
                 Assert ($p448Kept -ge 1) "P4-48: the step summary keeps the P4 bounds line '$p448Summary' (found $p448Kept)"
             } else { Write-Host $p448Summary }
         } catch { $failures.Add("P4-48 sibling wording/paragraph reader/# Every stop/bounds self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-49 self-test: the install/archive scripts are scanned whole for 'not downloadable' (Get-P449OldWording, want
+        # none) and their leading comment lines are at most $p449Width characters wide (Get-P449WideLeading); both readers
+        # and the no-summary branch of Publish-P449Bounds are self-tested.
+        try {
+            $p449OldSelf = @(Get-P449OldWording @('# ok', 'param()', '# CI logs are not downloadable', 'x')) -join ';'
+            Assert ($p449OldSelf -ceq 'line 3') "P4-49 self-test: Get-P449OldWording reads past the leading block: '$p449OldSelf' (want 'line 3')"
+            $p449WideSelf = @(Get-P449WideLeading @('#Requires -Version 7.2', ('# ' + ('x' * 129)), ('# ' + ('x' * 128)), 'param()', ('# ' + ('y' * 200))) $p449Width) -join ';'
+            Assert ($p449WideSelf -ceq 'line 2 (131)') "P4-49 self-test: Get-P449WideLeading checks the leading block only: '$p449WideSelf' (want 'line 2 (131)')"
+            foreach ($p449Name in @('test-install-addin.ps1', 'test-package-archive.ps1')) {
+                $p449Lines = [IO.File]::ReadAllLines((Join-Path $PSScriptRoot $p449Name))
+                $p449Old = @(Get-P449OldWording $p449Lines)
+                Assert ($p449Old.Count -eq 0) "P4-49: no line of $p449Name (the whole file) says 'not downloadable': $(Format-P431List $p449Old) (want [])"
+                $p449Wide = @(Get-P449WideLeading $p449Lines $p449Width)
+                Assert ($p449Wide.Count -eq 0) "P4-49: the leading comment lines of $p449Name are at most $p449Width characters wide: $(Format-P431List $p449Wide) (want [])"
+            }
+            $p449None = Publish-P449Bounds '' 'P4-48: x'
+            $p449NoneGot = "$($p449None.Text)|$($p449None.Kept)"
+            Assert ($p449NoneGot -ceq 'P4-48: x|-1') "P4-49 self-test: Publish-P449Bounds without a step summary (the no-summary branch): '$p449NoneGot' (want 'P4-48: x|-1')"
+            $p449Temp = Join-Path ([IO.Path]::GetTempPath()) ('p449-summary-' + [Guid]::NewGuid().ToString('N') + '.md')
+            try {
+                $p449With = Publish-P449Bounds $p449Temp 'P4-48: y'
+                $p449WithGot = "$($p449With.Text)|$($p449With.Kept)|$(@([IO.File]::ReadAllLines($p449Temp)) -join ';')"
+                Assert ($p449WithGot -ceq 'P4-48: y|1|- packaging: P4-48: y') "P4-49 self-test: Publish-P449Bounds with a step summary: '$p449WithGot' (want 'P4-48: y|1|- packaging: P4-48: y')"
+            } finally { Remove-Item -LiteralPath $p449Temp -Force -ErrorAction SilentlyContinue }
+        } catch { $failures.Add("P4-49 whole-file wording/sibling width/no-summary self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-49 AST pins on this script: every Get-P446HeaderWidth, Get-P448BoundsMismatch and Get-P449WideLeading call passes
+        # the one named width ($p449Width, assigned once to 130; $Width inside a function); the only '#' leading-block test
+        # (StartsWith('#')) is in Get-P448Leading and the header readers call it; the P4-48 bounds line has one Write-Host,
+        # not under an if (printed once on every run, CI included); the P4-49 header paragraph states where the line goes.
+        try {
+            $p449Errors = $null
+            $p449Ast = [Management.Automation.Language.Parser]::ParseInput([IO.File]::ReadAllText($PSCommandPath), [ref]$null, [ref]$p449Errors)
+            $p449In = { param($Node) $p = $Node.Parent; while ($p -and $p -isnot [Management.Automation.Language.FunctionDefinitionAst]) { $p = $p.Parent }; if ($p) { $p.Name } else { '<script>' } }
+            $p449Calls = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and @('Get-P446HeaderWidth', 'Get-P448BoundsMismatch', 'Get-P449WideLeading') -ccontains $n.GetCommandName() }, $true))
+            $p449Named = @($p449Calls | Where-Object {
+                $last = $_.CommandElements[$_.CommandElements.Count - 1]
+                $last -is [Management.Automation.Language.VariableExpressionAst] -and ($last.VariablePath.UserPath -ceq 'p449Width' -or ($last.VariablePath.UserPath -ceq 'Width' -and (& $p449In $_) -cne '<script>'))
+            })
+            $p449Assigned = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and @('p449Width', 'p445Width') -contains $n.Left.VariablePath.UserPath }, $true) | ForEach-Object { "$($_.Left.VariablePath.UserPath)=$($_.Right.Extent.Text)" }) -join ','
+            $p449WidthPin = "parse $(@($p449Errors).Count) width calls $($p449Calls.Count) named $($p449Named.Count) assigned $p449Assigned"
+            Assert ($p449Calls.Count -ge 4 -and $p449WidthPin -ceq "parse 0 width calls $($p449Calls.Count) named $($p449Calls.Count) assigned p449Width=130") "P4-49: one named width in every P4 header/sibling width call: $p449WidthPin (want every call named, assigned p449Width=130)"
+            $p449Starts = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'StartsWith' -and $n.Expression -isnot [Management.Automation.Language.InvokeMemberExpressionAst] -and @($n.Arguments).Count -eq 1 -and $n.Arguments[0] -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Arguments[0].Value -ceq '#' }, $true) | ForEach-Object { & $p449In $_ }) -join ','
+            $p449Readers = @('Get-P446HeaderWidth', 'Get-P447Paragraph', 'Get-P448BoundsMismatch', 'Get-P449WideLeading')
+            $p449Users = @($p449Readers | Where-Object { $p449User = $_; @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $p449User }, $true) | Where-Object { @($_.Body.FindAll({ param($m) $m -is [Management.Automation.Language.CommandAst] -and $m.GetCommandName() -ceq 'Get-P448Leading' }, $true)).Count -ge 1 }).Count -eq 1 })
+            $p449ReaderPin = "leading tests in $p449Starts; readers $($p449Users.Count) of $($p449Readers.Count)"
+            Assert ($p449ReaderPin -ceq 'leading tests in Get-P448Leading; readers 4 of 4') "P4-49: one leading-block reader shared by the header readers: $p449ReaderPin (want leading tests in Get-P448Leading; readers 4 of 4)"
+            $p449Prints = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-Host' -and @($n.FindAll({ param($m) $m -is [Management.Automation.Language.VariableExpressionAst] -and @('p448Summary', 'p449Published') -ccontains $m.VariablePath.UserPath }, $true)).Count -gt 0 }, $true))
+            $p449Plain = @($p449Prints | Where-Object { $p = $_.Parent; while ($p -and $p -isnot [Management.Automation.Language.TryStatementAst] -and $p -isnot [Management.Automation.Language.IfStatementAst]) { $p = $p.Parent }; $p -is [Management.Automation.Language.TryStatementAst] })
+            $p449PrintPin = "prints $($p449Prints.Count) not under an if $($p449Plain.Count)"
+            Assert ($p449PrintPin -ceq 'prints 1 not under an if 1') "P4-49: the P4-48 bounds line is printed once on every run: $p449PrintPin (want prints 1 not under an if 1)"
+            $p449Stated = Get-P447Paragraph ([IO.File]::ReadAllLines($PSCommandPath)) 'P4-49'
+            $p449Phrase = 'the P4-48 bounds line is printed once by Write-Host (verify.ps1 tees the run output to the job log and the evidence log)'
+            Assert ($p449Stated.Contains($p449Phrase, [StringComparison]::Ordinal)) "P4-49: this script's P4-49 header paragraph states where the bounds line goes '$p449Phrase': '$p449Stated'"
+        } catch { $failures.Add("P4-49 width/reader/print AST pin threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
