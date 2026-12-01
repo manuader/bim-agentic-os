@@ -957,7 +957,9 @@ internal static class RepeatedEnvelopeKeyTests
     static readonly System.Text.RegularExpressions.Regex ProcessAlias = new(@"\busing\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:global::\s*)?(?:System\s*\.\s*Diagnostics\s*\.\s*)?Process\s*;");
     static readonly System.Text.RegularExpressions.Regex UsingStaticProcess = new(@"\busing\s+static\s+(?:global::\s*)?(?:System\s*\.\s*Diagnostics\s*\.\s*)?Process\s*;");
     static readonly System.Text.RegularExpressions.Regex BareStart = new(@"(?<!\.\s*)(?<![A-Za-z0-9_@])Start\s*\(");
-    internal static int ProcessStarts(string source)
+    // P10-64: matchGenericClose false restores the pre-P10-62 rule (any > not part of => or -> ends a type), only so the
+    // real-file self-test can show the GenericClose change moves no real file's count.
+    internal static int ProcessStarts(string source, bool matchGenericClose = true)
     {
         var code = DocUpdateLinkTests.CodeOf(source);
         var count = ProcessStartCall.Matches(code).Count + NewProcess.Matches(code).Count + TargetTypedProcess.Matches(code).Count;
@@ -970,7 +972,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + System.Text.RegularExpressions.Regex.Matches(code, @"\bnew\s+" + System.Text.RegularExpressions.Regex.Escape(name) + @"\s*[({]").Count
                 + System.Text.RegularExpressions.Regex.Matches(code, word + @"\s*\??\s+[A-Za-z_@][A-Za-z0-9_]*\s*=\s*new\s*[({]").Count;
         }
-        if (UsingStaticProcess.IsMatch(code)) count += BareStart.Matches(code).Count(found => !StartDeclared(code, found.Index));
+        if (UsingStaticProcess.IsMatch(code)) count += BareStart.Matches(code).Count(found => !StartDeclared(code, found.Index, matchGenericClose));
         return count;
     }
 
@@ -989,11 +991,12 @@ internal static class RepeatedEnvelopeKeyTests
         "return", "await", "throw", "in", "else", "case", "when", "and", "or", "not", "is", "yield",
         "ref", "do", "where", "select", "orderby", "group", "by", "on", "equals",
     };
-    internal static bool StartDeclared(string code, int index) => TypeBefore(code, index, null) && BodyFollows(code, code.IndexOf('(', index));
+    internal static bool StartDeclared(string code, int index, bool matchGenericClose = true) =>
+        TypeBefore(code, index, null, matchGenericClose) && BodyFollows(code, code.IndexOf('(', index));
 
     // P10-62: the token before index (whitespace skipped) ends a type: an identifier other than a call keyword (or one of
     // extra), a generic close > that GenericClose matches, an array ], or a nullable ? right after a type.
-    static bool TypeBefore(string code, int index, HashSet<string>? extra)
+    static bool TypeBefore(string code, int index, HashSet<string>? extra, bool matchGenericClose = true)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
         var at = index - 1;
@@ -1002,7 +1005,7 @@ internal static class RepeatedEnvelopeKeyTests
         var before = code[at];
         if (before == '?') return at > 0 && (Word(code[at - 1]) || code[at - 1] == '>' || code[at - 1] == ']');
         if (before == ']') return true;
-        if (before == '>') return at > 0 && code[at - 1] != '=' && code[at - 1] != '-' && GenericClose(code, at);
+        if (before == '>') return at > 0 && code[at - 1] != '=' && code[at - 1] != '-' && (!matchGenericClose || GenericClose(code, at));
         if (!Word(before)) return false;
         var end = at + 1;
         while (at >= 0 && Word(code[at])) at--;
@@ -1079,6 +1082,44 @@ internal static class RepeatedEnvelopeKeyTests
         while (i < code.Length && code[i] != '"' && code[i] != '\n') i += code[i] == '\\' ? 2 : 1;
         return Math.Min(code.Length, i + 1);
     }
+
+    // P10-64: the end of the literal opening at start as DocUpdateLinkTests.CodeOf itself reads it (not a copy of its
+    // grammar): the first position e after the opening quote where a comment marker inserted at e is removed by CodeOf
+    // (outside the literal); inside the literal CodeOf keeps the marker as literal text. A position inside a quote run
+    // (a quote before and after it: a raw delimiter or a verbatim "" escape) is skipped, since a marker there would split
+    // the run. -1 when no position closes it. The text must hold no / or * next to a marker position and no second
+    // literal before the first one's end (the self-test samples do not).
+    internal const string SpanMarker = "/*!*/";
+    internal static int CodeOfLiteralEnd(string text, int start)
+    {
+        for (var e = start + 1; e <= text.Length; e++)
+        {
+            if (text[e - 1] == '"' && e < text.Length && text[e] == '"') continue;
+            if (!DocUpdateLinkTests.CodeOf(text[..e] + SpanMarker + text[e..]).Contains(SpanMarker, StringComparison.Ordinal)) return e;
+        }
+        return -1;
+    }
+
+    // P10-64: one sample of each literal kind as (text, opening quote index, end index): regular with a \" escape,
+    // regular cut by a newline, verbatim with a "" escape and a trailing backslash, raw holding a quote and a close paren,
+    // raw with a four-quote run holding three quotes, interpolated regular, interpolated verbatim, interpolated raw,
+    // three char literals, and the stated limit (a quoted literal in an interpolation hole ends the literal there, in
+    // CodeOf and LiteralEnd alike).
+    internal static readonly (string Text, int Start, int End)[] LiteralSamples =
+    [
+        ("\"a\\\"b(\" ;", 0, 7),
+        ("\"ab\nc ;", 0, 4),
+        ("@\"a\"\"b\\\" ;", 1, 8),
+        ("\"\"\"a\"b\")\"\"\" ;", 0, 11),
+        ("\"\"\"\"a\"\"\"b\"\"\"\" ;", 0, 13),
+        ("$\"{(x)}(\" ;", 1, 9),
+        ("$@\"{x}\"\"(\" ;", 2, 10),
+        ("$$\"\"\"{{x}}\")\"\"\" ;", 2, 15),
+        ("'\\'' ;", 0, 4),
+        ("')' ;", 0, 3),
+        ("'\"' ;", 0, 3),
+        ("$\"{f(\"a\")}\" ;", 1, 6),
+    ];
 
     static async Task ReleaseAfter(Stream input, int delayMs, CancellationToken token)
     {
@@ -1626,6 +1667,42 @@ internal static class RepeatedEnvelopeKeyTests
             var formsOk = formsWrong.Count == 0;
             selfTest.Add((formsOk ? "ok" : "FAIL") + " the start count recognises both start forms (the Start call and the constructor, also target-typed into a declared Process variable) with and without the namespace, also through a using alias of Process and a using static Process Start call, not ProcessStartInfo, comments or (P10-58) a declaration of a method named Start (a type, generic, array or nullable type before the name); not recognised: a namespace alias before Process in a constructor, a target-typed constructor assigned to an untyped or earlier-declared variable; over-counted: a bare Start call of another type's static method in a file with using static Process, and (P10-62, fixed) a comparison a > Start call ending a statement is counted (no matching generic open), literals in a parameter list read by CodeOf's grammar; (P10-60) counted: a ternary Start call with no space before the question mark, a Start call after ref or a LINQ query keyword ("
                 + startForms.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", formsWrong) + ")");
+            // P10-64: LiteralEnd (BodyFollows' copy of CodeOf's literal grammar) ends each sample literal exactly where CodeOf
+            // itself ends it (CodeOfLiteralEnd: a comment marker inserted there is removed, one inserted earlier is kept as
+            // literal text), one sample per literal kind (regular, verbatim, raw, interpolated, char); a naive next-quote end
+            // differs on 8 of them, so the samples tell the grammars apart.
+            var spansWrong = LiteralSamples.Where(sample => LiteralEnd(sample.Text, sample.Start) != sample.End || CodeOfLiteralEnd(sample.Text, sample.Start) != sample.End)
+                .Select(sample => sample.Text.Replace("\n", "\\n", StringComparison.Ordinal) + " => LiteralEnd " + LiteralEnd(sample.Text, sample.Start).ToString(CultureInfo.InvariantCulture)
+                    + ", CodeOf " + CodeOfLiteralEnd(sample.Text, sample.Start).ToString(CultureInfo.InvariantCulture) + " (expected " + sample.End.ToString(CultureInfo.InvariantCulture) + ")").ToList();
+            var naiveDiffers = LiteralSamples.Count(sample => sample.Text.IndexOf(sample.Text[sample.Start], sample.Start + 1) + 1 != CodeOfLiteralEnd(sample.Text, sample.Start));
+            var spansOk = spansWrong.Count == 0 && naiveDiffers == 8;
+            selfTest.Add((spansOk ? "ok" : "FAIL") + " the literal span LiteralEnd skips equals the span CodeOf keeps as that literal (" + LiteralSamples.Length.ToString(CultureInfo.InvariantCulture)
+                + " samples: regular, regular cut by a newline, verbatim, two raw, interpolated regular, verbatim and raw, three char, and the stated hole-quote limit; a naive next-quote end differs on "
+                + naiveDiffers.ToString(CultureInfo.InvariantCulture) + " of them; wrong: " + string.Join(" ; ", spansWrong) + ")");
+            // P10-64: the real files' start counts (every .cs file under tests, interfaces, evaluation, core and runtimes,
+            // bin and obj skipped) are the same under the P10-62 GenericClose rule and the earlier any-> rule (only a bare
+            // Start call in a file with using static Process can move, and the count of such files is printed), this file's
+            // count stays 1, and the earlier rule is live (it reads the comparison snippet a > Start call as declarations).
+            var realStarts = new[] { "tests", "interfaces", "evaluation", "core", "runtimes" }.Select(folder => Path.Combine(root, folder)).Where(Directory.Exists)
+                .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
+                .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+                .Where(path => !path.Contains("/bin/", StringComparison.Ordinal) && !path.Contains("/obj/", StringComparison.Ordinal))
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .Select(path =>
+                {
+                    var text = File.ReadAllText(Path.Combine(root, path));
+                    return (Path: path, Now: ProcessStarts(text), Before: ProcessStarts(text, matchGenericClose: false), UsingStatic: UsingStaticProcess.IsMatch(DocUpdateLinkTests.CodeOf(text)));
+                }).ToList();
+            var startsMoved = realStarts.Where(file => file.Now != file.Before).Select(file => file.Path + " " + file.Before.ToString(CultureInfo.InvariantCulture) + " -> " + file.Now.ToString(CultureInfo.InvariantCulture)).ToList();
+            var ownStarts = realStarts.Where(file => file.Path == "tests/mcp/RepeatedEnvelopeKeyTests.cs").Select(file => file.Now).ToList();
+            var comparison = "using static System.Diagnostics." + "Process;\nvar b = a > " + "Start(i); return a >" + "Start(i);";
+            var earlierRuleLive = ProcessStarts(comparison) == 2 && ProcessStarts(comparison, matchGenericClose: false) == 0;
+            var realStartsOk = realStarts.Count > 100 && startsMoved.Count == 0 && ownStarts.Count == 1 && ownStarts[0] == 1 && earlierRuleLive;
+            selfTest.Add((realStartsOk ? "ok" : "FAIL") + " the P10-62 GenericClose change moves no real file's start count (" + realStarts.Count.ToString(CultureInfo.InvariantCulture) + " files, "
+                + realStarts.Sum(file => file.Now).ToString(CultureInfo.InvariantCulture) + " starts now and " + realStarts.Sum(file => file.Before).ToString(CultureInfo.InvariantCulture)
+                + " under the earlier rule; files with using static Process: " + realStarts.Count(file => file.UsingStatic).ToString(CultureInfo.InvariantCulture)
+                + "; this file: " + string.Join(", ", ownStarts) + "; earlier rule live on the comparison snippet: " + earlierRuleLive + "; moved: " + string.Join(" ; ", startsMoved)
+                + "; per file: " + string.Join(", ", realStarts.Where(file => file.Now > 0).Select(file => file.Path + " " + file.Now.ToString(CultureInfo.InvariantCulture))) + ")");
             // P10-52: the L4 label the parity case actually uses (from the case table), and a mutant table with a plain L4
             // label (missing dll: no launch) that must red the same predicate.
             var l4Used = full.Labels.SingleOrDefault(label => label == "L4" || label.StartsWith("L4 ", StringComparison.Ordinal));
@@ -1814,10 +1891,29 @@ internal static class RepeatedEnvelopeKeyTests
                 ("return " + "isolatedRoots;", false),
             };
             var reachWrong = reachPlanted.Where(form => UsingDeclared(form.Snippet, "isolated" + "Roots") != form.Expected).Select(form => form.Snippet).ToList();
-            var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted && reachWrong.Count == 0;
+            // P10-64: a later declarator after a first one in the same statement (a comma at the statement's top level, the
+            // first declarator's name after a type) is a declaration: of a using statement it passes, of a plain one it reds;
+            // a comma inside a call, tuple or collection is a use. Stated fail-closed limit: an attribute or a label before
+            // using reads as a plain declaration (red), as does a using statement split by them.
+            var declaratorPlanted = new (string Snippet, bool Expected)[]
+            {
+                ("using var a = x, " + "isolatedRoots = y;", true),
+                ("await using var a = Make(1, 2), " + "isolatedRoots = y; return " + "isolatedRoots;", true),
+                ("using IsolatedCliCache a = x, " + "isolatedRoots = y;", true),
+                ("using var " + "isolatedRoots = a; var b = c, " + "isolatedRoots = d;", false),
+                ("using var " + "isolatedRoots = a; IsolatedCliCache b = new(\"(\"), " + "isolatedRoots;", false),
+                ("var a = x, " + "isolatedRoots = y;", false),
+                ("using var " + "isolatedRoots = a; Use(b, " + "isolatedRoots); (c, " + "isolatedRoots) = t; F(x, " + "isolatedRoots, y);", true),
+                ("[Obsolete] using var " + "isolatedRoots = a;", false),
+                ("done: using var " + "isolatedRoots = a;", false),
+            };
+            var declaratorWrong = declaratorPlanted.Where(form => UsingDeclared(form.Snippet, "isolated" + "Roots") != form.Expected).Select(form => form.Snippet).ToList();
+            var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted && reachWrong.Count == 0 && declaratorWrong.Count == 0;
             selfTest.Add((usingPinOk ? "ok" : "FAIL") + " the shared isolated cache stays a using declaration (this file: " + isolatedPinned + "; planted plain declaration: " + plainPlanted
                 + ", planted using declaration: " + usingPlanted + ", using then plain: " + bothPlanted + "; P10-62 nullable, generic, array, no-initializer and multiple plain declarations red, a nullable using declaration and uses pass, "
-                + reachPlanted.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", reachWrong) + ")");
+                + reachPlanted.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", reachWrong)
+                + "; P10-64 a later using declarator passes, a later plain declarator reds, a comma in a call, tuple or collection is a use, an attribute or label before using reads as plain (stated, fail closed), "
+                + declaratorPlanted.Length.ToString(CultureInfo.InvariantCulture) + " snippets; wrong: " + string.Join(" ; ", declaratorWrong) + ")");
             // P10-58: a killed child's stderr not read in time is the marker with no written char counted (the timeout
             // message then shows the marker alone, no char count); stderr read in time is returned as read.
             var notRead = KilledStderr(new TaskCompletionSource<(string Kept, long Chars, bool PairCut)>().Task, 50);
@@ -1827,13 +1923,14 @@ internal static class RepeatedEnvelopeKeyTests
             selfTest.Add((markerOk ? "ok" : "FAIL") + " a killed child's unread stderr counts no written chars (not read: " + notRead.Text + " " + notRead.Chars.ToString(CultureInfo.InvariantCulture)
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
-                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk,
+                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
                 + "; P10-58: the isolated copy removed in a finally (planted throw) and keyed by source dll, no lone high surrogate at the kept cut, a method declaration named Start not counted, an unread killed stderr counts no chars, no field or closure holds an environment (structural)"
                 + "; P10-60: the bounded stderr keeps surrogate pairs whole, the planted-L2 kept length accepts a pair cut, a ternary, ref or LINQ Start call counted, the shared isolated cache a using declaration (structural)"
-                + "; P10-62: keep - 1 kept only after a recorded pair cut, nullable/generic/array/no-initializer plain declarations of the shared cache red, parameter-list literals by CodeOf's grammar, a comparison a > Start call counted | "
+                + "; P10-62: keep - 1 kept only after a recorded pair cut, nullable/generic/array/no-initializer plain declarations of the shared cache red, parameter-list literals by CodeOf's grammar, a comparison a > Start call counted"
+                + "; P10-64: LiteralEnd's span equals CodeOf's on a sample of each literal kind, no real file's start count moved by GenericClose (printed), a later using declarator passes and a later plain one reds | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
