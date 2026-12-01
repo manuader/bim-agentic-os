@@ -1612,9 +1612,9 @@ internal static class DeletedCwdPathTests
             "P10-49 contract: the P10-49 paragraph states format clauses, string or char defaults, the $$ closing brace run and the wiring pin's variable names",
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
-        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63)", StringComparison.Ordinal),
-            "P10-63 contract: the section heading lists P10-47 through P10-63", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65)", StringComparison.Ordinal),
+            "P10-65 contract: the section heading lists P10-47 through P10-65", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -1686,6 +1686,16 @@ internal static class DeletedCwdPathTests
             && p63.Contains("red 46572008131", StringComparison.Ordinal),
             "P10-63 contract: the P10-63 paragraph states the P10-61 green pin and the lifted limit wording, and cites red 46572008131",
             section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
+        // P10-65: the P10-63 paragraph cites its green run (not the board placeholder), the P10-59 cross-reference to the
+        // P10-61 quote check is in the past tense (the present-tense one is refused), and an own paragraph states both.
+        Check(p63.Contains("green 46575217357", StringComparison.Ordinal) && !p63.Contains("run id on the board", StringComparison.Ordinal),
+            "P10-65 contract: the P10-63 paragraph cites green 46575217357 instead of the board placeholder", section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
+        Check(p59.Contains("without a quote check (P10-61 added the quote check).", StringComparison.Ordinal) && !p59.Contains("(P10-61 adds the quote check)", StringComparison.Ordinal),
+            "P10-65 contract: the P10-59 paragraph cross-references the P10-61 quote check in the past tense, not as 'adds'", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
+        var p65 = Paragraph("P10-65 (test tidy");
+        Check(p65.Contains("green 46575217357", StringComparison.Ordinal) && p65.Contains("(P10-61 added the quote check)", StringComparison.Ordinal) && p65.Contains("past tense", StringComparison.Ordinal),
+            "P10-65 contract: the P10-65 paragraph states the P10-63 green pin and the past tense quote check cross-reference",
+            section.Length == 0 ? "section not found" : p65.Length == 0 ? "P10-65 paragraph not found" : p65);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
