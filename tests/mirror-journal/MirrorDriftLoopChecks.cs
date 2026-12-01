@@ -2248,32 +2248,39 @@ static class MirrorDriftLoopChecks
     // reached the fake leaves no line, so the next run's line takes its place (the replaced-line pin in MacSelfTestPins).
     // P2-53: lines attributed by run: when the first seam run did not reach the pipe (seamReached false: the live gate
     // passes whether it gave a write-progress report), only the CLI's line is broken-after and the rest are the later
-    // runs'. Limit: a seam run that reported but handed fewer bytes than the fake reads before breaking is still
-    // counted as reached; the CLI's line is first by position only (the lone-line pin).
+    // runs'. P2-54: and the CLI process's line by the CLI's result (cliReached, CliReached), not by position: Broken
+    // holds the CLI's line when it reached the break, then the seam run's when that did (SeamReached: its last report
+    // handed at least the bytes the fake reads before breaking); the rest are the later runs' (the extra lines). The
+    // CLI's line, when both logged, is the first: the CLI process runs, and ends, before the seam run starts.
     static (string[] Broken, string[] Extra) PerOsBrokenLines(IReadOnlyList<string> received, bool cliReached, bool seamReached)
     {
         var lines = received.Skip(PerOsRequestsBefore.Length).ToArray();
-        var broken = seamReached ? 2 : 1;
+        var broken = (cliReached ? 1 : 0) + (seamReached ? 1 : 0);
         return (lines.Take(broken).ToArray(), lines.Skip(broken).ToArray());
     }
 
-    // P2-54: whether the first seam run reached the fake's break, read from its write-progress reports.
-    static bool SeamReached(IReadOnlyList<(int Written, int Total, long Ms)> reports) => reports.Count > 0;
+    // P2-54: whether the first seam run reached the fake's break, read from its write-progress reports: its last report
+    // handed at least MidArgsBreakBytes (the bytes the fake reads before breaking; a run that handed fewer, or gave no
+    // report, cannot have logged a broken-after line).
+    static bool SeamReached(IReadOnlyList<(int Written, int Total, long Ms)> reports) => reports.Count > 0 && reports[reports.Count - 1].Written >= MidArgsBreakBytes;
 
-    // P2-54: whether the CLI process reached the fake's break, read from its result.
-    static bool CliReached(string cliOut) => cliOut is not null;
+    // P2-54: whether the CLI process reached the fake's break, read from its result: it failed with pipe_io_error, the
+    // code of a request broken mid-write on every OS (P2-31). Limit: a pipe_io_error before the break is read as reached.
+    static bool CliReached(string cliOut) => Status(cliOut) == "failed" && Text(cliOut, "code") == "pipe_io_error";
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
     // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line, only
     // when it logged exactly those two (long.MinValue otherwise); CliQueued from its first, the CLI's own line, whenever it
     // logged one (P2-52; long.MinValue with none); Handed the last write-progress report (-1 with none). The raised-lever
     // pin in MacSelfTestPins replays a seam run that never reached its lever through it. P2-53: a missing report is read
-    // as no seam line (SeamQueued long.MinValue), so a later run's line is never read as the seam run's.
+    // as no seam line (SeamQueued long.MinValue), so a later run's line is never read as the seam run's. P2-54: lines
+    // attributed as PerOsBrokenLines splits them: SeamQueued from the last broken-after line when the seam run reached
+    // the break (SeamReached) and the lines are one per reached run; CliQueued from the first only when the CLI reached it.
     static (long SeamQueued, long Handed, long CliQueued) RaisedSeamFields(IReadOnlyList<(int Written, int Total, long Ms)> reports, IReadOnlyList<string> brokenLines,
         bool cliReached, Func<string, long> queued) =>
-        (brokenLines.Count == 2 && SeamReached(reports) ? queued(brokenLines[1]) : long.MinValue,
+        (SeamReached(reports) && brokenLines.Count == (cliReached ? 2 : 1) ? queued(brokenLines[brokenLines.Count - 1]) : long.MinValue,
          reports.Count > 0 ? reports[reports.Count - 1].Written : -1,
-         brokenLines.Count is 1 or 2 ? queued(brokenLines[0]) : long.MinValue);
+         cliReached && brokenLines.Count is 1 or 2 ? queued(brokenLines[0]) : long.MinValue);
 
     // P2-44/P2-45: what a pair of lever records breaks, read from the records themselves: for each lever (raised, then
     // lowered) 'calls=N' when it did not run exactly once and 'error' when it recorded one. The self-tests check it
@@ -3214,6 +3221,7 @@ static class MirrorDriftLoopChecks
     // so a lone apostrophe (not valid C#) keeps the rest of its line.
     // P2-53: fail-closed on a malformed raw interpolated string (a hole never closed or closed by fewer '}' than its '$',
     // a brace run of twice its '$' or more, the string never closed): it throws a FormatException (MacMalformed).
+    // P2-54: a scanned file is read through MacCodeChecked, so that throw is one named red, not the oracle's.
     static string MacCode(string source)
     {
         var s = source.Replace("\r\n", "\n");
@@ -3261,8 +3269,23 @@ static class MirrorDriftLoopChecks
     static FormatException MacMalformed(string what, int at) =>
         new("MacCode: a raw interpolated string with " + what + " (offset " + at.ToString(CultureInfo.InvariantCulture) + ")");
 
-    // P2-54: MacCode over a scanned file's source, as one named check (MacScanName) per file read.
-    static string? MacCodeChecked(string file, string source, Action<bool, string, string> check) => MacCode(source);
+    // P2-54: MacCode over a scanned file's source, as one named check (MacScanName) per file read: green with the code,
+    // or, on a malformed raw interpolated string (MacCode's FormatException), red with its message and null, so the
+    // caller skips the pins over that file instead of the exception leaving the oracle.
+    static string? MacCodeChecked(string file, string source, Action<bool, string, string> check)
+    {
+        try
+        {
+            var code = MacCode(source);
+            check(true, MacScanName(file), "");
+            return code;
+        }
+        catch (FormatException failure)
+        {
+            check(false, MacScanName(file), failure.Message);
+            return null;
+        }
+    }
 
     // P2-54: the name of the check MacCodeChecked gives a scanned file.
     static string MacScanName(string file) => "static pin (P2-54): MacCode reads " + file + " (no malformed raw interpolated string)";
@@ -3349,7 +3372,9 @@ static class MirrorDriftLoopChecks
     // "\n    {" before its first ';') is read up to its closing brace at class indentation (the P2-51 rule): MacBody must
     // end there too (Ends) and no line after the signature's but its opening brace may sit at exactly class indentation
     // (ClassLines; such a line, a raw string's text say, would end MacBody early). An expression-bodied member must end
-    // at a ';' (Ends; ClassLines 0). A signature not found is not Ends.
+    // at a ';' (Ends; ClassLines 0). A signature not found is not Ends. P2-54: stated limit, pinned: for an
+    // expression-bodied member no class-indented line is ever counted (ClassLines is always 0) and Ends asks only for a
+    // ';' at the end of MacBody's body, so one cut early after a line ending in ';' (a raw string's text) is accepted.
     static (bool Ends, int ClassLines) MacBodyEnd(string code, string signature)
     {
         var start = code.IndexOf("\n    " + signature, StringComparison.Ordinal);
@@ -3365,10 +3390,15 @@ static class MirrorDriftLoopChecks
         return (body == braced, classLines);
     }
 
-    // P2-54: the MacBody calls over this file's code ("loop") in a method body: the literal signatures handed to it.
-    static (string[] Literal, string[] Variable) MacBodyCalls(string body) =>
-        (System.Text.RegularExpressions.Regex.Matches(body, @"MacBody\(loop, ""([^""]+)""\)").Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray(),
-         Array.Empty<string>());
+    // P2-54: the MacBody calls over this file's code ("loop") in a method body: the literal signatures handed to it, and
+    // the argument text of each call handed anything else (a variable or another expression up to the call's first ')'),
+    // which a pin over the literal signatures cannot check.
+    static (string[] Literal, string[] Variable) MacBodyCalls(string body)
+    {
+        var calls = System.Text.RegularExpressions.Regex.Matches(body, @"MacBody\(loop,\s*(?:""(?<literal>[^""]+)""\)|(?<variable>[^)]+)\))");
+        string[] Values(string group) => calls.Where(m => m.Groups[group].Success).Select(m => m.Groups[group].Value.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+        return (Values("literal"), Values("variable"));
+    }
 
     // P2-50: static pin of the macOS culture helpers in this file's code (comments stripped; the searched text is split
     // in this method so it does not match itself; a method body is found by its signature at class indentation): the '~'
