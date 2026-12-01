@@ -89,10 +89,22 @@ jobs:
           # (STALE_PREFIX), and read from it here.
           stale_prefix=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-prefix)
           # P6-60: an empty stale_prefix would make both greps on it match every line (^ alone), so the step refuses it.
-          if ! [ -n "$stale_prefix" ]; then
-            echo "::error title=ezdxf-check-c-ext-stale::stale_prefix is empty (the generator's --check --stale-prefix printed nothing); both greps on it would match every line"
+          # P6-62: the refusal is one function, run first in a subshell on an empty value (it must exit 1 with the error
+          # naming stale_prefix, captured so it is not annotated) and on a non-empty one (exit 0, nothing printed); the
+          # step fails unless both hold, then applies it to the prefix read above.
+          prefix_guard() {
+            if ! [ -n "$1" ]; then
+              echo "::error title=ezdxf-check-c-ext-stale::stale_prefix is empty (the generator's --check --stale-prefix printed nothing); both greps on it would match every line"
+              exit 1
+            fi
+          }
+          gstatus=0
+          gout=$(prefix_guard '') || gstatus=$?
+          if [ "$gstatus" -ne 1 ] || [[ "$gout" != "::error title=ezdxf-check-c-ext-stale::stale_prefix is empty "* ]] || ! gquiet=$(prefix_guard 'x') || [ -n "$gquiet" ]; then
+            echo "::error title=ezdxf-check-c-ext-stale::the empty-prefix guard did not exit 1 naming stale_prefix on an empty value, or refused a non-empty one (exit $gstatus: ${gout#::error title=})"
             exit 1
           fi
+          prefix_guard "$stale_prefix"
           cdiff=$(printf '%s\n' "$cext" | grep '^differing rows: ' || true)
           cpick=$(printf '%s\n' "$cext" | grep -e '^C-extension drift: ' -e '^new C-extension drift rows: ' -e 'NOT caught' -e 'not caught as' -e 'not found exactly once' -e '^kept under the C extensions: ' || true)
           clast=$(printf '%s\n' "$cext" | tail -n 1)

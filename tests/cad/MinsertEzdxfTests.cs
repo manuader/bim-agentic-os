@@ -131,8 +131,10 @@ using Point2 = Bim.Cad.Point2;
 // unused row committed, a pinned row that stops drifting). P6-54: a pinned row with kept failures is not named as no
 // longer drifting but listed after "; kept as failures: " on the "C-extension drift: " line, self-tested by planting a
 // pinned row drifting and committed twice (exit 1, its failures kept). The step's notice prints the CPU model (from
-// /proc/cpuinfo) and the exact Python version (all of sys.version). This paragraph and its copy in the other file are
-// compared whole by RunJustified (comment markers, line breaks and the lead-in parenthetical aside).
+// /proc/cpuinfo) and the exact Python version (all of sys.version). P6-62: the caught self-tests left out of the
+// annotations are the lines labelled "self-test planted " (a planted copy) and "self-test checked " (the CLI and
+// separator checks, which plant nothing). This paragraph and its copy in the other file are compared whole by
+// RunJustified (comment markers, line breaks and the lead-in parenthetical aside).
 internal static class MinsertEzdxfTests
 {
     private const double Eps = 1e-6;
