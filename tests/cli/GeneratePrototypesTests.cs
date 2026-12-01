@@ -5011,6 +5011,55 @@ internal static class GeneratePrototypesTests
                 (mutated is null ? "an anchor does not match once; " : "") + Problems(problems));
         }
 
+        // P7-66 (aj): InQuery's walk back stops at a ; inside a block closed at its depth, so a query statement inside an
+        // if block before the statement leaves group(0) named; pinned limits: a , does not end the walk (a where(0) passed
+        // after a query argument, M(from x in xs select x, where(0)), is skipped) and a from x in is matched as text, so a
+        // string literal holding one in the statement makes where(0) skipped as inserted, while the reach's real input is
+        // string-blanked (ApplyIntentTests.CodeOf: the same mutant read so is named). Control: test(0) is named.
+        var queryScopeMutants = new (string Label, string Body, string Keyword, bool Named, bool Blanked)[]
+        {
+            ("group(0) after a query statement inside a closed if block",
+                "if (path.Length > 0) { var q = from x in new[] { true } select x; } Func<Func<int>, int> run = group => group(0); run(() => 0);", "group", true, false),
+            ("(stated limit) where(0) after a query argument and a comma, M(from x in xs select x, where(0))",
+                "Func<Func<int>, int> run = where => M(from x in new[] { true } select x, where(0)); run(() => 0);", "where", false, false),
+            ("(stated limit) where(0) after a string literal holding from x in, the literal kept",
+                "Func<Func<int>, object> run = where => \"from x in xs\" + where(0); run(() => 0);", "where", false, false),
+            ("where(0) after a string literal holding from x in, the text string-blanked as the reach reads source",
+                "Func<Func<int>, object> run = where => \"from x in xs\" + where(0); run(() => 0);", "where", true, true),
+        };
+        foreach (var (label, body, keyword, expectNamed, blanked) in queryScopeMutants)
+        {
+            var mutated = Mutate(followed, (ReadBytesCall, Poke), (RequireRegular,
+                "static void Poke(string path) { " + body + " Func<Func<int>, int> control = test => test(0); control(() => 0); } static void RequireUnixRegular("));
+            if (mutated is not null && blanked) mutated = ApplyIntentTests.CodeOf(mutated);
+            var problems = mutated is null ? new List<string>() : ExecuteWriteProblems(write, command, mutated);
+            var named = problems.Any(p => p.Contains("Execute reaches " + keyword + "(", StringComparison.Ordinal));
+            Check(mutated is not null && named == expectNamed && problems.Any(p => p.Contains(LambdaCalled, StringComparison.Ordinal)),
+                "P7-66 reach self-test: " + label + (expectNamed ? " is named" : " is skipped (no problem names " + keyword + "()") + " (the control test(0) is named)",
+                (mutated is null ? "an anchor does not match once; " : "") + Problems(problems));
+        }
+
+        // P7-66 (aj): ConditionalReadings bounds each group's ? and ?[ predicates (ConditionalQuestion, CollectionBranch) by
+        // the group's end, its separator included (a nullable int? before a , still sees the , and stays a type), so a later
+        // group's ] never makes an unmatched ?[ a collection branch; pinned limit: a generic's depth-0 comma splits
+        // (c ? new D<int, int>() : d counts 0, C# parses it one way); the int.MaxValue clamp: a 16-choice group has at most
+        // C(16, 8) = 12870 readings, so two such groups count 12870 x 12870 = 165636900 and three are clamped.
+        string Wide() => string.Concat(Enumerable.Repeat("c ? ", 8)) + string.Concat(Enumerable.Repeat("e ?[x] : ", 16)) + "d";
+        var boundedReadingTexts = new (string Label, string Code, int Readings)[]
+        {
+            ("a later group's ] after an unmatched ?[ c ? a ?[x) : y : d, ((z] : w)) (no collection branch: 0)", "c ? a ?[x) : y : d, ((z] : w))", 0),
+            ("a nullable int? before a depth-0 comma x is int?, c ? a : b (a type, not a conditional)", "x is int?, c ? a : b", 1),
+            ("(stated limit) a generic's depth-0 comma c ? new D<int, int>() : d splits it", "c ? new D<int, int>() : d", 0),
+            ("one 16-choice group of C(16, 8) readings", Wide(), 12870),
+            ("two 16-choice groups (12870 x 12870, below int.MaxValue)", Wide() + ", " + Wide(), 165636900),
+            ("three 16-choice groups (clamped to int.MaxValue)", Wide() + ", " + Wide() + "; " + Wide(), int.MaxValue),
+        };
+        foreach (var (label, text, readings) in boundedReadingTexts)
+        {
+            var counted = ConditionalReadings(text);
+            Check(counted == readings, "P7-66 reading self-test: " + label + " parses " + readings.ToString(CultureInfo.InvariantCulture) + " way(s)", "counted " + counted.ToString(CultureInfo.InvariantCulture));
+        }
+
         // b. The one-copy ForcedRun pin through delegates, the caller's lambda, generic, qualified and method-group calls.
         const string ThirteenCall = @"var\s+r\s*=\s*ForcedRun\s*\(\s*runMethod\s*,\s*seams\s*,\s*stdout\s*,\s*null\s*,\s*null\s*,\s*stage\s*,\s*args\s*\)\s*;";
         const string Thirteen = "var r = ForcedRun(runMethod, seams, stdout, null, null, stage, args);";
