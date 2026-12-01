@@ -1946,31 +1946,46 @@ internal static class RevitCommandDeadlineTests
 
     // P1-52: the reflection ban is scoped to SummaryEscape and CliInputsSummary: a reflection token (GetMethod(s),
     // GetMember(s), GetField(s), InvokeMember, GetRuntimeMethod(s), BindingFlags, MethodInfo, System.Reflection) in code
-    // (CodeMask) is flagged when the unit around it names CliInputsSummary or SummaryEscape in code: the method block it
-    // sits in (DeadlineSourceScan.ContextAt; its header and body), or else its statement (from the previous ';', '{' or
-    // '}' to the next). A GetMethod elsewhere (another type, a JSON GetProperty) is not flagged. Limit: a type named only
-    // in a string literal (Type.GetType("CliInputsSummary")) is not seen; SummaryEscape's own text is pinned above.
+    // (CodeMask) is flagged when the unit around it names CliInputsSummary or SummaryEscape in code: the member block it
+    // sits in (its header and body), or else its statement (from the previous ';', '{' or '}' to the next). A GetMethod
+    // elsewhere (another type, a JSON GetProperty) is not flagged. Limit: a type named only in a string literal
+    // (Type.GetType("CliInputsSummary")) is not seen; SummaryEscape's own text is pinned above.
+    // P1-54: the member block is DeadlineSourceScan.MemberBlockAt, so a property and its get/set/init accessor bodies are
+    // read whole like a method's. A field or property declared outside a method body whose declaration names
+    // CliInputsSummary or SummaryEscape in code (static readonly Type T = typeof(CliInputsSummary); Type T => ..;
+    // Type T { get { .. } }) adds its name to the names a unit is read for, so reflection through it in another member is
+    // flagged. Limits: one step only (a field set from such a field, a method returning the type, a local in another
+    // method is not followed); a name is matched as a word, so an unrelated identifier spelled the same next to a
+    // reflection token is flagged too (fail closed).
     static readonly System.Text.RegularExpressions.Regex ReflectionToken = new(@"\b(?:GetMethods?|GetMembers?|GetFields?|InvokeMember|GetRuntimeMethods?|BindingFlags|MethodInfo)\b|\bSystem\s*\.\s*Reflection\b");
+    static readonly System.Text.RegularExpressions.Regex SummaryNamed = new(@"\b(?:CliInputsSummary|SummaryEscape)\b");
     static readonly char[] StatementEnds = { ';', '{', '}' };
     static string ReflectionNearSummary(string source)
     {
         var mask = CodeMask(source.ReplaceLineEndings("\n"));
         var blocks = DeadlineSourceScan.SourceBlocks(mask);
+        string Statement(int at)
+        {
+            var from = at == 0 ? 0 : mask.LastIndexOfAny(StatementEnds, at - 1) + 1;
+            var to = mask.IndexOfAny(StatementEnds, at);
+            return mask[from..(to < 0 ? mask.Length : to)];
+        }
+        string Unit(int at) => DeadlineSourceScan.MemberBlockAt(blocks, at) is { } member ? member.Header + " " + mask[member.Open..(member.Close + 1)] : Statement(at);
+        var names = new SortedSet<string>(StringComparer.Ordinal) { "CliInputsSummary", "SummaryEscape" };
+        foreach (System.Text.RegularExpressions.Match named in SummaryNamed.Matches(mask))
+        {
+            var context = DeadlineSourceScan.ContextAt(blocks, named.Index);
+            if (context.Type is null || context.Member is not null) continue;
+            var declared = DeadlineSourceScan.MemberBlockAt(blocks, named.Index) is { } member
+                ? System.Text.RegularExpressions.Regex.Match(member.Header, @"(\w+)\s*(?:=>|=)?$")
+                : System.Text.RegularExpressions.Regex.Match(Statement(named.Index), @"(\w+)\s*(?:=>|=(?!=))");
+            if (declared.Success) names.Add(declared.Groups[1].Value);
+        }
+        var near = new System.Text.RegularExpressions.Regex(@"\b(?:" + string.Join("|", names.Select(System.Text.RegularExpressions.Regex.Escape)) + @")\b");
         var found = new List<string>();
         foreach (System.Text.RegularExpressions.Match token in ReflectionToken.Matches(mask))
-        {
-            var context = DeadlineSourceScan.ContextAt(blocks, token.Index);
-            string unit;
-            if (context.MemberBlock is { } member) unit = member.Header + " " + mask[member.Open..(member.Close + 1)];
-            else
-            {
-                var from = token.Index == 0 ? 0 : mask.LastIndexOfAny(StatementEnds, token.Index - 1) + 1;
-                var to = mask.IndexOfAny(StatementEnds, token.Index);
-                unit = mask[from..(to < 0 ? mask.Length : to)];
-            }
-            if (System.Text.RegularExpressions.Regex.IsMatch(unit, @"\b(?:CliInputsSummary|SummaryEscape)\b"))
+            if (near.IsMatch(Unit(token.Index)))
                 found.Add(token.Value + " at line " + N(mask[..token.Index].Count(c => c == '\n') + 1));
-        }
         return found.Count == 0 ? "" : "reflection next to CliInputsSummary or SummaryEscape in RevitCommandDeadlineTests.cs (" + string.Join(", ", found) + ")";
     }
 
@@ -2334,6 +2349,10 @@ internal static class RevitCommandDeadlineTests
     // P1-52: the console writes of this file (WarningBudgetProblems' known list) and the Windows-only ones among them.
     static readonly string[] DeadlineWrites = { "Console.WriteLine(notice);", "Console.WriteLine(skipWarning);", "Console.WriteLine(FailSummary(names));" };
     static readonly string[] WindowsOnlyWrites = { "Console.WriteLine(notice);", "Console.WriteLine(skipWarning);" };
+    // P1-54: WindowsSummaryWarning is DeadlineWarningLines + 1 (this file's three writes, then the step summary; no probe
+    // warning on Windows), so the 4 itself is only arithmetic: its strength lies in WindowsSkipProblem, which proves that
+    // RunCases and RunUnsearchable return unconditionally before any console write or ::warning:: site, and in
+    // WarningBudgetProblems/WriteListProblem, which tie DeadlineWarningLines to the writes of this file.
     const int WindowsSummaryWarning = 4;
     const int UnixSummaryWarning = 19;
 
@@ -2367,7 +2386,9 @@ internal static class RevitCommandDeadlineTests
 
     // P1-52: "" when name's body (text: DeletedCwdPathTests.cs, comments blanked) opens, as a statement of its own body
     // and before any console write, an if (OperatingSystem.IsWindows()) { .. return; } block, and its one ::warning::
-    // site comes after that block.
+    // site comes after that block. P1-54: the block's last statement (DeadlineSourceScan.LastStatement) is a plain
+    // return, so a conditional one (a braceless foreach or if around it, an else return, a return in a nested block) is
+    // flagged; an earlier statement may be anything but a console write.
     static string WindowsSkipProblem(string text, string name)
     {
         var body = DeadlineSourceScan.MemberBody(text, "static void " + name + "(", raw: true);
@@ -2388,8 +2409,8 @@ internal static class RevitCommandDeadlineTests
             else if (mask[k] == '}' && --level == 0) close = k;
         }
         if (close < 0) return name + "'s Windows block is not closed";
-        var inner = DeadlineSourceScan.Collapsed(mask[(blockOpen + 1)..close]);
-        if (!inner.EndsWith("return;", StringComparison.Ordinal)) return name + "'s Windows block does not end with return;";
+        var last = DeadlineSourceScan.LastStatement(mask, blockOpen, close);
+        if (last != "return") return name + "'s Windows block does not end with an unconditional return; (its last statement: " + last + ")";
         if (System.Text.RegularExpressions.Regex.IsMatch(mask[open..close], @"\bConsole\s*\.")) return name + " writes to the console before or in its Windows return";
         var sites = new List<int>();
         for (var at = body.IndexOf("::warning::", StringComparison.Ordinal); at >= 0; at = body.IndexOf("::warning::", at + 1, StringComparison.Ordinal)) sites.Add(at);
@@ -2398,6 +2419,9 @@ internal static class RevitCommandDeadlineTests
 
     // P1-52: "" when the WindowsOnlyWrites are written on Windows only: the runtime warning under OperatingSystem.IsWindows()
     // and the link-skip warning only from a LinkOutcome given OperatingSystem.IsWindows(), which warns only when windows.
+    // P1-54: read whitespace-tolerant (StripCode output with all whitespace removed; self-test: both writes reflowed over
+    // several lines pass) but otherwise exact text: a renamed variable (notice, skipWarning, link), reordered arguments or
+    // another condition shape is flagged, so an edit of those two lines (P1-53 or later) updates these texts with it.
     static string WindowsOnlyWriteProblems(string self)
     {
         var code = StripCode(self.ReplaceLineEndings("\n"));

@@ -396,8 +396,9 @@ internal static class DeadlineSourceScan
         return Collapsed(mask[(last + 1)..at]);
     }
 
-    // The last statement of the block open..close ("{block}" when a nested block ends it).
-    static string LastStatement(string mask, int open, int close)
+    // The last statement of the block open..close ("{block}" when a nested block ends it). P1-54: internal, so
+    // WindowsSkipProblem reads whether a Windows guard ends with an unconditional return ("return", not "if (..) return").
+    internal static string LastStatement(string mask, int open, int close)
     {
         var last = open;
         var depth = 0;
@@ -429,6 +430,17 @@ internal static class DeadlineSourceScan
         var name = FunctionName(member.Header);
         if (name is null) return new SourceContext(type, null, null, new List<SourceBlock>(), "in a member that is not a method (" + member.Header + ")");
         return new SourceContext(type, name, member, enclosing.Skip(typeIndex + 2).ToList(), "");
+    }
+
+    // P1-54: the block of the member a position sits in, whatever its kind (a method, a property or its accessor list, a
+    // field initialiser's braces): the block right inside the innermost type block around it. null at top level,
+    // directly in a type body, or in an expression-bodied member (it has no block).
+    internal static SourceBlock? MemberBlockAt(List<SourceBlock> blocks, int at)
+    {
+        var enclosing = blocks.Where(b => b.Open < at && at < b.Close).ToList();
+        var typeIndex = enclosing.FindLastIndex(b => TypeHeader.IsMatch(b.Header));
+        if (typeIndex < 0 || typeIndex + 1 >= enclosing.Count) return null;
+        return enclosing[typeIndex + 1];
     }
 
     // "" when the position runs at most once per run of its method: no loop, lambda or local function around it there.
