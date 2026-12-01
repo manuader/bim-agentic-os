@@ -4,7 +4,7 @@
 # Addins directory is a temp directory, and APPDATA is pointed at a temp directory for the -RevitUserAddins case.
 # Synthetic packages are made with the P10-04 manifest helpers (no dotnet needed); -PackageDirectory adds a check
 # against a real package produced by scripts/package.ps1 (tests/packaging/test-package.ps1 passes one).
-# Failures are printed as 'FAIL ...' lines (and GitHub annotations) because CI logs are not downloadable.
+# Failures print as 'FAIL ...' lines and GitHub annotations (the evidence); job logs also come through actions/jobs/<id>/logs.
 param([string]$PackageDirectory)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path (Split-Path $PSScriptRoot)
