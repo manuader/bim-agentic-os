@@ -2242,17 +2242,26 @@ static class MirrorDriftLoopChecks
     // P2-52: the per-OS fake log after its two queries, as the live gate splits it: the first two lines (the CLI
     // process's broken-after line, then the seam run's) and the rest (on macOS the lowered seam run's). A run that never
     // reached the fake leaves no line, so the next run's line takes its place (the replaced-line pin in MacSelfTestPins).
-    static (string[] Broken, string[] Extra) PerOsBrokenLines(IReadOnlyList<string> received, bool seamReached) =>
-        (received.Skip(PerOsRequestsBefore.Length).Take(2).ToArray(), received.Skip(PerOsRequestsBefore.Length + 2).ToArray());
+    // P2-53: lines attributed by run: when the first seam run did not reach the pipe (seamReached false: the live gate
+    // passes whether it gave a write-progress report), only the CLI's line is broken-after and the rest are the later
+    // runs'. Limit: a seam run that reported but handed fewer bytes than the fake reads before breaking is still
+    // counted as reached; the CLI's line is first by position only (the lone-line pin).
+    static (string[] Broken, string[] Extra) PerOsBrokenLines(IReadOnlyList<string> received, bool seamReached)
+    {
+        var lines = received.Skip(PerOsRequestsBefore.Length).ToArray();
+        var broken = seamReached ? 2 : 1;
+        return (lines.Take(broken).ToArray(), lines.Skip(broken).ToArray());
+    }
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
     // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line, only
     // when it logged exactly those two (long.MinValue otherwise); CliQueued from its first, the CLI's own line, whenever it
     // logged one (P2-52; long.MinValue with none); Handed the last write-progress report (-1 with none). The raised-lever
-    // pin in MacSelfTestPins replays a seam run that never reached its lever through it.
+    // pin in MacSelfTestPins replays a seam run that never reached its lever through it. P2-53: a missing report is read
+    // as no seam line (SeamQueued long.MinValue), so a later run's line is never read as the seam run's.
     static (long SeamQueued, long Handed, long CliQueued) RaisedSeamFields(IReadOnlyList<(int Written, int Total, long Ms)> reports, IReadOnlyList<string> brokenLines,
         Func<string, long> queued) =>
-        (brokenLines.Count == 2 ? queued(brokenLines[1]) : long.MinValue,
+        (brokenLines.Count == 2 && reports.Count > 0 ? queued(brokenLines[1]) : long.MinValue,
          reports.Count > 0 ? reports[reports.Count - 1].Written : -1,
          brokenLines.Count is 1 or 2 ? queued(brokenLines[0]) : long.MinValue);
 
@@ -3161,6 +3170,8 @@ static class MirrorDriftLoopChecks
     // P2-52: a raw interpolated string's holes are code too (with N '$' a run of at least N '{' opens one after its
     // first run-N braces, and N '}' close it). Limit: a char literal runs to its closing quote or to the end of its line,
     // so a lone apostrophe (not valid C#) keeps the rest of its line.
+    // P2-53: fail-closed on a malformed raw interpolated string (a hole never closed or closed by fewer '}' than its '$',
+    // a brace run of twice its '$' or more, the string never closed): it throws a FormatException (MacMalformed).
     static string MacCode(string source)
     {
         var s = source.Replace("\r\n", "\n");
@@ -3204,8 +3215,12 @@ static class MirrorDriftLoopChecks
         }
     }
 
+    // P2-53: MacCode fails closed on a malformed raw interpolated string (the static pins over its output go red).
+    static FormatException MacMalformed(string what, int at) =>
+        new("MacCode: a raw interpolated string with " + what + " (offset " + at.ToString(CultureInfo.InvariantCulture) + ")");
+
     // P2-51: copies the string literal at s[i] (its $/@ prefix, quotes and text) into code as written, the holes of an
-    // interpolated one read as code by MacCodeInto.
+    // interpolated one read as code by MacCodeInto. P2-53: a malformed raw interpolated one throws (MacMalformed).
     static void MacLiteralInto(string s, ref int i, StringBuilder code)
     {
         var (interpolated, verbatim, dollars) = (false, false, 0);
@@ -3223,17 +3238,23 @@ static class MirrorDriftLoopChecks
                 {
                     var run = 0;
                     while (i + run < s.Length && s[i + run] == '{') run++;
+                    if (run >= 2 * dollars) throw MacMalformed("a brace run of twice its '$' or more", i);
                     code.Append(s, i, run);
                     i += run;
                     if (run < dollars) continue;
+                    var holeAt = i;
                     MacCodeInto(s, ref i, code, hole: true);
-                    for (var k = 0; k < dollars && i < s.Length && s[i] == '}'; k++) { code.Append('}'); i++; }
+                    if (i >= s.Length) throw MacMalformed("a hole never closed", holeAt);
+                    var closers = 0;
+                    for (; closers < dollars && i < s.Length && s[i] == '}'; closers++) { code.Append('}'); i++; }
+                    if (closers < dollars) throw MacMalformed("a hole closed by fewer '}' than its '$'", holeAt);
                     continue;
                 }
                 code.Append(s[i]);
                 i++;
             }
             if (i < s.Length) { code.Append(close); i += quotes; }
+            else if (dollars > 0) throw MacMalformed("never closed", i);
             return;
         }
         code.Append('"');
@@ -3264,6 +3285,8 @@ static class MirrorDriftLoopChecks
     // class indentation (exclusive), that brace followed by spaces or tabs only to its newline (a trailing comment,
     // stripped, leaves them). P2-52: or, first, the next line after the signature's at class indentation that starts
     // with no brace or white space (the next member), so an expression-bodied member ends at its own last line.
+    // P2-53: stated limit: a body line at exactly class indentation (a raw string's text, say) ends the body early; every
+    // body MacCultureHelpersPinned pins is checked free of one by MacBodyEnd.
     static string MacBody(string code, string signature)
     {
         var start = code.IndexOf("\n    " + signature, StringComparison.Ordinal);
