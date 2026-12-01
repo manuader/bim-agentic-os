@@ -904,12 +904,12 @@ internal static class PdfType3GlyphListTests
             // lines (each a [...] on its own line) between the comment and the signature are skipped. Stated limits: a
             // comment split by a blank line gives only the part below it, a block comment holding a blank line gives
             // "code above", and an attribute on the signature line itself is code above.
-            // P6-59: a line is an attribute only as code in context (the last line of the stripped source up to it equals
-            // the line stripped alone, so a [...] line inside a block comment or a multi-line literal is not one), when the
-            // lines from it to the signature hold whole [...] sections only (brackets balanced, so a multi-line attribute
-            // is skipped whole), and when the code before it ends in ;, {, } or ] or is empty (so a collection-expression
-            // line after =, ( or , is code). Stated limit: a collection-expression line right after ;, {, } or ] reads
-            // as an attribute. "no comment" is the branch for a signature directly under a blank line (or at the top).
+            // P6-59: a line is an attribute only as code in context (so a [...] line inside a block comment or a multi-line
+            // literal is not one; the P6-59 test, the last line of the stripped source up to it, is superseded by the
+            // P6-61 one below), when the lines from it to the signature hold whole [...] sections only (brackets balanced,
+            // so a multi-line attribute is skipped whole), and when the code before it ends in ;, {, } or ] or is empty (so
+            // a collection-expression line after =, ( or , is code). "no comment" is the branch for a signature directly
+            // under a blank line (or at the top). The stated limit is given once, in the P6-61 paragraph.
             // P6-61: CommentAbove strips the source once, line by line (StripLines), and indexes into the stripped lines,
             // so its cost is linear in the prefix: a line is code in context when it starts and ends in code (the line
             // above it and itself are not open), the code before a line is the last non-blank stripped line above it, and
@@ -917,8 +917,12 @@ internal static class PdfType3GlyphListTests
             // ends in code) stripped up to its end ends with it. Stated limits: the signature is one line, a multi-line
             // comment or literal is re-stripped once per line it spans (quadratic in that span only), and the comment
             // text itself is stripped on its own for the "code above" branch. The collection-expression self-tests are
-            // compilable C# ([1, 2]; under a field initializer, and [1, 2] continued by ; on the signature line), and the
-            // stated limit (a collection-expression line right after ; or {) is pinned as an attribute.
+            // compilable C# ([1, 2]; under a field initializer, and [1, 2] continued by ; on the signature line). Stated
+            // limit: a collection-expression line right after ;, {, } or ] reads as an attribute (each of the four is
+            // pinned, P6-63). P6-63: a signature line that starts inside a block comment closing on it stops the
+            // attribute skip at the open line above, so an attribute before that /* is code above (pinned).
+            // P6-63: every strip in StripLines and CommentAbove goes through Strip, which adds the length it strips to
+            // tally[0] when a tally is given, so the linear pin counts the characters stripped at run time.
             // Read from the end: 1 when the text is one or more whole [...] sections, 0 when a section is still open
             // (its [ is on a line above), -1 otherwise.
             static int AttributeSections(string text)
@@ -935,12 +939,17 @@ internal static class PdfType3GlyphListTests
                 return depth > 0 ? 0 : sections > 0 ? 1 : -1;
             }
             static int LineStart(string text, int at) => at <= 0 ? 0 : text.LastIndexOf('\n', at - 1) + 1;
+            static string Strip(string text, long[]? tally)
+            {
+                if (tally is not null) tally[0] += text.Length;
+                return CodePins.StripCommentsAndLiterals(text);
+            }
             // P6-61: the source stripped once, as one stripped line per source line (open marks a line that ends inside a
             // comment or literal, which the stripper's output joins to the next line). The stripper drops the line breaks
             // inside a block comment or a multi-line literal, so each line is stripped with the open lines above it (its
             // run) and a "\n;" probe: the probe survives only when the line ends in code (or a // comment). A run's code
             // goes on its last line and its open lines are empty, so the copy has the source's line count (self-test).
-            static string[] StripLines(string source, out bool[] open)
+            static string[] StripLines(string source, out bool[] open, long[]? tally = null)
             {
                 var lines = source.Split('\n');
                 var kept = new string[lines.Length];
@@ -949,8 +958,8 @@ internal static class PdfType3GlyphListTests
                 for (var k = 0; k < lines.Length; k++)
                 {
                     var text = string.Join("\n", lines, run, k - run + 1);
-                    if (k == lines.Length - 1) { kept[k] = CodePins.StripCommentsAndLiterals(text); break; }
-                    var probe = CodePins.StripCommentsAndLiterals(text + "\n;");
+                    if (k == lines.Length - 1) { kept[k] = Strip(text, tally); break; }
+                    var probe = Strip(text + "\n;", tally);
                     if (!probe.EndsWith("\n;", StringComparison.Ordinal)) { open[k] = true; kept[k] = ""; continue; }
                     kept[k] = probe[..^2];
                     run = k + 1;
@@ -968,10 +977,10 @@ internal static class PdfType3GlyphListTests
                 return null;
             }
             static string Rejoin(string[] kept, bool[] open) => string.Concat(kept.Select((text, k) => k < kept.Length - 1 && !open[k] ? text + "\n" : text));
-            static string? CommentAbove(string source, string signature, out string why)
+            static string? CommentAbove(string source, string signature, out string why, long[]? tally = null)
             {
                 var lines = source.Split('\n');
-                var kept = StripLines(source, out var open);
+                var kept = StripLines(source, out var open, tally);
                 var starts = new int[lines.Length];
                 for (var k = 1; k < lines.Length; k++) starts[k] = starts[k - 1] + lines[k - 1].Length + 1;
                 var code = new List<(int At, int Line)>();
@@ -981,7 +990,7 @@ internal static class PdfType3GlyphListTests
                     for (var col = lines[k].IndexOf(signature, StringComparison.Ordinal); col >= 0; col = lines[k].IndexOf(signature, col + 1, StringComparison.Ordinal))
                     {
                         var upTo = source[starts[run]..(starts[k] + col + signature.Length)];
-                        if (CodePins.StripCommentsAndLiterals(upTo).EndsWith(signature, StringComparison.Ordinal)) code.Add((starts[k] + col, k));
+                        if (Strip(upTo, tally).EndsWith(signature, StringComparison.Ordinal)) code.Add((starts[k] + col, k));
                     }
                     if (!open[k]) run = k + 1;
                 }
@@ -1016,7 +1025,7 @@ internal static class PdfType3GlyphListTests
                 }
                 var comment = source[start..end];
                 if (comment.Trim().Length == 0) { why = "no comment"; return null; }
-                if (CodePins.StripCommentsAndLiterals(comment).Trim().Length != 0) { why = "code above"; return null; }
+                if (Strip(comment, tally).Trim().Length != 0) { why = "code above"; return null; }
                 why = "comment";
                 return comment;
             }
@@ -1053,6 +1062,9 @@ internal static class PdfType3GlyphListTests
                 ("under a collection-expression line right after ; (P6-61 stated: read as an attribute)", "class S\n{\n    private int x;\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a collection-expression line right after { (P6-61 stated: read as an attribute)", "class S\n{\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a multi-line attribute (P6-59)", "class S\n{\n\n    // the guard comment\n    [MethodImpl(\n        MethodImplOptions.NoInlining)]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
+                ("under a collection-expression line right after } (P6-63 stated: read as an attribute)", "class S\n{\n    private void M() { }\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
+                ("under a collection-expression line right after ] (P6-63 stated: read as an attribute)", "class S\n{\n    private int y = xs[0]\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
+                ("on a line that starts inside a block comment after an attribute (P6-63: the open line stops the skip, code above)", "class S\n{\n\n    // the guard comment\n    [Obsolete] /* then\n    */ private static string? SwallowGuard(string s) => s;\n}\n", null, "code above"),
                 ("directly under a blank line (P6-59)", "class S\n{\n    private int x;\n\n" + guardDefinition + "}\n", null, "no comment"),
             })
             {
@@ -1080,14 +1092,33 @@ internal static class PdfType3GlyphListTests
                     I(kept.Length) + " lines of " + I(lineCount) + (want is null ? "" : " [" + string.Join("|", kept).Replace("\n", "\\n", StringComparison.Ordinal) + "]"));
             }
             // P6-61 linear CommentAbove: it strips the source once (StripLines) and indexes into the stripped lines, so no
-            // prefix of the source is stripped inside it (read from this file, comments and literals stripped).
+            // prefix of the source is stripped inside it (read from this file, comments and literals stripped). P6-63: the
+            // text pin also bans a direct CodePins.StripCommentsAndLiterals call from StripLines to CommentAbove (every
+            // strip goes through Strip, so the tally is complete), and the count is taken at run time below.
             var selfCode = CodePins.StripCommentsAndLiterals(selfSource);
             var finderFrom = selfCode.IndexOf("static string? CommentAbove(", StringComparison.Ordinal);
             var finderTo = finderFrom < 0 ? -1 : selfCode.IndexOf("const string guardSignature", finderFrom, StringComparison.Ordinal);
             var finder = finderTo < 0 ? "" : CodePins.Squeeze(selfCode[finderFrom..finderTo]);
-            C(finder.Length > 0 && Occurrences(finder, "StripCommentsAndLiterals(source[") == 0 && Occurrences(finder, "StripLines(source,out var open)") == 1,
-                "p6-61 linear CommentAbove: no prefix of the source is stripped; the source is stripped once through StripLines",
-                "prefix strips x" + I(Occurrences(finder, "StripCommentsAndLiterals(source[")) + ", StripLines calls x" + I(Occurrences(finder, "StripLines(source,out var open)")) + ", finder " + I(finder.Length) + " chars");
+            var linesFrom = selfCode.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
+            var strippers = linesFrom < 0 || finderTo < linesFrom ? "" : CodePins.Squeeze(selfCode[linesFrom..finderTo]);
+            C(finder.Length > 0 && Occurrences(finder, "StripCommentsAndLiterals(source[") == 0 && Occurrences(finder, "StripLines(source,out var open,tally)") == 1
+                && strippers.Length > 0 && Occurrences(strippers, "CodePins.StripCommentsAndLiterals(") == 0,
+                "p6-61 linear CommentAbove: no prefix of the source is stripped; the source is stripped once through StripLines (P6-63: every strip through Strip)",
+                "prefix strips x" + I(Occurrences(finder, "StripCommentsAndLiterals(source[")) + ", StripLines calls x" + I(Occurrences(finder, "StripLines(source,out var open,tally)"))
+                + ", direct strips x" + I(Occurrences(strippers, "CodePins.StripCommentsAndLiterals(")) + ", finder " + I(finder.Length) + " chars");
+            // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
+            // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
+            // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
+            // least the source length (it strips the whole source) and at most three times it. Stripping the prefix up to
+            // each of the 400 literal occurrences, as before P6-61, would strip about 200 times the source length.
+            var largeSource = "class S\n{\n" + string.Concat(Enumerable.Range(0, 400).Select(n => "    private int f" + I(n) + " = 1; // a line comment\n"
+                + "    /* a block\n       comment */ private string g" + I(n) + " = \"private static string? SwallowGuard(\";\n"
+                + "    [Obsolete]\n    private void M" + I(n) + "() { }\n\n")) + "    // the guard comment\n" + guardDefinition + "}\n";
+            var tally = new long[1];
+            var largeComment = CommentAbove(largeSource, guardSignature, out var largeWhy, tally);
+            C(largeComment == "    // the guard comment\n    " && largeWhy == "comment" && tally[0] >= largeSource.Length && tally[0] <= 3L * largeSource.Length,
+                "p6-63 run-time linear CommentAbove: on a " + I(largeSource.Length) + "-char synthetic source it finds the comment and strips between 1 and 3 times the source length",
+                "stripped " + I(tally[0]) + " chars (" + largeWhy + ")");
             C(!selfSource.Contains("\n\n\n", StringComparison.Ordinal),
                 "p6-53 wording: PdfType3GlyphListTests.cs has no doubled blank line", "at " + I(selfSource.IndexOf("\n\n\n", StringComparison.Ordinal)));
             // P6-39 self-tests: the builder call replaced by one with other options while the original stays in a // or a
