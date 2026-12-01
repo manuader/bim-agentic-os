@@ -444,11 +444,12 @@ internal static class InternalErrorDelegationTests
         // P3-55: named limit AnnotationCap: GitHub shows at most 10 error, 10 warning and 10 notice annotations per step
         // (and 50 per job; P3-53 said 10 per job; the 10 is the constant AnnotationCap below, checked against this note).
         // Each ci.yml job runs tests/cli from one step (checked below, by the textual keys of named limit
-        // CliInvocationKeys), so a job shows at most AnnotationCap of its FAIL errors, and a run's annotations are the
-        // only failure evidence (its logs cannot be downloaded). A caught case past the cap (its row's red run failed more
-        // than AnnotationCap checks in that step and its label is not among those shown) is not marked: it carries
-        // "(planted)" only once a red run with at most AnnotationCap failures shows it. Every row below fits the cap (each
-        // at most AnnotationCap labels; the largest, P3-35, pins 8; both asserted).
+        // CliInvocationKeys), so a job shows at most AnnotationCap of its FAIL errors as annotations. Every FAIL line is
+        // also in the job log (P3-59: job logs come through actions/jobs/{id}/logs), but the marks rest on annotations
+        // only: a caught case past the cap (its row's red run failed more than AnnotationCap checks in that step and its
+        // label is not among those shown) is not marked; it carries "(planted)" only once a red run with at most
+        // AnnotationCap failures shows it. Every row below fits the cap (each at most AnnotationCap labels; the largest,
+        // P3-35, pins 8; both asserted).
         //   P3-29 red 44882607530: stored block lambda; nested in a block inside a stored block lambda; stored anonymous
         //         method; stored anonymous method with parameters (WorkProbe). "passed as an argument" is not among its
         //         visible failures, so its mark is dropped (P3-51).
@@ -521,7 +522,8 @@ internal static class InternalErrorDelegationTests
                     ("the read moved into a stored anonymous method with parameters (planted)", declaration + "\nstatic void W() { Action<int> later = delegate (int n) { " + read + " }; later(0); }\n", false),
                     ("the read moved into a block lambda passed as an argument", declaration + "\nstatic void W() { Task.Run(() => { " + read + " }); }\n", false),
                     ("the read moved into a stored expression lambda", declaration + "\nstatic void W() { Action later = () => " + read + " later(); }\n", false),
-                    // P3-33: local functions, and lambdas with an attribute or an explicit return type before the parameter list.
+                    // P3-33: local functions, and lambdas with an attribute or an explicit return type before the parameter
+                    // list.
                     ("the read moved into a local function (planted)", declaration + "\nstatic void W() { void Later() { " + read + " } Later(); }\n", false),
                     ("the read nested in a block inside a static local function with parameters (planted)", declaration + "\nstatic void W() { static void Later(int n) { if (n > 0) { " + read + " } } Later(1); }\n", false),
                     ("the read moved into an expression-bodied local function", declaration + "\nstatic void W() { void Later() => " + read + " Later(); }\n", false),
@@ -574,9 +576,9 @@ internal static class InternalErrorDelegationTests
                     ("the pinned read in a method constrained where T : struct", declaration + "\nstatic void W<T>() where T : struct { try { " + read + " } catch (Exception) { throw; } }\n", true),
                     ("an unrelated switch-expression-arm lambda closed before the pinned read", declaration + "\nstatic void W(int n) { Action unrelated = n switch { _ => () => { } }; try { " + read + " } catch (Exception) { throw; } }\n", true),
                     ("an unrelated local function inside a finalizer closed before the pinned read", declaration + "\nclass C { ~C() { void Unrelated() { } Unrelated(); } }\nstatic void W() { try { " + read + " } catch (Exception) { throw; } }\n", true),
-                    // P3-39: constructors with a : base(...) initializer (also one whose arguments create an object), methods
-                    // carrying the `new` hiding modifier, checked operators, members of primary-constructor types, and
-                    // lambdas, local functions and anonymous methods in field or property initializers.
+                    // P3-39: constructors with a : base(...) initializer (also one whose arguments create an object),
+                    // methods carrying the `new` hiding modifier, checked operators, members of primary-constructor types,
+                    // and lambdas, local functions and anonymous methods in field or property initializers.
                     ("the read moved into a local function inside a constructor with a base(n) initializer", declaration + "\nclass C : B { public C(int n) : base(n) { void Later() { " + read + " } Later(); } }\n", false),
                     ("the read moved into a local function inside a constructor with a base(new object()) initializer (planted)", declaration + "\nclass C : B { public C() : base(new object()) { void Later() { " + read + " } Later(); } }\n", false),
                     ("the read moved into a local function inside a new-modifier (hiding) method (planted)", declaration + "\nclass C : B { public new void M() { void Later() { " + read + " } Later(); } }\n", false),
@@ -596,9 +598,10 @@ internal static class InternalErrorDelegationTests
                     ("the pinned read in a method of a primary-constructor class", declaration + "\nsealed class C(int n) { void M() { try { " + read + " } catch (Exception) { throw; } } }\n", true),
                     ("the pinned read in a new-modifier (hiding) method", declaration + "\nclass C : B { public new void M() { try { " + read + " } catch (Exception) { throw; } } }\n", true),
                     ("an unrelated field-initializer lambda closed before the pinned read", declaration + "\nstatic readonly Action Unrelated = () => { };\nstatic void W() { try { " + read + " } catch (Exception) { throw; } }\n", true),
-                    // P3-41: the P3-39 limit BracedInitializerArguments is removed: a constructor initializer whose arguments
-                    // hold braces (`: this(new[] { n })`, `: base(() => { })`, even with a ';' inside) no longer splits the
-                    // constructor header. New-modifier (hiding) methods with a tuple or ref/ref readonly return type.
+                    // P3-41: the P3-39 limit BracedInitializerArguments is removed: a constructor initializer whose
+                    // arguments hold braces (`: this(new[] { n })`, `: base(() => { })`, even with a ';' inside) no longer
+                    // splits the constructor header. New-modifier (hiding) methods with a tuple or ref/ref readonly return
+                    // type.
                     ("the read moved into a local function inside a constructor with a this(new[] { n }) initializer (planted)", declaration + "\nsealed class C { public C(int n) : this(new[] { n }) { void Later() { " + read + " } Later(); } C(int[] a) { } }\n", false),
                     ("the read moved into a local function inside a constructor with a base(() => { }) initializer (planted)", declaration + "\nclass C : B { public C() : base(() => { }) { void Later() { " + read + " } Later(); } }\n", false),
                     ("the read moved into a local function inside a constructor with a base(() => { return; }) initializer (planted)", declaration + "\nclass C : B { public C() : base(() => { return; }) { void Later() { " + read + " } Later(); } }\n", false),
@@ -733,9 +736,9 @@ internal static class InternalErrorDelegationTests
             // P3-53: AnnotationCap: no row pins more labels than one step's error annotations can show. P3-55: the 10 is the
             // constant AnnotationCap, and the cap note above states it (checked against this constant); the largest row
             // pins 8 labels (asserted); every job runs tests/cli from at most one step (checked on ci.yml and verify.ps1).
-            // P3-57: the cap note is wrapped to the file's column width (ColumnWidth, the widest comment lines here): its
-            // first line ends at "per step" and the next opens with "(and 50 per job", checked verbatim; every line of the
-            // note (up to the first evidence line) fits ColumnWidth.
+            // P3-57: the cap note is wrapped to the file's column width (ColumnWidth; P3-59: every comment line of this
+            // P3-29 section fits it, checked below): its first line ends at "per step" and the next opens with "(and 50 per
+            // job", checked verbatim; every line of the note (up to the first evidence line) fits ColumnWidth.
             const int AnnotationCap = 10, ColumnWidth = 125;
             var helpers = File.ReadAllText(Path.Combine(root, "tests", "cli", "InternalErrorDelegationTests.cs"));
             var capNote = "named limit AnnotationCap: GitHub shows at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture) + " error, "
@@ -746,6 +749,21 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the cap note states [" + capNote + "] then [(and 50 per job] on its next line from the constant AnnotationCap, every line within "
                     + ColumnWidth.ToString(CultureInfo.InvariantCulture) + " columns",
                 string.Join(", ", capNoteLines.Select(l => l.Length.ToString(CultureInfo.InvariantCulture))));
+            // P3-59: the cap note says where job logs come from (verbatim, across its line breaks), and every comment line
+            // of this P3-29 section (from its first comment to the 2f comment) fits ColumnWidth.
+            const string LogsNote = "job logs come through actions/jobs/{id}/logs";
+            var capNoteText = string.Join(" ", capNoteLines.Select(l => l.Trim().TrimStart('/').Trim()));
+            Check(capNoteText.Contains(LogsNote, StringComparison.Ordinal) && !capNoteText.Contains("cannot be downloaded", StringComparison.Ordinal),
+                "P3-29 seam hygiene: the cap note says [" + LogsNote + "] and no longer that logs cannot be downloaded", capNoteText);
+            var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
+            var sectionStart = Array.FindIndex(fileLines, l => l.TrimStart().StartsWith("// P3-29: SeamHygiene for the Action<string>", StringComparison.Ordinal));
+            var sectionEnd = sectionStart < 0 ? -1 : Array.FindIndex(fileLines, sectionStart, l => l.TrimStart().StartsWith("// 2f. MCP audit_verify", StringComparison.Ordinal));
+            var wideComments = sectionEnd < 0 ? Array.Empty<string>() : Enumerable.Range(sectionStart, sectionEnd - sectionStart)
+                .Where(i => fileLines[i].TrimStart().StartsWith("//", StringComparison.Ordinal) && fileLines[i].Length > ColumnWidth)
+                .Select(i => "line " + (i + 1).ToString(CultureInfo.InvariantCulture) + ": " + fileLines[i].Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+            Check(sectionEnd - sectionStart > 500 && wideComments.Length == 0,
+                "P3-29 seam hygiene: every comment line of the P3-29 section fits ColumnWidth (" + ColumnWidth.ToString(CultureInfo.InvariantCulture) + " columns)",
+                "section lines " + (sectionEnd - sectionStart).ToString(CultureInfo.InvariantCulture) + ", wider [" + string.Join(", ", wideComments) + "]");
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -756,9 +774,12 @@ internal static class InternalErrorDelegationTests
                 : System.Text.RegularExpressions.Regex.Matches(workflow[jobsAt..], @"^  ([\w-]+):[ \t]*$", System.Text.RegularExpressions.RegexOptions.Multiline)
                     .Select(m => (Name: m.Groups[1].Value, At: jobsAt + m.Index)).ToList();
             // P3-57: named limit CliInvocationKeys: a ci.yml step runs tests/cli when one line of it holds `dotnet run` or
-            // `dotnet test` with --project naming tests/cli (also ./tests/cli, a trailing slash or tests/cli/Bim.Cli.Tests.csproj,
-            // either slash), or scripts/verify.ps1 (also ./scripts/verify.ps1). The keys are textual: a step reaching tests/cli
-            // through a variable, another script, a solution or a command split over lines is not counted (self-tests below).
+            // `dotnet test` with --project naming tests/cli (also ./tests/cli, a trailing slash or
+            // tests/cli/Bim.Cli.Tests.csproj, either slash after tests), or scripts/verify.ps1 (also ./scripts/verify.ps1).
+            // The keys are textual: a step reaching tests/cli through a variable, another script, a solution, a .\ prefix or
+            // a command split over lines (--project on an indented continuation line) is not counted, and a key inside a
+            // YAML comment (# ... scripts/verify.ps1) is counted, an over-count the per-job check reports loudly. P3-59:
+            // self-tests below for each except another script and a solution (not counted, untested).
             static int CliSteps(string text) => System.Text.RegularExpressions.Regex.Matches(text, @"\bdotnet\s+(?:run|test)\b[^\n]*?\s--project\s+[""']?(?:\./)?tests[/\\]cli(?:[/\\](?:Bim\.Cli\.Tests\.csproj)?)?(?![\w/\\.-])|(?<![\w/.-])(?:\./)?scripts/verify\.ps1\b").Count;
             var testSteps = jobStarts.Select((job, i) => (job.Name, Count: CliSteps(workflow[job.At..(i + 1 < jobStarts.Count ? jobStarts[i + 1].At : workflow.Length)]))).ToArray();
             var verifyRuns = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(root, "scripts", "verify.ps1")), @"""\$root/tests/cli""").Count;
@@ -779,28 +800,37 @@ internal static class InternalErrorDelegationTests
                 ("run: dotnet build tests/cli --configuration Release --warnaserror", 0, "a build, not a run"),
                 ("run: dotnet run --project tests/cli-extra", 0, "another project"),
                 ("run: dotnet run --project \"$CLI_TESTS\" --configuration Release", 0, "named limit CliInvocationKeys: a variable is not read"),
+                ("run: dotnet test --project tests/cli --configuration Release", 1, "dotnet test"),
+                ("run: dotnet run --project tests/cli/ --configuration Release", 1, "a trailing slash"),
+                ("run: dotnet run --project tests\\cli\\Bim.Cli.Tests.csproj --configuration Release", 1, "a backslash path"),
+                ("run: dotnet run --project .\\tests\\cli --configuration Release", 0, "named limit CliInvocationKeys: a .\\ prefix is not read"),
+                ("run: |\n          dotnet run --configuration Release \\\n            --project tests/cli", 0,
+                    "named limit CliInvocationKeys: a command split over lines, --project on an indented continuation line, is not counted"),
+                ("# the core job's gate is scripts/verify.ps1", 1, "named limit CliInvocationKeys, an over-count: a scripts/verify.ps1 mention in a YAML comment is counted"),
             })
             {
-                Check(CliSteps(step) == expected, "P3-29 seam hygiene self-test: CliSteps counts [" + step + "] as " + expected.ToString(CultureInfo.InvariantCulture) + " tests/cli step (" + why + ")",
+                Check(CliSteps(step) == expected, "P3-29 seam hygiene self-test: CliSteps counts [" + step.Replace("\n", "\\n", StringComparison.Ordinal) + "] as " + expected.ToString(CultureInfo.InvariantCulture) + " tests/cli step (" + why + ")",
                     CliSteps(step).ToString(CultureInfo.InvariantCulture));
                 selfTests++;
             }
             // 8 lambda/anonymous-method cases plus 8 local-function/attributed-lambda cases (P3-33) plus 14
-            // accessor/operator/constrained-generic/tuple-return cases (P3-35) plus 27 accessor-modifier/member-kind
-            // cases (P3-37, 3 of them now the folded table) plus 21 base-initializer/new-modifier/checked-operator/
-            // primary-constructor/field-initializer cases (P3-39: 14 caught, 5 clean controls; its 2 pinned limits are
-            // now caught) plus 7 braced-initializer/tuple-or-ref-new-modifier cases (P3-41: 4 caught, 3 clean controls)
-            // for each of the 9 seams; 16 more plus 1 (Action) or 2 (Action<string>) form cases for each of the four new
-            // seams; plus 16 bracket/collection-expression/generic-tuple-or-pointer/for-using header cases (P3-43: 10 caught,
-            // 6 clean controls) for each of the 9 seams and its 2 header-span pins; plus 8 deeper-generic/pointer/inner-
+            // accessor/operator/constrained-generic/tuple-return cases (P3-35) plus 27 accessor-modifier/member-kind cases
+            // (P3-37, 3 of them now the folded table) plus 21 base-initializer/new-modifier/checked-operator/primary-
+            // constructor/field-initializer cases (P3-39: 14 caught, 5 clean controls; its 2 pinned limits are now caught)
+            // plus 7 braced-initializer/tuple-or-ref-new-modifier cases (P3-41: 4 caught, 3 clean controls) for each of the
+            // 9 seams; 16 more plus 1 (Action) or 2 (Action<string>) form cases for each of the four new seams; plus 16
+            // bracket/collection-expression/generic-tuple-or-pointer/for-using header cases (P3-43: 10 caught, 6 clean
+            // controls) for each of the 9 seams and its 2 header-span pins; plus 8 deeper-generic/pointer/inner-
             // attribute/multiplication header cases (P3-45: 4 caught, 4 clean controls) plus 8 stacked-attribute/collection-
             // expression/default-multiplication header cases (P3-47: 4 caught, 4 clean controls) plus 6 attribute-argument-
-            // multiplication/default-a * b/stacked-run-then-indexer header cases (P3-49: 3 caught, 3 clean controls) for each
-            // of the 9 seams; plus 3 header-span pins and 6 ReducedHeader pins: 1186. P3-51: plus 2 order-sensitive
+            // multiplication/default-a * b/stacked-run-then-indexer header cases (P3-49: 3 caught, 3 clean controls) for
+            // each of the 9 seams; plus 3 header-span pins and 6 ReducedHeader pins: 1186. P3-51: plus 2 order-sensitive
             // ReducedHeader pins, 1 LeadingInnerCommute named-limit self-test and 2 StarOperand named-limit pins: 1191.
             // P3-53: plus 1 replacement-piece tie pin and 1 changed-string self-test of that tie: 1193. P3-55: plus 1
             // swapped-Replace-lines self-test and 1 PlainLiteralPieces named-limit self-test of the tie: 1195. P3-57: plus 2
-            // PlainLiteralPieces self-tests (escaped quote, escaped backslash) and 6 CliSteps self-tests: 1203.
+            // PlainLiteralPieces self-tests (escaped quote, escaped backslash) and 6 CliSteps self-tests: 1203. P3-59: plus
+            // 6 CliSteps self-tests (dotnet test, trailing slash, backslash path, .\ prefix, split command, YAML comment
+            // over-count): 1209.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -884,7 +914,8 @@ internal static class InternalErrorDelegationTests
             // backslash as a replacement (no verbatim @"...", raw or interpolated string, no escaped quote or backslash).
             // A replacement written any other way is not read as a piece, so the piece list loses it and the tie fails
             // loudly (the fields are no longer the three in order); shown on a copy with InnerAttributes' "[]" made @"[]".
-            // P3-57: and on copies with InnerAttributes' "[]" holding an escaped quote ("[\"]") or an escaped backslash ("[\\]").
+            // P3-57: and on copies with InnerAttributes' "[]" holding an escaped quote ("[\"]") or an escaped backslash
+            // ("[\\]").
             foreach (var (literal, written) in new[] { ("@\"[]\"", "a verbatim string"), ("\"[\\\"]\"", "an escaped quote"), ("\"[\\\\]\"", "an escaped backslash") })
             {
                 var plainReducer = reducer.Replace(InnerCall, "InnerAttributes.Replace(header, " + literal + ")", StringComparison.Ordinal);
@@ -926,7 +957,7 @@ internal static class InternalErrorDelegationTests
                 Check(MethodBody(header), "P3-29 seam hygiene self-test: named limit StarOperand: MethodBody reads [" + header + "] as a method header", header);
                 selfTests++;
             }
-            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 && selfTests == 1203, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 && selfTests == 1209, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-43: the balancing-group header regexes (initializer arguments, leading attribute sections) carry a match
             // timeout, so a pathological header fails the check with RegexMatchTimeoutException instead of hanging it.
             // P3-45: so does every regex InBlockLambda and MethodBody use (the lambda/anonymous-method header, the
