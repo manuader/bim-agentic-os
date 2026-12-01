@@ -1682,8 +1682,9 @@ internal static class DeletedCwdPathTests
         Check(p61.Contains("green 46472482673", StringComparison.Ordinal) && !p61.Contains("run id on the board", StringComparison.Ordinal),
             "P10-63 contract: the P10-61 paragraph cites green 46472482673 instead of the board placeholder", section.Length == 0 ? "section not found" : p61.Length == 0 ? "P10-61 paragraph not found" : p61);
         var p63 = Paragraph("P10-63 (test tidy");
-        Check(p63.Contains("green 46472482673", StringComparison.Ordinal) && p63.Contains("lifted limit", StringComparison.Ordinal) && p63.Contains("present tense", StringComparison.Ordinal),
-            "P10-63 contract: the P10-63 paragraph states the P10-61 green pin and the lifted limit wording",
+        Check(p63.Contains("green 46472482673", StringComparison.Ordinal) && p63.Contains("lifted limit", StringComparison.Ordinal) && p63.Contains("present tense", StringComparison.Ordinal)
+            && p63.Contains("red 46572008131", StringComparison.Ordinal),
+            "P10-63 contract: the P10-63 paragraph states the P10-61 green pin and the lifted limit wording, and cites red 46572008131",
             section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
     }
 
