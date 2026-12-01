@@ -2573,3 +2573,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay324
 - 2026-12-01T14:53:22Z lock taken (session_014pxpsS8oqUYofPpcdg5CJB relay324; was FREE, relay323 released 2026-12-01T14:05:41Z)
+- 2026-12-01T14:53:50Z picked P6-64 (phase 6), P4-48 (phase 4), P10-66 (phase 10) — oldest-touched (relay321 phases 6/4/10); P6-65/P10-67 same phases (left), P7-65 serializes with P4-48 (left); disjoint files (ci.yml P6-46 step + tests/cad/MinsertEzdxfTests.cs; tests/packaging/test-package.ps1 P4 section + sibling leading comments; tests/mcp/RepeatedEnvelopeKeyTests.cs). Workers spawned; heartbeat loop in background.
