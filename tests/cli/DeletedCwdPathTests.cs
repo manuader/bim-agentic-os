@@ -1612,9 +1612,9 @@ internal static class DeletedCwdPathTests
             "P10-49 contract: the P10-49 paragraph states format clauses, string or char defaults, the $$ closing brace run and the wiring pin's variable names",
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
-        // P10-59 adds P10-59; P10-61 adds P10-61).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61)", StringComparison.Ordinal),
-            "P10-61 contract: the section heading lists P10-47 through P10-61", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63)", StringComparison.Ordinal),
+            "P10-63 contract: the section heading lists P10-47 through P10-63", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -1666,15 +1666,25 @@ internal static class DeletedCwdPathTests
         // refusal (measured by a failed build) and the global:: format colon (measured by a compiled probe).
         Check(p59.Contains("green 45981439537", StringComparison.Ordinal) && !p59.Contains("run id on the board", StringComparison.Ordinal),
             "P10-61 contract: the P10-59 paragraph cites green 45981439537 instead of the board placeholder", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
-        Check(p59.Contains("Stated limit: a raw format clause is still read to its first closing brace without a quote check", StringComparison.Ordinal)
-            && p59.Contains("P10-61 adds the quote check", StringComparison.Ordinal),
-            "P10-61 contract: the P10-59 paragraph keeps its raw format clause limit sentence and cross-references the P10-61 quote check", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
+        // P10-63: the P10-61 pin of the P10-59 raw format clause limit sentence follows its rewording as a lifted limit (past
+        // tense, lifted by P10-61); deleting the sentence still fails, and the old present-tense wording is refused.
+        Check(p59.Contains("Stated limit, lifted by P10-61: a raw format clause was read to its first closing brace without a quote check", StringComparison.Ordinal)
+            && !p59.Contains("is still read to its first closing brace without a quote check", StringComparison.Ordinal),
+            "P10-63 contract: the P10-59 paragraph states its raw format clause limit as lifted by P10-61, not in the present tense", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
         var p61 = Paragraph("P10-61 (test tidy");
         Check(p61.Contains("raw format clause", StringComparison.Ordinal) && p61.Contains("CS8076", StringComparison.Ordinal) && p61.Contains("46467918559", StringComparison.Ordinal) && p61.Contains("`FormatEnd59`", StringComparison.Ordinal)
             && p61.Contains("`global::`", StringComparison.Ordinal) && p61.Contains("format colon", StringComparison.Ordinal) && p61.Contains("compiled probe", StringComparison.Ordinal)
             && p61.Contains("`ScopingSelfTest61`", StringComparison.Ordinal) && p61.Contains("P1-41", StringComparison.Ordinal) && p61.Contains("red 46469546362", StringComparison.Ordinal),
             "P10-61 contract: the P10-61 paragraph states the raw format clause quote refusal (measured by the build) and the global:: format colon (compiled probe), and cites red 46469546362",
             section.Length == 0 ? "section not found" : p61.Length == 0 ? "P10-61 paragraph not found" : p61);
+        // P10-63: the P10-61 paragraph cites its green run (not the board placeholder), and an own paragraph states the
+        // lifted limit wording.
+        Check(p61.Contains("green 46472482673", StringComparison.Ordinal) && !p61.Contains("run id on the board", StringComparison.Ordinal),
+            "P10-63 contract: the P10-61 paragraph cites green 46472482673 instead of the board placeholder", section.Length == 0 ? "section not found" : p61.Length == 0 ? "P10-61 paragraph not found" : p61);
+        var p63 = Paragraph("P10-63 (test tidy");
+        Check(p63.Contains("green 46472482673", StringComparison.Ordinal) && p63.Contains("lifted limit", StringComparison.Ordinal) && p63.Contains("present tense", StringComparison.Ordinal),
+            "P10-63 contract: the P10-63 paragraph states the P10-61 green pin and the lifted limit wording",
+            section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
