@@ -1798,7 +1798,7 @@ internal static class RepeatedEnvelopeKeyTests
             selfTest.Add((realStartsOk ? "ok" : "FAIL") + " the P10-62 GenericClose change moves no real file's start count (" + realStarts.Count.ToString(CultureInfo.InvariantCulture)
                 + " files (expected more than 100: the five folders hold several hundred .cs files, fewer means the walk lost a folder), "
                 + realStarts.Sum(file => file.Now).ToString(CultureInfo.InvariantCulture) + " starts now and " + realStarts.Sum(file => file.Before).ToString(CultureInfo.InvariantCulture)
-                + " under the earlier rule (expected equal: GenericClose can only move a bare Start call in a file with using static Process; the total itself is not pinned, it grows as files add launches)"
+                + " under the earlier rule (expected equal: GenericClose can only move a bare Start call in a file that imports Process statically; the total itself is not pinned, it grows as files add launches)"
                 + "; files with using static Process: " + realStarts.Count(file => file.UsingStatic).ToString(CultureInfo.InvariantCulture)
                 + "; this file: " + string.Join(", ", ownStarts) + "; earlier rule live on the comparison snippet: " + earlierRuleLive + "; moved: " + string.Join(" ; ", startsMoved)
                 + "; per file: " + string.Join(", ", realStarts.Where(file => file.Now > 0).Select(file => file.Path + " " + file.Now.ToString(CultureInfo.InvariantCulture))) + ")");
