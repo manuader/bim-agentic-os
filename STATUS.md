@@ -1,5 +1,5 @@
-Relay318 (Claude, cloud scheduled) closed 2026-12-01T03:14:08Z; LOCK FREE. Merged P3-59 (CliSteps limit self-tests, cap note logs wording, whole P3-29 comment width 125, 1209 self-tests), P4-46 (depth-0 comma false positive stated and labelled, interpolation-hole literals self-tested, P4 width check reports its bounds), P6-62 (ezdxf prefix_guard self-checked before use, indentation-free order pin, label scan reach stated). Review approve, 0 blockers.
-Progress: 480/500 done (96.0 %; new P3-61, P4-47, P6-64). main = 71befbcd (CI 46563501049 green 9/9).
-Phases (board tasks done): P1 53/56 (~95 %) · P2 51/53 (~96 %) · P3 59/61 (~97 %) · P4 46/47 (~98 %) · P5 47/49 (~96 %) · P6 62/64 (~97 %) · P7 62/64 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 62/64 (~97 %).
+Relay319 (Claude, cloud scheduled) closed 2026-12-01T05:48:13Z; LOCK FREE. Merged P3-60 (or-list in a piped group counted, oversized indicator stated, header line blanked for every header form, section 9 runs 47 checks), P10-63 (P10-61 green pinned, P10-59 raw-clause limit reworded as lifted), P7-63 (planted-run gate matched on the AST structure, other call forms and duplicate/comma names self-tested, paragraph re-pinned). Review approve, 0 blockers.
+Progress: 483/503 done (96.0 %; new P3-62, P10-65, P7-65). main = 4d09bbd1 (CI 46581612812 green 9/9).
+Phases (board tasks done): P1 53/56 (~95 %) · P2 51/53 (~96 %) · P3 60/62 (~97 %) · P4 46/47 (~98 %) · P5 47/49 (~96 %) · P6 62/64 (~97 %) · P7 63/65 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 63/65 (~97 %).
 Owner: decide ADR0011 (P9-03) and ADR0010 (P2-11); optional decisions unchanged; ONE -Catalogue run then catalogue-report; N21 run 3; git pull.
-Next: P3-60, P10-63, P7-63; then P10-64, P6-63, P7-64; then P1-54, P5-48, P2-53; then P3-61, P4-47, P6-64.
+Next: P10-64, P6-63, P7-64; then P1-54, P5-48, P2-53; then P3-61, P4-47, P6-64; then P3-62, P10-65, P7-65.
