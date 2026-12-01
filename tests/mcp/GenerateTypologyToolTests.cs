@@ -1102,6 +1102,10 @@ internal static class GenerateTypologyToolTests
             // P3-58: a header may carry a YAML indentation indicator (a digit 1 to 9 before or after the chomping
             // indicator: `|2`, `|-2`, `>2+`); the block indentation is then the `run` key's column plus the digit, and a
             // deeper line keeps its extra blanks.
+            // P3-60: the header line itself is blanked for every form, so the line join never sees its `|` (a `run: |` line
+            // inside a block is shell and joined). An indicator larger than a content line's indentation is not refused:
+            // YAML ends the block at such a line (the workflow would not load); the line is still scanned, all its
+            // indentation removed (Math.Min below).
             static string ShellOnly(string text)
             {
                 var lines = text.Split('\n');
@@ -1133,6 +1137,7 @@ internal static class GenerateTypologyToolTests
                         inBlock = true;
                         keyIndent = lines[k].IndexOf("run:", StringComparison.Ordinal);
                         blockIndent = header.Groups["n"].Success ? keyIndent + (header.Groups["n"].Value[0] - '0') : -1;
+                        lines[k] = "";
                         continue;
                     }
                     var single = Regex.Match(lines[k], SingleLine);
@@ -1152,6 +1157,8 @@ internal static class GenerateTypologyToolTests
                 // leaves a `{`, `(` or `$(` group open is joined up to the group's closing line, each newline inside it read as `;` (none after a line
                 // already ending in `;`, `{` or `(`), so a pipe or guard on the closing line counts. A `case` pattern's `)`
                 // is not parsed (the step has none).
+                // P3-60: ShellOnly blanks every block header line, so no header is excluded from the join here any more
+                // (a `run: |` line inside a block is shell and ends in a pipe).
                 var logical = new List<(string Line, bool Open)>();
                 var pending = "";
                 var groupDepth = 0;
@@ -1167,7 +1174,7 @@ internal static class GenerateTypologyToolTests
                         else if (c is ')' or '}' && groupDepth > 0) groupDepth--;
                     }
                     if (trimmed.EndsWith('\\')) { pending += trimmed[..^1] + " "; continue; }
-                    if (!Regex.IsMatch(trimmed, @"^\s*(?:-\s+)?run:\s*\|$") && (trimmed.EndsWith('|') || trimmed.EndsWith("&&", StringComparison.Ordinal) || trimmed.EndsWith("|&", StringComparison.Ordinal)))
+                    if (trimmed.EndsWith('|') || trimmed.EndsWith("&&", StringComparison.Ordinal) || trimmed.EndsWith("|&", StringComparison.Ordinal))
                     {
                         pending += trimmed + " ";
                         continue;
@@ -1221,10 +1228,14 @@ internal static class GenerateTypologyToolTests
                             // P3-48: `|| :` guards as `|| true` does; any other or-list does not.
                             // P3-58: inside an and-list any other or-list keeps the walk going (safe side: its own status is
                             // not read), so the pipe or guard after the group still decides.
+                            // P3-60: so does any other or-list after the grep inside an enclosing group (`{ grep x || echo; } |
+                            // cut`): the walk goes on as in an and-list (a `;` and another command drop it), so the pipe or
+                            // guard after the group, or after a substitution's assignment, decides.
                             if (c == '|' && next == '|')
                             {
                                 guarded = Regex.IsMatch(line[(i + 2)..], @"^\s*(?:true(?![\w-])|:(?![^\s;)}&|]))");
-                                if (guarded || !andList) break;
+                                if (guarded || (!andList && enclosing == 0)) break;
+                                andList = true;
                                 i++;
                                 continue;
                             }
