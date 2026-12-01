@@ -509,20 +509,25 @@ internal static class StdoutFailureToolTests
             var verifyPath = Path.Combine(root, "scripts", "verify.ps1");
             var verify = File.Exists(verifyPath) ? File.ReadAllText(verifyPath).ReplaceLineEndings("\n") : "";
             // P5-47 b: read on the job blocks (from the "  <job>:" line to the next line indented at most two spaces).
+            // P5-49: whitespace-only lines are blank (YAML), so one inside a run: | block scalar never ends the job block.
             static string JobBlock(string workflow, string job)
             {
                 var lines = workflow.Split('\n');
                 var start = Array.IndexOf(lines, "  " + job + ":");
                 if (start < 0 || Array.LastIndexOf(lines, "  " + job + ":") != start) return "";
-                var end = Array.FindIndex(lines, start + 1, line => line.Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
+                var end = Array.FindIndex(lines, start + 1, line => line.Trim().Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
                 return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
             }
-            static string Reach(string workflow)
+            // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside"
+            // when a job outside the three named blocks runs it); false is the P5-47 block-only reach, the self-test mutant.
+            static string Reach(string workflow, bool wholeFileCount = true)
             {
                 var core = JobBlock(workflow, "core");
                 var windows = JobBlock(workflow, "core-windows");
                 var portable = JobBlock(workflow, "ifc-portable");
                 var wrong = new List<string>();
+                const string McpRelease = "tests/mcp/bin/Release";
+                if (wholeFileCount && Count(workflow, McpRelease) != Count(core, McpRelease) + Count(windows, McpRelease) + Count(portable, McpRelease)) wrong.Add("outside");
                 if (!core.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(core, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windows.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windows, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portable.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portable, "verify.ps1") != 0
@@ -543,6 +548,35 @@ internal static class StdoutFailureToolTests
             Check(Reach(plantedRenamed) == "core" && Reach(plantedInside) == "ifc-portable",
                 "P5-47: block-anchored reach self-test: a renamed core job reds core, a verify.ps1 step planted at the end of the ifc-portable block reds ifc-portable | "
                 + Reach(plantedRenamed) + " / " + Reach(plantedInside));
+
+            // P5-49 a: block scalars. A whitespace-only line (column 0 included) inside a run: | block is scalar content and
+            // does not end the job block. Stated limit: a non-empty column-0 line ends a YAML block scalar (it cannot be its
+            // content), so JobBlock ends the job there too, as YAML does; a column-0 '#' line stays inside (P5-47 rule).
+            const string ScalarJobs = "jobs:\n  scalar-job:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          echo one\n\n  \n \n"
+                + "          echo two\n      - name: after-scalar\n  next-job:\n    runs-on: macos-latest\n";
+            var scalarBlock = JobBlock(ScalarJobs, "scalar-job");
+            Check(scalarBlock.Contains("\n      - name: after-scalar\n", StringComparison.Ordinal) && !scalarBlock.Contains("next-job", StringComparison.Ordinal),
+                "P5-49: JobBlock self-test: a planted run: | block holding empty and whitespace-only lines (two spaces, one space) keeps the job block"
+                + " to its next job | block " + JsonSerializer.Serialize(Short(scalarBlock)));
+            const string ColumnZero = "jobs:\n  column-zero:\n    steps:\n      - run: |\n          echo one\ntop-level: 1\n          echo two\n";
+            Check(JobBlock(ColumnZero, "column-zero") == "  column-zero:\n    steps:\n      - run: |\n          echo one\n",
+                "P5-49: JobBlock stated limit, self-tested: a non-empty column-0 line after a planted run: | block ends the job block (YAML ends the"
+                + " scalar there) | block " + JsonSerializer.Serialize(JobBlock(ColumnZero, "column-zero")));
+            const string ReleaseLine = "\n          tests_dll=\"$PWD/tests/mcp/bin/Release/";
+            var plantedBlank = Count(ci, ReleaseLine) == 1 ? ci.Replace(ReleaseLine, "\n  " + ReleaseLine, StringComparison.Ordinal) : "";
+            Check(plantedBlank.Length > 0 && Reach(plantedBlank).Length == 0,
+                "P5-49: a two-space whitespace-only line planted in the ifc-portable section 9 run: | block before its tests/mcp/bin/Release line"
+                + " keeps the reach | wrong: " + Reach(plantedBlank));
+
+            // P5-49 b: the whole-file tests/mcp/bin/Release count is kept beside the block reach.
+            const string ExtraMcp = "\n  extra-mcp:\n    runs-on: macos-latest\n    steps:\n      - run: dotnet tests/mcp/bin/Release/net8.0/Bim.Mcp.Tests.dll\n";
+            var plantedMcp = Count(ci, PortableLine) == 1 ? ci.Replace(PortableLine, ExtraMcp + "  ifc-portable:\n", StringComparison.Ordinal) : "";
+            Check(plantedMcp.Length > 0 && Reach(plantedMcp) == "outside",
+                "P5-49: whole-file reach self-test: a planted extra job outside the named blocks running tests/mcp/bin/Release (no verify.ps1)"
+                + " reds the reach as outside | wrong: " + Reach(plantedMcp));
+            Check(plantedMcp.Length > 0 && Reach(plantedMcp, wholeFileCount: false).Length == 0 && Reach(plantedExtra).Length == 0,
+                "P5-49: whole-file reach mutant: the P5-47 block-only reach does not red that planted job, and the P5-47 planted verify.ps1 job"
+                + " still does not red the reach (no tests/mcp/bin/Release in it) | block-only: " + Reach(plantedMcp, wholeFileCount: false));
 
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
