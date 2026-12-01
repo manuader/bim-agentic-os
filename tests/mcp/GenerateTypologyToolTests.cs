@@ -977,8 +977,8 @@ internal static class GenerateTypologyToolTests
             // it (after the whole pipeline as well), and any other `||`, `;`, `&&`, `&` or the line end stops it (2>&1 is a
             // redirection). P3-46 limits, both on the safe side: only a literal `|| true` counts as a guard, and a grep on a
             // backslash-continued line counts as unguarded.
-            // P3-48: continued lines are joined before the scan (a trailing backslash, `|`, `|&`, `||` or `&&`; not a YAML
-            // `run:` block header, P3-56: `|` with or without a YAML comment), so a grep on the next line of a pipeline is checked and a guard on the next line counts; a
+            // P3-48: continued lines are joined before the scan (a trailing backslash, `|`, `|&`, `||` or `&&`; P3-62:
+            // ShellOnly blanks every block header line before the join, so no header's `|` is joined), so a grep on the next line of a pipeline is checked and a guard on the next line counts; a
             // continuation left open at the end counts as unguarded. `&>`, `&>>`, `>&`, `<&` and `|&` do not stop the walk
             // (`|&` is a pipe, before or after the grep). `|| :` guards as `|| true` does; any other or-list does not.
             // P3-50: see Mask and the join below (quoting across lines, multi-line groups, the run block header only).
@@ -1150,15 +1150,15 @@ internal static class GenerateTypologyToolTests
             {
                 var bare = 0;
                 // P3-48: masked lines are joined into logical lines first: a trailing backslash (dropped) or a trailing
-                // `|`, `|&` or `&&` (bare pipe, or-list, and-list; `||` included) continues onto the next line, except a
-                // YAML block scalar header (`run: |`). A continuation left open at the end of the text is marked open.
-                // P3-50: the text is masked whole (quoting across lines); only a YAML `run: |` line is excluded from the
-                // join (P3-54: the `|-`, `|+` and `>` headers ShellOnly recognises do not end in `|`); and a line that
-                // leaves a `{`, `(` or `$(` group open is joined up to the group's closing line, each newline inside it read as `;` (none after a line
+                // `|`, `|&` or `&&` (bare pipe, or-list, and-list; `||` included) continues onto the next line. A
+                // continuation left open at the end of the text is marked open.
+                // P3-50: the text is masked whole (quoting across lines), and a line that leaves a `{`, `(` or `$(` group
+                // open is joined up to the group's closing line, each newline inside it read as `;` (none after a line
                 // already ending in `;`, `{` or `(`), so a pipe or guard on the closing line counts. A `case` pattern's `)`
                 // is not parsed (the step has none).
-                // P3-60: ShellOnly blanks every block header line, so no header is excluded from the join here any more
-                // (a `run: |` line inside a block is shell and ends in a pipe).
+                // P3-60 / P3-62: ShellOnly blanks every block header line before the join (every header form, with or
+                // without a trailing `|`), so the join reads no header and treats every remaining line alike (a `run: |`
+                // line inside a block is shell and ends in a pipe, so it is joined to the next line).
                 var logical = new List<(string Line, bool Open)>();
                 var pending = "";
                 var groupDepth = 0;
@@ -1212,6 +1212,10 @@ internal static class GenerateTypologyToolTests
                         // P3-56: andList is set at a `&&` after the grep inside an enclosing group: bash -e ignores the
                         // grep's failure there, so it reaches the pipe or guard after the group only when the and-list
                         // ends the group; a `;` followed by another command in the group drops it.
+                        // P3-62: despite its name, andList is also set at an or-list other than or-true after the grep
+                        // (P3-58 after an and-list, P3-60 inside an enclosing group): in every case it means the walk goes
+                        // on to the group's end, where the pipe or guard after the group decides, and a `;` followed by
+                        // another command in the group drops the grep.
                         var andList = false;
                         for (var i = grep.Index + 4; i < line.Length; i++)
                         {
