@@ -3266,8 +3266,8 @@ try {
             }
             if ($p431 -lt 0) { return "no '# P4-31: ' line in the leading comment block" }
             if ($every.Count -ne 1 -or $every[0] -ne $leading.Count - 1) { return "leading comment block has $($every.Count) '# Every ' lines at $(@($every | ForEach-Object { $_ + 1 }) -join ',') (want 1, line $($leading.Count), the line above param)" }
-            $width = Get-P446HeaderWidth $Lines $Width
-            if ($width.First -ne $p431 -or $width.End -ne $every[0]) { return "P4 header section bounds $($width.First + 1)..$($width.End) (want $($p431 + 1)..$($every[0]))" }
+            $section = Get-P446HeaderWidth $Lines $Width
+            if ($section.First -ne $p431 -or $section.End -ne $every[0]) { return "P4 header section bounds $($section.First + 1)..$($section.End) (want $($p431 + 1)..$($every[0]))" }
             return ''
         }
         # P4-48: appends one '- packaging: <text>' line to a step summary file (GitHub keeps $env:GITHUB_STEP_SUMMARY with the
@@ -4069,8 +4069,8 @@ try {
             $p449In = { param($Node) $p = $Node.Parent; while ($p -and $p -isnot [Management.Automation.Language.FunctionDefinitionAst]) { $p = $p.Parent }; if ($p) { $p.Name } else { '<script>' } }
             $p449Calls = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and @('Get-P446HeaderWidth', 'Get-P448BoundsMismatch', 'Get-P449WideLeading') -ccontains $n.GetCommandName() }, $true))
             $p449Named = @($p449Calls | Where-Object {
-                $last = $_.CommandElements[$_.CommandElements.Count - 1]
-                $last -is [Management.Automation.Language.VariableExpressionAst] -and ($last.VariablePath.UserPath -ceq 'p449Width' -or ($last.VariablePath.UserPath -ceq 'Width' -and (& $p449In $_) -cne '<script>'))
+                $p449Last = $_.CommandElements[$_.CommandElements.Count - 1]
+                $p449Last -is [Management.Automation.Language.VariableExpressionAst] -and ($p449Last.VariablePath.UserPath -ceq 'p449Width' -or ($p449Last.VariablePath.UserPath -ceq 'Width' -and (& $p449In $_) -cne '<script>'))
             })
             $p449Assigned = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and @('p449Width', 'p445Width') -contains $n.Left.VariablePath.UserPath }, $true) | ForEach-Object { "$($_.Left.VariablePath.UserPath)=$($_.Right.Extent.Text)" }) -join ','
             $p449WidthPin = "parse $(@($p449Errors).Count) width calls $($p449Calls.Count) named $($p449Named.Count) assigned $p449Assigned"
@@ -4081,7 +4081,7 @@ try {
             $p449ReaderPin = "leading tests in $p449Starts; readers $($p449Users.Count) of $($p449Readers.Count)"
             Assert ($p449ReaderPin -ceq 'leading tests in Get-P448Leading; readers 4 of 4') "P4-49: one leading-block reader shared by the header readers: $p449ReaderPin (want leading tests in Get-P448Leading; readers 4 of 4)"
             $p449Prints = @($p449Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-Host' -and @($n.FindAll({ param($m) $m -is [Management.Automation.Language.VariableExpressionAst] -and @('p448Summary', 'p449Published') -ccontains $m.VariablePath.UserPath }, $true)).Count -gt 0 }, $true))
-            $p449Plain = @($p449Prints | Where-Object { $p = $_.Parent; while ($p -and $p -isnot [Management.Automation.Language.TryStatementAst] -and $p -isnot [Management.Automation.Language.IfStatementAst]) { $p = $p.Parent }; $p -is [Management.Automation.Language.TryStatementAst] })
+            $p449Plain = @($p449Prints | Where-Object { $p449Up = $_.Parent; while ($p449Up -and $p449Up -isnot [Management.Automation.Language.TryStatementAst] -and $p449Up -isnot [Management.Automation.Language.IfStatementAst]) { $p449Up = $p449Up.Parent }; $p449Up -is [Management.Automation.Language.TryStatementAst] })
             $p449PrintPin = "prints $($p449Prints.Count) not under an if $($p449Plain.Count)"
             Assert ($p449PrintPin -ceq 'prints 1 not under an if 1') "P4-49: the P4-48 bounds line is printed once on every run: $p449PrintPin (want prints 1 not under an if 1)"
             $p449Stated = Get-P447Paragraph ([IO.File]::ReadAllLines($PSCommandPath)) 'P4-49'
