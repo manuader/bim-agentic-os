@@ -746,6 +746,21 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the cap note states [" + capNote + "] then [(and 50 per job] on its next line from the constant AnnotationCap, every line within "
                     + ColumnWidth.ToString(CultureInfo.InvariantCulture) + " columns",
                 string.Join(", ", capNoteLines.Select(l => l.Length.ToString(CultureInfo.InvariantCulture))));
+            // P3-59: the cap note says where job logs come from (verbatim, across its line breaks), and every comment line
+            // of this P3-29 section (from its first comment to the 2f comment) fits ColumnWidth.
+            const string LogsNote = "job logs come through actions/jobs/{id}/logs";
+            var capNoteText = string.Join(" ", capNoteLines.Select(l => l.Trim().TrimStart('/').Trim()));
+            Check(capNoteText.Contains(LogsNote, StringComparison.Ordinal) && !capNoteText.Contains("cannot be downloaded", StringComparison.Ordinal),
+                "P3-29 seam hygiene: the cap note says [" + LogsNote + "] and no longer that logs cannot be downloaded", capNoteText);
+            var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
+            var sectionStart = Array.FindIndex(fileLines, l => l.TrimStart().StartsWith("// P3-29: SeamHygiene for the Action<string>", StringComparison.Ordinal));
+            var sectionEnd = sectionStart < 0 ? -1 : Array.FindIndex(fileLines, sectionStart, l => l.TrimStart().StartsWith("// 2f. MCP audit_verify", StringComparison.Ordinal));
+            var wideComments = sectionEnd < 0 ? Array.Empty<string>() : Enumerable.Range(sectionStart, sectionEnd - sectionStart)
+                .Where(i => fileLines[i].TrimStart().StartsWith("//", StringComparison.Ordinal) && fileLines[i].Length > ColumnWidth)
+                .Select(i => "line " + (i + 1).ToString(CultureInfo.InvariantCulture) + ": " + fileLines[i].Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+            Check(sectionEnd - sectionStart > 500 && wideComments.Length == 0,
+                "P3-29 seam hygiene: every comment line of the P3-29 section fits ColumnWidth (" + ColumnWidth.ToString(CultureInfo.InvariantCulture) + " columns)",
+                "section lines " + (sectionEnd - sectionStart).ToString(CultureInfo.InvariantCulture) + ", wider [" + string.Join(", ", wideComments) + "]");
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -779,9 +794,16 @@ internal static class InternalErrorDelegationTests
                 ("run: dotnet build tests/cli --configuration Release --warnaserror", 0, "a build, not a run"),
                 ("run: dotnet run --project tests/cli-extra", 0, "another project"),
                 ("run: dotnet run --project \"$CLI_TESTS\" --configuration Release", 0, "named limit CliInvocationKeys: a variable is not read"),
+                ("run: dotnet test --project tests/cli --configuration Release", 1, "dotnet test"),
+                ("run: dotnet run --project tests/cli/ --configuration Release", 1, "a trailing slash"),
+                ("run: dotnet run --project tests\\cli\\Bim.Cli.Tests.csproj --configuration Release", 1, "a backslash path"),
+                ("run: dotnet run --project .\\tests\\cli --configuration Release", 0, "named limit CliInvocationKeys: a .\\ prefix is not read"),
+                ("run: |\n          dotnet run --configuration Release \\\n            --project tests/cli", 0,
+                    "named limit CliInvocationKeys: a command split over lines, --project on an indented continuation line, is not counted"),
+                ("# the core job's gate is scripts/verify.ps1", 1, "named limit CliInvocationKeys, an over-count: a scripts/verify.ps1 mention in a YAML comment is counted"),
             })
             {
-                Check(CliSteps(step) == expected, "P3-29 seam hygiene self-test: CliSteps counts [" + step + "] as " + expected.ToString(CultureInfo.InvariantCulture) + " tests/cli step (" + why + ")",
+                Check(CliSteps(step) == expected, "P3-29 seam hygiene self-test: CliSteps counts [" + step.Replace("\n", "\\n", StringComparison.Ordinal) + "] as " + expected.ToString(CultureInfo.InvariantCulture) + " tests/cli step (" + why + ")",
                     CliSteps(step).ToString(CultureInfo.InvariantCulture));
                 selfTests++;
             }
@@ -801,6 +823,8 @@ internal static class InternalErrorDelegationTests
             // P3-53: plus 1 replacement-piece tie pin and 1 changed-string self-test of that tie: 1193. P3-55: plus 1
             // swapped-Replace-lines self-test and 1 PlainLiteralPieces named-limit self-test of the tie: 1195. P3-57: plus 2
             // PlainLiteralPieces self-tests (escaped quote, escaped backslash) and 6 CliSteps self-tests: 1203.
+            // P3-59: plus 6 CliSteps self-tests (dotnet test, trailing slash, backslash path, .\ prefix, split command, YAML
+            // comment over-count): 1209.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -926,7 +950,7 @@ internal static class InternalErrorDelegationTests
                 Check(MethodBody(header), "P3-29 seam hygiene self-test: named limit StarOperand: MethodBody reads [" + header + "] as a method header", header);
                 selfTests++;
             }
-            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 && selfTests == 1203, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 && selfTests == 1209, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-43: the balancing-group header regexes (initializer arguments, leading attribute sections) carry a match
             // timeout, so a pathological header fails the check with RegexMatchTimeoutException instead of hanging it.
             // P3-45: so does every regex InBlockLambda and MethodBody use (the lambda/anonymous-method header, the
