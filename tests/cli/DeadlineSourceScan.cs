@@ -569,15 +569,7 @@ internal static class DeadlineSourceScan
         var results = new List<(string Label, string Problem)>();
 
         var chain = Read("C", "B", "C.Top();\nstatic class C\n{\n    static void Top() { A(); A(); }\n    static void A()\n    {\n        B();\n        // B(); a call in a comment\n        var s = \"B();\";\n        B();\n    }\n    static void B() { }\n}\n");
-        // P1-55: the mask's format clause reader's own self-tests are folded into this entry (the entry count is pinned).
-        var formatTests = FormatClauseSelfTests();
-        var formatProblems = new List<string>();
-        if (formatTests.Count != FormatClauseEntries) formatProblems.Add("FormatClauseSelfTests has " + N(formatTests.Count) + " entries, wanted " + N(FormatClauseEntries));
-        formatProblems.AddRange(formatTests.Where(test => test.Problem.Length > 0).Select(test => "P1-55 format clause self-test: " + test.Label + ": " + test.Problem));
-        var chainExpect = Expect(chain, 4, null);
-        if (chainExpect.Length > 0) formatProblems.Insert(0, chainExpect);
-        results.Add(("a block-bodied chain: B twice per A, A twice per top-level run (calls in a comment or literal not counted); P1-55: the mask's format clause reading holds (FormatClauseSelfTests)",
-            string.Join("; ", formatProblems)));
+        results.Add(("a block-bodied chain: B twice per A, A twice per top-level run (calls in a comment or literal not counted)", Expect(chain, 4, null)));
         var headers = string.Join(" | ", chain.Blocks.Select(block => block.Header));
         results.Add(("SourceBlocks reads the block headers of a block-bodied chain",
             headers == "static class C | static void Top() | static void A() | static void B()" ? "" : "headers " + headers));
@@ -616,8 +608,9 @@ internal static class DeadlineSourceScan
         return results;
     }
 
-    // P1-55: the format clause reader's self-tests (StripCode, CodeMask, MemberBody(raw: true)), run from the first
-    // CallChainSelfTests entry (whose entry count P1-54 pins). Each entry: its label and "" when it holds.
+    // P1-55: the format clause reader's self-tests (StripCode, CodeMask, MemberBody(raw: true)). Each entry: its label and
+    // "" when it holds. P1-58: RevitCommandDeadlineTests (FormatClauseCaller) calls them and pins their count; they are no
+    // longer folded into the first CallChainSelfTests entry.
     // A raw hole's format clause may not hold a quote: C# reports the hole unclosed there (CS8076, measured by the P10-61
     // build in CI run 46467918559: a lone quote, two quotes, and three quotes in a four-quote literal each failed the
     // build), so the reader takes the hole as unclosed: the rest of the source is literal text, a member around it has no
@@ -628,7 +621,15 @@ internal static class DeadlineSourceScan
     // pins are unchanged), so the text after it is read as code. That is fail closed for the ban and count pins (a call
     // there is seen and flagged or counted); a presence pin could be met by that format text, which compiles only with a
     // value named global in scope.
-    const int FormatClauseEntries = 9;
+    // P1-58: a one-dollar raw literal ($""" with a single-brace hole) takes the same reader path as $$: its hole is read by
+    // the same rawHole branch, so a quote in its format clause leaves the hole unclosed too. That quote case is not
+    // compiled (it cannot build; P10-61 measured CS8076 for $$ only), so the shared path is stated and self-tested (the
+    // one-dollar strip and mask equal the $$ ones); a compiled probe measures the one-dollar raw format clause without a
+    // quote ($"""{echo:ab}""" formats with "ab", and the reader ends the hole at its '}').
+    // P1-58: the unclosed raw hole leaves a synthetic tail in StripCode's output: Hole appends the '}' and the literal its
+    // closing '"', neither in the source (the source ends inside the format clause). The '}' only balances the hole's own
+    // '{', so it never closes a member: MemberBody on that StripCode output still finds no body (fail closed, self-test).
+    // CodeMask and MemberBody(raw: true) read marks at source positions and see no tail.
     const string Alias55 = "alias";
 
     sealed class EchoFormat55 : IFormattable
@@ -675,6 +676,8 @@ internal static class DeadlineSourceScan
             DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) is { } body && body.EndsWith(";\n}", StringComparison.Ordinal) && !body.Contains("N()", StringComparison.Ordinal)
                 ? "" : "body '" + Shown(DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) ?? "null") + "'"));
 
+        // P1-58: a local named global is intentional: it is the value C# reads before the format colon in {global::...}
+        // (the probe needs it in scope to compile); do not rename it.
         var global = new EchoFormat55();
         var colon = $"{global::DeadlineSourceScan.Alias55}";
         var parenthesised = $"{(global::DeadlineSourceScan.Alias55)}";
@@ -684,6 +687,29 @@ internal static class DeadlineSourceScan
         results.Add(("limit, global:: in a hole: the reader keeps it as code (P1-41), so a call after it is seen by a ban pin (fail closed) where C# reads format text",
             StripCode(scanned) == "var s = \"{global::X.Y()}\";" && CodeMask(scanned).Contains("global::X.Y()", StringComparison.Ordinal)
                 ? "" : "strip '" + StripCode(scanned) + "', mask '" + CodeMask(scanned) + "'"));
+
+        // P1-58: the one-dollar raw literal shares the $$ path (stated above): with a quote in its format clause the strip
+        // and mask equal the $$ literal's; without one, the compiled probe and the reader agree the clause ends at '}'.
+        var twoDollar = "var t = $$" + Q3 + "{{y:a\"b}}" + Q3 + ";\nB();\n";
+        var oneDollar = "var t = $" + Q3 + "{y:a\"b}" + Q3 + ";\nB();\n";
+        var oneMask = CodeMask(oneDollar);
+        var oneRest = oneMask[oneDollar.IndexOf(':', StringComparison.Ordinal)..];
+        var echo = new EchoFormat55();
+        var oneProbe = $"""{echo:ab}""";
+        var oneClosed = "var t = $" + Q3 + "{echo:ab}" + Q3 + ";\nB();\n";
+        results.Add(("a one-dollar raw literal shares the $$ reader path: a quote in its format clause leaves the hole unclosed (strip and mask as the $$ literal's); without a quote the clause ends at '}' (compiled probe, expected [ab])",
+            StripCode(oneDollar) == StripCode(twoDollar) && oneMask.Length == oneDollar.Length && oneRest.All(c => c is ' ' or '\n') && oneRest.Count(c => c == '\n') == 2
+                && oneProbe == "[ab]" && StripCode(oneClosed) == "var t = \"{echo}\";\nB();\n"
+                ? "" : "strip '" + Shown(StripCode(oneDollar)) + "' vs '" + Shown(StripCode(twoDollar)) + "', mask '" + Shown(oneMask) + "', probe " + oneProbe + ", closed strip '" + Shown(StripCode(oneClosed)) + "'"));
+
+        // P1-58: the synthetic tail: StripCode ends an unclosed raw hole with a '}' and '"' the source does not hold, and
+        // that '}' does not close the member around it (MemberBody on the StripCode output is null, as raw: true is).
+        var tailed = StripCode(twoDollar);
+        var memberStrip = StripCode(quoted);
+        results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
+            tailed == "var t = \"{y\n\n}\"" && !twoDollar.EndsWith("}\"", StringComparison.Ordinal) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
+                && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null
+                ? "" : "strip '" + Shown(tailed) + "', member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "'"));
         return results;
     }
 

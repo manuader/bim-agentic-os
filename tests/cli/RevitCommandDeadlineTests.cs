@@ -2408,6 +2408,7 @@ internal static class RevitCommandDeadlineTests
         var scan = File.Exists(scanPath) ? File.ReadAllText(scanPath) : "";
         var home = CallChainHomeProblems(self, scan);
         check(home.Length == 0, "P1-52 static: the call-chain reader (SourceBlocks, ContextAt, CallRuns) lives once in DeadlineSourceScan.cs with its limits stated (delegates, goto, partial types, object initialisers)", home);
+        FormatClauseCaller(scan, check);
         foreach (var (label, mutantSelf, mutantScan) in new[]
         {
             ("a SourceBlocks copy left here", self + "\nstatic class G { static List<SourceBlock> SourceBlocks(string mask) => new(); }\n", scan),
@@ -2436,6 +2437,29 @@ internal static class RevitCommandDeadlineTests
         check(WriteListProblem(DeadlineWrites.Append("Console.WriteLine(extra);").ToArray(), DeadlineWarningLines).Length > 0,
             "P1-52 write list mutation self-test: a fourth known write while DeadlineWarningLines stays " + N(DeadlineWarningLines) + " is flagged", "no problem flagged");
         LinkWarningReach(self, cliProgram, d, check);
+    }
+
+    // P1-58: the format clause reader's self-tests (DeadlineSourceScan.FormatClauseSelfTests) have their own caller and
+    // count pin here, no longer folded into CallChainSelfTests entry 1 (P1-55 folded them there to keep that entry count):
+    // the 9 P1-55 entries, a one-dollar raw literal's shared hole path and the unclosed raw hole's synthetic tail (11).
+    // CallChainSelfTests entry 1 drops its P1-55 suffix (its count pin, 12 since P1-57, is unchanged), and the compiled
+    // probe's local named global carries a comment saying it is intentional.
+    static void FormatClauseCaller(string scan, Action<bool, string, string> check)
+    {
+        var formatTests = DeadlineSourceScan.FormatClauseSelfTests();
+        check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries (9 P1-55 quote, control, MemberBody and global:: cases; the one-dollar raw literal's shared path; the synthetic tail)", N(formatTests.Count) + " entries");
+        foreach (var (label, problem) in formatTests)
+            check(problem.Length == 0, "P1-55 format clause self-test: " + label, problem);
+        var first = DeadlineSourceScan.CallChainSelfTests().Select(test => test.Label).FirstOrDefault() ?? "";
+        check(first.StartsWith("a block-bodied chain", StringComparison.Ordinal) && !first.Contains("P1-55", StringComparison.Ordinal) && !first.Contains("FormatClauseSelfTests", StringComparison.Ordinal),
+            "P1-58 static: CallChainSelfTests entry 1 is the block-bodied chain alone (no P1-55 format clause suffix; FormatClauseSelfTests has its own caller)", first);
+        var lines = scan.ReplaceLineEndings("\n").Split('\n');
+        var at = Array.FindIndex(lines, line => line.Trim() == "var global = new EchoFormat55();");
+        var start = at;
+        while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
+        var above = at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim()));
+        check(above.Contains("intentional", StringComparison.Ordinal),
+            "P1-58 stated: the compiled probe's local named global in FormatClauseSelfTests has a comment above it saying it is intentional", at < 0 ? "declaration not found" : "comment above: '" + above + "'");
     }
 
     // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
