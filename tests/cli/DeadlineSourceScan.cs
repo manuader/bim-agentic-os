@@ -601,6 +601,18 @@ internal static class DeadlineSourceScan
             Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        Action f = B;\n        f();\n        f();\n    }\n    static void B() { }\n}\n"), 0, "is used without a call")));
         results.Add(("limit, delegate: a call in a lambda handed to another method is named, not followed",
             Expect(Read("C", "B", Top + "    static void A(bool x)\n    {\n        Twice(() => B());\n    }\n    static void Twice(Action f) { f(); f(); }\n    static void B() { }\n}\n"), 0, "is in a loop or lambda")));
+        // P1-57: the partial-type and object-initialiser limits, as measured. A type is the name in its block header, so
+        // two blocks of one partial type in one file are one type by name: calls from either block are counted.
+        results.Add(("limit, partial type: two blocks of one partial class are read as one type by name (A twice in one block, B once per A in the other)",
+            Expect(Read("C", "B", "C.Top();\npartial class C\n{\n    static void Top()\n    {\n        A();\n        A();\n    }\n}\npartial class C\n{\n    static void A()\n    {\n        B();\n    }\n    static void B() { }\n}\n"), 2, null)));
+        // An object initialiser's '{' opens a nested block whose header is the expression before it (here ending in the
+        // constructor's ')', still no method: the '=' before it), so each call in it counts once, not as a loop.
+        var initialiser = Read("C", "B", "C.Top();\nstatic class C\n{\n    static void Top()\n    {\n        var o = new P(0) { X = B(), Y = B() };\n    }\n    static int B() => 1;\n}\n");
+        var initialiserHeaders = string.Join(" | ", initialiser.Blocks.Select(block => block.Header));
+        var initialiserExpect = Expect(initialiser, 2, null);
+        results.Add(("limit, object initialiser: calls in an object initialiser read as in a nested block, each counted once",
+            initialiserExpect.Length > 0 ? initialiserExpect
+                : initialiserHeaders == "static class C | static void Top() | var o = new P(0)" ? "" : "headers " + initialiserHeaders));
         return results;
     }
 
