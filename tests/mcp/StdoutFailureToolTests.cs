@@ -578,6 +578,40 @@ internal static class StdoutFailureToolTests
                 "P5-49: whole-file reach mutant: the P5-47 block-only reach does not red that planted job, and the P5-47 planted verify.ps1 job"
                 + " still does not red the reach (no tests/mcp/bin/Release in it) | block-only: " + Reach(plantedMcp, wholeFileCount: false));
 
+            // P5-51 a: the P5-41 header names the whole-file count beside the blocks (no "only by job blocks" sentence left).
+            Check(!p541.Contains("not by whole-file counts", StringComparison.Ordinal)
+                && p541.Contains("P5-49: beside the blocks, the whole-file tests/mcp/bin/Release count of ci.yml must equal the sum over the three blocks", StringComparison.Ordinal)
+                && p541.Contains("P5-51: that count skips ci.yml comment lines", StringComparison.Ordinal)
+                && p541.Contains("Unread, stated: tab-indented and one-line (flow) job forms", StringComparison.Ordinal),
+                "P5-51: the P5-41 header no longer says ci.yml is read only on job blocks: it names the P5-49 whole-file tests/mcp/bin/Release"
+                + " count, its comment-line rule and the unread job forms | " + Short(p541));
+
+            // P5-51 b: comment lines are not counted (both sides); a '#' after content on a line is counted (fails closed).
+            var plantedComment = ci.Length > 0 ? "# P5-51 planted: tests/mcp/bin/Release named in a comment line\n" + ci : "";
+            Check(plantedComment.Length > 0 && Reach(plantedComment).Length == 0,
+                "P5-51: whole-file count self-test: a comment line naming tests/mcp/bin/Release outside the named blocks keeps the reach"
+                + " | wrong: " + Reach(plantedComment));
+            var plantedTrailing = Count(ci, "\njobs:\n") == 1 ? ci.Replace("\njobs:\n", "\njobs: # tests/mcp/bin/Release\n", StringComparison.Ordinal) : "";
+            Check(plantedTrailing.Length > 0 && Reach(plantedTrailing) == "outside",
+                "P5-51: stated limit, self-tested: a '#' comment after content on a line is still counted, so a hit there reds the reach as"
+                + " outside (fails closed) | wrong: " + Reach(plantedTrailing));
+
+            // P5-51 c: a column-0 '#' line after a run: | block (YAML: a comment line, the scalar ends) keeps the job block.
+            const string HashJobs = "jobs:\n  hash-job:\n    steps:\n      - run: |\n          echo one\n# column-0 comment\n"
+                + "      - name: after-hash\n  next-job:\n    runs-on: macos-latest\n";
+            var hashBlock = JobBlock(HashJobs, "hash-job");
+            Check(hashBlock.Contains("\n# column-0 comment\n      - name: after-hash\n", StringComparison.Ordinal) && !hashBlock.Contains("next-job", StringComparison.Ordinal),
+                "P5-51: JobBlock self-test: a column-0 '#' line after a planted run: | block keeps the job block to its next job | block "
+                + JsonSerializer.Serialize(Short(hashBlock)));
+
+            // P5-51 d: tab-indented and one-line (flow) job forms are unread: no block, so a named job written so fails closed.
+            var plantedTab = Count(ci, "\n  core:\n") == 1 ? ci.Replace("\n  core:\n", "\n\tcore:\n", StringComparison.Ordinal) : "";
+            Check(JobBlock("jobs:\n  flow-job: { runs-on: ubuntu-latest }\n", "flow-job").Length == 0
+                && JobBlock("jobs:\n\ttab-job:\n\t\truns-on: ubuntu-latest\n", "tab-job").Length == 0
+                && plantedTab.Length > 0 && Reach(plantedTab) == "core",
+                "P5-51: stated limit, self-tested: JobBlock reads no one-line (flow) or tab-indented job, so a tab-indented core job reds"
+                + " the reach as core | wrong: " + (plantedTab.Length > 0 ? Reach(plantedTab) : "<no core line>"));
+
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
                 "P5-45/P5-47: the P5-41 header states that tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords (the P5-45 duplication is gone) | " + Short(p541));
