@@ -760,8 +760,13 @@ internal static class InternalErrorDelegationTests
             const string SectionStartMarker = "// P3-29: SeamHygiene for the Action<string>", SectionEndMarker = "// 2f. MCP audit_verify";
             static (int Start, int End, string Missing) SectionBounds(string[] lines, string startMarker, string endMarker)
             {
-                var start = Array.FindIndex(lines, l => l.TrimStart().StartsWith(startMarker, StringComparison.Ordinal));
-                var end = start < 0 ? -1 : Array.FindIndex(lines, start, l => l.TrimStart().StartsWith(endMarker, StringComparison.Ordinal));
+                static bool AtMarker(string line, string marker)
+                {
+                    var text = line.TrimStart();
+                    return text.StartsWith(marker, StringComparison.Ordinal) && (text.Length == marker.Length || !(char.IsLetterOrDigit(text[marker.Length]) || text[marker.Length] == '_'));
+                }
+                var start = Array.FindIndex(lines, l => AtMarker(l, startMarker));
+                var end = start < 0 ? -1 : Array.FindIndex(lines, start, l => AtMarker(l, endMarker));
                 return (start, end, start < 0 ? "start marker [" + startMarker + "] not found" : end < 0 ? "end marker [" + endMarker + "] not found after the start marker" : "");
             }
             var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
@@ -820,7 +825,7 @@ internal static class InternalErrorDelegationTests
                 var at = Enumerable.Range(0, lines.Length).Where(i => lines[i].TrimStart().StartsWith(KeysAnchor, StringComparison.Ordinal)).ToArray();
                 var text = at.Length == 0 ? "" : string.Join(" ", lines.Skip(at[0]).TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
                     .Select(l => l.Trim().TrimStart('/').Trim()));
-                return (text, "");
+                return (text, at.Length == 1 ? "" : "anchor [" + KeysAnchor + "] " + (at.Length == 0 ? "not found" : "found " + at.Length.ToString(CultureInfo.InvariantCulture) + " times"));
             }
             foreach (var (copy, problem, how) in new[]
             {
@@ -832,7 +837,8 @@ internal static class InternalErrorDelegationTests
                     KeysNote(copy).Problem);
                 selfTests++;
             }
-            static bool CountNoteSays(string note, int count) => note.Contains("2 section-marker self-tests: " + count.ToString(CultureInfo.InvariantCulture) + ".", StringComparison.Ordinal);
+            static bool CountNoteSays(string note, int count) =>
+                System.Text.RegularExpressions.Regex.Matches(note, @":\s+(\d+)\.(?!\d)").LastOrDefault()?.Groups[1].Value == count.ToString(CultureInfo.InvariantCulture);
             foreach (var (note, says) in new[]
             {
                 ("plus 3 CliSteps self-tests and 2 section-marker self-tests: 1214. P3-63: plus 7 self-tests: 1221. A later sentence (no count).", true),
@@ -860,6 +866,8 @@ internal static class InternalErrorDelegationTests
             // YAML comment (# ... scripts/verify.ps1) is counted, an over-count the per-job check reports loudly. P3-59 and
             // P3-61: self-tests below for each. P3-61: a command split over lines whose --project sits at column 0 of its
             // continuation line is counted (the \s before --project takes the line break), a self-tested limit.
+            // P3-63: that case only arises outside a literal block scalar (a column-0 line ends a `run: |` block) or in a
+            // broken workflow.
             static int CliSteps(string text) => System.Text.RegularExpressions.Regex.Matches(text, @"\bdotnet\s+(?:run|test)\b[^\n]*?\s--project\s+[""']?(?:\./)?tests[/\\]cli(?:[/\\](?:Bim\.Cli\.Tests\.csproj)?)?(?![\w/\\.-])|(?<![\w/.-])(?:\./)?scripts/verify\.ps1\b").Count;
             var testSteps = jobStarts.Select((job, i) => (job.Name, Count: CliSteps(workflow[job.At..(i + 1 < jobStarts.Count ? jobStarts[i + 1].At : workflow.Length)]))).ToArray();
             var verifyRuns = System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(Path.Combine(root, "scripts", "verify.ps1")), @"""\$root/tests/cli""").Count;
