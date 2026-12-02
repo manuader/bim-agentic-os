@@ -763,8 +763,10 @@ internal static class InternalErrorDelegationTests
             static bool AtMarker(string line, string marker)
             {
                 var text = line.TrimStart();
+                var next = text.Length > marker.Length ? text[marker.Length] : ' ';
+                var stop = next == '.' && (text.Length == marker.Length + 1 || char.IsWhiteSpace(text[marker.Length + 1]));
                 return text.StartsWith(marker, StringComparison.Ordinal)
-                    && (text.Length == marker.Length || !(char.IsLetterOrDigit(text[marker.Length]) || text[marker.Length] is '_' or '-' or '.'));
+                    && (text.Length == marker.Length || stop || !(char.IsLetterOrDigit(next) || next is '_' or '-' or '.'));
             }
             static (int Start, int End, string Missing) SectionBounds(string[] lines, string startMarker, string endMarker)
             {
@@ -839,7 +841,10 @@ internal static class InternalErrorDelegationTests
                 : fileLines.Take(countSectionStart + 1).Append("        " + line).Concat(fileLines.Skip(countSectionStart + 1)).ToArray();
             static (string Text, string Problem) KeysNote(string[] lines)
             {
-                var at = Enumerable.Range(0, lines.Length).Where(i => AtMarker(lines[i], KeysAnchor)).ToArray();
+                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                if (missing.Length > 0)
+                    return ("", missing);
+                var at = Enumerable.Range(start, end - start).Where(i => AtMarker(lines[i], KeysAnchor)).ToArray();
                 var text = at.Length == 0 ? "" : string.Join(" ", lines.Skip(at[0]).TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
                     .Select(l => l.Trim().TrimStart('/').Trim()));
                 return (text, at.Length == 1 ? "" : "anchor [" + KeysAnchor + "] " + (at.Length == 0 ? "not found" : "found " + at.Length.ToString(CultureInfo.InvariantCulture) + " times"));
@@ -1006,9 +1011,8 @@ internal static class InternalErrorDelegationTests
             // SectionBounds self-tests (a longer marker word, an end marker before the start), 2 KeysNote anchor self-tests
             // and 2 CountNoteSays self-tests: 1221. P3-65: plus 2 SectionBounds self-tests (a marker continued by '-' or
             // '.'), 1 KeysNote longer-anchor self-test, 2 CountNoteSays self-tests, and 4 count-note anchor and 1
-            // outside-copy CountNoteOf self-tests: 1231. P3-67: plus 1 SectionBounds sentence-ending-stop self-test, 1
-            // KeysNote outside-copy self-test, 1 singular CountNoteSays self-test and 1 end-before-start CountNoteOf
-            // self-test: 1235.
+            // outside-copy CountNoteOf self-tests: 1231. P3-67: plus 1 SectionBounds sentence-ending-stop, 1 KeysNote
+            // outside-copy, 1 singular CountNoteSays and 1 end-before-start CountNoteOf self-tests: 1235.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
