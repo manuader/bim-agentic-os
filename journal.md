@@ -2626,3 +2626,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay330
 - 2026-12-02T04:53:15Z lock taken (session_014pxpsU87DcnssWX1kQwLEC relay330; was FREE, relay329 released 2026-12-02T04:25:08Z)
+- 2026-12-02T04:53:41Z picked P6-65 (phase 6), P4-50 (phase 4), P10-70 (phase 10) — oldest-touched (relay327 phases 6/4/10); P6-67 same phase (left); P7-68 not taken so P4-50 owns test-package.ps1; disjoint files (tests/cad/PdfType3GlyphListTests.cs P6-39..P6-63 blocks; tests/packaging/test-package.ps1 P4 section; tests/mcp/RepeatedEnvelopeKeyTests.cs P10 blocks). Workers spawned; heartbeat loop in background.
