@@ -604,3 +604,8 @@ Phases (board tasks done): P1 58/61 (~95 %) · P2 56/58 (~97 %) · P3 64/66 (~97
 - [ ] Nothing new required. Still pending: ADR0010/ADR0011 decision (recommended A), one -Catalogue Revit run, N21 run 3. Optional: git pull (main is now abd20493).
 Progress: 525/545 done (96.3 %; new P6-69, P4-52, P10-74). main = abd20493 (CI 46902428269 green 9/9 after one macOS capacity rerun).
 Phases (board tasks done): P1 58/61 (~95 %) · P2 56/58 (~97 %) · P3 64/66 (~97 %) · P4 51/52 (~98 %) · P5 52/54 (~96 %) · P6 67/69 (~97 %) · P7 67/69 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 72/74 (~97 %).
+
+## Relay334 (2026-12-02)
+- [ ] Nothing new required. Still pending: ADR0010/ADR0011 decision (recommended A), one -Catalogue Revit run, N21 run 3. Optional: git pull (main is now 25fd298f).
+Progress: 528/548 done (96.4 %; new P3-67, P7-70, P1-62). main = 25fd298f (CI 46932604895 green 9/9, first attempt).
+Phases (board tasks done): P1 59/62 (~95 %) · P2 56/58 (~97 %) · P3 65/67 (~97 %) · P4 51/52 (~98 %) · P5 52/54 (~96 %) · P6 67/69 (~97 %) · P7 68/70 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 72/74 (~97 %).
