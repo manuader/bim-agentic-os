@@ -1065,6 +1065,38 @@ internal static class RevitCommandDeadlineTests
         return string.Join("; ", ids.Where(id => !header.Any(line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal))).Select(id => "no '//   " + id + ": ' header line"));
     }
 
+    // P1-59: the comment lines right over the first line whose trimmed text starts with declaration, joined with single
+    // spaces (each line's '//' and outer spaces dropped, as StatedCommentProblems' CommentAbove); "" when there is none.
+    static string CommentOver(string self, string declaration)
+    {
+        var lines = self.ReplaceLineEndings("\n").Split('\n');
+        var at = Array.FindIndex(lines, line => line.Trim().StartsWith(declaration, StringComparison.Ordinal));
+        var start = at;
+        while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
+        return at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim().TrimStart('/').Trim()));
+    }
+
+    // P1-59: QuoteCut's '%' assumption, as the comment over it states it, and its signature.
+    const string QuoteCutAssumption = "assumes every '%' of the line starts a %XX escape";
+    const string QuoteCutSignature = "static int QuoteCut(string line)";
+
+    // P1-59: "" when QuoteCut, read whole with MemberText on the stripped source (its block, or an expression body),
+    // cuts at the named RetitleQuoteChars with no hard-coded 80, as StatedCommentProblems reads RetitleProblem, and the
+    // comment over it states QuoteCutAssumption.
+    static string QuoteCutProblems(string self)
+    {
+        var member = MemberText(StripCode(self.ReplaceLineEndings("\n")), QuoteCutSignature);
+        return (member.Contains("RetitleQuoteChars", StringComparison.Ordinal) && !member.Contains("80", StringComparison.Ordinal)
+                ? "" : "QuoteCut does not cut at the named RetitleQuoteChars (absent, or a hard-coded 80); ")
+            + (CommentOver(self, QuoteCutSignature).Contains(QuoteCutAssumption, StringComparison.Ordinal) ? "" : "the comment over QuoteCut does not state its assumption on every percent sign");
+    }
+
+    // P1-59: the line endings FallbackLineEndings makes %0A beyond SummaryEscape's CR and LF, as the comment over it names them.
+    const string FallbackEndingsNote = "NEL (U+0085), LS (U+2028), PS (U+2029) and FF (U+000C)";
+
+    // P1-59 (red): a check detail quoting an escaped line, unchanged for now.
+    static string AnnotationSafe(string detail) => detail;
+
     // P1-56: FailSummary's fallback line keeps raw line endings off the line through one named guard,
     // FallbackLineEndings, and through nothing else: no SummaryEscape or CliInputsSummary.Escape (the line is already
     // escaped, P1-53), no .Replace or .ReplaceLineEndings of its own; the guard is the one text below. "" when it holds.
@@ -1311,11 +1343,13 @@ internal static class RevitCommandDeadlineTests
         // the quoted line keeps it as %25 (not %2525); a raw line ending a seam line carries is still kept off the line.
         var percentFallback = FailSummary(new[] { "100%" }, ChangedTitleLine);
         var endingFallback = FailSummary(new[] { "a" }, _ => "cli-inputs stage: a\r\nb\nc");
+        // P1-59: the detail shows the escapes as text (AnnotationSafe), not as the line breaks an annotation decodes.
+        var endingDetail = AnnotationSafe(percentFallback + " | " + endingFallback.Replace("\n", "<LF>", StringComparison.Ordinal).Replace("\r", "<CR>", StringComparison.Ordinal));
         check(percentFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "::warning::cli-inputs stage: 1 FAIL: #1 100%25"
             && !percentFallback.Contains("%2525", StringComparison.Ordinal)
             && endingFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "cli-inputs stage: a%0Ab%0Ac",
             "P1-53 summary self-test: FailSummary's fallback line does not escape the already-escaped line again (a '%' FAIL name shows as %25, not %2525) and keeps raw line endings off the line",
-            percentFallback + " | " + endingFallback.Replace("\n", "<LF>", StringComparison.Ordinal).Replace("\r", "<CR>", StringComparison.Ordinal));
+            endingDetail);
         // P1-53: stated pins on this file's and DeadlineSourceScan.cs's comment lines (so a check's own literal is never
         // read as the statement): the header has a P1-51 line, the comment over RetitledPrefix names the authoritative
         // tie, the MaskPasses comment states its scope, and the cut is the named RetitleQuoteChars.
@@ -1339,7 +1373,7 @@ internal static class RevitCommandDeadlineTests
             && RetitleProblem(atCut) == ProblemHead + atCut[..RetitleQuoteChars] + "..." && !atCut[..RetitleQuoteChars].Contains('%')
             && splitFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + splitTwo[..(RetitleQuoteChars - 2)] + "...",
             "P1-56 Retitled self-test: the RetitleQuoteChars cut does not end inside a %XX escape (a cut after %2 or after % backs off before the %; a whole escape before the cut or one at it is kept)",
-            (RetitleProblem(splitTwo) ?? "null") + " | " + (RetitleProblem(splitOne) ?? "null") + " | " + splitFallback);
+            AnnotationSafe((RetitleProblem(splitTwo) ?? "null") + " | " + (RetitleProblem(splitOne) ?? "null") + " | " + splitFallback));
 
         // P1-56: the fallback's line-ending guard beside SummaryEscape: on a text without '%' and CR the two agree
         // (an LF is %0A either way); a '%' is left as CliInputsSummary.Line escaped it (SummaryEscape would make %2525)
@@ -1347,11 +1381,12 @@ internal static class RevitCommandDeadlineTests
         // FallbackEscapeProblems: the guard is one named helper, and FailSummary escapes through nothing else.
         var plainLf = FailSummary(new[] { "a" }, _ => "cli-inputs stage: a\nb");
         var crLf = FailSummary(new[] { "a" }, _ => "cli-inputs stage: a\r\nb");
+        var plainDetail = AnnotationSafe(plainLf + " | " + crLf);
         check(plainLf == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + SummaryEscape(ProblemHead + "cli-inputs stage: a\nb")
             && crLf == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "cli-inputs stage: a%0Ab"
             && SummaryEscape("a\r\nb") == "a%0D%0Ab" && percentFallback.EndsWith("100%25", StringComparison.Ordinal),
             "P1-56 summary self-test: FailSummary's fallback guard agrees with SummaryEscape on a text without '%' and CR, and differs as stated on '%' (kept) and CRLF (one %0A)",
-            plainLf + " | " + crLf);
+            plainDetail);
         var fallbackProblems = self.Length == 0 ? "not read" : FallbackEscapeProblems(self);
         check(fallbackProblems.Length == 0,
             "P1-56 static: FailSummary's fallback keeps line endings off the line through the one FallbackLineEndings guard and escapes through nothing else",
@@ -1392,6 +1427,91 @@ internal static class RevitCommandDeadlineTests
             && HeaderLineProblems("class T { }\n//   P1-52: x\n", "P1-52").Length > 0,
             "P1-56 stated pins: the file header has '//   P1-52: ', '//   P1-53: ' and '//   P1-56: ' lines (a line after the header is not one)",
             headerProblems);
+
+        // ---- P1-59: retitle escape follow-ups ----
+        // QuoteCut cuts at the named RetitleQuoteChars (read whole with MemberText, no hard-coded 80, as RetitleProblem is
+        // read) and the comment over it states its assumption on every '%'; an 80 planted in this file's QuoteCut, and in
+        // copies (block or expression body), is flagged.
+        var cutProblems = self.Length == 0 ? "not read" : QuoteCutProblems(self);
+        check(cutProblems.Length == 0,
+            "P1-59 stated pins: QuoteCut cuts at the named RetitleQuoteChars (no hard-coded 80) and the comment over it states its every-percent-starts-an-escape assumption",
+            cutProblems);
+        var plantedCuts = new (string Label, string Source)[]
+        {
+            ("80 as the cut", self.Replace("var cut = RetitleQuoteChars;", "var cut = 80;", StringComparison.Ordinal)),
+            ("80 in the back-off index", self.Replace("if (line[RetitleQuoteChars - back] == '%') cut = RetitleQuoteChars - back;", "if (line[80 - back] == '%') cut = 80 - back;", StringComparison.Ordinal)),
+        };
+        foreach (var (cutLabel, cutSource) in plantedCuts)
+            check(cutSource != self && QuoteCutProblems(cutSource).Contains("RetitleQuoteChars", StringComparison.Ordinal),
+                "P1-59 planted self-test: a hard-coded 80 in this file's QuoteCut (" + cutLabel + ") is flagged", "no problem flagged");
+        static string CutSelf(string member, bool stated) => "class T\n{\n" + (stated ? "    // QuoteCut " + QuoteCutAssumption + ".\n" : "") + member + "}\n";
+        var cutCopies = new (string Label, string Member, bool Holds)[]
+        {
+            ("a block-bodied copy (an 80 only in a literal)", "    static int QuoteCut(string line)\n    {\n        var why = \"80\";\n        return line.Length <= RetitleQuoteChars ? line.Length : RetitleQuoteChars;\n    }\n", true),
+            ("an expression-bodied copy", "    static int QuoteCut(string line) =>\n        Math.Min(line.Length, RetitleQuoteChars);\n", true),
+            ("a block-bodied copy cutting at 80", "    static int QuoteCut(string line)\n    {\n        if (line.Length <= RetitleQuoteChars) return line.Length;\n        var cut = 80;\n        return line[cut - 1] == 'x' ? cut - 1 : cut;\n    }\n", false),
+            ("an expression-bodied copy cutting at 80", "    static int QuoteCut(string line) =>\n        Math.Min(line.Length, 80);\n", false),
+        };
+        foreach (var (cutLabel, cutMember, cutHolds) in cutCopies)
+        {
+            var cutFound = QuoteCutProblems(CutSelf(cutMember, true));
+            check(cutHolds ? cutFound.Length == 0 : cutFound.Contains("RetitleQuoteChars", StringComparison.Ordinal),
+                "P1-59 stated self-test: QuoteCutProblems reads QuoteCut's whole member on " + cutLabel + (cutHolds ? " (holds)" : " (flagged)"), cutFound);
+        }
+        var unstatedCut = QuoteCutProblems(CutSelf(cutCopies[0].Member, false));
+        check(unstatedCut.Contains("does not state", StringComparison.Ordinal) && !unstatedCut.Contains("RetitleQuoteChars", StringComparison.Ordinal),
+            "P1-59 stated self-test: a QuoteCut copy without the stated assumption over it is flagged for that alone", unstatedCut);
+
+        // The assumption on a raw line (a seam line that was never escaped): a '%' that starts no escape among the last two
+        // quoted characters still backs the cut off, so the quote is at most two characters shorter; nothing else changes.
+        string RawPercentAt(int at, string after) => "cli-inputs stage: " + new string('y', at - "cli-inputs stage: ".Length) + "%" + after + new string('z', 30);
+        var (rawOne, rawTwo) = (RawPercentAt(RetitleQuoteChars - 1, "q"), RawPercentAt(RetitleQuoteChars - 2, "qq"));
+        check(QuoteCut(rawOne) == RetitleQuoteChars - 1 && QuoteCut(rawTwo) == RetitleQuoteChars - 2
+            && RetitleProblem(rawOne) == ProblemHead + rawOne[..(RetitleQuoteChars - 1)] + "..." && RetitleProblem(rawTwo) == ProblemHead + rawTwo[..(RetitleQuoteChars - 2)] + "...",
+            "P1-59 Retitled self-test: on a raw line a percent sign that starts no escape among the last two quoted characters still backs the cut off (the stated assumption; at most two characters fewer)",
+            AnnotationSafe(N(QuoteCut(rawOne)) + "/" + N(QuoteCut(rawTwo)) + " | " + (RetitleProblem(rawOne) ?? "null")));
+
+        // MemberText counts brackets on the stripped code, where a stray bracket inside an interpolated hole (in a char or
+        // string literal there, or in the hole's format clause) is gone: StripCode keeps a hole's code, reduces its literals
+        // to their quotes and drops its format text, so the depth stays balanced and an expression body ends at its own
+        // ';'. On the unstripped text the same member never closes ("").
+        const string HoleMember = "    static string? RetitleProblem(string line) =>\n        $\"{(line[0] == '(' ? \"[\" : \"]\")}{line:[}\" + line[..RetitleQuoteChars];\n";
+        var holeText = MemberText(StripCode(HoleMember), "static string? RetitleProblem(");
+        var holeStated = StatedCommentProblems(StatedSelf(HoleMember), StatedScan);
+        var holeEighty = StatedCommentProblems(StatedSelf(HoleMember.Replace("RetitleQuoteChars", "80", StringComparison.Ordinal)), StatedScan);
+        check(holeText.StartsWith("static string? RetitleProblem(", StringComparison.Ordinal) && holeText.EndsWith("line[..RetitleQuoteChars]", StringComparison.Ordinal)
+            && MemberText(HoleMember, "static string? RetitleProblem(").Length == 0 && holeStated.Length == 0 && holeEighty.Contains("RetitleQuoteChars", StringComparison.Ordinal),
+            "P1-59 MemberText self-test: a stray bracket inside an interpolated hole (char and string literals, a format clause) leaves the bracket depth balanced on the stripped code; the copy holds and its 80 twin is flagged",
+            holeText + " | " + holeStated + " | " + holeEighty);
+
+        // The guard's other difference from SummaryEscape: ReplaceLineEndings also reads NEL, LS, PS and FF as line
+        // endings, each one %0A, which SummaryEscape (% CR LF) leaves as they are; stated over FallbackLineEndings.
+        const string OtherEndings = "a\u0085b c d\fe";
+        var otherFallback = FailSummary(new[] { "a" }, _ => "cli-inputs stage: " + OtherEndings);
+        var endingsStated = CommentOver(self, "static string FallbackLineEndings(").Contains(FallbackEndingsNote, StringComparison.Ordinal);
+        check(FallbackLineEndings(OtherEndings) == "a%0Ab%0Ac%0Ad%0Ae" && SummaryEscape(OtherEndings) == OtherEndings
+            && otherFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "cli-inputs stage: a%0Ab%0Ac%0Ad%0Ae" && endingsStated,
+            "P1-59 summary self-test: FailSummary's fallback guard makes NEL, LS, PS and FF one line ending each, which SummaryEscape leaves as they are (stated over FallbackLineEndings)",
+            AnnotationSafe(FallbackLineEndings(OtherEndings)) + " | stated " + (endingsStated ? "yes" : "no"));
+
+        // FallbackEscapeProblems reads the guard whitespace-tolerant (a reflowed declaration passes) and flags an
+        // equivalent rewrite (a block body, a renamed parameter), as stated over it: the guard's text is pinned on purpose.
+        var reflowedGuard = self.Replace(FallbackGuardText, "static string FallbackLineEndings(string text)\n        => text\n            .ReplaceLineEndings(\"%0A\");", StringComparison.Ordinal);
+        var rewrittenGuard = self.Replace(FallbackGuardText, "static string FallbackLineEndings(string line)\n    {\n        return line.ReplaceLineEndings(\"%0A\");\n    }", StringComparison.Ordinal);
+        check(reflowedGuard != self && FallbackEscapeProblems(reflowedGuard).Length == 0
+            && rewrittenGuard != self && FallbackEscapeProblems(rewrittenGuard).Contains("declarations of the guard", StringComparison.Ordinal),
+            "P1-59 fallback escape self-test: FallbackEscapeProblems tolerates a reflowed guard and flags an equivalent rewrite (block body, renamed parameter), as stated",
+            AnnotationSafe(FallbackEscapeProblems(reflowedGuard) + " | " + FallbackEscapeProblems(rewrittenGuard)));
+
+        // The P1-53 and P1-56 fallback details show their escapes as text (AnnotationSafe): no percent sign is left for an
+        // annotation to decode into a line break or a lost %25.
+        check(!endingDetail.Contains('%') && !plainDetail.Contains('%') && AnnotationSafe("a%0Ab%25c%0Dd") == "a<pct>0Ab<pct>25c<pct>0Dd",
+            "P1-59 check details: the P1-53 and P1-56 fallback details hold no percent sign an annotation decodes",
+            N(CountOf(endingDetail, "%")) + " and " + N(CountOf(plainDetail, "%")) + " percent signs");
+
+        // The file header has the P1-54, P1-55 and P1-59 lines.
+        var followUpHeader = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-54", "P1-55", "P1-59");
+        check(followUpHeader.Length == 0, "P1-59 stated pins: the file header has '//   P1-54: ', '//   P1-55: ' and '//   P1-59: ' lines", followUpHeader);
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
