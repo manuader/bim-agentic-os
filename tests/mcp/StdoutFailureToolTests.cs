@@ -352,6 +352,12 @@ internal static class StdoutFailureToolTests
     //      per-block ifc-portable count skips comment lines too (self-test: a planted one in that block keeps the reach; the
     //      raw count, the mutant, reds it). The column-0 '#' self-test has a mutant, JobBlock without the '#' skip, that
     //      ends the block there; a flow-form core job planted in ci.yml reds the reach as core (fails closed, self-test).
+    //      P5-54: the core and core-windows run: ./scripts/verify.ps1 counts, the ifc-portable verify.ps1 count and the
+    //      runs-on, os: matrix and section 9 Contains checks read the blocks' non-comment lines (self-tests: a comment line
+    //      naming verify.ps1 planted in each block keeps the reach, the raw read, the mutant, reds it; a comment holding the
+    //      os: matrix or section 9 text no longer stands in for a changed line); the runs-on check matches a whole line, so
+    //      a comment line never stood in (self-test, both reads red). The column-0 '#' mutant self-test re-runs the P5-51 c
+    //      condition on the mutant block instead of comparing a hard-coded block.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -521,7 +527,8 @@ internal static class StdoutFailureToolTests
             var verify = File.Exists(verifyPath) ? File.ReadAllText(verifyPath).ReplaceLineEndings("\n") : "";
             // P5-47 b: read on the job blocks (from the "  <job>:" line to the next line indented at most two spaces).
             // P5-49: whitespace-only lines are blank (YAML), so one inside a run: | block scalar never ends the job block.
-            // P5-53: skipHashLines false is the self-test mutant: a line at most two spaces indented starting '#' ends the block.
+            // P5-53: skipHashLines false is the self-test mutant: a non-blank line not starting with three spaces whose first
+            // non-blank character is # ends the block (P5-54 wording).
             static string JobBlock(string workflow, string job, bool skipHashLines = true)
             {
                 var lines = workflow.Split('\n');
@@ -535,7 +542,9 @@ internal static class StdoutFailureToolTests
             // when a job outside the three named blocks runs it); false is the P5-47 block-only reach, the self-test mutant.
             // P5-51: skipCommentLines drops lines whose first non-blank character is '#' from both sides of that count;
             // false is the P5-49 count, the self-test mutant (a comment hit outside the blocks reds it as outside).
-            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true)
+            // P5-54: commentFreeChecks false is the self-test mutant: the verify.ps1 counts and the runs-on, os: matrix and
+            // section 9 Contains checks read the raw blocks, comment lines included.
+            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true, bool commentFreeChecks = true)
             {
                 var core = JobBlock(workflow, "core");
                 var windows = JobBlock(workflow, "core-windows");
@@ -546,10 +555,13 @@ internal static class StdoutFailureToolTests
                 var countedFile = skipCommentLines ? NonCommentLines(workflow) : workflow;
                 var countedBlocks = skipCommentLines ? NonCommentLines(core) + NonCommentLines(windows) + NonCommentLines(portable) : core + windows + portable;
                 if (wholeFileCount && Count(countedFile, McpRelease) != Count(countedBlocks, McpRelease)) wrong.Add("outside");
-                if (!core.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(core, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
-                if (!windows.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windows, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
-                if (!portable.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portable, "verify.ps1") != 0
-                    || !portable.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) || Count(skipCommentLines ? NonCommentLines(portable) : portable, McpRelease) != 1) wrong.Add("ifc-portable");
+                var coreRead = commentFreeChecks ? NonCommentLines(core) : core;
+                var windowsRead = commentFreeChecks ? NonCommentLines(windows) : windows;
+                var portableRead = commentFreeChecks ? NonCommentLines(portable) : portable;
+                if (!coreRead.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(coreRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
+                if (!windowsRead.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windowsRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
+                if (!portableRead.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portableRead, "verify.ps1") != 0
+                    || !portableRead.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) || Count(skipCommentLines ? NonCommentLines(portable) : portable, McpRelease) != 1) wrong.Add("ifc-portable");
                 return string.Join(", ", wrong);
             }
             Check(ci.Length > 0 && Reach(ci).Length == 0
@@ -617,8 +629,10 @@ internal static class StdoutFailureToolTests
             // P5-51 c: a column-0 '#' line after a run: | block (YAML: a comment line, the scalar ends) keeps the job block.
             const string HashJobs = "jobs:\n  hash-job:\n    steps:\n      - run: |\n          echo one\n# column-0 comment\n"
                 + "      - name: after-hash\n  next-job:\n    runs-on: macos-latest\n";
+            static bool HashKept(string block) => block.Contains("\n# column-0 comment\n      - name: after-hash\n", StringComparison.Ordinal)
+                && !block.Contains("next-job", StringComparison.Ordinal);
             var hashBlock = JobBlock(HashJobs, "hash-job");
-            Check(hashBlock.Contains("\n# column-0 comment\n      - name: after-hash\n", StringComparison.Ordinal) && !hashBlock.Contains("next-job", StringComparison.Ordinal),
+            Check(HashKept(hashBlock),
                 "P5-51: JobBlock self-test: a column-0 '#' line after a planted run: | block keeps the job block to its next job | block "
                 + JsonSerializer.Serialize(Short(hashBlock)));
 
@@ -631,9 +645,11 @@ internal static class StdoutFailureToolTests
                 + " the reach as core | wrong: " + (plantedTab.Length > 0 ? Reach(plantedTab) : "<no core line>"));
 
             // P5-53 a: the column-0 '#' self-test (P5-51 c) has a mutant: JobBlock without the '#' skip ends the block there.
-            Check(JobBlock(HashJobs, "hash-job", skipHashLines: false) == "  hash-job:\n    steps:\n      - run: |\n          echo one\n",
-                "P5-53: JobBlock mutant: without the '#' skip, the column-0 '#' line after the planted run: | block ends the job block"
-                + " (the P5-51 c self-test reds on it) | mutant block " + JsonSerializer.Serialize(JobBlock(HashJobs, "hash-job", skipHashLines: false)));
+            // P5-54: the P5-51 c condition (HashKept) is re-run on the mutant block, not compared with a hard-coded block.
+            var hashMutant = JobBlock(HashJobs, "hash-job", skipHashLines: false);
+            Check(hashMutant.StartsWith("  hash-job:\n", StringComparison.Ordinal) && !HashKept(hashMutant),
+                "P5-53/P5-54: JobBlock mutant: without the '#' skip, the column-0 '#' line after the planted run: | block ends the job block,"
+                + " so the P5-51 c condition re-run on the mutant block reds | mutant block " + JsonSerializer.Serialize(hashMutant));
 
             // P5-53 b: NonCommentLines also drops shell '#' lines inside run: | scalars; a shell comment runs nothing (harmless).
             const string ShellJob = "\n  extra-shell:\n    runs-on: macos-latest\n    steps:\n      - run: |\n          # dotnet tests/mcp/bin/Release/net8.0/x.dll\n"
@@ -665,6 +681,57 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("a flow-form core job planted in ci.yml reds the reach as core", StringComparison.Ordinal),
                 "P5-53: the P5-41 header states the shell '#' rule, the per-block comment skip, the JobBlock '#' mutant and the flow-form"
                 + " core self-test | " + Short(p541));
+
+            // P5-54 a: the verify.ps1 counts read non-comment lines: a planted comment naming verify.ps1 in a block keeps the reach.
+            static string Append(string workflow, string block, string line) =>
+                block.Length > 0 && Count(workflow, block) == 1 ? workflow.Replace(block, block + line, StringComparison.Ordinal) : "";
+            foreach (var (job, line) in new (string, string)[]
+            {
+                ("core", "      # P5-54 planted: run: ./scripts/verify.ps1\n"),
+                ("core-windows", "      # P5-54 planted: run: ./scripts/verify.ps1\n"),
+                ("ifc-portable", "          # P5-54 planted: verify.ps1 in a shell comment\n"),
+            })
+            {
+                var plantedVerify = Append(ci, JobBlock(ci, job), line);
+                Check(plantedVerify.Length > 0 && Reach(plantedVerify).Length == 0 && Reach(plantedVerify, commentFreeChecks: false) == job,
+                    "P5-54: verify.ps1 count self-test: a comment line naming verify.ps1 planted in the " + job + " block keeps the reach (the raw"
+                    + " read, the mutant, reds it as " + job + ") | wrong: " + Reach(plantedVerify) + " / mutant: " + Reach(plantedVerify, commentFreeChecks: false));
+            }
+
+            // P5-54 b: the os: matrix and section 9 Contains checks read non-comment lines: a comment no longer stands in.
+            foreach (var (label, from, to) in new (string, string, string)[]
+            {
+                ("os: matrix", "\n        os: [windows-latest, macos-latest]\n", "\n        os: [windows-latest]\n        # os: [windows-latest, macos-latest]\n"),
+                ("section 9", "\n          BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=",
+                    "\n          # BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=\n          BIM_TEST_P3_38_SECTION=8 DOTNET_STARTUP_HOOKS="),
+            })
+            {
+                var plantedStandIn = Count(ci, from) == 1 ? ci.Replace(from, to, StringComparison.Ordinal) : "";
+                Check(plantedStandIn.Length > 0 && Reach(plantedStandIn) == "ifc-portable" && Reach(plantedStandIn, commentFreeChecks: false).Length == 0,
+                    "P5-54: stand-in self-test: the " + label + " line changed and a comment holding its expected text planted beside it reds the"
+                    + " reach as ifc-portable (the raw read, the mutant, takes the comment for it) | wrong: " + Reach(plantedStandIn)
+                    + " / mutant: " + Reach(plantedStandIn, commentFreeChecks: false));
+            }
+
+            // P5-54 c: the runs-on check matches a whole line, so a comment line never stood in (both reads red a changed runs-on).
+            var plantedRunsOn = Count(ci, "\n  core:\n    runs-on: ubuntu-latest\n") == 1
+                ? ci.Replace("\n  core:\n    runs-on: ubuntu-latest\n", "\n  core:\n    runs-on: macos-latest\n    # runs-on: ubuntu-latest\n", StringComparison.Ordinal) : "";
+            Check(plantedRunsOn.Length > 0 && Reach(plantedRunsOn) == "core" && Reach(plantedRunsOn, commentFreeChecks: false) == "core",
+                "P5-54: runs-on self-test: core's runs-on changed to macos-latest with a '# runs-on: ubuntu-latest' comment beside it reds the"
+                + " reach as core on both reads (the whole-line match never took a comment) | wrong: " + Reach(plantedRunsOn)
+                + " / raw: " + Reach(plantedRunsOn, commentFreeChecks: false));
+
+            // P5-54 d: the JobBlock mutant comment and the P5-41 header state these rules.
+            var jobBlockComment = CommentWords(here, "// P5-53: skipHashLines false is the self-test mutant", "static string JobBlock(");
+            Check(jobBlockComment.Contains("a non-blank line not starting with three spaces whose first non-blank character is #", StringComparison.Ordinal),
+                "P5-54: the JobBlock mutant comment says 'a non-blank line not starting with three spaces whose first non-blank character is #'"
+                + " | " + JsonSerializer.Serialize(jobBlockComment));
+            Check(p541.Contains("P5-54: the core and core-windows run: ./scripts/verify.ps1 counts, the ifc-portable verify.ps1 count", StringComparison.Ordinal)
+                && p541.Contains("read the blocks' non-comment lines", StringComparison.Ordinal)
+                && p541.Contains("the runs-on check matches a whole line, so a comment line never stood in", StringComparison.Ordinal)
+                && p541.Contains("re-runs the P5-51 c condition on the mutant block", StringComparison.Ordinal),
+                "P5-54: the P5-41 header states the comment-free verify.ps1 counts and Contains checks, the runs-on whole-line match and the"
+                + " re-run mutant self-test | " + Short(p541));
 
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
