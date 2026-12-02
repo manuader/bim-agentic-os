@@ -54,6 +54,9 @@ using System.Text.Json;
 // scripts/verify.ps1, else pwsh on PATH; a bare local run without pwsh skips, verify.ps1 and CI fail) and the built
 // CLI (scripts/verify.ps1 builds interfaces/cli before this project). No Revit is involved: a
 // passing run is unit-tested evidence only.
+// P2-57/P2-58: in the write-progress per-OS gate, CliReachedBreak decides whether the CLI process reached the fake's
+// break on every OS (Linux and Windows too, not only macOS) and fails closed: a CLI read as not reached, or an
+// over-count of broken-after lines, hands the gate one line fewer, so its two-lines check goes red, never green.
 static class MirrorDriftLoopChecks
 {
     const string DocumentUid = "5e1f0a2b-3c4d-4e5f-8a9b-0c1d2e3f4a5b-0000e2e1";
@@ -2918,9 +2921,11 @@ static class MirrorDriftLoopChecks
 
         // P2-57: an over-count of broken-after lines (Linux and Windows: the CLI's, the seam run's and a stray third line)
         // reads as not reached (CliReachedBreak), so PerOsBrokenLines hands the gate one broken-after line, not two: the
-        // gate's two-lines check is red (fails closed), on every OS, and no line is read as the CLI's.
-        var overReached = CliReachedBreak(cliBroken, 3, 1);
-        var overSplit = PerOsBrokenLines(PerOsRequestsBefore.Concat(new[] { "cli line", "seam line", "stray line" }).ToArray(), overReached, true);
+        // gate's two-lines check is red (fails closed), on every OS, and no line is read as the CLI's. P2-58: the line count
+        // handed to CliReachedBreak is derived from the planted log as the live gate derives it (lines after the queries).
+        var overReceived = PerOsRequestsBefore.Concat(new[] { "cli line", "seam line", "stray line" }).ToArray();
+        var overReached = CliReachedBreak(cliBroken, overReceived.Length - PerOsRequestsBefore.Length, 1);
+        var overSplit = PerOsBrokenLines(overReceived, overReached, true);
         var overFields = RaisedSeamFields(SeamReports(20480, wire), overSplit.Broken, overReached, LoneQueued);
         check(!overReached && overSplit.Broken.Length == 1 &&overSplit.Extra.SequenceEqual(new[] { "seam line", "stray line" }, StringComparer.Ordinal) && overFields.CliQueued == long.MinValue,
             "macos pin self-test (P2-57): on every OS an over-count of broken-after lines (three after the queries where one CLI and one seam run reached the break) reads the CLI as not reached (CliReachedBreak), so the gate gets one broken-after line instead of two (its two-lines check red: fails closed) and no CliQueued",
@@ -3285,7 +3290,9 @@ static class MirrorDriftLoopChecks
     }
 
     // P2-51: copies s[i..] into code without its comments; in a hole, stops at the '}' that closes it (not copied).
-    static void MacCodeInto(string s, ref int i, StringBuilder code, bool hole)
+    // P2-58: blank (MacBareReturns' read) writes every literal's and char literal's own text as spaces and keeps the
+    // holes' code, so return text inside a hole is counted and none inside a literal is.
+    static void MacCodeInto(string s, ref int i, StringBuilder code, bool hole, bool blank = false)
     {
         var depth = 0;
         while (i < s.Length)
@@ -3302,20 +3309,29 @@ static class MirrorDriftLoopChecks
             }
             if (c == '\'')
             {
-                var from = i++;
-                while (i < s.Length && s[i] != '\'' && s[i] != '\n') i += s[i] == '\\' ? 2 : 1;
-                i = Math.Min(s.Length, i + 1);
-                code.Append(s, from, i - from);
+                var from = i;
+                i = MacCharLiteralEnd(s, i);
+                if (blank) code.Append(' ', i - from);
+                else code.Append(s, from, i - from);
                 continue;
             }
             var prefix = i;
             while (prefix < s.Length && (s[prefix] == '$' || s[prefix] == '@')) prefix++;
-            if (prefix < s.Length && s[prefix] == '"') { MacLiteralInto(s, ref i, code); continue; }
+            if (prefix < s.Length && s[prefix] == '"') { MacLiteralInto(s, ref i, code, blank); continue; }
             if (hole && c == '{') depth++;
             if (hole && c == '}' && depth-- == 0) return;
             code.Append(c);
             i++;
         }
+    }
+
+    // P2-58: the one char-literal skip (MacCodeInto, MacBodyCalls; MacBareReturns through MacCodeInto): the index just
+    // past the char literal opening at s[i], a '\' escaping the next character; it runs to its closing quote or to the
+    // end of its line (that newline included), so a lone apostrophe (not valid C#) keeps the rest of its line.
+    static int MacCharLiteralEnd(string s, int i)
+    {
+        for (i++; i < s.Length && s[i] != '\'' && s[i] != '\n'; i += s[i] == '\\' ? 2 : 1) { }
+        return Math.Min(s.Length, i + 1);
     }
 
     // P2-53: MacCode fails closed on a malformed raw interpolated string (the static pins over its output go red).
@@ -3371,8 +3387,9 @@ static class MirrorDriftLoopChecks
     // in UnderCulture, twice, and the P2-49 self-test's reset) always runs; the other files' part only when every one was
     // read (others not null: a malformed one reds its own scan check and skips this part alone). P2-57: and Program.cs'
     // part (entryGerman, its de-DE count: pinned at zero) when Program.cs was read (null: missing, named by
-    // MacOtherFilesDrift, or malformed, named by its own scan check).
-    static List<(bool Ok, string Name, string Detail)> MacGermanChecks(string[]? others, int? entryGerman, int loopGerman, int sets, int inUnderCulture)
+    // MacOtherFilesDrift, or malformed, named by its own scan check). P2-58: entry is Program.cs' de-DE count and its
+    // current-culture sets (CurrentCulture =, any receiver: CultureInfo or a thread), both pinned at zero.
+    static List<(bool Ok, string Name, string Detail)> MacGermanChecks(string[]? others, (int German, int Sets)? entry, int loopGerman, int sets, int inUnderCulture)
     {
         var checks = new List<(bool Ok, string Name, string Detail)>
         {
@@ -3380,60 +3397,47 @@ static class MirrorDriftLoopChecks
                 "loop_de_de=" + MacNumber(loopGerman) + " culture_sets=" + MacNumber(sets) + " in_under_culture=" + MacNumber(inUnderCulture)),
         };
         if (others is not null) checks.Add((others.All(x => x.EndsWith("=1", StringComparison.Ordinal)), MacOtherGermanName, string.Join(" ", others)));
-        if (entryGerman is { } entry) checks.Add((entry == 0, MacEntryGermanName, "program_de_de=" + MacNumber(entry)));
+        if (entry is { } program) checks.Add((program.German == 0 && program.Sets == 0, MacEntryGermanName, "program_de_de=" + MacNumber(program.German) + " program_culture_sets=" + MacNumber(program.Sets)));
         return checks;
     }
 
     const string MacOwnGermanName = "static pin (P2-50, P2-56: this file's own part, run even when another scanned file is malformed): this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset";
-    const string MacEntryGermanName = "static pin (P2-57): Program.cs, left out of the de-DE file list, builds no de-DE culture (its de-DE count pinned at zero)";
+    const string MacEntryGermanName = "static pin (P2-57, P2-58): Program.cs, left out of the de-DE file list, builds no de-DE culture and sets no current culture (its de-DE count and its CurrentCulture sets pinned at zero)";
     const string MacOtherGermanName = "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own";
 
     // P2-56: the bare return statements in a body ('return', white space allowed, then ';'). Stated: one inside a lambda
     // or local function of that body is counted too (an over-count, so a one-return pin goes red, never green), and a
     // return with a value is not counted. P2-57: return text inside a string or char literal is not counted: each
     // literal is skipped as MacCode reads it (MacLiteralInto: regular, verbatim, raw, interpolated, the holes with it)
-    // and a char literal as MacCodeInto does. Stated: a bare return inside an interpolation hole (a lambda's there) is
-    // skipped with its literal; a malformed raw interpolated string (MacLiteralInto's FormatException) reads -1, which no
-    // pinned count equals (fails closed).
+    // and a char literal as MacCodeInto does. P2-58: read through MacCodeInto itself (blank: every literal's own text
+    // and every char literal as spaces, the holes' code kept, comments stripped), so a bare return inside an
+    // interpolation hole (a lambda's there, regular or raw) is counted and one inside a literal within that hole is not;
+    // the char-literal rule is MacCodeInto's (MacCharLiteralEnd), not a copy. A malformed raw interpolated string
+    // (MacLiteralInto's FormatException) reads -1, which no pinned count equals (fails closed).
     static int MacBareReturns(string body)
     {
         var code = new StringBuilder(body.Length);
-        for (var i = 0; i < body.Length;)
-        {
-            var prefix = i;
-            while (prefix < body.Length && (body[prefix] == '$' || body[prefix] == '@')) prefix++;
-            if (prefix < body.Length && body[prefix] == '"')
-            {
-                try { MacLiteralInto(body, ref i, new StringBuilder()); }
-                catch (FormatException) { return -1; }
-                code.Append(' ');
-                continue;
-            }
-            if (body[i] == '\'')
-            {
-                for (i++; i < body.Length && body[i] != '\'' && body[i] != '\n'; i += body[i] == '\\' ? 2 : 1) { }
-                i = Math.Min(body.Length, i + 1);
-                code.Append(' ');
-                continue;
-            }
-            code.Append(body[i]);
-            i++;
-        }
+        var i = 0;
+        try { MacCodeInto(body, ref i, code, hole: false, blank: true); }
+        catch (FormatException) { return -1; }
         return System.Text.RegularExpressions.Regex.Matches(code.ToString(), @"\breturn\s*;").Count;
     }
 
     // P2-51: copies the string literal at s[i] (its $/@ prefix, quotes and text) into code as written, the holes of an
     // interpolated one read as code by MacCodeInto. P2-53: a malformed raw interpolated one throws (MacMalformed).
-    static void MacLiteralInto(string s, ref int i, StringBuilder code)
+    // P2-58: blank writes the literal's own text (prefix, quotes, text, the braces around a hole) as spaces, one per
+    // character, and the holes' code as MacCodeInto reads it with blank (MacBareReturns' read).
+    static void MacLiteralInto(string s, ref int i, StringBuilder code, bool blank = false)
     {
+        void Put(string text) { if (blank) code.Append(' ', text.Length); else code.Append(text); }
         var (interpolated, verbatim, dollars) = (false, false, 0);
-        for (; s[i] != '"'; i++) { interpolated |= s[i] == '$'; verbatim |= s[i] == '@'; dollars += s[i] == '$' ? 1 : 0; code.Append(s[i]); }
+        for (; s[i] != '"'; i++) { interpolated |= s[i] == '$'; verbatim |= s[i] == '@'; dollars += s[i] == '$' ? 1 : 0; Put(s[i].ToString()); }
         var quotes = 0;
         while (i + quotes < s.Length && s[i + quotes] == '"') quotes++;
         if (!verbatim && quotes >= 3)
         {
             var close = new string('"', quotes);
-            code.Append(close);
+            Put(close);
             i += quotes;
             while (i < s.Length && !s.AsSpan(i).StartsWith(close, StringComparison.Ordinal))
             {
@@ -3442,44 +3446,44 @@ static class MirrorDriftLoopChecks
                     var run = 0;
                     while (i + run < s.Length && s[i + run] == '{') run++;
                     if (run >= 2 * dollars) throw MacMalformed("a brace run of twice its '$' or more", i);
-                    code.Append(s, i, run);
+                    Put(s.Substring(i, run));
                     i += run;
                     if (run < dollars) continue;
                     var holeAt = i;
-                    MacCodeInto(s, ref i, code, hole: true);
+                    MacCodeInto(s, ref i, code, hole: true, blank);
                     if (i >= s.Length) throw MacMalformed("a hole never closed", holeAt);
                     var closers = 0;
-                    for (; closers < dollars && i < s.Length && s[i] == '}'; closers++) { code.Append('}'); i++; }
+                    for (; closers < dollars && i < s.Length && s[i] == '}'; closers++) { Put("}"); i++; }
                     if (closers < dollars) throw MacMalformed("a hole closed by fewer '}' than its '$'", holeAt);
                     continue;
                 }
-                code.Append(s[i]);
+                Put(s[i].ToString());
                 i++;
             }
-            if (i < s.Length) { code.Append(close); i += quotes; }
+            if (i < s.Length) { Put(close); i += quotes; }
             else if (dollars > 0) throw MacMalformed("never closed", i);
             return;
         }
-        code.Append('"');
+        Put("\"");
         i++;
         while (i < s.Length)
         {
             var c = s[i];
             var next = i + 1 < s.Length ? s[i + 1] : '\0';
-            if (c == '"' && verbatim && next == '"') { code.Append("\"\""); i += 2; continue; }
-            if (c == '"') { code.Append('"'); i++; return; }
-            if (c == '\\' && !verbatim && i + 1 < s.Length) { code.Append(s, i, 2); i += 2; continue; }
+            if (c == '"' && verbatim && next == '"') { Put("\"\""); i += 2; continue; }
+            if (c == '"') { Put("\""); i++; return; }
+            if (c == '\\' && !verbatim && i + 1 < s.Length) { Put(s.Substring(i, 2)); i += 2; continue; }
             if (c == '\n' && !verbatim) return;
-            if (c == '{' && interpolated && next == '{') { code.Append("{{"); i += 2; continue; }
+            if (c == '{' && interpolated && next == '{') { Put("{{"); i += 2; continue; }
             if (c == '{' && interpolated)
             {
-                code.Append('{');
+                Put("{");
                 i++;
-                MacCodeInto(s, ref i, code, hole: true);
-                if (i < s.Length) { code.Append('}'); i++; }
+                MacCodeInto(s, ref i, code, hole: true, blank);
+                if (i < s.Length) { Put("}"); i++; }
                 continue;
             }
-            code.Append(c);
+            Put(c.ToString());
             i++;
         }
     }
@@ -3531,7 +3535,8 @@ static class MirrorDriftLoopChecks
     // interpolated or verbatim one, an expression) is named whole as a variable. A call never closed is named from its
     // argument to the end of the body. P2-56: a string literal in an argument is skipped as MacCode reads it
     // (MacLiteralInto: regular, verbatim, raw, interpolated with its holes), and the argument's signature is its value
-    // (MacLiteralValue): escaped, verbatim (@, $@, @$), one-line raw and brace-free interpolated literals, and a lone
+    // (MacLiteralValue): escaped, verbatim (@, $@, @$), one-line raw and hole-free interpolated literals (P2-58: hole-free,
+    // since P2-57 a '{{' or '}}' escape is read as text, and a raw one's brace run shorter than its '$'), and a lone
     // literal in parentheses, are literal signatures; the rest (MacLiteralValue's stated nulls) is named as a variable.
     static (string[] Literal, string[] Variable) MacBodyCalls(string body)
     {
@@ -3548,12 +3553,9 @@ static class MirrorDriftLoopChecks
                     var prefix = i;
                     while (prefix < body.Length && (body[prefix] == '$' || body[prefix] == '@')) prefix++;
                     if (prefix < body.Length && body[prefix] == '"') { MacLiteralInto(body, ref i, new StringBuilder()); continue; }
-                    if (c == '\'')
-                    {
-                        for (i++; i < body.Length && body[i] != '\'' && body[i] != '\n'; i++)
-                            if (body[i] == '\\') i++;
-                    }
-                    else if (c == '(') depth++;
+                    // P2-58: the char literal skipped by the one helper MacCodeInto uses (MacCharLiteralEnd).
+                    if (c == '\'') { i = MacCharLiteralEnd(body, i); continue; }
+                    if (c == '(') depth++;
                     else if (c == ')') depth--;
                     i++;
                 }
@@ -3648,7 +3650,9 @@ static class MirrorDriftLoopChecks
         }
         var directory = Path.Combine(root, "tests", "mirror-journal");
         // P2-54: each scanned file is read through MacCodeChecked (a malformed raw string is one named red, not a throw).
-        var loop = MacCodeChecked("tests/mirror-journal/MirrorDriftLoopChecks.cs", File.ReadAllText(Path.Combine(directory, "MirrorDriftLoopChecks.cs")), check);
+        // P2-58: the raw source kept too, for the header and wording pins (comments included).
+        var raw = File.ReadAllText(Path.Combine(directory, "MirrorDriftLoopChecks.cs"));
+        var loop = MacCodeChecked("tests/mirror-journal/MirrorDriftLoopChecks.cs", raw, check);
         if (loop is null) return;
         var tildeSign = "NegativeSign = " + "\"~\"";
         var tildeCall = "MacTildeCulture" + "()";
@@ -3690,8 +3694,10 @@ static class MirrorDriftLoopChecks
         // P2-57: Program.cs read through MacCodeChecked (its own scan check) and its de-DE count pinned at zero.
         var programPath = Path.Combine(directory, "Program.cs");
         var program = File.Exists(programPath) ? MacCodeChecked("tests/mirror-journal/Program.cs", File.ReadAllText(programPath), check) : null;
-        var entryGerman = program is null ? (int?)null : Count(program, german);
-        foreach (var (germanOk, germanName, germanDetail) in MacGermanChecks(others, entryGerman, Count(loop, german), sets, inUnderCulture)) check(germanOk, germanName, germanDetail);
+        // P2-58: and its current-culture sets (CurrentCulture =, any receiver) pinned at zero too.
+        var entryCounts = program is null ? ((int German, int Sets)?)null
+            : (Count(program, german), System.Text.RegularExpressions.Regex.Matches(program, @"\bCurrentCulture\s*=(?!=)").Count);
+        foreach (var (germanOk, germanName, germanDetail) in MacGermanChecks(others, entryCounts, Count(loop, german), sets, inUnderCulture)) check(germanOk, germanName, germanDetail);
         // P2-51: the three static pins strip comments through MacCode (no local Code copy left) and the live gate builds
         // SeamQueued, Handed and CliQueued through RaisedSeamFields (the helper the raised-lever pin replays), not inline.
         var localStrips = Count(loop, "static string " + "Code(");
@@ -3832,7 +3838,7 @@ static class MirrorDriftLoopChecks
             "literal=[" + string.Join(" ; ", parenCalls.Literal) + "] variable=[" + string.Join(" ; ", parenCalls.Variable) + "]");
 
         // P2-56: MacBodyCalls reads a signature by its value (MacLiteralValue): an escaped, a verbatim ($@ and @$ too), a
-        // one-line raw, a brace-free interpolated literal and a lone literal in parentheses are literal signatures; an
+        // one-line raw, a hole-free interpolated literal and a lone literal in parentheses are literal signatures; an
         // interpolated literal with a hole (raw too), a \u escape and two parenthesised literals joined are named as
         // variables (the plant is split so this method's own reading does not see it).
         var kindArgs = new[]
@@ -3844,7 +3850,7 @@ static class MirrorDriftLoopChecks
         var kindCalls = MacBodyCalls(kindsPlant);
         check(kindCalls.Literal.SequenceEqual(new[] { "static void E(\"q\")", "static void V(\"q\")", "static void W(", "static void X(", "static void R(\")", "static void I(", "static void Q(" }, StringComparer.Ordinal)
             && kindCalls.Variable.SequenceEqual(new[] { "$\"static {kind}(\"", "\"\\u0041(\"", "(\"a\") + (\"b\")", "$$\"\"\"static {{kind}}(\"\"\"" }, StringComparer.Ordinal),
-            "static pin self-test (P2-56): MacBodyCalls reads escaped, verbatim ($@, @$), one-line raw and brace-free interpolated literals and a parenthesised lone literal as literal signatures (by value); stated: an interpolated literal with a hole (raw too), a \\u escape and joined literals are named as variables",
+            "static pin self-test (P2-56): MacBodyCalls reads escaped, verbatim ($@, @$), one-line raw and hole-free interpolated literals and a parenthesised lone literal as literal signatures (by value); stated: an interpolated literal with a hole (raw too), a \\u escape and joined literals are named as variables",
             "literal=[" + string.Join(" ; ", kindCalls.Literal) + "] variable=[" + string.Join(" ; ", kindCalls.Variable) + "]");
 
         // P2-56: the de-DE pin split (MacGermanChecks): with the other files' counts skipped (a malformed one, null) this
@@ -3899,15 +3905,53 @@ static class MirrorDriftLoopChecks
         // P2-57: Program.cs (left out of the de-DE file list) is pinned at zero de-DE cultures: MacGermanChecks adds its
         // part when Program.cs was read (green at 0, red otherwise) and skips it when it was not (missing or malformed:
         // MacOtherFilesDrift or its scan check names that).
-        var entryZero = MacGermanChecks(null, 0, 0, 3, 2);
-        var entryRed = MacGermanChecks(wellOthers, 1, 0, 3, 2);
+        var entryZero = MacGermanChecks(null, (0, 0), 0, 3, 2);
+        var entryRed = MacGermanChecks(wellOthers, (1, 0), 0, 3, 2);
         var entrySkipped = MacGermanChecks(wellOthers, null, 0, 3, 2);
-        check(entryZero.Select(x => MacBool(x.Ok) + " " + x.Name).SequenceEqual(new[] { "True " + MacOwnGermanName, "True " + MacEntryGermanName }, StringComparer.Ordinal) && entryZero[1].Detail == "program_de_de=0"
+        check(entryZero.Select(x => MacBool(x.Ok) + " " + x.Name).SequenceEqual(new[] { "True " + MacOwnGermanName, "True " + MacEntryGermanName }, StringComparer.Ordinal) && entryZero[1].Detail == "program_de_de=0 program_culture_sets=0"
             && entryRed.Select(x => MacBool(x.Ok) + " " + x.Name).SequenceEqual(new[] { "True " + MacOwnGermanName, "False " + MacOtherGermanName, "False " + MacEntryGermanName }, StringComparer.Ordinal)
             && entrySkipped.Select(x => x.Name).SequenceEqual(new[] { MacOwnGermanName, MacOtherGermanName }, StringComparer.Ordinal),
             "static pin self-test (P2-57): MacGermanChecks pins Program.cs at zero de-DE cultures (green at 0, red at 1) when it was read, beside the other files' part, and skips that part when it was not",
             "zero=[" + string.Join(" ; ", entryZero.Select(x => MacBool(x.Ok) + " " + x.Detail)) + "] red=[" + string.Join(" ; ", entryRed.Select(x => MacBool(x.Ok) + " " + x.Detail))
             + "] skipped=[" + string.Join(" ; ", entrySkipped.Select(x => MacBool(x.Ok) + " " + x.Name)) + "]");
+
+        // P2-58: MacBareReturns counts a bare return inside an interpolation hole (a lambda's there, regular and raw
+        // interpolated literals) and none in a literal inside a hole (the plant is split so this method's own count does
+        // not see it).
+        var holeReturns = "\n    static void A()\n    {\n        var h = $\"{F(() => { ret" + "urn; })}\";\n        var w = $$\"\"\"{{G(() => { ret" + "urn ; })}}\"\"\";\n"
+            + "        var n = $\"{F(\"ret" + "urn;\")} {'}'}\";\n    }\n";
+        var holeCount = MacBareReturns(holeReturns);
+        check(holeCount == 2,
+            "static pin self-test (P2-58): MacBareReturns counts a bare return inside an interpolation hole (regular and raw interpolated, a lambda's there) and none inside a literal or char literal within a hole",
+            "hole_returns=" + MacNumber(holeCount));
+
+        // P2-58: the char-literal skip is one helper (MacCharLiteralEnd: defined once, called by MacCodeInto and
+        // MacBodyCalls; MacBareReturns reads through MacCodeInto itself), no copy of its loop left in this file's code.
+        var charCopy = "!= '\\'' && ";
+        var (charHelper, charCopies) = (Count(loop, "MacCharLiteralEnd" + "("), Count(loop, charCopy));
+        check(charHelper == 3 && charCopies == 1,
+            "static pin (P2-58): the char-literal skip is one helper, MacCharLiteralEnd (defined once, called by MacCodeInto and MacBodyCalls; MacBareReturns reads through MacCodeInto), with no copy of its loop",
+            "helper_mentions=" + MacNumber(charHelper) + " loop_copies=" + MacNumber(charCopies));
+
+        // P2-58: Program.cs' culture sets (CurrentCulture =) pinned at zero beside its de-DE count (MacGermanChecks).
+        var (entrySets, entrySetRed) = (MacGermanChecks(null, (0, 0), 0, 3, 2), MacGermanChecks(null, (0, 1), 0, 3, 2));
+        var setPlant = "class P { static void Main() { CultureInfo.Current" + "Culture = c; Thread.CurrentThread.Current" + "Culture = c; if (CultureInfo.Current" + "Culture == c) { } } }";
+        var plantSets = System.Text.RegularExpressions.Regex.Matches(setPlant, @"\bCurrentCulture\s*=(?!=)").Count;
+        check(entrySets.Count == 2 && entrySets[1] == (true, MacEntryGermanName, "program_de_de=0 program_culture_sets=0")
+            && entrySetRed.Count == 2 && entrySetRed[1] == (false, MacEntryGermanName, "program_de_de=0 program_culture_sets=1") && plantSets == 2,
+            "static pin self-test (P2-58): MacGermanChecks pins Program.cs' current-culture sets at zero beside its de-DE count (green at 0, red at 1), and the count reads a CultureInfo and a thread receiver, not a '==' comparison",
+            "entry=[" + string.Join(" ; ", entrySets.Concat(entrySetRed).Select(x => MacBool(x.Ok) + " " + x.Detail)) + "] plant_sets=" + MacNumber(plantSets));
+
+        // P2-58: the file's top header (the comment before the class) names the all-OS CliReachedBreak note, and the
+        // literal signatures MacBodyCalls reads are described as hole-free interpolated literals in every comment and name.
+        var header = raw[..Math.Max(0, raw.IndexOf("static class " + "MirrorDriftLoopChecks", StringComparison.Ordinal))];
+        var braceFree = Count(raw, "brace" + "-free");
+        check(header.Contains("CliReachedBreak", StringComparison.Ordinal) && header.Contains("every OS", StringComparison.Ordinal),
+            "static pin (P2-58): the file's top header names the all-OS CliReachedBreak note (it decides the CLI's reach on every OS and fails closed)",
+            "header_cli_reached_break=" + MacBool(header.Contains("CliReachedBreak", StringComparison.Ordinal)) + " header_every_os=" + MacBool(header.Contains("every OS", StringComparison.Ordinal)));
+        check(braceFree == 0,
+            "static pin (P2-58): MacBodyCalls' literal signatures are described as hole-free interpolated literals ('{{' escapes read as text) in every comment and check name",
+            "old_wording_mentions=" + MacNumber(braceFree));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
