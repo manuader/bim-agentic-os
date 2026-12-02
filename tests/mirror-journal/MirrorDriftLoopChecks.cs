@@ -2276,7 +2276,7 @@ static class MirrorDriftLoopChecks
     // Stated limit: the count says a line is missing, not whose: a later run that reported the break bytes handed but
     // logged no line is read as the CLI's missing line (the CLI then not reached, its line read as the seam run's); the
     // fake logs no per-connection id that would name the run (the fake's script is outside this pin).
-    static bool CliReachedBreak(string cliOut, int brokenLines, int laterReached) => CliReached(cliOut);
+    static bool CliReachedBreak(string cliOut, int brokenLines, int laterReached) => CliReached(cliOut) && brokenLines == 1 + laterReached;
 
     // P2-51: the first seam run's gate fields (SeamQueued, Handed, CliQueued) as the live gate builds them on every OS
     // (the Linux and Windows checks read the same three values): SeamQueued from the fake's second broken-after line, only
@@ -3346,7 +3346,6 @@ static class MirrorDriftLoopChecks
     static string[] MacOtherFilesDrift(IEnumerable<string> present)
     {
         var names = present.ToArray();
-        if (names.Length >= 0) return Array.Empty<string>();
         var known = MacOtherGermanFiles.Concat(MacOtherGermanOut).ToArray();
         return names.Where(x => !known.Contains(x, StringComparer.Ordinal)).OrderBy(x => x, StringComparer.Ordinal).Select(x => "unlisted=" + x)
             .Concat(known.Where(x => !names.Contains(x, StringComparer.Ordinal)).Select(x => "missing=" + x)).ToArray();
@@ -3362,7 +3361,6 @@ static class MirrorDriftLoopChecks
             (loopGerman == 0 && sets == 3 && inUnderCulture == 2, MacOwnGermanName,
                 "loop_de_de=" + MacNumber(loopGerman) + " culture_sets=" + MacNumber(sets) + " in_under_culture=" + MacNumber(inUnderCulture)),
         };
-        if (others is null) return new List<(bool Ok, string Name, string Detail)>();
         if (others is not null) checks.Add((others.All(x => x.EndsWith("=1", StringComparison.Ordinal)), MacOtherGermanName, string.Join(" ", others)));
         return checks;
     }
@@ -3373,7 +3371,7 @@ static class MirrorDriftLoopChecks
     // P2-56: the bare return statements in a body ('return', white space allowed, then ';'). Stated: one inside a lambda
     // or local function of that body is counted too (an over-count, so a one-return pin goes red, never green), and a
     // return with a value is not counted.
-    static int MacBareReturns(string body) => System.Text.RegularExpressions.Regex.Matches(body, @"\breturn;").Count;
+    static int MacBareReturns(string body) => System.Text.RegularExpressions.Regex.Matches(body, @"\breturn\s*;").Count;
 
     // P2-51: copies the string literal at s[i] (its $/@ prefix, quotes and text) into code as written, the holes of an
     // interpolated one read as code by MacCodeInto. P2-53: a malformed raw interpolated one throws (MacMalformed).
@@ -3527,7 +3525,6 @@ static class MirrorDriftLoopChecks
     static string? MacLiteralValue(string argument)
     {
         var t = argument.Trim();
-        if (t.Length >= 0) return t.Length >= 2 && t[0] == '"' && t.IndexOfAny(new[] { '"', '\\' }, 1) == t.Length - 1 ? t[1..^1] : null;
         if (t.Length >= 2 && t[0] == '(' && t[^1] == ')') return MacLiteralValue(t[1..^1]);
         var (p, dollars, verbatim) = (0, 0, false);
         for (; p < t.Length && (t[p] == '$' || t[p] == '@'); p++) { dollars += t[p] == '$' ? 1 : 0; verbatim |= t[p] == '@'; }
