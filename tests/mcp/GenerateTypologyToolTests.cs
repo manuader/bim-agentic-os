@@ -1343,7 +1343,8 @@ internal static class GenerateTypologyToolTests
                 (Pad + "echo \"a \\\n" + Pad + "grep x | cut\"", 0),
                 (Pad + "grep \"a\n" + Pad + "b\" \"$out\" | cut -c1-9", 1),
                 (Pad + "grep \"a\\\n" + Pad + "b\" \"$out\" | cut -c1-9", 1),
-                // P3-50: only a YAML run: | line is a block header; any other line ending in a colon and a pipe is joined.
+                // P3-50: only a YAML run: block header is a block header (every form: run: |, |-, |+, >, >-, >+, also with a
+                // # comment or an indentation indicator); any other line ending in a colon and a pipe is joined.
                 (Pad + "echo a: |\n" + Pad + "  grep PASS", 1),
                 // P3-54: the run lines sit deeper than the `run` key, so the block holds them and the header join is what is tested.
                 (Pad + "- run: |\n" + Pad + "    grep -q PASS \"$out\"", 0),
@@ -1586,10 +1587,57 @@ internal static class GenerateTypologyToolTests
                 "P3-60 docs/contracts P3-34 paragraph: or-list after an unpiped grep in a piped group, oversized indentation indicator, blanked header line, the P3-58 runs | " + Short(paragraph));
             // P3-62: the comments of this file describe the line join as it is (ShellOnly blanks every block header line
             // first, so the join reads no header): the superseded P3-48/P3-50 join wording is gone from every comment, and
-            // andList's or-list role is commented. CommentText keeps only the `//` comment lines, their text joined by
-            // single blanks (so a phrase wrapped over two comment lines is found, and the phrases below, in code, are not).
-            static string CommentText(string code) => Regex.Replace(string.Join(" ", code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
-                .Select(l => l.Trim()).Where(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l[2..].Trim())), @"\s+", " ");
+            // andList's or-list role is commented. CommentText keeps only the comments, their text joined by single blanks
+            // (so a phrase wrapped over two comment lines is found, and the phrases below, in code, are not).
+            // P3-64: every comment is read, a whole-line `//` comment, a `//` comment after code and a `/* ... */` block,
+            // in source order. String and char literals are skipped, so a `//` or `/*` inside them is no comment: a regular
+            // string to its closing quote (backslash escapes), a verbatim string (`@"`, `$@"`, `@$"`; doubled quotes) to
+            // its closing quote across lines, a char literal to its closing apostrophe. An interpolation hole is read as
+            // string text, so a quoted string inside a hole is paired off as two strings around the code between them;
+            // stated limit: a comment marker in that code would be read (this file has none), and raw string literals
+            // are not followed (this file has none).
+            static string CommentText(string code)
+            {
+                var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
+                var parts = new List<string>();
+                for (var i = 0; i < text.Length; i++)
+                {
+                    var c = text[i];
+                    var next = i + 1 < text.Length ? text[i + 1] : '\0';
+                    if (c == '/' && next == '/')
+                    {
+                        var end = text.IndexOf('\n', i);
+                        if (end < 0) end = text.Length;
+                        parts.Add(text[(i + 2)..end].Trim());
+                        i = end;
+                    }
+                    else if (c == '/' && next == '*')
+                    {
+                        var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                        if (end < 0) end = text.Length;
+                        parts.Add(text[(i + 2)..end].Trim());
+                        i = end + 1;
+                    }
+                    else if (c == '\'')
+                    {
+                        var end = next == '\\' ? text.IndexOf('\'', i + 3) : i + 2;
+                        i = end < 0 || end >= text.Length ? text.Length : end;
+                    }
+                    else if (c == '"')
+                    {
+                        var verbatim = (i > 0 && text[i - 1] == '@') || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@');
+                        var j = i + 1;
+                        while (j < text.Length)
+                        {
+                            if (verbatim && text[j] == '"' && j + 1 < text.Length && text[j + 1] == '"') { j += 2; continue; }
+                            if (text[j] == '"' || (!verbatim && text[j] == '\n')) break;
+                            j += !verbatim && text[j] == '\\' ? 2 : 1;
+                        }
+                        i = j;
+                    }
+                }
+                return Regex.Replace(string.Join(" ", parts), @"\s+", " ").Trim();
+            }
             var staleJoinWording = new[] { "except a YAML block scalar header", "is excluded from the join", "not a YAML `run:` block header" };
             var comments = CommentText(source);
             var staleFound = staleJoinWording.Where(p => comments.Contains(p, StringComparison.Ordinal)).ToList();
