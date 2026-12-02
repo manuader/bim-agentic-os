@@ -63,6 +63,8 @@
 # counted (a call through a variable is a named limit); duplicate and comma names in the set compare; cites P7-61 runs.
 # P7-65: the gate check counts typed, attribute-wrapped, qualified and multiple assignments to its two variables; the swapped
 # $p759Skip -eq $null is refused (a collection filters); a comma name is one provided name; the paragraph cites P7-63 runs.
+# P7-68: the paragraph cites P7-65 runs and its filter and name share one prefix; the gate check's [ref] and -OutVariable
+# limits are self-tested; only scope and variable: qualifiers are stripped from targets ($env:x and ${a:x} are other names).
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1192,7 +1194,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1339,7 +1341,9 @@ try {
     # P7-65: the variable target names of one assignment statement: its left side, or each element of a multiple
     # assignment's left list, with type constraints and attributes ([bool], [ValidateNotNull()][bool]) unwrapped, each
     # name without its scope or drive qualifier (the text after the first ':' of the name as written; VariablePath has
-    # no public unqualified name).
+    # no public unqualified name). P7-68: only a qualifier naming the variable itself is stripped: a scope (global, local,
+    # script, private) or the variable: drive, any case; any other drive ($env:x, $function:x) or a braced name holding
+    # a colon (${a:x}) is another name and is returned whole (self-tested).
     function Get-P765Targets([Management.Automation.Language.AssignmentStatementAst]$Assignment) {
         $lefts = if ($Assignment.Left -is [Management.Automation.Language.ArrayLiteralAst]) { @($Assignment.Left.Elements) } else { @($Assignment.Left) }
         foreach ($left in $lefts) {
@@ -1347,7 +1351,7 @@ try {
             if ($left -is [Management.Automation.Language.VariableExpressionAst]) {
                 $path = $left.VariablePath.UserPath
                 $colon = $path.IndexOf(':')
-                if ($colon -ge 0) { $path.Substring($colon + 1) } else { $path }
+                if ($colon -gt 0 -and @('global', 'local', 'script', 'private', 'variable') -contains $path.Substring(0, $colon)) { $path.Substring($colon + 1) } else { $path }
             }
         }
     }
@@ -1362,6 +1366,8 @@ try {
     # its scope or drive qualifier (any case): typed, attribute-wrapped, qualified, braced or in a multiple assignment;
     # only a plain unqualified '$Name =' with the expected right side counts as the run or the decision (fails closed).
     # Named limits: Set-Variable, -OutVariable, [ref] and a foreach variable are not assignment statements, not counted.
+    # P7-68: the [ref] (argument and .Value assignment) and -OutVariable (also +name) limits are self-tested, with a run
+    # showing that they do write the variable; a target qualified by another drive (Get-P765Targets) is not counted.
     function Get-P761PlantedGate([Management.Automation.Language.Ast]$Ast) {
         $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and @(Get-P765Targets $n) -contains $Name }, $true)) }
         $calls = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-P753Finally' }, $true))
@@ -2407,13 +2413,16 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'A591FB5F1DBF86ED0C0BF47E3F9D1BFA3C7FBCEE9B66FEA899BF5A239D7790CA'; $p751ParagraphLength = 10817
+                    $p751ParagraphSha = '2E3E8817E04EB0346BDC5B266EEB17B1768057FC021DB3D3C6D9DCA48A512080'; $p751ParagraphLength = 11823
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
-                    $p765ParagraphName = 'P7-39..P7-63'
-                    $p751Paragraphs = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith('P7-39..P7-', [StringComparison]::Ordinal) })
+                    # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
+                    # the name is built from it, so the StartsWith check below reads the same prefix.
+                    $p768ParagraphPrefix = 'P7-39..P7-'
+                    $p765ParagraphName = "$($p768ParagraphPrefix)65"
+                    $p751Paragraphs = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith($p768ParagraphPrefix, [StringComparison]::Ordinal) })
                     $p751Bytes = if ($p751Paragraphs.Count -eq 1) { [Text.Encoding]::UTF8.GetBytes($p751Paragraphs[0]) } else { [byte[]]@() }
                     $p751Sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$p751Bytes))
-                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith("$p765ParagraphName (package cleanup pin, test-only): ", [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one $p765ParagraphName cleanup pin paragraph, pinned whole (P7-65: cites the P7-63 runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
+                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith("$p765ParagraphName (package cleanup pin, test-only): ", [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one $p765ParagraphName cleanup pin paragraph, pinned whole (P7-68: cites the P7-65 runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
                     # P7-51 self-test: the failure summary names mutants by name and other failures by their first 60
                     # characters, in order, in one line; no failure gives no line.
                     $p751Synthetic = Get-P751FailureSummary ([string[]]@("$($p757MutantPrefix)P7-51 one': header x (want y)", '', "P7-49: docs/contracts/module-contracts.md has one P7-39..P7-49 cleanup pin paragraph`nciting"))
@@ -2653,6 +2662,34 @@ try {
                         $p765Scalar = ($null -eq @('x', $null)) -is [bool]
                         $p765Filter = (@('x', $null) -eq $null) -is [bool]
                         Assert ($p765Scalar -and !$p765Filter) "P7-65 self-test: `$null -eq @('x', `$null) is a bool ($p765Scalar, want True) and @('x', `$null) -eq `$null is not ($p765Filter, want False), so only `$null on the left is accepted"
+                        # P7-68 self-test: Get-P765Targets strips only a scope qualifier (global, local, script, private, any
+                        # case) or the variable: drive, which all name the variable itself; any other drive ($env:, $function:)
+                        # or a braced name holding a colon (${a:x}) is another name and is not counted. Named limits, also
+                        # self-tested: a [ref] argument, a [ref] value assignment and -OutVariable (also +name) write the
+                        # variable at run time (shown below) but are not assignment statements to it and are not counted.
+                        foreach ($p768Case in @(
+                                @('an env: drive decision', ($p761Decide + $p765Gate + '$env:p759Skip = ''x'''), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a function: drive decision', ($p761Decide + $p765Gate + '$function:p759Skip = { }'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a braced run flag name holding a colon', ($p761Decide + $p765Gate + '${a:p757RunPlanted} = $true'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a variable: drive run flag', ($p761Decide + $p765Gate + '$variable:p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('an upper-case local-scoped run flag', ($p761Decide + $p765Gate + '$LOCAL:p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a private-scoped decision', ($p761Decide + $p765Gate + '$Private:p759Skip = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
+                                @('a braced global-scoped decision', ($p761Decide + $p765Gate + '${global:p759Skip} = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
+                                @('named limit: a [ref] argument is not counted', ($p761Decide + $p765Gate + 'Set-P768Flag ([ref]$p757RunPlanted)'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('named limit: a [ref] value assignment is not counted', ($p761Decide + $p765Gate + '([ref]$p759Skip).Value = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('named limit: -OutVariable is not counted', ($p761Decide + $p765Gate + 'Write-Output $true -OutVariable p757RunPlanted'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('named limit: -OutVariable +name is not counted', ($p761Decide + $p765Gate + 'Write-Output $null -OutVariable +p759Skip'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
+                            $p768Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p768Case[1], [ref]$null, [ref]$null))
+                            Assert ($p768Got -ceq $p768Case[2]) "P7-68 self-test: Get-P761PlantedGate on $($p768Case[0]) reads '$p768Got' (want '$($p768Case[2])')"
+                        }
+                        # P7-68 self-test: the named limits are real writes (a [ref] argument and -OutVariable fill the variable,
+                        # and the variable: drive sets it), so leaving them uncounted is a gap, not a no-op.
+                        $p768Ref = 0
+                        & { param([ref]$Target) $Target.Value = 5 } ([ref]$p768Ref)
+                        $p768Out = $null
+                        Write-Output 7 -OutVariable p768Out | Out-Null
+                        $variable:p768Drive = 3
+                        Assert ($p768Ref -eq 5 -and @($p768Out).Count -eq 1 -and @($p768Out)[0] -eq 7 -and $p768Drive -eq 3) "P7-68 self-test: [ref] wrote $p768Ref (want 5), -OutVariable wrote '$(@($p768Out) -join ',')' (want 7) and `$variable:p768Drive set $p768Drive (want 3)"
                     }
                 } catch { $failures.Add("P7-43 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
                 finally {
