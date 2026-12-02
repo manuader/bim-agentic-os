@@ -346,7 +346,12 @@ internal static class StdoutFailureToolTests
     //      comment line naming it outside the blocks keeps the reach); a '#' after content on a line is still counted, so
     //      a hit there fails closed (self-test). A column-0 '#' line after a run: | block keeps the job block (self-test).
     //      Unread, stated: tab-indented and one-line (flow) job forms; JobBlock finds no block for them, so a named job
-    //      written so reds the reach (fails closed, self-test).
+    //      written so reds the reach (fails closed, self-test). P5-53: NonCommentLines also drops shell '#' lines inside
+    //      run: | scalars (the ifc-portable section 9 step has some); a shell comment runs nothing, so that is harmless to
+    //      the count (self-test: one naming tests/mcp/bin/Release in a planted outside job keeps the reach), and the
+    //      per-block ifc-portable count skips comment lines too (self-test: a planted one in that block keeps the reach; the
+    //      raw count, the mutant, reds it). The column-0 '#' self-test has a mutant, JobBlock without the '#' skip, that
+    //      ends the block there; a flow-form core job planted in ci.yml reds the reach as core (fails closed, self-test).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -519,11 +524,11 @@ internal static class StdoutFailureToolTests
             // P5-53: skipHashLines false is the self-test mutant: a line at most two spaces indented starting '#' ends the block.
             static string JobBlock(string workflow, string job, bool skipHashLines = true)
             {
-                _ = skipHashLines;
                 var lines = workflow.Split('\n');
                 var start = Array.IndexOf(lines, "  " + job + ":");
                 if (start < 0 || Array.LastIndexOf(lines, "  " + job + ":") != start) return "";
-                var end = Array.FindIndex(lines, start + 1, line => line.Trim().Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal) && !line.TrimStart().StartsWith('#'));
+                var end = Array.FindIndex(lines, start + 1, line => line.Trim().Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal)
+                    && !(skipHashLines && line.TrimStart().StartsWith('#')));
                 return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
             }
             // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside"
@@ -544,7 +549,7 @@ internal static class StdoutFailureToolTests
                 if (!core.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(core, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windows.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windows, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portable.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portable, "verify.ps1") != 0
-                    || !portable.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) || Count(portable, "tests/mcp/bin/Release") != 1) wrong.Add("ifc-portable");
+                    || !portable.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) || Count(skipCommentLines ? NonCommentLines(portable) : portable, McpRelease) != 1) wrong.Add("ifc-portable");
                 return string.Join(", ", wrong);
             }
             Check(ci.Length > 0 && Reach(ci).Length == 0
