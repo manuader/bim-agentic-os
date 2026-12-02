@@ -583,3 +583,6 @@ Next: P3-63/P3-64, P7-65/P7-67, one of P1-57/P1-58/P1-59; then P5-51/P5-52, P2-5
 Progress: 510/530 done (96.2 %; new P3-65, P7-68, P1-60). main = ec20bd42 (CI 46793518846 green 9/9, first attempt).
 Phases (board tasks done): P1 57/60 (~95 %) · P2 54/56 (~96 %) · P3 63/65 (~97 %) · P4 49/50 (~98 %) · P5 50/52 (~96 %) · P6 65/67 (~97 %) · P7 66/68 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 68/70 (~97 %).
 Next: P5-51/P5-52, P2-56, P10-69; then P6-65/P6-67, P4-50, P10-70; then P3-64/P3-65, P7-67/P7-68, one of P1-58/P1-59/P1-60.
+
+## Relay329 (2026-12-02)
+- [ ] Nothing new required. Still pending: ADR0010/ADR0011 decision (recommended A), one -Catalogue Revit run, N21 run 3. Optional: git pull (main is now 6063e2ed).
