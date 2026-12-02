@@ -56,9 +56,19 @@ using Bim.Core;
 //      reads only the units around SummaryEscape and CliInputsSummary; DeadlineWarningLines is the known write list.
 //   P1-53: FailSummary's fallback escapes once (a '%' FAIL name stays %25); MaskPasses counts every mask pass (the
 //      difference around one call is pinned); the cut is the named RetitleQuoteChars; LiveRetitleName is authoritative.
+//   P1-54: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests) run here; the reflection ban's
+//      member block is MemberBlockAt (property and accessor bodies) and follows a Type field or property naming
+//      CliInputsSummary; WindowsSkipProblem rejects a conditional return in the guard; the Windows-only writes are read
+//      whitespace-tolerant; the WindowsSummaryWarning comment says it is DeadlineWarningLines + 1.
+//   P1-55: DeadlineSourceScan's hole reader keeps global:: as code (the stated fail-closed divergence from C#'s format
+//      colon) and a raw format clause holding a quote leaves the hole unclosed (CS8076); its FormatClauseSelfTests run here.
 //   P1-56: the RetitleQuoteChars cut backs off before a split %XX escape (QuoteCut); the fallback's line-ending guard is
 //      one named helper beside SummaryEscape, pinned (FallbackEscapeProblems); StatedCommentProblems reads
 //      RetitleProblem's whole member (MemberText); MaskPasses is per thread, pinned by a worker-thread self-test.
+//   P1-59: QuoteCut is pinned to the named RetitleQuoteChars (QuoteCutProblems, a planted 80 reds) and its every-'%'
+//      assumption is stated with a raw-line self-test; MemberText over a hole's stray bracket, FallbackLineEndings' NEL,
+//      LS, PS and FF and FallbackEscapeProblems' whitespace-only tolerance are self-tested; details quoting an escaped
+//      line show '%' as <pct> (AnnotationSafe).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -927,6 +937,8 @@ internal static class RevitCommandDeadlineTests
     // % CR LF), stated and kept apart on purpose: the quoted line is already escaped, so '%' is left as it is, and any
     // line ending (CRLF, a lone CR, LF) becomes one %0A. On a text without '%' and CR it agrees with SummaryEscape
     // (self-test); FallbackEscapeProblems pins that FailSummary escapes through this guard alone.
+    // P1-59: ReplaceLineEndings also reads NEL (U+0085), LS (U+2028), PS (U+2029) and FF (U+000C) as line endings, each
+    // one %0A here, which SummaryEscape (% CR LF only) leaves as they are: a further stated difference (self-test).
     static string FallbackLineEndings(string text) => text.ReplaceLineEndings("%0A");
 
     // The check the steps call: records each FAIL name (in order) and passes every call on unchanged.
@@ -971,6 +983,8 @@ internal static class RevitCommandDeadlineTests
     // P1-56: where RetitleProblem cuts a line longer than RetitleQuoteChars: at RetitleQuoteChars, backed off before a
     // '%' among the last two quoted characters, since CliInputsSummary.Line has escaped every '%' of the line and that
     // '%' starts a %XX escape the cut would split ('...%2' or '...%'). A line not longer is quoted whole.
+    // P1-59: QuoteCut assumes every '%' of the line starts a %XX escape. A raw line (a seam line never escaped) with a
+    // '%' that starts none there is still backed off, so its quote is at most two characters shorter (self-test).
     static int QuoteCut(string line)
     {
         if (line.Length <= RetitleQuoteChars) return line.Length;
@@ -1094,12 +1108,15 @@ internal static class RevitCommandDeadlineTests
     // P1-59: the line endings FallbackLineEndings makes %0A beyond SummaryEscape's CR and LF, as the comment over it names them.
     const string FallbackEndingsNote = "NEL (U+0085), LS (U+2028), PS (U+2029) and FF (U+000C)";
 
-    // P1-59 (red): a check detail quoting an escaped line, unchanged for now.
-    static string AnnotationSafe(string detail) => detail;
+    // P1-59: a check detail that quotes an escaped line: GitHub decodes the percent escapes of an annotation's message
+    // (a %0A becomes a line break, a %25 a bare '%'), so each '%' is shown as <pct> and the escapes read as text.
+    static string AnnotationSafe(string detail) => detail.Replace("%", "<pct>", StringComparison.Ordinal);
 
     // P1-56: FailSummary's fallback line keeps raw line endings off the line through one named guard,
     // FallbackLineEndings, and through nothing else: no SummaryEscape or CliInputsSummary.Escape (the line is already
     // escaped, P1-53), no .Replace or .ReplaceLineEndings of its own; the guard is the one text below. "" when it holds.
+    // P1-59: the guard is read whitespace-tolerant only (a reflowed declaration passes); an equivalent rewrite (a block
+    // body, a renamed parameter, a named argument) is flagged on purpose: the guard's text is pinned (self-test).
     const string FailSummarySeamSignature = "static string FailSummary(IReadOnlyList<string> failed, Func<IReadOnlyList<string>, string> summaryLine)";
     const string FallbackGuardText = "static string FallbackLineEndings(string text) => text.ReplaceLineEndings(\"%0A\");";
     static string FallbackEscapeProblems(string source)
