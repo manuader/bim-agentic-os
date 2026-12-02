@@ -1063,7 +1063,7 @@ internal static class PdfType3GlyphListTests
                 ("under a collection-expression line right after { (P6-61 stated: read as an attribute)", "class S\n{\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a multi-line attribute (P6-59)", "class S\n{\n\n    // the guard comment\n    [MethodImpl(\n        MethodImplOptions.NoInlining)]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a collection-expression line right after } (P6-63 stated: read as an attribute)", "class S\n{\n    private void M() { }\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
-                ("under a collection-expression line right after ] (P6-63 stated: read as an attribute)", "class S\n{\n    private int y = xs[0]\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
+                ("under a collection-expression line right after ] (P6-65: compilable, m[0] continued by [1, 2] and the ; on the signature line; P6-63 stated: read as an attribute)", "class S\n{\n    private static int[][,] m = [];\n    private int Y => m[0]\n\n    // the guard comment\n    [1, 2]\n    ; private static string? SwallowGuard(string s) => s;\n}\n", "    // the guard comment\n    ", "comment"),
                 ("on a line that starts inside a block comment after an attribute (P6-63: the open line stops the skip, code above)", "class S\n{\n\n    // the guard comment\n    [Obsolete] /* then\n    */ private static string? SwallowGuard(string s) => s;\n}\n", null, "code above"),
                 ("directly under a blank line (P6-59)", "class S\n{\n    private int x;\n\n" + guardDefinition + "}\n", null, "no comment"),
             })
@@ -1099,26 +1099,59 @@ internal static class PdfType3GlyphListTests
             var finderFrom = selfCode.IndexOf("static string? CommentAbove(", StringComparison.Ordinal);
             var finderTo = finderFrom < 0 ? -1 : selfCode.IndexOf("const string guardSignature", finderFrom, StringComparison.Ordinal);
             var finder = finderTo < 0 ? "" : CodePins.Squeeze(selfCode[finderFrom..finderTo]);
-            var linesFrom = selfCode.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
-            var strippers = linesFrom < 0 || finderTo < linesFrom ? "" : CodePins.Squeeze(selfCode[linesFrom..finderTo]);
+            // P6-65: the direct-call count over StripLines to CommentAbove (squeezed stripped code; -1 when the span is
+            // not found) counts StripCommentsAndLiterals( qualified or not, so a call through using static CodePins or a
+            // local forwarder is refused too (planted self-test below).
+            static int DirectStrips(string code)
+            {
+                var spanFrom = code.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
+                var spanTo = spanFrom < 0 ? -1 : code.IndexOf("const string guardSignature", spanFrom, StringComparison.Ordinal);
+                return spanTo < 0 ? -1 : Occurrences(CodePins.Squeeze(code[spanFrom..spanTo]), "CodePins.StripCommentsAndLiterals(");
+            }
+            var directStrips = DirectStrips(selfCode);
             C(finder.Length > 0 && Occurrences(finder, "StripCommentsAndLiterals(source[") == 0 && Occurrences(finder, "StripLines(source,out var open,tally)") == 1
-                && strippers.Length > 0 && Occurrences(strippers, "CodePins.StripCommentsAndLiterals(") == 0,
+                && directStrips == 0,
                 "p6-61 linear CommentAbove: no prefix of the source is stripped; the source is stripped once through StripLines (P6-63: every strip through Strip)",
                 "prefix strips x" + I(Occurrences(finder, "StripCommentsAndLiterals(source[")) + ", StripLines calls x" + I(Occurrences(finder, "StripLines(source,out var open,tally)"))
-                + ", direct strips x" + I(Occurrences(strippers, "CodePins.StripCommentsAndLiterals(")) + ", finder " + I(finder.Length) + " chars");
+                + ", direct strips x" + I(directStrips) + ", finder " + I(finder.Length) + " chars");
+            // P6-65 planted self-test: the last-line strip in StripLines replaced (in memory) by an unqualified
+            // StripCommentsAndLiterals( call, and by a CodePins-qualified one, each counts one direct strip.
+            const string lastLineStrip = "{ kept[k] = Strip(text, tally); break; }";
+            foreach (var (what, call) in new[] { ("unqualified", "StripCommentsAndLiterals(text)"), ("CodePins-qualified", "CodePins.StripCommentsAndLiterals(text)") })
+            {
+                var planted = DirectStrips(CodePins.StripCommentsAndLiterals(selfSource.Replace(lastLineStrip, "{ kept[k] = " + call + "; break; }", StringComparison.Ordinal)));
+                C(planted == 1, "p6-65 direct strip ban self-test: the " + what + " StripCommentsAndLiterals call planted in StripLines is counted as a direct strip",
+                    "direct strips x" + I(planted));
+            }
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
             // least the source length (it strips the whole source) and at most three times it. Stripping the prefix up to
             // each of the 400 literal occurrences, as before P6-61, would strip about 200 times the source length.
-            var largeSource = "class S\n{\n" + string.Concat(Enumerable.Range(0, 400).Select(n => "    private int f" + I(n) + " = 1; // a line comment\n"
+            var largeBlocks = "class S\n{\n" + string.Concat(Enumerable.Range(0, 400).Select(n => "    private int f" + I(n) + " = 1; // a line comment\n"
                 + "    /* a block\n       comment */ private string g" + I(n) + " = \"private static string? SwallowGuard(\";\n"
-                + "    [Obsolete]\n    private void M" + I(n) + "() { }\n\n")) + "    // the guard comment\n" + guardDefinition + "}\n";
+                + "    [Obsolete]\n    private void M" + I(n) + "() { }\n\n"));
+            var largeSource = largeBlocks + "    // the guard comment\n" + guardDefinition + "}\n";
             var tally = new long[1];
             var largeComment = CommentAbove(largeSource, guardSignature, out var largeWhy, tally);
             C(largeComment == "    // the guard comment\n    " && largeWhy == "comment" && tally[0] >= largeSource.Length && tally[0] <= 3L * largeSource.Length,
                 "p6-63 run-time linear CommentAbove: on a " + I(largeSource.Length) + "-char synthetic source it finds the comment and strips between 1 and 3 times the source length",
                 "stripped " + I(tally[0]) + " chars (" + largeWhy + ")");
+            // P6-65: the same bound on the other answers: the same blocks with code between the guard comment and the
+            // definition ("code above", the comment text is stripped once more) and with the definition twice ("code x2",
+            // every raw occurrence is checked before the count returns).
+            foreach (var (what, branchSource, branchWhy) in new[]
+            {
+                ("code between the comment and the definition", largeBlocks + "    // the guard comment\n    private int z;\n" + guardDefinition + "}\n", "code above"),
+                ("the definition twice", largeBlocks + "    // the guard comment\n" + guardDefinition + guardDefinition + "}\n", "code x2"),
+            })
+            {
+                var branchTally = new long[1];
+                var branchComment = CommentAbove(branchSource, guardSignature, out var gotBranchWhy, branchTally);
+                C(branchComment is null && gotBranchWhy == branchWhy && branchTally[0] >= branchSource.Length && branchTally[0] <= 3L * branchSource.Length,
+                    "p6-65 run-time linear CommentAbove: on a " + I(branchSource.Length) + "-char synthetic source with " + what + " it answers " + branchWhy + " and strips between 1 and 3 times the source length",
+                    "stripped " + I(branchTally[0]) + " chars (" + (branchComment is null ? "null" : "a comment") + ", " + gotBranchWhy + ")");
+            }
             C(!selfSource.Contains("\n\n\n", StringComparison.Ordinal),
                 "p6-53 wording: PdfType3GlyphListTests.cs has no doubled blank line", "at " + I(selfSource.IndexOf("\n\n\n", StringComparison.Ordinal)));
             // P6-39 self-tests: the builder call replaced by one with other options while the original stays in a // or a
