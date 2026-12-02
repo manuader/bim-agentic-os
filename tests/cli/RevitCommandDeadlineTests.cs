@@ -2106,12 +2106,22 @@ internal static class RevitCommandDeadlineTests
     // read whole like a method's. A field or property declared outside a method body whose declaration names
     // CliInputsSummary or SummaryEscape in code (static readonly Type T = typeof(CliInputsSummary); Type T => ..;
     // Type T { get { .. } }) adds its name to the names a unit is read for, so reflection through it in another member is
-    // flagged. Limits: one step only (a field set from such a field, a method returning the type, a local in another
-    // method is not followed); a name is matched as a word, so an unrelated identifier spelled the same next to a
-    // reflection token is flagged too (fail closed).
+    // flagged. Limits (P1-54; P1-57 below types and chains the step): one step only (a field set from such a field, a
+    // method returning the type, a local in another method is not followed); a name is matched as a word, so an
+    // unrelated identifier spelled the same next to a reflection token is flagged too (fail closed).
+    // P1-57: a name is added only from a declaration typed as Type or System.Type (nullable or not; TypeDeclared): the
+    // member block's header, or else the statement of a field or expression-bodied property, starts after attributes and
+    // modifiers with that type and then the name (static readonly Type T = ..; Type T => ..; Type T { get { .. } }).
+    // Names are followed transitively: a Type field or property whose declaration names an added name
+    // (static readonly Type U = T;) is added too, until no name is added. A declaration of any other type adds nothing,
+    // so a lambda parameter in a field initialiser (Func<Type, object?> F = t => { .. typeof(CliInputsSummary) .. }) and
+    // a Func<Type>, object or Type[] field are not taken as aliases (self-tests). Limits: a method returning the type, a
+    // local, a Type field assigned in a method body, a Type property with an initialiser after its accessor list
+    // ({ get; } = typeof(..)) and an alias held in another declared type (object, Type[], a generic) are not followed;
+    // names are still matched as words (fail closed).
     static readonly System.Text.RegularExpressions.Regex ReflectionToken = new(@"\b(?:GetMethods?|GetMembers?|GetFields?|InvokeMember|GetRuntimeMethods?|BindingFlags|MethodInfo)\b|\bSystem\s*\.\s*Reflection\b");
-    static readonly System.Text.RegularExpressions.Regex SummaryNamed = new(@"\b(?:CliInputsSummary|SummaryEscape)\b");
     static readonly char[] StatementEnds = { ';', '{', '}' };
+    static readonly System.Text.RegularExpressions.Regex TypeDeclared = new(@"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|readonly|new|volatile|required)\s+)*(?:global\s*::\s*)?(?:System\s*\.\s*)?Type\s*\??\s+(\w+)\s*(?:=>|=(?!=)|$)");
     static string ReflectionNearSummary(string source)
     {
         var mask = CodeMask(source.ReplaceLineEndings("\n"));
@@ -2123,17 +2133,22 @@ internal static class RevitCommandDeadlineTests
             return mask[from..(to < 0 ? mask.Length : to)];
         }
         string Unit(int at) => DeadlineSourceScan.MemberBlockAt(blocks, at) is { } member ? member.Header + " " + mask[member.Open..(member.Close + 1)] : Statement(at);
+        static System.Text.RegularExpressions.Regex Words(IEnumerable<string> words) =>
+            new(@"\b(?:" + string.Join("|", words.Select(System.Text.RegularExpressions.Regex.Escape)) + @")\b");
         var names = new SortedSet<string>(StringComparer.Ordinal) { "CliInputsSummary", "SummaryEscape" };
-        foreach (System.Text.RegularExpressions.Match named in SummaryNamed.Matches(mask))
+        for (var added = true; added;)
         {
-            var context = DeadlineSourceScan.ContextAt(blocks, named.Index);
-            if (context.Type is null || context.Member is not null) continue;
-            var declared = DeadlineSourceScan.MemberBlockAt(blocks, named.Index) is { } member
-                ? System.Text.RegularExpressions.Regex.Match(member.Header, @"(\w+)\s*(?:=>|=)?$")
-                : System.Text.RegularExpressions.Regex.Match(Statement(named.Index), @"(\w+)\s*(?:=>|=(?!=))");
-            if (declared.Success) names.Add(declared.Groups[1].Value);
+            added = false;
+            foreach (System.Text.RegularExpressions.Match named in Words(names).Matches(mask))
+            {
+                var context = DeadlineSourceScan.ContextAt(blocks, named.Index);
+                if (context.Type is null || context.Member is not null) continue;
+                var declaration = DeadlineSourceScan.MemberBlockAt(blocks, named.Index) is { } member ? member.Header : DeadlineSourceScan.Collapsed(Statement(named.Index));
+                var declared = TypeDeclared.Match(declaration);
+                if (declared.Success && names.Add(declared.Groups[1].Value)) added = true;
+            }
         }
-        var near = new System.Text.RegularExpressions.Regex(@"\b(?:" + string.Join("|", names.Select(System.Text.RegularExpressions.Regex.Escape)) + @")\b");
+        var near = Words(names);
         var found = new List<string>();
         foreach (System.Text.RegularExpressions.Match token in ReflectionToken.Matches(mask))
             if (near.IsMatch(Unit(token.Index)))
