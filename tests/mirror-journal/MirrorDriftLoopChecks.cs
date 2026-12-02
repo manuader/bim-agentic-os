@@ -3648,7 +3648,9 @@ static class MirrorDriftLoopChecks
         }
         var directory = Path.Combine(root, "tests", "mirror-journal");
         // P2-54: each scanned file is read through MacCodeChecked (a malformed raw string is one named red, not a throw).
-        var loop = MacCodeChecked("tests/mirror-journal/MirrorDriftLoopChecks.cs", File.ReadAllText(Path.Combine(directory, "MirrorDriftLoopChecks.cs")), check);
+        // P2-58: the raw source kept too, for the header and wording pins (comments included).
+        var raw = File.ReadAllText(Path.Combine(directory, "MirrorDriftLoopChecks.cs"));
+        var loop = MacCodeChecked("tests/mirror-journal/MirrorDriftLoopChecks.cs", raw, check);
         if (loop is null) return;
         var tildeSign = "NegativeSign = " + "\"~\"";
         var tildeCall = "MacTildeCulture" + "()";
@@ -3908,6 +3910,41 @@ static class MirrorDriftLoopChecks
             "static pin self-test (P2-57): MacGermanChecks pins Program.cs at zero de-DE cultures (green at 0, red at 1) when it was read, beside the other files' part, and skips that part when it was not",
             "zero=[" + string.Join(" ; ", entryZero.Select(x => MacBool(x.Ok) + " " + x.Detail)) + "] red=[" + string.Join(" ; ", entryRed.Select(x => MacBool(x.Ok) + " " + x.Detail))
             + "] skipped=[" + string.Join(" ; ", entrySkipped.Select(x => MacBool(x.Ok) + " " + x.Name)) + "]");
+
+        // P2-58: MacBareReturns counts a bare return inside an interpolation hole (a lambda's there, regular and raw
+        // interpolated literals) and none in a literal inside a hole (the plant is split so this method's own count does
+        // not see it).
+        var holeReturns = "\n    static void A()\n    {\n        var h = $\"{F(() => { ret" + "urn; })}\";\n        var w = $$\"\"\"{{G(() => { ret" + "urn ; })}}\"\"\";\n"
+            + "        var n = $\"{F(\"ret" + "urn;\")} {'}'}\";\n    }\n";
+        var holeCount = MacBareReturns(holeReturns);
+        check(holeCount == 2,
+            "static pin self-test (P2-58): MacBareReturns counts a bare return inside an interpolation hole (regular and raw interpolated, a lambda's there) and none inside a literal or char literal within a hole",
+            "hole_returns=" + MacNumber(holeCount));
+
+        // P2-58: the char-literal skip is one helper (MacCharLiteralEnd: defined once, called by MacCodeInto and
+        // MacBodyCalls; MacBareReturns reads through MacCodeInto itself), no copy of its loop left in this file's code.
+        var charCopy = "!= '\\'' && ";
+        var (charHelper, charCopies) = (Count(loop, "MacCharLiteralEnd" + "("), Count(loop, charCopy));
+        check(charHelper == 3 && charCopies == 1,
+            "static pin (P2-58): the char-literal skip is one helper, MacCharLiteralEnd (defined once, called by MacCodeInto and MacBodyCalls; MacBareReturns reads through MacCodeInto), with no copy of its loop",
+            "helper_mentions=" + MacNumber(charHelper) + " loop_copies=" + MacNumber(charCopies));
+
+        // P2-58: Program.cs' culture sets (CurrentCulture =) pinned at zero beside its de-DE count (MacGermanChecks).
+        var entrySets = MacGermanChecks(null, 0, 0, 3, 2);
+        check(entrySets.Count == 2 && entrySets[1].Detail == "program_de_de=0 program_culture_sets=0",
+            "static pin self-test (P2-58): MacGermanChecks pins Program.cs' current-culture sets at zero beside its de-DE count",
+            "entry=[" + string.Join(" ; ", entrySets.Select(x => MacBool(x.Ok) + " " + x.Detail)) + "]");
+
+        // P2-58: the file's top header (the comment before the class) names the all-OS CliReachedBreak note, and the
+        // literal signatures MacBodyCalls reads are described as hole-free interpolated literals in every comment and name.
+        var header = raw[..Math.Max(0, raw.IndexOf("static class " + "MirrorDriftLoopChecks", StringComparison.Ordinal))];
+        var braceFree = Count(raw, "brace" + "-free");
+        check(header.Contains("CliReachedBreak", StringComparison.Ordinal) && header.Contains("every OS", StringComparison.Ordinal),
+            "static pin (P2-58): the file's top header names the all-OS CliReachedBreak note (it decides the CLI's reach on every OS and fails closed)",
+            "header_cli_reached_break=" + MacBool(header.Contains("CliReachedBreak", StringComparison.Ordinal)) + " header_every_os=" + MacBool(header.Contains("every OS", StringComparison.Ordinal)));
+        check(braceFree == 0,
+            "static pin (P2-58): MacBodyCalls' literal signatures are described as hole-free interpolated literals ('{{' escapes read as text) in every comment and check name",
+            "old_wording_mentions=" + MacNumber(braceFree));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
