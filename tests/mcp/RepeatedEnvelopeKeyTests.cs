@@ -1932,6 +1932,8 @@ internal static class RepeatedEnvelopeKeyTests
             // bin and obj skipped) are the same under the P10-62 GenericClose rule and the earlier any-> rule (only a bare
             // Start call in a file with using static Process can move, and the count of such files is printed), this file's
             // count stays 1, and the earlier rule is live (it reads the comparison snippet a > Start call as declarations).
+            // P10-72: the floor on the real-file count, one constant shared by realStartsOk and guardScopeOk.
+            const int realFilesFloor = 100;
             var realStarts = new[] { "tests", "interfaces", "evaluation", "core", "runtimes" }.Select(folder => Path.Combine(root, folder)).Where(Directory.Exists)
                 .SelectMany(folder => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
                 .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
@@ -1947,12 +1949,12 @@ internal static class RepeatedEnvelopeKeyTests
             var ownStarts = realStarts.Where(file => file.Path == "tests/mcp/RepeatedEnvelopeKeyTests.cs").Select(file => file.Now).ToList();
             var comparison = "using static System.Diagnostics." + "Process;\nvar b = a > " + "Start(i); return a >" + "Start(i);";
             var earlierRuleLive = ProcessStarts(comparison) == 2 && ProcessStarts(comparison, matchGenericClose: false) == 0;
-            var realStartsOk = realStarts.Count > 100 && startsMoved.Count == 0 && ownStarts.Count == 1 && ownStarts[0] == 1 && earlierRuleLive;
+            var realStartsOk = realStarts.Count > realFilesFloor && startsMoved.Count == 0 && ownStarts.Count == 1 && ownStarts[0] == 1 && earlierRuleLive;
             // P10-66: the figures are printed beside their expected values with the reason: the file count must exceed 100
             // (the five folders hold several hundred .cs files; fewer means the walk lost a folder or the filter grew), the
             // total under both rules must be equal (only that is pinned: the total itself grows as files add launches).
             selfTest.Add((realStartsOk ? "ok" : "FAIL") + " the P10-62 GenericClose change moves no real file's start count (" + realStarts.Count.ToString(CultureInfo.InvariantCulture)
-                + " files (expected more than 100: the five folders hold several hundred .cs files, fewer means the walk lost a folder), "
+                + " files (expected more than " + realFilesFloor.ToString(CultureInfo.InvariantCulture) + ": the five folders hold several hundred .cs files, fewer means the walk lost a folder), "
                 + realStarts.Sum(file => file.Now).ToString(CultureInfo.InvariantCulture) + " starts now and " + realStarts.Sum(file => file.Before).ToString(CultureInfo.InvariantCulture)
                 + " under the earlier rule (expected equal: GenericClose can only move a bare Start call in a file that imports Process statically; the total itself is not pinned, it grows as files add launches)"
                 + "; files with using static Process: " + realStarts.Count(file => file.UsingStatic).ToString(CultureInfo.InvariantCulture)
@@ -2297,7 +2299,7 @@ internal static class RepeatedEnvelopeKeyTests
             var copyStarts = ProcessStarts(plantedCopy);
             var copyLiterals = StartPatternLiterals(plantedCopy);
             var copyMessage = copyLiterals.Count(text => text.StartsWith("\"using static System.Diagnostics." + "Process; in a message", StringComparison.Ordinal));
-            var guardScopeOk = bareOk && realLiterals.Count == 0 && realStarts.Count > 100 && copyStarts > 1 && copyMessage == 1 && ProcessStarts(ownSource) == 1;
+            var guardScopeOk = bareOk && realLiterals.Count == 0 && realStarts.Count > realFilesFloor && copyStarts > 1 && copyMessage == 1 && ProcessStarts(ownSource) == 1;
             selfTest.Add((guardScopeOk ? "ok" : "FAIL") + " P10-70 the literal guard covers a bare Start( literal where the counter reads it (with a using static of Process: caught "
                 + StartPatternLiterals(bareLiteral).Count.ToString(CultureInfo.InvariantCulture) + ", counted " + ProcessStarts(bareLiteral).ToString(CultureInfo.InvariantCulture)
                 + "; without: caught " + StartPatternLiterals(bareNoStatic).Count.ToString(CultureInfo.InvariantCulture) + ", counted " + ProcessStarts(bareNoStatic).ToString(CultureInfo.InvariantCulture)
