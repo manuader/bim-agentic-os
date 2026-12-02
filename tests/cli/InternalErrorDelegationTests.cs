@@ -758,13 +758,16 @@ internal static class InternalErrorDelegationTests
             // P3-61: SectionBounds finds the section between its start and end markers and names a missing marker, so the
             // width check reports a renamed marker by name, not only through its over-500-lines guard (self-tested below).
             const string SectionStartMarker = "// P3-29: SeamHygiene for the Action<string>", SectionEndMarker = "// 2f. MCP audit_verify";
+            // P3-65: AtMarker's boundary also refuses '-' and '.' after the marker ('// 2f. MCP audit_verify-old',
+            // 'audit_verify.x' are longer markers, not the marker), and KeysNote and the count note use the same rule.
+            static bool AtMarker(string line, string marker)
+            {
+                var text = line.TrimStart();
+                return text.StartsWith(marker, StringComparison.Ordinal)
+                    && (text.Length == marker.Length || !(char.IsLetterOrDigit(text[marker.Length]) || text[marker.Length] == '_'));
+            }
             static (int Start, int End, string Missing) SectionBounds(string[] lines, string startMarker, string endMarker)
             {
-                static bool AtMarker(string line, string marker)
-                {
-                    var text = line.TrimStart();
-                    return text.StartsWith(marker, StringComparison.Ordinal) && (text.Length == marker.Length || !(char.IsLetterOrDigit(text[marker.Length]) || text[marker.Length] == '_'));
-                }
                 var start = Array.FindIndex(lines, l => AtMarker(l, startMarker));
                 var end = start < 0 ? -1 : Array.FindIndex(lines, start, l => AtMarker(l, endMarker));
                 return (start, end, start < 0 ? "start marker [" + startMarker + "] not found" : end < 0 ? "end marker [" + endMarker + "] not found after the start marker" : "");
@@ -802,6 +805,8 @@ internal static class InternalErrorDelegationTests
                 (SectionStartMarker, "// P3-29: SeamHygiene for the Action seams", "start marker [" + SectionStartMarker + "] not found"),
                 (SectionEndMarker, "// 2g. MCP audit_verify", endMissing),
                 (SectionEndMarker, "// 2f. MCP audit_verify2", endMissing),
+                (SectionEndMarker, "// 2f. MCP audit_verify-old", endMissing),
+                (SectionEndMarker, "// 2f. MCP audit_verify.x", endMissing),
             })
             {
                 var markerCopy = fileLines.Select(l => l.Replace(sectionMarker, renamedMarker, StringComparison.Ordinal)).ToArray();
@@ -831,24 +836,75 @@ internal static class InternalErrorDelegationTests
             {
                 (fileLines.Select(l => l.Replace(KeysAnchor, "// P3-57: named limit CliKeys", StringComparison.Ordinal)).ToArray(), "anchor [" + KeysAnchor + "] not found", "renamed"),
                 (fileLines.Concat(new[] { "        " + KeysAnchor + ": a planted second anchor" }).ToArray(), "anchor [" + KeysAnchor + "] found 2 times", "doubled"),
+                (fileLines.Concat(new[] { "        " + KeysAnchor + "X: a planted longer anchor" }).ToArray(), "", "followed by a planted [" + KeysAnchor + "X] line (not taken)"),
             })
             {
                 Check(KeysNote(copy).Problem == problem, "P3-29 seam hygiene self-test: KeysNote on a copy of this file with [" + KeysAnchor + "] " + how + " reports [" + problem + "]",
                     KeysNote(copy).Problem);
                 selfTests++;
             }
+            // P3-65: CountNoteSays takes the note's last ': N.' (a later one wins over an earlier) and requires it to follow
+            // "self-tests" (self-tested below). CountNoteOf reads the count note inside SectionBounds only, between its one
+            // start anchor and its one end anchor, and names a missing or doubled anchor like KeysNote (self-tests below).
             static bool CountNoteSays(string note, int count) =>
                 System.Text.RegularExpressions.Regex.Matches(note, @":\s+(\d+)\.(?!\d)").LastOrDefault()?.Groups[1].Value == count.ToString(CultureInfo.InvariantCulture);
             foreach (var (note, says) in new[]
             {
                 ("plus 3 CliSteps self-tests and 2 section-marker self-tests: 1214. P3-63: plus 7 self-tests: 1221. A later sentence (no count).", true),
                 ("plus 3 CliSteps self-tests: 1221 in all, no count after a colon", false),
+                ("plus 3 header-span pins: 1221.", false),
+                ("plus 2 self-tests: 1221. P3-99: plus 1 more self-tests: 1222.", false),
             })
             {
-                Check(CountNoteSays(note, 1221) == says, "P3-29 seam hygiene self-test: CountNoteSays reads [" + note + "] as " + (says ? "" : "not ") + "stating 1221 (its last ': N.')",
+                Check(CountNoteSays(note, 1221) == says, "P3-29 seam hygiene self-test: CountNoteSays reads [" + note + "] as " + (says ? "" : "not ") + "stating 1221 (its last ': N.', after [self-tests])",
                     CountNoteSays(note, 1221) ? "true" : "false");
                 selfTests++;
             }
+            const string CountStartAnchor = "// 8 lambda/anonymous-method cases plus", CountEndAnchor = "// P3-43: HeaderStart spans";
+            static (string Text, string Problem) CountNoteOf(string[] lines)
+            {
+                if (lines.Length >= 0)
+                    return (string.Join(" ", lines.SkipWhile(l => !l.TrimStart().StartsWith(CountStartAnchor, StringComparison.Ordinal))
+                    .TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !l.TrimStart().StartsWith(CountEndAnchor, StringComparison.Ordinal))
+                    .Select(l => l.Trim().TrimStart('/').Trim())), "");
+                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                if (missing.Length > 0)
+                    return ("", missing);
+                int[] At(string anchor) => Enumerable.Range(start, end - start).Where(i => AtMarker(lines[i], anchor)).ToArray();
+                static string AnchorProblem(string name, string anchor, int[] at) =>
+                    at.Length == 1 ? "" : "count note " + name + " anchor [" + anchor + "] " + (at.Length == 0 ? "not found" : "found " + at.Length.ToString(CultureInfo.InvariantCulture) + " times");
+                var (starts, ends) = (At(CountStartAnchor), At(CountEndAnchor));
+                var problem = string.Join("; ", new[] { AnchorProblem("start", CountStartAnchor, starts), AnchorProblem("end", CountEndAnchor, ends) }.Where(p => p.Length > 0));
+                if (problem.Length == 0 && ends[0] <= starts[0])
+                    problem = "count note end anchor [" + CountEndAnchor + "] not found after the start anchor";
+                var text = problem.Length > 0 ? "" : string.Join(" ", lines[starts[0]..ends[0]].TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    .Select(l => l.Trim().TrimStart('/').Trim()));
+                return (text, problem);
+            }
+            var (countNote, countProblem) = CountNoteOf(fileLines);
+            var countSectionStart = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker).Start;
+            string[] WithPlantedLine(string line) => countSectionStart < 0 ? fileLines
+                : fileLines.Take(countSectionStart + 1).Append("        " + line).Concat(fileLines.Skip(countSectionStart + 1)).ToArray();
+            foreach (var (copy, problem, how) in new[]
+            {
+                (fileLines.Select(l => l.Replace(CountStartAnchor, "// 8 lambda cases plus", StringComparison.Ordinal)).ToArray(),
+                    "count note start anchor [" + CountStartAnchor + "] not found", "the start anchor renamed"),
+                (WithPlantedLine(CountStartAnchor + " a planted second start anchor"), "count note start anchor [" + CountStartAnchor + "] found 2 times", "the start anchor doubled in the section"),
+                (fileLines.Select(l => l.Replace(CountEndAnchor, "// P3-43: HeaderStart covers", StringComparison.Ordinal)).ToArray(),
+                    "count note end anchor [" + CountEndAnchor + "] not found", "the end anchor renamed"),
+                (WithPlantedLine(CountEndAnchor + " a planted second end anchor"), "count note end anchor [" + CountEndAnchor + "] found 2 times", "the end anchor doubled in the section"),
+            })
+            {
+                Check(CountNoteOf(copy).Problem == problem, "P3-29 seam hygiene self-test: CountNoteOf on a copy of this file with " + how + " reports [" + problem + "]",
+                    CountNoteOf(copy).Problem);
+                selfTests++;
+            }
+            var outsideCopy = new[] { "        " + CountStartAnchor + " 2 planted cases outside the section: 9999.", "        " + CountEndAnchor + " (planted)", "" }
+                .Concat(fileLines).ToArray();
+            Check(countProblem.Length == 0 && CountNoteOf(outsideCopy) == (countNote, ""),
+                "P3-29 seam hygiene self-test: CountNoteOf on a copy of this file with a count note planted before the P3-29 section reads the section's note, not the copy",
+                CountNoteOf(outsideCopy).Problem + " " + CountNoteOf(outsideCopy).Text[..Math.Min(200, CountNoteOf(outsideCopy).Text.Length)]);
+            selfTests++;
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -925,7 +981,9 @@ internal static class InternalErrorDelegationTests
             // over-count): 1209. P3-61: plus 3 CliSteps self-tests (another script and a solution count 0, a column-0
             // continuation counts 1) and 2 section-marker self-tests: 1214. P3-63: plus 1 planted width-check copy, 2
             // SectionBounds self-tests (a longer marker word, an end marker before the start), 2 KeysNote anchor self-tests
-            // and 2 CountNoteSays self-tests: 1221.
+            // and 2 CountNoteSays self-tests: 1221. P3-65: plus 2 SectionBounds self-tests (a marker continued by '-' or
+            // '.'), 1 KeysNote longer-anchor self-test, 2 CountNoteSays self-tests, and 4 count-note anchor and 1
+            // outside-copy CountNoteOf self-tests: 1231.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1052,7 +1110,7 @@ internal static class InternalErrorDelegationTests
                 Check(MethodBody(header), "P3-29 seam hygiene self-test: named limit StarOperand: MethodBody reads [" + header + "] as a method header", header);
                 selfTests++;
             }
-            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 && selfTests == 1221, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 && selfTests == 1231, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
             // anchor (KeysNote names a missing or doubled one) and says the column-0 case needs no literal block scalar;
@@ -1063,12 +1121,11 @@ internal static class InternalErrorDelegationTests
                     && keysNote.Contains("only arises outside a literal block scalar", StringComparison.Ordinal),
                 "P3-29 seam hygiene: the CliInvocationKeys comment (from [" + KeysAnchor + "]) says [self-tests below for each.], [--project sits at column 0 of its continuation line is counted] and [only arises outside a literal block scalar], not [untested]",
                 (keysProblem.Length > 0 ? keysProblem + "; " : "") + keysNote);
-            var countNote = string.Join(" ", fileLines.SkipWhile(l => !l.TrimStart().StartsWith("// 8 lambda/anonymous-method cases plus", StringComparison.Ordinal))
-                .TakeWhile(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal) && !l.TrimStart().StartsWith("// P3-43: HeaderStart spans", StringComparison.Ordinal))
-                .Select(l => l.Trim().TrimStart('/').Trim()));
-            Check(CountNoteSays(countNote, selfTests),
-                "P3-29 seam hygiene: the self-test count note (from [// 8 lambda/anonymous-method cases plus] to [// P3-43: HeaderStart spans]) ends [: " + selfTests.ToString(CultureInfo.InvariantCulture) + ".]",
-                countNote[Math.Max(0, countNote.Length - 300)..]);
+            // P3-65: the count note is read by CountNoteOf (inside SectionBounds, one start and one end anchor).
+            Check(countProblem.Length == 0 && CountNoteSays(countNote, selfTests),
+                "P3-29 seam hygiene: the self-test count note (from [" + CountStartAnchor + "] to [" + CountEndAnchor + "], inside the P3-29 section) ends [self-tests: "
+                    + selfTests.ToString(CultureInfo.InvariantCulture) + ".]",
+                (countProblem.Length > 0 ? countProblem + "; " : "") + countNote[Math.Max(0, countNote.Length - 300)..]);
             // P3-43: the balancing-group header regexes (initializer arguments, leading attribute sections) carry a match
             // timeout, so a pathological header fails the check with RegexMatchTimeoutException instead of hanging it.
             // P3-45: so does every regex InBlockLambda and MethodBody use (the lambda/anonymous-method header, the
