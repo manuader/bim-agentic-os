@@ -868,6 +868,7 @@ internal static class DeletedCwdPathTests
         WiringComments55(root, Check);
         WiringComments57(root, Check);
         SelfBodySelfTest59(Check);
+        PlaceholderSelfTest69(Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1576,6 +1577,45 @@ internal static class DeletedCwdPathTests
             defaults == source ? "not planted" : RestoreWiringProblem47(defaults) ?? "");
     }
 
+    // P10-69: a board placeholder for a run id in a contract paragraph, in any case and reworded, not only the exact
+    // lower-case phrase P10-59..P10-67 refused: 'run id' (or 'run-id', 'run ids', any case) followed in the same sentence by
+    // 'board', or 'on the board' / 'see the board' (one optional word before 'board', as 'the Baton board'). The contract
+    // paragraphs are one line each. 'the board placeholder' (naming it, not standing in for a run id) is not refused.
+    static readonly System.Text.RegularExpressions.Regex Placeholder69 = new(@"\brun[\s_-]*ids?\b[^.\n]{0,60}?\bboard\b|\b(?:on|see)\s+the\s+(?:\w+\s+)?board\b",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    static bool BoardPlaceholder69(string paragraph) => Placeholder69.IsMatch(paragraph);
+
+    // P10-69 self-tests: BoardPlaceholder69 refuses the exact placeholder and reworded or re-cased forms (one of which the
+    // P10-59..P10-67 exact-phrase check let through) and accepts a cited run id and the words 'the board placeholder'.
+    static void PlaceholderSelfTest69(Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-69 board placeholder self-test: " + what;
+        var refused = new[]
+        {
+            "green: run id on the board.",
+            "green: Run ID on the board.",
+            "green: RUN-ID ON THE BOARD",
+            "green: run ids are on the Baton board.",
+            "green: the run id is recorded on the board.",
+            "green: see the board.",
+            "green: on the board.",
+        };
+        var missed = refused.Where(text => !BoardPlaceholder69(text)).ToArray();
+        Check(missed.Length == 0, Label("the exact, re-cased and reworded placeholders are refused"), string.Join(" | ", missed));
+        const string Recased = "green: Run ID on the board.";
+        Check(!Recased.Contains("run id on the board", StringComparison.Ordinal) && BoardPlaceholder69(Recased),
+            Label("a re-cased placeholder the exact-phrase check let through is refused"), Recased);
+        var accepted = new[]
+        {
+            "green 46746780189.",
+            "The P10-65 paragraph cites its green 46644308920 instead of the board placeholder, and the section heading lists P10-67.",
+            "red 46743104803 (the P10-67 contract checks and the heading check against the unedited section), green 46746780189 (pinned by the wording check since P10-69).",
+        };
+        var wrong = accepted.Where(BoardPlaceholder69).ToArray();
+        Check(wrong.Length == 0, Label("a cited run id and 'the board placeholder' are accepted"), string.Join(" | ", wrong));
+    }
+
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites its
     // green run and the P10-47 paragraph states the scanner, declaration and wiring results (as the P3-34 paragraph check).
     static void Contract47(string root, Action<bool, string, string> Check)
@@ -1612,9 +1652,9 @@ internal static class DeletedCwdPathTests
             "P10-49 contract: the P10-49 paragraph states format clauses, string or char defaults, the $$ closing brace run and the wiring pin's variable names",
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
-        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67)", StringComparison.Ordinal),
-            "P10-67 contract: the section heading lists P10-47 through P10-67", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69 adds P10-69).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69)", StringComparison.Ordinal),
+            "P10-69 contract: the section heading lists P10-47 through P10-69", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -1688,8 +1728,9 @@ internal static class DeletedCwdPathTests
             section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
         // P10-65: the P10-63 paragraph cites its green run (not the board placeholder), the P10-59 cross-reference to the
         // P10-61 quote check is in the past tense (the present-tense one is refused), and an own paragraph states both.
-        Check(p63.Contains("green 46575217357", StringComparison.Ordinal) && !p63.Contains("run id on the board", StringComparison.Ordinal),
-            "P10-65 contract: the P10-63 paragraph cites green 46575217357 instead of the board placeholder", section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
+        // P10-69: the placeholder refusal for the P10-63..P10-67 paragraphs is BoardPlaceholder69 (any case, reworded).
+        Check(p63.Contains("green 46575217357", StringComparison.Ordinal) && !BoardPlaceholder69(p63),
+            "P10-65 contract: the P10-63 paragraph cites green 46575217357 instead of the board placeholder (P10-69: in any case or wording)", section.Length == 0 ? "section not found" : p63.Length == 0 ? "P10-63 paragraph not found" : p63);
         Check(p59.Contains("without a quote check (P10-61 added the quote check).", StringComparison.Ordinal) && !p59.Contains("(P10-61 adds the quote check)", StringComparison.Ordinal),
             "P10-65 contract: the P10-59 paragraph cross-references the P10-61 quote check in the past tense, not as 'adds'", section.Length == 0 ? "section not found" : p59.Length == 0 ? "P10-59 paragraph not found" : p59);
         var p65 = Paragraph("P10-65 (test tidy");
@@ -1698,12 +1739,21 @@ internal static class DeletedCwdPathTests
             "P10-65 contract: the P10-65 paragraph states the P10-63 green pin and the past tense quote check cross-reference, and cites red 46641088006",
             section.Length == 0 ? "section not found" : p65.Length == 0 ? "P10-65 paragraph not found" : p65);
         // P10-67: the P10-65 paragraph cites its green run (not the board placeholder), and an own paragraph states it.
-        Check(p65.Contains("green 46644308920", StringComparison.Ordinal) && !p65.Contains("run id on the board", StringComparison.Ordinal),
-            "P10-67 contract: the P10-65 paragraph cites green 46644308920 instead of the board placeholder", section.Length == 0 ? "section not found" : p65.Length == 0 ? "P10-65 paragraph not found" : p65);
+        Check(p65.Contains("green 46644308920", StringComparison.Ordinal) && !BoardPlaceholder69(p65),
+            "P10-67 contract: the P10-65 paragraph cites green 46644308920 instead of the board placeholder (P10-69: in any case or wording)", section.Length == 0 ? "section not found" : p65.Length == 0 ? "P10-65 paragraph not found" : p65);
         var p67 = Paragraph("P10-67 (test tidy");
         Check(p67.Contains("green 46644308920", StringComparison.Ordinal) && p67.Contains("board placeholder", StringComparison.Ordinal)
             && p67.Contains("red 46743104803", StringComparison.Ordinal),
             "P10-67 contract: the P10-67 paragraph states the P10-65 green pin and cites red 46743104803", section.Length == 0 ? "section not found" : p67.Length == 0 ? "P10-67 paragraph not found" : p67);
+        // P10-69: the P10-67 paragraph cites its green run (no board placeholder in any case or wording), and an own paragraph
+        // states the green pin and the widened placeholder refusal.
+        Check(p67.Contains("green 46746780189", StringComparison.Ordinal) && !BoardPlaceholder69(p67),
+            "P10-69 contract: the P10-67 paragraph cites green 46746780189 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p67.Length == 0 ? "P10-67 paragraph not found" : p67);
+        var p69 = Paragraph("P10-69 (test tidy");
+        Check(p69.Contains("green 46746780189", StringComparison.Ordinal) && p69.Contains("any case", StringComparison.Ordinal) && p69.Contains("reworded", StringComparison.Ordinal)
+            && p69.Contains("`BoardPlaceholder69`", StringComparison.Ordinal) && p69.Contains("`PlaceholderSelfTest69`", StringComparison.Ordinal),
+            "P10-69 contract: the P10-69 paragraph states the P10-67 green pin and the any-case, reworded placeholder refusal with its self-test",
+            section.Length == 0 ? "section not found" : p69.Length == 0 ? "P10-69 paragraph not found" : p69);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
