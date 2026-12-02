@@ -113,6 +113,8 @@ using Bim.Generative;
 //      P7-67: a lambda's block body at a query's own depth ending the from ... in search (a later where is a name) is a
 //      pinned limit, a parenthesised select F(() => { ...; }) leaves the query seen; ConditionalReadings walks its text's
 //      brackets once; the generic-comma limit is called pinned wherever it is named.
+//      P7-69: the generic-comma mention check fails with no mention and reads a pin word only in the mention's own
+//      clause; the clamp's clause says so once; the P7-64 helper note marks each limit P7-66 closed superseded.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -2986,10 +2988,12 @@ internal static class GeneratePrototypesTests
     //     reach skips one as a name only after a from ... in clause of its statement (InQuery: walking back to an unmatched
     //     ( [ { or a ; at its depth), so a delegate named group called group(0) is named and P7-62's stated gap is closed.
     //     Stated limits: a , does not end the walk (orderby a, b select !(x) stays a query), so in M(from x in xs select x,
-    //     where(0)) the where(0) is skipped; nor does a } (a query's new[] { x } holds one), so a query inside a block
-    //     before the statement (if (c) { var q = from x in xs select x; } group(0)) makes its keyword skipped too
-    //     (superseded by P7-66); a from ... in is matched as text, so an identifier named from followed later by
-    //     in (var from = 1; is no query, but from x in after it in one statement is) is taken as a query's start;
+    //     where(0)) the where(0) is skipped (superseded by P7-66: kept, pinned by a self-test in section 16 aj); nor does
+    //     a } (a query's new[] { x } holds one), so a query inside a block before the statement
+    //     (if (c) { var q = from x in xs select x; } group(0)) makes its keyword skipped too (superseded by P7-66: the
+    //     block's } now ends the walk); a from ... in is matched as text, so an identifier named from followed later by
+    //     in (var from = 1; is no query, but from x in after it in one statement is) is taken as a query's start
+    //     (superseded by P7-66: kept, pinned by a self-test in section 16 aj);
     //   - ConditionalReadings splits a text at each depth-0 , or ; and multiplies the groups' readings (a ? pairs only with
     //     a : of its own group).
     // P7-66:
@@ -4412,6 +4416,11 @@ internal static class GeneratePrototypesTests
     //       where !(x) as a call), while after select F(() => { return x; }) into y or a cast lambda it is (no call named);
     //       ConditionalReadings has one depth++ (one bracket walk); the comments call the generic-comma limit pinned,
     //       state the clamp with the two-group count and the group-end row's mismatched brackets as the only such input.
+    //   P7-69:
+    //   al. the generic-comma mention check fails with no mention and takes a pin word only from the mention's clause
+    //       (planted: no mention, pinned in the next sentence, pinned in the clause before); the clamp's clause says so
+    //       once (planted doubled so); the P7-64 helper note marks its comma, } and text-match limits superseded by P7-66
+    //       (planted P7-67-era note).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5101,7 +5110,7 @@ internal static class GeneratePrototypesTests
         // the group's end, its separator included (a nullable int? before a , still sees the , and stays a type), so a later
         // group's ] never makes an unmatched ?[ a collection branch; pinned limit: a generic's depth-0 comma splits
         // (c ? new D<int, int>() : d counts 0, C# parses it one way); the int.MaxValue clamp: a 16-choice group has at most
-        // C(16, 8) = 12870 readings, so two 16-choice groups give 165636900 readings, so three are needed (and clamped).
+        // C(16, 8) = 12870 readings; two 16-choice groups give 165636900 readings, so three are needed (and clamped).
         // P7-67: the later-group ] row's input closes a ( with ] and a [ with ): a ?[ opened at depth 0 raises the depth, so
         // no depth-0 separator follows it before its ] unless a mismatched closer lowers the depth again; mismatched
         // brackets are the only input that shows the change.
@@ -5187,6 +5196,108 @@ internal static class GeneratePrototypesTests
             "wording count " + clampCount.ToString(CultureInfo.InvariantCulture) + ", stale two-group bound left " + staleClamp);
         const string OnlyInput = "mismatched brackets are the only input that shows the change";
         Check(comments.Contains(OnlyInput, StringComparison.Ordinal), "P7-67 the group-end self-test's comment states that " + OnlyInput, "");
+
+        // P7-69 (al): the generic-comma mention check has a floor (no mention fails it) and takes a pin word only from the
+        // mention's own clause (the text between the nearest sentence end or ; before and after it), so an unrelated
+        // pinned nearby is not taken; the clamp's clause says so once; the P7-64 helper note marks each of its three
+        // stated limits superseded by P7-66 (the comma and text-match limits pinned by self-tests, the } limit closed).
+        static string ClauseAround(string text, int start, int end)
+        {
+            var boundary = new System.Text.RegularExpressions.Regex(@"(?<!\.)\.(?!\.)\s|;\s");
+            var from = 0;
+            foreach (System.Text.RegularExpressions.Match m in boundary.Matches(text[..start])) from = m.Index + m.Length;
+            var next = boundary.Match(text, end);
+            return text[from..(next.Success ? next.Index + 1 : text.Length)];
+        }
+        static (int Total, List<string> Unpinned) GenericMentions(string text)
+        {
+            const string Sample = "new D<int, int>()";
+            var unpinned = new List<string>();
+            var total = 0;
+            for (var at = text.IndexOf(Sample, StringComparison.Ordinal); at >= 0; at = text.IndexOf(Sample, at + 1, StringComparison.Ordinal))
+            {
+                total++;
+                var clause = ClauseAround(text, at, at + Sample.Length);
+                if (!System.Text.RegularExpressions.Regex.IsMatch(clause, @"\bpin(?:s|ned)\b")) unpinned.Add(clause);
+            }
+            return (total, unpinned);
+        }
+        static List<string> DoubledSo(string text, string wording)
+        {
+            var doubled = new List<string>();
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, System.Text.RegularExpressions.Regex.Escape(wording)))
+            {
+                var clause = ClauseAround(text, m.Index, m.Index + m.Length);
+                if (System.Text.RegularExpressions.Regex.Matches(clause, @"\bso\b").Count != 1) doubled.Add(clause);
+            }
+            return doubled;
+        }
+        static List<string> UnsupersededLimits(string note)
+        {
+            var anchors = new[] { "a , does not end the walk", "nor does a }", "a from ... in is matched as text" };
+            var missing = new List<string>();
+            for (var k = 0; k < anchors.Length; k++)
+            {
+                var at = note.IndexOf(anchors[k], StringComparison.Ordinal);
+                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1], StringComparison.Ordinal) : note.Length;
+                if (at < 0 || stop < at || !note[at..stop].Contains("superseded by P7-66", StringComparison.Ordinal)) missing.Add(anchors[k]);
+            }
+            return missing;
+        }
+        var genericPlanted = new (string Label, string Text, bool Passes)[]
+        {
+            ("a mention with pinned in its own clause", "The sample c ? new D<int, int>() : d counts 0 and is pinned.", true),
+            ("no mention at all (the floor)", "The generic-comma limit is pinned.", false),
+            ("a mention whose pinned sits in the next sentence, within 120 characters", "The sample c ? new D<int, int>() : d counts 0. A clamp is pinned.", false),
+            ("a mention whose pinned sits in the clause before it", "the clamp is pinned; c ? new D<int, int>() : d counts 0.", false),
+        };
+        foreach (var (label, text, passes) in genericPlanted)
+        {
+            var (total, unpinned) = GenericMentions(text);
+            Check((total >= 1 && unpinned.Count == 0) == passes, "P7-69 generic-mention self-test: " + label + (passes ? " passes" : " fails"),
+                "mentions " + total.ToString(CultureInfo.InvariantCulture) + ", unpinned " + unpinned.Count.ToString(CultureInfo.InvariantCulture));
+        }
+        var (genericTotal, genericUnpinned) = GenericMentions(comments);
+        Check(genericTotal >= 1 && genericUnpinned.Count == 0,
+            "P7-69 the comments name the generic-comma sample at least once, each time with a pin word in the mention's own clause",
+            "mentions " + genericTotal.ToString(CultureInfo.InvariantCulture) + ", unpinned [" + string.Join(" | ", genericUnpinned) + "]");
+        var soPlanted = new (string Label, string Text, int Doubled)[]
+        {
+            ("the doubled so (12870 readings, so two ... so three)", "the clamp: a group has 12870 readings, so " + ClampWording + ".", 1),
+            ("the clamp worded with one so", "the clamp: a group has 12870 readings; " + ClampWording + ".", 0),
+        };
+        foreach (var (label, text, doubled) in soPlanted)
+        {
+            var found = DoubledSo(text, ClampWording).Count;
+            Check(found == doubled, "P7-69 clamp-so self-test: " + label + " gives " + doubled.ToString(CultureInfo.InvariantCulture) + " doubled clause(s)",
+                "found " + found.ToString(CultureInfo.InvariantCulture));
+        }
+        var doubledSo = DoubledSo(comments, ClampWording);
+        Check(clampCount >= 3 && doubledSo.Count == 0, "P7-69 every clamp clause says so once (" + ClampWording + ")",
+            "wording count " + clampCount.ToString(CultureInfo.InvariantCulture) + ", doubled [" + string.Join(" | ", doubledSo) + "]");
+        const string OldNote = "Stated limits: a , does not end the walk (orderby a, b select !(x) stays a query), so in M(from x in xs select x, "
+            + "where(0)) the where(0) is skipped; nor does a } (a query's new[] { x } holds one), so a query inside a block before the statement "
+            + "makes its keyword skipped too (superseded by P7-66); a from ... in is matched as text, so an identifier named from is taken as a query's start;";
+        var marked = OldNote.Replace("is skipped;", "is skipped (superseded by P7-66: pinned);", StringComparison.Ordinal)
+            .Replace("query's start;", "query's start (superseded by P7-66: pinned);", StringComparison.Ordinal);
+        var notePlanted = new (string Label, string Text, int Missing)[]
+        {
+            ("the P7-67-era note (only the } limit marked)", OldNote, 2),
+            ("every limit marked", marked, 0),
+            ("every limit marked but the } limit's anchor gone (it and the limit before it, now unbounded, reported)",
+                marked.Replace("nor does a }", "nor a }", StringComparison.Ordinal), 2),
+        };
+        foreach (var (label, text, missing) in notePlanted)
+        {
+            var found = UnsupersededLimits(text).Count;
+            Check(found == missing, "P7-69 P7-64-note self-test: " + label + " leaves " + missing.ToString(CultureInfo.InvariantCulture) + " limit(s) unmarked",
+                "found " + found.ToString(CultureInfo.InvariantCulture));
+        }
+        var noteAt = comments.IndexOf("P7-64: - the seven query keywords", StringComparison.Ordinal);
+        var noteEnd = noteAt < 0 ? -1 : comments.IndexOf("P7-66: - InQuery's walk", noteAt, StringComparison.Ordinal);
+        var unmarked = noteAt < 0 || noteEnd < 0 ? new List<string> { "(P7-64 helper note not found)" } : UnsupersededLimits(comments[noteAt..noteEnd]);
+        Check(unmarked.Count == 0, "P7-69 the P7-64 helper note marks every stated limit P7-66 closed as superseded by P7-66",
+            "unmarked [" + string.Join(" | ", unmarked) + "]");
 
         // b. The one-copy ForcedRun pin through delegates, the caller's lambda, generic, qualified and method-group calls.
         const string ThirteenCall = @"var\s+r\s*=\s*ForcedRun\s*\(\s*runMethod\s*,\s*seams\s*,\s*stdout\s*,\s*null\s*,\s*null\s*,\s*stage\s*,\s*args\s*\)\s*;";
