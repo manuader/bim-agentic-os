@@ -1341,7 +1341,9 @@ try {
     # P7-65: the variable target names of one assignment statement: its left side, or each element of a multiple
     # assignment's left list, with type constraints and attributes ([bool], [ValidateNotNull()][bool]) unwrapped, each
     # name without its scope or drive qualifier (the text after the first ':' of the name as written; VariablePath has
-    # no public unqualified name).
+    # no public unqualified name). P7-68: only a qualifier naming the variable itself is stripped: a scope (global, local,
+    # script, private) or the variable: drive, any case; any other drive ($env:x, $function:x) or a braced name holding
+    # a colon (${a:x}) is another name and is returned whole (self-tested).
     function Get-P765Targets([Management.Automation.Language.AssignmentStatementAst]$Assignment) {
         $lefts = if ($Assignment.Left -is [Management.Automation.Language.ArrayLiteralAst]) { @($Assignment.Left.Elements) } else { @($Assignment.Left) }
         foreach ($left in $lefts) {
@@ -1349,7 +1351,7 @@ try {
             if ($left -is [Management.Automation.Language.VariableExpressionAst]) {
                 $path = $left.VariablePath.UserPath
                 $colon = $path.IndexOf(':')
-                if ($colon -ge 0) { $path.Substring($colon + 1) } else { $path }
+                if ($colon -gt 0 -and @('global', 'local', 'script', 'private', 'variable') -contains $path.Substring(0, $colon)) { $path.Substring($colon + 1) } else { $path }
             }
         }
     }
@@ -1364,6 +1366,8 @@ try {
     # its scope or drive qualifier (any case): typed, attribute-wrapped, qualified, braced or in a multiple assignment;
     # only a plain unqualified '$Name =' with the expected right side counts as the run or the decision (fails closed).
     # Named limits: Set-Variable, -OutVariable, [ref] and a foreach variable are not assignment statements, not counted.
+    # P7-68: the [ref] (argument and .Value assignment) and -OutVariable (also +name) limits are self-tested, with a run
+    # showing that they do write the variable; a target qualified by another drive (Get-P765Targets) is not counted.
     function Get-P761PlantedGate([Management.Automation.Language.Ast]$Ast) {
         $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and @(Get-P765Targets $n) -contains $Name }, $true)) }
         $calls = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-P753Finally' }, $true))
@@ -2409,7 +2413,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'A591FB5F1DBF86ED0C0BF47E3F9D1BFA3C7FBCEE9B66FEA899BF5A239D7790CA'; $p751ParagraphLength = 10817
+                    $p751ParagraphSha = '2E3E8817E04EB0346BDC5B266EEB17B1768057FC021DB3D3C6D9DCA48A512080'; $p751ParagraphLength = 11823
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
