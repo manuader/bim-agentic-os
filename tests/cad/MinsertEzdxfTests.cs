@@ -2203,7 +2203,7 @@ internal static class MinsertEzdxfTests
             // inside echo text is not counted (self-tested below); a word after a pipe or inside $( ) is not read, and
             // echo text holding one of those separators right before the word is counted (fail-closed).
             static int BodyWords(string body, string word) =>
-                System.Text.RegularExpressions.Regex.Matches(body, "\\b" + word + "\\b").Count;
+                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|;|&&|\\|\\||\\{|\\b(?:then|do|else)\\b)[ \\t]*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
             var appliedLate = unapplied + GuardApplied;
