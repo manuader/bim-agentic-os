@@ -923,6 +923,10 @@ internal static class PdfType3GlyphListTests
             // attribute skip at the open line above, so an attribute before that /* is code above (pinned).
             // P6-63: every strip in StripLines and CommentAbove goes through Strip, which adds the length it strips to
             // tally[0] when a tally is given, so the linear pin counts the characters stripped at run time.
+            // P6-65: the ] sample is compilable C# (an expression-bodied member ending in m[0], continued by the [1, 2]
+            // line and the ; on the signature line, m[0][1, 2]); the ;, { and } samples are not compilable (stated: no
+            // code there continues [1, 2], which is not a valid attribute). Each anchored self-test label names the first
+            // task in its parentheses; the P6-55 and P6-57 cases (no task named) share the p6-55 prefix.
             // Read from the end: 1 when the text is one or more whole [...] sections, 0 when a section is still open
             // (its [ is on a line above), -1 otherwise.
             static int AttributeSections(string text)
@@ -1069,7 +1073,8 @@ internal static class PdfType3GlyphListTests
             })
             {
                 var got = CommentAbove(sample, guardSignature, out var gotWhy);
-                C(got == want && gotWhy == wantWhy, "p6-55 anchored wording self-test: the signature " + what + " gives " + (want is null ? "no comment (" + wantWhy + ")" : "the comment above the code definition"),
+                var task = System.Text.RegularExpressions.Regex.Match(what, @"\(P6-(\d+)");
+                C(got == want && gotWhy == wantWhy, (task.Success ? "p6-" + task.Groups[1].Value : "p6-55") + " anchored wording self-test: the signature " + what + " gives " + (want is null ? "no comment (" + wantWhy + ")" : "the comment above the code definition"),
                     (got is null ? "null" : "'" + got.Replace("\n", "\\n", StringComparison.Ordinal) + "'") + " (" + gotWhy + ")");
             }
             // P6-61 line-stripped copy self-test: StripLines keeps one stripped line per source line (a multi-line block
@@ -1106,7 +1111,7 @@ internal static class PdfType3GlyphListTests
             {
                 var spanFrom = code.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
                 var spanTo = spanFrom < 0 ? -1 : code.IndexOf("const string guardSignature", spanFrom, StringComparison.Ordinal);
-                return spanTo < 0 ? -1 : Occurrences(CodePins.Squeeze(code[spanFrom..spanTo]), "CodePins.StripCommentsAndLiterals(");
+                return spanTo < 0 ? -1 : Occurrences(CodePins.Squeeze(code[spanFrom..spanTo]), "StripCommentsAndLiterals(");
             }
             var directStrips = DirectStrips(selfCode);
             C(finder.Length > 0 && Occurrences(finder, "StripCommentsAndLiterals(source[") == 0 && Occurrences(finder, "StripLines(source,out var open,tally)") == 1
