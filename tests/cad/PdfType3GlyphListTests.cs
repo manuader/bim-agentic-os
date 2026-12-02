@@ -1136,12 +1136,15 @@ internal static class PdfType3GlyphListTests
             var finder = finderTo < 0 ? "" : CodePins.Squeeze(selfCode[finderFrom..finderTo]);
             // P6-65: the direct-call count over StripLines to CommentAbove (squeezed stripped code; -1 when the span is
             // not found) counts StripCommentsAndLiterals( qualified or not, so a call through using static CodePins or a
-            // local forwarder is refused too (planted self-test below).
+            // forwarder defined inside the span is refused too (planted self-tests below). P6-68: the name is matched at
+            // identifier boundaries (CodePins.Count), so a longer name such as XStripCommentsAndLiterals( is not counted.
+            // Stated limits (each pinned as 0 by a planted self-test): a method-group use (the name with no call
+            // parenthesis) and a call through a forwarder defined above StripLines (as Strip itself is) are not counted.
             static int DirectStrips(string code)
             {
                 var spanFrom = code.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
                 var spanTo = spanFrom < 0 ? -1 : code.IndexOf("const string guardSignature", spanFrom, StringComparison.Ordinal);
-                return spanTo < 0 ? -1 : Occurrences(CodePins.Squeeze(code[spanFrom..spanTo]), "StripCommentsAndLiterals(");
+                return spanTo < 0 ? -1 : CodePins.Count(CodePins.Squeeze(code[spanFrom..spanTo]), "StripCommentsAndLiterals(");
             }
             var directStrips = DirectStrips(selfCode);
             C(finder.Length > 0 && Occurrences(finder, "StripCommentsAndLiterals(source[") == 0 && Occurrences(finder, "StripLines(source,out var open,tally)") == 1
