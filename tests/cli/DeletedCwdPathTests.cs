@@ -1751,8 +1751,9 @@ internal static class DeletedCwdPathTests
             "P10-69 contract: the P10-67 paragraph cites green 46746780189 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p67.Length == 0 ? "P10-67 paragraph not found" : p67);
         var p69 = Paragraph("P10-69 (test tidy");
         Check(p69.Contains("green 46746780189", StringComparison.Ordinal) && p69.Contains("any case", StringComparison.Ordinal) && p69.Contains("reworded", StringComparison.Ordinal)
-            && p69.Contains("`BoardPlaceholder69`", StringComparison.Ordinal) && p69.Contains("`PlaceholderSelfTest69`", StringComparison.Ordinal),
-            "P10-69 contract: the P10-69 paragraph states the P10-67 green pin and the any-case, reworded placeholder refusal with its self-test",
+            && p69.Contains("`BoardPlaceholder69`", StringComparison.Ordinal) && p69.Contains("`PlaceholderSelfTest69`", StringComparison.Ordinal)
+            && p69.Contains("red 46798733449", StringComparison.Ordinal),
+            "P10-69 contract: the P10-69 paragraph states the P10-67 green pin and the any-case, reworded placeholder refusal with its self-test, and cites red 46798733449",
             section.Length == 0 ? "section not found" : p69.Length == 0 ? "P10-69 paragraph not found" : p69);
     }
 
