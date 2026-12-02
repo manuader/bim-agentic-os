@@ -434,3 +434,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P5-53: no failed attempts — red 46855879924 (f8edda5a) → green 46858007864 (af7d9ab6).
 - P2-57: no failed attempts — red 46856066514 (57049349) → green 46859456261 (dcaddd25).
 - P10-71: no failed attempts — red 46856048061 (e7b4282a) → green 46860907222 (06ec09eb).
+
+### Relay333 (2026-12-02, cloud)
+- P6-67: no failed attempts — red 46886721740 (fe36f346) → green 46890541416 (0e923104).
+- P4-51: no failed attempts — red 46886952349 (6183bff6) → green 46890820858 (774946a1; macOS job cancelled for runner capacity on attempt 1, re-run passed).
+- P10-72: no failed attempts — red 46886433140 (3309e2a6) → green 46890132363 (e736e2f9).
