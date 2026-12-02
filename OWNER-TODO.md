@@ -614,3 +614,6 @@ Phases (board tasks done): P1 59/62 (~95 %) · P2 56/58 (~97 %) · P3 65/67 (~97
 - [ ] Nothing new required. Still pending: ADR0010/ADR0011 decision (recommended A), one -Catalogue Revit run, N21 run 3. Optional: git pull (main is now 09c1ef35).
 Progress: 531/551 done (96.4 %; new P5-55, P2-59, P10-75). main = 09c1ef35 (CI 46959387508 green 9/9, first attempt).
 Phases (board tasks done): P1 59/62 (~95 %) · P2 57/59 (~97 %) · P3 65/67 (~97 %) · P4 51/52 (~98 %) · P5 53/55 (~96 %) · P6 67/69 (~97 %) · P7 68/70 (~97 %) · P8 8/9 (~89 %) · P9 8/9 (~89 %) · P10 73/75 (~97 %).
+
+## Relay336 (2026-12-02, cloud)
+- No new owner action. Merged P6-68, P4-52, P10-74 (test-only). Still open: ADR0010/ADR0011 decisions; 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once); 🔒 N21 `... -Runs 1`.
