@@ -850,23 +850,28 @@ internal static class RepeatedEnvelopeKeyTests
     // statement (the match and start counts on this file are printed by the self-test). Fail closed (false) when an
     // interpolated literal is cut in a hole (HoleCut: CodeOf's quoted-literal-in-a-hole limit can hide a ; and so a
     // later plain declarator).
+    // P10-70: a HoleCut fail-closed is reported by name: HoleCut is the cut literal's text (null when none), and the
+    // self-test lists it for each planted snippet it fails. Stated (not an annotation): this file's start and match
+    // counts are printed in the self-test's PASS line (the job log and mcp-contract.log in the verification-evidence
+    // artifact), not as an Actions annotation: the verify step's ten-notice budget is spent by other gates (10 of 10 on
+    // run 46809681222) and a warning would mark every green run.
     static readonly System.Text.RegularExpressions.Regex UsingStatementStart = new(@"\A(?:await\s+)?using\s+(?!\(|static\b)");
     static bool UsingDeclared(string source, string name) => UsingDeclaration(source, name).Declared;
-    internal static (bool Declared, int Matches, int Starts) UsingDeclaration(string source, string name)
+    internal static (bool Declared, int Matches, int Starts, string? HoleCut) UsingDeclaration(string source, string name)
     {
         var code = DocUpdateLinkTests.CodeOf(source);
         var starts = StatementStarts(code);
         var matches = NameMatches(code, name);
-        if (HoleCut(code)) return (false, matches.Count, starts.Length);
+        if (HoleCut(code) is { } cut) return (false, matches.Count, starts.Length, cut);
         var declarations = 0;
         foreach (System.Text.RegularExpressions.Match found in matches)
         {
             if (!TypeBefore(code, found.Index, OutKeyword) && !LaterDeclarator(code, starts, found.Index)) continue;
             declarations++;
             var start = StatementStart(starts, found.Index);
-            if (!UsingStatementStart.IsMatch(code[start..found.Index].Trim())) return (false, matches.Count, starts.Length);
+            if (!UsingStatementStart.IsMatch(code[start..found.Index].Trim())) return (false, matches.Count, starts.Length, null);
         }
-        return (declarations > 0, matches.Count, starts.Length);
+        return (declarations > 0, matches.Count, starts.Length, null);
     }
     static System.Text.RegularExpressions.MatchCollection NameMatches(string code, string name) => System.Text.RegularExpressions.Regex.Matches(code,
         @"(?<![A-Za-z0-9_@])" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?![A-Za-z0-9_])\s*(?:=(?![=>])|[;,)])");
@@ -875,7 +880,8 @@ internal static class RepeatedEnvelopeKeyTests
     // as CodeOf reads it (LiteralEnd) was cut inside a hole by a quoted literal there (CodeOf's stated limit); the rest of
     // the hole is then read as code, so a ; in it could cut the statement. Over-approximate (a literal with an escaped
     // {{ and no }} also counts), which only fails closed.
-    static bool HoleCut(string code)
+    // P10-70: the result is the cut literal's text (from its first $ or @ to LiteralEnd's end), null when none.
+    internal static string? HoleCut(string code)
     {
         for (var at = 0; at < code.Length; at++)
         {
@@ -886,11 +892,15 @@ internal static class RepeatedEnvelopeKeyTests
             {
                 var j = at - 1;
                 if (code[j] == '@' && j > 0) j--;
-                if (code[j] == '$' && code[at..end].Count(x => x == '{') > code[at..end].Count(x => x == '}')) return true;
+                if (code[j] == '$' && code[at..end].Count(x => x == '{') > code[at..end].Count(x => x == '}'))
+                {
+                    while (j > 0 && (code[j - 1] == '$' || code[j - 1] == '@')) j--;
+                    return code[j..end];
+                }
             }
             at = end - 1;
         }
-        return false;
+        return null;
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
@@ -1873,7 +1883,8 @@ internal static class RepeatedEnvelopeKeyTests
                 .Select(path =>
                 {
                     var text = File.ReadAllText(Path.Combine(root, path));
-                    return (Path: path, Now: ProcessStarts(text), Before: ProcessStarts(text, matchGenericClose: false), UsingStatic: UsingStaticProcess.IsMatch(DocUpdateLinkTests.CodeOf(text)));
+                    return (Path: path, Now: ProcessStarts(text), Before: ProcessStarts(text, matchGenericClose: false), UsingStatic: UsingStaticProcess.IsMatch(DocUpdateLinkTests.CodeOf(text)),
+                        Literals: StartPatternLiterals(text));
                 }).ToList();
             var startsMoved = realStarts.Where(file => file.Now != file.Before).Select(file => file.Path + " " + file.Before.ToString(CultureInfo.InvariantCulture) + " -> " + file.Now.ToString(CultureInfo.InvariantCulture)).ToList();
             var ownStarts = realStarts.Where(file => file.Path == "tests/mcp/RepeatedEnvelopeKeyTests.cs").Select(file => file.Now).ToList();
@@ -2115,6 +2126,16 @@ internal static class RepeatedEnvelopeKeyTests
                 ("using var " + "isolatedRoots = a; var b = $\"{F(() => { return 1; })}\", " + "isolatedRoots = c;", false),
                 ("using var a = $\"{F(\";\")}\", " + "isolatedRoots = y;", false),
                 ("using var " + "isolatedRoots = a; var b = $\"{F(\";\")}\", " + "isolatedRoots = c;", false),
+                // P10-70: an escaped }} before a cut hole fails closed (HoleCut), using or plain; an escaped {{ alone and a
+                // $$ raw literal's brace runs ({{x}} a hole, a single { text) cut nothing: a later using declarator passes,
+                // a later plain one reds.
+                ("using var a = $\"}} {F(\";\")}\", " + "isolatedRoots = y;", false),
+                ("using var " + "isolatedRoots = a; var b = $\"}} {F(\";\")}\", " + "isolatedRoots = c;", false),
+                ("using var a = $\"{{\", " + "isolatedRoots = y;", true),
+                ("using var " + "isolatedRoots = a; var b = $\"{{\", " + "isolatedRoots = c;", false),
+                ("using var a = $$\"\"\"{{x}}\"\"\", " + "isolatedRoots = y;", true),
+                ("using var a = $$\"\"\" { \"\"\", " + "isolatedRoots = y;", true),
+                ("using var " + "isolatedRoots = a; var b = $$\"\"\" { \"\"\", " + "isolatedRoots = c;", false),
             };
             var declaratorWrong = declaratorPlanted.Where(form => UsingDeclared(form.Snippet, "isolated" + "Roots") != form.Expected).Select(form => form.Snippet).ToList();
             var usingPinOk = isolatedPinned && !plainPlanted && usingPlanted && !bothPlanted && reachWrong.Count == 0 && declaratorWrong.Count == 0;
@@ -2159,6 +2180,63 @@ internal static class RepeatedEnvelopeKeyTests
                 + "); a planted message literal with a using static of Process is caught (" + plantedLiterals.Count.ToString(CultureInfo.InvariantCulture) + " literal, starts counted "
                 + ProcessStarts(messagePlanted).ToString(CultureInfo.InvariantCulture) + "), split across two literals it is in neither (" + splitLiterals.Count.ToString(CultureInfo.InvariantCulture)
                 + " literals, starts " + ProcessStarts(messageSplit).ToString(CultureInfo.InvariantCulture) + ")");
+            // P10-70: HoleCut reads each interpolated literal's braces by the C# rules, pinned on planted literals (the
+            // cut literal's text, or none): an escaped {{ alone, an escaped }} before a cut hole, a $$ raw literal's {{x}}
+            // hole and single { text, a raw hole holding a quote, a char literal holding a brace in a hole (before a cut
+            // and alone), a verbatim hole cut by a quote and a {{{ run (an escape then a hole).
+            var holePins = new (string Code, string? Cut)[]
+            {
+                ("var a = $\"{{\";", null),
+                ("var a = $\"}} {F(\";\")}\";", "$\"}} {F(\""),
+                ("var a = $$\"\"\"{{x}}\"\"\";", null),
+                ("var a = $$\"\"\" { \"\"\";", null),
+                ("var a = $$\"\"\"{{F(\")\")}}\"\"\";", null),
+                ("var a = $\"{F('}', \";\")}\";", "$\"{F('}', \""),
+                ("var a = $\"{'{'}\";", null),
+                ("var a = $@\"{F(\"a\")}\";", "$@\"{F(\""),
+                ("var a = $\"{{{x}}}\";", null),
+            };
+            var holeWrong = holePins.Where(pin => HoleCut(pin.Code) != pin.Cut)
+                .Select(pin => pin.Code + " => " + (HoleCut(pin.Code) ?? "none") + " (expected " + (pin.Cut ?? "none") + ")").ToList();
+            // P10-70: every planted declarator snippet HoleCut fails is reported by name (its cut literal), and they are
+            // exactly the quoted-hole snippets (P10-68's two and the escaped }} pair above).
+            var holeNamed = declaratorPlanted.Select(form => (Snippet: form.Snippet, HoleCut: UsingDeclaration(form.Snippet, "isolated" + "Roots").HoleCut))
+                .Where(item => item.HoleCut is not null).Select(item => item.Snippet + " => HoleCut " + item.HoleCut).ToList();
+            var holeNamedOk = holeNamed.Count == 4 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"{F(\"", StringComparison.Ordinal)) == 2
+                && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"}} {F(\"", StringComparison.Ordinal)) == 2 && ownDeclaration.HoleCut is null;
+            var holeOk = holeWrong.Count == 0 && holeNamedOk;
+            selfTest.Add((holeOk ? "ok" : "FAIL") + " P10-70 HoleCut reads interpolated braces by the C# rules (" + holePins.Length.ToString(CultureInfo.InvariantCulture)
+                + " planted literals: an escaped {{ alone, an escaped }} before a cut hole, a $$ raw {{x}} hole and single { text, a raw hole holding a quote, a char brace in a hole, a verbatim cut hole, a {{{ run; wrong: "
+                + string.Join(" ; ", holeWrong) + "); a HoleCut fail-closed is reported by name on " + holeNamed.Count.ToString(CultureInfo.InvariantCulture)
+                + " planted snippets (expected 4): " + string.Join(" ; ", holeNamed) + "; this file: " + (ownDeclaration.HoleCut ?? "none") + ")");
+            // P10-70: the literal guard covers the bare Start( pattern where the counter reads it (a source with a using
+            // static of Process: a literal holding Start( is caught and counted), not elsewhere (no using static: neither
+            // caught nor counted, as in this file, whose literal pieces hold Start( but whose code does not import Process
+            // statically); a real bare call is counted and caught by no literal. The guard runs on every real file the
+            // P10-64 count reads (all must hold none). The comment figure for a message literal moving this file's count is
+            // replaced by this check: a copy of this file with a planted message literal (a using static of Process) has
+            // that literal caught once and its count moves above 1 (printed; the copy then imports Process statically, so
+            // the guard also catches this file's literal pieces holding Start(, printed as a total).
+            var bareLiteral = "using static System.Diagnostics." + "Process;\nvar m = \"" + "Start(x)\";";
+            var bareNoStatic = "var m = \"" + "Start(x)\";";
+            var bareCall = "using static System.Diagnostics." + "Process;\nvar p = " + "Start(x);";
+            var bareOk = StartPatternLiterals(bareLiteral).Count == 1 && ProcessStarts(bareLiteral) == 1 && StartPatternLiterals(bareNoStatic).Count == 0 && ProcessStarts(bareNoStatic) == 0
+                && StartPatternLiterals(bareCall).Count == 0 && ProcessStarts(bareCall) == 1 && !UsingStaticProcess.IsMatch(ownCode);
+            var realLiterals = realStarts.Where(file => file.Literals.Count > 0).Select(file => file.Path + ": " + string.Join(" ; ", file.Literals)).ToList();
+            var plantedCopy = ownSource + "\nstatic class P10_70PlantedMessage { const string M = \"using static System.Diagnostics." + "Process; in a message\"; }\n";
+            var copyStarts = ProcessStarts(plantedCopy);
+            var copyLiterals = StartPatternLiterals(plantedCopy);
+            var copyMessage = copyLiterals.Count(text => text.StartsWith("\"using static System.Diagnostics." + "Process; in a message", StringComparison.Ordinal));
+            var guardScopeOk = bareOk && realLiterals.Count == 0 && realStarts.Count > 100 && copyStarts > 1 && copyMessage == 1 && ProcessStarts(ownSource) == 1;
+            selfTest.Add((guardScopeOk ? "ok" : "FAIL") + " P10-70 the literal guard covers a bare Start( literal where the counter reads it (with a using static of Process: caught "
+                + StartPatternLiterals(bareLiteral).Count.ToString(CultureInfo.InvariantCulture) + ", counted " + ProcessStarts(bareLiteral).ToString(CultureInfo.InvariantCulture)
+                + "; without: caught " + StartPatternLiterals(bareNoStatic).Count.ToString(CultureInfo.InvariantCulture) + ", counted " + ProcessStarts(bareNoStatic).ToString(CultureInfo.InvariantCulture)
+                + "; a real bare call: caught " + StartPatternLiterals(bareCall).Count.ToString(CultureInfo.InvariantCulture) + ", counted " + ProcessStarts(bareCall).ToString(CultureInfo.InvariantCulture)
+                + "; this file imports Process statically: " + UsingStaticProcess.IsMatch(ownCode) + "), runs on all " + realStarts.Count.ToString(CultureInfo.InvariantCulture)
+                + " files the P10-64 count reads (literals holding a start pattern: " + realLiterals.Count.ToString(CultureInfo.InvariantCulture) + (realLiterals.Count == 0 ? "" : ": " + string.Join(" | ", realLiterals))
+                + "), and a copy of this file with a planted message literal is caught (the message " + copyMessage.ToString(CultureInfo.InvariantCulture)
+                + " time, and with the copy importing Process statically every literal piece holding Start(: " + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + " literals in all) with its count moved from "
+                + ProcessStarts(ownSource).ToString(CultureInfo.InvariantCulture) + " to " + copyStarts.ToString(CultureInfo.InvariantCulture) + ")");
             // P10-58: a killed child's stderr not read in time is the marker with no written char counted (the timeout
             // message then shows the marker alone, no char count); stderr read in time is returned as read.
             var notRead = KilledStderr(new TaskCompletionSource<(string Kept, long Chars, bool PairCut)>().Task, 50);
@@ -2168,7 +2246,7 @@ internal static class RepeatedEnvelopeKeyTests
             selfTest.Add((markerOk ? "ok" : "FAIL") + " a killed child's unread stderr counts no written chars (not read: " + notRead.Text + " " + notRead.Chars.ToString(CultureInfo.InvariantCulture)
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
-                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk,
+                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2176,7 +2254,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-60: the bounded stderr keeps surrogate pairs whole, the planted-L2 kept length accepts a pair cut, a ternary, ref or LINQ Start call counted, the shared isolated cache a using declaration (structural)"
                 + "; P10-62: keep - 1 kept only after a recorded pair cut, nullable/generic/array/no-initializer plain declarations of the shared cache red, parameter-list literals by CodeOf's grammar, a comparison a > Start call counted"
                 + "; P10-64: LiteralEnd's span equals CodeOf's on a sample of each literal kind, no real file's start count moved by GenericClose (printed), a later using declarator passes and a later plain one reds"
-                + "; P10-68: statement starts cached once per source, no literal holds a start pattern (planted message literal caught), nested generic and interpolation-hole declarators | "
+                + "; P10-68: statement starts cached once per source, no literal holds a start pattern (planted message literal caught), nested generic and interpolation-hole declarators"
+                + "; P10-70: HoleCut reads interpolated braces by the C# rules (escaped {{ and }}, $$ raw runs, char braces in a hole) and is reported by name, the literal guard covers a bare Start( literal under a using static of Process and runs on every real file | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
