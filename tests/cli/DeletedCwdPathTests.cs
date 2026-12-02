@@ -869,6 +869,8 @@ internal static class DeletedCwdPathTests
         WiringComments57(root, Check);
         SelfBodySelfTest59(Check);
         PlaceholderSelfTest69(Check);
+        PlaceholderSelfTest71(Check);
+        PlaceholderWiring71(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1129,7 +1131,7 @@ internal static class DeletedCwdPathTests
     }
 
     // P10-57: the one reader of this file for its self-reading pins (RestoreWiring47, LockVerbsSelfTest51, WiringComments55
-    // and WiringComments57), line endings normalised to \n; null after a failed readability check. P10-59: this CRLF
+    // and WiringComments57; P10-71 adds PlaceholderWiring71), line endings normalised to \n; null after a failed readability check. P10-59: this CRLF
     // normalisation is new to RestoreWiring47 and LockVerbsSelfTest51 (they read the raw text before P10-57); their mutant
     // and planted strings hold no line break and RestoreWiringProblem47 collapses whitespace, so their results do not
     // depend on the checkout's line endings.
@@ -1158,10 +1160,10 @@ internal static class DeletedCwdPathTests
     {
         string Label(string what) => "P10-57 shared self reader: " + what;
         if (SelfSource57(root, Check, Label("WiringComments57")) is not { } source) return;
-        var readers = new[] { "RestoreWiring47", "LockVerbsSelfTest51", "WiringComments55", "WiringComments57" };
+        var readers = new[] { "RestoreWiring47", "LockVerbsSelfTest51", "WiringComments55", "WiringComments57", "PlaceholderWiring71" };
         var own = readers.Where(reader => SelfBody57(source, reader) is var body && (body.Length == 0 || !body.Contains("SelfSource57(root, Check", StringComparison.Ordinal)
             || body.Contains("File.Read" + "AllText(", StringComparison.Ordinal))).ToArray();
-        Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55 and WiringComments57 read this file through SelfSource57 only"), string.Join(", ", own));
+        Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57 and PlaceholderWiring71 read this file through SelfSource57 only"), string.Join(", ", own));
         var path = "\"tests\", \"cli\", \"Deleted" + "CwdPathTests.cs\"";
         var built = System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(path)).Count;
         Check(built == 1, Label("this file's path is built once (in SelfSource57)"), built.ToString(CultureInfo.InvariantCulture));
@@ -1616,6 +1618,71 @@ internal static class DeletedCwdPathTests
         Check(wrong.Length == 0, Label("a cited run id and 'the board placeholder' are accepted"), string.Join(" | ", wrong));
     }
 
+    // P10-71 self-tests: BoardPlaceholder69 also refuses a placeholder split by a period ('run id' then 'board' in the next
+    // sentence) or naming tasks.md ('run id in tasks.md board', 'see tasks.md'), and still accepts a cited run id and the
+    // words 'the board placeholder'. Stated limits, pinned as accepted: a placeholder inside a code span (the contract
+    // paragraphs quote the refused wordings in code spans), one naming neither a run id nor the board or tasks.md, and a
+    // run id more than 80 characters or a line break before 'board'.
+    static void PlaceholderSelfTest71(Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-71 board placeholder self-test: " + what;
+        var refused = new[]
+        {
+            "green: run id in tasks.md board.",
+            "green: run id in tasks.md.",
+            "green: run id. On the board.",
+            "green: run id pending. Board row P10-71.",
+            "green: RUN ID. See tasks.md.",
+            "green: see tasks.md.",
+            "green: run id in the board placeholder row. Board.",
+        };
+        var missed = refused.Where(text => !BoardPlaceholder69(text)).ToArray();
+        Check(missed.Length == 0, Label("a placeholder split by a period or naming tasks.md is refused"), string.Join(" | ", missed));
+        var accepted = new[]
+        {
+            "green 46801059113 (pinned by the wording check since P10-71).",
+            "The P10-69 paragraph cites its green 46801059113 instead of the board placeholder, and the section heading lists P10-71.",
+            "The refusal reads `run id in tasks.md board` and `see tasks.md` as mentions in code spans.",
+            "red 46798733449 (the run id of the red run, which replaced the board placeholder), green 46801059113.",
+        };
+        var wrong = accepted.Where(BoardPlaceholder69).ToArray();
+        Check(wrong.Length == 0, Label("a cited run id, 'the board placeholder' and code span mentions are accepted"), string.Join(" | ", wrong));
+        var limits = new[]
+        {
+            "green: `run id on the board`.",
+            "green: pending.",
+            "green: run id " + new string('x', 90) + " board.",
+            "green: run id\nboard.",
+        };
+        var refusedLimits = limits.Where(BoardPlaceholder69).ToArray();
+        Check(refusedLimits.Length == 0, Label("stated limits: a code span, no run id/board/tasks.md word, a run id 80+ characters or a line before 'board' are not refused"), string.Join(" | ", refusedLimits));
+    }
+
+    // P10-71: the placeholder refusals in Contract47 for the P10-57, P10-59, P10-61, P10-63, P10-65, P10-67 and P10-69
+    // paragraphs call BoardPlaceholder69 (no exact-phrase Contains left). Null when they do, else what is wrong.
+    static string? PlaceholderWiringProblem71(string contract)
+    {
+        if (contract.Length == 0) return "Contract47 body not found";
+        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69" };
+        var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
+        if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
+        var exact = "Contains(\"run id on the " + "board\"";
+        return contract.Contains(exact, StringComparison.Ordinal) ? "an exact-phrase placeholder Contains is left" : null;
+    }
+
+    // P10-71: source pin over Contract47 (read through SelfSource57 and SelfBody57), with a planted exact-phrase mutant.
+    static void PlaceholderWiring71(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-71 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring71")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        Check(PlaceholderWiringProblem71(contract) is null, Label("the P10-57..P10-69 placeholder refusals in Contract47 call BoardPlaceholder69"), PlaceholderWiringProblem71(contract) ?? "");
+        var mutant = contract.Replace("!BoardPlaceholder69(p63)", "!p63.Contains(\"run id on the " + "board\", StringComparison.Ordinal)", StringComparison.Ordinal);
+        Check(mutant != contract && PlaceholderWiringProblem71(mutant) is not null, Label("a planted exact-phrase refusal for the P10-63 paragraph is refused"), mutant == contract ? "not planted" : "");
+        var exactLeft = contract + " p57.Contains(\"run id on the " + "board\", StringComparison.Ordinal)";
+        Check(PlaceholderWiringProblem71(exactLeft) is not null, Label("a leftover exact-phrase Contains beside the calls is refused"), "");
+    }
+
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites its
     // green run and the P10-47 paragraph states the scanner, declaration and wiring results (as the P3-34 paragraph check).
     static void Contract47(string root, Action<bool, string, string> Check)
@@ -1652,9 +1719,10 @@ internal static class DeletedCwdPathTests
             "P10-49 contract: the P10-49 paragraph states format clauses, string or char defaults, the $$ closing brace run and the wiring pin's variable names",
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
-        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69 adds P10-69).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69)", StringComparison.Ordinal),
-            "P10-69 contract: the section heading lists P10-47 through P10-69", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69 adds P10-69;
+        // P10-71 adds P10-71).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71)", StringComparison.Ordinal),
+            "P10-71 contract: the section heading lists P10-47 through P10-71", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -1755,6 +1823,16 @@ internal static class DeletedCwdPathTests
             && p69.Contains("red 46798733449", StringComparison.Ordinal),
             "P10-69 contract: the P10-69 paragraph states the P10-67 green pin and the any-case, reworded placeholder refusal with its self-test, and cites red 46798733449",
             section.Length == 0 ? "section not found" : p69.Length == 0 ? "P10-69 paragraph not found" : p69);
+        // P10-71: the P10-69 paragraph cites its green run (no board placeholder in any case or wording), and an own paragraph
+        // states the green pin, the period-split and tasks.md refusals, the code span limit and the wiring pin.
+        Check(p69.Contains("green 46801059113", StringComparison.Ordinal) && !BoardPlaceholder69(p69),
+            "P10-71 contract: the P10-69 paragraph cites green 46801059113 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p69.Length == 0 ? "P10-69 paragraph not found" : p69);
+        var p71 = Paragraph("P10-71 (test tidy");
+        Check(p71.Contains("green 46801059113", StringComparison.Ordinal) && p71.Contains("period", StringComparison.Ordinal) && p71.Contains("`tasks.md`", StringComparison.Ordinal)
+            && p71.Contains("code span", StringComparison.Ordinal) && p71.Contains("`PlaceholderSelfTest71`", StringComparison.Ordinal) && p71.Contains("`PlaceholderWiring71`", StringComparison.Ordinal)
+            && p71.Contains("P10-57", StringComparison.Ordinal),
+            "P10-71 contract: the P10-71 paragraph states the P10-69 green pin, the period-split and tasks.md refusals with their self-test, the code span limit and the wiring pin",
+            section.Length == 0 ? "section not found" : p71.Length == 0 ? "P10-71 paragraph not found" : p71);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
