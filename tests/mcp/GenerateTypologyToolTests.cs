@@ -1343,7 +1343,8 @@ internal static class GenerateTypologyToolTests
                 (Pad + "echo \"a \\\n" + Pad + "grep x | cut\"", 0),
                 (Pad + "grep \"a\n" + Pad + "b\" \"$out\" | cut -c1-9", 1),
                 (Pad + "grep \"a\\\n" + Pad + "b\" \"$out\" | cut -c1-9", 1),
-                // P3-50: only a YAML run: | line is a block header; any other line ending in a colon and a pipe is joined.
+                // P3-50: only a YAML run: block header is a block header (every form: run: |, |-, |+, >, >-, >+, also with a
+                // # comment or an indentation indicator); any other line ending in a colon and a pipe is joined.
                 (Pad + "echo a: |\n" + Pad + "  grep PASS", 1),
                 // P3-54: the run lines sit deeper than the `run` key, so the block holds them and the header join is what is tested.
                 (Pad + "- run: |\n" + Pad + "    grep -q PASS \"$out\"", 0),
@@ -1490,6 +1491,12 @@ internal static class GenerateTypologyToolTests
                 (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "   grep PASS \"$out\" | cut -c1-9 || true", 0),
                 (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\\\n" + Pad + "    #b'x | y' | grep PASS", 1),
                 (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "    grep -q PASS \"$out\"\n" + Pad + "  env: { P: grep x | cut }", 0),
+                // P3-64: a grep on such a shallow line that ends in a pipe is joined with the next line like any other
+                // line: the guard on the next line counts (0 only through the join), without it the grep is counted, and a
+                // grep on the next line is piped by the shallow line's trailing pipe (1 only through the join).
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "    grep PASS \"$out\" |\n" + Pad + "      cut -c1-9 || true", 0),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "    grep PASS \"$out\" |\n" + Pad + "      cut -c1-9", 1),
+                (Pad + "- name: x\n" + Pad + "  run: |\n" + Pad + "      echo a\n" + Pad + "    tail -n 5 \"$out\" |\n" + Pad + "    grep PASS", 1),
             };
             // P3-60: ShellOnly blanks the block header line itself for every header form (the scan never relies on the
             // header's trailing `|` to keep it out of the line join).
@@ -1580,10 +1587,57 @@ internal static class GenerateTypologyToolTests
                 "P3-60 docs/contracts P3-34 paragraph: or-list after an unpiped grep in a piped group, oversized indentation indicator, blanked header line, the P3-58 runs | " + Short(paragraph));
             // P3-62: the comments of this file describe the line join as it is (ShellOnly blanks every block header line
             // first, so the join reads no header): the superseded P3-48/P3-50 join wording is gone from every comment, and
-            // andList's or-list role is commented. CommentText keeps only the `//` comment lines, their text joined by
-            // single blanks (so a phrase wrapped over two comment lines is found, and the phrases below, in code, are not).
-            static string CommentText(string code) => Regex.Replace(string.Join(" ", code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
-                .Select(l => l.Trim()).Where(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l[2..].Trim())), @"\s+", " ");
+            // andList's or-list role is commented. CommentText keeps only the comments, their text joined by single blanks
+            // (so a phrase wrapped over two comment lines is found, and the phrases below, in code, are not).
+            // P3-64: every comment is read, a whole-line `//` comment, a `//` comment after code and a `/* ... */` block,
+            // in source order. String and char literals are skipped, so a `//` or `/*` inside them is no comment: a regular
+            // string to its closing quote (backslash escapes), a verbatim string (`@"`, `$@"`, `@$"`; doubled quotes) to
+            // its closing quote across lines, a char literal to its closing apostrophe. An interpolation hole is read as
+            // string text, so a quoted string inside a hole is paired off as two strings around the code between them;
+            // stated limit: a comment marker in that code would be read (this file has none), and raw string literals
+            // are not followed (this file has none).
+            static string CommentText(string code)
+            {
+                var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
+                var parts = new List<string>();
+                for (var i = 0; i < text.Length; i++)
+                {
+                    var c = text[i];
+                    var next = i + 1 < text.Length ? text[i + 1] : '\0';
+                    if (c == '/' && next == '/')
+                    {
+                        var end = text.IndexOf('\n', i);
+                        if (end < 0) end = text.Length;
+                        parts.Add(text[(i + 2)..end].Trim());
+                        i = end;
+                    }
+                    else if (c == '/' && next == '*')
+                    {
+                        var end = text.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                        if (end < 0) end = text.Length;
+                        parts.Add(text[(i + 2)..end].Trim());
+                        i = end + 1;
+                    }
+                    else if (c == '\'')
+                    {
+                        var end = next == '\\' ? text.IndexOf('\'', i + 3) : i + 2;
+                        i = end < 0 || end >= text.Length ? text.Length : end;
+                    }
+                    else if (c == '"')
+                    {
+                        var verbatim = (i > 0 && text[i - 1] == '@') || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@');
+                        var j = i + 1;
+                        while (j < text.Length)
+                        {
+                            if (verbatim && text[j] == '"' && j + 1 < text.Length && text[j + 1] == '"') { j += 2; continue; }
+                            if (text[j] == '"' || (!verbatim && text[j] == '\n')) break;
+                            j += !verbatim && text[j] == '\\' ? 2 : 1;
+                        }
+                        i = j;
+                    }
+                }
+                return Regex.Replace(string.Join(" ", parts), @"\s+", " ").Trim();
+            }
             var staleJoinWording = new[] { "except a YAML block scalar header", "is excluded from the join", "not a YAML `run:` block header" };
             var comments = CommentText(source);
             var staleFound = staleJoinWording.Where(p => comments.Contains(p, StringComparison.Ordinal)).ToList();
@@ -1601,6 +1655,59 @@ internal static class GenerateTypologyToolTests
                 && paragraph.Contains("(`run: |4` over a line indented 2); a block line indented less than the block's first non-blank line but deeper than the `run` key is scanned the same way, with all its indentation removed (YAML ends the block there too); both would-not-load claims are reasoned from the YAML block scalar rules (a content line indented less than the block's indentation ends the block), not measured by a YAML load", StringComparison.Ordinal)
                 && paragraph.Contains("P3-60 relay319 CI red 46572362923, green 46574647896", StringComparison.Ordinal),
                 "P3-62 docs/contracts P3-34 paragraph: the or-list in a piped group a safe-side over-count, YAML would-not-load claims reasoned, the shallow block line, the P3-60 runs | " + Short(paragraph));
+            // P3-64: the stale-wording check also refuses the removed P3-54 sentence (that the other block header forms
+            // lack a trailing pipe) by a broader pattern: a header named before a negated "end in" in one clause, refused
+            // in every comment of this file and in the contract paragraph (self-tested on the removed sentence as it was
+            // wrapped over two comment lines, and on the current join comment). CommentText reads every comment, also a
+            // `//` comment after code and a block comment (self-tests: a trailing comment is read; a `//` inside a string,
+            // a verbatim string or next to a char literal is not). The P3-50 self-test comment names every block header
+            // form. andList keeps its name: its walk-to-group-end role is commented right above its declaration, which
+            // this check pins (self-tested: a comment cut off by a blank line, or a moved one, is not read as above it).
+            var staleHeaderPipe = new Regex(@"\bheaders?\b[^.;()]*\bdo(?:es)? not end in\b", RegexOptions.IgnoreCase);
+            const string RemovedP354 = "                // P3-50: the text is masked whole (quoting across lines); only a YAML `run: |` line is excluded from the\n"
+                + "                // join (P3-54: the `|-`, `|+` and `>` headers ShellOnly recognises do not end in `|`); and a line that";
+            const string TrailingSample = "    var n = 1; // trailing: except a YAML block scalar header\n    var m = 2;";
+            const string StringSample = "var s = \"// x is excluded from the join\"; var c = '\"'; var v = @\"q \"\" // w\"; var d = '/'; /* block */ // kept";
+            static string CommentAbove(string code, string declaration)
+            {
+                var lines = code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+                var at = Array.FindIndex(lines, l => l.Trim() == declaration);
+                var block = new List<string>();
+                for (var k = at - 1; at > 0 && k >= 0 && lines[k].Trim().StartsWith("//", StringComparison.Ordinal); k--) block.Insert(0, lines[k].Trim()[2..].Trim());
+                return Regex.Replace(string.Join(" ", block), @"\s+", " ");
+            }
+            const string AndListDeclaration = "var andList = false;";
+            var andListComment = CommentAbove(source, AndListDeclaration);
+            var commentSelfTests = new (string Name, bool Passed)[]
+            {
+                ("removed P3-54 sentence refused", staleHeaderPipe.IsMatch(CommentText(RemovedP354))),
+                ("current join comment accepted", !staleHeaderPipe.IsMatch("ShellOnly blanks every block header line before the join (every header form, with or without a trailing `|`), so the join reads no header")),
+                ("trailing comment read", CommentText(TrailingSample).Contains(staleJoinWording[0], StringComparison.Ordinal)),
+                ("strings and chars skipped", CommentText(StringSample) == "block kept"),
+                ("comment above read", CommentAbove("x();\n    // walk on\n    " + AndListDeclaration, AndListDeclaration) == "walk on"),
+                ("blank line cuts", CommentAbove("// walk on\n\n" + AndListDeclaration, AndListDeclaration).Length == 0),
+                ("no declaration", CommentAbove("// walk on\nvar other = false;", AndListDeclaration).Length == 0),
+            };
+            var failedCommentSelfTests = commentSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            var staleHeaderFound = staleHeaderPipe.Matches(comments).Select(m => m.Value).Concat(staleHeaderPipe.Matches(paragraph).Select(m => "contract: " + m.Value)).ToList();
+            Check(staleHeaderFound.Count == 0 && failedCommentSelfTests.Count == 0
+                && comments.Contains("P3-50: only a YAML run: block header is a block header (every form: run: |, |-, |+, >, >-, >+, also with a # comment or an indentation indicator); any other line ending in a colon and a pipe is joined.", StringComparison.Ordinal)
+                && !comments.Contains("P3-50: only a YAML run: | line is a block header", StringComparison.Ordinal)
+                && andListComment.Contains("despite its name, andList is also set at an or-list other than or-true after the grep", StringComparison.Ordinal)
+                && andListComment.Contains("the walk goes on to the group's end", StringComparison.Ordinal),
+                "P3-64 tests/mcp/GenerateTypologyToolTests.cs comments: the removed P3-54 header sentence refused (comments and contract), trailing and block comments read, the P3-50 self-test comment names every header form, andList's role commented above its declaration ("
+                + N(commentSelfTests.Length) + " self-tests) | stale [" + string.Join(" ; ", staleHeaderFound) + "], failed self-tests [" + string.Join(" ; ", failedCommentSelfTests) + "], above andList: " + Short(andListComment));
+            // P3-64: the contract keeps the would-not-load claims reasoned and states why no YAML load probe runs (pinned
+            // against tests/mcp's project file: no package reference, no YAML parser), states the shallow-line join, and
+            // cites the P3-62 runs.
+            var testProject = File.ReadAllText(Path.Combine(root, "tests", "mcp", "Bim.Mcp.Tests.csproj"));
+            Check(paragraph.Contains("not measured by a YAML load, and no YAML load probe is run: neither the .NET 8 base library nor `tests/mcp`'s references hold a YAML parser (its project file has no package reference), and adding one would change that project file and its dependencies, outside this test-only change", StringComparison.Ordinal)
+                && paragraph.Contains("a shallow line ending in `|` is joined to the next line like any other line (a guard on the next line counts, and a grep on the next line is piped)", StringComparison.Ordinal)
+                && paragraph.Contains("P3-62 relay325 CI red 46709057401, green 46711457566", StringComparison.Ordinal)
+                && !testProject.Contains("PackageReference", StringComparison.Ordinal)
+                && !testProject.Contains("yaml", StringComparison.OrdinalIgnoreCase),
+                "P3-64 docs/contracts P3-34 paragraph: YAML claims stay reasoned with the reason no load probe runs (tests/mcp has no package reference or YAML parser), the shallow-line join, the P3-62 runs | package reference "
+                + testProject.Contains("PackageReference", StringComparison.Ordinal) + " | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1611,7 +1718,8 @@ internal static class GenerateTypologyToolTests
             // P3-58: 45 → 46 (the P3-58 contract check).
             // P3-60: 46 → 47 (the P3-60 contract check).
             // P3-62: 47 → 49 (the P3-62 comment and contract checks).
-            const int SectionNineChecks = 49;
+            // P3-64: 49 → 51 (the P3-64 comment and contract checks).
+            const int SectionNineChecks = 51;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
