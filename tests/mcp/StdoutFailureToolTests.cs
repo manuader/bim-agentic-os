@@ -338,9 +338,15 @@ internal static class StdoutFailureToolTests
     //      Reach: section d runs only where tests/mcp runs whole, the core (ubuntu-latest) and core-windows
     //      (windows-latest) jobs through scripts/verify.ps1; the macOS job (ifc-portable, macos-latest) runs tests/mcp
     //      with BIM_TEST_P3_38_SECTION=9 only (P3-38 section 9), so it measures no section d check (the stated reach is
-    //      read against .github/workflows/ci.yml and scripts/verify.ps1). P5-47: ci.yml is read on the core, core-windows
-    //      and ifc-portable job blocks, not by whole-file counts, so a verify.ps1 job outside them does not change the
-    //      stated reach (planted-job self-test).
+    //      read against .github/workflows/ci.yml and scripts/verify.ps1). P5-47: the verify.ps1 runs are read on the core,
+    //      core-windows and ifc-portable job blocks, so a verify.ps1 job outside them does not change the stated reach
+    //      (planted-job self-test). P5-49: beside the blocks, the whole-file tests/mcp/bin/Release count of ci.yml must
+    //      equal the sum over the three blocks, so a job outside them that runs tests/mcp reds the reach as outside.
+    //      P5-51: that count skips ci.yml comment lines (first non-blank character '#', on both sides; self-test: a
+    //      comment line naming it outside the blocks keeps the reach); a '#' after content on a line is still counted, so
+    //      a hit there fails closed (self-test). A column-0 '#' line after a run: | block keeps the job block (self-test).
+    //      Unread, stated: tab-indented and one-line (flow) job forms; JobBlock finds no block for them, so a named job
+    //      written so reds the reach (fails closed, self-test).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -520,14 +526,19 @@ internal static class StdoutFailureToolTests
             }
             // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside"
             // when a job outside the three named blocks runs it); false is the P5-47 block-only reach, the self-test mutant.
-            static string Reach(string workflow, bool wholeFileCount = true)
+            // P5-51: skipCommentLines drops lines whose first non-blank character is '#' from both sides of that count;
+            // false is the P5-49 count, the self-test mutant (a comment hit outside the blocks reds it as outside).
+            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true)
             {
                 var core = JobBlock(workflow, "core");
                 var windows = JobBlock(workflow, "core-windows");
                 var portable = JobBlock(workflow, "ifc-portable");
                 var wrong = new List<string>();
                 const string McpRelease = "tests/mcp/bin/Release";
-                if (wholeFileCount && Count(workflow, McpRelease) != Count(core, McpRelease) + Count(windows, McpRelease) + Count(portable, McpRelease)) wrong.Add("outside");
+                static string NonCommentLines(string text) => string.Join("\n", text.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
+                var countedFile = skipCommentLines ? NonCommentLines(workflow) : workflow;
+                var countedBlocks = skipCommentLines ? NonCommentLines(core) + NonCommentLines(windows) + NonCommentLines(portable) : core + windows + portable;
+                if (wholeFileCount && Count(countedFile, McpRelease) != Count(countedBlocks, McpRelease)) wrong.Add("outside");
                 if (!core.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(core, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windows.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windows, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portable.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portable, "verify.ps1") != 0
@@ -588,9 +599,9 @@ internal static class StdoutFailureToolTests
 
             // P5-51 b: comment lines are not counted (both sides); a '#' after content on a line is counted (fails closed).
             var plantedComment = ci.Length > 0 ? "# P5-51 planted: tests/mcp/bin/Release named in a comment line\n" + ci : "";
-            Check(plantedComment.Length > 0 && Reach(plantedComment).Length == 0,
+            Check(plantedComment.Length > 0 && Reach(plantedComment).Length == 0 && Reach(plantedComment, skipCommentLines: false) == "outside",
                 "P5-51: whole-file count self-test: a comment line naming tests/mcp/bin/Release outside the named blocks keeps the reach"
-                + " | wrong: " + Reach(plantedComment));
+                + " (the P5-49 count, the mutant, reds it as outside) | wrong: " + Reach(plantedComment) + " / mutant: " + Reach(plantedComment, skipCommentLines: false));
             var plantedTrailing = Count(ci, "\njobs:\n") == 1 ? ci.Replace("\njobs:\n", "\njobs: # tests/mcp/bin/Release\n", StringComparison.Ordinal) : "";
             Check(plantedTrailing.Length > 0 && Reach(plantedTrailing) == "outside",
                 "P5-51: stated limit, self-tested: a '#' comment after content on a line is still counted, so a hit there reds the reach as"
