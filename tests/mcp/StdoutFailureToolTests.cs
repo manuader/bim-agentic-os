@@ -516,8 +516,10 @@ internal static class StdoutFailureToolTests
             var verify = File.Exists(verifyPath) ? File.ReadAllText(verifyPath).ReplaceLineEndings("\n") : "";
             // P5-47 b: read on the job blocks (from the "  <job>:" line to the next line indented at most two spaces).
             // P5-49: whitespace-only lines are blank (YAML), so one inside a run: | block scalar never ends the job block.
-            static string JobBlock(string workflow, string job)
+            // P5-53: skipHashLines false is the self-test mutant: a line at most two spaces indented starting '#' ends the block.
+            static string JobBlock(string workflow, string job, bool skipHashLines = true)
             {
+                _ = skipHashLines;
                 var lines = workflow.Split('\n');
                 var start = Array.IndexOf(lines, "  " + job + ":");
                 if (start < 0 || Array.LastIndexOf(lines, "  " + job + ":") != start) return "";
@@ -622,6 +624,42 @@ internal static class StdoutFailureToolTests
                 && plantedTab.Length > 0 && Reach(plantedTab) == "core",
                 "P5-51: stated limit, self-tested: JobBlock reads no one-line (flow) or tab-indented job, so a tab-indented core job reds"
                 + " the reach as core | wrong: " + (plantedTab.Length > 0 ? Reach(plantedTab) : "<no core line>"));
+
+            // P5-53 a: the column-0 '#' self-test (P5-51 c) has a mutant: JobBlock without the '#' skip ends the block there.
+            Check(JobBlock(HashJobs, "hash-job", skipHashLines: false) == "  hash-job:\n    steps:\n      - run: |\n          echo one\n",
+                "P5-53: JobBlock mutant: without the '#' skip, the column-0 '#' line after the planted run: | block ends the job block"
+                + " (the P5-51 c self-test reds on it) | mutant block " + JsonSerializer.Serialize(JobBlock(HashJobs, "hash-job", skipHashLines: false)));
+
+            // P5-53 b: NonCommentLines also drops shell '#' lines inside run: | scalars; a shell comment runs nothing (harmless).
+            const string ShellJob = "\n  extra-shell:\n    runs-on: macos-latest\n    steps:\n      - run: |\n          # dotnet tests/mcp/bin/Release/net8.0/x.dll\n"
+                + "          echo none\n";
+            var plantedShell = Count(ci, PortableLine) == 1 ? ci.Replace(PortableLine, ShellJob + "  ifc-portable:\n", StringComparison.Ordinal) : "";
+            Check(plantedShell.Length > 0 && Reach(plantedShell).Length == 0 && Reach(plantedShell, skipCommentLines: false) == "outside",
+                "P5-53: whole-file count self-test: a shell '#' line naming tests/mcp/bin/Release inside a planted outside job's run: | scalar is"
+                + " not counted (the P5-49 count, the mutant, reds it as outside) | wrong: " + Reach(plantedShell) + " / mutant: " + Reach(plantedShell, skipCommentLines: false));
+
+            // P5-53 c: the per-block ifc-portable tests/mcp/bin/Release count skips comment lines too.
+            var plantedPortable = Count(ci, ReleaseLine) == 1
+                ? ci.Replace(ReleaseLine, "\n          # P5-53 planted: tests/mcp/bin/Release in a shell comment" + ReleaseLine, StringComparison.Ordinal) : "";
+            Check(plantedPortable.Length > 0 && Reach(plantedPortable).Length == 0 && Reach(plantedPortable, skipCommentLines: false) == "ifc-portable",
+                "P5-53: per-block count self-test: a comment line naming tests/mcp/bin/Release in the ifc-portable block keeps the reach (the raw"
+                + " count, the mutant, reds it as ifc-portable) | wrong: " + Reach(plantedPortable) + " / mutant: " + Reach(plantedPortable, skipCommentLines: false));
+
+            // P5-53 d: a flow-form (one-line) core job planted in the real ci.yml reds the reach as core.
+            var coreBlock = JobBlock(ci, "core");
+            var plantedFlow = coreBlock.Length > 0 && Count(ci, coreBlock) == 1
+                ? ci.Replace(coreBlock, "  core: { runs-on: ubuntu-latest, steps: [ { shell: pwsh, run: ./scripts/verify.ps1 } ] }\n", StringComparison.Ordinal) : "";
+            Check(plantedFlow.Length > 0 && JobBlock(plantedFlow, "core").Length == 0 && Reach(plantedFlow) == "core",
+                "P5-53: flow-form self-test: the core job planted in ci.yml as one flow line reds the reach as core (fails closed) | wrong: "
+                + (plantedFlow.Length > 0 ? Reach(plantedFlow) : "<no core block>"));
+
+            // P5-53 e: the P5-41 header states these rules.
+            Check(p541.Contains("P5-53: NonCommentLines also drops shell '#' lines inside run: | scalars", StringComparison.Ordinal)
+                && p541.Contains("the per-block ifc-portable count skips comment lines too", StringComparison.Ordinal)
+                && p541.Contains("JobBlock without the '#' skip", StringComparison.Ordinal)
+                && p541.Contains("a flow-form core job planted in ci.yml reds the reach as core", StringComparison.Ordinal),
+                "P5-53: the P5-41 header states the shell '#' rule, the per-block comment skip, the JobBlock '#' mutant and the flow-form"
+                + " core self-test | " + Short(p541));
 
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
