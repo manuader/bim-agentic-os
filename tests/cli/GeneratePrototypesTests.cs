@@ -5099,6 +5099,73 @@ internal static class GeneratePrototypesTests
             Check(counted == readings, "P7-66 reading self-test: " + label + " parses " + readings.ToString(CultureInfo.InvariantCulture) + " way(s)", "counted " + counted.ToString(CultureInfo.InvariantCulture));
         }
 
+        // P7-67 (ak): InQuery's stated lambda limit, pinned: a lambda's block body at the walk's own depth inside a query
+        // (let f = () => { return x; }) holds a ; inside a } the walk entered at its depth, so the walk ends there and a
+        // later clause keyword is read as a name; the same body inside parentheses (select F(() => { return x; }), a cast
+        // (Func<int>)(() => { ... })) is not at the walk's depth and leaves the query seen. Checked on InQuery directly and
+        // through the reach (where !(x) after the block is named, after the parenthesised select it is not).
+        var lambdaQueryTexts = new (string Label, string Code, bool InQuery)[]
+        {
+            ("(stated limit) a lambda block body at the walk's depth let f = () => { return x; } ends the walk before where",
+                "var q = from x in xs let f = () => { return x; } where !(x) select x;", false),
+            ("a parenthesised select F(() => { return x; }) leaves the query seen at where",
+                "var q = from x in xs select F(() => { return x; }) into y where !(y) select y;", true),
+            ("a cast lambda let f = (Func<int>)(() => { return 1; }) leaves the query seen at where",
+                "var q = from x in xs let f = (Func<int>)(() => { return 1; }) where !(x) select x;", true),
+        };
+        foreach (var (label, text, inQuery) in lambdaQueryTexts)
+        {
+            var whereAt = text.IndexOf("where", StringComparison.Ordinal);
+            var querySeen = InQuery(text, whereAt);
+            Check(querySeen == inQuery, "P7-67 InQuery self-test: " + label + (inQuery ? " (in a query)" : " (not in a query)"), "InQuery " + querySeen);
+        }
+        var lambdaQueryMutants = new (string Label, string Body, bool Named)[]
+        {
+            ("(stated limit) where !(x) after a lambda block body at the query's depth",
+                "var q = from x in new[] { true } let f = () => { return x; } where !(x) select x;", true),
+            ("where !(y) after a parenthesised select F(() => { return x; })",
+                "var q = from x in new[] { true } select F(() => { return x; }) into y where !(y) select y;", false),
+        };
+        foreach (var (label, body, expectNamed) in lambdaQueryMutants)
+        {
+            var mutated = Mutate(followed, (ReadBytesCall, Poke), (RequireRegular,
+                "static void Poke(string path) { " + body + " Func<Func<int>, int> control = test => test(0); control(() => 0); } static void RequireUnixRegular("));
+            var problems = mutated is null ? new List<string>() : ExecuteWriteProblems(write, command, mutated);
+            var whereNamed = problems.Any(p => p.Contains("Execute reaches where(", StringComparison.Ordinal));
+            Check(mutated is not null && whereNamed == expectNamed && problems.Any(p => p.Contains(LambdaCalled, StringComparison.Ordinal)),
+                "P7-67 reach self-test: " + label + (expectNamed ? " is named as a call of where" : " names no call of where") + " (the control test(0) is named)",
+                (mutated is null ? "an anchor does not match once; " : "") + Problems(problems));
+        }
+
+        // P7-67 (ak): ConditionalReadings walks its text's brackets once (one depth++ in its comment-stripped body), so its
+        // group ends and its groups cannot disagree; and the comments state the P7-66 limits as they now stand: every
+        // mention of the generic-comma sample sits beside a word saying it is pinned, the clamp is worded with the two-group
+        // count and the need for a third group, and the group-end self-test's input is stated as the only kind that shows
+        // the change. The comment text is read raw (line comments joined), so these checks' own literals are not counted.
+        var readingsBody = System.Text.RegularExpressions.Regex.Match(tests, @"static\s+int\s+ConditionalReadings\s*\(.*?static\s+int\s+GroupReadings\s*\(",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        var depthLoops = System.Text.RegularExpressions.Regex.Matches(readingsBody.Value, @"\bdepth\s*\+\+").Count;
+        Check(readingsBody.Success && depthLoops == 1, "P7-67 ConditionalReadings tracks bracket depth in one loop (one depth++)",
+            "found " + readingsBody.Success + ", depth++ count " + depthLoops.ToString(CultureInfo.InvariantCulture));
+        var comments = string.Join(" ", File.ReadAllLines(Path.Combine(root, "tests", "cli", "GeneratePrototypesTests.cs"))
+            .Select(l => l.Trim()).Where(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l[2..].Trim()));
+        var genericMentions = new List<string>();
+        for (var mentionAt = comments.IndexOf("new D<int, int>()", StringComparison.Ordinal); mentionAt >= 0;
+            mentionAt = comments.IndexOf("new D<int, int>()", mentionAt + 1, StringComparison.Ordinal))
+        {
+            var window = comments[Math.Max(0, mentionAt - 120)..Math.Min(comments.Length, mentionAt + 120)];
+            if (!System.Text.RegularExpressions.Regex.IsMatch(window, @"\bpin(?:s|ned)\b")) genericMentions.Add(window);
+        }
+        Check(genericMentions.Count == 0, "P7-67 every comment naming the generic-comma sample c ? new D<int, int>() : d says it is pinned",
+            "unpinned mentions [" + string.Join(" | ", genericMentions) + "]");
+        const string ClampWording = "two 16-choice groups give 165636900 readings, so three are needed";
+        var clampCount = System.Text.RegularExpressions.Regex.Matches(comments, System.Text.RegularExpressions.Regex.Escape(ClampWording)).Count;
+        var staleClamp = comments.Contains("at most 12870 x 12870", StringComparison.Ordinal);
+        Check(clampCount >= 3 && !staleClamp, "P7-67 the clamp comments (header, helper notes, section 16 aj) state that " + ClampWording,
+            "wording count " + clampCount.ToString(CultureInfo.InvariantCulture) + ", stale two-group bound left " + staleClamp);
+        const string OnlyInput = "mismatched brackets are the only input that shows the change";
+        Check(comments.Contains(OnlyInput, StringComparison.Ordinal), "P7-67 the group-end self-test's comment states that " + OnlyInput, "");
+
         // b. The one-copy ForcedRun pin through delegates, the caller's lambda, generic, qualified and method-group calls.
         const string ThirteenCall = @"var\s+r\s*=\s*ForcedRun\s*\(\s*runMethod\s*,\s*seams\s*,\s*stdout\s*,\s*null\s*,\s*null\s*,\s*stage\s*,\s*args\s*\)\s*;";
         const string Thirteen = "var r = ForcedRun(runMethod, seams, stdout, null, null, stage, args);";
