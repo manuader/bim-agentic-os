@@ -896,6 +896,9 @@ internal static class RepeatedEnvelopeKeyTests
     // no text brace) and a single { opens a hole (planted: a hole cut by the closing quote run and one holding a quote).
     // A verbatim "" inside a hole is read by LiteralEnd as an escaped quote (C# reads an empty string there); the
     // literal's end is the same, so HoleCut cuts nothing (planted).
+    // P10-74: stated limit, planted: with n $ a run of 2n or more { (not valid C#: at most n - 1 text braces may precede
+    // a hole) opens one hole like any run of n or more, and a closing run of 2n closes it on its first n and leaves n as
+    // text; a single-$ raw {{ is read as text (an even run), planted alone and before a single { that opens a cut hole.
     internal static string? HoleCut(string code)
     {
         for (var at = 0; at < code.Length; at++)
@@ -956,11 +959,21 @@ internal static class RepeatedEnvelopeKeyTests
         return length;
     }
 
-    // P10-74: the literal pieces of code that BareStart matches (red: not yet scanned).
+    // P10-74: the literal pieces of code that BareStart matches, each literal read by LiteralEnd (CodeOf's grammar). The
+    // scan starts each piece at its bare opening quote and hands the $ or @ prefix to LiteralEnd, which reads it by
+    // looking back from that quote (a verbatim or raw literal is read as such, planted), so a piece's text starts at the
+    // quote and does not include its prefix.
     internal static List<string> BareStartPieces(string code)
     {
-        _ = code;
-        return new List<string>();
+        var found = new List<string>();
+        for (var at = 0; at < code.Length; at++)
+        {
+            if (code[at] != '"' && code[at] != '\'') continue;
+            var end = LiteralEnd(code, at);
+            if (BareStart.IsMatch(code[at..end])) found.Add(code[at..end]);
+            at = end - 1;
+        }
+        return found;
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
@@ -2330,23 +2343,18 @@ internal static class RepeatedEnvelopeKeyTests
             // literal of this file's code (by LiteralEnd) BareStart matches, counted here, is caught (the copy's caught
             // literals are exactly those plus the planted message) and their number is pinned (it moves when a literal
             // piece holding Start( is added to or removed from this file).
-            const int ownBareStartPieces = 43;
+            // P10-74: no longer a pinned figure (43 at P10-72, bumped by hand): the count is derived from the copy's caught
+            // literals (StartPatternLiterals) less the planted message, and the scan below (BareStartPieces) must match it.
+            var ownBareStartPieces = copyLiterals.Count - copyMessage;
             var floorShared = System.Text.RegularExpressions.Regex.Matches(ownCode, System.Text.RegularExpressions.Regex.Escape("realStarts.Count > " + "realFilesFloor")).Count;
             var floorFigures = System.Text.RegularExpressions.Regex.Matches(ownCode, @"realStarts\.Count\s*>\s*[0-9]").Count;
             var floorOk = floorShared == 2 && floorFigures == 0;
             selfTest.Add((floorOk ? "ok" : "FAIL") + " P10-72 the real-file floor is one shared constant for realStartsOk and guardScopeOk (compared with the constant: "
                 + floorShared.ToString(CultureInfo.InvariantCulture) + " times, expected 2; with a bare figure: " + floorFigures.ToString(CultureInfo.InvariantCulture) + " times, expected 0)");
-            var ownBarePieces = 0;
-            for (var pieceAt = 0; pieceAt < ownCode.Length; pieceAt++)
-            {
-                if (ownCode[pieceAt] != '"' && ownCode[pieceAt] != '\'') continue;
-                var pieceEnd = LiteralEnd(ownCode, pieceAt);
-                if (BareStart.IsMatch(ownCode[pieceAt..pieceEnd])) ownBarePieces++;
-                pieceAt = pieceEnd - 1;
-            }
-            var piecesOk = ownBarePieces == ownBareStartPieces && copyMessage == 1 && copyLiterals.Count == copyMessage + ownBarePieces;
+            var ownBarePieces = BareStartPieces(ownCode).Count;
+            var piecesOk = ownBarePieces > 0 && ownBarePieces == ownBareStartPieces && copyMessage == 1 && copyLiterals.Count == copyMessage + ownBarePieces;
             selfTest.Add((piecesOk ? "ok" : "FAIL") + " P10-72 the guard copy catches every literal piece of this file holding a bare Start call (pieces counted by LiteralEnd: "
-                + ownBarePieces.ToString(CultureInfo.InvariantCulture) + ", pinned " + ownBareStartPieces.ToString(CultureInfo.InvariantCulture) + "; the copy caught "
+                + ownBarePieces.ToString(CultureInfo.InvariantCulture) + ", derived " + ownBareStartPieces.ToString(CultureInfo.InvariantCulture) + "; the copy caught "
                 + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + " literals, expected the pieces plus the planted message " + copyMessage.ToString(CultureInfo.InvariantCulture) + ")");
             // P10-74: the own-piece count is derived, not pinned: the guard copy's caught literals less the planted
             // message (StartPatternLiterals) must equal the pieces BareStartPieces scans in this file's code (the
@@ -2354,8 +2362,8 @@ internal static class RepeatedEnvelopeKeyTests
             // The piece scan starts each piece at its bare opening quote and hands the $ or @ prefix to LiteralEnd, which
             // reads it by looking back from that quote: a verbatim literal whose \ is plain text, read as regular, would
             // swallow a later Start call (planted with and without its @), and a piece's text starts at the quote.
-            var derivedPieces = copyLiterals.Count - copyMessage;
-            var scannedPieces = BareStartPieces(ownCode).Count;
+            var derivedPieces = ownBareStartPieces;
+            var scannedPieces = ownBarePieces;
             var extraCopy = plantedCopy + "static class P10_74ExtraPiece { const string M = \"" + "Start(x)\"; }\n";
             var extraDerived = StartPatternLiterals(extraCopy).Count - copyMessage;
             var extraScanned = BareStartPieces(DocUpdateLinkTests.CodeOf(extraCopy)).Count;
