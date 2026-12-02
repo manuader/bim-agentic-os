@@ -2635,3 +2635,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay331
 - 2026-12-02T07:53:41Z lock taken (session_014pxpsSMHfMetbNHsTM6r63 relay331; was FREE, relay330 released 2026-12-02T07:02:59Z)
+- 2026-12-02T07:54:17Z picked P3-64 (phase 3), P7-67 (phase 7), P1-58 (phase 1) — oldest-touched (relay328 phases 3/7/1); P3-65, P7-68 (serializes with P4-51 on test-package.ps1), P1-59/P1-60 (serialize with P1-58) left; disjoint files (tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph; tests/cli/GeneratePrototypesTests.cs header/sections 14-16; tests/cli/DeadlineSourceScan.cs FormatClauseSelfTests/CallChainSelfTests entry 1 + RevitCommandDeadlineTests.cs caller). Workers spawned; heartbeat refreshed manually at borders (background loop not permitted this run).
