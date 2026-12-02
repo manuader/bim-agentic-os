@@ -409,3 +409,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P1-30: no failed attempts — red 44299240575 (470977b; absent-pipe CLI N=1/2, in-process and MCP all:true ended pipe_connect_timeout after ~5 s) → green 44301595888 (77632ba); review red 44307960804 (b2c3997; stale-comment static check) → green 44310402689 (5fb5489).
 - P7-23: no failed attempts — build-only run 44299479480 (48103b5; Roslyn AD0001 UseCollectionInitializer crash on JsonObject in a tuple array, known P10-12 cause; argument objects built from JSON text, no oracle change, counted build-only as under P1-15); red 44301138736 (c964344; forced exception returned McpServer's generic failure) → green 44302746005 (c838579); review green 44314549993 (83a08f6).
 - P2-30: no failed attempts — deliberate probe red 44299538961 (a87fef8; asserted `probe_code`, observed pipe_io_error / pipe_name / IOException on Linux and Windows) → green 44303037494 (1c56127); review green 44319195275 (8e8db74).
+
+### Relay328 (2026-12-02, cloud)
+- P3-63: no failed attempts — red 46783296166 (0635b180) → green 46786693683 (99d009bf).
+- P7-65: 1 failed attempt — red 46783286896 (f64d628c); attempt 1 46786917391 (f3aab3b7) read VariablePath.UnqualifiedPath, which is not a public property, so every assignment target was $null and the P7-61 self-tests read runs/skips 0 of 0; attempt 2 (distinct hypothesis: strip the scope/drive qualifier from UserPath) green 46789582475 (3cf86bfb).
+- P1-57: no failed attempts — red 46783331810 (c01319a1) → green 46785705448 (78f204e4).
