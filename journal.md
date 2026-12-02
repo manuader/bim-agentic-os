@@ -2691,3 +2691,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay337
 - 2026-12-02T22:53:00Z lock taken (session_014pxpsQN5zHKQBUGvZ82RH4 relay337; was FREE, relay336 released 2026-12-02T22:26:14Z)
+- 2026-12-02T22:53:18Z picked P3-67 (phase 3), P7-69 (phase 7), P1-60 (phase 1) — oldest-touched (relay334 phases 3/7/1); P3-66, P7-70 (serializes with P4-53 on test-package.ps1), P1-61/P1-62 left (P1 items serialize); disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/cli/GeneratePrototypesTests.cs header/sections 14-16; tests/cli/RevitCommandDeadlineTests.cs P1-54/P1-57 parts + tests/cli/DeadlineSourceScan.cs CallChainSelfTests). Workers spawned; heartbeat loop in background.
