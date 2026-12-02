@@ -424,3 +424,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P6-65: no failed attempts — red 46813502967 (2bb2e4a0) → green 46815753894 (1020611e).
 - P4-50: no failed attempts — red 46813932364 (0f552593) → green 46817327119 (b1d83126); independent review found the width pin compared $p449Width to itself (oracle relaxed) → fix ac1e6ad8 pins the literal 130 with a planted 131 copy, green 46821643637 first attempt.
 - P10-70: no failed attempts — red 46814033121 (b9125df4) → green 46816128732 (6a7a2984).
+
+### Relay331 (2026-12-02, cloud)
+- P3-64: no failed attempts — red 46837029763 (7c988e3a) → green 46839991741 (44fb2373).
+- P7-67: no failed attempts — red 46837031786 (9ce017e4) → green 46840015261 (1ded5288).
+- P1-58: no failed attempts — red 46836846423 (09235f8e) → green 46839707905 (72c07dc2).
