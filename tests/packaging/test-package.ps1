@@ -1332,13 +1332,19 @@ try {
         if ($e -isnot [Management.Automation.Language.BinaryExpressionAst] -or $e.Operator -ne [Management.Automation.Language.TokenKind]::Ieq) { return $false }
         return ((Test-P763Variable $e.Left 'null') -and (Test-P763Variable $e.Right 'p759Skip'))
     }
-    # P7-65: the variable targets of one assignment statement: its left side, or each element of a multiple assignment's
-    # left list, with type constraints and attributes ([bool], [ValidateNotNull()][bool]) unwrapped.
+    # P7-65: the variable target names of one assignment statement: its left side, or each element of a multiple
+    # assignment's left list, with type constraints and attributes ([bool], [ValidateNotNull()][bool]) unwrapped, each
+    # name without its scope or drive qualifier (the text after the first ':' of the name as written; VariablePath has
+    # no public unqualified name).
     function Get-P765Targets([Management.Automation.Language.AssignmentStatementAst]$Assignment) {
         $lefts = if ($Assignment.Left -is [Management.Automation.Language.ArrayLiteralAst]) { @($Assignment.Left.Elements) } else { @($Assignment.Left) }
         foreach ($left in $lefts) {
             while ($left -is [Management.Automation.Language.AttributedExpressionAst]) { $left = $left.Child }
-            if ($left -is [Management.Automation.Language.VariableExpressionAst]) { $left }
+            if ($left -is [Management.Automation.Language.VariableExpressionAst]) {
+                $path = $left.VariablePath.UserPath
+                $colon = $path.IndexOf(':')
+                if ($colon -ge 0) { $path.Substring($colon + 1) } else { $path }
+            }
         }
     }
     # P7-61: the planted-run gate as one line: calls = Invoke-P753Finally command calls; gated = those inside the else clause
@@ -1353,7 +1359,7 @@ try {
     # only a plain unqualified '$Name =' with the expected right side counts as the run or the decision (fails closed).
     # Named limits: Set-Variable, -OutVariable, [ref] and a foreach variable are not assignment statements, not counted.
     function Get-P761PlantedGate([Management.Automation.Language.Ast]$Ast) {
-        $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and @(Get-P765Targets $n | Where-Object { $_.VariablePath.UnqualifiedPath -eq $Name }).Count -gt 0 }, $true)) }
+        $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and @(Get-P765Targets $n) -contains $Name }, $true)) }
         $calls = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-P753Finally' }, $true))
         $gated = @($calls | Where-Object {
                 $call = $_
