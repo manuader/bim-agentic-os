@@ -109,7 +109,10 @@ using Bim.Generative;
 //      P7-66: a query keyword's from ... in search ends at the } of a closed block holding a ; (a query statement inside
 //      if (c) { ... } before group(0) leaves it named); ConditionalReadings bounds each group's ? and ?[ predicates by the
 //      group's end; the comma-in-argument, string-literal and generic-comma limits are pinned by self-tests and the
-//      int.MaxValue clamp is exercised (three 16-choice groups; two give at most 12870 x 12870 readings, below it).
+//      int.MaxValue clamp is exercised (two 16-choice groups give 165636900 readings, so three are needed).
+//      P7-67: a lambda's block body at a query's own depth ending the from ... in search (a later where is a name) is a
+//      pinned limit, a parenthesised select F(() => { ...; }) leaves the query seen; ConditionalReadings walks its text's
+//      brackets once; the generic-comma limit is called pinned wherever it is named.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -2997,8 +3000,14 @@ internal static class GeneratePrototypesTests
     //     self-tests (section 16 aj);
     //   - ConditionalReadings bounds ConditionalQuestion and CollectionBranch by each group's end (its separator included),
     //     so a later group's ] never makes an earlier ?[ a collection branch; the generic-comma limit (c ? new D<int, int>()
-    //     : d counts 0) is pinned, and the int.MaxValue clamp is exercised (three 16-choice groups: two give at most
-    //     12870 x 12870 readings).
+    //     : d counts 0) is pinned, and the int.MaxValue clamp is exercised (two 16-choice groups give 165636900 readings,
+    //     so three are needed).
+    // P7-67:
+    //   - InQuery's lambda limit is pinned by self-tests (section 16 ak): a lambda's block body at the walk's own depth in
+    //     a query (let f = () => { return x; }) ends the walk, so a later where !(x) is read as a call of where, while one
+    //     inside parentheses (select F(() => { return x; }), a cast (Func<int>)(() => { ... })) leaves the query seen;
+    //   - ConditionalReadings walks the brackets once, keeping each group's ? positions and end, and tells the ? after the
+    //     walk, so the group ends and the groups come from one pass and cannot disagree.
     static readonly HashSet<string> CallKeywords = new(StringComparer.Ordinal)
     {
         "if", "for", "foreach", "while", "do", "switch", "catch", "when", "using", "lock", "return", "throw", "nameof", "typeof", "sizeof",
@@ -3273,37 +3282,41 @@ internal static class GeneratePrototypesTests
     // inside ( [ { is skipped (depth > 0); the depth-0 groups of a text are one sequence (stated limit: a depth-0 , or ;
     // separates nothing, so a ? of one group may pair with a : of the next and such readings count too; superseded by P7-64).
     // P7-64: the text is split at each depth-0 , or ; and the groups' readings multiply (a ? pairs only with a : of its own
-    // group: c ?, d : e parses no way); -1 when any group has more than 16 such ?[ (stated limit: a generic's comma at
-    // depth 0, c ? new D<int, int>() : d, splits too, as < > are not brackets here).
+    // group: c ?, d : e parses no way); -1 when any group has more than 16 such ?[ (stated limit, pinned by section 16 aj:
+    // a generic's comma at depth 0, c ? new D<int, int>() : d, splits too, as < > are not brackets here).
     // P7-66: each group's ? is told by ConditionalQuestion (and so CollectionBranch) bounded by the group's end, just past
     // its separator (a nullable type's int? before a , still sees the ,), so a later group's ] never closes a ?[ of an
     // earlier one into a collection branch.
     static int ConditionalReadings(string code)
     {
-        var ends = new List<int>();
+        // P7-67: one bracket-depth walk: each depth-0 group keeps its ? positions and : marks in order, and its end (just
+        // past its separator, or the text's end) is known once the walk has passed it, so the ? are told afterwards.
+        var spans = new List<(List<(int Question, bool Colon)> Marks, int End)>();
+        var current = new List<(int Question, bool Colon)>();
         var depth = 0;
         for (var i = 0; i < code.Length; i++)
         {
             var c = code[i];
             if (c is '(' or '[' or '{') depth++;
             else if (c is ')' or ']' or '}') depth--;
-            else if (depth <= 0 && c is ',' or ';') ends.Add(i + 1);
-        }
-        ends.Add(code.Length);
-        var groups = new List<List<(bool Colon, bool Choice)>> { new() };
-        depth = 0;
-        for (var i = 0; i < code.Length; i++)
-        {
-            var c = code[i];
-            var end = ends[groups.Count - 1];
-            if (c is '(' or '[' or '{') depth++;
-            else if (c is ')' or ']' or '}') depth--;
             else if (depth > 0) continue;
-            else if (c is ',' or ';') groups.Add(new());
+            else if (c is ',' or ';') { spans.Add((current, i + 1)); current = new(); }
             else if (c == '?' && i + 1 < code.Length && code[i + 1] == '?') i++;
-            else if (c == '?' && ConditionalQuestion(code, i, end, false)) groups[^1].Add((false, false));
-            else if (c == '?' && ConditionalQuestion(code, i, end, true)) groups[^1].Add((false, true));
-            else if (c == ':' && !(i + 1 < code.Length && code[i + 1] == ':') && !(i > 0 && code[i - 1] == ':')) groups[^1].Add((true, false));
+            else if (c == '?') current.Add((i, false));
+            else if (c == ':' && !(i + 1 < code.Length && code[i + 1] == ':') && !(i > 0 && code[i - 1] == ':')) current.Add((-1, true));
+        }
+        spans.Add((current, code.Length));
+        var groups = new List<List<(bool Colon, bool Choice)>>();
+        foreach (var (marks, end) in spans)
+        {
+            var group = new List<(bool Colon, bool Choice)>();
+            foreach (var (question, colon) in marks)
+            {
+                if (colon) group.Add((true, false));
+                else if (ConditionalQuestion(code, question, end, false)) group.Add((false, false));
+                else if (ConditionalQuestion(code, question, end, true)) group.Add((false, true));
+            }
+            groups.Add(group);
         }
         if (groups.Any(g => g.Count(m => m.Choice) > 16)) return -1;
         var product = 1L;
@@ -4007,7 +4020,8 @@ internal static class GeneratePrototypesTests
     // keyword at index is a query clause.
     // P7-66: a ; inside a block whose } the walk entered at its depth (if (c) { var q = from ...; } group(0)) ends it at
     // that }, as such a block holds statements, not a query's expression (a query's new[] { x } or new { A = x } holds no
-    // ;). Stated limit: a lambda's block body at the walk's depth inside a query (none inside its parentheses) ends it too.
+    // ;). Stated limit: a lambda's block body at the walk's depth inside a query (none inside its parentheses) ends it too
+    // (P7-67: pinned by section 16 ak, as is a parenthesised select F(() => { ...; }) leaving the query seen).
     static bool InQuery(string code, int index)
     {
         var depth = 0;
@@ -4393,6 +4407,11 @@ internal static class GeneratePrototypesTests
     //       mutant string-blanked is named; ConditionalReadings bounds its predicates by each group's end (a later
     //       group's ] after an unmatched ?[ counts 0, int? before a , stays a type), pins c ? new D<int, int>() : d as 0
     //       and counts one 16-choice group 12870, two 165636900 and three int.MaxValue (the clamp).
+    //   P7-67:
+    //   ak. InQuery's lambda limit pinned: where after let f = () => { return x; } is not in a query (the reach names
+    //       where !(x) as a call), while after select F(() => { return x; }) into y or a cast lambda it is (no call named);
+    //       ConditionalReadings has one depth++ (one bracket walk); the comments call the generic-comma limit pinned,
+    //       state the clamp with the two-group count and the group-end row's mismatched brackets as the only such input.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5082,7 +5101,10 @@ internal static class GeneratePrototypesTests
         // the group's end, its separator included (a nullable int? before a , still sees the , and stays a type), so a later
         // group's ] never makes an unmatched ?[ a collection branch; pinned limit: a generic's depth-0 comma splits
         // (c ? new D<int, int>() : d counts 0, C# parses it one way); the int.MaxValue clamp: a 16-choice group has at most
-        // C(16, 8) = 12870 readings, so two such groups count 12870 x 12870 = 165636900 and three are clamped.
+        // C(16, 8) = 12870 readings, so two 16-choice groups give 165636900 readings, so three are needed (and clamped).
+        // P7-67: the later-group ] row's input closes a ( with ] and a [ with ): a ?[ opened at depth 0 raises the depth, so
+        // no depth-0 separator follows it before its ] unless a mismatched closer lowers the depth again; mismatched
+        // brackets are the only input that shows the change.
         string Wide() => string.Concat(Enumerable.Repeat("c ? ", 8)) + string.Concat(Enumerable.Repeat("e ?[x] : ", 16)) + "d";
         var boundedReadingTexts = new (string Label, string Code, int Readings)[]
         {
