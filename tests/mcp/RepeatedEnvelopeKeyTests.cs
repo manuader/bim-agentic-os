@@ -878,9 +878,16 @@ internal static class RepeatedEnvelopeKeyTests
 
     // P10-68: an interpolated literal ($ before its opening quote, an @ allowed on either side) that holds more { than }
     // as CodeOf reads it (LiteralEnd) was cut inside a hole by a quoted literal there (CodeOf's stated limit); the rest of
-    // the hole is then read as code, so a ; in it could cut the statement. Over-approximate (a literal with an escaped
-    // {{ and no }} also counts), which only fails closed.
-    // P10-70: the result is the cut literal's text (from its first $ or @ to LiteralEnd's end), null when none.
+    // the hole is then read as code, so a ; in it could cut the statement. P10-68 counted the braces (P10-70 reads them,
+    // below).
+    // P10-70: the result is the cut literal's text (from its first $ or @ to LiteralEnd's end), null when none. The
+    // braces are read by the C# rules instead of counted (an escaped }} before a cut hole hid the cut, a fail-open, and
+    // an escaped {{ or a $$ raw literal's single { read as one): with one $ a {{ or }} outside a hole is an escaped brace
+    // (text) and a single { opens a hole ({{{ is an escape then a hole); with n $ (a raw literal) a run of fewer than n {
+    // is text and a run of n or more opens a hole. Inside a hole braces nest (a lambda body, an initializer), a char
+    // literal is skipped (a '}' does not close the hole) and the hole closes on its own } (with up to n - 1 more of the
+    // run). The literal is cut when LiteralEnd's end comes inside a hole. Stated limit: a } outside a hole that is not
+    // part of an escape (not valid C#) is skipped as text.
     internal static string? HoleCut(string code)
     {
         for (var at = 0; at < code.Length; at++)
@@ -888,19 +895,57 @@ internal static class RepeatedEnvelopeKeyTests
             var c = code[at];
             if (c != '"' && c != '\'') continue;
             var end = LiteralEnd(code, at);
-            if (c == '"' && at > 0)
-            {
-                var j = at - 1;
-                if (code[j] == '@' && j > 0) j--;
-                if (code[j] == '$' && code[at..end].Count(x => x == '{') > code[at..end].Count(x => x == '}'))
-                {
-                    while (j > 0 && (code[j - 1] == '$' || code[j - 1] == '@')) j--;
-                    return code[j..end];
-                }
-            }
+            if (c == '"' && InterpolatedCut(code, at, end) is { } cut) return cut;
             at = end - 1;
         }
         return null;
+    }
+
+    // P10-70: the text of the interpolated literal whose opening quote is at quote and which LiteralEnd ends at end, when
+    // end comes inside one of its holes; null when it is not interpolated or no hole is open at its end.
+    static string? InterpolatedCut(string code, int quote, int end)
+    {
+        var first = quote - 1;
+        if (first >= 0 && code[first] == '@') first--;
+        var dollars = 0;
+        while (first >= 0 && code[first] == '$')
+        {
+            dollars++;
+            first--;
+        }
+        if (dollars == 0) return null;
+        if (first >= 0 && code[first] == '@') first--;
+        var quotes = BraceRun(code, quote, end, '"', int.MaxValue);
+        var depth = 0;
+        for (var at = quote + (quotes >= 3 ? quotes : 1); at < end; at++)
+        {
+            var c = code[at];
+            if (depth > 0)
+            {
+                if (c == '\'')
+                {
+                    var close = LiteralEnd(code, at);
+                    if (close >= end) break;
+                    at = close - 1;
+                }
+                else if (c == '{') depth++;
+                else if (c == '}' && --depth == 0) at += BraceRun(code, at, end, '}', dollars) - 1;
+                continue;
+            }
+            if (c != '{' && c != '}') continue;
+            var braces = BraceRun(code, at, end, c, int.MaxValue);
+            if (c == '{' && (dollars == 1 ? braces % 2 == 1 : braces >= dollars)) depth = 1;
+            at += braces - 1;
+        }
+        return depth > 0 ? code[(first + 1)..end] : null;
+    }
+
+    // P10-70: the length of the run of c starting at at, before end and at most max long.
+    static int BraceRun(string code, int at, int end, char c, int max)
+    {
+        var length = 0;
+        while (at + length < end && length < max && code[at + length] == c) length++;
+        return length;
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
@@ -1098,15 +1143,19 @@ internal static class RepeatedEnvelopeKeyTests
     static readonly System.Text.RegularExpressions.Regex UsingStaticProcess = new(@"\busing\s+static\s+(?:global::\s*)?(?:System\s*\.\s*Diagnostics\s*\.\s*)?Process\s*;");
     static readonly System.Text.RegularExpressions.Regex BareStart = new(@"(?<!\.\s*)(?<![A-Za-z0-9_@])Start\s*\(");
     // P10-68: stated limit: CodeOf keeps literals, so these counters read literal text: a message literal spelling a
-    // start pattern counts as code (a using static of Process in a message moved this file's count from 1 to 35). Guard:
-    // StartPatternLiterals names each single literal of a source's code (by LiteralEnd) that holds one of the patterns
-    // below; this file must hold none (self-test, with a planted message literal caught). A pattern split across
-    // concatenated literals (as the self-test snippets are) is in no single literal: neither the guard nor the counters
-    // see it.
+    // start pattern counts as code (a using static of Process in a message moves this file's count: P10-70 self-test on a
+    // planted copy, the figure printed). Guard: StartPatternLiterals names each single literal of a source's code (by
+    // LiteralEnd) that holds one of the patterns below; this file must hold none (self-test, with a planted message
+    // literal caught). A pattern split across concatenated literals (as the self-test snippets are) is in no single
+    // literal: neither the guard nor the counters see it.
+    // P10-70: also a literal holding a bare Start( (BareStart) when the source's code imports Process statically (the
+    // only case the counter reads it; this file does not, so its literal pieces holding Start( are not caught); the
+    // guard runs on every file the P10-64 real-file count reads (self-test: none holds such a literal).
     static readonly System.Text.RegularExpressions.Regex[] StartPatterns = [ProcessStartCall, NewProcess, TargetTypedProcess, ProcessAlias, UsingStaticProcess];
     internal static List<string> StartPatternLiterals(string source)
     {
         var code = DocUpdateLinkTests.CodeOf(source);
+        var bare = UsingStaticProcess.IsMatch(code);
         var found = new List<string>();
         for (var at = 0; at < code.Length; at++)
         {
@@ -1114,7 +1163,7 @@ internal static class RepeatedEnvelopeKeyTests
             if (c != '"' && c != '\'') continue;
             var end = LiteralEnd(code, at);
             var text = code[at..end];
-            if (StartPatterns.Any(pattern => pattern.IsMatch(text))) found.Add(text.Length > 80 ? text[..80] + "..." : text);
+            if (StartPatterns.Any(pattern => pattern.IsMatch(text)) || (bare && BareStart.IsMatch(text))) found.Add(text.Length > 80 ? text[..80] + "..." : text);
             at = end - 1;
         }
         return found;
