@@ -61,6 +61,8 @@
 # provided targets keep their qualifier (self-tested); the skip decision compares as sets; the paragraph cites P7-59 runs.
 # P7-63: the planted-run gate and run flag are matched on the AST structure (-not, swapped $null -eq); other call forms are
 # counted (a call through a variable is a named limit); duplicate and comma names in the set compare; cites P7-61 runs.
+# P7-65: the gate check counts typed, attribute-wrapped, qualified and multiple assignments to its two variables; the swapped
+# $p759Skip -eq $null is refused (a collection filters); a comma name is one provided name; the paragraph cites P7-63 runs.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1186,7 +1188,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1305,8 +1307,10 @@ try {
     }
     # P7-63: the gate is matched on its structure, not its text. Get-P763Pure unwraps a one-expression pipeline, a command
     # expression and parentheses; Test-P763Variable is one unqualified, unsplatted $Name (any case, as PowerShell names are);
-    # Test-P763NotRunPlanted is ! or -not of $p757RunPlanted; Test-P763NullEqSkip is $null -eq $p759Skip in either order
-    # (-eq only: -ceq, -ne or any other operator reads as no match, so the check fails closed).
+    # Test-P763NotRunPlanted is ! or -not of $p757RunPlanted; Test-P763NullEqSkip is $null -eq $p759Skip (-eq only: -ceq,
+    # -ne or any other operator reads as no match, so the check fails closed). P7-65: only $null on the left; the swapped
+    # $p759Skip -eq $null is refused, since with a collection on the left -eq filters its elements instead of answering
+    # true or false, so it equals $null -eq $p759Skip only while $p759Skip is a scalar, which the AST cannot show.
     function Get-P763Pure([Management.Automation.Language.Ast]$Node) {
         while ($true) {
             if ($Node -is [Management.Automation.Language.PipelineAst] -and $null -ne $Node.GetPureExpression()) { $Node = $Node.GetPureExpression() }
@@ -1326,7 +1330,16 @@ try {
     function Test-P763NullEqSkip([Management.Automation.Language.Ast]$Right) {
         $e = Get-P763Pure $Right
         if ($e -isnot [Management.Automation.Language.BinaryExpressionAst] -or $e.Operator -ne [Management.Automation.Language.TokenKind]::Ieq) { return $false }
-        return (((Test-P763Variable $e.Left 'null') -and (Test-P763Variable $e.Right 'p759Skip')) -or ((Test-P763Variable $e.Left 'p759Skip') -and (Test-P763Variable $e.Right 'null')))
+        return ((Test-P763Variable $e.Left 'null') -and (Test-P763Variable $e.Right 'p759Skip'))
+    }
+    # P7-65: the variable targets of one assignment statement: its left side, or each element of a multiple assignment's
+    # left list, with type constraints and attributes ([bool], [ValidateNotNull()][bool]) unwrapped.
+    function Get-P765Targets([Management.Automation.Language.AssignmentStatementAst]$Assignment) {
+        $lefts = if ($Assignment.Left -is [Management.Automation.Language.ArrayLiteralAst]) { @($Assignment.Left.Elements) } else { @($Assignment.Left) }
+        foreach ($left in $lefts) {
+            while ($left -is [Management.Automation.Language.AttributedExpressionAst]) { $left = $left.Child }
+            if ($left -is [Management.Automation.Language.VariableExpressionAst]) { $left }
+        }
     }
     # P7-61: the planted-run gate as one line: calls = Invoke-P753Finally command calls; gated = those inside the else clause
     # of an if whose one clause tests !$p757RunPlanted; runs = assignments to $p757RunPlanted whose right side is
@@ -1335,8 +1348,12 @@ try {
     # P7-63: the gate and the run flag are matched structurally (Test-P763NotRunPlanted, Test-P763NullEqSkip). calls are
     # command calls by static name (GetCommandName), so & or . with the name as a bareword or string and splatted calls
     # count; named limit: a call through a variable or a scriptblock value (& $f) has no static name and is not counted.
+    # P7-65: "of all assignments" counts every assignment statement with a target (Get-P765Targets) named $Name without
+    # its scope or drive qualifier (any case): typed, attribute-wrapped, qualified, braced or in a multiple assignment;
+    # only a plain unqualified '$Name =' with the expected right side counts as the run or the decision (fails closed).
+    # Named limits: Set-Variable, -OutVariable, [ref] and a foreach variable are not assignment statements, not counted.
     function Get-P761PlantedGate([Management.Automation.Language.Ast]$Ast) {
-        $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -eq $Name }, $true)) }
+        $assigned = { param($Name) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and @(Get-P765Targets $n | Where-Object { $_.VariablePath.UnqualifiedPath -eq $Name }).Count -gt 0 }, $true)) }
         $calls = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-P753Finally' }, $true))
         $gated = @($calls | Where-Object {
                 $call = $_
@@ -1346,9 +1363,9 @@ try {
                 return $false
             })
         $runs = @(& $assigned 'p757RunPlanted')
-        $runsOk = @($runs | Where-Object { $_.Operator -eq [Management.Automation.Language.TokenKind]::Equals -and (Test-P763NullEqSkip $_.Right) })
+        $runsOk = @($runs | Where-Object { $_.Operator -eq [Management.Automation.Language.TokenKind]::Equals -and (Test-P763Variable $_.Left 'p757RunPlanted') -and (Test-P763NullEqSkip $_.Right) })
         $skips = @(& $assigned 'p759Skip')
-        $skipsOk = @($skips | Where-Object { $_.Operator -eq [Management.Automation.Language.TokenKind]::Equals -and $_.Right -is [Management.Automation.Language.PipelineAst] -and $_.Right.PipelineElements.Count -eq 1 -and $_.Right.PipelineElements[0] -is [Management.Automation.Language.CommandAst] -and $_.Right.PipelineElements[0].GetCommandName() -eq 'Get-P759PlantedSkip' })
+        $skipsOk = @($skips | Where-Object { $_.Operator -eq [Management.Automation.Language.TokenKind]::Equals -and (Test-P763Variable $_.Left 'p759Skip') -and $_.Right -is [Management.Automation.Language.PipelineAst] -and $_.Right.PipelineElements.Count -eq 1 -and $_.Right.PipelineElements[0] -is [Management.Automation.Language.CommandAst] -and $_.Right.PipelineElements[0].GetCommandName() -eq 'Get-P759PlantedSkip' })
         return "calls $($calls.Count) gated $($gated.Count) runs $($runsOk.Count) of $($runs.Count) skips $($skipsOk.Count) of $($skips.Count)"
     }
     # P7-57: the shared mutant prefix pin as one line: loops = foreach ($mutant in ...) loops; messages = strings in their
@@ -2380,11 +2397,13 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '15E59038ECC8C0281A3EEAFF5B0C0BFE8EA1380952F4EA7CF510BC62BF901277'; $p751ParagraphLength = 9474
+                    $p751ParagraphSha = 'A591FB5F1DBF86ED0C0BF47E3F9D1BFA3C7FBCEE9B66FEA899BF5A239D7790CA'; $p751ParagraphLength = 10817
+                    # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
+                    $p765ParagraphName = 'P7-39..P7-63'
                     $p751Paragraphs = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith('P7-39..P7-', [StringComparison]::Ordinal) })
                     $p751Bytes = if ($p751Paragraphs.Count -eq 1) { [Text.Encoding]::UTF8.GetBytes($p751Paragraphs[0]) } else { [byte[]]@() }
                     $p751Sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$p751Bytes))
-                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith('P7-39..P7-63 (package cleanup pin, test-only): ', [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one P7-39..P7-61 cleanup pin paragraph, pinned whole (P7-61: renamed, cites the P7-59 runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
+                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith("$p765ParagraphName (package cleanup pin, test-only): ", [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one $p765ParagraphName cleanup pin paragraph, pinned whole (P7-65: cites the P7-63 runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
                     # P7-51 self-test: the failure summary names mutants by name and other failures by their first 60
                     # characters, in order, in one line; no failure gives no line.
                     $p751Synthetic = Get-P751FailureSummary ([string[]]@("$($p757MutantPrefix)P7-51 one': header x (want y)", '', "P7-49: docs/contracts/module-contracts.md has one P7-39..P7-49 cleanup pin paragraph`nciting"))
@@ -2516,7 +2535,8 @@ try {
                             Assert (($null -eq $p761Decision) -eq $p761Case[3]) "P7-61 self-test: the planted-run decision on $($p761Case[0]) (provided '$($p761Case[1])', reads '$($p761Case[2])') is '$p761Decision' (want $(if ($p761Case[3]) { 'no SKIP: the run goes ahead' } else { 'a SKIP line' }))"
                         }
                         # P7-63 self-test: a name listed twice counts once (sets), so a duplicate cannot stand in for a
-                        # missing name; named limit: a braced name holding a comma (${a,b}) splits into two names, so it
+                        # missing name; named limit: a braced name holding a comma (${a,b}) is the one provided name 'a,b'
+                        # (P7-65: Get-P757Provided returns one name), and the joined compare splits it into a and b, so it
                         # equals reads of $a and $b (pinned through Get-P757Provided and Get-P755FinallyReads).
                         foreach ($p763Case in @(
                                 @('a read listed twice', 'a,b', 'a,b,a', $true),
