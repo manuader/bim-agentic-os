@@ -2530,6 +2530,10 @@ try {
                         $p763Reads = @(Get-P755FinallyReads ([Management.Automation.Language.Parser]::ParseInput('$a; $b', [ref]$null, [ref]$null))) -join ','
                         $p763Comma = Get-P759PlantedSkip 1 $p763Provided $p763Reads
                         Assert ($p763Provided -ceq 'a,b' -and $p763Reads -ceq 'a,b' -and $null -eq $p763Comma) "P7-63 self-test (named limit): `${a,b} is provided as '$p763Provided' (want 'a,b'), `$a; `$b reads '$p763Reads' (want 'a,b'), and the decision is '$p763Comma' (want no SKIP: the comma splits the one name)"
+                        # P7-65 self-test: Get-P757Provided returns `${a,b} as the one name 'a,b'; the split into a and b comes
+                        # from the joined compare (the provided list is joined with ',' and Get-P759PlantedSkip splits it).
+                        $p765Names = @(Get-P757Provided $p763Function)
+                        Assert ($p765Names.Count -eq 1 -and $p765Names[0] -ceq 'a,b') "P7-65 self-test: Get-P757Provided returns `${a,b} as one name: $($p765Names.Count) name(s) '$($p765Names -join ' / ')' (want 1: 'a,b')"
                         # P7-61: the planted run is gated on the decision (AST): every Invoke-P753Finally call sits in the else
                         # clause of the one-clause if on !$p757RunPlanted, which is assigned only from $null -eq $p759Skip, and
                         # $p759Skip only from Get-P759PlantedSkip; a mutant that drops the gate (the if replaced by its else
@@ -2571,7 +2575,6 @@ try {
                                 @('a -bnot gate', ($p761Decide + 'if (-bnot $p757RunPlanted) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
                                 @('a scope-qualified gate', ($p761Decide + 'if (!$script:p757RunPlanted) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
                                 @('a -not gate on another variable', ($p761Decide + 'if (-not $other) { } else { Invoke-P753Finally x }'), 'calls 1 gated 0 runs 1 of 1 skips 1 of 1'),
-                                @('the swapped $null comparison', ($p763Run + '$p759Skip -eq $null' + $p763Gated), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
                                 @('the comparison in parentheses', ($p763Run + '($null -eq $p759Skip)' + $p763Gated), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
                                 @('a -ne comparison', ($p763Run + '$null -ne $p759Skip' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
                                 @('a -ceq comparison', ($p763Run + '$null -ceq $p759Skip' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
@@ -2586,6 +2589,40 @@ try {
                             $p763Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p763Case[1], [ref]$null, [ref]$null))
                             Assert ($p763Got -ceq $p763Case[2]) "P7-63 self-test: Get-P761PlantedGate on $($p763Case[0]) reads '$p763Got' (want '$($p763Case[2])')"
                         }
+                        # P7-65 self-test: Get-P761PlantedGate counts every assignment statement to $p757RunPlanted and
+                        # $p759Skip: typed or attribute-wrapped ([bool], [ValidateNotNull()][bool]), scope- or drive-qualified
+                        # ($script:, $Global:, any case), braced, or an element of a multiple assignment, so one planted
+                        # after the gate reads 1 of 2; only a plain, unqualified, untyped '=' with the expected right side is
+                        # the run or the decision (a typed or qualified one fails closed). The swapped '$p759Skip -eq $null'
+                        # is refused (reason self-tested below). Named limits: Set-Variable and a foreach variable are not
+                        # assignment statements and are not counted.
+                        $p765Gate = 'if (!$p757RunPlanted) { } else { Invoke-P753Finally x }; '
+                        $p765Skip = '$p759Skip = Get-P759PlantedSkip 1 ''a'' ''a''; '
+                        foreach ($p765Case in @(
+                                @('a typed run flag after the gate', ($p761Decide + $p765Gate + '[bool]$p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('an attribute-wrapped typed run flag', ($p761Decide + $p765Gate + '[ValidateNotNull()][bool]$p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a script-scoped run flag', ($p761Decide + $p765Gate + '$script:p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a global-scoped run flag in another case', ($p761Decide + $p765Gate + '$Global:P757RUNPLANTED = $false'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a braced run flag', ($p761Decide + $p765Gate + '${p757RunPlanted} = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a run flag in a multiple assignment', ($p761Decide + $p765Gate + '$x, $p757RunPlanted = 1, $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a typed run flag in a multiple assignment', ($p761Decide + $p765Gate + '$x, [bool]$p757RunPlanted = 1, $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a typed decision', ($p761Decide + $p765Gate + '[string]$p759Skip = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
+                                @('a script-scoped decision', ($p761Decide + $p765Gate + '$script:p759Skip = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
+                                @('the run flag typed fails closed', ($p765Skip + '[bool]$p757RunPlanted = $null -eq $p759Skip; ' + $p765Gate), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('the run flag scope-qualified fails closed', ($p765Skip + '$script:p757RunPlanted = $null -eq $p759Skip; ' + $p765Gate), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('the decision typed fails closed', ('[string]$p759Skip = Get-P759PlantedSkip 1 ''a'' ''a''; $p757RunPlanted = $null -eq $p759Skip; ' + $p765Gate), 'calls 1 gated 1 runs 1 of 1 skips 0 of 1'),
+                                @('the swapped $null comparison is refused', ($p763Run + '$p759Skip -eq $null' + $p763Gated), 'calls 1 gated 1 runs 0 of 1 skips 1 of 1'),
+                                @('named limit: Set-Variable is not counted', ($p761Decide + $p765Gate + 'Set-Variable p757RunPlanted $true'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('named limit: a foreach variable is not counted', ($p761Decide + $p765Gate + 'foreach ($p757RunPlanted in 1) { }'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
+                            $p765Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p765Case[1], [ref]$null, [ref]$null))
+                            Assert ($p765Got -ceq $p765Case[2]) "P7-65 self-test: Get-P761PlantedGate on $($p765Case[0]) reads '$p765Got' (want '$($p765Case[2])')"
+                        }
+                        # P7-65 self-test (the refusal's reason): with a collection on the left -eq filters its elements
+                        # instead of answering true or false, so '$p759Skip -eq $null' equals '$null -eq $p759Skip' only while
+                        # $p759Skip is a scalar, which an AST check cannot see; only $null on the left is accepted.
+                        $p765Scalar = ($null -eq @('x', $null)) -is [bool]
+                        $p765Filter = (@('x', $null) -eq $null) -is [bool]
+                        Assert ($p765Scalar -and !$p765Filter) "P7-65 self-test: `$null -eq @('x', `$null) is a bool ($p765Scalar, want True) and @('x', `$null) -eq `$null is not ($p765Filter, want False), so only `$null on the left is accepted"
                     }
                 } catch { $failures.Add("P7-43 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
                 finally {
