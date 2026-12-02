@@ -3353,7 +3353,7 @@ static class MirrorDriftLoopChecks
 
     // P2-56: the files MacOtherGermanCounts reads (each keeps one de-DE swap of its own) and the .cs files of
     // tests/mirror-journal it does not read: this file (pinned on its own) and Program.cs (the entry point, no culture
-    // code). Checked against the files present by MacOtherFilesDrift (top directory only: bin/obj hold build output).
+    // code; P2-57: its de-DE count pinned at zero by MacGermanChecks). Checked against the files present by MacOtherFilesDrift (top directory only: bin/obj hold build output).
     static readonly string[] MacOtherGermanFiles = { "MirrorDriftAdoptChecks.cs", "MirrorDriftChecks.cs", "MirrorDriftResolveChecks.cs", "MirrorDriftSelectChecks.cs" };
     static readonly string[] MacOtherGermanOut = { "MirrorDriftLoopChecks.cs", "Program.cs" };
 
@@ -3369,7 +3369,9 @@ static class MirrorDriftLoopChecks
 
     // P2-56: the de-DE pin split in two: this file's own part (no de-DE culture built here, the current culture set only
     // in UnderCulture, twice, and the P2-49 self-test's reset) always runs; the other files' part only when every one was
-    // read (others not null: a malformed one reds its own scan check and skips this part alone).
+    // read (others not null: a malformed one reds its own scan check and skips this part alone). P2-57: and Program.cs'
+    // part (entryGerman, its de-DE count: pinned at zero) when Program.cs was read (null: missing, named by
+    // MacOtherFilesDrift, or malformed, named by its own scan check).
     static List<(bool Ok, string Name, string Detail)> MacGermanChecks(string[]? others, int? entryGerman, int loopGerman, int sets, int inUnderCulture)
     {
         var checks = new List<(bool Ok, string Name, string Detail)>
@@ -3378,6 +3380,7 @@ static class MirrorDriftLoopChecks
                 "loop_de_de=" + MacNumber(loopGerman) + " culture_sets=" + MacNumber(sets) + " in_under_culture=" + MacNumber(inUnderCulture)),
         };
         if (others is not null) checks.Add((others.All(x => x.EndsWith("=1", StringComparison.Ordinal)), MacOtherGermanName, string.Join(" ", others)));
+        if (entryGerman is { } entry) checks.Add((entry == 0, MacEntryGermanName, "program_de_de=" + MacNumber(entry)));
         return checks;
     }
 
@@ -3387,8 +3390,37 @@ static class MirrorDriftLoopChecks
 
     // P2-56: the bare return statements in a body ('return', white space allowed, then ';'). Stated: one inside a lambda
     // or local function of that body is counted too (an over-count, so a one-return pin goes red, never green), and a
-    // return with a value is not counted.
-    static int MacBareReturns(string body) => System.Text.RegularExpressions.Regex.Matches(body, @"\breturn\s*;").Count;
+    // return with a value is not counted. P2-57: return text inside a string or char literal is not counted: each
+    // literal is skipped as MacCode reads it (MacLiteralInto: regular, verbatim, raw, interpolated, the holes with it)
+    // and a char literal as MacCodeInto does. Stated: a bare return inside an interpolation hole (a lambda's there) is
+    // skipped with its literal; a malformed raw interpolated string (MacLiteralInto's FormatException) reads -1, which no
+    // pinned count equals (fails closed).
+    static int MacBareReturns(string body)
+    {
+        var code = new StringBuilder(body.Length);
+        for (var i = 0; i < body.Length;)
+        {
+            var prefix = i;
+            while (prefix < body.Length && (body[prefix] == '$' || body[prefix] == '@')) prefix++;
+            if (prefix < body.Length && body[prefix] == '"')
+            {
+                try { MacLiteralInto(body, ref i, new StringBuilder()); }
+                catch (FormatException) { return -1; }
+                code.Append(' ');
+                continue;
+            }
+            if (body[i] == '\'')
+            {
+                for (i++; i < body.Length && body[i] != '\'' && body[i] != '\n'; i += body[i] == '\\' ? 2 : 1) { }
+                i = Math.Min(body.Length, i + 1);
+                code.Append(' ');
+                continue;
+            }
+            code.Append(body[i]);
+            i++;
+        }
+        return System.Text.RegularExpressions.Regex.Matches(code.ToString(), @"\breturn\s*;").Count;
+    }
 
     // P2-51: copies the string literal at s[i] (its $/@ prefix, quotes and text) into code as written, the holes of an
     // interpolated one read as code by MacCodeInto. P2-53: a malformed raw interpolated one throws (MacMalformed).
@@ -3536,9 +3568,11 @@ static class MirrorDriftLoopChecks
 
     // P2-56: the value of an argument that is exactly one string literal (enclosing parentheses stripped): a regular
     // one, its simple escapes (\\ \" \' \0 \a \b \f \n \r \t \v) decoded; a verbatim one (@, a "" read as one "); a raw
-    // one on one line (any quote run of three or more); an interpolated one ($, $@, @$, $ raw) without a brace. Stated,
-    // null (named as a variable): an interpolated literal with any brace (a hole or a {{ escape is not evaluated), a
-    // \u, \U or \x escape, a raw literal over several lines, a u8 literal, and anything that is not one literal.
+    // one on one line (any quote run of three or more); an interpolated one ($, $@, @$, $ raw) without a hole. P2-57:
+    // an interpolated literal's brace escapes are evaluated: '{{' and '}}' read as one brace in a regular or verbatim
+    // one, and in a raw one with N '$' a brace run shorter than N is its own text. Stated, null (named as a variable): an
+    // interpolated literal with a hole (a lone '{', or a raw brace run of N or more) or a lone '}', a \u, \U or \x
+    // escape, a raw literal over several lines, a u8 literal, and anything that is not one literal.
     static string? MacLiteralValue(string argument)
     {
         var t = argument.Trim();
@@ -3553,8 +3587,17 @@ static class MirrorDriftLoopChecks
             if (t.Length < p + 2 * quotes + 1) return null;
             var fence = new string('"', quotes);
             var text = t[(p + quotes)..^quotes];
-            if (!t.EndsWith(fence, StringComparison.Ordinal) || text.Contains(fence, StringComparison.Ordinal) || text[0] == '"' || text[^1] == '"' || text.Contains('\n')
-                || (dollars > 0 && text.IndexOfAny(new[] { '{', '}' }) >= 0)) return null;
+            if (!t.EndsWith(fence, StringComparison.Ordinal) || text.Contains(fence, StringComparison.Ordinal) || text[0] == '"' || text[^1] == '"' || text.Contains('\n')) return null;
+            // P2-57: with N '$' a brace run shorter than N is text (lone-brace raw text); a run of N or more opens (or
+            // closes) a hole: null.
+            for (var b = 0; dollars > 0 && b < text.Length; b++)
+            {
+                if (text[b] != '{' && text[b] != '}') continue;
+                var run = 1;
+                while (b + run < text.Length && text[b + run] == text[b]) run++;
+                if (run >= dollars) return null;
+                b += run - 1;
+            }
             return text;
         }
         if (dollars > 1) return null;
@@ -3568,7 +3611,12 @@ static class MirrorDriftLoopChecks
                 if (verbatim && i + 1 < t.Length && t[i + 1] == '"') { value.Append('"'); i++; continue; }
                 break;
             }
-            if (dollars > 0 && (c == '{' || c == '}')) return null;
+            // P2-57: '{{' and '}}' are one brace; a lone '{' (a hole) or '}' is null.
+            if (dollars > 0 && (c == '{' || c == '}'))
+            {
+                if (i + 1 < t.Length && t[i + 1] == c) { value.Append(c); i++; continue; }
+                return null;
+            }
             if (c == '\n' && !verbatim) return null;
             if (c == '\\' && !verbatim)
             {
@@ -3639,7 +3687,11 @@ static class MirrorDriftLoopChecks
             .Select(file => (file, File.ReadAllText(Path.Combine(directory, file)))).ToArray(), code => Count(code, german), check);
         var sets = System.Text.RegularExpressions.Regex.Matches(loop, @"CultureInfo\.CurrentCulture\s*=(?!=)").Count;
         var inUnderCulture = System.Text.RegularExpressions.Regex.Matches(MacBody(loop, "static T UnderCulture<T>("), @"CultureInfo\.CurrentCulture\s*=(?!=)").Count;
-        foreach (var (germanOk, germanName, germanDetail) in MacGermanChecks(others, null, Count(loop, german), sets, inUnderCulture)) check(germanOk, germanName, germanDetail);
+        // P2-57: Program.cs read through MacCodeChecked (its own scan check) and its de-DE count pinned at zero.
+        var programPath = Path.Combine(directory, "Program.cs");
+        var program = File.Exists(programPath) ? MacCodeChecked("tests/mirror-journal/Program.cs", File.ReadAllText(programPath), check) : null;
+        var entryGerman = program is null ? (int?)null : Count(program, german);
+        foreach (var (germanOk, germanName, germanDetail) in MacGermanChecks(others, entryGerman, Count(loop, german), sets, inUnderCulture)) check(germanOk, germanName, germanDetail);
         // P2-51: the three static pins strip comments through MacCode (no local Code copy left) and the live gate builds
         // SeamQueued, Handed and CliQueued through RaisedSeamFields (the helper the raised-lever pin replays), not inline.
         var localStrips = Count(loop, "static string " + "Code(");
