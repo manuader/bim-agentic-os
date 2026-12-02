@@ -3438,7 +3438,7 @@ try {
             return "parse $(@($parseErrors).Count); Show-P450Bounds $($shows.Count) (Write-Host $prints, not under an if $plain, before the summary append $before); other bounds prints $direct; bounds calls $($calls.Count) (in a try, not under an if $tried)"
         }
         # P4-50: the string literals of script text that carry a width number ('at most <1nn>', 'over <1nn>' or '(<1nn>)'),
-        # as 'line <n>': the self-test want strings build those from $p449Width instead.
+        # as 'line <n>' (the whole script, not only the P4 section): the self-test want strings build those from $p449Width.
         function Get-P450WidthLiterals([string]$Text) {
             $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null)
             return @($ast.FindAll({ param($n) ($n -is [Management.Automation.Language.StringConstantExpressionAst] -or $n -is [Management.Automation.Language.ExpandableStringExpressionAst]) -and $n.Value -cmatch '(at most|over) 1\d\d\b|\(1\d\d\)' }, $true) | ForEach-Object { "line $($_.Extent.StartLineNumber)" } | Select-Object -Unique)
@@ -4218,14 +4218,15 @@ try {
             } finally { Remove-Item -LiteralPath $p449Temp -Force -ErrorAction SilentlyContinue }
         } catch { $failures.Add("P4-49 whole-file wording/sibling width/no-summary self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-49 AST pins on this script: every Get-P446HeaderWidth, Get-P448BoundsMismatch and Get-P449WideLeading call passes
-        # the one named width ($p449Width, assigned once; $Width inside a function); the only '#' leading-block test
+        # the one named width ($p449Width, assigned once to 130; $Width inside a function); the only '#' leading-block test
         # (StartsWith('#')) is in Get-P448Leading and the header readers call it; the P4-48 bounds line has one Write-Host,
         # not under an if (printed once on every run, CI included); the P4-49 header paragraph states where the line goes.
-        # P4-50: the pins are Get-P450WidthPin, Get-P450ReaderPin and Get-P450PrintPin (each fails a planted copy below).
+        # P4-50: the pins are Get-P450WidthPin, Get-P450ReaderPin and Get-P450PrintPin (each fails a planted copy below); the
+        # width pin is given the literal 130 (the header oracle), never $p449Width, so a changed assignment fails it.
         try {
             $p449Text = [IO.File]::ReadAllText($PSCommandPath)
-            $p449WidthPin = Get-P450WidthPin $p449Text $p449Width
-            Assert ($p449WidthPin.Ok) "P4-49: one named width in every P4 header/sibling width call: $($p449WidthPin.Pin) (want every call named, assigned p449Width=$p449Width)"
+            $p449WidthPin = Get-P450WidthPin $p449Text 130
+            Assert ($p449WidthPin.Ok -and $p449Width -eq 130) "P4-49: one named width in every P4 header/sibling width call: $($p449WidthPin.Pin), `$p449Width $p449Width (want every call named, assigned once p449Width=130)"
             $p449ReaderPin = Get-P450ReaderPin $p449Text
             Assert ($p449ReaderPin -ceq $p450ReaderWant) "P4-49: one leading-block reader shared by the header readers: $p449ReaderPin (want $p450ReaderWant)"
             $p449PrintPin = Get-P450PrintPin $p449Text
@@ -4255,10 +4256,16 @@ try {
                 Assert ($p450KeptGot -ceq $p450KeptWant) "P4-50 self-test: a second append of the same bounds line keeps it twice and is reported: '$p450KeptGot' (want '$p450KeptWant')"
             } finally { Remove-Item -LiteralPath $p450Temp -Force -ErrorAction SilentlyContinue }
             $p450Text = [IO.File]::ReadAllText($PSCommandPath)
-            $p450WidthReal = Get-P450WidthPin $p450Text $p449Width
-            $p450WidthPlant = Get-P450WidthPin ($p450Text + "`nGet-P446HeaderWidth @() $p449Width") $p449Width
-            $p450WidthWant = "parse 0 width calls $($p450WidthReal.Calls + 1) named $($p450WidthReal.Calls) assigned p449Width=$p449Width"
+            $p450WidthReal = Get-P450WidthPin $p450Text 130
+            $p450WidthPlant = Get-P450WidthPin ($p450Text + "`nGet-P446HeaderWidth @() $p449Width") 130
+            $p450WidthWant = "parse 0 width calls $($p450WidthReal.Calls + 1) named $($p450WidthReal.Calls) assigned p449Width=130"
             Assert (!$p450WidthPlant.Ok -and $p450WidthPlant.Pin -ceq $p450WidthWant) "P4-50 self-test: the width pin fails a planted copy with a literal width call: $($p450WidthPlant.Pin) (want a failing $p450WidthWant)"
+            # A planted copy assigning 131: the line is built from parts so the real assignment line stays the only match.
+            $p450AssignOld = '        $p449Width = ' + '130'
+            $p450AssignText = $p450Text.Replace($p450AssignOld, '        $p449Width = ' + '131')
+            $p450AssignPlant = Get-P450WidthPin $p450AssignText 130
+            $p450AssignWant = "parse 0 width calls $($p450WidthReal.Calls) named $($p450WidthReal.Calls) assigned p449Width=131"
+            Assert ($p450AssignText -cne $p450Text -and !$p450AssignPlant.Ok -and $p450AssignPlant.Pin -ceq $p450AssignWant) "P4-50 self-test: the width pin fails a planted copy assigning 131: $($p450AssignPlant.Pin) (want a failing $p450AssignWant)"
             $p450ReaderPlants = @(
                 @{ Label = 'a second StartsWith reader'; Plant = 'function Get-P450Planted([string[]]$Lines) { return $Lines[0].StartsWith(''#'') }'; Want = $p450ReaderWant.Replace('Get-P448Leading;', 'Get-P448Leading,Get-P450Planted;') }
                 @{ Label = 'the P4-44 TrimStart().StartsWith form off the $p444Inline line'; Plant = '$p450Other = @($p444Regex | Where-Object { $_.TrimStart().StartsWith(''#'') })'; Want = $p450ReaderWant.Replace('Get-P448Leading;', 'Get-P448Leading,<script>;') }
