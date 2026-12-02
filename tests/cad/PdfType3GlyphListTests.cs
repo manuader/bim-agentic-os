@@ -927,6 +927,13 @@ internal static class PdfType3GlyphListTests
             // line and the ; on the signature line, m[0][1, 2]); the ;, { and } samples are not compilable (stated: no
             // code there continues [1, 2], which is not a valid attribute). Each anchored self-test label names the first
             // task in its parentheses; the P6-55 and P6-57 cases (no task named) share the p6-55 prefix.
+            // P6-68: the ] sample's compilable claim is checked by a compile step: a twin lambda below the samples
+            // (twinM[0], a blank line, the comment, [1, 2] and the ;) is compiled with the test project, and a pin checks
+            // that the sample and the twin read the same squeezed tokens from [0] to the ;. The pre-P6-65 ] form
+            // (y = xs[0] then [1, 2], not compilable: no ; ends it) is kept as a second ] sample with the same answer.
+            // Stated limit (pinned): once an attribute line is skipped, code before the signature on its own line (the
+            // ; of the ] sample, or int z; in a pinned sample) is not read, so the answer is comment; with no attribute
+            // line the same code before the signature gives code above (pinned).
             // Read from the end: 1 when the text is one or more whole [...] sections, 0 when a section is still open
             // (its [ is on a line above), -1 otherwise.
             static int AttributeSections(string text)
@@ -1046,6 +1053,7 @@ internal static class PdfType3GlyphListTests
             // (why), and the whitespace-only line, attribute, blank-line split and joined-signature cases are added.
             const string guardDefinition = "    private static string? SwallowGuard(string s) => s;\n";
             const string literalLater = "\n    private static string Later() => \"private static string? SwallowGuard(\";\n}\n";
+            const string bracketSample = "class S\n{\n    private static int[][,] m = [];\n    private int Y => m[0]\n\n    // the guard comment\n    [1, 2]\n    ; private static string? SwallowGuard(string s) => s;\n}\n";
             foreach (var (what, sample, want, wantWhy) in new (string, string, string?, string)[]
             {
                 ("repeated in a later string literal", "class S\n{\n\n    // the guard comment\n" + guardDefinition + literalLater, "    // the guard comment\n    ", "comment"),
@@ -1067,7 +1075,10 @@ internal static class PdfType3GlyphListTests
                 ("under a collection-expression line right after { (P6-61 stated: read as an attribute)", "class S\n{\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a multi-line attribute (P6-59)", "class S\n{\n\n    // the guard comment\n    [MethodImpl(\n        MethodImplOptions.NoInlining)]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
                 ("under a collection-expression line right after } (P6-63 stated: read as an attribute)", "class S\n{\n    private void M() { }\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
-                ("under a collection-expression line right after ] (P6-65: compilable, m[0] continued by [1, 2] and the ; on the signature line; P6-63 stated: read as an attribute)", "class S\n{\n    private static int[][,] m = [];\n    private int Y => m[0]\n\n    // the guard comment\n    [1, 2]\n    ; private static string? SwallowGuard(string s) => s;\n}\n", "    // the guard comment\n    ", "comment"),
+                ("under a collection-expression line right after ] (P6-65: compilable, m[0] continued by [1, 2] and the ; on the signature line; P6-63 stated: read as an attribute)", bracketSample, "    // the guard comment\n    ", "comment"),
+                ("under a collection-expression line right after ] in the pre-P6-65 form (P6-68: y = xs[0], not compilable, kept as a second sample; P6-63 stated: read as an attribute)", "class S\n{\n    private int y = xs[0]\n\n    // the guard comment\n    [1, 2]\n" + guardDefinition + "}\n", "    // the guard comment\n    ", "comment"),
+                ("under an attribute line with code before it on the signature line (P6-68 stated: that code is not read, comment)", "class S\n{\n\n    // the guard comment\n    [Obsolete]\n    private int z; private static string? SwallowGuard(string s) => s;\n}\n", "    // the guard comment\n    ", "comment"),
+                ("with code before it on the signature line and no attribute line (P6-68: code above)", "class S\n{\n\n    // the guard comment\n    private int z; private static string? SwallowGuard(string s) => s;\n}\n", null, "code above"),
                 ("on a line that starts inside a block comment after an attribute (P6-63: the open line stops the skip, code above)", "class S\n{\n\n    // the guard comment\n    [Obsolete] /* then\n    */ private static string? SwallowGuard(string s) => s;\n}\n", null, "code above"),
                 ("directly under a blank line (P6-59)", "class S\n{\n    private int x;\n\n" + guardDefinition + "}\n", null, "no comment"),
             })
@@ -1077,6 +1088,25 @@ internal static class PdfType3GlyphListTests
                 C(got == want && gotWhy == wantWhy, (task.Success ? "p6-" + task.Groups[1].Value : "p6-55") + " anchored wording self-test: the signature " + what + " gives " + (want is null ? "no comment (" + wantWhy + ")" : "the comment above the code definition"),
                     (got is null ? "null" : "'" + got.Replace("\n", "\\n", StringComparison.Ordinal) + "'") + " (" + gotWhy + ")");
             }
+            // P6-68 compiled twin of the ] sample: the same member shape (an expression body ending in [0], a blank line,
+            // the comment, the [1, 2] line and the ; on its own line) compiled here, never invoked (twinM is empty)
+            int[][,] twinM = [];
+            Func<int> twinY = () => twinM[0]
+
+                // the guard comment
+                [1, 2]
+                ;
+            static string FromIndex(string squeezed, string anchor)
+            {
+                var at = squeezed.IndexOf(anchor, StringComparison.Ordinal);
+                var end = at < 0 ? -1 : squeezed.IndexOf(';', at);
+                return end < 0 ? "" : squeezed[(at + anchor.Length)..(end + 1)];
+            }
+            var sampleTail = FromIndex(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(bracketSample)), "Y=>m");
+            var twinTail = FromIndex(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(selfSource)), "twinY=()=>twinM");
+            C(sampleTail == "[0][1,2];" && twinTail == sampleTail && twinY.Method.ReturnType == typeof(int),
+                "p6-68 compiled twin: the ] sample reads the same tokens from [0] to ; as a twin compiled in the test project (an int indexer chain)",
+                "sample '" + sampleTail + "', twin '" + twinTail + "', twin returns " + twinY.Method.ReturnType.Name);
             // P6-61 line-stripped copy self-test: StripLines keeps one stripped line per source line (a multi-line block
             // comment, verbatim, raw or unterminated string included), and its lines rejoined (an open line with no line
             // break) are the stripper's output for the whole source, on samples and on this file.
@@ -1122,12 +1152,49 @@ internal static class PdfType3GlyphListTests
             // P6-65 planted self-test: the last-line strip in StripLines replaced (in memory) by an unqualified
             // StripCommentsAndLiterals( call, and by a CodePins-qualified one, each counts one direct strip.
             const string lastLineStrip = "{ kept[k] = Strip(text, tally); break; }";
+            // P6-68: each plant also asserts it changed the stripped code (the replaced text was found).
             foreach (var (what, call) in new[] { ("unqualified", "StripCommentsAndLiterals(text)"), ("CodePins-qualified", "CodePins.StripCommentsAndLiterals(text)") })
             {
-                var planted = DirectStrips(CodePins.StripCommentsAndLiterals(selfSource.Replace(lastLineStrip, "{ kept[k] = " + call + "; break; }", StringComparison.Ordinal)));
-                C(planted == 1, "p6-65 direct strip ban self-test: the " + what + " StripCommentsAndLiterals call planted in StripLines is counted as a direct strip",
-                    "direct strips x" + I(planted));
+                var plantedCode = CodePins.StripCommentsAndLiterals(selfSource.Replace(lastLineStrip, "{ kept[k] = " + call + "; break; }", StringComparison.Ordinal));
+                var planted = DirectStrips(plantedCode);
+                C(plantedCode != selfCode && planted == 1, "p6-65 direct strip ban self-test: the " + what + " StripCommentsAndLiterals call planted in StripLines is counted as a direct strip",
+                    (plantedCode == selfCode ? "plant not applied, " : "") + "direct strips x" + I(planted));
             }
+            // P6-68 ban-limit self-tests (in memory): a forwarder defined inside the span is counted; a longer name
+            // (XStripCommentsAndLiterals) is not (identifier boundaries); the stated limits, a method-group use and a
+            // call through a forwarder defined above StripLines, count 0.
+            const string stripLinesAt = "            static string[] StripLines(";
+            const string lastCodeAt = "            static char? LastCode(";
+            const string spanForwarder = "            static string Fwd(string t) => CodePins.StripCommentsAndLiterals(t);\n";
+            // The first occurrence only (the definition, not the copy of the text in a literal below it).
+            static string ReplaceFirst(string text, string find, string put)
+            {
+                var first = text.IndexOf(find, StringComparison.Ordinal);
+                return first < 0 ? text : text[..first] + put + text[(first + find.Length)..];
+            }
+            foreach (var (what, find, put, want) in new (string, string, string, int)[]
+            {
+                ("a forwarder defined inside the span", lastCodeAt, spanForwarder + lastCodeAt, 1),
+                ("a call to a longer name XStripCommentsAndLiterals (identifier boundaries)", lastLineStrip, "{ kept[k] = XStripCommentsAndLiterals(text); break; }", 0),
+                ("a method-group use (stated limit)", lastLineStrip, "{ Func<string, string> f = CodePins.StripCommentsAndLiterals; kept[k] = f(text); break; }", 0),
+                ("a call through a forwarder defined above StripLines (stated limit)", stripLinesAt, spanForwarder + stripLinesAt, 0),
+            })
+            {
+                var plantedSource = ReplaceFirst(selfSource, find, put);
+                if (find == stripLinesAt) plantedSource = ReplaceFirst(plantedSource, lastLineStrip, "{ kept[k] = Fwd(text); break; }");
+                var plantedCode = CodePins.StripCommentsAndLiterals(plantedSource);
+                var planted = DirectStrips(plantedCode);
+                C(plantedCode != selfCode && planted == want, "p6-68 direct strip ban self-test: " + what + " counts " + I(want),
+                    (plantedCode == selfCode ? "plant not applied, " : "") + "direct strips x" + I(planted));
+            }
+            // P6-68 wording: the comment above DirectStrips states its limits and narrows the forwarder to one inside the span.
+            var banAt = selfSource.IndexOf("            static int DirectStrips(", StringComparison.Ordinal);
+            var banFrom = banAt < 0 ? -1 : selfSource.LastIndexOf(";\n", banAt, StringComparison.Ordinal);
+            var banComment = banFrom < 0 ? "" : CodePins.Squeeze(selfSource[banFrom..banAt].Replace("//", " ", StringComparison.Ordinal));
+            C(banComment.Contains(CodePins.Squeeze("forwarder defined inside the span"), StringComparison.Ordinal) && banComment.Contains(CodePins.Squeeze("method-group use"), StringComparison.Ordinal)
+                && banComment.Contains(CodePins.Squeeze("defined above StripLines"), StringComparison.Ordinal) && banComment.Contains(CodePins.Squeeze("identifier boundaries"), StringComparison.Ordinal)
+                && !banComment.Contains(CodePins.Squeeze("local forwarder is refused"), StringComparison.Ordinal),
+                "p6-68 wording: the DirectStrips comment states the method-group and above-StripLines limits, identifier boundaries and a forwarder inside the span", banComment);
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
