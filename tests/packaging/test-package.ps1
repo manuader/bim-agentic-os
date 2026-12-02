@@ -3384,8 +3384,7 @@ try {
         # or $Width inside a function) and the $p449Width/$p445Width assignments; Ok when it parses, has at least 4 calls,
         # all named, and one assignment p449Width=<Value>; Calls is the call count.
         function Get-P450WidthPin([string]$Text, [int]$Value) {
-            $parseErrors = $null
-            $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$parseErrors)
+            $parsed = Get-P451Parse $Text; $ast = $parsed.Ast; $parseErrors = $parsed.Errors
             $calls = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and @('Get-P446HeaderWidth', 'Get-P448BoundsMismatch', 'Get-P449WideLeading') -ccontains $n.GetCommandName() }, $true))
             $named = @($calls | Where-Object {
                 $last = $_.CommandElements[$_.CommandElements.Count - 1]
@@ -3400,8 +3399,7 @@ try {
         # on the right of the $p444Inline assignment (counted, want 1), and the header readers defined once whose body calls
         # Get-P448Leading. -like '#*', -match '^#' and other leading tests are not read (stated in the P4-50 header paragraph).
         function Get-P450ReaderPin([string]$Text) {
-            $parseErrors = $null
-            $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$parseErrors)
+            $parsed = Get-P451Parse $Text; $ast = $parsed.Ast; $parseErrors = $parsed.Errors
             $tests = [Collections.Generic.List[string]]::new(); $exempt = 0
             foreach ($call in @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'StartsWith' -and @($n.Arguments).Count -eq 1 -and $n.Arguments[0] -is [Management.Automation.Language.StringConstantExpressionAst] -and $n.Arguments[0].Value -ceq '#' }, $true))) {
                 $up = $call.Parent
@@ -3417,8 +3415,7 @@ try {
         # in the function; before its one Publish-P449Bounds call), the other Write-Host calls that read $p448Summary or
         # $p449Published, and the Show-P450Bounds calls passing $p448Summary (in a try, not under an if: every run prints it).
         function Get-P450PrintPin([string]$Text) {
-            $parseErrors = $null
-            $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$parseErrors)
+            $parsed = Get-P451Parse $Text; $ast = $parsed.Ast; $parseErrors = $parsed.Errors
             $isCommand = { param($Node, [string]$Name) $Node -is [Management.Automation.Language.CommandAst] -and $Node.GetCommandName() -ceq $Name }
             $shows = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Show-P450Bounds' }, $true))
             $prints = 0; $plain = 0; $before = 0
@@ -3438,10 +3435,13 @@ try {
             return "parse $(@($parseErrors).Count); Show-P450Bounds $($shows.Count) (Write-Host $prints, not under an if $plain, before the summary append $before); other bounds prints $direct; bounds calls $($calls.Count) (in a try, not under an if $tried)"
         }
         # P4-50: the string literals of script text that carry a width number ('at most <1nn>', 'over <1nn>' or '(<1nn>)'),
-        # as 'line <n>' (the whole script, not only the P4 section): the self-test want strings build those from $p449Width.
+        # as 'line <n>': the self-test want strings build those from $p449Width. P4-51: only the P4 section and its helpers
+        # (Get-P451Sections; a P7 string outside it is not read), through the shared Get-P451Parse; a script without exactly
+        # one P4 section is one named entry.
         function Get-P450WidthLiterals([string]$Text) {
-            $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null)
-            return @($ast.FindAll({ param($n) ($n -is [Management.Automation.Language.StringConstantExpressionAst] -or $n -is [Management.Automation.Language.ExpandableStringExpressionAst]) -and $n.Value -cmatch '(at most|over) 1\d\d\b|\(1\d\d\)' }, $true) | ForEach-Object { "line $($_.Extent.StartLineNumber)" } | Select-Object -Unique)
+            $sections = @(Get-P451Sections (Get-P451Parse $Text).Ast)
+            if ($sections.Count -ne 1) { return @("P4 section count $($sections.Count) (want 1)") }
+            return @($sections[0].FindAll({ param($n) ($n -is [Management.Automation.Language.StringConstantExpressionAst] -or $n -is [Management.Automation.Language.ExpandableStringExpressionAst]) -and $n.Value -cmatch '(at most|over) 1\d\d\b|\(1\d\d\)' }, $true) | ForEach-Object { "line $($_.Extent.StartLineNumber)" } | Select-Object -Unique)
         }
         # P4-51: the one parse of this script's own text shared by the P4-50 pins: Ast and Errors of $Text; the script's own
         # text (read once into $p451Script) is parsed on its first use only (Parses counts those parses, Uses every read),
@@ -4122,9 +4122,9 @@ try {
             $p445Header = Get-P446HeaderWidth ([IO.File]::ReadAllLines($PSCommandPath)) $p449Width
             Assert ($p445Header.First -ge 0 -and $p445Header.Wide.Count -eq 0) "P4-45: this script's P4 header section is at most $p449Width characters wide: $($p445Header.Report): $(Format-P431List $p445Header.Wide) (want a found section and [])"
             $p446Outcome = "P4-45/P4-46: $($p445Header.Report)"
-            # P4-50: a plain line on every run (the job log keeps it past the per-step annotation cap); in CI also a notice.
+            # P4-50: a plain line on every run (the job log keeps it past the per-step annotation cap). P4-51: only that line,
+            # printed once (the CI notice copy is gone; Get-P451OutcomePrints pins one Write-Host reading the outcome).
             Write-Host $p446Outcome
-            if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ('::notice title=packaging::' + ($p446Outcome -replace '%', '%25')) }
         } catch { $failures.Add("P4-45 header width self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-46 self-test: the walk's conservative limit is named: a later declarator or initialiser member after a depth-0
         # comma is refused (a false positive for a clean Other = "y", stated in the P4 header); a literal nested in an
@@ -4346,7 +4346,7 @@ try {
             $p450LiteralText = $p450Text.Replace($p450LiteralAnchor, $p450LiteralAnchor + "`n        `$p450Planted = 'over $p449Width'")
             $p450LiteralPlant = @(Get-P450WidthLiterals $p450LiteralText)
             Assert ($p450LiteralText -cne $p450Text -and $p450LiteralPlant.Count -eq $p450Literals.Count + 1) "P4-50 self-test: the width-literal scan finds a planted copy's literal in the P4 section: $(Format-P431List $p450LiteralPlant) (want one more than $(Format-P431List $p450Literals))"
-            $p450Ast = [Management.Automation.Language.Parser]::ParseInput($p450Text, [ref]$null, [ref]$null)
+            $p450Ast = (Get-P451Parse $p450Text).Ast
             $p450Outcome = @($p450Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Write-Host' -and $n.CommandElements.Count -eq 2 -and $n.CommandElements[1] -is [Management.Automation.Language.VariableExpressionAst] -and $n.CommandElements[1].VariablePath.UserPath -ceq 'p446Outcome' }, $true))
             $p450OutcomePlain = @($p450Outcome | Where-Object { $p450Up = $_.Parent; while ($p450Up -and $p450Up -isnot [Management.Automation.Language.TryStatementAst] -and $p450Up -isnot [Management.Automation.Language.IfStatementAst]) { $p450Up = $p450Up.Parent }; $p450Up -is [Management.Automation.Language.TryStatementAst] }).Count
             Assert ("$($p450Outcome.Count) $p450OutcomePlain" -ceq '1 1') "P4-50: the P4-45/P4-46 bounds line reaches the job log as a plain line (Write-Host `$p446Outcome, not under an if): $($p450Outcome.Count) prints, $p450OutcomePlain not under an if (want 1 1)"
