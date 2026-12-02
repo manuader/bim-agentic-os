@@ -667,6 +667,8 @@ foreach(var value in new[]{"+5"," 5","99999999999999999999","5 ","\u0665"}) {
     // pin's code, so a CommentsBlanked( named in it is not read as an own line mapping. Self-test on this file's own text:
     // the name planted at the end of the comment's first line is not flagged; the same call planted as code just before
     // that comment (still before the end marker) is.
+    // P1-57: the in-comment self-test is meaningful only with its code mutant: alone it would also pass if P150Ban never
+    // read the p122 pin at all; the code mutant, planted at the same place, shows that place is inside the pin and read.
     var p154Text=File.ReadAllText(Path.Combine(root,"tests","mcp","Program.cs")).ReplaceLineEndings("\n");
     const string P154Comment="    // P1-48: the p122 and p123 pins read their member's source lines through one shared helper,\n";
     var p154At=p154Text.IndexOf(P154Comment,StringComparison.Ordinal);

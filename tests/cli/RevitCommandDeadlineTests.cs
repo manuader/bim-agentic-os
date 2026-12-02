@@ -2426,11 +2426,13 @@ internal static class RevitCommandDeadlineTests
     // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
     // reflection ban's reach (a Type field or property naming CliInputsSummary, property and accessor bodies), the
     // Windows guard's return unconditional, WindowsOnlyWriteProblems read whitespace-tolerant, and the Windows position
-    // comment (static, self-tests).
+    // comment (static, self-tests). P1-57: the call-chain entries gain a partial-type and an object-initialiser case (count
+    // 12); the reflection aliases are Type-typed and transitive (self-tests below); an earlier conditional return inside
+    // the Windows guard is pinned as fine.
     static void LinkWarningReach(string self, string cliProgram, string d, Action<bool, string, string> check)
     {
         var chainTests = DeadlineSourceScan.CallChainSelfTests();
-        check(chainTests.Count == 10, "P1-54 static: DeadlineSourceScan.CallChainSelfTests has its 10 entries (block, branch, loop, expression-bodied, goto and delegate cases)", N(chainTests.Count) + " entries");
+        check(chainTests.Count == 12, "P1-57 static: DeadlineSourceScan.CallChainSelfTests has its 12 entries (block, branch, loop, expression-bodied, goto, delegate, partial-type and object-initialiser cases)", N(chainTests.Count) + " entries");
         foreach (var (label, problem) in chainTests)
             check(problem.Length == 0, "P1-54 call-chain reader self-test: " + label, problem);
 
@@ -2452,6 +2454,21 @@ internal static class RevitCommandDeadlineTests
             var unrelated = EscapeDirectProblems(cliProgram, self + extra);
             check(unrelated.Length == 0, "P1-54 reflection reach self-test: " + label + " is not flagged", unrelated);
         }
+        foreach (var (label, extra) in new[]
+        {
+            ("a Type field set from a Type field naming CliInputsSummary, read by reflection in another member", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static readonly Type U = T; static object? M() => U.GetMethod(\"Escape\"); }\n"),
+            ("a Type property returning a System.Type property naming CliInputsSummary, read by reflection in a block member", "\nstatic class G { static System.Type T { get { return typeof(CliInputsSummary); } } static Type U => T; static object? M() { var u = U; return u.GetMethod(\"Escape\"); } }\n"),
+        })
+            check(EscapeDirectProblems(cliProgram, self + extra).Length > 0, "P1-57 reflection alias mutation self-test: " + label + " is flagged", "no problem flagged");
+        foreach (var (label, extra) in new[]
+        {
+            ("a lambda parameter in a field initialiser naming CliInputsSummary, spelled like a local read by reflection in another member", "\nstatic class G { static readonly Func<Type, object?> F = t => { return typeof(CliInputsSummary); }; static object? P { get { var t = typeof(string); return t.GetMethod(\"Trim\"); } } }\n"),
+            ("a field not typed as Type naming CliInputsSummary, named next to reflection on another type", "\nstatic class G { static readonly Func<Type> F = () => typeof(CliInputsSummary); static object? M() => typeof(string).GetMethod(nameof(F)); }\n"),
+        })
+        {
+            var unrelated = EscapeDirectProblems(cliProgram, self + extra);
+            check(unrelated.Length == 0, "P1-57 reflection alias self-test: " + label + " is not taken as an alias", unrelated);
+        }
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
         const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
@@ -2467,6 +2484,17 @@ internal static class RevitCommandDeadlineTests
         var plainReturn = d.Replace(CasesTail, casesSkip + "\n            if (cases.Count > 0) skip(\"p1-54\", \"control\");\n            return;", StringComparison.Ordinal);
         var plainProblems = PerOsSummaryProblems(plainReturn, self);
         check(plainReturn != d && plainProblems.Length == 0, "P1-54 Windows skip self-test: a return after a braceless if, unconditional, is not flagged", plainProblems);
+        // P1-57: LastStatement reads the guard's last statement only, so an earlier conditional return inside the Windows
+        // guard (it returns sooner, still before any console write or ::warning:: site) is fine and not flagged.
+        foreach (var (label, early) in new[]
+        {
+            ("RunCases' Windows block with an if return before its final return", d.Replace(CasesTail, casesSkip + "\n            if (cases.Count == 0) return;\n            return;", StringComparison.Ordinal)),
+            ("RunUnsearchable's Windows block with an if return before its skip loop and final return", d.Replace(ModesTail, "if (cases.Count == 0) return;\n            " + ModesTail, StringComparison.Ordinal)),
+        })
+        {
+            var earlyProblems = PerOsSummaryProblems(early, self);
+            check(early != d && earlyProblems.Length == 0, "P1-57 Windows skip self-test: " + label + " is not flagged", earlyProblems);
+        }
 
         var reflowed = self
             .Replace("if (OperatingSystem.IsWindows() && RuntimeNotice" + "(framework, os) is { } notice) Console.WriteLine(notice);",
