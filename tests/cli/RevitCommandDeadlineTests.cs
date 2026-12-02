@@ -2243,9 +2243,9 @@ internal static class RevitCommandDeadlineTests
     // read whole like a method's. A field or property declared outside a method body whose declaration names
     // CliInputsSummary or SummaryEscape in code (static readonly Type T = typeof(CliInputsSummary); Type T => ..;
     // Type T { get { .. } }) adds its name to the names a unit is read for, so reflection through it in another member is
-    // flagged. Limits (P1-54; P1-57 below types and chains the step): one step only (a field set from such a field, a
-    // method returning the type, a local in another method is not followed); a name is matched as a word, so an
-    // unrelated identifier spelled the same next to a reflection token is flagged too (fail closed).
+    // flagged. Limits (P1-54): a method returning the type and a local in another method are not followed; a name is
+    // matched as a word, so an unrelated identifier spelled the same next to a reflection token is flagged too (fail
+    // closed). Aliases of aliases are followed since P1-57 (below).
     // P1-57: a name is added only from a declaration typed as Type or System.Type (nullable or not; TypeDeclared): the
     // member block's header, or else the statement of a field or expression-bodied property, starts after attributes and
     // modifiers with that type and then the name (static readonly Type T = ..; Type T => ..; Type T { get { .. } }).
@@ -2256,6 +2256,13 @@ internal static class RevitCommandDeadlineTests
     // local, a Type field assigned in a method body, a Type property with an initialiser after its accessor list
     // ({ get; } = typeof(..)) and an alias held in another declared type (object, Type[], a generic) are not followed;
     // names are still matched as words (fail closed).
+    // P1-60 (self-tests in LinkWarningReach): a three-hop chain (U = T, V = U, W = V), a Type? field and an alias cycle
+    // through CliInputsSummary (T => U ?? typeof(..); U => T) are followed and flagged. The loop ends: names only grows
+    // and a name already held adds nothing, so a cycle stops and one that never names CliInputsSummary adds nothing. A
+    // short alias name such as T is matched as a bare word, so once such an alias exists a type parameter T next to
+    // reflection on any type is flagged too (fail closed). Stated limits, self-tested as not flagged: a field typed by a
+    // using alias of System.Type (using RT = System.Type; RT T = ..) and a Type[] field are not followed (TypeDeclared
+    // reads the spelled Type or System.Type only).
     static readonly System.Text.RegularExpressions.Regex ReflectionToken = new(@"\b(?:GetMethods?|GetMembers?|GetFields?|InvokeMember|GetRuntimeMethods?|BindingFlags|MethodInfo)\b|\bSystem\s*\.\s*Reflection\b");
     static readonly char[] StatementEnds = { ';', '{', '}' };
     static readonly System.Text.RegularExpressions.Regex TypeDeclared = new(@"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|readonly|new|volatile|required)\s+)*(?:global\s*::\s*)?(?:System\s*\.\s*)?Type\s*\??\s+(\w+)\s*(?:=>|=(?!=)|$)");
