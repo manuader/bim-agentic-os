@@ -1486,7 +1486,7 @@ internal static class RevitCommandDeadlineTests
 
         // The guard's other difference from SummaryEscape: ReplaceLineEndings also reads NEL, LS, PS and FF as line
         // endings, each one %0A, which SummaryEscape (% CR LF) leaves as they are; stated over FallbackLineEndings.
-        const string OtherEndings = "a\u0085b c d\fe";
+        const string OtherEndings = "a\u0085b\u2028c\u2029d\fe";
         var otherFallback = FailSummary(new[] { "a" }, _ => "cli-inputs stage: " + OtherEndings);
         var endingsStated = CommentOver(self, "static string FallbackLineEndings(").Contains(FallbackEndingsNote, StringComparison.Ordinal);
         check(FallbackLineEndings(OtherEndings) == "a%0Ab%0Ac%0Ad%0Ae" && SummaryEscape(OtherEndings) == OtherEndings
