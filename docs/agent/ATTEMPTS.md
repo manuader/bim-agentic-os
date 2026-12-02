@@ -439,3 +439,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P6-67: no failed attempts — red 46886721740 (fe36f346) → green 46890541416 (0e923104).
 - P4-51: no failed attempts — red 46886952349 (6183bff6) → green 46890820858 (774946a1; macOS job cancelled for runner capacity on attempt 1, re-run passed).
 - P10-72: no failed attempts — red 46886433140 (3309e2a6) → green 46890132363 (e736e2f9).
+
+### Relay334 (2026-12-02, cloud)
+- P3-65: no failed attempts — red 46921008450 (ccc436f1) → green 46924112401 (e11f5f6a). A stray commit d35a706 (file overwritten from a clobbered scratch copy; run 46924012466 failed) was reverted by e11f5f6 and squashed out on integration; not a test attempt.
+- P7-68: no failed attempts — red 46920750193 (5f1103d9) → green 46926281847 (787dfab0).
+- P1-59: no failed attempts — red 46923539013 (8286705c) → green 46927665357 (89ceb63f). An earlier compile-error run 46921573882 (LS/PS characters written literally instead of \u escapes) is not counted as red or as a failed attempt.
