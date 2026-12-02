@@ -414,3 +414,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P3-63: no failed attempts — red 46783296166 (0635b180) → green 46786693683 (99d009bf).
 - P7-65: 1 failed attempt — red 46783286896 (f64d628c); attempt 1 46786917391 (f3aab3b7) read VariablePath.UnqualifiedPath, which is not a public property, so every assignment target was $null and the P7-61 self-tests read runs/skips 0 of 0; attempt 2 (distinct hypothesis: strip the scope/drive qualifier from UserPath) green 46789582475 (3cf86bfb).
 - P1-57: no failed attempts — red 46783331810 (c01319a1) → green 46785705448 (78f204e4).
+
+### Relay329 (2026-12-02, cloud)
+- P5-51: no failed attempts — red 46798752512 (227d3514) → green 46800965653 (647039bf).
+- P2-56: no failed attempts — red 46799405016 (6a63f810) → green 46801597700 (6dcd4a4e).
+- P10-69: no failed attempts — red 46798733449 (65009fa5) → green 46801059113 (e7caf59a).
