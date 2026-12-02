@@ -2988,10 +2988,12 @@ internal static class GeneratePrototypesTests
     //     reach skips one as a name only after a from ... in clause of its statement (InQuery: walking back to an unmatched
     //     ( [ { or a ; at its depth), so a delegate named group called group(0) is named and P7-62's stated gap is closed.
     //     Stated limits: a , does not end the walk (orderby a, b select !(x) stays a query), so in M(from x in xs select x,
-    //     where(0)) the where(0) is skipped; nor does a } (a query's new[] { x } holds one), so a query inside a block
-    //     before the statement (if (c) { var q = from x in xs select x; } group(0)) makes its keyword skipped too
-    //     (superseded by P7-66); a from ... in is matched as text, so an identifier named from followed later by
-    //     in (var from = 1; is no query, but from x in after it in one statement is) is taken as a query's start;
+    //     where(0)) the where(0) is skipped (superseded by P7-66: kept, pinned by a self-test in section 16 aj); nor does
+    //     a } (a query's new[] { x } holds one), so a query inside a block before the statement
+    //     (if (c) { var q = from x in xs select x; } group(0)) makes its keyword skipped too (superseded by P7-66: the
+    //     block's } now ends the walk); a from ... in is matched as text, so an identifier named from followed later by
+    //     in (var from = 1; is no query, but from x in after it in one statement is) is taken as a query's start
+    //     (superseded by P7-66: kept, pinned by a self-test in section 16 aj);
     //   - ConditionalReadings splits a text at each depth-0 , or ; and multiplies the groups' readings (a ? pairs only with
     //     a : of its own group).
     // P7-66:
@@ -5108,7 +5110,7 @@ internal static class GeneratePrototypesTests
         // the group's end, its separator included (a nullable int? before a , still sees the , and stays a type), so a later
         // group's ] never makes an unmatched ?[ a collection branch; pinned limit: a generic's depth-0 comma splits
         // (c ? new D<int, int>() : d counts 0, C# parses it one way); the int.MaxValue clamp: a 16-choice group has at most
-        // C(16, 8) = 12870 readings, so two 16-choice groups give 165636900 readings, so three are needed (and clamped).
+        // C(16, 8) = 12870 readings; two 16-choice groups give 165636900 readings, so three are needed (and clamped).
         // P7-67: the later-group ] row's input closes a ( with ] and a [ with ): a ?[ opened at depth 0 raises the depth, so
         // no depth-0 separator follows it before its ] unless a mismatched closer lowers the depth again; mismatched
         // brackets are the only input that shows the change.
