@@ -599,12 +599,14 @@ internal static class DeadlineSourceScan
             Expect(Read("C", "B", "C.Top();\npartial class C\n{\n    static void Top()\n    {\n        A();\n        A();\n    }\n}\npartial class C\n{\n    static void A()\n    {\n        B();\n    }\n    static void B() { }\n}\n"), 2, null)));
         // An object initialiser's '{' opens a nested block whose header is the expression before it (here ending in the
         // constructor's ')', still no method: the '=' before it), so each call in it counts once, not as a loop.
+        // P1-60: the entry asserts what the reading means, the call count and no loop or lambda problem, not the nested
+        // block's exact header text (a header reading change that keeps the count still holds; the entry count is 12).
         var initialiser = Read("C", "B", "C.Top();\nstatic class C\n{\n    static void Top()\n    {\n        var o = new P(0) { X = B(), Y = B() };\n    }\n    static int B() => 1;\n}\n");
-        var initialiserHeaders = string.Join(" | ", initialiser.Blocks.Select(block => block.Header));
         var initialiserExpect = Expect(initialiser, 2, null);
-        results.Add(("limit, object initialiser: calls in an object initialiser read as in a nested block, each counted once",
-            initialiserExpect.Length > 0 ? initialiserExpect
-                : initialiserHeaders == "static class C | static void Top() | var o = new P(0)" ? "" : "headers " + initialiserHeaders));
+        var initialiserLoops = initialiser.Problems.Where(found => found.Contains("is in a loop or lambda", StringComparison.Ordinal)).ToArray();
+        results.Add(("limit, object initialiser: calls in an object initialiser read as in a nested block, each counted once (no loop or lambda named)",
+            initialiserExpect.Length == 0 && initialiserLoops.Length == 0 ? ""
+                : initialiserExpect + (initialiserLoops.Length == 0 ? "" : "; loop or lambda named: " + string.Join(" | ", initialiserLoops))));
         return results;
     }
 

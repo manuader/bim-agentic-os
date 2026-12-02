@@ -2243,9 +2243,9 @@ internal static class RevitCommandDeadlineTests
     // read whole like a method's. A field or property declared outside a method body whose declaration names
     // CliInputsSummary or SummaryEscape in code (static readonly Type T = typeof(CliInputsSummary); Type T => ..;
     // Type T { get { .. } }) adds its name to the names a unit is read for, so reflection through it in another member is
-    // flagged. Limits (P1-54; P1-57 below types and chains the step): one step only (a field set from such a field, a
-    // method returning the type, a local in another method is not followed); a name is matched as a word, so an
-    // unrelated identifier spelled the same next to a reflection token is flagged too (fail closed).
+    // flagged. Limits (P1-54): a method returning the type and a local in another method are not followed; a name is
+    // matched as a word, so an unrelated identifier spelled the same next to a reflection token is flagged too (fail
+    // closed). Aliases of aliases are followed since P1-57 (below).
     // P1-57: a name is added only from a declaration typed as Type or System.Type (nullable or not; TypeDeclared): the
     // member block's header, or else the statement of a field or expression-bodied property, starts after attributes and
     // modifiers with that type and then the name (static readonly Type T = ..; Type T => ..; Type T { get { .. } }).
@@ -2256,6 +2256,13 @@ internal static class RevitCommandDeadlineTests
     // local, a Type field assigned in a method body, a Type property with an initialiser after its accessor list
     // ({ get; } = typeof(..)) and an alias held in another declared type (object, Type[], a generic) are not followed;
     // names are still matched as words (fail closed).
+    // P1-60 (self-tests in LinkWarningReach): a three-hop chain (U = T, V = U, W = V), a Type? field and an alias cycle
+    // through CliInputsSummary (T => U ?? typeof(..); U => T) are followed and flagged. The loop ends: names only grows
+    // and a name already held adds nothing, so a cycle stops and one that never names CliInputsSummary adds nothing. A
+    // short alias name such as T is matched as a bare word, so once such an alias exists a type parameter T next to
+    // reflection on any type is flagged too (fail closed). Stated limits, self-tested as not flagged: a field typed by a
+    // using alias of System.Type (using RT = System.Type; RT T = ..) and a Type[] field are not followed (TypeDeclared
+    // reads the spelled Type or System.Type only).
     static readonly System.Text.RegularExpressions.Regex ReflectionToken = new(@"\b(?:GetMethods?|GetMembers?|GetFields?|InvokeMember|GetRuntimeMethods?|BindingFlags|MethodInfo)\b|\bSystem\s*\.\s*Reflection\b");
     static readonly char[] StatementEnds = { ';', '{', '}' };
     static readonly System.Text.RegularExpressions.Regex TypeDeclared = new(@"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|readonly|new|volatile|required)\s+)*(?:global\s*::\s*)?(?:System\s*\.\s*)?Type\s*\??\s+(\w+)\s*(?:=>|=(?!=)|$)");
@@ -2291,6 +2298,18 @@ internal static class RevitCommandDeadlineTests
             if (near.IsMatch(Unit(token.Index)))
                 found.Add(token.Value + " at line " + N(mask[..token.Index].Count(c => c == '\n') + 1));
         return found.Count == 0 ? "" : "reflection next to CliInputsSummary or SummaryEscape in RevitCommandDeadlineTests.cs (" + string.Join(", ", found) + ")";
+    }
+
+    // P1-60: the comment over ReflectionNearSummary is the comment block right over its first field (ReflectionToken);
+    // StaleAliasWording is the P1-54 one-step limit wording P1-57 lifted. "" when that comment holds none of it.
+    const string ReflectionCommentAnchor = "static readonly System.Text.RegularExpressions.Regex ReflectionToken";
+    static readonly string[] StaleAliasWording = { "one step only", "a field set from such a field" };
+    static string StaleAliasWordingProblems(string self)
+    {
+        var comment = CommentOver(self, ReflectionCommentAnchor);
+        if (comment.Length == 0) return "no comment over ReflectionToken";
+        var stale = StaleAliasWording.Where(wording => comment.Contains(wording, StringComparison.Ordinal)).ToArray();
+        return stale.Length == 0 ? "" : "the comment over ReflectionNearSummary still states the lifted one-step limit ('" + string.Join("', '", stale) + "')";
     }
 
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
@@ -2644,6 +2663,34 @@ internal static class RevitCommandDeadlineTests
         {
             var unrelated = EscapeDirectProblems(cliProgram, self + extra);
             check(unrelated.Length == 0, "P1-57 reflection alias self-test: " + label + " is not taken as an alias", unrelated);
+        }
+
+        // P1-60: the alias follow-ups. The P1-54 one-step wording is gone from the comment over ReflectionNearSummary
+        // (P1-57 lifted it; planted copy below); a multi-hop chain, a nullable Type and an alias cycle terminate and flag;
+        // a short alias name is a bare word (fail closed); a using alias of System.Type and a Type[] are stated limits.
+        var stale = StaleAliasWordingProblems(self);
+        check(stale.Length == 0, "P1-60 stated: the comment over ReflectionNearSummary no longer states the P1-54 one-step-only alias limit", stale);
+        var lf = self.ReplaceLineEndings("\n");
+        var planted = lf.Replace("\n    " + ReflectionCommentAnchor, "\n    // " + StaleAliasWording[0] + "\n    " + ReflectionCommentAnchor, StringComparison.Ordinal);
+        check(planted != lf &&StaleAliasWordingProblems(planted).Length > 0, "P1-60 stale wording mutation self-test: the one-step-only wording planted back over ReflectionNearSummary is flagged", "no problem flagged");
+        foreach (var (label, extra) in new[]
+        {
+            ("a three-hop Type alias chain (T from CliInputsSummary, U = T, V = U, W = V) read by reflection in another member", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static readonly Type U = T; static readonly Type V = U; static readonly Type W = V; static object? M() => W.GetMethod(\"Escape\"); }\n"),
+            ("an alias cycle through CliInputsSummary (T => U ?? typeof(CliInputsSummary), U => T) read by reflection in another member", "\nstatic class G { static Type T => U ?? typeof(CliInputsSummary); static Type U => T; static object? M() => U.GetMethod(\"Escape\"); }\n"),
+            ("a nullable Type field (Type?) naming CliInputsSummary read by reflection in another member", "\nstatic class G { static readonly Type? T = typeof(CliInputsSummary); static object? M() => T!.GetMethod(\"Escape\"); }\n"),
+            ("limit, bare word: a short alias name T also matches an unrelated type parameter T next to reflection in another type (fail closed)", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); }\nstatic class H { static object? N<T>() => typeof(T).GetMethod(\"Trim\"); }\n"),
+        })
+            check(EscapeDirectProblems(cliProgram, self + extra).Length > 0, "P1-60 reflection alias mutation self-test: " + label + " is flagged", "no problem flagged");
+        foreach (var (label, extra) in new[]
+        {
+            ("an alias cycle that never names CliInputsSummary (A => B, B => A) read by reflection", "\nstatic class G { static Type A => B; static Type B => A; static object? M() => A.GetMethod(\"Trim\"); }\n"),
+            ("control for the bare-word limit: the unrelated type parameter T alone, with no alias named T", "\nstatic class H { static object? N<T>() => typeof(T).GetMethod(\"Trim\"); }\n"),
+            ("limit, using alias: a field typed by a using alias of System.Type (using RT = System.Type; RT T) is not followed", "\nusing RT = System.Type;\nstatic class G { static readonly RT T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("limit, array: a Type[] field holding typeof(CliInputsSummary) is not followed", "\nstatic class G { static readonly Type[] Ts = [typeof(CliInputsSummary)]; static object? M() => Ts[0].GetMethod(\"Escape\"); }\n"),
+        })
+        {
+            var unrelated = EscapeDirectProblems(cliProgram, self + extra);
+            check(unrelated.Length == 0, "P1-60 reflection alias self-test: " + label + " is not flagged", unrelated);
         }
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
