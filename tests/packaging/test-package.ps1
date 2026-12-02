@@ -114,6 +114,10 @@
 # P4-49: the P4-48 bounds line is printed once by Write-Host (verify.ps1 tees the run output to the job log and the evidence
 # log) and, in CI, appended to the step summary; the install/archive scripts are scanned whole for the old logs wording
 # and their leading comment lines are at most 130 characters wide; one width value and one leading-block reader are pinned.
+# P4-50: the P4-48 bounds line is printed by Show-P450Bounds before Publish-P449Bounds appends it to the step summary (a
+# throwing summary path still prints it); the width, leading-reader and print-once AST pins each fail a planted copy; the
+# reader pin exempts only the P4-44 inline comment line (-like and -match leading tests stay unpinned, a stated limit); width
+# wants are built from $p449Width; a Kept count above 1 is printed; the P4-45/P4-46 bounds line also prints as a plain line.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -3357,12 +3361,11 @@ try {
             $kept = @([IO.File]::ReadAllLines($SummaryPath) | Where-Object { $_ -ceq ('- packaging: ' + $Text) }).Count
             return [pscustomobject]@{ Text = $Text; Kept = $kept }
         }
-        # P4-50: prints the P4-48 bounds line (its one Write-Host) and has Publish-P449Bounds append it to the step summary;
-        # returns Publish-P449Bounds' Text and Kept.
+        # P4-50: prints the P4-48 bounds line (its one Write-Host) before Publish-P449Bounds appends it to the step summary,
+        # so a throwing summary path still prints it; returns Publish-P449Bounds' Text and Kept.
         function Show-P450Bounds([string]$SummaryPath, [string]$Text) {
-            $published = Publish-P449Bounds $SummaryPath $Text
             Write-Host $Text
-            return $published
+            return Publish-P449Bounds $SummaryPath $Text
         }
         # P4-50: a note for a Kept count above 1 (the step summary keeps the bounds line more than once: the script ran again
         # in the same step); '' for 1 and for -1 (no summary path). Kept 0 stays the P4-48 failing check.
@@ -4048,14 +4051,14 @@ try {
         # the section and the run prints the bounds it checked (and how many leading-comment lines outside it are wider,
         # not checked here: other tasks own them).
         try {
-            $p446Synthetic = @('#Requires -Version 7.2', ('# P7-1: ' + ('a' * 140)), '# P4-31: a', ('# P4-32: ' + ('b' * 125)), '#   wrapped', '# P7-2: x', '# Every failure', 'param()')
+            $p446Synthetic = @('#Requires -Version 7.2', ('# P7-1: ' + ('a' * ($p449Width + 10))), '# P4-31: a', ('# P4-32: ' + ('b' * ($p449Width - 5))), '#   wrapped', '# P7-2: x', '# Every failure', 'param()')
             $p446Width = Get-P446HeaderWidth $p446Synthetic $p449Width
             $p446Got = "$($p446Width.First),$($p446Width.End),$($p446Width.Wide -join ';'),$($p446Width.Outside)|$($p446Width.Report)"
-            $p446Want = '2,5,line 4 (134),1|P4 header section lines 3..5 (3 lines) checked: at most 130 characters (widest 134); 1 leading-comment lines outside it over 130 (not checked here)'
+            $p446Want = "2,5,line 4 ($($p449Width + 4)),1|P4 header section lines 3..5 (3 lines) checked: at most $p449Width characters (widest $($p449Width + 4)); 1 leading-comment lines outside it over $p449Width (not checked here)"
             Assert ($p446Got -ceq $p446Want) "P4-46 self-test: Get-P446HeaderWidth on a synthetic header: '$p446Got' (want '$p446Want')"
             $p446Tail = Get-P446HeaderWidth @('# P7-1: x', '# P4-31: a', '# P4-32: b', 'param()') $p449Width
             $p446TailGot = "$($p446Tail.First),$($p446Tail.End)|$($p446Tail.Report)"
-            $p446TailWant = '1,3|P4 header section lines 2..3 (2 lines) checked: at most 130 characters (widest 10); 0 leading-comment lines outside it over 130 (not checked here)'
+            $p446TailWant = "1,3|P4 header section lines 2..3 (2 lines) checked: at most $p449Width characters (widest 10); 0 leading-comment lines outside it over $p449Width (not checked here)"
             Assert ($p446TailGot -ceq $p446TailWant) "P4-46 self-test: Get-P446HeaderWidth with the P4 section last in the leading block: '$p446TailGot' (want '$p446TailWant')"
             $p446None = Get-P446HeaderWidth @('# P7-1: x', 'param()', '# P4-31: after the leading block') $p449Width
             $p446NoneGot = "$($p446None.First),$($p446None.End)|$($p446None.Report)"
@@ -4064,7 +4067,9 @@ try {
             $p445Header = Get-P446HeaderWidth ([IO.File]::ReadAllLines($PSCommandPath)) $p449Width
             Assert ($p445Header.First -ge 0 -and $p445Header.Wide.Count -eq 0) "P4-45: this script's P4 header section is at most $p449Width characters wide: $($p445Header.Report): $(Format-P431List $p445Header.Wide) (want a found section and [])"
             $p446Outcome = "P4-45/P4-46: $($p445Header.Report)"
-            if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ('::notice title=packaging::' + ($p446Outcome -replace '%', '%25')) } else { Write-Host $p446Outcome }
+            # P4-50: a plain line on every run (the job log keeps it past the per-step annotation cap); in CI also a notice.
+            Write-Host $p446Outcome
+            if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ('::notice title=packaging::' + ($p446Outcome -replace '%', '%25')) }
         } catch { $failures.Add("P4-45 header width self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-46 self-test: the walk's conservative limit is named: a later declarator or initialiser member after a depth-0
         # comma is refused (a false positive for a clean Other = "y", stated in the P4 header); a literal nested in an
@@ -4109,9 +4114,9 @@ try {
             $p447EveryWant = '# Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.'
             $p447Last = if ($p447Leading.Count) { $p447Leading[$p447Leading.Count - 1] } else { '<none>' }
             Assert ($p447Last -ceq $p447EveryWant) "P4-47: this script's line above param is '$p447Last' (want '$p447EveryWant')"
-            $p447After = Get-P446HeaderWidth @('# P4-31: a', '# P7-1: x', ('# P4-40: ' + ('c' * 125)), '# Every failure', 'param()') $p449Width
+            $p447After = Get-P446HeaderWidth @('# P4-31: a', '# P7-1: x', ('# P4-40: ' + ('c' * ($p449Width - 5))), '# Every failure', 'param()') $p449Width
             $p447AfterGot = "$($p447After.First),$($p447After.End),$(@($p447After.Wide).Count),$($p447After.Outside)|$($p447After.Report)"
-            $p447AfterWant = '0,1,0,1|P4 header section lines 1..1 (1 lines) checked: at most 130 characters (widest 10); 1 leading-comment lines outside it over 130 (not checked here)'
+            $p447AfterWant = "0,1,0,1|P4 header section lines 1..1 (1 lines) checked: at most $p449Width characters (widest 10); 1 leading-comment lines outside it over $p449Width (not checked here)"
             Assert ($p447AfterGot -ceq $p447AfterWant) "P4-47 self-test: Get-P446HeaderWidth with a wide P4 paragraph after another phase's line (outside the section, counted, not checked): '$p447AfterGot' (want '$p447AfterWant')"
             $p447Synthetic = Get-P447Paragraph @('# P7-1: x', '# P4-1: a', '#   b', '# P7-2: c', '# P4-2: d') 'P4-1'
             Assert ($p447Synthetic -ceq 'P4-1: a b') "P4-47 self-test: Get-P447Paragraph reads one paragraph up to the next header line: '$p447Synthetic' (want 'P4-1: a b')"
@@ -4192,8 +4197,9 @@ try {
         try {
             $p449OldSelf = @(Get-P449OldWording @('# ok', 'param()', '# CI logs are not downloadable', 'x')) -join ';'
             Assert ($p449OldSelf -ceq 'line 3') "P4-49 self-test: Get-P449OldWording reads past the leading block: '$p449OldSelf' (want 'line 3')"
-            $p449WideSelf = @(Get-P449WideLeading @('#Requires -Version 7.2', ('# ' + ('x' * 129)), ('# ' + ('x' * 128)), 'param()', ('# ' + ('y' * 200))) $p449Width) -join ';'
-            Assert ($p449WideSelf -ceq 'line 2 (131)') "P4-49 self-test: Get-P449WideLeading checks the leading block only: '$p449WideSelf' (want 'line 2 (131)')"
+            $p449WideSelf = @(Get-P449WideLeading @('#Requires -Version 7.2', ('# ' + ('x' * ($p449Width - 1))), ('# ' + ('x' * ($p449Width - 2))), 'param()', ('# ' + ('y' * 200))) $p449Width) -join ';'
+            $p449WideWant = "line 2 ($($p449Width + 1))"
+            Assert ($p449WideSelf -ceq $p449WideWant) "P4-49 self-test: Get-P449WideLeading checks the leading block only: '$p449WideSelf' (want '$p449WideWant')"
             foreach ($p449Name in @('test-install-addin.ps1', 'test-package-archive.ps1')) {
                 $p449Lines = [IO.File]::ReadAllLines((Join-Path $PSScriptRoot $p449Name))
                 $p449Old = @(Get-P449OldWording $p449Lines)
