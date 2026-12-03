@@ -125,6 +125,9 @@ using Bim.Core;
 //      rule); the stderr bound is the named StderrBoundChars with its reason; ChildGone takes its exit reader, so its
 //      reading of a Win32Exception as not gone is self-tested (planted readers, the test's own live process); the
 //      PipeProbe sightings are printed in one notice line per OS, and PipeProbe notes the flake history since P5-48.
+//      P5-52: the flake history's run ids are pinned from tests/mcp; the planted-reader ChildGone self-tests pass the
+//      named constant PlantedPid; the real-process Win32Exception path is checked on Windows (a listed process whose
+//      exit cannot be read is read as not gone) and stated unobservable on Linux and macOS with its reason.
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1610,10 +1613,13 @@ internal static class SkillListTests
         // P5-50: the ChildGone mapping self-test. Planted readers: a Win32Exception (access denied) is not gone, an
         // ArgumentException (no process with that id) and an InvalidOperationException (ended while read) are gone, and a
         // reader's own answer is returned. Live: this test's own process id is not gone (the check above is not vacuous).
-        var deniedGone = ChildGone(killed.Pid, _ => throw new System.ComponentModel.Win32Exception(5), out var deniedSeen);
-        var absentGone = ChildGone(killed.Pid, _ => throw new ArgumentException("planted"), out var absentSeen);
-        var endedGone = ChildGone(killed.Pid, _ => throw new InvalidOperationException("planted"), out var endedSeen);
-        var answered = ChildGone(killed.Pid, _ => true, out _) && !ChildGone(killed.Pid, _ => false, out _);
+        // P5-52: a planted reader never reads the id it is given, so the self-tests pass the named constant PlantedPid
+        // (an id no reader looks up), not the killed child's id: their verdicts cannot hang on that child.
+        const int PlantedPid = 52;
+        var deniedGone = ChildGone(PlantedPid, _ => throw new System.ComponentModel.Win32Exception(5), out var deniedSeen);
+        var absentGone = ChildGone(PlantedPid, _ => throw new ArgumentException("planted"), out var absentSeen);
+        var endedGone = ChildGone(PlantedPid, _ => throw new InvalidOperationException("planted"), out var endedSeen);
+        var answered = ChildGone(PlantedPid, _ => true, out _) && !ChildGone(PlantedPid, _ => false, out _);
         Check(!deniedGone && deniedSeen.StartsWith("unreadable: ", StringComparison.Ordinal) && absentGone && endedGone && answered,
             "P5-50: ChildGone reads a Win32Exception from the exit reader as not gone (planted readers: ArgumentException and InvalidOperationException are gone, a reader's answer is returned)",
             deniedSeen + " / " + absentSeen + " / " + endedSeen);
@@ -1621,6 +1627,42 @@ internal static class SkillListTests
         Check(!selfGone,
             "P5-50: ChildGone on this test's own live process id is not gone",
             "pid " + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + " " + selfSeen);
+        // P5-52: the real-process Win32Exception path. On Windows the OS lists the System Idle process (id 0) and the
+        // System process (id 4), but their exit cannot be read: opening their handle is refused even for an
+        // administrator, which .NET reports as a Win32Exception. They are tried first, then every other listed process
+        // in id order, up to the first whose read throws one; ChildGone must read that real refusal as not gone.
+        // UNOBSERVABLE (stated, P5-52) on Linux and macOS: .NET reads another process's exit there by its id with no
+        // handle to open (a signal-0 probe of the id, where a refusal still means alive), so no Win32Exception reaches
+        // the reader; what id 1 gives there is recorded in the P5-50 notice line below.
+        const int IdlePid = 0;
+        const int SystemPid = 4;
+        const int UnixInitPid = 1;
+        int[] RealCandidates()
+        {
+            if (!OperatingSystem.IsWindows()) return new[] { UnixInitPid };
+            var listed = Process.GetProcesses();
+            try { return new[] { IdlePid, SystemPid }.Concat(listed.Select(other => other.Id).Where(id => id != IdlePid && id != SystemPid).OrderBy(id => id)).ToArray(); }
+            finally { foreach (var other in listed) other.Dispose(); }
+        }
+        var realRecord = "no candidate read";
+        var realRefused = false;
+        var realRefusedGone = true;
+        var realTried = 0;
+        foreach (var candidate in RealCandidates())
+        {
+            var candidateGone = ChildGone(candidate, LiveExited, out var candidateSeen);
+            realTried++;
+            realRecord = "id " + candidate.ToString(CultureInfo.InvariantCulture) + " gone " + candidateGone.ToString(CultureInfo.InvariantCulture) + " (" + candidateSeen
+                + "), " + realTried.ToString(CultureInfo.InvariantCulture) + " tried";
+            if (!candidateSeen.StartsWith("unreadable: ", StringComparison.Ordinal)) continue;
+            realRefused = true;
+            realRefusedGone = candidateGone;
+            break;
+        }
+        if (OperatingSystem.IsWindows())
+            Check(realRefused && !realRefusedGone,
+                "P5-52: on Windows a real process id whose exit cannot be read gives a Win32Exception that ChildGone reads as not gone",
+                realRecord);
         // P5-44: Drain's early-return mutant self-test over an in-process anonymous pipe, the same fixture for both: a
         // writer sends a first chunk, then a second one and closes; the copy runs on the pool into a buffer that is
         // disposed right after the drain returns (as RawChild's using does). Drain returns both chunks and the copy
@@ -1668,6 +1710,8 @@ internal static class SkillListTests
             // none names a P5-44 or P5-46 PipeProbe check; the reruns of that span were macOS runner capacity (for
             // example 46712175907, 46679748192), one macOS AD0001 analyzer crash (46646275910) and one core
             // test-puente-modelado 409 (46604519946). P5-50 prints the sightings in a notice line on each OS.
+            // P5-52: a snapshot, not a live record: these six run ids are pinned from tests/mcp (TwiceReadToolTests.cs),
+            // in order, so an id added or changed here needs that pin changed too.
             const int SettleMilliseconds = 2000;
             var opened = "<not opened: 30 s cap>";
             var sightings = 0;
@@ -1709,7 +1753,7 @@ internal static class SkillListTests
             + drainedReal.Sightings.ToString(CultureInfo.InvariantCulture) + " (gate " + drainedReal.Opened + "), mutant "
             + drainedEarly.Sightings.ToString(CultureInfo.InvariantCulture) + " (gate " + drainedEarly.Opened + "); zero-timeout "
             + outcome + ", exit " + killed.Exit.ToString(CultureInfo.InvariantCulture) + ", stderr chars "
-            + killed.ErrChars.ToString(CultureInfo.InvariantCulture));
+            + killed.ErrChars.ToString(CultureInfo.InvariantCulture) + "; P5-52 real Win32Exception probe " + realRecord);
 
         Check(AppContext.BaseDirectory == originalBase, "AppContext.BaseDirectory is restored after the in-process runs", AppContext.BaseDirectory + " != " + originalBase);
     }

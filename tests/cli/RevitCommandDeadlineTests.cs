@@ -1679,8 +1679,9 @@ internal static class RevitCommandDeadlineTests
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
-        // tests/generative, tests/mirror-journal, tests/packaging) and GitHub Actions shows at most ten annotations of
-        // each level per step, so a notice printed from here can be dropped. P1-43's Windows runtime annotation is a
+        // tests/generative, tests/mirror-journal, tests/packaging, and tests/cli itself: section 16 of SkillListTests.cs
+        // prints its P5-50 probe records notice, P5-52) and GitHub Actions shows at most ten annotations of each level
+        // per step, so a notice printed from here can be dropped. P1-43's Windows runtime annotation is a
         // ::warning:: instead (this step's warnings are otherwise only the two FAIL summary lines and the failing
         // P10-30/P10-32 probes) and it is printed from this self-test, the first thing RunSteps does.
         var warningProblems = self.Length == 0 ? new[] { "not read" } : RuntimeWarningProblems(self);

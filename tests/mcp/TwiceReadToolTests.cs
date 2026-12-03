@@ -765,21 +765,39 @@ internal static class TwiceReadToolTests
             // without the character itself (checked like P5-38: no literal plus); a copy of this file with a plus sign
             // planted in either comment fails the same rule (self-test).
             {
-                static string HeaderOf(string source)
+                // P5-52: the one line walk of the four comment-range finders here (HeaderOf, TwoDriftCommentOf, Oracle16Of,
+                // SelectionHeaderOf). From the first line `at` matches it returns: above, the comment lines right over that
+                // line (the line itself left out); with `until`, that line through the one before the first line `until`
+                // matches from it on; otherwise that line and the comment lines right after it. Empty when the line (or
+                // the until line) is missing, or when the range has no line. Lines are joined with a newline.
+                static string CommentRange(string source, Predicate<string> at, Predicate<string>? until = null, bool above = false)
                 {
                     var lines = source.ReplaceLineEndings("\n").Split('\n');
-                    var at = Array.FindIndex(lines, line => line.StartsWith("    static void Ambiguity(", StringComparison.Ordinal));
-                    var first = at;
-                    while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
-                    return at < 0 ? "" : string.Join("\n", lines[first..at]);
+                    var anchor = Array.FindIndex(lines, at);
+                    if (anchor < 0) return "";
+                    static bool IsComment(string line) => line.TrimStart().StartsWith("//", StringComparison.Ordinal);
+                    if (above)
+                    {
+                        var first = anchor;
+                        while (first > 0 && IsComment(lines[first - 1])) first--;
+                        return string.Join("\n", lines[first..anchor]);
+                    }
+                    if (until is not null)
+                    {
+                        var end = Array.FindIndex(lines, anchor, until);
+                        return end < 0 ? "" : string.Join("\n", lines[anchor..end]);
+                    }
+                    var last = anchor;
+                    while (last + 1 < lines.Length && IsComment(lines[last + 1])) last++;
+                    return string.Join("\n", lines[anchor..(last + 1)]);
+                }
+                static string HeaderOf(string source)
+                {
+                    return CommentRange(source, line => line.StartsWith("    static void Ambiguity(", StringComparison.Ordinal), above: true);
                 }
                 static string TwoDriftCommentOf(string source)
                 {
-                    var lines = source.ReplaceLineEndings("\n").Split('\n');
-                    var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith("// P5-36: two drifted packs.", StringComparison.Ordinal));
-                    var last = at;
-                    while (at >= 0 && last + 1 < lines.Length && lines[last + 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) last++;
-                    return at < 0 ? "" : string.Join("\n", lines[at..(last + 1)]);
+                    return CommentRange(source, line => line.TrimStart().StartsWith("// P5-36: two drifted packs.", StringComparison.Ordinal));
                 }
                 static bool NoPlus(string comment) => comment.Length > 0 && !comment.Contains('+');
                 var header = HeaderOf(hereSource);
@@ -799,18 +817,12 @@ internal static class TwiceReadToolTests
                 // either fails the rule (self-test).
                 static string Oracle16Of(string source)
                 {
-                    var lines = source.ReplaceLineEndings("\n").Split('\n');
-                    var at = Array.FindIndex(lines, line => line.StartsWith("//  16. P5-34 ", StringComparison.Ordinal));
-                    var end = at < 0 ? -1 : Array.FindIndex(lines, at, line => line.StartsWith("//  17. P5-35 ", StringComparison.Ordinal));
-                    return at < 0 || end < 0 ? "" : string.Join("\n", lines[at..end]);
+                    return CommentRange(source, line => line.StartsWith("//  16. P5-34 ", StringComparison.Ordinal),
+                        until: line => line.StartsWith("//  17. P5-35 ", StringComparison.Ordinal));
                 }
                 static string SelectionHeaderOf(string source)
                 {
-                    var lines = source.ReplaceLineEndings("\n").Split('\n');
-                    var at = Array.FindIndex(lines, line => line.StartsWith("    static void Selection(", StringComparison.Ordinal));
-                    var first = at;
-                    while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
-                    return at < 0 || first == at ? "" : string.Join("\n", lines[first..at]);
+                    return CommentRange(source, line => line.StartsWith("    static void Selection(", StringComparison.Ordinal), above: true);
                 }
                 var oracle16 = Oracle16Of(thereSource);
                 var selectionHeader = SelectionHeaderOf(hereSource);
