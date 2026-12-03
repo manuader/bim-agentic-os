@@ -968,13 +968,16 @@ internal static class RepeatedEnvelopeKeyTests
     // literal walker StartPatternLiterals and BareStartPieces share.
     // P10-78: literalEnd, when given, replaces LiteralEnd only so a self-test can plant a walker bug (a naive next-quote
     // end) and show the walker-independent count catches it; every caller in this file passes none.
+    // P10-80: pinned: no LiteralSpans call outside that self-test passes a second argument, and the end delegate is built
+    // once per call (before the loop), not once per literal.
     internal static List<(int Start, int End)> LiteralSpans(string code, Func<string, int, int>? literalEnd = null)
     {
+        Func<string, int, int> endOf = literalEnd ?? LiteralEnd;
         var spans = new List<(int Start, int End)>();
         for (var at = 0; at < code.Length; at++)
         {
             if (code[at] != '"' && code[at] != '\'') continue;
-            var end = (literalEnd ?? LiteralEnd)(code, at);
+            var end = endOf(code, at);
             spans.Add((at, end));
             at = end - 1;
         }
@@ -984,6 +987,8 @@ internal static class RepeatedEnvelopeKeyTests
     // P10-78: the text of the method whose signature is signature in code, from the signature to its body's matching
     // close brace (or, expression-bodied, its ;), braces counted outside the literals LiteralSpans walks, so the end
     // does not depend on indentation (planted: tab, eight-space and expression bodies). "" when not found.
+    // P10-80: stated, planted: a ; at depth 0 before any { ends the text there, so an abstract (or interface, extern,
+    // partial) signature yields the signature and its ; with an empty body, not the next method's body.
     internal static string MethodBody(string code, string signature)
     {
         var from = code.IndexOf(signature, StringComparison.Ordinal);
@@ -1329,10 +1334,11 @@ internal static class RepeatedEnvelopeKeyTests
         return code[at] == '{' || code[at] == ';' || (code[at] == '=' && at + 1 < code.Length && code[at + 1] == '>');
     }
 
-    // P10-78: BodyFollows read through LiteralSpans (spans is LiteralSpans of the whole code): the reference BodyFollows'
-    // own local walk from open is compared with at every bare Start paren outside a literal of the start-form snippets.
-    // BodyFollows keeps its own walk (stated): it starts at a paren mid-code, where reading spans would mean walking the
-    // code from 0 for each match.
+    // P10-78: BodyFollows read through LiteralSpans (spans is LiteralSpans of the whole code, found once by the caller).
+    // P10-80: reworded. It is the parity reference only: at every bare Start paren outside a literal of the start-form
+    // snippets, BodyFollows (its own walk, from open) and this (the shared spans) must agree. BodyFollows keeps its own
+    // walk (stated): its callers hold no spans of the whole code, so reading spans would add a walk of the code from its
+    // start per source, and this method still steps through the spans before open on each call.
     internal static bool BodyFollowsBySpans(string code, List<(int Start, int End)> spans, int open)
     {
         if (open < 0) return false;
@@ -2488,14 +2494,13 @@ internal static class RepeatedEnvelopeKeyTests
             var walkerOk = walkerShared && ownSpans.Count > 0 && spanPieces.SequenceEqual(BareStartPieces(ownCode)) && copySpanTexts.SequenceEqual(copyLiterals);
             selfTest.Add((piecesFloorOk && walkerOk ? "ok" : "FAIL") + " P10-76 the own-piece count has a floor (derived " + derivedPieces.ToString(CultureInfo.InvariantCulture)
                 + ", scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture) + ", at least " + ownPiecesFloor.ToString(CultureInfo.InvariantCulture)
-                + ") and StartPatternLiterals and BareStartPieces share one literal walker (both bodies read LiteralSpans, none calls LiteralEnd: " + walkerShared
+                + "; P10-78: derived count now " + derivedPieces.ToString(CultureInfo.InvariantCulture) + " (scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture)
+                + "), fails when either count is below the floor) and StartPatternLiterals and BareStartPieces share one literal walker (both bodies read LiteralSpans, none calls LiteralEnd: " + walkerShared
                 + "; this file's spans: " + ownSpans.Count.ToString(CultureInfo.InvariantCulture) + ", those holding a bare Start call: " + spanPieces.Count.ToString(CultureInfo.InvariantCulture)
                 + ", pieces scanned: " + scannedPieces.ToString(CultureInfo.InvariantCulture) + "; the guard copy's spans holding a pattern: " + copySpanTexts.Count.ToString(CultureInfo.InvariantCulture)
                 + ", caught literals: " + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + ")");
-            // P10-78: the floor's own line prints the current derived count beside the floor, so a failure names the figure.
-            selfTest.Add((piecesFloorOk ? "ok" : "FAIL") + " P10-78 own-piece floor: derived count now " + derivedPieces.ToString(CultureInfo.InvariantCulture)
-                + " (scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture) + "), floor " + ownPiecesFloor.ToString(CultureInfo.InvariantCulture)
-                + " (fails when either count is below the floor)");
+            // P10-78: the floor line prints the current derived count beside the floor, so a failure names the figure.
+            // P10-80: that text is part of the P10-76 line above (one floor gate: piecesFloorOk opens one self-test line).
             // P10-78: a walker-independent second count. The shared walker feeds both the derived and the scanned count, so a
             // walker bug moves both alike; the BareStart regex over this file's whole code (CodeOf output, comments removed,
             // no literal walker) counts every bare Start call, and this file spells each one inside a literal (it does not
@@ -2522,7 +2527,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (expected equal; derived and scanned pieces " + derivedPieces.ToString(CultureInfo.InvariantCulture) + "/" + scannedPieces.ToString(CultureInfo.InvariantCulture)
                 + "); planted naive-end walker on an escaped-quote sample: regex " + sampleRegex.ToString(CultureInfo.InvariantCulture) + ", real walker "
                 + sampleReal.ToString(CultureInfo.InvariantCulture) + ", naive walker " + sampleNaive.ToString(CultureInfo.InvariantCulture)
-                + " (expected 1, 1, 0); naive walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " (not pinned)");
+                + " (expected 1, 1, 0); naive walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " (pinned to differ from the regex count, P10-80)");
             // P10-78: MethodBody does not depend on indentation: planted reformatted bodies (tab indented with a } literal
             // and a '{' char inside, eight-space indented with a nested block, and an expression body) are found whole,
             // where the earlier four-space close-brace locator finds none of the tab body's end.
