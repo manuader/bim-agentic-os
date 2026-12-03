@@ -459,3 +459,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P3-67: no failed attempts — red 46989702391 (48e793a2; the third red, a singular count note, was the worker's own wording caught by the new rule and fixed in the green commit) → green 46992691221 (005101d7).
 - P7-69: no failed attempts — red 46989938134 (accfa8aa) → green 46991597935 (32f1587f).
 - P1-60: no failed attempts — red 46989860526 (c66c5c81) → green 46992774046 (77e94dac).
+
+### Relay338 (2026-12-03, cloud)
+- P5-55: no failed attempts — red 47007370059 (e8ab2516) → green 47009283189 (e8d0c803).
+- P2-59: no failed attempts — red 47007582873 (41466c83) → green 47010594104 (509c0257).
+- P10-75: no failed attempts — red 47007415207 (d54e9ffd) → green 47010481024 (e595a605).
