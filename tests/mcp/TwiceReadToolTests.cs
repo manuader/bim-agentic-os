@@ -852,6 +852,46 @@ internal static class TwiceReadToolTests
                 Check(probe.Contains("FLAKE HISTORY (P5-50)", StringComparison.Ordinal) && probe.Contains("46587357811", StringComparison.Ordinal),
                     "P5-50: the PipeProbe comment notes the flake history since P5-48 (no rerun needed) with run ids | PipeProbe " + Short(probe));
             }
+            // P5-52: section 16's probe follow-ups. Every run id of the PipeProbe FLAKE HISTORY comment is pinned here, in
+            // order, and the comment says so; the planted-reader ChildGone self-tests pass the named constant PlantedPid
+            // (not the killed child's id); the real-process Win32Exception path is checked on Windows (a listed process
+            // whose exit cannot be read is read as not gone) and stated unobservable on Linux and macOS with its reason;
+            // oracle 16 carries a P5-52 sentence; the four comment-range finders above share one helper, CommentRange.
+            {
+                var cli = thereSource.ReplaceLineEndings("\n");
+                var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
+                var flakeAt = probe.IndexOf("// FLAKE HISTORY (P5-50)", StringComparison.Ordinal);
+                var flakeEnd = flakeAt < 0 ? -1 : probe.IndexOf("const int SettleMilliseconds", flakeAt, StringComparison.Ordinal);
+                var flake = flakeAt < 0 || flakeEnd < 0 ? "" : probe[flakeAt..flakeEnd];
+                var flakeIds = System.Text.RegularExpressions.Regex.Matches(flake, @"\d{8,}").Select(match => match.Value).ToArray();
+                var pinnedFlakeIds = new[] { "46587357811", "46735312174", "46712175907", "46679748192", "46646275910", "46604519946" };
+                Check(flakeIds.SequenceEqual(pinnedFlakeIds) && flake.Contains("P5-52: ", StringComparison.Ordinal) && flake.Contains("pinned", StringComparison.Ordinal),
+                    "P5-52: every run id in the PipeProbe FLAKE HISTORY comment is pinned from tests/mcp (in order, none unpinned) and the comment says so | ids "
+                    + string.Join(" ", flakeIds) + " | " + Short(flake));
+                var plantedArgs = System.Text.RegularExpressions.Regex.Matches(cli, @"ChildGone\(([^,()]+), _ =>").Select(match => match.Groups[1].Value).ToArray();
+                Check(cli.Contains("const int PlantedPid = ", StringComparison.Ordinal) && plantedArgs.Length == 5 && plantedArgs.All(arg => arg == "PlantedPid"),
+                    "P5-52: SkillListTests.cs passes the named constant PlantedPid to every planted-reader ChildGone self-test (five calls, not the killed child's id) | "
+                    + string.Join(", ", plantedArgs));
+                Check(cli.Contains("\"P5-52: on Windows a real process id whose exit cannot be read gives a Win32Exception that ChildGone reads as not gone\"", StringComparison.Ordinal)
+                    && cli.Contains("UNOBSERVABLE (stated, P5-52)", StringComparison.Ordinal) && cli.Contains("const int IdlePid = 0;", StringComparison.Ordinal)
+                    && cli.Contains("ChildGone(candidate, LiveExited, out var candidateSeen)", StringComparison.Ordinal),
+                    "P5-52: SkillListTests.cs checks the real-process Win32Exception path on Windows (a listed process whose exit cannot be read, read as not gone) and states it unobservable on Linux and macOS with the reason");
+                var oracleAt = cli.IndexOf("\n//  16. P5-34 ", StringComparison.Ordinal);
+                var oracleEnd = oracleAt < 0 ? -1 : cli.IndexOf("\n//  17. P5-35 ", oracleAt, StringComparison.Ordinal);
+                var oracle = oracleAt < 0 || oracleEnd < 0 ? "" : cli[oracleAt..oracleEnd];
+                Check(oracle.Contains("P5-52: ", StringComparison.Ordinal) && oracle.Contains("PlantedPid", StringComparison.Ordinal),
+                    "P5-52: tests/cli/SkillListTests.cs oracle 16 carries a P5-52 sentence | " + Short(oracle));
+                var here = hereSource.ReplaceLineEndings("\n");
+                var finders = new[] { "HeaderOf", "TwoDriftCommentOf", "Oracle16Of", "SelectionHeaderOf" };
+                var finderProblems = finders.Where(name =>
+                {
+                    var body = DeadlineSourceScan.MemberBody(here, "static string " + name + "(string source)", raw: true) ?? "";
+                    return body.Length == 0 || !body.Contains("CommentRange(source, ", StringComparison.Ordinal) || body.Contains("Split(", StringComparison.Ordinal);
+                }).ToArray();
+                Check(DeadlineSourceScan.MemberBody(here, "static string CommentRange(string source, ", raw: true) is { Length: > 0 } && finderProblems.Length == 0,
+                    "P5-52: the four comment-range finders (HeaderOf, TwoDriftCommentOf, Oracle16Of, SelectionHeaderOf) share the one helper CommentRange, no line walk of their own | not sharing: "
+                    + string.Join(", ", finderProblems));
+            }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
             {
                 var lines = hereSource.ReplaceLineEndings("\n").Split('\n');

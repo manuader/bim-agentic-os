@@ -1704,6 +1704,19 @@ internal static class RevitCommandDeadlineTests
         };
         foreach (var (label, source) in warningMutants)
             check(source != CleanFile && RuntimeWarningProblems(source).Length > 0, "P1-45 runtime warning mutation self-test: " + label + " is flagged", "no problem flagged");
+        // P5-52: the P1-45 (b) comment above names this step's notice printers; tests/cli prints one too (section 16 of
+        // SkillListTests.cs, its P5-50 probe records line), so the comment must name it. A copy of that comment with the
+        // tests/cli entry taken out is flagged (self-test).
+        static string NoticePrinterProblems(string comment) =>
+            string.Join("; ", new[] { "print " + "::" + "notice:: lines (tests/mcp,", "tests/generative", "tests/mirror-journal", "tests/packaging", "tests/cli", "section 16", "SkillListTests.cs" }
+                .Where(part => !comment.Contains(part, StringComparison.Ordinal)).Select(part => "does not name '" + part + "'"));
+        var printers = CommentOver(self, "var warningProblems = self.Length == 0");
+        check(self.Length > 0 && NoticePrinterProblems(printers).Length == 0,
+            "P5-52 static: the P1-45 (b) notice-printer comment names tests/cli (section 16's notice in SkillListTests.cs) among the cli-inputs step's notice printers",
+            NoticePrinterProblems(printers) + " | " + printers);
+        var unnamed = printers.Replace("tests/cli", "tests/x", StringComparison.Ordinal);
+        check(unnamed != printers && NoticePrinterProblems(unnamed).Length > 0,
+            "P5-52 self-test: the notice-printer comment with its tests/cli entry taken out is flagged", unnamed);
     }
 
     // ---- 2g. P1-36: RevitDeadlineTransport has one page seam ----
