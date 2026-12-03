@@ -464,3 +464,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P5-55: no failed attempts — red 47007370059 (e8ab2516) → green 47009283189 (e8d0c803).
 - P2-59: no failed attempts — red 47007582873 (41466c83) → green 47010594104 (509c0257).
 - P10-75: no failed attempts — red 47007415207 (d54e9ffd) → green 47010481024 (e595a605).
+
+### Relay339 (2026-12-03, cloud)
+- P6-69: no failed attempts — red 47023690823 (19e201d3) → green 47025681534 (2aaa13b0).
+- P4-53: 1 failed attempt — red 47024061386 (3c821029): besides the planned misses, the nested-try self-test cases were built as nested @(...) arrays, which PowerShell flattened into the outer list (hypothesis: array flattening, not the try reader); fixed with hashtables → green 47027450463 (57200535).
+- P10-76: no failed attempts — red 47023787970 (7e3a14d4) → green 47025034845 (bb7afb14).
