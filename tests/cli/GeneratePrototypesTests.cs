@@ -115,6 +115,9 @@ using Bim.Generative;
 //      brackets once; the generic-comma limit is called pinned wherever it is named.
 //      P7-69: the generic-comma mention check fails with no mention and reads a pin word only in the mention's own
 //      clause; the clamp's clause says so once; the P7-64 helper note marks each limit P7-66 closed superseded.
+//      P7-71: the 120-character window check is dropped (superseded by the clause check); the P7-64 helper note says
+//      pinned by P7-66 for the limits P7-66 pinned (comma, text match) and superseded for the one it closed (}), its
+//      three anchor phrases stated, a reworded anchor reported by name; InQuery's comma line is a pinned stated limit.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -2988,12 +2991,12 @@ internal static class GeneratePrototypesTests
     //     reach skips one as a name only after a from ... in clause of its statement (InQuery: walking back to an unmatched
     //     ( [ { or a ; at its depth), so a delegate named group called group(0) is named and P7-62's stated gap is closed.
     //     Stated limits: a , does not end the walk (orderby a, b select !(x) stays a query), so in M(from x in xs select x,
-    //     where(0)) the where(0) is skipped (superseded by P7-66: kept, pinned by a self-test in section 16 aj); nor does
+    //     where(0)) the where(0) is skipped (pinned by P7-66: kept, a self-test in section 16 aj); nor does
     //     a } (a query's new[] { x } holds one), so a query inside a block before the statement
     //     (if (c) { var q = from x in xs select x; } group(0)) makes its keyword skipped too (superseded by P7-66: the
     //     block's } now ends the walk); a from ... in is matched as text, so an identifier named from followed later by
     //     in (var from = 1; is no query, but from x in after it in one statement is) is taken as a query's start
-    //     (superseded by P7-66: kept, pinned by a self-test in section 16 aj);
+    //     (pinned by P7-66: kept, a self-test in section 16 aj);
     //   - ConditionalReadings splits a text at each depth-0 , or ; and multiplies the groups' readings (a ? pairs only with
     //     a : of its own group).
     // P7-66:
@@ -4020,8 +4023,9 @@ internal static class GeneratePrototypesTests
     }
 
     // P7-64: whether the text before index, back to the start of its statement or expression (an unmatched ( [ { or a ; at
-    // its depth; a , does not stop the walk, as a query's orderby a, b holds one), holds a from ... in clause, so a query
-    // keyword at index is a query clause.
+    // its depth; a , does not stop the walk, as a query's orderby a, b holds one: a stated limit, pinned by P7-66 in
+    // section 16 aj, so in M(from x in xs select x, where(0)) the where(0) is skipped), holds a from ... in clause, so a
+    // query keyword at index is a query clause.
     // P7-66: a ; inside a block whose } the walk entered at its depth (if (c) { var q = from ...; } group(0)) ends it at
     // that }, as such a block holds statements, not a query's expression (a query's new[] { x } or new { A = x } holds no
     // ;). Stated limit: a lambda's block body at the walk's depth inside a query (none inside its parentheses) ends it too
@@ -4421,6 +4425,11 @@ internal static class GeneratePrototypesTests
     //       (planted: no mention, pinned in the next sentence, pinned in the clause before); the clamp's clause says so
     //       once (planted doubled so); the P7-64 helper note marks its comma, } and text-match limits superseded by P7-66
     //       (planted P7-67-era note).
+    //   P7-71:
+    //   am. P7-67's 120-character window check is dropped (superseded by al's clause check); the P7-64 helper note says
+    //       pinned by P7-66 for its comma and text-match limits and superseded by P7-66 for its } limit (planted P7-67-
+    //       and P7-69-era notes fail); a reworded or removed anchor phrase is reported by name (planted); InQuery's comment
+    //       calls its comma line a stated limit pinned by P7-66 (planted: the behaviour-only line and a doubled line fail).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
