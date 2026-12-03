@@ -874,9 +874,11 @@ internal static class DeletedCwdPathTests
         PlaceholderSelfTest75(Check);
         PlaceholderSelfTest77(Check);
         PlaceholderSelfTest79(Check);
+        PlaceholderSelfTest81(Check);
         PlaceholderWiring71(root, Check);
         PlaceholderWiring77(root, Check);
         PlaceholderWiring79(root, Check);
+        PlaceholderWiring81(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1048,11 +1050,10 @@ internal static class DeletedCwdPathTests
         var doubled = $@"{echo:""}";
         Check(escaped == "[\"]" && backslash == "[\\]" && doubled == "[\"]",
             Label("C# reads \\\" and \\\\ as escapes in a regular format clause and \"\" as a quote in a verbatim one (compiled probe, expected [\"], [\\] and [\"])"), escaped + " | " + backslash + " | " + doubled);
-        var q3 = "\"\"\"";
         var accepted = new (string Name, string Text)[]
         {
-            ("$$ raw format clause hole closed by three braces", "{ a = $$" + q3 + "{{y:N2}}}" + q3 + "; }"),
-            ("$$$ raw format clause hole closed by five braces", "{ a = $$$" + q3 + "{{{y:N2}}}}}" + q3 + "; }"),
+            ("$$ raw format clause hole closed by three braces", "{ a = $$" + Q3 + "{{y:N2}}}" + Q3 + "; }"),
+            ("$$$ raw format clause hole closed by five braces", "{ a = $$$" + Q3 + "{{{y:N2}}}}}" + Q3 + "; }"),
             ("$ escaped quote in a format clause", "{ a = $\"{y:\\\"}\"; }"),
             ("$ escaped backslash in a format clause", "{ a = $\"{y:\\\\}\"; }"),
             ("$@ doubled quote in a format clause", "{ a = $@\"{y:\"\"}\"; }"),
@@ -1062,7 +1063,7 @@ internal static class DeletedCwdPathTests
         Check(wrong.Length == 0, Label("BlockEnd45 accepts raw format clause holes closed by n + k braces (k < n) and escaped quotes and backslashes in non-raw format clauses"), string.Join(" | ", wrong));
         var refused = new (string Name, string Text)[]
         {
-            ("$$$ raw format clause hole closed by six braces", "{ a = $$$" + q3 + "{{{y:N2}}}}}}" + q3 + "; }"),
+            ("$$$ raw format clause hole closed by six braces", "{ a = $$$" + Q3 + "{{{y:N2}}}}}}" + Q3 + "; }"),
             ("$ lone quote in a format clause", "{ a = $\"{y:a\"}\"; }"),
             ("$@ lone quote in a format clause", "{ a = $@\"{y:a\"}\"; }"),
             ("$@ backslash then a lone quote in a format clause (no escape in verbatim)", "{ a = $@\"{y:\\\"}\"; }"),
@@ -1086,12 +1087,11 @@ internal static class DeletedCwdPathTests
         var parenthesised = $"{(global::DeletedCwdPathTests.Alias61)}";
         Check(colon == "[:DeletedCwdPathTests.Alias61]" && parenthesised == Alias61,
             Label("C# reads the first ':' of global:: in a hole as the format colon and a parenthesised global:: as the alias qualifier (compiled probe, expected [:DeletedCwdPathTests.Alias61] and " + Alias61 + ")"), colon + " | " + parenthesised);
-        var q3 = "\"\"\"";
         var q4 = "\"\"\"\"";
         var accepted = new (string Name, string Text)[]
         {
             ("$ global:: read as a format colon", "{ a = $\"{global::X.Y}\"; }"),
-            ("$$ raw global:: read as a format colon", "{ a = $$" + q3 + "{{global::X.Y}}" + q3 + "; }"),
+            ("$$ raw global:: read as a format colon", "{ a = $$" + Q3 + "{{global::X.Y}}" + Q3 + "; }"),
             ("$ parenthesised global:: then a format clause", "{ a = $\"{(global::X.Y):N2}\"; }"),
         };
         var wrong = accepted.Where(block => BlockEnd45(block.Text, 0) != block.Text.Length - 1)
@@ -1099,10 +1099,10 @@ internal static class DeletedCwdPathTests
         Check(wrong.Length == 0, Label("BlockEnd45 reads global:: in a hole as a format colon"), string.Join(" | ", wrong));
         var refused = new (string Name, string Text)[]
         {
-            ("$$ raw format clause holding a lone quote", "{ a = $$" + q3 + "{{y:a\"b}}" + q3 + "; }"),
-            ("$$ raw format clause holding two quotes", "{ a = $$" + q3 + "{{y:a\"\"b}}" + q3 + "; }"),
-            ("$$ four-quote raw format clause holding three quotes", "{ a = $$" + q4 + "{{y:a" + q3 + "b}}" + q4 + "; }"),
-            ("$$ raw format clause holding the closing quote run", "{ a = $$" + q3 + "{{y:a" + q3 + "}}" + q3 + "; }"),
+            ("$$ raw format clause holding a lone quote", "{ a = $$" + Q3 + "{{y:a\"b}}" + Q3 + "; }"),
+            ("$$ raw format clause holding two quotes", "{ a = $$" + Q3 + "{{y:a\"\"b}}" + Q3 + "; }"),
+            ("$$ four-quote raw format clause holding three quotes", "{ a = $$" + q4 + "{{y:a" + Q3 + "b}}" + q4 + "; }"),
+            ("$$ raw format clause holding the closing quote run", "{ a = $$" + Q3 + "{{y:a" + Q3 + "}}" + Q3 + "; }"),
             ("$ global:: then a call with a string (its quote ends the literal in the format clause)", "{ a = $\"{global::X.Y(\"z\")}\"; }"),
         };
         var taken = refused.Where(block => BlockEnd45(block.Text, 0) != -1).Select(block => block.Name).ToArray();
@@ -1230,23 +1230,22 @@ internal static class DeletedCwdPathTests
     {
         const string Declaration = "public static string? PathProblem(string? path, string name)";
         string Label(string what) => "P10-49 static pin scanner self-test: " + what;
-        var q3 = "\"\"\"";
         var blocks = new (string Name, string Text)[]
         {
             ("format clause holding //", "{ a = $\"{x://}\"; }"),
             ("format clause holding a quote char", "{ a = $\"{x:'}\"; }"),
             ("verbatim format clause holding /*", "{ a = $@\"{x:/*}\"; }"),
             ("alignment and format clause", "{ a = $\"{x,-5:'}\"; }"),
-            ("$$ raw format clause holding a quote char", "{ a = $$" + q3 + "{{x:'}}" + q3 + "; }"),
+            ("$$ raw format clause holding a quote char", "{ a = $$" + Q3 + "{{x:'}}" + Q3 + "; }"),
             ("parenthesised conditional in a hole", "{ a = $\"{(b ? '}' : c)}\"; }"),
             ("conditional inside a call in a hole", "{ a = $\"{F(b ? \"}\" : c)}\"; }"),
         };
         var wrong = blocks.Where(block => BlockEnd45(block.Text, 0) != block.Text.Length - 1)
             .Select(block => block.Name + " (" + BlockEnd45(block.Text, 0).ToString(CultureInfo.InvariantCulture) + " of " + (block.Text.Length - 1).ToString(CultureInfo.InvariantCulture) + ")").ToArray();
         Check(wrong.Length == 0, Label("BlockEnd45 skips an interpolation hole's format clause as text"), string.Join(" | ", wrong));
-        Check(BlockEnd45("{ a = $$" + q3 + "{{x} }" + q3 + "; }", 0) == -1 && BlockEnd45("{ a = $$" + q3 + "{{x:F} }" + q3 + "; }", 0) == -1,
+        Check(BlockEnd45("{ a = $$" + Q3 + "{{x} }" + Q3 + "; }", 0) == -1 && BlockEnd45("{ a = $$" + Q3 + "{{x:F} }" + Q3 + "; }", 0) == -1,
             Label("BlockEnd45 reports a $$ raw hole closed by one brace as unclosed"), "");
-        var declaration = "PathProblem(string a = \")\", char b = '(', string c = @\"(\"\"\", string d = \"\\\")\", string e = " + q3 + " ) \" " + q3 + ") {";
+        var declaration = "PathProblem(string a = \")\", char b = '(', string c = @\"(\"\"\", string d = \"\\\")\", string e = " + Q3 + " ) \" " + Q3 + ") {";
         Check(Declaration45.IsMatch(declaration) && !Declaration45.IsMatch("PathProblem(string a = \"(\" {"),
             Label("Declaration45 skips parentheses inside string and char parameter defaults"), declaration);
         var defaults = skillLock.Replace(Declaration, "public static string? PathProblem(string? path, string name = \")\")", StringComparison.Ordinal);
@@ -1260,22 +1259,21 @@ internal static class DeletedCwdPathTests
     static void ScopingSelfTest51(Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-51 static pin scanner self-test: " + what;
-        var q3 = "\"\"\"";
         var accepted = new (string Name, string Text)[]
         {
-            ("$$ hole with one text brace on each side", "{ a = $$" + q3 + "{{{x}}}" + q3 + "; }"),
-            ("$$ point with text braces around two holes", "{ a = $$" + q3 + "The point {{{X}}, {{Y}}} is" + q3 + "; }"),
-            ("$$$ hole with two text braces after it", "{ a = $$$" + q3 + "{{{x}}}}}" + q3 + "; }"),
+            ("$$ hole with one text brace on each side", "{ a = $$" + Q3 + "{{{x}}}" + Q3 + "; }"),
+            ("$$ point with text braces around two holes", "{ a = $$" + Q3 + "The point {{{X}}, {{Y}}} is" + Q3 + "; }"),
+            ("$$$ hole with two text braces after it", "{ a = $$$" + Q3 + "{{{x}}}}}" + Q3 + "; }"),
         };
         var wrong = accepted.Where(block => BlockEnd45(block.Text, 0) != block.Text.Length - 1)
             .Select(block => block.Name + " (" + BlockEnd45(block.Text, 0).ToString(CultureInfo.InvariantCulture) + " of " + (block.Text.Length - 1).ToString(CultureInfo.InvariantCulture) + ")").ToArray();
         Check(wrong.Length == 0, Label("BlockEnd45 accepts text braces beside a raw hole up to one fewer than the dollars"), string.Join(" | ", wrong));
         var refused = new (string Name, string Text)[]
         {
-            ("$$ hole closed by four braces", "{ a = $$" + q3 + "{{x}}}}" + q3 + "; }"),
-            ("$$ hole opened by four braces", "{ a = $$" + q3 + "{{{{x}}" + q3 + "; }"),
-            ("$ raw hole closed by two braces", "{ a = $" + q3 + "{x}}" + q3 + "; }"),
-            ("$$ format clause hole closed by four braces", "{ a = $$" + q3 + "{{x:F}}}}" + q3 + "; }"),
+            ("$$ hole closed by four braces", "{ a = $$" + Q3 + "{{x}}}}" + Q3 + "; }"),
+            ("$$ hole opened by four braces", "{ a = $$" + Q3 + "{{{{x}}" + Q3 + "; }"),
+            ("$ raw hole closed by two braces", "{ a = $" + Q3 + "{x}}" + Q3 + "; }"),
+            ("$$ format clause hole closed by four braces", "{ a = $$" + Q3 + "{{x:F}}}}" + Q3 + "; }"),
         };
         var taken = refused.Where(block => BlockEnd45(block.Text, 0) != -1).Select(block => block.Name).ToArray();
         Check(taken.Length == 0, Label("BlockEnd45 reports a raw hole whose opening or closing brace run reaches twice the dollars as unclosed"), string.Join(" | ", taken));
@@ -1287,21 +1285,20 @@ internal static class DeletedCwdPathTests
     static void ScopingSelfTest53(Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-53 static pin scanner self-test: " + what;
-        var q3 = "\"\"\"";
         var accepted = new (string Name, string Text)[]
         {
-            ("$$ content with single closing braces around a hole", "{ a = $$" + q3 + " } {{x}} } " + q3 + "; }"),
-            ("$$$ content with a two-brace closing run", "{ a = $$$" + q3 + " }} " + q3 + "; }"),
+            ("$$ content with single closing braces around a hole", "{ a = $$" + Q3 + " } {{x}} } " + Q3 + "; }"),
+            ("$$$ content with a two-brace closing run", "{ a = $$$" + Q3 + " }} " + Q3 + "; }"),
         };
         var wrong = accepted.Where(block => BlockEnd45(block.Text, 0) != block.Text.Length - 1)
             .Select(block => block.Name + " (" + BlockEnd45(block.Text, 0).ToString(CultureInfo.InvariantCulture) + " of " + (block.Text.Length - 1).ToString(CultureInfo.InvariantCulture) + ")").ToArray();
         Check(wrong.Length == 0, Label("BlockEnd45 accepts a raw content closing brace run shorter than the dollars"), string.Join(" | ", wrong));
         var refused = new (string Name, string Text)[]
         {
-            ("$$ content closing run of two", "{ a = $$" + q3 + " }} " + q3 + "; }"),
-            ("$ raw content closing brace", "{ a = $" + q3 + " } " + q3 + "; }"),
-            ("$$ content closing run of two after a hole and a space", "{ a = $$" + q3 + "{{x}} }} " + q3 + "; }"),
-            ("$$$ content closing run of three", "{ a = $$$" + q3 + " }}} " + q3 + "; }"),
+            ("$$ content closing run of two", "{ a = $$" + Q3 + " }} " + Q3 + "; }"),
+            ("$ raw content closing brace", "{ a = $" + Q3 + " } " + Q3 + "; }"),
+            ("$$ content closing run of two after a hole and a space", "{ a = $$" + Q3 + "{{x}} }} " + Q3 + "; }"),
+            ("$$$ content closing run of three", "{ a = $$$" + Q3 + " }}} " + Q3 + "; }"),
         };
         var taken = refused.Where(block => BlockEnd45(block.Text, 0) != -1).Select(block => block.Name).ToArray();
         Check(taken.Length == 0, Label("BlockEnd45 reports a raw content closing brace run of as many braces as dollars or more (not right after a hole) as unclosed"), string.Join(" | ", taken));
@@ -1502,15 +1499,14 @@ internal static class DeletedCwdPathTests
         const string Try = "try { Path.GetFullPath(path); }";
         const string Declaration = "public static string? PathProblem(string? path, string name)";
         string Label(string what) => "P10-47 static pin scanner self-test: " + what;
-        var q3 = "\"\"\"";
         var blocks = new (string Name, string Text)[]
         {
-            ("raw literal with a closing brace", "{ a = " + q3 + " } \" \"\" " + q3 + "; }"),
-            ("raw literal with an opening brace", "{ a = " + q3 + " { " + q3 + "; }"),
-            ("four-quote raw literal holding three quotes", "{ a = \"" + q3 + " } " + q3 + " }\"" + q3 + "; }"),
-            ("multi-line raw literal", "{\n    a = " + q3 + "\n        } {\n        " + q3 + ";\n}"),
-            ("$ raw literal with a hole", "{ a = $" + q3 + "x {F(\"}\")} y" + q3 + "; }"),
-            ("$$ raw literal with single braces as text and a hole", "{ a = $$" + q3 + "{ {{F(\"}\")}} }" + q3 + "; }"),
+            ("raw literal with a closing brace", "{ a = " + Q3 + " } \" \"\" " + Q3 + "; }"),
+            ("raw literal with an opening brace", "{ a = " + Q3 + " { " + Q3 + "; }"),
+            ("four-quote raw literal holding three quotes", "{ a = \"" + Q3 + " } " + Q3 + " }\"" + Q3 + "; }"),
+            ("multi-line raw literal", "{\n    a = " + Q3 + "\n        } {\n        " + Q3 + ";\n}"),
+            ("$ raw literal with a hole", "{ a = $" + Q3 + "x {F(\"}\")} y" + Q3 + "; }"),
+            ("$$ raw literal with single braces as text and a hole", "{ a = $$" + Q3 + "{ {{F(\"}\")}} }" + Q3 + "; }"),
             ("string inside a $ hole", "{ a = $\"x{F(\"}\")}y\"; }"),
             ("char and comment inside a $ hole", "{ a = $\"{'}'}{F(/* } */ 1)}\"; }"),
             ("verbatim string inside a $@ hole", "{ a = $@\"x{F(@\"}\"\"\")}\"\"\"; }"),
@@ -1520,9 +1516,9 @@ internal static class DeletedCwdPathTests
         var wrong = blocks.Where(block => BlockEnd45(block.Text, 0) != block.Text.Length - 1)
             .Select(block => block.Name + " (" + BlockEnd45(block.Text, 0).ToString(CultureInfo.InvariantCulture) + " of " + (block.Text.Length - 1).ToString(CultureInfo.InvariantCulture) + ")").ToArray();
         Check(wrong.Length == 0, Label("BlockEnd45 skips braces in raw literals and in strings, chars and comments inside interpolation holes"), string.Join(" | ", wrong));
-        Check(BlockEnd45("{ a = " + q3 + " } ", 0) == -1 && BlockEnd45("{ a = $\"{F(\"}\"", 0) == -1,
+        Check(BlockEnd45("{ a = " + Q3 + " } ", 0) == -1 && BlockEnd45("{ a = $\"{F(\"}\"", 0) == -1,
             Label("BlockEnd45 reports an unclosed raw literal and an unclosed hole as unclosed"), "");
-        var raw = skillLock.Replace(Try, "_ = " + q3 + " } " + q3 + " + $\"{\"}\"}\";\n        " + Try, StringComparison.Ordinal);
+        var raw = skillLock.Replace(Try, "_ = " + Q3 + " } " + Q3 + " + $\"{\"}\"}\";\n        " + Try, StringComparison.Ordinal);
         Check(raw != skillLock && FilterProblem41(raw) is null,
             Label("the reader accepts a raw literal and an interpolation hole holding \"}\" inside PathProblem before the try"), FilterProblem41(raw) ?? (raw == skillLock ? "not planted" : ""));
         var defaults = skillLock.Replace(Declaration, "public static string? PathProblem(string? path, string name = nameof(System.String))", StringComparison.Ordinal);
@@ -1813,6 +1809,29 @@ internal static class DeletedCwdPathTests
         Check(wrong.Length == 0, Label("Parameters51 reads $@ and @$ literals as verbatim, agreeing with Condition73"), string.Join(" | ", wrong));
     }
 
+    // P10-81 self-tests: Parameters51 reads a plain interpolated literal ($" with no @) as a regular one, as Condition73
+    // does: the $ is a plain character, a backslash escapes, a quote not escaped ends it. Each argument list below is read
+    // whole by Parameters51 (Arguments79) and Condition73 returns its first argument. Stated limit, pinned: a quote inside
+    // an interpolation hole ends the literal for both readers ($"{F(")")}": Parameters51 does not read the list whole and
+    // Condition73 stops at the hole's closing parenthesis); Contract47 uses no such literal.
+    static void PlaceholderSelfTest81(Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-81 Parameters51 self-test: " + what;
+        var lists = new (string Name, string Arguments, string Condition)[]
+        {
+            ("an escaped quote after a parenthesis", "x == $" + Q + "(\\" + Q + Q + " && y, label)", "x == $" + Q + "(\\" + Q + Q + " && y"),
+            ("a hole, a comma and a parenthesis", "x == $" + Q + "{y}, )" + Q + " && z, label)", "x == $" + Q + "{y}, )" + Q + " && z"),
+            ("an escaped backslash before the closing quote", "x == $" + Q + "a\\\\" + Q + " && y == " + Q + ")" + Q + ", label)", "x == $" + Q + "a\\\\" + Q + " && y == " + Q + ")" + Q),
+        };
+        var wrong = lists.Where(c => !Arguments79.IsMatch("(" + c.Arguments) || Condition73(c.Arguments) != c.Condition)
+            .Select(c => c.Name + ": Parameters51 " + (Arguments79.IsMatch("(" + c.Arguments) ? "reads it whole" : "does not read it whole") + ", Condition73 returns " + Condition73(c.Arguments)).ToArray();
+        Check(wrong.Length == 0, Label("Parameters51 reads a plain $\" literal as a regular one, agreeing with Condition73"), string.Join(" | ", wrong));
+        var hole = "x == $" + Q + "{F(" + Q + ")" + Q + ")}" + Q + " && y, label)";
+        Check(!Arguments79.IsMatch("(" + hole) && Condition73(hole) == "x == $" + Q + "{F(" + Q,
+            Label("stated limit: a quote inside an interpolation hole ends the literal for Parameters51 and Condition73"),
+            (Arguments79.IsMatch("(" + hole) ? "Parameters51 reads it whole" : "Parameters51 does not read it whole") + ", Condition73 returns " + Condition73(hole));
+    }
+
     // P10-71: the placeholder refusals in Contract47 for the P10-57, P10-59, P10-61, P10-63, P10-65, P10-67 and P10-69
     // paragraphs call BoardPlaceholder69 (no exact-phrase Contains left). Null when they do, else what is wrong.
     // P10-73: extended to the P10-71 paragraph, and each refusal must sit in the condition (first argument) of its
@@ -1825,14 +1844,18 @@ internal static class DeletedCwdPathTests
     // Condition73 now reads verbatim and raw literals as text (PlaceholderSelfTest75). Stated limit: an interpolated
     // literal is read as a plain one, so a quote inside an interpolation hole is not handled (Contract47 uses none).
     // P10-77: extended to the P10-75 paragraph. The refusal count is over the Contract47 body, not the whole file (the
-    // caller passes SelfBody57(source, "Contract47")), so a copy in P10_41 is not counted (planted in PlaceholderWiring71).
-    // A Check call whose condition Condition73 reads as an unclosed literal (Unclosed77) is refused.
-    // P10-79: extended to the P10-77 paragraph; the P10-77 plants moved to PlaceholderWiring77, and the caller passing the
-    // Contract47 body is pinned at its call site in PlaceholderWiring71 (CallerProblem79).
+    // caller passes SelfBody57(source, "Contract47")), so a copy in P10_41 is not counted (planted in PlaceholderWiring77).
+    // A Check call whose condition Condition73 reads as an unclosed literal (Unclosed77) is refused (planted in
+    // PlaceholderWiring77; both plants sat in PlaceholderWiring71 until P10-79 moved them).
+    // P10-79: extended to the P10-77 paragraph (planted in PlaceholderWiring79); the P10-77 plants moved to
+    // PlaceholderWiring77, and the caller passing the Contract47 body is pinned at its call site in PlaceholderWiring71
+    // (CallerProblem79).
+    // P10-81: extended to the P10-79 paragraph (planted in PlaceholderWiring81); each line from P10-75 on says where its
+    // plants live, pinned by HeaderProblem81.
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
-        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77" };
+        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -1905,7 +1928,7 @@ internal static class DeletedCwdPathTests
         string Label(string what) => "P10-71 placeholder wiring: " + what;
         if (SelfSource57(root, Check, Label("PlaceholderWiring71")) is not { } source) return;
         var contract = SelfBody57(source, "Contract47");
-        Check(PlaceholderWiringProblem71(contract) is null, Label("the P10-57..P10-77 placeholder refusals in Contract47 call BoardPlaceholder69"), PlaceholderWiringProblem71(contract) ?? "");
+        Check(PlaceholderWiringProblem71(contract) is null, Label("the P10-57..P10-79 placeholder refusals in Contract47 call BoardPlaceholder69"), PlaceholderWiringProblem71(contract) ?? "");
         var mutant = contract.Replace("!BoardPlaceholder69(p63)", "!p63.Contains(\"run id on the " + "board\", StringComparison.Ordinal)", StringComparison.Ordinal);
         Check(mutant != contract && PlaceholderWiringProblem71(mutant) is not null, Label("a planted exact-phrase refusal for the P10-63 paragraph is refused"), mutant == contract ? "not planted" : "");
         var exactLeft = contract + " p57.Contains(\"run id on the " + "board\", StringComparison.Ordinal)";
@@ -2039,6 +2062,68 @@ internal static class DeletedCwdPathTests
             Label("the header comment reader is one shared Header55, called by WiringComments55 and PlaceholderWiring77"), loops.ToString(CultureInfo.InvariantCulture));
     }
 
+    // P10-81: null when each P10-75..P10-81 line of the PlaceholderWiringProblem71 header comment says where its plants
+    // live ('planted in <method>') and each method named holds them (a 'P10-NN: ' label or the 'P10-NN placeholder
+    // wiring: ' label prefix), else what is wrong.
+    static string? HeaderProblem81(string source)
+    {
+        var header = Header55(source, "static string? PlaceholderWiringProblem71(");
+        if (header.Length == 0) return "PlaceholderWiringProblem71 header comment not found";
+        var marks = System.Text.RegularExpressions.Regex.Matches(header, @"\bP10-(\d+):").ToArray();
+        var wrong = new List<string>();
+        foreach (var step in new[] { "75", "77", "79", "81" })
+        {
+            var mark = marks.FirstOrDefault(m => m.Groups[1].Value == step);
+            if (mark is null) { wrong.Add("no P10-" + step + " line"); continue; }
+            var after = marks.FirstOrDefault(m => m.Index > mark.Index);
+            var line = header[mark.Index..(after?.Index ?? header.Length)];
+            var named = System.Text.RegularExpressions.Regex.Matches(line, @"\bplanted in (\w+)").Select(m => m.Groups[1].Value).ToArray();
+            if (named.Length == 0) wrong.Add("the P10-" + step + " line does not say where its plants live");
+            foreach (var name in named)
+            {
+                var body = SelfBody57(source, name);
+                if (!body.Contains("\"P10-" + step + ": ", StringComparison.Ordinal) && !body.Contains("\"P10-" + step + " placeholder wiring: \"", StringComparison.Ordinal))
+                    wrong.Add("the P10-" + step + " line names " + name + ", which holds no P10-" + step + " plant");
+            }
+        }
+        return wrong.Count == 0 ? null : string.Join(" | ", wrong);
+    }
+
+    // P10-81: null when no local copy of the raw quote run is left (the ScopingSelfTest47..61 'var q3' locals use the
+    // class-level Q3), else what is wrong.
+    static string? Q3Problem81(string source)
+    {
+        var copies = System.Text.RegularExpressions.Regex.Matches(source, @"\bq3\s*=\s*""").Count;
+        if (copies > 0) return "local q3 copies: " + copies.ToString(CultureInfo.InvariantCulture);
+        var local = new[] { "ScopingSelfTest49", "ScopingSelfTest51" }
+            .Where(name => SelfBody57(source, name) is var body && (body.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(body, @"\bq3\b") || !body.Contains("Q3", StringComparison.Ordinal))).ToArray();
+        return local.Length == 0 ? null : "not on the class-level Q3: " + string.Join(", ", local);
+    }
+
+    // P10-81: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the refusal list
+    // covers the P10-79 paragraph, the ScopingSelfTest q3 locals are gone (the class-level Q3 is used), and the
+    // PlaceholderWiringProblem71 header comment says where each step's plants live; each with a planted mutant refused.
+    static void PlaceholderWiring81(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-81 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring81")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        var unlisted = contract.Replace(" && !BoardPlaceholder69(p79),", ",", StringComparison.Ordinal);
+        Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,
+            Label("PlaceholderWiringProblem71 covers the P10-79 paragraph: a Contract47 body without its refusal is refused"), unlisted == contract ? "not planted" : "accepted");
+        Check(Q3Problem81(source) is null, Label("ScopingSelfTest49 and ScopingSelfTest51 use the class-level Q3 (no local q3 copy in the file)"), Q3Problem81(source) ?? "");
+        var s49 = SelfBody57(source, "ScopingSelfTest49");
+        var copy = "var q" + "3 = " + Q + "\\" + Q + "\\" + Q + "\\" + Q + Q + ";";
+        var planted = s49.Length == 0 ? source : source.Replace(s49, s49.Replace("{\n", "{\n        " + copy + "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        Check(planted != source && Q3Problem81(planted) is not null, Label("a planted local q3 copy in ScopingSelfTest49 is refused"), planted == source ? "not planted" : "accepted");
+        Check(HeaderProblem81(source) is null, Label("the PlaceholderWiringProblem71 header comment says where the P10-75..P10-81 plants live"), HeaderProblem81(source) ?? "");
+        var stale = source.Replace("is not counted (planted in PlaceholderWiring" + "77)", "is not counted (planted in PlaceholderWiring" + "71)", StringComparison.Ordinal);
+        Check(stale != source && HeaderProblem81(stale) is not null, Label("a header P10-77 line naming PlaceholderWiring71 for the P10_41 copy plant is refused"), stale == source ? "not planted" : "accepted");
+        var p41 = SelfBody57(source, "P10_41");
+        Check(p41.Contains("PlaceholderSelfTest81(Check);", StringComparison.Ordinal) && p41.Contains("PlaceholderWiring81(root, Check);", StringComparison.Ordinal),
+            Label("PlaceholderSelfTest81 and PlaceholderWiring81 are called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
+    }
+
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites its
     // green run and the P10-47 paragraph states the scanner, declaration and wiring results (as the P3-34 paragraph check).
     static void Contract47(string root, Action<bool, string, string> Check)
@@ -2076,9 +2161,9 @@ internal static class DeletedCwdPathTests
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
         // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69 adds P10-69;
-        // P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79)", StringComparison.Ordinal),
-            "P10-79 contract: the section heading lists P10-47 through P10-79", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79; P10-81 adds P10-81).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, P10-81)", StringComparison.Ordinal),
+            "P10-81 contract: the section heading lists P10-47 through P10-81", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -2234,6 +2319,18 @@ internal static class DeletedCwdPathTests
             && p79.Contains("`Q3`", StringComparison.Ordinal) && p79.Contains("`Header55`", StringComparison.Ordinal) && p79.Contains("red 47110930102", StringComparison.Ordinal),
             "P10-79 contract: the P10-79 paragraph states the P10-77 green pin, the Parameters51 verbatim reading, the call site pin, the PlaceholderWiring77 move, the shared Q3 and Header55, and cites red 47110930102",
             section.Length == 0 ? "section not found" : p79.Length == 0 ? "P10-79 paragraph not found" : p79);
+        // P10-81: the P10-79 paragraph cites its green run (no board placeholder in any case or wording; PlaceholderWiringProblem71
+        // covers it), and an own paragraph states the green pin, the class-level Q3 in the ScopingSelfTests, the header
+        // comment lines, the plain $" reading and its stated limit.
+        Check(p79.Contains("green 47117518441", StringComparison.Ordinal) && !BoardPlaceholder69(p79),
+            "P10-81 contract: the P10-79 paragraph cites green 47117518441 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p79.Length == 0 ? "P10-79 paragraph not found" : p79);
+        var p81 = Paragraph("P10-81 (test tidy");
+        Check(p81.Contains("green 47117518441", StringComparison.Ordinal) && p81.Contains("`ScopingSelfTest49`", StringComparison.Ordinal) && p81.Contains("`ScopingSelfTest51`", StringComparison.Ordinal)
+            && p81.Contains("`Q3`", StringComparison.Ordinal) && p81.Contains("header comment", StringComparison.Ordinal) && p81.Contains("`PlaceholderWiring77`", StringComparison.Ordinal)
+            && p81.Contains("`Parameters51`", StringComparison.Ordinal) && p81.Contains("`PlaceholderSelfTest81`", StringComparison.Ordinal) && p81.Contains("`PlaceholderWiring81`", StringComparison.Ordinal)
+            && p81.Contains("Stated limit", StringComparison.Ordinal) && p81.Contains("red 47190645910", StringComparison.Ordinal),
+            "P10-81 contract: the P10-81 paragraph states the P10-79 green pin, the class-level Q3 in the ScopingSelfTests, the header comment lines, the plain $\" reading and its stated limit, and cites red 47190645910",
+            section.Length == 0 ? "section not found" : p81.Length == 0 ? "P10-81 paragraph not found" : p81);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
