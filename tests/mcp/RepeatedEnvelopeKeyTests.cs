@@ -2580,9 +2580,15 @@ internal static class RepeatedEnvelopeKeyTests
             // per literal (structural, on its body as MethodBody finds it).
             var spansWalker = MethodBody(ownCode, "internal static List<(int Start, int End)> " + "LiteralSpans(string code, Func<string, int, int>? literalEnd = null)");
             var delegateText = "literalEnd ?? " + "LiteralEnd";
-            var delegateAt = spansWalker.IndexOf(delegateText, StringComparison.Ordinal);
-            var delegateBuilt = System.Text.RegularExpressions.Regex.Matches(spansWalker, System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
-            var hoistedOk = delegateBuilt == 1 && delegateAt >= 0 && delegateAt < spansWalker.IndexOf("for (", StringComparison.Ordinal);
+            // P10-82: the pin reads the body it is given, so the planted copies below run through the same check.
+            int DelegateBuilt(string body) => System.Text.RegularExpressions.Regex.Matches(body, System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
+            bool Hoisted(string body)
+            {
+                var builtAt = body.IndexOf(delegateText, StringComparison.Ordinal);
+                return DelegateBuilt(body) == 1 && builtAt >= 0 && builtAt < body.IndexOf("for (", StringComparison.Ordinal);
+            }
+            var delegateBuilt = DelegateBuilt(spansWalker);
+            var hoistedOk = Hoisted(spansWalker);
             // P10-80: the optional literalEnd is a self-test hook only: the LiteralSpans calls of this file's code that pass a
             // second argument (a call outside a literal, the declaration skipped, a comma at the top level of its argument
             // list) are none outside the P10-78 self-test (SpanMatches) and one inside it. Planted: of a one-argument call, a
@@ -2622,7 +2628,9 @@ internal static class RepeatedEnvelopeKeyTests
             var plantedSecond = SecondArgumentCalls("var a = LiteralSpans(code); var b = LiteralSpans(code, (t, s) => s + 1); var c = LiteralSpans(F(x, y));");
             var secondOk = spanMatchesAt >= 0 && secondOutside == 0 && secondInside == 1 && plantedSecond.Count == 1;
             // P10-80: one floor gate: piecesFloorOk opens one self-test line (the P10-78 floor text is part of the P10-76 line).
-            var floorGates = System.Text.RegularExpressions.Regex.Matches(ownCode, System.Text.RegularExpressions.Regex.Escape("selfTest.Add((" + "piecesFloorOk")).Count;
+            // P10-82: the count reads the code it is given, so the planted second gate below runs through the same count.
+            static int FloorGates(string code) => System.Text.RegularExpressions.Regex.Matches(code, System.Text.RegularExpressions.Regex.Escape("selfTest.Add((" + "piecesFloorOk")).Count;
+            var floorGates = FloorGates(ownCode);
             // P10-80: stated MethodBody result: a ; at depth 0 before any { ends the text there, so an abstract (or interface,
             // extern, partial) signature yields the signature and its ; with an empty body, never the next method's body (a
             // caller looking for a call in that body then fails closed); a signature not found yields "". Planted.
@@ -2646,10 +2654,9 @@ internal static class RepeatedEnvelopeKeyTests
             var plantsDerived = spansWalker.Contains(hoistedLine, StringComparison.Ordinal) && spansWalker.Contains(loopEnd, StringComparison.Ordinal)
                 && plantedInLoop.Contains(loopBuilt, StringComparison.Ordinal) && !plantedInLoop.Contains(hoistedLine, StringComparison.Ordinal)
                 && plantedTwice.Contains(hoistedLine, StringComparison.Ordinal) && plantedTwice.Contains(loopBuilt, StringComparison.Ordinal) && gateAt >= 0 && plantedGates != ownCode;
-            // Red: the P10-80 pins read this file's text only (spansWalker, ownCode), so a planted copy gets the real result.
-            var plantedInLoopHoisted = hoistedOk;
-            var plantedTwiceHoisted = hoistedOk;
-            var plantedGateCount = floorGates;
+            var plantedInLoopHoisted = Hoisted(plantedInLoop);
+            var plantedTwiceHoisted = Hoisted(plantedTwice);
+            var plantedGateCount = FloorGates(plantedGates);
             var p1082Ok = plantsDerived && !plantedInLoopHoisted && !plantedTwiceHoisted && plantedGateCount == 2;
             selfTest.Add((p1082Ok ? "ok" : "FAIL") + " P10-82 planted copies for the P10-80 pins (derived from the real text: " + plantsDerived
                 + "): a LiteralSpans body building the end delegate inside its loop passes the hoisted pin: " + plantedInLoopHoisted
