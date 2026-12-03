@@ -2567,6 +2567,71 @@ internal static class RepeatedEnvelopeKeyTests
             selfTest.Add((loopsOk ? "ok" : "FAIL") + " P10-78 the remaining literal loops: HoleCut and StatementStarts read LiteralSpans (" + spansShared
                 + "); BodyFollows keeps its own walker, equal to BodyFollowsBySpans at " + parityOpens.ToString(CultureInfo.InvariantCulture)
                 + " bare Start parens of the start-form snippets (differ: " + string.Join(" ; ", parityWrong) + ")");
+            // P10-80: the naive-end walker on this file is pinned to differ from the regex count (P10-78 printed it unpinned),
+            // so the walker-independent count tells the naive walker from the real one on the real file too, not only on the
+            // planted sample.
+            var naiveOwnDiffers = ownNaive != regexBare;
+            // P10-80: LiteralSpans builds its end delegate (literalEnd ?? LiteralEnd) once per call, before its loop, not once
+            // per literal (structural, on its body as MethodBody finds it).
+            var spansWalker = MethodBody(ownCode, "internal static List<(int Start, int End)> " + "LiteralSpans(string code, Func<string, int, int>? literalEnd = null)");
+            var delegateText = "literalEnd ?? " + "LiteralEnd";
+            var delegateAt = spansWalker.IndexOf(delegateText, StringComparison.Ordinal);
+            var delegateBuilt = System.Text.RegularExpressions.Regex.Matches(spansWalker, System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
+            var hoistedOk = delegateBuilt == 1 && delegateAt >= 0 && delegateAt < spansWalker.IndexOf("for (", StringComparison.Ordinal);
+            // P10-80: the optional literalEnd is a self-test hook only: the LiteralSpans calls of this file's code that pass a
+            // second argument (a call outside a literal, the declaration skipped, a comma at the top level of its argument
+            // list) are none outside the P10-78 self-test (SpanMatches) and one inside it. Planted: of a one-argument call, a
+            // two-argument call and a call whose only argument holds a comma, the counter finds the second alone.
+            static List<int> SecondArgumentCalls(string code)
+            {
+                var spans = LiteralSpans(code);
+                bool InLiteral(int index) => spans.Any(span => span.Start <= index && index < span.End);
+                var calls = new List<int>();
+                var name = "LiteralSpans" + "(";
+                for (var at = code.IndexOf(name, StringComparison.Ordinal); at >= 0; at = code.IndexOf(name, at + 1, StringComparison.Ordinal))
+                {
+                    if (InLiteral(at) || (at > 0 && (char.IsLetterOrDigit(code[at - 1]) || code[at - 1] == '_'))) continue;
+                    if (string.CompareOrdinal(code, at + name.Length, "string ", 0, 7) == 0) continue;
+                    var depth = 0;
+                    for (var i = at + name.Length - 1; i < code.Length; i++)
+                    {
+                        if (InLiteral(i)) continue;
+                        var c = code[i];
+                        if (c == '(' || c == '[' || c == '{') depth++;
+                        else if ((c == ')' || c == ']' || c == '}') && --depth == 0) break;
+                        else if (c == ',' && depth == 1)
+                        {
+                            calls.Add(at);
+                            break;
+                        }
+                    }
+                }
+                return calls;
+            }
+            var spanMatchesSignature = "int " + "SpanMatches(string text, Func<string, int, int>? end)";
+            var spanMatchesAt = ownCode.IndexOf(spanMatchesSignature, StringComparison.Ordinal);
+            var spanMatchesEnd = spanMatchesAt < 0 ? -1 : spanMatchesAt + MethodBody(ownCode, spanMatchesSignature).Length;
+            var secondCalls = SecondArgumentCalls(ownCode);
+            var secondInside = secondCalls.Count(at => spanMatchesAt <= at && at < spanMatchesEnd);
+            var secondOutside = secondCalls.Count - secondInside;
+            var plantedSecond = SecondArgumentCalls("var a = LiteralSpans(code); var b = LiteralSpans(code, (t, s) => s + 1); var c = LiteralSpans(F(x, y));");
+            var secondOk = spanMatchesAt >= 0 && secondOutside == 0 && secondInside == 1 && plantedSecond.Count == 1;
+            // P10-80: one floor gate: piecesFloorOk opens one self-test line (the P10-78 floor text is part of the P10-76 line).
+            var floorGates = System.Text.RegularExpressions.Regex.Matches(ownCode, System.Text.RegularExpressions.Regex.Escape("selfTest.Add((" + "piecesFloorOk")).Count;
+            // P10-80: stated MethodBody result: a ; at depth 0 before any { ends the text there, so an abstract (or interface,
+            // extern, partial) signature yields the signature and its ; with an empty body, never the next method's body (a
+            // caller looking for a call in that body then fails closed); a signature not found yields "". Planted.
+            var abstractSample = "abstract class A\n{\n    public abstract int F();\n    public int G() { return 1; }\n}\n";
+            var abstractBody = MethodBody(abstractSample, "public abstract int " + "F()");
+            var absentBody = MethodBody(abstractSample, "int " + "H()");
+            var abstractOk = abstractBody == "public abstract int F();" && absentBody.Length == 0;
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && floorGates == 1 && abstractOk;
+            selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
+                + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
+                + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
+                + " (expected 0), inside it: " + secondInside.ToString(CultureInfo.InvariantCulture) + " (expected 1), planted: " + plantedSecond.Count.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1); floor gates: " + floorGates.ToString(CultureInfo.InvariantCulture) + " (expected 1); an abstract signature's MethodBody: "
+                + abstractBody.Replace("\n", "\\n", StringComparison.Ordinal) + " (expected the signature and its ;), an absent one: \"" + absentBody + "\" (expected empty)");
             selfTest.Add((derivedOk && prefixOk ? "ok" : "FAIL") + " P10-74 the own-piece count is derived (the copy's caught literals less the message: "
                 + derivedPieces.ToString(CultureInfo.InvariantCulture) + "; scanned in this file: " + scannedPieces.ToString(CultureInfo.InvariantCulture)
                 + ", the new count when they differ; with one planted piece: derived " + extraDerived.ToString(CultureInfo.InvariantCulture) + ", scanned " + extraScanned.ToString(CultureInfo.InvariantCulture)
@@ -2585,7 +2650,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
-                    && independentOk && bodyOk && loopsOk && unterminatedOk,
+                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2599,7 +2664,9 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-74: $$ runs of 2n and a single-$ raw {{ pinned, the own-piece count derived with a planted extra piece, the piece scan prefix-aware on verbatim and raw literals"
                 + "; P10-76: $$ runs of 5 pinned, non-C# pins labelled, a floor on the own-piece count, one literal walker shared by the guard and the piece scan, $@/@$ and char-quote prefix pieces"
                 + "; P10-78: a walker-independent regex count with a planted naive-end walker, NonCSharp brace-rule scope and unterminated pins, the floor line names the derived count,"
-                + " an indent-free MethodBody, HoleCut and StatementStarts on LiteralSpans and BodyFollows parity | "
+                + " an indent-free MethodBody, HoleCut and StatementStarts on LiteralSpans and BodyFollows parity"
+                + "; P10-80: the naive-end walker pinned to differ on this file, LiteralSpans' end delegate built once, no second LiteralSpans argument outside the self-test,"
+                + " one floor gate, an abstract signature's MethodBody | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
