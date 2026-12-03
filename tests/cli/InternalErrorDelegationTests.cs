@@ -758,8 +758,9 @@ internal static class InternalErrorDelegationTests
             // P3-61: SectionBounds finds the section between its start and end markers and names a missing marker, so the
             // width check reports a renamed marker by name, not only through its over-500-lines guard (self-tested below).
             const string SectionStartMarker = "// P3-29: SeamHygiene for the Action<string>", SectionEndMarker = "// 2f. MCP audit_verify";
-            // P3-65: AtMarker's boundary also refuses '-' and '.' after the marker ('// 2f. MCP audit_verify-old',
+            // P3-65: AtMarker's boundary also refuses '-' and a '.' continuing the marker ('// 2f. MCP audit_verify-old',
             // 'audit_verify.x' are longer markers, not the marker), and KeysNote and the count note use the same rule.
+            // P3-67: a sentence-ending '.' (whitespace or the line's end after it) is accepted ('audit_verify. (...)').
             static bool AtMarker(string line, string marker)
             {
                 var text = line.TrimStart();
@@ -863,10 +864,12 @@ internal static class InternalErrorDelegationTests
             // anchor; CountNoteSays reads the count note's last ': N.' (so a later sentence after it does not hide it).
             // P3-67: KeysNote reads its anchor inside SectionBounds only (a copy planted before the P3-29 section is not
             // taken; self-test below), and a doubled anchor is planted inside the section, after its start marker.
+            // P3-68: sectionStart (was countSectionStart) is shared: WithPlantedLine plants KeysNote and count-note lines
+            // after it, and the count-note end-anchor self-tests below require the end anchor after it.
             const string KeysAnchor = "// P3-57: named limit CliInvocationKeys";
-            var countSectionStart = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker).Start;
-            string[] WithPlantedLine(string line) => countSectionStart < 0 ? fileLines
-                : fileLines.Take(countSectionStart + 1).Append("        " + line).Concat(fileLines.Skip(countSectionStart + 1)).ToArray();
+            var sectionStart = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker).Start;
+            string[] WithPlantedLine(string line) => sectionStart < 0 ? fileLines
+                : fileLines.Take(sectionStart + 1).Append("        " + line).Concat(fileLines.Skip(sectionStart + 1)).ToArray();
             static (string Text, string Problem) KeysNote(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
@@ -948,17 +951,21 @@ internal static class InternalErrorDelegationTests
             // P3-67: the end anchor's line moved to just after the section's start marker (before the start anchor) is
             // reported as not found after the start anchor (self-test). P3-68: the copied end anchor line is found by
             // AnchorInSection inside SectionBounds (a planted anchor line before the section is not taken; self-test).
-            static int AnchorInSection(string[] lines, string anchor) => Array.FindIndex(lines, l => AtMarker(l, anchor));
+            static int AnchorInSection(string[] lines, string anchor)
+            {
+                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                return missing.Length > 0 ? -1 : Array.FindIndex(lines, start, end - start, l => AtMarker(l, anchor));
+            }
             var countEndAt = AnchorInSection(fileLines, CountEndAnchor);
             var endBeforeStart = countEndAt < 0 ? fileLines
                 : WithPlantedLine(fileLines[countEndAt].TrimStart()).Where((_, i) => i != countEndAt + 1).ToArray();
             var endBeforeStartProblem = "count note end anchor [" + CountEndAnchor + "] not found after the start anchor";
-            Check(countEndAt > countSectionStart && countSectionStart >= 0 && CountNoteOf(endBeforeStart).Problem == endBeforeStartProblem,
+            Check(countEndAt > sectionStart && sectionStart >= 0 && CountNoteOf(endBeforeStart).Problem == endBeforeStartProblem,
                 "P3-29 seam hygiene self-test: CountNoteOf on a copy of this file with the end anchor line moved before the start anchor reports [" + endBeforeStartProblem + "]",
                 CountNoteOf(endBeforeStart).Problem);
             selfTests++;
             var endAnchorOutside = new[] { "        " + CountEndAnchor + " (a planted end anchor before the P3-29 section)", "" }.Concat(fileLines).ToArray();
-            Check(countEndAt > countSectionStart && countSectionStart >= 0 && AnchorInSection(endAnchorOutside, CountEndAnchor) == countEndAt + 2,
+            Check(countEndAt > sectionStart && sectionStart >= 0 && AnchorInSection(endAnchorOutside, CountEndAnchor) == countEndAt + 2,
                 "P3-29 seam hygiene self-test: AnchorInSection on a copy of this file with [" + CountEndAnchor + "] planted before the P3-29 section finds the section's end anchor line, not the copy",
                 AnchorInSection(endAnchorOutside, CountEndAnchor).ToString(CultureInfo.InvariantCulture) + " vs " + (countEndAt + 2).ToString(CultureInfo.InvariantCulture));
             selfTests++;
