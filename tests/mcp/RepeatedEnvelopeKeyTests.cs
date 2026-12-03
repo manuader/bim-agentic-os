@@ -975,6 +975,14 @@ internal static class RepeatedEnvelopeKeyTests
         }
         return found;
     }
+
+    // P10-76: the literal spans of code (each opening quote to LiteralEnd's end, CodeOf's grammar), in order: the one
+    // literal walker StartPatternLiterals and BareStartPieces share (red: not yet walked).
+    internal static List<(int Start, int End)> LiteralSpans(string code)
+    {
+        _ = code;
+        return new List<(int Start, int End)>();
+    }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
     // P10-64: the name at index follows a comma at the top level of its statement (from the previous ;, { or }) and that
@@ -2263,38 +2271,51 @@ internal static class RepeatedEnvelopeKeyTests
             // cut literal's text, or none): an escaped {{ alone, an escaped }} before a cut hole, a $$ raw literal's {{x}}
             // hole and single { text, a raw hole holding a quote, a char literal holding a brace in a hole (before a cut
             // and alone), a verbatim hole cut by a quote and a {{{ run (an escape then a hole).
-            var holePins = new (string Code, string? Cut)[]
+            var holePins = new (string Code, string? Cut, bool NonCSharp)[]
             {
-                ("var a = $\"{{\";", null),
-                ("var a = $\"}} {F(\";\")}\";", "$\"}} {F(\""),
-                ("var a = $$\"\"\"{{x}}\"\"\";", null),
-                ("var a = $$\"\"\" { \"\"\";", null),
-                ("var a = $$\"\"\"{{F(\")\")}}\"\"\";", null),
-                ("var a = $\"{F('}', \";\")}\";", "$\"{F('}', \""),
-                ("var a = $\"{'{'}\";", null),
-                ("var a = $@\"{F(\"a\")}\";", "$@\"{F(\""),
-                ("var a = $\"{{{x}}}\";", null),
+                ("var a = $\"{{\";", null, false),
+                ("var a = $\"}} {F(\";\")}\";", "$\"}} {F(\"", false),
+                ("var a = $$\"\"\"{{x}}\"\"\";", null, false),
+                ("var a = $$\"\"\" { \"\"\";", null, false),
+                ("var a = $$\"\"\"{{F(\")\")}}\"\"\";", null, false),
+                ("var a = $\"{F('}', \";\")}\";", "$\"{F('}', \"", false),
+                ("var a = $\"{'{'}\";", null, false),
+                ("var a = $@\"{F(\"a\")}\";", "$@\"{F(\"", false),
+                ("var a = $\"{{{x}}}\";", null, false),
                 // P10-72: a lone } outside a hole (the stated skip) before a cut hole and alone; $$ runs longer than n
                 // (a {{{ opening: one text brace then a hole; a }}} closing: the hole closes on }} and one } is text),
                 // alone and before a cut; a single-$ raw literal cut in a hole and holding a quote in one; a verbatim ""
                 // inside a hole (LiteralEnd reads it as an escaped quote, the end C# gives too).
-                ("var a = $\"} {F(\";\")}\";", "$\"} {F(\""),
-                ("var a = $\"a}b\";", null),
-                ("var a = $$\"\"\"{{{x}}}\"\"\";", null),
-                ("var a = $$\"\"\"{{{F(\"\"\";", "$$\"\"\"{{{F(\"\"\""),
-                ("var a = $$\"\"\"{{x}}} {{F(\"\"\";", "$$\"\"\"{{x}}} {{F(\"\"\""),
-                ("var a = $\"\"\"{F(\"\"\";", "$\"\"\"{F(\"\"\""),
-                ("var a = $\"\"\"{F(\")\")}\"\"\";", null),
-                ("var a = $@\"{F(\"\")}\";", null),
+                ("var a = $\"} {F(\";\")}\";", "$\"} {F(\"", true),
+                ("var a = $\"a}b\";", null, true),
+                ("var a = $$\"\"\"{{{x}}}\"\"\";", null, false),
+                ("var a = $$\"\"\"{{{F(\"\"\";", "$$\"\"\"{{{F(\"\"\"", false),
+                ("var a = $$\"\"\"{{x}}} {{F(\"\"\";", "$$\"\"\"{{x}}} {{F(\"\"\"", false),
+                ("var a = $\"\"\"{F(\"\"\";", "$\"\"\"{F(\"\"\"", false),
+                ("var a = $\"\"\"{F(\")\")}\"\"\";", null, false),
+                ("var a = $@\"{F(\"\")}\";", null, false),
                 // P10-74: $$ runs of 2n or more braces (not valid C#): an opening run of 2n opens one hole (alone and
                 // before a cut), a closing run of 2n closes the hole on its first n and leaves n as text (before a cut);
                 // a single-$ raw {{ is text (alone it cuts nothing; an even run, a space, then a single { opens a cut hole).
-                ("var a = $$\"\"\"{{{{x}}}}\"\"\";", null),
-                ("var a = $$\"\"\"{{{{F(\"\"\";", "$$\"\"\"{{{{F(\"\"\""),
-                ("var a = $$\"\"\"{{x}}}} {{F(\"\"\";", "$$\"\"\"{{x}}}} {{F(\"\"\""),
-                ("var a = $\"\"\"{{x\"\"\";", null),
-                ("var a = $\"\"\"{{ {F(\"\"\";", "$\"\"\"{{ {F(\"\"\""),
+                ("var a = $$\"\"\"{{{{x}}}}\"\"\";", null, true),
+                ("var a = $$\"\"\"{{{{F(\"\"\";", "$$\"\"\"{{{{F(\"\"\"", true),
+                ("var a = $$\"\"\"{{x}}}} {{F(\"\"\";", "$$\"\"\"{{x}}}} {{F(\"\"\"", true),
+                ("var a = $\"\"\"{{x\"\"\";", null, true),
+                ("var a = $\"\"\"{{ {F(\"\"\";", "$\"\"\"{{ {F(\"\"\"", true),
+                // P10-76: $$ runs beyond 2n (not valid C#): an opening run of 5 (more than 2n = 4) opens one hole like any
+                // run of n or more (alone and before a cut), and a closing run of 2n + 1 = 5 closes the hole on its first n
+                // and leaves 3 as text (alone and before a cut).
+                ("var a = $$\"\"\"{{{{{x}}}}}\"\"\";", null, true),
+                ("var a = $$\"\"\"{{{{{F(\"\"\";", "$$\"\"\"{{{{{F(\"\"\"", true),
+                ("var a = $$\"\"\"{{x}}}}}\"\"\";", null, true),
+                ("var a = $$\"\"\"{{x}}}}} {{F(\"\"\";", "$$\"\"\"{{x}}}}} {{F(\"\"\"", true),
             };
+            // P10-76: the pins whose braces C# itself rejects are labelled (NonCSharp: a lone } outside a hole, a single-$
+            // raw {{, the $$ runs of 2n and beyond): they pin this reader's stated reading, not a C# result. The label is
+            // pinned by count (11) and each labelled pin is listed when the count moves.
+            var nonCSharpPins = holePins.Where(pin => pin.NonCSharp).Select(pin => pin.Code).ToList();
+            var nonCSharpOk = nonCSharpPins.Count == 11 && nonCSharpPins.Count(code => code.Contains("$$\"\"\"", StringComparison.Ordinal)) == 7
+                && nonCSharpPins.Count(code => code.StartsWith("var a = $\"\"\"{{", StringComparison.Ordinal)) == 2;
             var holeWrong = holePins.Where(pin => HoleCut(pin.Code) != pin.Cut)
                 .Select(pin => pin.Code + " => " + (HoleCut(pin.Code) ?? "none") + " (expected " + (pin.Cut ?? "none") + ")").ToList();
             // P10-70: every planted declarator snippet HoleCut fails is reported by name (its cut literal), and they are
@@ -2303,10 +2324,11 @@ internal static class RepeatedEnvelopeKeyTests
                 .Where(item => item.HoleCut is not null).Select(item => item.Snippet + " => HoleCut " + item.HoleCut).ToList();
             var holeNamedOk = holeNamed.Count == 4 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"{F(\"", StringComparison.Ordinal)) == 2
                 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"}} {F(\"", StringComparison.Ordinal)) == 2 && ownDeclaration.HoleCut is null;
-            var holeOk = holeWrong.Count == 0 && holeNamedOk;
+            var holeOk = holeWrong.Count == 0 && holeNamedOk && nonCSharpOk;
             selfTest.Add((holeOk ? "ok" : "FAIL") + " P10-70 HoleCut reads interpolated braces by the C# rules (" + holePins.Length.ToString(CultureInfo.InvariantCulture)
                 + " planted literals: an escaped {{ alone, an escaped }} before a cut hole, a $$ raw {{x}} hole and single { text, a raw hole holding a quote, a char brace in a hole, a verbatim cut hole, a {{{ run"
-                + "; P10-72: a lone } outside a hole before a cut and alone, $$ runs longer than n opening and closing (alone and before a cut), a single-$ raw cut hole and quote in a hole, a verbatim \"\" in a hole; P10-74: $$ runs of 2n opening and closing, a single-$ raw {{ as text; wrong: "
+                + "; P10-72: a lone } outside a hole before a cut and alone, $$ runs longer than n opening and closing (alone and before a cut), a single-$ raw cut hole and quote in a hole, a verbatim \"\" in a hole; P10-74: $$ runs of 2n opening and closing, a single-$ raw {{ as text; P10-76: $$ opening and closing runs of 5 (alone and before a cut); labelled not C#: "
+                + nonCSharpPins.Count.ToString(CultureInfo.InvariantCulture) + " pins, expected 11 (" + string.Join(" ; ", nonCSharpPins) + "); wrong: "
                 + string.Join(" ; ", holeWrong) + "); a HoleCut fail-closed is reported by name on " + holeNamed.Count.ToString(CultureInfo.InvariantCulture)
                 + " planted snippets (expected 4): " + string.Join(" ; ", holeNamed) + "; this file: " + (ownDeclaration.HoleCut ?? "none") + ")");
             // P10-70: the literal guard covers the bare Start( pattern where the counter reads it (a source with a using
@@ -2372,14 +2394,55 @@ internal static class RepeatedEnvelopeKeyTests
             var unprefixed = BareStartPieces("var m = \"a\\\"; var n = Start(x) + \"b\";");
             var verbatimPiece = BareStartPieces("var m = @\"Start(x)\";");
             var rawPiece = BareStartPieces("var m = $$\"\"\"Start(x)\"\"\";");
+            // P10-76: the prefix self-test also covers interpolated verbatim pieces ($@ and @$: a \\ is plain text there too,
+            // so a later Start call is code; a piece holding Start( starts at its quote) and a char literal holding a quote
+            // next to a piece (read as a char, it neither swallows a later Start call as a piece nor hides the next piece).
+            var interpolatedVerbatim = new[] { "var m = $@\"a\\\"; var n = Start(x) + \"b\";", "var m = @$\"a\\\"; var n = Start(x) + \"b\";" }
+                .Select(code => BareStartPieces(code).Count).ToList();
+            var interpolatedVerbatimPieces = new[] { "var m = $@\"Start(x)\";", "var m = @$\"Start(x)\";" }.Select(code => string.Join(" ; ", BareStartPieces(code))).ToList();
+            var charBeforeCall = BareStartPieces("var c = '\"'; var n = Start(x) + \"b\";");
+            var charBeforePiece = BareStartPieces("F('\"', \"Start(x)\");");
             var prefixOk = prefixed.Count == 0 && unprefixed.Count == 1 && verbatimPiece.SequenceEqual(new[] { "\"Start(x)\"" })
-                && rawPiece.SequenceEqual(new[] { "\"\"\"Start(x)\"\"\"" });
+                && rawPiece.SequenceEqual(new[] { "\"\"\"Start(x)\"\"\"" })
+                && interpolatedVerbatim.All(count => count == 0) && interpolatedVerbatimPieces.All(piece => piece == "\"Start(x)\"")
+                && charBeforeCall.Count == 0 && charBeforePiece.SequenceEqual(new[] { "\"Start(x)\"" });
+            // P10-76: the derived own-piece count has a floor (both sides of the cross-check read one walker, so a walker
+            // that lost pieces would move both alike): at least ownPiecesFloor pieces (50 at P10-74).
+            const int ownPiecesFloor = 50;
+            var piecesFloorOk = derivedPieces >= ownPiecesFloor && scannedPieces >= ownPiecesFloor;
+            // P10-76: StartPatternLiterals and BareStartPieces share one literal walker (LiteralSpans), structurally (each
+            // body reads LiteralSpans and calls LiteralEnd nowhere) and by result (this file's BareStart-matching spans are
+            // exactly BareStartPieces' pieces; the guard copy's spans holding a start pattern or a bare Start( are exactly
+            // its caught literals).
+            string Body(string signature)
+            {
+                var from = ownCode.IndexOf(signature, StringComparison.Ordinal);
+                if (from < 0) return "";
+                var to = ownCode.IndexOf("\n    }", from, StringComparison.Ordinal);
+                return to < 0 ? "" : ownCode[from..to];
+            }
+            var walkerBodies = new[] { Body("internal static List<string> " + "StartPatternLiterals(string source)"), Body("internal static List<string> " + "BareStartPieces(string code)") };
+            var walkerShared = walkerBodies.All(body => body.Contains("LiteralSpans" + "(code)", StringComparison.Ordinal) && !body.Contains("LiteralEnd" + "(", StringComparison.Ordinal));
+            var ownSpans = LiteralSpans(ownCode);
+            var spanPieces = ownSpans.Select(span => ownCode[span.Start..span.End]).Where(text => BareStart.IsMatch(text)).ToList();
+            var copyCode = DocUpdateLinkTests.CodeOf(plantedCopy);
+            var copySpanTexts = LiteralSpans(copyCode).Select(span => copyCode[span.Start..span.End])
+                .Where(text => StartPatterns.Any(pattern => pattern.IsMatch(text)) || BareStart.IsMatch(text)).Select(text => text.Length > 80 ? text[..80] + "..." : text).ToList();
+            var walkerOk = walkerShared && ownSpans.Count > 0 && spanPieces.SequenceEqual(BareStartPieces(ownCode)) && copySpanTexts.SequenceEqual(copyLiterals);
+            selfTest.Add((piecesFloorOk && walkerOk ? "ok" : "FAIL") + " P10-76 the own-piece count has a floor (derived " + derivedPieces.ToString(CultureInfo.InvariantCulture)
+                + ", scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture) + ", at least " + ownPiecesFloor.ToString(CultureInfo.InvariantCulture)
+                + ") and StartPatternLiterals and BareStartPieces share one literal walker (both bodies read LiteralSpans, none calls LiteralEnd: " + walkerShared
+                + "; this file's spans: " + ownSpans.Count.ToString(CultureInfo.InvariantCulture) + ", those holding a bare Start call: " + spanPieces.Count.ToString(CultureInfo.InvariantCulture)
+                + ", pieces scanned: " + scannedPieces.ToString(CultureInfo.InvariantCulture) + "; the guard copy's spans holding a pattern: " + copySpanTexts.Count.ToString(CultureInfo.InvariantCulture)
+                + ", caught literals: " + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + ")");
             selfTest.Add((derivedOk && prefixOk ? "ok" : "FAIL") + " P10-74 the own-piece count is derived (the copy's caught literals less the message: "
                 + derivedPieces.ToString(CultureInfo.InvariantCulture) + "; scanned in this file: " + scannedPieces.ToString(CultureInfo.InvariantCulture)
                 + ", the new count when they differ; with one planted piece: derived " + extraDerived.ToString(CultureInfo.InvariantCulture) + ", scanned " + extraScanned.ToString(CultureInfo.InvariantCulture)
                 + ", expected one more each) and the piece scan reads a $ or @ prefix (a verbatim \\ before a later call: " + prefixed.Count.ToString(CultureInfo.InvariantCulture)
                 + " pieces, expected 0; without the @: " + unprefixed.Count.ToString(CultureInfo.InvariantCulture) + ", expected 1; verbatim piece: " + string.Join(" ; ", verbatimPiece)
-                + "; raw piece: " + string.Join(" ; ", rawPiece) + ")");
+                + "; raw piece: " + string.Join(" ; ", rawPiece) + "; P10-76: $@ and @$ verbatim \\ before a later call: " + string.Join(", ", interpolatedVerbatim)
+                + " pieces, expected 0 each; $@ and @$ pieces: " + string.Join(" | ", interpolatedVerbatimPieces) + "; a char quote before a later call: " + charBeforeCall.Count.ToString(CultureInfo.InvariantCulture)
+                + " pieces, expected 0; a char quote next to a piece: " + string.Join(" ; ", charBeforePiece) + ")");
             // P10-58: a killed child's stderr not read in time is the marker with no written char counted (the timeout
             // message then shows the marker alone, no char count); stderr read in time is returned as read.
             var notRead = KilledStderr(new TaskCompletionSource<(string Kept, long Chars, bool PairCut)>().Task, 50);
@@ -2389,7 +2452,7 @@ internal static class RepeatedEnvelopeKeyTests
             selfTest.Add((markerOk ? "ok" : "FAIL") + " a killed child's unread stderr counts no written chars (not read: " + notRead.Text + " " + notRead.Chars.ToString(CultureInfo.InvariantCulture)
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
-                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk,
+                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2400,7 +2463,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-68: statement starts cached once per source, no literal holds a start pattern (planted message literal caught), nested generic and interpolation-hole declarators"
                 + "; P10-70: HoleCut reads interpolated braces by the C# rules (escaped {{ and }}, $$ raw runs, char braces in a hole) and is reported by name, the literal guard covers a bare Start( literal under a using static of Process and runs on every real file"
                 + "; P10-72: a lone } outside a hole, $$ runs longer than n, single-$ raw and verbatim \"\" holes pinned, one shared real-file floor, the guard copy's own literal pieces counted and pinned"
-                + "; P10-74: $$ runs of 2n and a single-$ raw {{ pinned, the own-piece count derived with a planted extra piece, the piece scan prefix-aware on verbatim and raw literals | "
+                + "; P10-74: $$ runs of 2n and a single-$ raw {{ pinned, the own-piece count derived with a planted extra piece, the piece scan prefix-aware on verbatim and raw literals"
+                + "; P10-76: $$ runs of 5 pinned, non-C# pins labelled, a floor on the own-piece count, one literal walker shared by the guard and the piece scan, $@/@$ and char-quote prefix pieces | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
