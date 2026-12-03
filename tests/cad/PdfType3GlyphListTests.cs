@@ -1212,7 +1212,7 @@ internal static class PdfType3GlyphListTests
             static string? PlantAbove(string text, string anchor, string put)
             {
                 var line = System.Text.RegularExpressions.Regex.Match(text,
-                    @"(?m)^( {12}|    |)" + System.Text.RegularExpressions.Regex.Escape(anchor));
+                    @"(?m)^([ \t]*)" + System.Text.RegularExpressions.Regex.Escape(anchor));
                 return line.Success ? text[..line.Index] + line.Groups[1].Value + put + "\n" + text[line.Index..] : null;
             }
             static string? ReplaceFirst(string text, string find, string put)
@@ -1271,8 +1271,14 @@ internal static class PdfType3GlyphListTests
                 var line = System.Text.RegularExpressions.Regex.Match(text,
                     @"(?m)^[ \t]*" + System.Text.RegularExpressions.Regex.Escape(head));
                 if (!line.Success) return (-1, -1);
-                var start = text.LastIndexOf(";\n", line.Index, StringComparison.Ordinal);
-                return (start < 0 ? -1 : start + 2, line.Index);
+                var start = line.Index;
+                while (start > 0)
+                {
+                    var above = LineStart(text, start - 1);
+                    if (!text[above..(start - 1)].TrimStart().StartsWith("//", StringComparison.Ordinal)) break;
+                    start = above;
+                }
+                return (start, line.Index);
             }
             const string banHead = "static int DirectStrips(";
             var (banFrom, banAt) = CommentLinesAbove(selfSource, banHead);
@@ -1622,6 +1628,18 @@ internal static class PdfType3GlyphListTests
             else if (text[k] == '}' && --depth == 0) return (start, k);
         }
         return (-1, -1);
+    }
+
+    // P6-70 compiled class twin of the ] sample (see the p6-70 compiled class twin pin): the sample's class body with
+    // SwallowGuard renamed SwallowTwin, compiled with the test project, never instantiated or invoked.
+    private sealed class BracketTwin
+    {
+        private static int[][,] m = [];
+        private int Y => m[0]
+
+            // the guard comment
+            [1, 2]
+            ; private static string? SwallowTwin(string s) => s;
     }
 
     private static string Show(string literal) => "BT /F1 10 Tf 1 0 0 1 50 50 Tm (" + literal + ") Tj ET";
