@@ -183,6 +183,8 @@ internal static class DeadlineSourceScan
                     if (rawHole && i < s.Length && s[i] == '"')
                     {
                         // P1-55: C# CS8076, the hole is unclosed: the rest of the source is literal text, newlines kept.
+                        // P1-61: Hole then appends a '}' and the literal its '"', neither in the source;
+                        // see the synthetic tail statement (P1-58) above FormatClauseSelfTests.
                         Blank(from, s.Length);
                         Mark(literals, from, s.Length);
                         i = s.Length;
@@ -625,8 +627,9 @@ internal static class DeadlineSourceScan
     // value named global in scope.
     // P1-58: a one-dollar raw literal ($""" with a single-brace hole) takes the same reader path as $$: its hole is read by
     // the same rawHole branch, so a quote in its format clause leaves the hole unclosed too. That quote case is not
-    // compiled (it cannot build; P10-61 measured CS8076 for $$ only), so the shared path is stated and self-tested (the
-    // one-dollar strip and mask equal the $$ ones); a compiled probe measures the one-dollar raw format clause without a
+    // compiled (reasoned, not measured: it cannot build by the same CS8076 rule; P10-61 measured CS8076 for $$ only), so
+    // the shared path is stated and self-tested (the one-dollar strip and mask equal the $$ ones; P1-61 pins this label
+    // in FormatClauseCaller); a compiled probe measures the one-dollar raw format clause without a
     // quote ($"""{echo:ab}""" formats with "ab", and the reader ends the hole at its '}').
     // P1-58: the unclosed raw hole leaves a synthetic tail in StripCode's output: Hole appends the '}' and the literal its
     // closing '"', neither in the source (the source ends inside the format clause). The '}' only balances the hole's own
@@ -706,12 +709,22 @@ internal static class DeadlineSourceScan
 
         // P1-58: the synthetic tail: StripCode ends an unclosed raw hole with a '}' and '"' the source does not hold, and
         // that '}' does not close the member around it (MemberBody on the StripCode output is null, as raw: true is).
+        // P1-61: the tail is read from the reader, not from the fixed source text (the dropped !twoDollar.EndsWith clause
+        // held for any reader): the strip ends with '}"' while CodeMask is blank from the hole's format colon to the end,
+        // so no source character after the colon reaches the strip and the '}"' is the tail. The planted copy without the
+        // quote (a closed hole, its code after the literal kept in the mask) fails that assertion.
+        static bool TailSynthetic(string source)
+        {
+            var colon = source.IndexOf(':', StringComparison.Ordinal);
+            return colon >= 0 && StripCode(source).EndsWith("}\"", StringComparison.Ordinal) && CodeMask(source)[colon..].All(c => c is ' ' or '\n');
+        }
         var tailed = StripCode(twoDollar);
         var memberStrip = StripCode(quoted);
+        var plantedClosed = twoDollar.Replace("a\"b", "ab", StringComparison.Ordinal);
         results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
-            tailed == "var t = \"{y\n\n}\"" && !twoDollar.EndsWith("}\"", StringComparison.Ordinal) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
+            tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
                 && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null
-                ? "" : "strip '" + Shown(tailed) + "', member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "'"));
+                ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar) + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "'"));
         return results;
     }
 
