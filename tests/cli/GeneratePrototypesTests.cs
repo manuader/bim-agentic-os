@@ -5170,7 +5170,7 @@ internal static class GeneratePrototypesTests
 
         // P7-67 (ak): ConditionalReadings walks its text's brackets once (one depth++ in its comment-stripped body), so its
         // group ends and its groups cannot disagree; and the comments state the P7-66 limits as they now stand: every
-        // mention of the generic-comma sample sits beside a word saying it is pinned, the clamp is worded with the two-group
+        // mention of the generic-comma sample says it is pinned (checked by P7-69's clause check, al), the clamp is worded with the two-group
         // count and the need for a third group, and the group-end self-test's input is stated as the only kind that shows
         // the change. The comment text is read raw (line comments joined), so these checks' own literals are not counted.
         var readingsBody = System.Text.RegularExpressions.Regex.Match(tests, @"static\s+int\s+ConditionalReadings\s*\(.*?static\s+int\s+GroupReadings\s*\(",
@@ -5180,15 +5180,9 @@ internal static class GeneratePrototypesTests
             "found " + readingsBody.Success + ", depth++ count " + depthLoops.ToString(CultureInfo.InvariantCulture));
         var comments = string.Join(" ", File.ReadAllLines(Path.Combine(root, "tests", "cli", "GeneratePrototypesTests.cs"))
             .Select(l => l.Trim()).Where(l => l.StartsWith("//", StringComparison.Ordinal)).Select(l => l[2..].Trim()));
-        var genericMentions = new List<string>();
-        for (var mentionAt = comments.IndexOf("new D<int, int>()", StringComparison.Ordinal); mentionAt >= 0;
-            mentionAt = comments.IndexOf("new D<int, int>()", mentionAt + 1, StringComparison.Ordinal))
-        {
-            var window = comments[Math.Max(0, mentionAt - 120)..Math.Min(comments.Length, mentionAt + 120)];
-            if (!System.Text.RegularExpressions.Regex.IsMatch(window, @"\bpin(?:s|ned)\b")) genericMentions.Add(window);
-        }
-        Check(genericMentions.Count == 0, "P7-67 every comment naming the generic-comma sample c ? new D<int, int>() : d says it is pinned",
-            "unpinned mentions [" + string.Join(" | ", genericMentions) + "]");
+        // P7-71: P7-67's 120-character window check of the generic-comma mentions is dropped, superseded by the P7-69 clause
+        // check (GenericMentions, section 16 al), which reads the pin word only in the mention's own clause (the window took
+        // one from a nearby sentence or clause too) and fails with no mention (the window check had no floor).
         const string ClampWording = "two 16-choice groups give 165636900 readings, so three are needed";
         var clampCount = System.Text.RegularExpressions.Regex.Matches(comments, System.Text.RegularExpressions.Regex.Escape(ClampWording)).Count;
         var staleClamp = comments.Contains("at most 12870 x 12870", StringComparison.Ordinal);
@@ -5232,17 +5226,36 @@ internal static class GeneratePrototypesTests
             }
             return doubled;
         }
+        // P7-71: UnsupersededLimits finds each limit by one of three fixed anchor phrases of the note ("a , does not end the
+        // walk", "nor does a }", "a from ... in is matched as text"), each limit's text running to the next anchor. The
+        // comma and text-match limits, which P7-66 pinned rather than closed, must say pinned by P7-66 and not superseded;
+        // the } limit, closed, must say superseded by P7-66. A reworded or removed anchor fails loudly: that anchor (and
+        // the limit before it, left unbounded) is reported unmarked by name, never passed (planted below).
         static List<string> UnsupersededLimits(string note)
         {
-            var anchors = new[] { "a , does not end the walk", "nor does a }", "a from ... in is matched as text" };
+            const string Pinned = "pinned by P7-66";
+            const string Superseded = "superseded by P7-66";
+            var anchors = new[] { ("a , does not end the walk", Pinned, Superseded), ("nor does a }", Superseded, Pinned), ("a from ... in is matched as text", Pinned, Superseded) };
             var missing = new List<string>();
             for (var k = 0; k < anchors.Length; k++)
             {
-                var at = note.IndexOf(anchors[k], StringComparison.Ordinal);
-                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1], StringComparison.Ordinal) : note.Length;
-                if (at < 0 || stop < at || !note[at..stop].Contains("superseded by P7-66", StringComparison.Ordinal)) missing.Add(anchors[k]);
+                var (anchor, wanted, unwanted) = anchors[k];
+                var at = note.IndexOf(anchor, StringComparison.Ordinal);
+                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1].Item1, StringComparison.Ordinal) : note.Length;
+                if (at < 0 || stop < at || !note[at..stop].Contains(wanted, StringComparison.Ordinal) || note[at..stop].Contains(unwanted, StringComparison.Ordinal))
+                    missing.Add(anchor);
             }
             return missing;
+        }
+        // P7-71: the InQuery comment's P7-64 line (a , in the walk) is classified: its clause calls it a stated limit pinned
+        // by P7-66, not a plain statement of behaviour.
+        static bool CommaLineClassified(string comment)
+        {
+            const string Line = "a , does not stop the walk";
+            var at = comment.IndexOf(Line, StringComparison.Ordinal);
+            if (at < 0 || comment.IndexOf(Line, at + 1, StringComparison.Ordinal) >= 0) return false;
+            var clause = ClauseAround(comment, at, at + Line.Length);
+            return clause.Contains("stated limit", StringComparison.Ordinal) && clause.Contains("pinned by P7-66", StringComparison.Ordinal);
         }
         var genericPlanted = new (string Label, string Text, bool Passes)[]
         {
@@ -5278,26 +5291,55 @@ internal static class GeneratePrototypesTests
         const string OldNote = "Stated limits: a , does not end the walk (orderby a, b select !(x) stays a query), so in M(from x in xs select x, "
             + "where(0)) the where(0) is skipped; nor does a } (a query's new[] { x } holds one), so a query inside a block before the statement "
             + "makes its keyword skipped too (superseded by P7-66); a from ... in is matched as text, so an identifier named from is taken as a query's start;";
-        var marked = OldNote.Replace("is skipped;", "is skipped (superseded by P7-66: pinned);", StringComparison.Ordinal)
+        var supersededAll = OldNote.Replace("is skipped;", "is skipped (superseded by P7-66: pinned);", StringComparison.Ordinal)
             .Replace("query's start;", "query's start (superseded by P7-66: pinned);", StringComparison.Ordinal);
-        var notePlanted = new (string Label, string Text, int Missing)[]
+        var marked = OldNote.Replace("is skipped;", "is skipped (pinned by P7-66);", StringComparison.Ordinal)
+            .Replace("query's start;", "query's start (pinned by P7-66);", StringComparison.Ordinal);
+        const string CommaAnchor = "a , does not end the walk";
+        const string BlockAnchor = "nor does a }";
+        const string TextAnchor = "a from ... in is matched as text";
+        var notePlanted = new (string Label, string Text, string[] Missing)[]
         {
-            ("the P7-67-era note (only the } limit marked)", OldNote, 2),
-            ("every limit marked", marked, 0),
+            ("the P7-67-era note (only the } limit marked)", OldNote, new[] { CommaAnchor, TextAnchor }),
+            ("the P7-69-era note (the pinned comma and text-match limits called superseded)", supersededAll, new[] { CommaAnchor, TextAnchor }),
+            ("every limit marked (comma and text match pinned by P7-66, } superseded)", marked, Array.Empty<string>()),
             ("every limit marked but the } limit's anchor gone (it and the limit before it, now unbounded, reported)",
-                marked.Replace("nor does a }", "nor a }", StringComparison.Ordinal), 2),
+                marked.Replace(BlockAnchor, "nor a }", StringComparison.Ordinal), new[] { CommaAnchor, BlockAnchor }),
+            ("every limit marked but the comma anchor reworded (a comma does not end the walk)",
+                marked.Replace(CommaAnchor, "a comma does not end the walk", StringComparison.Ordinal), new[] { CommaAnchor }),
+            ("every limit marked but the text-match anchor reworded (it and the limit before it reported)",
+                marked.Replace(TextAnchor, "a from ... in is read as text", StringComparison.Ordinal), new[] { BlockAnchor, TextAnchor }),
         };
         foreach (var (label, text, missing) in notePlanted)
         {
-            var found = UnsupersededLimits(text).Count;
-            Check(found == missing, "P7-69 P7-64-note self-test: " + label + " leaves " + missing.ToString(CultureInfo.InvariantCulture) + " limit(s) unmarked",
-                "found " + found.ToString(CultureInfo.InvariantCulture));
+            var found = UnsupersededLimits(text);
+            Check(found.SequenceEqual(missing), "P7-71 P7-64-note self-test: " + label + " reports " + missing.Length.ToString(CultureInfo.InvariantCulture)
+                + " limit(s) unmarked [" + string.Join(" | ", missing) + "]", "found [" + string.Join(" | ", found) + "]");
         }
         var noteAt = comments.IndexOf("P7-64: - the seven query keywords", StringComparison.Ordinal);
         var noteEnd = noteAt < 0 ? -1 : comments.IndexOf("P7-66: - InQuery's walk", noteAt, StringComparison.Ordinal);
         var unmarked = noteAt < 0 || noteEnd < 0 ? new List<string> { "(P7-64 helper note not found)" } : UnsupersededLimits(comments[noteAt..noteEnd]);
-        Check(unmarked.Count == 0, "P7-69 the P7-64 helper note marks every stated limit P7-66 closed as superseded by P7-66",
+        Check(unmarked.Count == 0, "P7-71 the P7-64 helper note says pinned by P7-66 for its comma and text-match limits and superseded by P7-66 for its } limit",
             "unmarked [" + string.Join(" | ", unmarked) + "]");
+
+        // P7-71: the InQuery comment's P7-64 line is classified as a stated limit pinned by P7-66 (planted: the P7-69-era
+        // line stating it as behaviour fails, the classified line and a doubled line are told apart).
+        const string OldCommaLine = "P7-64: whether the text before index (an unmatched ( [ { or a ; at its depth; a , does not stop the walk, "
+            + "as a query's orderby a, b holds one), holds a from ... in clause.";
+        const string NewCommaLine = "P7-64: whether the text before index (an unmatched ( [ { or a ; at its depth; a , does not stop the walk, "
+            + "as a query's orderby a, b holds one: a stated limit, pinned by P7-66), holds a from ... in clause.";
+        var commaPlanted = new (string Label, string Text, bool Passes)[]
+        {
+            ("the P7-69-era line, stated as behaviour", OldCommaLine, false),
+            ("the line classified as a stated limit pinned by P7-66", NewCommaLine, true),
+            ("the classified line twice", NewCommaLine + " " + NewCommaLine, false),
+        };
+        foreach (var (label, text, passes) in commaPlanted)
+            Check(CommaLineClassified(text) == passes, "P7-71 InQuery comma-line self-test: " + label + (passes ? " passes" : " fails"), "");
+        var inQueryAt = comments.IndexOf("P7-64: whether the text before index", StringComparison.Ordinal);
+        var inQueryEnd = inQueryAt < 0 ? -1 : comments.IndexOf("P7-66: a ; inside a block", inQueryAt, StringComparison.Ordinal);
+        Check(inQueryAt >= 0 && inQueryEnd > inQueryAt && CommaLineClassified(comments[inQueryAt..inQueryEnd]),
+            "P7-71 the InQuery comment calls its P7-64 comma line a stated limit pinned by P7-66", "found " + (inQueryAt >= 0 && inQueryEnd > inQueryAt));
 
         // b. The one-copy ForcedRun pin through delegates, the caller's lambda, generic, qualified and method-group calls.
         const string ThirteenCall = @"var\s+r\s*=\s*ForcedRun\s*\(\s*runMethod\s*,\s*seams\s*,\s*stdout\s*,\s*null\s*,\s*null\s*,\s*stage\s*,\s*args\s*\)\s*;";
