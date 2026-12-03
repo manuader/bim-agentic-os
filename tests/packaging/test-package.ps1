@@ -3823,8 +3823,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-53 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53') "P4-36..P4-53: this script's header lists P4-31..P4-53: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-54 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54') "P4-36..P4-55: this script's header lists P4-31..P4-54: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4593,6 +4593,36 @@ try {
                 Assert ($p454NoGot -ceq $p454NoWant) "P4-54 self-test: Add-P454InlinePlant with $($p454Set.Count) sections: '$p454NoGot' (want '$p454NoWant')"
             }
         } catch { $failures.Add("P4-51 literal scope/Kept-note pin/summary throw source/one print/parse count self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-55: the P4-54 self-tests have their own try (a throw in them is a P4-54 failure, not a P4-51 one): Get-P454ReadLine
+        # on a live stack with two frames of this file picks the outermost (the script body line, not the scriptblock's);
+        # the P4-54 self-test calls and a throw planted in this try map to P4-54 (Get-P453ReadBlocks); the inline plant
+        # result variable is not $p453Inline (the name the plant text assigns). This try's one own-text read comes after the
+        # exact P4-52..P4-54 read count, so it is not in it.
+        try {
+            $p455Body = @(Get-PSCallStack)[0].ScriptLineNumber; $p455Nested = @(& {
+                    @(Get-PSCallStack)
+                })
+            $p455Own = @($p455Nested | Where-Object { $null -ne $_ -and $_.ScriptName -eq $PSCommandPath })
+            $p455Live = "own $($p455Own.Count) inner $(if ($p455Own.Count) { $p455Own[0].ScriptLineNumber - $p455Body }) read $((Get-P454ReadLine $p455Nested) - $p455Body)"
+            Assert ($p455Live -ceq 'own 2 inner 1 read 0') "P4-55 self-test: Get-P454ReadLine on a live stack with two frames of this file (a scriptblock and the script body) picks the outermost, the body line (lines relative to it): $p455Live (want own 2 inner 1 read 0)"
+            $p455Ast = (Get-P451Parse $p451Script.Text).Ast
+            # the Get-P454ReadLine calls outside function definitions and the Add-P454InlinePlant calls with a constant text
+            # (the P4-54 self-tests; the P4-53 plant passes $p451Text) sit in the P4-54 block.
+            $p455Calls = @($p455Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and ($n.GetCommandName() -ceq 'Get-P454ReadLine' -or ($n.GetCommandName() -ceq 'Add-P454InlinePlant' -and $n.CommandElements.Count -ge 2 -and $n.CommandElements[1] -is [Management.Automation.Language.StringConstantExpressionAst])) }, $true) | Where-Object { $p455Up = $_.Parent; while ($p455Up -and $p455Up -isnot [Management.Automation.Language.FunctionDefinitionAst]) { $p455Up = $p455Up.Parent }; $null -eq $p455Up } | ForEach-Object { $_.Extent.StartLineNumber } | Sort-Object)
+            $p455CallBlocks = Get-P453ReadBlocks $p455Ast $p455Calls
+            Assert ($p455CallBlocks -ceq 'P4-54 4') "P4-55: this script's P4-54 self-test calls (Get-P454ReadLine outside functions, Add-P454InlinePlant with a constant text) map to the P4-54 block: $p455CallBlocks (want P4-54 4)"
+            $p455Tries = @($p455Ast.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and $n.CatchClauses[0].Body.Extent.Text -cmatch '\$failures\.Add\("P4-54 ' }, $true))
+            $p455Throw = "tries $($p455Tries.Count)"
+            if ($p455Tries.Count -eq 1) {
+                $p455Planted = $p451Script.Text.Insert($p455Tries[0].Body.Extent.StartOffset + 1, "`n            throw 'P4-55 planted throw'")
+                $p455PlantedAst = (Get-P451Parse $p455Planted).Ast
+                $p455ThrowLines = @($p455PlantedAst.FindAll({ param($n) $n -is [Management.Automation.Language.ThrowStatementAst] -and $null -ne $n.Pipeline -and $n.Pipeline.Extent.Text -ceq "'P4-55 planted throw'" }, $true) | ForEach-Object { $_.Extent.StartLineNumber })
+                $p455Throw += " throws $($p455ThrowLines.Count) $(Get-P453ReadBlocks $p455PlantedAst $p455ThrowLines)"
+            }
+            Assert ($p455Throw -ceq 'tries 1 throws 1 P4-54 1') "P4-55 self-test: a throw planted first in this script's one try whose catch adds a P4-54 failure is attributed to P4-54: $p455Throw (want tries 1 throws 1 P4-54 1)"
+            $p455Named = @($p455Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p453Inline' }, $true)).Count
+            Assert ($p455Named -eq 0) "P4-55: no assignment of this script names `$p453Inline, the variable the inline plant text assigns (the plant result has its own name): $p455Named (want 0)"
+        } catch { $failures.Add("P4-54 read line/inline plant self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
