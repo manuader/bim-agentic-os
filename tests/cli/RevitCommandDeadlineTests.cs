@@ -2595,12 +2595,30 @@ internal static class RevitCommandDeadlineTests
     // StaleAliasWording is the P1-54 one-step limit wording P1-57 lifted. "" when that comment holds none of it.
     const string ReflectionCommentAnchor = "static readonly System.Text.RegularExpressions.Regex ReflectionToken";
     static readonly string[] StaleAliasWording = { "one step only", "a field set from such a field" };
+
+    // P1-63: the P1-60 alias self-test sources shared by the P1-60 flag checks and the P1-63 bounded-walk checks.
+    const string ThreeHopAliases = "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static readonly Type U = T; static readonly Type V = U; static readonly Type W = V; static object? M() => W.GetMethod(\"Escape\"); }\n";
+    const string AliasCycle = "\nstatic class G { static Type T => U ?? typeof(CliInputsSummary); static Type U => T; static object? M() => U.GetMethod(\"Escape\"); }\n";
+    const string UnrelatedCycle = "\nstatic class G { static Type A => B; static Type B => A; static object? M() => A.GetMethod(\"Trim\"); }\n";
     static string StaleAliasWordingProblems(string self)
     {
         var comment = CommentOver(self, ReflectionCommentAnchor);
         if (comment.Length == 0) return "no comment over ReflectionToken";
         var stale = StaleAliasWording.Where(wording => comment.Contains(wording, StringComparison.Ordinal)).ToArray();
         return stale.Length == 0 ? "" : "the comment over ReflectionNearSummary still states the lifted one-step limit ('" + string.Join("', '", stale) + "')";
+    }
+
+    // P1-63: the alias walk's pass bound. pass runs one pass over the source and says whether it added a name; the walk
+    // stops at the first pass that adds none, and "" then. A walk still adding after bound passes is named
+    // (AliasWalkUnsettled), never left running: ReflectionNearSummary gives the number of distinct words of the masked
+    // source plus one, more than a settling walk can take (each adding pass adds a new word as a name), so only a pass
+    // that reports an addition without one (a non-shrinking copy, self-tested) reaches it.
+    const string AliasWalkUnsettled = "the reflection alias walk did not settle";
+    static string AliasWalk(Func<bool> pass, int bound)
+    {
+        for (var passes = 0; passes < bound; passes++)
+            if (!pass()) return "";
+        return AliasWalkUnsettled + " within " + N(bound) + " passes";
     }
 
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
@@ -3006,30 +3024,76 @@ internal static class RevitCommandDeadlineTests
 
         // P1-60: the alias follow-ups. The P1-54 one-step wording is gone from the comment over ReflectionNearSummary
         // (P1-57 lifted it; planted copy below); a multi-hop chain, a nullable Type and an alias cycle terminate and flag;
-        // a short alias name is a bare word (fail closed); a using alias of System.Type and a Type[] are stated limits.
+        // a short alias name is a bare word (fail closed); a Type[] is a stated limit. P1-63: the using alias of
+        // System.Type is followed (its self-test moved to the P1-63 block below, flagged).
         var stale = StaleAliasWordingProblems(self);
         check(stale.Length == 0, "P1-60 stated: the comment over ReflectionNearSummary no longer states the P1-54 one-step-only alias limit", stale);
         var lf = self.ReplaceLineEndings("\n");
         var planted = lf.Replace("\n    " + ReflectionCommentAnchor, "\n    // " + StaleAliasWording[0] + "\n    " + ReflectionCommentAnchor, StringComparison.Ordinal);
-        check(planted != lf &&StaleAliasWordingProblems(planted).Length > 0, "P1-60 stale wording mutation self-test: the one-step-only wording planted back over ReflectionNearSummary is flagged", "no problem flagged");
+        check(planted != lf && StaleAliasWordingProblems(planted).Length > 0, "P1-60 stale wording mutation self-test: the one-step-only wording planted back over ReflectionNearSummary is flagged", "no problem flagged");
         foreach (var (label, extra) in new[]
         {
-            ("a three-hop Type alias chain (T from CliInputsSummary, U = T, V = U, W = V) read by reflection in another member", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static readonly Type U = T; static readonly Type V = U; static readonly Type W = V; static object? M() => W.GetMethod(\"Escape\"); }\n"),
-            ("an alias cycle through CliInputsSummary (T => U ?? typeof(CliInputsSummary), U => T) read by reflection in another member", "\nstatic class G { static Type T => U ?? typeof(CliInputsSummary); static Type U => T; static object? M() => U.GetMethod(\"Escape\"); }\n"),
+            ("a three-hop Type alias chain (T from CliInputsSummary, U = T, V = U, W = V) read by reflection in another member", ThreeHopAliases),
+            ("an alias cycle through CliInputsSummary (T => U ?? typeof(CliInputsSummary), U => T) read by reflection in another member", AliasCycle),
             ("a nullable Type field (Type?) naming CliInputsSummary read by reflection in another member", "\nstatic class G { static readonly Type? T = typeof(CliInputsSummary); static object? M() => T!.GetMethod(\"Escape\"); }\n"),
             ("limit, bare word: a short alias name T also matches an unrelated type parameter T next to reflection in another type (fail closed)", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); }\nstatic class H { static object? N<T>() => typeof(T).GetMethod(\"Trim\"); }\n"),
         })
             check(EscapeDirectProblems(cliProgram, self + extra).Length > 0, "P1-60 reflection alias mutation self-test: " + label + " is flagged", "no problem flagged");
         foreach (var (label, extra) in new[]
         {
-            ("an alias cycle that never names CliInputsSummary (A => B, B => A) read by reflection", "\nstatic class G { static Type A => B; static Type B => A; static object? M() => A.GetMethod(\"Trim\"); }\n"),
+            ("an alias cycle that never names CliInputsSummary (A => B, B => A) read by reflection", UnrelatedCycle),
             ("control for the bare-word limit: the unrelated type parameter T alone, with no alias named T", "\nstatic class H { static object? N<T>() => typeof(T).GetMethod(\"Trim\"); }\n"),
-            ("limit, using alias: a field typed by a using alias of System.Type (using RT = System.Type; RT T) is not followed", "\nusing RT = System.Type;\nstatic class G { static readonly RT T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
             ("limit, array: a Type[] field holding typeof(CliInputsSummary) is not followed", "\nstatic class G { static readonly Type[] Ts = [typeof(CliInputsSummary)]; static object? M() => Ts[0].GetMethod(\"Escape\"); }\n"),
         })
         {
             var unrelated = EscapeDirectProblems(cliProgram, self + extra);
             check(unrelated.Length == 0, "P1-60 reflection alias self-test: " + label + " is not flagged", unrelated);
+        }
+
+        // P1-63: the alias follow-ups. The walk is bounded (AliasWalk): the three-hop chain and both cycles settle inside
+        // the bound (their problem, if any, is the reflection, not AliasWalkUnsettled), and a planted non-shrinking pass
+        // (one that always reports an addition) is named instead of hanging. ReflectionNearSummary runs its walk through
+        // AliasWalk (static pin).
+        foreach (var (label, extra) in new[] { ("the three-hop Type alias chain", ThreeHopAliases), ("the alias cycle through CliInputsSummary", AliasCycle), ("the alias cycle that never names CliInputsSummary", UnrelatedCycle) })
+        {
+            var walked = EscapeDirectProblems(cliProgram, self + extra);
+            check(!walked.Contains(AliasWalkUnsettled, StringComparison.Ordinal), "P1-63 bounded alias walk self-test: " + label + " settles within the pass bound", walked);
+        }
+        var nonShrinking = AliasWalk(() => true, 64);
+        check(nonShrinking.Contains(AliasWalkUnsettled, StringComparison.Ordinal) && AliasWalk(() => false, 1).Length == 0,
+            "P1-63 bounded alias walk mutation self-test: a planted non-shrinking pass (always reports an addition) is named after the bound, a settling one is not", nonShrinking);
+        var reflectionCode = MemberText(StripCode(lf), "static string ReflectionNearSummary(string source)");
+        check(System.Text.RegularExpressions.Regex.IsMatch(reflectionCode, @"\bAliasWalk\s*\(") && !System.Text.RegularExpressions.Regex.IsMatch(reflectionCode, @"\bfor\s*\(\s*var\s+added\b"),
+            "P1-63 static: ReflectionNearSummary walks its aliases through the bounded AliasWalk (no unbounded for (var added ..) loop)", reflectionCode.Length == 0 ? "member not found" : "no AliasWalk call, or the unbounded loop is back");
+        // A using alias of Type (using RT = System.Type; and its Type, global::System.Type and global using spellings)
+        // feeds the Type spellings TypeDeclared reads, so a field typed by it is followed; a using alias of another type
+        // is not.
+        foreach (var (label, extra) in new[]
+        {
+            ("a field typed by a using alias of System.Type (using RT = System.Type; RT T) read by reflection in another member", "\nusing RT = System.Type;\nstatic class G { static readonly RT T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("a field typed by a using alias of Type (using RT = Type; RT? T) read by reflection in another member", "\nusing RT = Type;\nstatic class G { static readonly RT? T = typeof(CliInputsSummary); static object? M() => T!.GetMethod(\"Escape\"); }\n"),
+            ("a property typed by a global using alias of global::System.Type read by reflection in another member", "\nglobal using RT = global::System.Type;\nstatic class G { static RT T => typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+        })
+            check(EscapeDirectProblems(cliProgram, self + extra).Length > 0, "P1-63 reflection alias mutation self-test: " + label + " is flagged", "no problem flagged");
+        // A Type[] beside the [..] collection expression: brace-initialised and new-array forms are not followed either
+        // (stated limit, as for [..]); a broken chain (W = X, X unrelated to CliInputsSummary) is not flagged.
+        foreach (var (label, extra) in new[]
+        {
+            ("limit, array: a brace-initialised Type[] field ({ typeof(CliInputsSummary) }) is not followed", "\nstatic class G { static readonly Type[] Ts = { typeof(CliInputsSummary) }; static object? M() => Ts[0].GetMethod(\"Escape\"); }\n"),
+            ("limit, array: a new Type[] { .. } field holding typeof(CliInputsSummary) is not followed", "\nstatic class G { static readonly Type[] Ts = new Type[] { typeof(CliInputsSummary) }; static object? M() => Ts[0].GetMethod(\"Escape\"); }\n"),
+            ("limit, array: a new[] { .. } Type[] field holding typeof(CliInputsSummary) is not followed", "\nstatic class G { static readonly Type[] Ts = new[] { typeof(CliInputsSummary) }; static object? M() => Ts[0].GetMethod(\"Escape\"); }\n"),
+            ("control, broken chain: W = X with X unrelated (T from CliInputsSummary unused) read by reflection", "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static readonly Type X = typeof(string); static readonly Type W = X; static object? M() => W.GetMethod(\"Trim\"); }\n"),
+            ("control, using alias of another type: a field typed by using RS = System.String naming CliInputsSummary", "\nusing RS = System.String;\nstatic class G { static readonly RS T = nameof(CliInputsSummary); static object? M() => T.GetType().GetMethod(\"Trim\"); }\n"),
+        })
+        {
+            var unrelated = EscapeDirectProblems(cliProgram, self + extra);
+            check(unrelated.Length == 0, "P1-63 reflection alias self-test: " + label + " is not flagged", unrelated);
+        }
+        // The stale-wording pin also refuses a reworded one-step limit (StaleAliasReworded), planted over ReflectionToken.
+        foreach (var reworded in new[] { "only one alias step is followed", "aliases are followed a single step", "one-hop aliases only" })
+        {
+            var plantedReworded = lf.Replace("\n    " + ReflectionCommentAnchor, "\n    // " + reworded + "\n    " + ReflectionCommentAnchor, StringComparison.Ordinal);
+            check(plantedReworded != lf && StaleAliasWordingProblems(plantedReworded).Length > 0, "P1-63 stale wording mutation self-test: a reworded one-step limit ('" + reworded + "') planted over ReflectionNearSummary is flagged", "no problem flagged");
         }
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
