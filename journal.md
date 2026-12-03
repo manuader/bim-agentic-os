@@ -2768,3 +2768,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - NOT MERGED: no independent review possible under the usage limit; nothing on main changed this relay. Worktrees removed; branches relay345-P6-71/P4-55/P10-80 on origin.
 - CLOSE a) 0 tasks merged (3 branches pushed, pending review) b) **subagents in flight: 0** c) no session doc/HANDOFF on main (left to the integrating relay) d) STATUS + OWNER-TODO updated e) LOCK released 2026-12-03T16:49:56Z.
 **NEXT STEP:** next relay (after the usage limit resets): check CI 47149105335 for relay345-P4-55 (rerun if infra; else 3 attempts budget, 0 used), then independent read-only review of relay345-P6-71 (tests/cad/MinsertEzdxfTests.cs), relay345-P4-55 (tests/packaging/test-package.ps1), relay345-P10-80 (tests/mcp/RepeatedEnvelopeKeyTests.cs), integration branch on main 77bf1d02 with board/features/ATTEMPTS/session doc/HANDOFF, CI green, fast-forward. P10-80 gaps (from worker): naive 22 vs regex 59 pinned only as differ; SecondArgumentCalls counts ( [ { depth only (generic F<a,b> fails closed) and skips text starting 'string '; reworded comment unpinned. Then continue oldest-touched: P3-69/P3-70, P7-70/P7-73, one of P1-63/P1-64/P1-65.
+
+## Relay346
+- 2026-12-03T16:53:05Z lock taken (session_014pxpsT19yqHjMiBatopMDc relay346; was FREE, relay345 released 2026-12-03T16:49:56Z)
