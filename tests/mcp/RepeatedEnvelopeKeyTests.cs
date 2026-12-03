@@ -899,16 +899,11 @@ internal static class RepeatedEnvelopeKeyTests
     // P10-74: stated limit, planted: with n $ a run of 2n or more { (not valid C#: at most n - 1 text braces may precede
     // a hole) opens one hole like any run of n or more, and a closing run of 2n closes it on its first n and leaves n as
     // text; a single-$ raw {{ is read as text (an even run), planted alone and before a single { that opens a cut hole.
+    // P10-78: the literals are walked by LiteralSpans.
     internal static string? HoleCut(string code)
     {
-        for (var at = 0; at < code.Length; at++)
-        {
-            var c = code[at];
-            if (c != '"' && c != '\'') continue;
-            var end = LiteralEnd(code, at);
-            if (c == '"' && InterpolatedCut(code, at, end) is { } cut) return cut;
-            at = end - 1;
-        }
+        foreach (var span in LiteralSpans(code))
+            if (code[span.Start] == '"' && InterpolatedCut(code, span.Start, span.End) is { } cut) return cut;
         return null;
     }
 
@@ -988,13 +983,27 @@ internal static class RepeatedEnvelopeKeyTests
 
     // P10-78: the text of the method whose signature is signature in code, from the signature to its body's matching
     // close brace (or, expression-bodied, its ;), braces counted outside the literals LiteralSpans walks, so the end
-    // does not depend on indentation (red: still the four-space close-brace locator). "" when not found.
+    // does not depend on indentation (planted: tab, eight-space and expression bodies). "" when not found.
     internal static string MethodBody(string code, string signature)
     {
         var from = code.IndexOf(signature, StringComparison.Ordinal);
         if (from < 0) return "";
-        var to = code.IndexOf("\n    }", from, StringComparison.Ordinal);
-        return to < 0 ? "" : code[from..to];
+        var spans = LiteralSpans(code);
+        var next = 0;
+        var depth = 0;
+        for (var at = from + signature.Length; at < code.Length; at++)
+        {
+            while (next < spans.Count && spans[next].End <= at) next++;
+            if (next < spans.Count && spans[next].Start <= at)
+            {
+                at = spans[next].End - 1;
+                continue;
+            }
+            if (code[at] == '{') depth++;
+            else if (code[at] == '}' && --depth == 0) return code[from..(at + 1)];
+            else if (code[at] == ';' && depth == 0) return code[from..(at + 1)];
+        }
+        return "";
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
@@ -1043,18 +1052,21 @@ internal static class RepeatedEnvelopeKeyTests
 
     // P10-68: the statement starts of code, found once per source: just after each ;, { or } outside a literal
     // (literals skipped by LiteralEnd, CodeOf's grammar), in increasing order.
+    // P10-78: the literals are walked by LiteralSpans (StatementStartScan keeps its own walk as the reference).
     internal static int[] StatementStarts(string code)
     {
         var starts = new List<int>();
+        var spans = LiteralSpans(code);
+        var next = 0;
         for (var at = 0; at < code.Length; at++)
         {
-            var c = code[at];
-            if (c == '"' || c == '\'')
+            if (next < spans.Count && spans[next].Start == at)
             {
-                at = LiteralEnd(code, at) - 1;
+                at = spans[next].End - 1;
+                next++;
                 continue;
             }
-            if (Array.IndexOf(StatementEnds, c) >= 0) starts.Add(at + 1);
+            if (Array.IndexOf(StatementEnds, code[at]) >= 0) starts.Add(at + 1);
         }
         return starts.ToArray();
     }
@@ -1303,20 +1315,42 @@ internal static class RepeatedEnvelopeKeyTests
             if (c == '(') depth++;
             else if (c == ')' && --depth == 0) break;
         }
-        if (at >= code.Length) return false;
-        for (at++; at < code.Length && char.IsWhiteSpace(code[at]); at++) { }
+        return BodyAfterClose(code, at);
+    }
+
+    // P10-78: the token after the close paren at close (whitespace skipped) is a body {, => or ;; false when close is past
+    // the end. Shared by BodyFollows and BodyFollowsBySpans.
+    static bool BodyAfterClose(string code, int close)
+    {
+        if (close >= code.Length) return false;
+        var at = close + 1;
+        while (at < code.Length && char.IsWhiteSpace(code[at])) at++;
         if (at >= code.Length) return false;
         return code[at] == '{' || code[at] == ';' || (code[at] == '=' && at + 1 < code.Length && code[at + 1] == '>');
     }
 
-    // P10-78: BodyFollows read through LiteralSpans (spans of the whole code), the reference its own walker is compared
-    // with (red: not yet walked).
+    // P10-78: BodyFollows read through LiteralSpans (spans is LiteralSpans of the whole code): the reference BodyFollows'
+    // own local walk from open is compared with at every bare Start paren outside a literal of the start-form snippets.
+    // BodyFollows keeps its own walk (stated): it starts at a paren mid-code, where reading spans would mean walking the
+    // code from 0 for each match.
     internal static bool BodyFollowsBySpans(string code, List<(int Start, int End)> spans, int open)
     {
-        _ = code;
-        _ = spans;
-        _ = open;
-        return false;
+        if (open < 0) return false;
+        var depth = 0;
+        var next = 0;
+        var at = open;
+        for (; at < code.Length; at++)
+        {
+            while (next < spans.Count && spans[next].End <= at) next++;
+            if (next < spans.Count && spans[next].Start <= at)
+            {
+                at = spans[next].End - 1;
+                continue;
+            }
+            if (code[at] == '(') depth++;
+            else if (code[at] == ')' && --depth == 0) break;
+        }
+        return BodyAfterClose(code, at);
     }
 
     // P10-62: the index just after the literal whose opening quote is at start, by DocUpdateLinkTests.CodeOf's grammar.
