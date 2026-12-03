@@ -3826,8 +3826,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-54 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54') "P4-36..P4-55: this script's header lists P4-31..P4-54: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-55 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55') "P4-36..P4-56: this script's header lists P4-31..P4-55: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4617,16 +4617,32 @@ try {
             $p455CallBlocks = Get-P453ReadBlocks $p455Ast $p455Calls
             Assert ($p455CallBlocks -ceq 'P4-54 4') "P4-55: this script's P4-54 self-test calls (Get-P454ReadLine outside functions, Add-P454InlinePlant with a constant text) map to the P4-54 block: $p455CallBlocks (want P4-54 4)"
             $p455Tries = @($p455Ast.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and $n.CatchClauses[0].Body.Extent.Text -cmatch '\$failures\.Add\("P4-54 ' }, $true))
-            $p455Throw = "tries $($p455Tries.Count)"
+            $p455Throw = "tries $($p455Tries.Count)"; $p456Run = 'not run'
             if ($p455Tries.Count -eq 1) {
                 $p455Planted = $p451Script.Text.Insert($p455Tries[0].Body.Extent.StartOffset + 1, "`n            throw 'P4-55 planted throw'")
                 $p455PlantedAst = (Get-P451Parse $p455Planted).Ast
                 $p455ThrowLines = @($p455PlantedAst.FindAll({ param($n) $n -is [Management.Automation.Language.ThrowStatementAst] -and $null -ne $n.Pipeline -and $n.Pipeline.Extent.Text -ceq "'P4-55 planted throw'" }, $true) | ForEach-Object { $_.Extent.StartLineNumber })
                 $p455Throw += " throws $($p455ThrowLines.Count) $(Get-P453ReadBlocks $p455PlantedAst $p455ThrowLines)"
+                # P4-56 self-test: the try taken from the planted copy (the throw first) runs as a scriptblock against a
+                # local $failures list (this script's list is untouched) and its catch adds one failure starting 'P4-54 '.
+                $p456Tries = @($p455PlantedAst.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and $n.CatchClauses[0].Body.Extent.Text -cmatch '\$failures\.Add\("P4-54 ' }, $true))
+                $p456Run = "tries $($p456Tries.Count)"
+                if ($p456Tries.Count -eq 1) {
+                    $p456Before = $failures.Count
+                    $p456Failures = @(& { $failures = [Collections.Generic.List[string]]::new(); & ([scriptblock]::Create($p456Tries[0].Extent.Text)); $failures })
+                    $p456Run += " failures $($p456Failures.Count) P4-54 $(@($p456Failures | Where-Object { $_ -clike 'P4-54 *P4-55 planted throw*' }).Count) own added $($failures.Count - $p456Before)"
+                }
             }
             Assert ($p455Throw -ceq 'tries 1 throws 1 P4-54 1') "P4-55 self-test: a throw planted first in this script's one try whose catch adds a P4-54 failure is attributed to P4-54: $p455Throw (want tries 1 throws 1 P4-54 1)"
-            $p455Named = @($p455Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p453Inline' }, $true)).Count
+            Assert ($p456Run -ceq 'tries 1 failures 1 P4-54 1 own added 0') "P4-56 self-test: the P4-54 self-test try taken from the planted copy and run with its planted throw adds one failure starting 'P4-54 ': $p456Run (want tries 1 failures 1 P4-54 1 own added 0)"
+            # P4-56: the $p453Inline assignment count of a parsed script; this script has none and a planted copy carrying
+            # the inline plant (Add-P454InlinePlant, whose text assigns $p453Inline) has one, so the pin can fail.
+            $p456NamedOf = { param($Ast) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p453Inline' }, $true)).Count }
+            $p455Named = & $p456NamedOf $p455Ast
             Assert ($p455Named -eq 0) "P4-55: no assignment of this script names `$p453Inline, the variable the inline plant text assigns (the plant result has its own name): $p455Named (want 0)"
+            $p456Plant = Add-P454InlinePlant $p451Script.Text @(Get-P451Sections $p455Ast)
+            $p456Named = "$($p456Plant.Error)|$(if ($p456Plant.Error -ceq '') { & $p456NamedOf (Get-P451Parse $p456Plant.Text).Ast })"
+            Assert ($p456Named -ceq '|1') "P4-56 self-test: a planted copy with the inline plant's `$p453Inline = assignment makes the `$p455Named pin count 1: '$p456Named' (want '|1')"
         } catch { $failures.Add("P4-54 read line/inline plant self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
