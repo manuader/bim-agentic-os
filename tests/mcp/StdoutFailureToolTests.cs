@@ -379,6 +379,12 @@ internal static class StdoutFailureToolTests
     //      self-test re-indents only the anchor line (the P5-55 re-indent, the mutant, moved the next line too). The
     //      first-token rule alone refuses a '# ' comment line for section 9, so the P5-54 section 9 stand-in mutant turns
     //      off both rules (raw read, any token; self-test: the raw read alone still reds it).
+    //      P5-57: Plant fails an empty anchor as 'not planted' (self-test on an empty workflow text), not by throwing;
+    //      a setting after '&&' or a pipe is refused like ';' (planted self-tests beside it). The section-d markers are
+    //      read by one helper, SectionD, for the inline read and Declarations. Stated: the 125-column limit is pinned on
+    //      the headers only; section d's code and Check-message lines are not width-pinned. The P5-51 comment plant sits
+    //      before jobs:, outside every job block. The column-0-only mutant is the indentedComments flag of NonCommentLines
+    //      (false keeps an indented comment), so NonCommentLines stays the one comment-line filter (pinned).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -561,14 +567,16 @@ internal static class StdoutFailureToolTests
             }
             // P5-55 a: the one comment-line filter of section d, lifted out of Reach and self-tested below: a line whose
             // first non-blank character is '#' is a comment (a column-0 '#', an indented YAML comment and a shell '#' line
-            // inside a run: | scalar alike, stated); a '#' after content on a line is kept.
-            static string NonCommentLines(string text) => string.Join("\n", text.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
+            // inside a run: | scalar alike, stated); a '#' after content on a line is kept. P5-57: indentedComments false is
+            // the self-test mutant (only column-0 '#' lines dropped, an indented comment kept), a flag, not a second filter.
+            static string NonCommentLines(string text, bool indentedComments = true) =>
+                string.Join("\n", text.Split('\n').Where(line => !(indentedComments ? line.TrimStart() : line).StartsWith('#')));
             // P5-55 b: a plant must change ci.yml text (the anchor found once, the result different); "" otherwise, reported
             // as '<label> not planted' (an anchor whose indentation moved is not found). P5-56: every ci.yml plant of section
-            // d goes through Plant and names its PlantLabel.
+            // d goes through Plant and names its PlantLabel. P5-57: an empty anchor is not planted (no Count over "").
             static string Plant(string workflow, string from, string to)
             {
-                if (Count(workflow, from) != 1) return "";
+                if (from.Length == 0 || Count(workflow, from) != 1) return "";
                 var planted = workflow.Replace(from, to, StringComparison.Ordinal);
                 return planted == workflow ? "" : planted;
             }
@@ -807,12 +815,18 @@ internal static class StdoutFailureToolTests
             // P5-55 a: NonCommentLines is one named helper of section d, declared before Reach (not inside its body).
             // P5-56: read on the declarations: the 12-space static local function lines of section d, in order (a line read,
             // not a C# parse, stated); Reach's own locals sit at 16 spaces, so a copy inside its body is not listed.
-            static string[] Declarations(string source)
+            // P5-57: the section-d boundary markers are written once, here; Declarations and the inline sectionD read them.
+            static string SectionD(string source)
             {
                 var at = source.IndexOf("        // ---- d. P5-43", StringComparison.Ordinal);
                 var end = at < 0 ? -1 : source.IndexOf("        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check", at, StringComparison.Ordinal);
-                if (end < 0) return Array.Empty<string>();
-                return source[at..end].Split('\n').Where(line => line.StartsWith("            static ", StringComparison.Ordinal) && line.Contains('('))
+                return end < 0 ? "" : source[at..end];
+            }
+            static string[] Declarations(string source)
+            {
+                var section = SectionD(source);
+                if (section.Length == 0) return Array.Empty<string>();
+                return section.Split('\n').Where(line => line.StartsWith("            static ", StringComparison.Ordinal) && line.Contains('('))
                     .Select(line => line[..line.IndexOf('(')].Split(' ').Last()).ToArray();
             }
             var declared = Declarations(here);
@@ -876,9 +890,7 @@ internal static class StdoutFailureToolTests
 
             // P5-56 b: the plants of section d go through Plant (no ad-hoc ci.Replace or Append plant left), and Reach's
             // comment-flag read has a specific name.
-            var sectionAt = here.IndexOf("        // ---- d. P5-43", StringComparison.Ordinal);
-            var sectionEnd = sectionAt < 0 ? -1 : here.IndexOf("        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check", sectionAt, StringComparison.Ordinal);
-            var sectionD = sectionEnd < 0 ? "" : here[sectionAt..sectionEnd];
+            var sectionD = SectionD(here);
             Check(sectionD.Length > 0 && Count(sectionD, "ci.Re" + "place(") == 0 && Count(sectionD, "Ap" + "pend(") == 0
                 && Count(sectionD, "workflow.Re" + "place(from, to, StringComparison.Ordinal)") == 1,
                 "P5-56: every ci.yml plant of section d goes through Plant (one workflow.Replace, no ci.Re" + "place or Ap" + "pend plant left) | ci.Re"
@@ -888,12 +900,11 @@ internal static class StdoutFailureToolTests
                 "P5-56: Reach's local comment-flag read is named ReadByCommentFlag (no local named Re" + "ad left)");
 
             // P5-56 c: the NonCommentLines self-test has a mutant that keeps a comment line (only column-0 '#' dropped).
-            static string KeepIndentedComments(string text) => string.Join("\n", text.Split('\n').Where(line => !line.StartsWith('#')));
             const string CommentsDropped = "jobs:\n  plant-job:\n    steps:\n      - run: |\n          echo kept # after content\n";
-            Check(NonCommentLines(CommentPlant) == CommentsDropped && KeepIndentedComments(CommentPlant) != CommentsDropped
-                && KeepIndentedComments(CommentPlant).Contains("\n    # indented comment\n", StringComparison.Ordinal),
+            Check(NonCommentLines(CommentPlant) == CommentsDropped && NonCommentLines(CommentPlant, indentedComments: false) != CommentsDropped
+                && NonCommentLines(CommentPlant, indentedComments: false).Contains("\n    # indented comment\n", StringComparison.Ordinal),
                 "P5-56: NonCommentLines mutant: a filter that drops only column-0 '#' lines keeps the indented comment line, so the P5-55"
-                + " self-test condition reds on it | mutant " + JsonSerializer.Serialize(KeepIndentedComments(CommentPlant)));
+                + " self-test condition reds on it | mutant " + JsonSerializer.Serialize(NonCommentLines(CommentPlant, indentedComments: false)));
 
             // P5-56 d: the header states these rules.
             Check(p541.Contains("P5-56: HasSetting matches the setting only as the first token of its line", StringComparison.Ordinal)
