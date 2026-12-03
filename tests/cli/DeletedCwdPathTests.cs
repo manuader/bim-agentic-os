@@ -899,9 +899,10 @@ internal static class DeletedCwdPathTests
     // P10-51: the parameter list pattern (after the opening parenthesis, through the closing one), shared with LockVerbs47
     // (P10-53: renamed from the P10-49 name to its P10-51 name; the interpolated string default limit above applies to both).
     // P10-79: a verbatim literal opens at @" or @$" (and $@" through the $ read as a plain character), so the @$ order is read
-    // as verbatim (a backslash is text), as Condition73 reads it (PlaceholderSelfTest79); a verbatim literal left unclosed
-    // falls back to reading its @ as a plain character and its quote as a regular literal.
-    const string Parameters51 = @"(?>(?<q>""{3,})[\s\S]*?\k<q>|@\$?""(?:[^""]|"""")*""|""(?:[^""\\\n]|\\.)*""|'(?:[^'\\\n]|\\.)*'|[^()""']|\((?<d>)|\)(?<-d>))*(?(d)(?!))\)";
+    // as verbatim (a backslash is text), as Condition73 reads it (PlaceholderSelfTest79). Its closing quote may not be
+    // followed by another quote (else a doubled quote could close it by backtracking), so a verbatim literal left unclosed
+    // falls back to reading its @ as a plain character and its quote as a regular literal (planted in PlaceholderWiring77).
+    const string Parameters51 = @"(?>(?<q>""{3,})[\s\S]*?\k<q>|@\$?""(?:[^""]|"""")*""(?!"")|""(?:[^""\\\n]|\\.)*""|'(?:[^'\\\n]|\\.)*'|[^()""']|\((?<d>)|\)(?<-d>))*(?(d)(?!))\)";
     static readonly System.Text.RegularExpressions.Regex Declaration45 = new(@"\bPathProblem\s*\(" + Parameters51 + @"\s*\{", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     static string? FilterProblem41(string source)
