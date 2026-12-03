@@ -3413,10 +3413,11 @@ static class MirrorDriftLoopChecks
     // DefaultThreadCurrentCulture and DefaultThreadCurrentUICulture, then '=' that is not '==' or '=>'. Stated: a set
     // through a method (Thread.CurrentThread.SetCulture-like APIs, reflection) or an alias is not read.
     // P2-60: compound sets too: the entry pattern reads '??=' and every other compound assignment ('+=', '<<=' and the
-    // rest, which no CultureInfo property compiles with); the own pattern reads a CultureInfo.CurrentCulture '??='
-    // only.
-    // P2-61: stated: a deconstruction set ('(CultureInfo.CurrentCulture, x) = ...', any receiver) is read by neither
-    // pattern (no '=' right after the property); a self-test plants two and reads zero.
+    // rest, which no CultureInfo property compiles with); the own pattern reads one compound set only, a
+    // CultureInfo.CurrentCulture '??='.
+    // P2-61: stated: a deconstruction set ('(CultureInfo.CurrentCulture, x) = ...' or
+    // '(x, Thread.CurrentThread.CurrentUICulture) = ...', any receiver, any slot) is read by neither pattern (no '='
+    // right after the property); a self-test plants the two (MacEntryCultureDeconstructions, P2-62) and reads zero.
     const string MacOwnCultureSetPattern = @"CultureInfo\.CurrentCulture\s*(?:\?\?)?=(?!=)";
     const string MacEntryCultureSetPattern = @"\b(?:DefaultThread)?Current(?:UI)?Culture\s*(?:\?\?|<<|>>>?|[-+*/%&|^])?=(?![=>])";
 
@@ -3447,6 +3448,13 @@ static class MirrorDriftLoopChecks
         "while (CultureInfo.Current" + "UICulture==x) { }", "var g = info.Current" + "Culture;", "public CultureInfo Current" + "UICulture => x;", "x = info.Current" + "UICulture??y;",
     };
 
+    // P2-62: the planted deconstruction culture sets (a CultureInfo receiver first, a thread receiver second) that
+    // neither culture-set pattern reads; the pattern header quotes each one's form ('(...) = ...').
+    static readonly string[] MacEntryCultureDeconstructions =
+    {
+        "(CultureInfo.Current" + "Culture, x) = (c, y);", "(x, Thread.CurrentThread.Current" + "UICulture) = (y, c);",
+    };
+
     // P2-60: inline copies of a culture-set regex in code, found by the text every such regex has after its property
     // name ('Culture' then the white-space class): Verbatim as a verbatim or raw string spells it, Regular as a regular
     // (non-verbatim) string does, its backslash doubled. Stated limit: a copy split by concatenation at that point, or
@@ -3459,8 +3467,8 @@ static class MirrorDriftLoopChecks
 
     // P2-59: Program.cs' current-culture sets through MacEntryCultureSetPattern (the live count and its self-tests call
     // this, pattern left at the field; a self-test hands it an edited copy). Fails closed: when the pattern does not
-    // read the planted kinds once each and the planted non-sets not at all, it reads -1, which the zero pin never
-    // equals.
+    // read the planted kinds once each and the planted non-sets not at all, it reads -1, which the zero
+    // pin never equals.
     // P2-60: the gate reads its own plants (MacEntryCultureGateSets, MacEntryCultureGateNotSets), not the self-tests'.
     static int MacEntryCultureSets(string code, string pattern = MacEntryCultureSetPattern)
     {
@@ -3501,21 +3509,59 @@ static class MirrorDriftLoopChecks
     }
 
     // P2-61: the 1-based numbers of the comment lines past 120 characters in every comment block (consecutive lines
-    // whose text starts with '//') that names P2-60 or P2-61 anywhere in it.
-    static int[] MacWideTaggedComments(string raw)
+    // whose text starts with '//') that names P2-60 or P2-61 anywhere in it. P2-62: or P2-62 (MacCommentTags), read
+    // through MacTaggedCommentLines; tagged blocks only, an untagged block is not read.
+    static int[] MacWideTaggedComments(string raw) => MacTaggedCommentLines(raw).Where(x => x.Line.Length > 120).Select(x => x.Number).ToArray();
+
+    // P2-62: the tags that put a comment block under the width and one-word-line pins.
+    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62" };
+
+    // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
+    // that names one of MacCommentTags anywhere in it.
+    static (int Number, string Line)[] MacTaggedCommentLines(string raw)
     {
         var lines = raw.Replace("\r\n", "\n").Split('\n');
-        var wide = new List<int>();
+        var tagged = new List<(int Number, string Line)>();
         var i = 0;
         while (i < lines.Length)
         {
             var end = i;
             while (end < lines.Length && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal)) end++;
-            var tagged = lines[i..end].Any(x => x.Contains("P2-60", StringComparison.Ordinal) || x.Contains("P2-61", StringComparison.Ordinal));
-            if (tagged) wide.AddRange(Enumerable.Range(i, end - i).Where(x => lines[x].Length > 120).Select(x => x + 1));
+            var named = lines[i..end].Any(x => MacCommentTags.Any(tag => x.Contains(tag, StringComparison.Ordinal)));
+            if (named) tagged.AddRange(Enumerable.Range(i, end - i).Select(x => (x + 1, lines[x])));
             i = Math.Max(end, i + 1);
         }
-        return wide.ToArray();
+        return tagged.ToArray();
+    }
+
+    // P2-62: the 1-based numbers of the one-word comment lines (a wrap tail such as 'only.': the text after '//' is a
+    // single word, no white space in it) in the tagged comment blocks (MacTaggedCommentLines).
+    static int[] MacOneWordTails(string raw)
+    {
+        static bool OneWord(string text) => text.Length > 0 && !text.Any(char.IsWhiteSpace);
+        return MacTaggedCommentLines(raw).Where(x => OneWord(x.Line.TrimStart()[2..].Trim())).Select(x => x.Number).ToArray();
+    }
+
+    // P2-62: a comment block (as MacCommentAbove returns it) as one line of text: each line's leading '//' dropped and
+    // the lines joined by one space, so a quoted form wrapped across two lines is still found.
+    static string MacCommentText(string block) => string.Join(" ", block.Split('\n').Select(x => x.TrimStart('/').Trim()));
+
+    // P2-62: the planted culture-set kinds (MacEntryCultureSetKinds' form) a check name does not mention: a set on
+    // CultureInfo or with no receiver is named by its bare property (no '.' or letter right before it), a set on an
+    // instance by receiver and property (Thread.CurrentThread.CurrentCulture), a compound set by receiver, property and
+    // quoted operator (CultureInfo.CurrentCulture '??='); a plant read as no set is returned too.
+    static string[] MacKindsUnnamed(string name, IEnumerable<string> plants)
+    {
+        return plants.Where(plant =>
+        {
+            var set = System.Text.RegularExpressions.Regex.Match(plant, @"^\s*((?:\w+\.)*)((?:DefaultThread)?Current(?:UI)?Culture)\s*(\?\?|<<|>>>?|[-+*/%&|^])?=(?![=>])");
+            var receiver = set.Groups[1].Value.TrimEnd('.');
+            var property = set.Groups[2].Value;
+            var mention = set.Groups[3].Success ? receiver + (receiver.Length > 0 ? "." : "") + property + " '" + set.Groups[3].Value + "='"
+                : receiver.Length == 0 || receiver == "CultureInfo" ? property : receiver + "." + property;
+            var named = System.Text.RegularExpressions.Regex.IsMatch(name, @"(?<![\w.])" + System.Text.RegularExpressions.Regex.Escape(mention) + @"(?!\w)");
+            return !set.Success || !named;
+        }).ToArray();
     }
 
     // P2-61: the comment block (consecutive '//' lines, trimmed, joined by '\n') right above the first line of raw that
@@ -4188,8 +4234,8 @@ static class MirrorDriftLoopChecks
             "entry=[" + string.Join(",", compoundEntry.Select(x => MacNumber(x))) + "] own=[" + string.Join(",", compoundOwn.Select(x => MacNumber(x))) + "] not_entry=" + MacNumber(notEntry) + " not_own=" + MacNumber(notOwn));
 
         // P2-60: MacEntryCultureSets' gate reads its own plants (MacEntryCultureGateSets, MacEntryCultureGateNotSets),
-        // one per kind and disjoint from the self-test plants (MacEntryCultureSetKinds, MacEntryCultureNotSets), not
-        // those.
+        // one per kind and disjoint from the self-test plants (MacEntryCultureSetKinds, MacEntryCultureNotSets), and
+        // not the self-test plants themselves.
         var gateUsesOwn = Count(loop, "MacEntryCultureGateSets" + ".All(") == 1 && Count(loop, "MacEntryCultureGateNotSets" + ".All(") == 1;
         var gateUsesTests = Count(loop, "MacEntryCultureSetKinds" + ".All(") + Count(loop, "MacEntryCultureNotSets" + ".All(");
         var gateDisjoint = !MacEntryCultureGateSets.Intersect(MacEntryCultureSetKinds, StringComparer.Ordinal).Any() && !MacEntryCultureGateNotSets.Intersect(MacEntryCultureNotSets, StringComparer.Ordinal).Any();
@@ -4227,22 +4273,24 @@ static class MirrorDriftLoopChecks
             "static pin self-test (P2-60): the char-copy pin finds a copy of the char-literal loop condition written with the quote on the left of '!=' (planted), and this file's code keeps one (MacCharLiteralEnd's)",
             "reversed=" + MacNumber(reversed) + " live=" + MacNumber(MacCharCopies(loop)));
 
-        // P2-60: the MacBareReturns doc comment is at the file's comment width (no line past 120 characters), and the
+        // P2-60: the MacBareReturns doc comment is at most 120 columns wide (no line past 120 characters), and the
         // MacOwnGermanName declaration is spaced like the other names (' = ' before its literal).
         var docWidest = returnsDoc.Split('\n').Max(x => x.Length);
         var (ownNameSpaced, ownNameTight) = (Count(raw, "MacOwnGermanName = " + "\"static"), Count(raw, "MacOwnGermanName =" + "\"static"));
         check(returnsDoc.Length > 0 && docWidest <= 120 && ownNameSpaced == 1 && ownNameTight == 0,
-            "static pin (P2-60): the MacBareReturns doc comment is reflowed to the file's width (120 characters) and MacOwnGermanName is declared with ' = '",
+            "static pin (P2-60): the MacBareReturns doc comment is reflowed to 120 columns and MacOwnGermanName is declared with ' = '",
             "doc_widest=" + MacNumber(docWidest) + " own_name_spaced=" + MacNumber(ownNameSpaced) + " own_name_tight=" + MacNumber(ownNameTight));
 
-        // P2-61: every comment block naming P2-60 or P2-61 (the culture-set pattern header among them) is at the
-        // file's comment width: no line past 120 characters (MacWideTaggedComments); a planted tagged block with a
-        // 121-character line is found, the same line in an untagged block is not.
+        // P2-61: every comment block naming P2-60 or P2-61 (the culture-set pattern header among them) is at most 120
+        // columns wide: no line past 120 characters (MacWideTaggedComments); a planted tagged block with a
+        // 121-character line is found, the same line in an untagged block is not. P2-62: scope stated: tagged blocks
+        // only (P2-62 tags too); untagged blocks are not read, and some run past 120 columns (the P2-56 block is
+        // one of them).
         var wideLine = "    // " + new string('w', 114);
         var widePlant = "a();\n    // P2-6" + "1: tagged\n" + wideLine + "\nb();\n" + wideLine + "\n";
         var (wideLive, widePlanted) = (MacWideTaggedComments(raw), MacWideTaggedComments(widePlant));
         check(wideLine.Length == 121 && wideLive.Length == 0 && widePlanted.SequenceEqual(new[] { 3 }),
-            "static pin (P2-61): every comment block naming P2-60 or P2-61 (the culture-set pattern header included) is reflowed to 120 columns; a planted tagged block with a 121-character line is found, an untagged one is not",
+            "static pin (P2-61): every comment block naming P2-60 or P2-61 (the culture-set pattern header included) is reflowed to 120 columns (P2-62: tagged blocks only, P2-62 tags too); a planted tagged block with a 121-character line is found, an untagged one is not",
             "wide_lines=[" + string.Join(",", wideLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", widePlanted.Select(x => MacNumber(x))) + "]");
 
         // P2-61: the gate-kinds pin's self-test: a planted gate that drops the compound kind and repeats the thread
@@ -4288,12 +4336,51 @@ static class MirrorDriftLoopChecks
         // P2-61: stated limit, with a self-test: a deconstruction set ('(CultureInfo.CurrentCulture, x) = ...', any
         // receiver) is not read by MacEntryCultureSetPattern (no '=' right after the property), and the pattern header
         // states it.
-        var deconstructions = new[] { "(CultureInfo.Current" + "Culture, x) = (c, y);", "(x, Thread.CurrentThread.Current" + "UICulture) = (y, c);" }
-            .Select(x => MacEntryCultureSets(x)).ToArray();
+        // P2-62: the planted pair is the field MacEntryCultureDeconstructions.
+        var deconstructions = MacEntryCultureDeconstructions.Select(x => MacEntryCultureSets(x)).ToArray();
         var patternHeader = MacCommentAbove(raw, "const string MacOwn" + "CultureSetPattern = ");
         check(deconstructions.All(x => x == 0) && patternHeader.Contains("deconstruction", StringComparison.Ordinal),
             "static pin self-test (P2-61): stated limit: a deconstruction culture set ((CultureInfo.CurrentCulture, x) = ...) is not counted by Program.cs' culture-set pattern (planted: zero), and the pattern header states it",
             "deconstructions=[" + string.Join(",", deconstructions.Select(x => MacNumber(x))) + "] header_states=" + MacBool(patternHeader.Contains("deconstruction", StringComparison.Ordinal)));
+
+        // P2-62: the deconstruction statement is pinned against the planted pair (MacEntryCultureDeconstructions): the
+        // pattern header quotes each plant's form ('(...) = ...', read through MacCommentText so a wrapped form is
+        // found), and neither pattern reads either plant (this file's own narrower one too, as the header states).
+        var deconstructionForms = MacEntryCultureDeconstructions.Select(x => x[..(x.IndexOf(") = ", StringComparison.Ordinal) + 4)] + "...").ToArray();
+        var unstatedForms = deconstructionForms.Where(x => !MacCommentText(patternHeader).Contains(x, StringComparison.Ordinal)).ToArray();
+        var ownDeconstructions = MacEntryCultureDeconstructions.Select(x => System.Text.RegularExpressions.Regex.Matches(x, MacOwnCultureSetPattern).Count).ToArray();
+        check(MacEntryCultureDeconstructions.Length == 2 && unstatedForms.Length == 0 && deconstructions.All(x => x == 0) && ownDeconstructions.All(x => x == 0),
+            "static pin (P2-62): the deconstruction statement is pinned against the planted pair: the culture-set pattern header quotes both planted forms ((CultureInfo.CurrentCulture, x) = ... and (x, Thread.CurrentThread.CurrentUICulture) = ...), and neither Program.cs' nor this file's own pattern reads either",
+            "unstated=[" + string.Join(" ; ", unstatedForms) + "] entry=[" + string.Join(",", deconstructions.Select(x => MacNumber(x))) + "] own=[" + string.Join(",", ownDeconstructions.Select(x => MacNumber(x))) + "]");
+
+        // P2-62: the P2-59 kinds check's name is compared with every planted kind (MacKindsUnnamed), not only '??=': it
+        // names each kind of MacEntryCultureSetKinds; a planted name dropping DefaultThreadCurrentUICulture, the thread
+        // CurrentCulture or the '??=' operator names that plant alone.
+        var unnamedKinds = MacKindsUnnamed(kindsName, MacEntryCultureSetKinds);
+        var (dropDefault, dropThread, dropCompound) = (MacKindsUnnamed(kindsName.Replace("DefaultThreadCurrentUICulture, ", ""), MacEntryCultureSetKinds),
+            MacKindsUnnamed(kindsName.Replace("Thread.CurrentThread.CurrentCulture and ", ""), MacEntryCultureSetKinds), MacKindsUnnamed(kindsName.Replace("'??='", "'+='"), MacEntryCultureSetKinds));
+        check(unnamedKinds.Length == 0 && dropDefault.SequenceEqual(new[] { MacEntryCultureSetKinds[3] }) && dropThread.SequenceEqual(new[] { MacEntryCultureSetKinds[4] })
+            && dropCompound.SequenceEqual(new[] { MacEntryCultureSetKinds[6] }),
+            "static pin self-test (P2-62): the P2-59 kinds check's name names every planted culture-set kind (receiver, property and operator), and a planted name dropping one kind (DefaultThreadCurrentUICulture, the thread CurrentCulture, the '??=' operator) names that plant alone",
+            "unnamed=[" + string.Join(" ; ", unnamedKinds) + "] drop_default=[" + string.Join(" ; ", dropDefault) + "] drop_thread=[" + string.Join(" ; ", dropThread)
+            + "] drop_compound=[" + string.Join(" ; ", dropCompound) + "]");
+
+        // P2-62: the width pin's scope is stated: it reads tagged blocks only (untagged blocks, the P2-56 one among
+        // them, still run past 120 columns), so no comment or check name here calls 120 the width of the whole file.
+        var widthScope = MacCommentText(MacCommentAbove(raw, "var wide" + "Line = "));
+        var widthClaims = Count(raw, "file's " + "comment width") + Count(raw, "file's " + "width");
+        var untaggedWide = raw.Replace("\r\n", "\n").Split('\n').Count(x => x.TrimStart().StartsWith("//", StringComparison.Ordinal) && x.Length > 120) - MacWideTaggedComments(raw).Length;
+        check(widthClaims == 0 && widthScope.Contains("tagged blocks only", StringComparison.Ordinal),
+            "static pin (P2-62): the comment-width pin states its scope (tagged blocks only) and nothing in this file calls 120 the comment width of the whole file",
+            "width_claims=" + MacNumber(widthClaims) + " scope_stated=" + MacBool(widthScope.Contains("tagged blocks only", StringComparison.Ordinal)) + " untagged_wide=" + MacNumber(untaggedWide));
+
+        // P2-62: no line of a comment block naming P2-60, P2-61 or P2-62 is a one-word wrap tail (MacOneWordTails); a
+        // planted tagged block whose last line is one word is found, the same line in an untagged block is not.
+        var tailPlant = "a();\n    // P2-6" + "2: a tagged block whose last line is\n    // alone.\nb();\n    // an untagged block, its last line\n    // alone.\n";
+        var (tailsLive, tailsPlanted) = (MacOneWordTails(raw), MacOneWordTails(tailPlant));
+        check(tailsLive.Length == 0 && tailsPlanted.SequenceEqual(new[] { 3 }),
+            "static pin (P2-62): no comment line in a block naming P2-60, P2-61 or P2-62 is a one-word wrap tail ('only.', 'equals.', 'those.'); a planted tagged block ending in a one-word line is found, an untagged one is not",
+            "one_word_lines=[" + string.Join(",", tailsLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", tailsPlanted.Select(x => MacNumber(x))) + "]");
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
