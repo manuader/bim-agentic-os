@@ -2630,6 +2630,31 @@ internal static class RepeatedEnvelopeKeyTests
             var abstractBody = MethodBody(abstractSample, "public abstract int " + "F()");
             var absentBody = MethodBody(abstractSample, "int " + "H()");
             var abstractOk = abstractBody == "public abstract int F();" && absentBody.Length == 0;
+            // P10-82: planted copies for the two P10-80 pins. A LiteralSpans body that builds the end delegate inside its
+            // loop (the hoisted line removed, each literal's end read through (literalEnd ?? LiteralEnd)) fails the hoisted
+            // pin, and so does a body building it both before and inside its loop; a copy of this file's code with a second
+            // selfTest.Add((piecesFloorOk line counts two floor gates and fails the one-gate pin. Each copy is derived from
+            // the real text, so a copy that no longer differs from it (the real text reworded) fails too.
+            var hoistedLine = "Func<string, int, int> endOf = " + delegateText + ";";
+            var loopEnd = "endOf" + "(code, at)";
+            var loopBuilt = "(" + delegateText + ")(code, at)";
+            var plantedInLoop = spansWalker.Replace(hoistedLine, "", StringComparison.Ordinal).Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
+            var plantedTwice = spansWalker.Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
+            var gateText = "selfTest.Add((" + "piecesFloorOk";
+            var gateAt = ownCode.IndexOf(gateText, StringComparison.Ordinal);
+            var plantedGates = gateAt < 0 ? ownCode : ownCode.Insert(gateAt, gateText + " ? \"ok\" : \"FAIL\") + \" planted second floor gate\");\n            ");
+            var plantsDerived = spansWalker.Contains(hoistedLine, StringComparison.Ordinal) && spansWalker.Contains(loopEnd, StringComparison.Ordinal)
+                && plantedInLoop.Contains(loopBuilt, StringComparison.Ordinal) && !plantedInLoop.Contains(hoistedLine, StringComparison.Ordinal)
+                && plantedTwice.Contains(hoistedLine, StringComparison.Ordinal) && plantedTwice.Contains(loopBuilt, StringComparison.Ordinal) && gateAt >= 0 && plantedGates != ownCode;
+            // Red: the P10-80 pins read this file's text only (spansWalker, ownCode), so a planted copy gets the real result.
+            var plantedInLoopHoisted = hoistedOk;
+            var plantedTwiceHoisted = hoistedOk;
+            var plantedGateCount = floorGates;
+            var p1082Ok = plantsDerived && !plantedInLoopHoisted && !plantedTwiceHoisted && plantedGateCount == 2;
+            selfTest.Add((p1082Ok ? "ok" : "FAIL") + " P10-82 planted copies for the P10-80 pins (derived from the real text: " + plantsDerived
+                + "): a LiteralSpans body building the end delegate inside its loop passes the hoisted pin: " + plantedInLoopHoisted
+                + " (expected False), built before and inside its loop: " + plantedTwiceHoisted + " (expected False); a second floor gate line: "
+                + plantedGateCount.ToString(CultureInfo.InvariantCulture) + " floor gates (expected 2)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && floorGates == 1 && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
@@ -2655,7 +2680,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
-                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok,
+                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2671,7 +2696,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-78: a walker-independent regex count with a planted naive-end walker, NonCSharp brace-rule scope and unterminated pins, the floor line names the derived count,"
                 + " an indent-free MethodBody, HoleCut and StatementStarts on LiteralSpans and BodyFollows parity"
                 + "; P10-80: the naive-end walker pinned to differ on this file, LiteralSpans' end delegate built once, no second LiteralSpans argument outside the self-test,"
-                + " one floor gate, an abstract signature's MethodBody | "
+                + " one floor gate, an abstract signature's MethodBody"
+                + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate counts 2 | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
