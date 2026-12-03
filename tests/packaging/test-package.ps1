@@ -125,6 +125,9 @@
 # fail P4); the Get-P450KeptNote print is AST-pinned under its if; a throwing step summary path fails inside Publish-P449Bounds
 # and an empty one gives Kept -1 and no note; the P4-45/P4-46 bounds line prints once (the CI notice copy is gone); the AST pins
 # read one shared parse of this script (Get-P451Parse, pinned by Get-P451ParsePin) and the parse and read counts are asserted.
+# P4-52: the header lists P4-51 and its paragraph; the P4-50 paragraph says the bounds line prints as a plain line (its only
+# print); Get-P435FinallyPin, Get-P436Header and Get-P439NeutralPin read the shared Get-P451Parse (Tokens too), pinned by
+# Get-P451ParsePin; the P4-51 width-literal plant sits in a real P7 try outside the P4 section; the read count is exact (14).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -3493,6 +3496,7 @@ try {
         $p451Script = [pscustomobject]@{ Text = [IO.File]::ReadAllText($PSCommandPath); Parsed = $null; Parses = 0; Uses = 0; Lines = [Collections.Generic.List[int]]::new() }
         function Get-P451Parse([string]$Text) {
             $own = $Text -ceq $p451Script.Text
+            if ($own) { $frames = @(Get-PSCallStack | Where-Object { $_.ScriptName -eq $PSCommandPath }); $p451Script.Lines.Add($(if ($frames.Count) { $frames[-1].ScriptLineNumber } else { 0 })) }
             if ($own -and $null -ne $p451Script.Parsed) { $p451Script.Uses++; return $p451Script.Parsed }
             $tokens = $null; $parseErrors = $null
             $ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$parseErrors)
@@ -3534,12 +3538,26 @@ try {
         function Get-P451ParsePin([string]$Text) {
             $ast = (Get-P451Parse $Text).Ast
             $names = @('Get-P435FinallyPin', 'Get-P436Header', 'Get-P439NeutralPin', 'Get-P450WidthPin', 'Get-P450ReaderPin', 'Get-P450PrintPin', 'Get-P450WidthLiterals', 'Get-P451KeptPin', 'Get-P451OutcomePrints', 'Get-P451ParsePin', 'Get-P451Parse')
-            return @(foreach ($name in $names) {
+            $isParse = { param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'ParseInput' }
+            $pins = @(foreach ($name in $names) {
                 $defs = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq $name }, $true))
                 $parses = 0
-                foreach ($def in $defs) { $parses += @($def.Body.FindAll({ param($n) $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and $n.Member.Extent.Text -ceq 'ParseInput' }, $true)).Count }
+                foreach ($def in $defs) { $parses += @($def.Body.FindAll($isParse, $true)).Count }
                 "$name $($defs.Count)/$parses"
             }) -join ', '
+            # P4-53: the ParseInput calls in the P4 section outside those helpers' definitions, named by the variable they
+            # assign ('line <n>' otherwise), in source order.
+            $helpers = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $names -ccontains $n.Name }, $true))
+            $inline = @(foreach ($section in @(Get-P451Sections $ast)) {
+                foreach ($call in @($section.FindAll($isParse, $true))) {
+                    if (@($helpers | Where-Object { $call.Extent.StartOffset -ge $_.Extent.StartOffset -and $call.Extent.EndOffset -le $_.Extent.EndOffset }).Count -eq 0) {
+                        $up = $call.Parent
+                        while ($up -and $up -isnot [Management.Automation.Language.AssignmentStatementAst]) { $up = $up.Parent }
+                        if ($up -and $up.Left -is [Management.Automation.Language.VariableExpressionAst]) { $up.Left.VariablePath.UserPath } else { "line $($call.Extent.StartLineNumber)" }
+                    }
+                }
+            })
+            return "$pins, inline $($inline.Count) ($($inline -join ' '))"
         }
         # P4-52: the older AST helpers (Get-P435FinallyPin, Get-P436Header, Get-P439NeutralPin) read the shared parse too.
         # P4-53: inline ParseInput calls in the P4 section outside those helpers are counted and named too: the P4-48 block's
@@ -3568,7 +3586,7 @@ try {
             $section = @(Get-P451Sections $Ast)
             $tries = @(if ($plant.Count -eq 1) { for ($up = $plant[0].Parent; $up; $up = $up.Parent) { if ($up -is [Management.Automation.Language.TryStatementAst]) { $up } } })
             $inP4 = @($tries | Where-Object { $section -contains $_ }).Count
-            $p7 = if ($tries.Count) { $tries[0].Extent.Text -cmatch 'P7-\d+ self-test threw' } else { $false }
+            $p7 = if ($tries.Count) { @($tries[0].CatchClauses | Where-Object { $_.Body.Extent.Text -cmatch '\$failures\.Add\("P7-\d+ self-test threw' }).Count -gt 0 } else { $false }
             return "plants $($plant.Count) tries $($tries.Count) P4 section tries $inP4 innermost P7 $p7 section $($section.Count)"
         }
         $p451KeptWant = 'parse 0; kept note assigned 1 (from Get-P450KeptNote 1); prints 1 (guarded by the note 1)'
@@ -4456,15 +4474,15 @@ try {
             # plain try nested in a P7 try (beside a nested P7 try) is not innermost P7, one in a P7 try nested in a plain try
             # is, and one directly in the P4 section try is in the P4 section.
             $p453Section = @('try {', '    function ConvertTo-P431Path { }', '} finally { }')
+            # (hashtables: a nested @() case would unroll into the outer list).
             $p453Cases = @(
-                @('a plain try in a P7 try, beside a nested P7 try', @('try {', '    try {', '        $p760Planted = 1', '        try { $z = 1 } catch { $failures.Add("P7-42 self-test threw: z") }', '    } catch { $x = 1 }', '} catch { $failures.Add("P7-40 self-test threw: x") }'), 'plants 1 tries 2 P4 section tries 0 innermost P7 False section 1')
-                @('a P7 try in a plain try', @('try {', '    try {', '        $p760Planted = 1', '    } catch { $failures.Add("P7-42 self-test threw: z") }', '} catch { $x = 1 }'), 'plants 1 tries 2 P4 section tries 0 innermost P7 True section 1')
-                @('the P4 section try', @('try {', '    function ConvertTo-P431Path { }', '    $p760Planted = 1', '} finally { }'), 'plants 1 tries 1 P4 section tries 1 innermost P7 False section 1')
+                @{ Name = 'a plain try in a P7 try, beside a nested P7 try'; Lines = @($p453Section) + @('try {', '    try {', '        $p760Planted = 1', '        try { $z = 1 } catch { $failures.Add("P7-42 self-test threw: z") }', '    } catch { $x = 1 }', '} catch { $failures.Add("P7-40 self-test threw: x") }'); Want = 'plants 1 tries 2 P4 section tries 0 innermost P7 False section 1' }
+                @{ Name = 'a P7 try in a plain try'; Lines = @($p453Section) + @('try {', '    try {', '        $p760Planted = 1', '    } catch { $failures.Add("P7-42 self-test threw: z") }', '} catch { $x = 1 }'); Want = 'plants 1 tries 2 P4 section tries 0 innermost P7 True section 1' }
+                @{ Name = 'the P4 section try'; Lines = @('try {', '    function ConvertTo-P431Path { }', '    $p760Planted = 1', '} finally { }'); Want = 'plants 1 tries 1 P4 section tries 1 innermost P7 False section 1' }
             )
             foreach ($p453Case in $p453Cases) {
-                $p453Lines = if ($p453Case[0] -ceq 'the P4 section try') { $p453Case[1] } else { @($p453Section) + @($p453Case[1]) }
-                $p453Got = Get-P453PlantTry (Get-P451Parse ($p453Lines -join "`n")).Ast
-                Assert ($p453Got -ceq $p453Case[2]) "P4-53 self-test: the plant in $($p453Case[0]): $p453Got (want $($p453Case[2]))"
+                $p453Got = Get-P453PlantTry (Get-P451Parse ($p453Case.Lines -join "`n")).Ast
+                Assert ($p453Got -ceq $p453Case.Want) "P4-53 self-test: the plant in $($p453Case.Name): $p453Got (want $($p453Case.Want))"
             }
             $p451Sections = @(Get-P451Sections $p451Ast)
             Assert ($p451Sections.Count -eq 1) "P4-51: this script has one P4 section (the try defining ConvertTo-P431Path): $($p451Sections.Count) (want 1)"
