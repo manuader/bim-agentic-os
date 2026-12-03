@@ -648,3 +648,8 @@ Phases (board tasks done): P1 61/64 · P2 59/61 · P3 67/69 · P4 54/55 · P5 55
 - [x] No new owner action: P3-68, P7-72, P1-62 merged (test-only, CI green; main efc60ef4). Pending owner items unchanged (ADR0010/ADR0011, -Catalogue run, N21 run 3, Blender).
 Progress: 555/575 done (96.5 %; new P3-70, P7-73, P1-65).
 Phases (board tasks done): P1 62/65 · P2 59/61 · P3 68/70 · P4 54/55 · P5 55/57 · P6 70/72 · P7 71/73 · P8 8/9 · P9 8/9 · P10 78/80.
+
+## Relay344 (2026-12-03T15:10:36Z)
+- [x] No new owner action: P5-52, P2-61, P10-79 merged (test-only, CI green; main 77bf1d02). Pending owner items unchanged (ADR0010/ADR0011, -Catalogue run, N21 run 3, Blender).
+Progress: 558/578 done (96.5 %; new P5-58, P2-62, P10-81).
+Phases (board tasks done): P1 62/65 · P2 60/62 · P3 68/70 · P4 54/55 · P5 56/58 · P6 70/72 · P7 71/73 · P8 8/9 · P9 8/9 · P10 79/81.
