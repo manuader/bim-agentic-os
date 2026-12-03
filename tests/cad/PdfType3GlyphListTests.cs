@@ -1133,6 +1133,24 @@ internal static class PdfType3GlyphListTests
                 "p6-70 compiled class twin: the ] sample's class body (int[][,] field, Y property, signature after ;)"
                 + " is the body of a class compiled in the test project",
                 "sample '" + sampleBody + "', twin '" + twinBody + "', compiled " + twinShape);
+            // P6-72 brace-matched ClassBody self-test (in memory): a member with an inner brace pair planted first in
+            // both class bodies (the sample's and the twin's) still compares, and the planted body is that member
+            // followed by the whole unplanted body (a cut at the first } would end inside the planted member).
+            const string innerBraceMember = "private int Z { get; }\n    ";
+            var plantedSample = bracketSample.Replace("class S\n{\n    ", "class S\n{\n    " + innerBraceMember,
+                StringComparison.Ordinal);
+            var plantedTwinSource = selfSource.Replace("private sealed class BracketTwin\n    {\n        ",
+                "private sealed class BracketTwin\n    {\n        " + innerBraceMember, StringComparison.Ordinal);
+            var plantedSampleBody = ClassBody(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(plantedSample)), "class S{")
+                .Replace("SwallowGuard(", "SwallowTwin(", StringComparison.Ordinal);
+            var plantedTwinBody = ClassBody(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(plantedTwinSource)),
+                "sealed class BracketTwin{");
+            C(plantedSample != bracketSample && plantedTwinSource != selfSource && twinBody.Length > 0
+                && plantedTwinBody == plantedSampleBody && plantedTwinBody == "private int Z{get;}" + twinBody,
+                "p6-72 brace-matched ClassBody self-test: a member with an inner brace planted in the ] sample and in"
+                + " BracketTwin still compares, and the body runs to the class's own closing brace",
+                (plantedSample == bracketSample || plantedTwinSource == selfSource ? "plant not applied, " : "")
+                + "sample '" + plantedSampleBody + "', twin '" + plantedTwinBody + "'");
             // P6-61 line-stripped copy self-test: StripLines keeps one stripped line per source line (a multi-line block
             // comment, verbatim, raw or unterminated string included), and its lines rejoined (an open line with no line
             // break) are the stripper's output for the whole source, on samples and on this file.
@@ -1241,6 +1259,10 @@ internal static class PdfType3GlyphListTests
                     usingAt, "using static CodePins;", "StripCommentsAndLiterals(text)", 1),
                 ("a call through a using alias of CodePins (P6-70)",
                     usingAt, "using CP = CodePins;", "CP.StripCommentsAndLiterals(text)", 1),
+                ("the unqualified call with no using static directive (P6-72: 1 by construction)",
+                    null, null, "StripCommentsAndLiterals(text)", 1),
+                ("the CP.-qualified call with no using alias directive (P6-72: 1 by construction)",
+                    null, null, "CP.StripCommentsAndLiterals(text)", 1),
             })
             {
                 var block = call.StartsWith('{') ? call : "{ kept[k] = " + call + "; break; }";
@@ -1308,6 +1330,28 @@ internal static class PdfType3GlyphListTests
                 "found " + I(semicolonComment.Length) + " chars, want " + I(banRaw.Length + plantedSemicolonLine.Length)
                 + ": '"
                 + semicolonComment.Replace("\n", "\\n", StringComparison.Ordinal) + "'");
+            // P6-72 wording: the DirectStrips comment states that the using plants count 1 by construction (the count
+            // reads text, not directives; the no-directive plants above are pinned at the same 1).
+            C(banComment.Contains(CodePins.Squeeze("P6-72: the count reads the call text, never the using directives"),
+                    StringComparison.Ordinal)
+                && banComment.Contains(CodePins.Squeeze("1 by construction"), StringComparison.Ordinal)
+                && banComment.Contains(CodePins.Squeeze("with no directive"), StringComparison.Ordinal),
+                "p6-72 wording: the DirectStrips comment states the using plants count 1 by construction (no-directive"
+                + " plants pinned at the same count)", banComment);
+            // P6-72 ReplaceFirst wording: the comment above the plant constants says the copy of lastLineStrip in its
+            // literal is below the definition in StripLines, and the first raw occurrence is the definition's (before the
+            // const line).
+            var (plantNoteFrom, plantNoteAt) = CommentLinesAbove(selfSource, "const string stripLinesAt = ");
+            var plantNote = plantNoteFrom < 0 ? ""
+                : CodePins.Squeeze(selfSource[plantNoteFrom..plantNoteAt].Replace("//", " ", StringComparison.Ordinal));
+            var firstStrip = selfSource.IndexOf(lastLineStrip, StringComparison.Ordinal);
+            var stripConstAt = selfSource.IndexOf("const string lastLineStrip = ", StringComparison.Ordinal);
+            C(plantNote.Contains(CodePins.Squeeze("the lastLineStrip literal is below the definition"), StringComparison.Ordinal)
+                && !plantNote.Contains(CodePins.Squeeze("in the literal above"), StringComparison.Ordinal)
+                && firstStrip >= 0 && stripConstAt > firstStrip,
+                "p6-72 ReplaceFirst wording: the plant comment says the lastLineStrip literal copy is below the"
+                + " definition, and the first occurrence is the definition's",
+                "first at " + I(firstStrip) + ", const at " + I(stripConstAt) + ": " + plantNote);
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
