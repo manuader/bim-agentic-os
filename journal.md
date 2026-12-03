@@ -2746,3 +2746,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay343
 - 2026-12-03T10:53:01Z lock taken (session_014pxpsSSNWKJhgP1GN63L8j relay343; was FREE, relay342 released 2026-12-03T10:19:17Z)
 - 2026-12-03T10:53:23Z picked P3-68 (phase 3), P7-72 (phase 7), P1-62 (phase 1) — oldest-touched (relay340 phases 3/7/1); P3-69/P7-70 same phases left; P1-63/P1-64/P5-52 left (serialize on RevitCommandDeadlineTests.cs); disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/cli/GeneratePrototypesTests.cs header/sections 14-16; tests/cli/RevitCommandDeadlineTests.cs P1 parts + header). Workers spawned; heartbeat loop in background.
+- 2026-12-03T11:49:07Z workers green: P3-68 ebafb5a (red 47090856899, green 47094438161 first attempt), P7-72 52af30e (red 47091144652, green 47094574532 first attempt), P1-62 65694df (red 47091278401, green 47094382166 first attempt). Review next.
