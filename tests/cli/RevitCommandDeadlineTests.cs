@@ -1146,9 +1146,10 @@ internal static class RevitCommandDeadlineTests
             for (var k = from; k < mask.Length && !closed; k++)
             {
                 var c = mask[k];
-                if (c is '(' or '[' or '{') depth++;
+                if (c == '<' && GenericClose(text, mask, k) is var close and > 0) k = close;
+                else if (c is '(' or '[' or '{') depth++;
                 else if (c is ')' or ']' or '}') { if (depth-- == 0) { spans.Add((from, k)); closed = true; } }
-                else if (c == ',' && depth == 0) { spans.Add((from, k)); from = k + 1; }
+                else if (c == ',' && depth == 0 && !AlignmentComma(text, mask, k, from)) { spans.Add((from, k)); from = k + 1; }
             }
             var line = 1 + mask.Take(call.Index).Count(ch => ch == '\n');
             calls.Add(closed
@@ -1156,6 +1157,55 @@ internal static class RevitCommandDeadlineTests
                 : (Array.Empty<string>(), Array.Empty<string>(), line));
         }
         return calls;
+    }
+
+    // P1-65: the index of the '>' closing a generic type argument list opened by the '<' at open, or -1: the '<' follows
+    // an identifier character, the list holds only code (no comment or literal character) of identifiers, digits, '_',
+    // '.', ',', '?', ':', nested '<' '>', balanced '(' ')' and '[' ']' and whitespace, and the '>' is followed (after whitespace)
+    // by one of ( ) ] } : ; , . ? | ^ & [, '==', '!=' or the end (C#'s disambiguation tokens). 'a < b, c > d' is no
+    // list (d follows); 'a < b, c > (d)' is read as one, as C# reads it.
+    static int GenericClose(string text, string mask, int open)
+    {
+        if (open == 0 || !(char.IsLetterOrDigit(mask[open - 1]) || mask[open - 1] == '_')) return -1;
+        var (nest, round) = (0, 0);
+        for (var k = open; k < mask.Length; k++)
+        {
+            var c = mask[k];
+            if (c != text[k]) return -1;
+            if (c == '<') nest++;
+            else if (c is '(' or '[') round++;
+            else if (c is ')' or ']') { if (--round < 0) return -1; }
+            else if (c == '>')
+            {
+                if (--nest > 0) continue;
+                if (round != 0) return -1;
+                var next = k + 1;
+                while (next < mask.Length && char.IsWhiteSpace(mask[next])) next++;
+                if (next == mask.Length || "()]}:;,.?|^&[".Contains(mask[next])) return k;
+                var two = next + 1 < mask.Length ? mask.Substring(next, 2) : "";
+                return two is "==" or "!=" ? k : -1;
+            }
+            else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || "_.,?[]():".Contains(c))) return -1;
+        }
+        return -1;
+    }
+
+    // P1-65: true when the ',' at comma (bracket depth 0 of the call) is an interpolation alignment: read back over the
+    // code at bracket depth 0, the first comment or literal character (blanked in mask, not a space in text) is the
+    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator. Limit: a hole whose code
+    // ends a nested literal before the alignment ({"x".Length,5}) reads as a separator, so its call has four
+    // arguments and CheckCallProblems reports it.
+    static bool AlignmentComma(string text, string mask, int comma, int from)
+    {
+        var nest = 0;
+        for (var k = comma - 1; k >= from; k--)
+        {
+            var c = mask[k];
+            if (c is ')' or ']' or '}') nest++;
+            else if (c is '(' or '[' or '{') { if (nest-- == 0) return false; }
+            else if (nest == 0 && c == ' ' && text[k] != ' ') return text[k] == '{';
+        }
+        return false;
     }
 
     // P1-65: "" when every check( call of source closes and splits into check's three arguments (condition, name,
@@ -1627,7 +1677,7 @@ internal static class RevitCommandDeadlineTests
         check(FallbackLineEndings(OtherEndings) == "a%0Ab%0Ac%0Ad%0Ae" && SummaryEscape(OtherEndings) == OtherEndings
             && otherFallback == "::warning::" + SummaryTitle + ": 1 FAIL, not listed: " + ProblemHead + "cli-inputs stage: a%0Ab%0Ac%0Ad%0Ae" && endingsStated,
             "P1-59 summary self-test: FailSummary's fallback guard makes NEL, LS, PS and FF one line ending each, which SummaryEscape leaves as they are (stated over FallbackLineEndings)",
-            AnnotationSafe(FallbackLineEndings(OtherEndings)) + " | stated " + (endingsStated ? "yes" : "no"));
+            AnnotationSafe(FallbackLineEndings(OtherEndings) + " | stated " + (endingsStated ? "yes" : "no")));
 
         // FallbackEscapeProblems reads the guard whitespace-tolerant (a reflowed declaration passes) and flags an
         // equivalent rewrite (a block body, a renamed parameter), as stated over it: the guard's text is pinned on purpose.
@@ -2899,13 +2949,12 @@ internal static class RevitCommandDeadlineTests
         var first = DeadlineSourceScan.CallChainSelfTests().Select(test => test.Label).FirstOrDefault() ?? "";
         check(first.StartsWith("a block-bodied chain", StringComparison.Ordinal) && !first.Contains("P1-55", StringComparison.Ordinal) && !first.Contains("FormatClauseSelfTests", StringComparison.Ordinal),
             "P1-58 static: CallChainSelfTests entry 1 is the block-bodied chain alone (no P1-55 format clause suffix; FormatClauseSelfTests has its own caller)", first);
-        var lines = scan.ReplaceLineEndings("\n").Split('\n');
-        var at = Array.FindIndex(lines, line => line.Trim() == "var global = new EchoFormat55();");
-        var start = at;
-        while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
-        var above = at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim()));
+        // P1-65: read through the shared CommentOver (whole-line match), no walk of its own.
+        const string GlobalProbe = "var global = new EchoFormat55();";
+        var probeFound = scan.ReplaceLineEndings("\n").Split('\n').Any(line => line.Trim() == GlobalProbe);
+        var above = CommentOver(scan, GlobalProbe, whole: true);
         check(above.Contains("intentional", StringComparison.Ordinal),
-            "P1-58 stated: the compiled probe's local named global in FormatClauseSelfTests has a comment above it saying it is intentional", at < 0 ? "declaration not found" : "comment above: '" + above + "'");
+            "P1-58 stated: the compiled probe's local named global in FormatClauseSelfTests has a comment above it saying it is intentional", probeFound ? "comment above: '" + above + "'" : "declaration not found");
     }
 
     // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
@@ -3028,11 +3077,8 @@ internal static class RevitCommandDeadlineTests
     // strength lies in WindowsSkipProblem, and PerOsSummary computes the Windows position so.
     static string WindowsPositionProblem(string self)
     {
-        var lines = self.ReplaceLineEndings("\n").Split('\n');
-        var at = Array.FindIndex(lines, line => line.Trim() == "const int WindowsSummaryWarning = 4;");
-        var start = at;
-        while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
-        var comment = at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim().TrimStart('/').Trim()));
+        // P1-65: read through the shared CommentOver (whole-line match), no walk of its own.
+        var comment = CommentOver(self, "const int WindowsSummaryWarning = 4;", whole: true);
         var flat = string.Concat(StripCode(self.ReplaceLineEndings("\n")).Where(c => !char.IsWhiteSpace(c)));
         return (comment.Contains("is DeadlineWarningLines + 1 (", StringComparison.Ordinal) && comment.Contains("strength", StringComparison.Ordinal) && comment.Contains("WindowsSkipProblem", StringComparison.Ordinal)
                 ? "" : "the comment over WindowsSummaryWarning does not say it is DeadlineWarningLines + 1 and that its strength lies in WindowsSkipProblem; ")
