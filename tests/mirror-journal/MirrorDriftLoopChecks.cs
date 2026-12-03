@@ -3464,6 +3464,46 @@ static class MirrorDriftLoopChecks
         return readsPlant ? Sets(code) : -1;
     }
 
+    // P2-61: the kind of each planted culture set, receiver/property/operator: the receiver 'CultureInfo' (the class,
+    // any namespace before it), 'instance' (a thread, a variable) or 'none' (no receiver written), the property, and
+    // '=' or its compound operator ('??=', '+=', ...); 'unread' when the text holds no culture set.
+    static string[] MacCultureSetKindsOf(IEnumerable<string> sets)
+    {
+        return sets.Select(x => "unread").ToArray();
+    }
+
+    // P2-61: the kind of each planted culture non-set: the token after the property ('==', '=>', '??' or ';', a read).
+    static string[] MacCultureNotSetKindsOf(IEnumerable<string> notSets)
+    {
+        return notSets.Select(x => "unread").ToArray();
+    }
+
+    // P2-61: one plant per kind: the gate's kinds are distinct, all read, and are exactly the self-test plants' kinds,
+    // so a dropped kind whose slot holds a repeat of another is red although the two lists have the same length.
+    static bool MacOnePerKind(string[] gate, string[] tests)
+    {
+        return gate.Distinct(StringComparer.Ordinal).Count() == gate.Length && !gate.Contains("unread", StringComparer.Ordinal)
+            && gate.Order(StringComparer.Ordinal).SequenceEqual(tests.Order(StringComparer.Ordinal), StringComparer.Ordinal);
+    }
+
+    // P2-61: the 1-based numbers of the comment lines past 120 characters in every comment block (consecutive lines
+    // whose text starts with '//') that names P2-60 or P2-61 anywhere in it.
+    static int[] MacWideTaggedComments(string raw)
+    {
+        return new[] { 0 };
+    }
+
+    // P2-61: the comment block (consecutive '//' lines, trimmed, joined by '\n') right above the first line of raw that
+    // holds text; "" when that line is not found or no comment sits right above it.
+    static string MacCommentAbove(string raw, string text)
+    {
+        var lines = raw.Replace("\r\n", "\n").Split('\n');
+        var at = Array.FindIndex(lines, x => x.Contains(text, StringComparison.Ordinal));
+        var from = at;
+        while (from > 0 && lines[from - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) from--;
+        return at < 0 ? "" : string.Join("\n", lines[from..at].Select(x => x.Trim()));
+    }
+
     // P2-59: copies of the char-literal skip's loop condition in code: a "!= '\''" test (white space allowed) followed by
     // '&&', '||' or ')', so the quote test written first or last in the condition. P2-60: and a reversed test, the quote
     // on the left of '!=' ('\'' != c). Stated limit: a pattern ('is not') or a switch is not found.
@@ -4031,7 +4071,7 @@ static class MirrorDriftLoopChecks
         var setCopies = MacSetPatternCopies(loop);
         var helpersBody = MacBody(loop, "static void MacCultureHelpersPinned(");
         var entrySetCalls = Count(helpersBody, "MacEntryCultureSets" + "(");
-        check(setCopies == (2, 0) && entrySetCalls == 12,
+        check(setCopies == (2, 0) && entrySetCalls == 13,
             "static pin (P2-59): the Program.cs culture-set regex is one field (MacEntryCultureSetPattern) read through MacEntryCultureSets by the live count and its self-tests, and this file's own sets one narrower field (MacOwnCultureSetPattern): no inline copy of either",
             "pattern_texts=" + MacNumber(setCopies.Verbatim) + " regular_texts=" + MacNumber(setCopies.Regular) + " entry_set_calls=" + MacNumber(entrySetCalls));
 
@@ -4053,8 +4093,9 @@ static class MirrorDriftLoopChecks
         var kindCounts = MacEntryCultureSetKinds.Select(x => MacEntryCultureSets(x)).ToArray();
         var notCounts = MacEntryCultureNotSets.Select(x => MacEntryCultureSets(x)).ToArray();
         var kindReds = MacEntryCultureSetKinds.Select(x => MacGermanChecks(null, (0, MacEntryCultureSets(x)), 0, 3, 2)).ToArray();
+        const string kindsName = "static pin self-test (P2-59): Program.cs' culture-set count reads one CurrentCulture, CurrentUICulture, DefaultThreadCurrentCulture, DefaultThreadCurrentUICulture, Thread.CurrentThread.CurrentCulture and Thread.CurrentThread.CurrentUICulture set each (each planted alone reds the Program.cs part), and no '==' comparison, read or '=>' property";
         check(kindCounts.All(x => x == 1) && notCounts.All(x => x == 0) && kindReds.All(x => x.Count == 2 && !x[1].Ok && x[1].Detail == "program_de_de=0 program_culture_sets=1"),
-            "static pin self-test (P2-59): Program.cs' culture-set count reads one CurrentCulture, CurrentUICulture, DefaultThreadCurrentCulture, DefaultThreadCurrentUICulture, Thread.CurrentThread.CurrentCulture and Thread.CurrentThread.CurrentUICulture set each (each planted alone reds the Program.cs part), and no '==' comparison, read or '=>' property",
+            kindsName,
             "kinds=[" + string.Join(",", kindCounts.Select(x => MacNumber(x))) + "] not_sets=[" + string.Join(",", notCounts.Select(x => MacNumber(x))) + "] reds=[" + string.Join(",", kindReds.Select(x => MacBool(x.Count == 2 && !x[1].Ok))) + "]");
 
         // P2-59: stated difference: this file's own sets are read by the narrower MacOwnCultureSetPattern (C#
@@ -4122,10 +4163,14 @@ static class MirrorDriftLoopChecks
         var gateUsesOwn = Count(loop, "MacEntryCultureGateSets" + ".All(") == 1 && Count(loop, "MacEntryCultureGateNotSets" + ".All(") == 1;
         var gateUsesTests = Count(loop, "MacEntryCultureSetKinds" + ".All(") + Count(loop, "MacEntryCultureNotSets" + ".All(");
         var gateDisjoint = !MacEntryCultureGateSets.Intersect(MacEntryCultureSetKinds, StringComparer.Ordinal).Any() && !MacEntryCultureGateNotSets.Intersect(MacEntryCultureNotSets, StringComparer.Ordinal).Any();
-        var gateKinds = MacEntryCultureGateSets.Length == MacEntryCultureSetKinds.Length && MacEntryCultureGateNotSets.Length == MacEntryCultureNotSets.Length;
+        // P2-61: one gate plant per kind (MacOnePerKind over the kinds, receiver/property/operator), not equal lengths.
+        var gateKinds = MacOnePerKind(MacCultureSetKindsOf(MacEntryCultureGateSets), MacCultureSetKindsOf(MacEntryCultureSetKinds))
+            && MacOnePerKind(MacCultureNotSetKindsOf(MacEntryCultureGateNotSets), MacCultureNotSetKindsOf(MacEntryCultureNotSets));
         check(gateUsesOwn && gateUsesTests == 0 && gateDisjoint && gateKinds,
             "static pin (P2-60): MacEntryCultureSets' gate reads its own plants (one set per kind and as many non-sets), disjoint from the self-test plants, not the self-test plants",
-            "gate_own=" + MacBool(gateUsesOwn) + " gate_tests=" + MacNumber(gateUsesTests) + " disjoint=" + MacBool(gateDisjoint) + " kinds=" + MacBool(gateKinds));
+            "gate_own=" + MacBool(gateUsesOwn) + " gate_tests=" + MacNumber(gateUsesTests) + " disjoint=" + MacBool(gateDisjoint) + " kinds=" + MacBool(gateKinds)
+            + " gate_kinds=[" + string.Join(",", MacCultureSetKindsOf(MacEntryCultureGateSets)) + "] test_kinds=[" + string.Join(",", MacCultureSetKindsOf(MacEntryCultureSetKinds))
+            + "] gate_not=[" + string.Join(",", MacCultureNotSetKindsOf(MacEntryCultureGateNotSets)) + "] test_not=[" + string.Join(",", MacCultureNotSetKindsOf(MacEntryCultureNotSets)) + "]");
 
         // P2-60: the live Program.cs count calls MacEntryCultureSets with the field: the call site reads it over program
         // with no pattern handed (once, in the entry counts beside the de-DE count) and the parameter's default is the
@@ -4156,6 +4201,66 @@ static class MirrorDriftLoopChecks
         check(returnsDoc.Length > 0 && docWidest <= 120 && ownNameSpaced == 1 && ownNameTight == 0,
             "static pin (P2-60): the MacBareReturns doc comment is reflowed to the file's width (120 characters) and MacOwnGermanName is declared with ' = '",
             "doc_widest=" + MacNumber(docWidest) + " own_name_spaced=" + MacNumber(ownNameSpaced) + " own_name_tight=" + MacNumber(ownNameTight));
+
+        // P2-61: every comment block naming P2-60 or P2-61 (the culture-set pattern header among them) is at the
+        // file's comment width: no line past 120 characters (MacWideTaggedComments); a planted tagged block with a
+        // 121-character line is found, the same line in an untagged block is not.
+        var wideLine = "    // " + new string('w', 114);
+        var widePlant = "a();\n    // P2-6" + "1: tagged\n" + wideLine + "\nb();\n" + wideLine + "\n";
+        var (wideLive, widePlanted) = (MacWideTaggedComments(raw), MacWideTaggedComments(widePlant));
+        check(wideLine.Length == 121 && wideLive.Length == 0 && widePlanted.SequenceEqual(new[] { 3 }),
+            "static pin (P2-61): every comment block naming P2-60 or P2-61 (the culture-set pattern header included) is reflowed to 120 columns; a planted tagged block with a 121-character line is found, an untagged one is not",
+            "wide_lines=[" + string.Join(",", wideLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", widePlanted.Select(x => MacNumber(x))) + "]");
+
+        // P2-61: the gate-kinds pin's self-test: a planted gate that drops the compound kind and repeats the thread
+        // CurrentUICulture kind in its slot has the self-test plants' length but is red (MacOnePerKind); the same kinds
+        // reordered and written another way are green; a planted non-set list that repeats '==' for '??' is red.
+        var droppedKind = new[] { "CultureInfo.Current" + "Culture = a;", "CultureInfo.Current" + "UICulture = a;", "CultureInfo.DefaultThreadCurrent" + "Culture = a;",
+            "CultureInfo.DefaultThreadCurrent" + "UICulture = a;", "t.Current" + "Culture = a;", "t.Current" + "UICulture = a;", "u.Current" + "UICulture = a;" };
+        var everyKind = new[] { "CultureInfo.Current" + "Culture ??= a;", "t.Current" + "UICulture = a;", "t.Current" + "Culture = a;", "CultureInfo.DefaultThreadCurrent" + "UICulture = a;",
+            "CultureInfo.DefaultThreadCurrent" + "Culture = a;", "CultureInfo.Current" + "UICulture = a;", "CultureInfo.Current" + "Culture = a;" };
+        var droppedNot = new[] { "if (t.Current" + "Culture == a) { }", "var r = t.Current" + "Culture;", "CultureInfo Current" + "Culture => a;", "if (t.Current" + "UICulture == a) { }" };
+        var testKinds = MacCultureSetKindsOf(MacEntryCultureSetKinds);
+        var (droppedOk, everyOk, droppedNotOk) = (MacOnePerKind(MacCultureSetKindsOf(droppedKind), testKinds), MacOnePerKind(MacCultureSetKindsOf(everyKind), testKinds),
+            MacOnePerKind(MacCultureNotSetKindsOf(droppedNot), MacCultureNotSetKindsOf(MacEntryCultureNotSets)));
+        check(droppedKind.Length == MacEntryCultureSetKinds.Length && !droppedOk && everyOk && droppedNot.Length == MacEntryCultureNotSets.Length && !droppedNotOk,
+            "static pin self-test (P2-61): the gate-kinds pin proves one gate set per kind (receiver/property/operator): a planted gate of the same length that drops the '??=' kind for a repeat is red, every kind reordered is green, and a non-set list repeating '==' for '??' is red",
+            "dropped=" + MacBool(droppedOk) + " every=" + MacBool(everyOk) + " dropped_not=" + MacBool(droppedNotOk) + " dropped_kinds=[" + string.Join(",", MacCultureSetKindsOf(droppedKind))
+            + "] test_kinds=[" + string.Join(",", testKinds) + "]");
+
+        // P2-61: editedSetPattern carries a one-line comment right above it saying it is an intentional split copy, and
+        // the P2-59 kinds check's name mentions the '??=' kind it reads (MacEntryCultureSetKinds' compound plant).
+        var editedAbove = MacCommentAbove(raw, "const string edited" + "SetPattern = ");
+        var editedNote = editedAbove.Split('\n')[^1];
+        check(editedNote.Contains("intentional split copy", StringComparison.Ordinal) && kindsName.Contains("'??='", StringComparison.Ordinal),
+            "static pin (P2-61): editedSetPattern carries a one-line comment stating it is an intentional split copy, and the P2-59 kinds check's name mentions '??='",
+            "edited_note=[" + editedNote + "] kinds_name_compound=" + MacBool(kindsName.Contains("'??='", StringComparison.Ordinal)));
+
+        // P2-61: LiveSetCall reads the entry-counts call site with white space ignored, so a reformatted call (line
+        // break and spaces inside the call) is found, and a reformatted call handing a pattern is still red.
+        const string plantReformatted = "var e = program is null ? null\n            : ( Count(program,german),\n                MacEntryCultureSets" + "( program ) );";
+        const string plantReformattedPattern = "var e = program is null ? null\n            : (Count(program, german), MacEntryCultureSets" + "(\n                program, edited));";
+        var (reformatted, reformattedPattern) = (LiveSetCall(plantReformatted, plantDeclaration), LiveSetCall(plantReformattedPattern, plantDeclaration));
+        check(reformatted && !reformattedPattern,
+            "static pin self-test (P2-61): the live call-site pin (LiveSetCall) tolerates white-space reformatting of the entry-counts expression: a planted reformatted call is found, a reformatted one handing a pattern is red",
+            "reformatted=" + MacBool(reformatted) + " reformatted_pattern=" + MacBool(reformattedPattern));
+
+        // P2-61: the entry-call count (entry_set_calls, pinned in the P2-59 no-inline-copy check) carries its bump
+        // rule in the comment right above it.
+        var bumpAbove = MacCommentAbove(raw, "var entrySet" + "Calls = ");
+        check(bumpAbove.Contains("bump rule", StringComparison.Ordinal),
+            "static pin (P2-61): the pinned entry-call count (MacEntryCultureSets calls in this method) states its bump rule in the comment right above it",
+            "comment_above=[" + bumpAbove.Replace("\n", "\\n") + "]");
+
+        // P2-61: stated limit, with a self-test: a deconstruction set ('(CultureInfo.CurrentCulture, x) = ...', any
+        // receiver) is not read by MacEntryCultureSetPattern (no '=' right after the property), and the pattern header
+        // states it.
+        var deconstructions = new[] { "(CultureInfo.Current" + "Culture, x) = (c, y);", "(x, Thread.CurrentThread.Current" + "UICulture) = (y, c);" }
+            .Select(x => MacEntryCultureSets(x)).ToArray();
+        var patternHeader = MacCommentAbove(raw, "const string MacOwn" + "CultureSetPattern = ");
+        check(deconstructions.All(x => x == 0) && patternHeader.Contains("deconstruction", StringComparison.Ordinal),
+            "static pin self-test (P2-61): stated limit: a deconstruction culture set ((CultureInfo.CurrentCulture, x) = ...) is not counted by Program.cs' culture-set pattern (planted: zero), and the pattern header states it",
+            "deconstructions=[" + string.Join(",", deconstructions.Select(x => MacNumber(x))) + "] header_states=" + MacBool(patternHeader.Contains("deconstruction", StringComparison.Ordinal)));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
