@@ -1943,6 +1943,9 @@ internal static class MinsertEzdxfTests
                 .Where(l => l.Length > 0));
             // P6-69: the docstring is read through DocText, which finds its end with DocEnd, the one docstring-end
             // reader (AfterDoc below uses it too; parity self-tested with the P6-69 pins).
+            // P6-71: docstring start rule: DocEnd reads a docstring only when the generator starts with """ (its first three
+            // characters: no shebang, encoding line, comment or blank line before it); else DocEnd is -1, DocText is empty
+            // (the P6-50 docstring pins then fail) and AfterDoc is the whole text (self-tested with the P6-71 pins).
             static int DocEnd(string gen) => gen.StartsWith("\"\"\"", StringComparison.Ordinal) ? gen.IndexOf("\"\"\"", 3, StringComparison.Ordinal) : -1;
             static string DocText(string gen)
             {
@@ -2211,8 +2214,16 @@ internal static class MinsertEzdxfTests
             // on a planted body), so the word inside echo text is not counted (self-tested below); a word after another
             // command word (command, eval, time, exec) or after an assignment is not read (stated limit, self-tested), and
             // echo text holding one of those separators right before the word is counted (fail-closed).
+            // P6-71: pipeline command-word limit: the P6-67 limit holds at every command position, so a word after command,
+            // eval, time or exec that follows a pipe, &&, ( or ! (e.g. a | command exit 0) is not read either (planted
+            // self-tests). P6-71: redirection rule: redirections (>, >>, <, >&, <&, >|, <>, each with an optional fd number
+            // and a non-empty target, e.g. >&2 or 2>&1) between a command position and the word are read, so 2>&1 exit 0
+            // counts; a redirection after a command's arguments (a 2>&1 exit 0) and &> (an & followed by >, not a
+            // separator) are not command positions (planted self-tests). P6-71: echo fail-closed reading: echo text with
+            // (, !, a pipe or & right before exit or return is counted like ; (read as a command position), so such text
+            // in the guard body fails the pin rather than passing it (planted echo self-tests).
             static int BodyWords(string body, string word) =>
-                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;&|({!`]|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*" + word + "\\b").Count;
+                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*[^ \\t\\n;&|()<>]+[ \\t]+)*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
             var appliedLate = unapplied + GuardApplied;
@@ -2458,8 +2469,8 @@ internal static class MinsertEzdxfTests
                 "the one docstring-end reader of the P6-50 and " + "P6-62..P6-67 pins", "P6-69: the doubled block is checkDuplicated " + "(the P6-64 copy), one expression",
             };
             var p669ProseAbsent = p669Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            var doubledExpressions = Occurs(source, "Replace(checkBlock, checkBlock " + "+ checkBlock");
-            var docEndReaders = Occurs(source, "IndexOf(\"\\\"\\\"\\\"\", " + "3");
+            var doubledExpressions = Occurs(CodeLines(source), "Replace(checkBlock, checkBlock " + "+ checkBlock");
+            var docEndReaders = Occurs(CodeLines(source), "IndexOf(\"\\\"\\\"\\\"\", " + "3");
             string[] wordPositions = { "a | exit 0\n", "x=$(exit 0)\n", "(exit 0)\n", "! exit 0\n", "if a; then :; elif exit 0; then :; fi\n", "x=`exit 0`\n", "if exit 0; then :; fi\n", "while exit 0; do :; done\n", "until exit 0; do :; done\n", "a & exit 0\n" };
             string[] docSamples = { generator, "\"\"\"doc\n\"\"\"\nx = 1\n", "\"\"\"\"\"\"\nx = 1\n", "x = 1\n\"\"\"not a docstring\"\"\"\n", "\"\"\"unclosed\nx = 1\n" };
             var docParity = docSamples.All(g => DocEnd(g) > 0 ? "\"\"\"" + DocText(g) + "\"\"\"" + AfterDoc(g) == g : DocText(g).Length == 0 && AfterDoc(g) == g)
@@ -2472,7 +2483,11 @@ internal static class MinsertEzdxfTests
                 "justified: generator: P6-69 a return between then and echo breaks GuardDef (stated), one doubled-block expression, one docstring-end reader (parity self-tested), BodyWords reads every listed command position, a comment phrase is read in one comment block",
                 "then-echo return refused by GuardDef " + thenReturnHeld + " comments missing " + string.Join(" | ", p669ProseAbsent) + "; doubled-block expressions " + doubledExpressions.ToString(CultureInfo.InvariantCulture)
                 + "; docstring-end readers " + docEndReaders.ToString(CultureInfo.InvariantCulture) + " parity " + docParity + "; positions not read " + string.Join(" | ", positionsMissed.Select(p => p.TrimEnd('\n'))) + "; cross-comment matches " + crossComment.ToString(CultureInfo.InvariantCulture) + " whole block read " + wholeBlockRead);
-            static string CodeLines(string text) => text;
+            // P6-71: code-lines rule: the one-doubled-block and one-DocEnd-reader pins (P6-69) count in CodeLines, the
+            // source with its // comment lines dropped, so a comment quoting the pinned code is not counted (planted
+            // comment copy); a trailing // comment on a code line and a /* */ comment are kept, so a copy there is counted
+            // (fail-closed).
+            static string CodeLines(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
             static int BothWords(string body) => BodyWords(body, "exit") + BodyWords(body.Replace("exit", "return", StringComparison.Ordinal), "return");
             string[] pipeCommands = { "a | command exit 0\n", "a | eval exit 0\n", "a | time exit 0\n", "a | exec exit 0\n", "a && command exit 0\n", "(command exit 0)\n", "! time exit 0\n" };
             var pipeLimitHeld = pipeCommands.Where(p => BothWords(p) != 0).ToList();
