@@ -1679,8 +1679,9 @@ internal static class RevitCommandDeadlineTests
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
-        // tests/generative, tests/mirror-journal, tests/packaging) and GitHub Actions shows at most ten annotations of
-        // each level per step, so a notice printed from here can be dropped. P1-43's Windows runtime annotation is a
+        // tests/generative, tests/mirror-journal, tests/packaging, and tests/cli itself: section 16 of SkillListTests.cs
+        // prints its P5-50 probe records notice, P5-52) and GitHub Actions shows at most ten annotations of each level
+        // per step, so a notice printed from here can be dropped. P1-43's Windows runtime annotation is a
         // ::warning:: instead (this step's warnings are otherwise only the two FAIL summary lines and the failing
         // P10-30/P10-32 probes) and it is printed from this self-test, the first thing RunSteps does.
         var warningProblems = self.Length == 0 ? new[] { "not read" } : RuntimeWarningProblems(self);
@@ -1704,6 +1705,19 @@ internal static class RevitCommandDeadlineTests
         };
         foreach (var (label, source) in warningMutants)
             check(source != CleanFile && RuntimeWarningProblems(source).Length > 0, "P1-45 runtime warning mutation self-test: " + label + " is flagged", "no problem flagged");
+        // P5-52: the P1-45 (b) comment above names this step's notice printers; tests/cli prints one too (section 16 of
+        // SkillListTests.cs, its P5-50 probe records line), so the comment must name it. A copy of that comment with the
+        // tests/cli entry taken out is flagged (self-test).
+        static string NoticePrinterProblems(string comment) =>
+            string.Join("; ", new[] { "print " + "::" + "notice:: lines (tests/mcp,", "tests/generative", "tests/mirror-journal", "tests/packaging", "tests/cli", "section 16", "SkillListTests.cs" }
+                .Where(part => !comment.Contains(part, StringComparison.Ordinal)).Select(part => "does not name '" + part + "'"));
+        var printers = CommentOver(self, "var warningProblems = self.Length == 0");
+        check(self.Length > 0 && NoticePrinterProblems(printers).Length == 0,
+            "P5-52 static: the P1-45 (b) notice-printer comment names tests/cli (section 16's notice in SkillListTests.cs) among the cli-inputs step's notice printers",
+            NoticePrinterProblems(printers) + " | " + printers);
+        var unnamed = printers.Replace("tests/cli", "tests/x", StringComparison.Ordinal);
+        check(unnamed != printers && NoticePrinterProblems(unnamed).Length > 0,
+            "P5-52 self-test: the notice-printer comment with its tests/cli entry taken out is flagged", unnamed);
     }
 
     // ---- 2g. P1-36: RevitDeadlineTransport has one page seam ----
