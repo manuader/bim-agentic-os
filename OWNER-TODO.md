@@ -662,3 +662,6 @@ Phases (board tasks done): P1 62/65 · P2 60/62 · P3 68/70 · P4 54/55 · P5 56
 Progress: 564/584 done (96.6 %; new P6-73, P4-56, P10-82, P3-71, P7-74, P1-66).
 Phases (board tasks done): P1 63/66 · P2 60/62 · P3 69/71 · P4 55/56 · P5 56/58 · P6 71/73 · P7 72/74 · P8 8/9 · P9 8/9 · P10 80/82.
 Pendientes del owner sin cambios: ADR0010/ADR0011, una corrida -Catalogue, N21 run 3.
+
+## Relay347 (2026-12-03, cloud)
+- No new owner action. P5-57, P2-62, P10-81 merged (test-only). Still open: ADR0010/ADR0011 decisions, 🔒 -Catalogue re-run, 🔒 N21 run 3.
