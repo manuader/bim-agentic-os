@@ -469,3 +469,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P6-69: no failed attempts — red 47023690823 (19e201d3) → green 47025681534 (2aaa13b0).
 - P4-53: 1 failed attempt — red 47024061386 (3c821029): besides the planned misses, the nested-try self-test cases were built as nested @(...) arrays, which PowerShell flattened into the outer list (hypothesis: array flattening, not the try reader); fixed with hashtables → green 47027450463 (57200535).
 - P10-76: no failed attempts — red 47023787970 (7e3a14d4) → green 47025034845 (bb7afb14).
+
+### Relay340 (2026-12-03, cloud)
+- P3-66: no failed attempts — red 47038924898 (c26ec3c4) → green 47040617370 (664cdeeb).
+- P7-71: no failed attempts — red 47038925155 (e6d17454) → green 47041404865 (380ef545).
+- P1-61: no failed attempts — red 47038926312 (2a42a9bb) → green 47041730340 (27532aad); the rhino job's pip install step failed once on attempt 1 (infrastructure, files untouched) and passed on a job re-run — not counted.
