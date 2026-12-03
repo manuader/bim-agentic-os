@@ -3562,7 +3562,7 @@ try {
         # P4-52: the older AST helpers (Get-P435FinallyPin, Get-P436Header, Get-P439NeutralPin) read the shared parse too.
         # P4-53: inline ParseInput calls in the P4 section outside those helpers are counted and named too: the P4-48 block's
         # $p448Ast parses this script's text on its own (outside Get-P451Parse and the read count; a stated, pinned exception).
-        $p451ParseWant = 'Get-P435FinallyPin 1/0, Get-P436Header 1/0, Get-P439NeutralPin 1/0, Get-P450WidthPin 1/0, Get-P450ReaderPin 1/0, Get-P450PrintPin 1/0, Get-P450WidthLiterals 1/0, Get-P451KeptPin 1/0, Get-P451OutcomePrints 1/0, Get-P451ParsePin 1/0, Get-P451Parse 1/1, inline 1 (p448Ast)'
+        $p451ParseWant = 'Get-P435FinallyPin 1/0, Get-P436Header 1/0, Get-P439NeutralPin 1/0, Get-P450WidthPin 1/0, Get-P450ReaderPin 1/0, Get-P450PrintPin 1/0, Get-P450WidthLiterals 1/0, Get-P451KeptPin 1/0, Get-P451OutcomePrints 1/0, Get-P451ParsePin 1/0, Get-P451Parse 1/1, inline 0 ()'
         # P4-53: the P4 block (the innermost P4 section try whose catch adds a '"P4-<n> ' failure) of each recorded own-text
         # read line, as '<id> <reads>' in first-read order ('outside line <n>' for a line in no such block).
         function Get-P453ReadBlocks([Management.Automation.Language.Ast]$Ast, [int[]]$Lines) {
@@ -3796,8 +3796,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-52 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52') "P4-36..P4-52: this script's header lists P4-31..P4-52: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-53 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53') "P4-36..P4-53: this script's header lists P4-31..P4-53: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4521,7 +4521,7 @@ try {
             # P4-53 self-test: an inline ParseInput planted as the first statement of the P4 section try is counted and named.
             $p453InlineText = if ($p451Sections.Count -eq 1) { $p451Text.Insert($p451Sections[0].Body.Extent.StartOffset + 1, "`n        `$p453Inline = [Management.Automation.Language.Parser]::ParseInput('1', [ref]`$null, [ref]`$null)") } else { $p451Text }
             $p453InlinePin = Get-P451ParsePin $p453InlineText
-            $p453InlineWant = $p451ParseWant.Replace('inline 1 (p448Ast)', 'inline 2 (p453Inline p448Ast)')
+            $p453InlineWant = $p451ParseWant.Replace('inline 0 ()', 'inline 1 (p453Inline)')
             Assert ($p453InlinePin -ceq $p453InlineWant) "P4-53 self-test: the parse pin counts a planted inline ParseInput in the P4 section: $p453InlinePin (want $p453InlineWant)"
             # P4-52: the read count is exact: 14 reads of this script's own text reach Get-P451Parse by this line; planted
             # copies are parsed apart and not counted, and a new own-text read changes the count. P4-53: each read's script-body
@@ -4530,14 +4530,37 @@ try {
             # print pins), three in P4-50 (width pin, width literals, outcome AST) and five in P4-51 (width literals, the
             # anchor/section AST, Kept-note pin, outcome prints, parse pin). A block that throws before its read gives fewer
             # (that throw is its own failure). The P4-48 $p448Ast parse is inline (outside the count; pinned by the parse pin).
-            $p453ReadWant = 'P4-35 1, P4-36 1, P4-39 1, P4-49 3, P4-50 3, P4-51 5'
+            $p453ReadWant = 'P4-35 1, P4-36 1, P4-39 1, P4-48 1, P4-49 3, P4-50 3, P4-51 5'
             $p451Once = "$($p451Script.Parses) parse, $($p451Script.Uses) reads: $(Get-P453ReadBlocks $p451Ast $p451Script.Lines)"
-            Assert ($p451Once -ceq "1 parse, 14 reads: $p453ReadWant") "P4-52/P4-53: this script's text is parsed once for the P4 AST pins and read exactly 14 times by here, per P4 block: $p451Once (want 1 parse, 14 reads: $p453ReadWant)"
+            Assert ($p451Once -ceq "1 parse, 15 reads: $p453ReadWant") "P4-52..P4-54: this script's text is parsed once for the P4 AST pins and read exactly 15 times by here, per P4 block: $p451Once (want 1 parse, 15 reads: $p453ReadWant)"
             # P4-53 self-test: read lines map to the innermost P4-labelled try of the P4 section (a plain nested try is not a
             # block); a line in no block is named by its line.
-            $p453Blocks = @('try {', '    function ConvertTo-P431Path { }', '    try {', '        $a = 1', '    } catch { $failures.Add("P4-35 a self-test threw: x") }', '    try {', '        try { $b = 2 } catch { $c = 3 }', '    } catch { $failures.Add("P4-36 b self-test threw: x") }', '} finally { }', '$d = 4') -join "`n"
-            $p453BlocksGot = Get-P453ReadBlocks (Get-P451Parse $p453Blocks).Ast @(4, 4, 7, 10)
-            Assert ($p453BlocksGot -ceq 'P4-35 2, P4-36 1, outside line 10 1') "P4-53 self-test: read lines map to their P4 blocks: $p453BlocksGot (want P4-35 2, P4-36 1, outside line 10 1)"
+            # P4-54: the section try's own catch (here a P4-31 one, like this script's) is not a block, so line 9 (in the
+            # section, in no inner block) is outside, not P4-31; a read with no script frame (line 0) is 'no script frame'.
+            $p453Blocks = @('try {', '    function ConvertTo-P431Path { }', '    try {', '        $a = 1', '    } catch { $failures.Add("P4-35 a self-test threw: x") }', '    try {', '        try { $b = 2 } catch { $c = 3 }', '    } catch { $failures.Add("P4-36 b self-test threw: x") }', '    $e = 5', '} catch { $failures.Add("P4-31 section threw: x") }', '$d = 4') -join "`n"
+            $p453BlocksGot = Get-P453ReadBlocks (Get-P451Parse $p453Blocks).Ast @(0, 4, 4, 7, 9, 11)
+            $p454BlocksWant = 'no script frame 1, P4-35 2, P4-36 1, outside line 9 1, outside line 11 1'
+            Assert ($p453BlocksGot -ceq $p454BlocksWant) "P4-53/P4-54 self-test: read lines map to their P4 blocks: $p453BlocksGot (want $p454BlocksWant)"
+            # P4-54 self-test: Get-P454ReadLine places a read by the outermost frame of this script file (0 for none).
+            $p454Frames = @(
+                @{ Label = 'no frame'; Frames = @(); Want = 0 }
+                @{ Label = 'only a frame of another file'; Frames = @([pscustomobject]@{ ScriptName = 'caller.ps1'; ScriptLineNumber = 7 }); Want = 0 }
+                @{ Label = 'a text scriptblock frame and a caller frame around this file'; Frames = @([pscustomobject]@{ ScriptName = ''; ScriptLineNumber = 1 }, [pscustomobject]@{ ScriptName = $PSCommandPath; ScriptLineNumber = 9 }, [pscustomobject]@{ ScriptName = $PSCommandPath; ScriptLineNumber = 3 }, [pscustomobject]@{ ScriptName = 'caller.ps1'; ScriptLineNumber = 2 }); Want = 3 }
+            )
+            foreach ($p454Case in $p454Frames) {
+                $p454Got = Get-P454ReadLine $p454Case.Frames
+                Assert ($p454Got -eq $p454Case.Want) "P4-54 self-test: Get-P454ReadLine with $($p454Case.Label): $p454Got (want $($p454Case.Want))"
+            }
+            $p454Live = @(Get-PSCallStack)
+            $p454LiveLine = Get-P454ReadLine $p454Live
+            Assert ($p454LiveLine -gt 0 -and $p454LiveLine -eq $p454Live[0].ScriptLineNumber) "P4-54 self-test: Get-P454ReadLine on this script body's own call stack gives its line: $p454LiveLine (want $($p454Live[0].ScriptLineNumber))"
+            # P4-54 self-test: the inline plant fails by name (no plant, text unchanged) when the section count is not 1.
+            foreach ($p454Set in @(@{ Count = 0; Sections = @() }, @{ Count = 2; Sections = @('a', 'b') })) {
+                $p454NoPlant = Add-P454InlinePlant 'x' $p454Set.Sections
+                $p454NoGot = "$($p454NoPlant.Text)|$($p454NoPlant.Error)"
+                $p454NoWant = "x|P4-54: no inline ParseInput planted: P4 section count $($p454Set.Count) (want 1)"
+                Assert ($p454NoGot -ceq $p454NoWant) "P4-54 self-test: Add-P454InlinePlant with $($p454Set.Count) sections: '$p454NoGot' (want '$p454NoWant')"
+            }
         } catch { $failures.Add("P4-51 literal scope/Kept-note pin/summary throw source/one print/parse count self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
