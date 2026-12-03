@@ -3489,7 +3489,8 @@ try {
         # P4-51: the one parse of this script's own text shared by the P4-50 pins: Ast and Errors of $Text; the script's own
         # text (read once into $p451Script) is parsed on its first use only (Parses counts those parses, Uses every read),
         # a planted copy is parsed on each call and not kept.
-        $p451Script = [pscustomobject]@{ Text = [IO.File]::ReadAllText($PSCommandPath); Parsed = $null; Parses = 0; Uses = 0 }
+        # P4-53: Lines keeps the script-body line of each own-text read (Get-P453ReadBlocks maps them to P4 blocks).
+        $p451Script = [pscustomobject]@{ Text = [IO.File]::ReadAllText($PSCommandPath); Parsed = $null; Parses = 0; Uses = 0; Lines = [Collections.Generic.List[int]]::new() }
         function Get-P451Parse([string]$Text) {
             $own = $Text -ceq $p451Script.Text
             if ($own -and $null -ne $p451Script.Parsed) { $p451Script.Uses++; return $p451Script.Parsed }
@@ -3541,7 +3542,35 @@ try {
             }) -join ', '
         }
         # P4-52: the older AST helpers (Get-P435FinallyPin, Get-P436Header, Get-P439NeutralPin) read the shared parse too.
-        $p451ParseWant = 'Get-P435FinallyPin 1/0, Get-P436Header 1/0, Get-P439NeutralPin 1/0, Get-P450WidthPin 1/0, Get-P450ReaderPin 1/0, Get-P450PrintPin 1/0, Get-P450WidthLiterals 1/0, Get-P451KeptPin 1/0, Get-P451OutcomePrints 1/0, Get-P451ParsePin 1/0, Get-P451Parse 1/1'
+        # P4-53: inline ParseInput calls in the P4 section outside those helpers are counted and named too: the P4-48 block's
+        # $p448Ast parses this script's text on its own (outside Get-P451Parse and the read count; a stated, pinned exception).
+        $p451ParseWant = 'Get-P435FinallyPin 1/0, Get-P436Header 1/0, Get-P439NeutralPin 1/0, Get-P450WidthPin 1/0, Get-P450ReaderPin 1/0, Get-P450PrintPin 1/0, Get-P450WidthLiterals 1/0, Get-P451KeptPin 1/0, Get-P451OutcomePrints 1/0, Get-P451ParsePin 1/0, Get-P451Parse 1/1, inline 1 (p448Ast)'
+        # P4-53: the P4 block (the innermost P4 section try whose catch adds a '"P4-<n> ' failure) of each recorded own-text
+        # read line, as '<id> <reads>' in first-read order ('outside line <n>' for a line in no such block).
+        function Get-P453ReadBlocks([Management.Automation.Language.Ast]$Ast, [int[]]$Lines) {
+            $blocks = @(foreach ($section in @(Get-P451Sections $Ast)) { $section.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and $n.CatchClauses[0].Body.Extent.Text -cmatch '\$failures\.Add\("P4-\d+ ' }, $true) })
+            $order = [Collections.Generic.List[string]]::new(); $counts = @{}
+            foreach ($line in $Lines) {
+                $in = @($blocks | Where-Object { $_.Extent.StartLineNumber -le $line -and $_.Extent.EndLineNumber -ge $line } | Sort-Object { $_.Extent.EndOffset - $_.Extent.StartOffset })
+                $id = "outside line $line"
+                if ($in.Count -and $in[0].CatchClauses[0].Body.Extent.Text -cmatch '\$failures\.Add\("(P4-\d+) ') { $id = $Matches[1] }
+                if (!$counts.ContainsKey($id)) { $order.Add($id); $counts[$id] = 0 }
+                $counts[$id]++
+            }
+            return (@($order | ForEach-Object { "$_ $($counts[$_])" }) -join ', ')
+        }
+        # P4-53: where a planted assignment of $p760Planted sits in a parsed script: 'plants <n> tries <m> P4 section tries
+        # <k> innermost P7 <bool> section <s>', tries = the try statements containing the plant (innermost first), k = those
+        # that are the P4 section, innermost P7 = the catch clause of the try directly containing the plant adds a
+        # '"P7-<n> self-test threw' failure (its catch, not its whole text: a nested P7 try inside it does not count).
+        function Get-P453PlantTry([Management.Automation.Language.Ast]$Ast) {
+            $plant = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p760Planted' }, $true))
+            $section = @(Get-P451Sections $Ast)
+            $tries = @(if ($plant.Count -eq 1) { for ($up = $plant[0].Parent; $up; $up = $up.Parent) { if ($up -is [Management.Automation.Language.TryStatementAst]) { $up } } })
+            $inP4 = @($tries | Where-Object { $section -contains $_ }).Count
+            $p7 = if ($tries.Count) { $tries[0].Extent.Text -cmatch 'P7-\d+ self-test threw' } else { $false }
+            return "plants $($plant.Count) tries $($tries.Count) P4 section tries $inP4 innermost P7 $p7 section $($section.Count)"
+        }
         $p451KeptWant = 'parse 0; kept note assigned 1 (from Get-P450KeptNote 1); prints 1 (guarded by the note 1)'
         # P4-50: the reader and print pin texts this script wants (each planted copy below changes one count).
         $p450ReaderWant = 'parse 0 leading tests in Get-P448Leading; P4-44 exemption 1; readers 4 of 4'
@@ -3749,8 +3778,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-51 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51') "P4-36..P4-51: this script's header lists P4-31..P4-51: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-52 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52') "P4-36..P4-52: this script's header lists P4-31..P4-52: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4410,21 +4439,34 @@ try {
         try {
             $p451Text = [IO.File]::ReadAllText($PSCommandPath)
             $p451Literals = @(Get-P450WidthLiterals $p451Text)
-            # P4-52: the planted P7 string goes inside a real P7 try block (the P7-41 self-test try, after its $p741Own line; the
-            # anchor is built from parts so this line is not a match, and a missing anchor fails the text-changed check).
-            $p452Anchor = '                    $p741' + 'Own = [IO.File]::ReadAllText($PSCommandPath)'
-            $p452Text = $p451Text.Replace($p452Anchor, $p452Anchor + "`n                    `$p760Planted = 'over $p449Width'")
-            $p452Ast = (Get-P451Parse $p452Text).Ast
-            $p452Plant = @($p452Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p760Planted' }, $true))
-            $p452Section = @(Get-P451Sections $p452Ast)
-            $p452Tries = @(if ($p452Plant.Count -eq 1) { for ($p452Up = $p452Plant[0].Parent; $p452Up; $p452Up = $p452Up.Parent) { if ($p452Up -is [Management.Automation.Language.TryStatementAst]) { $p452Up } } })
-            $p452InP4 = @($p452Tries | Where-Object { $p452Section -contains $_ }).Count
-            $p452P7 = if ($p452Tries.Count) { $p452Tries[0].Extent.Text -cmatch 'P7-\d+ self-test threw' } else { $false }
-            $p452Where = "changed $($p452Text -cne $p451Text) plants $($p452Plant.Count) tries $($p452Tries.Count) P4 section tries $p452InP4 innermost P7 $p452P7 section $($p452Section.Count)"
-            Assert ($p452Where -ceq "changed True plants 1 tries $($p452Tries.Count) P4 section tries 0 innermost P7 True section 1" -and $p452Tries.Count -ge 1) "P4-52 self-test: the P7 plant sits inside a real P7 try block outside the P4 section: $p452Where"
+            # P4-53: one shared read of this script's text serves the P7-41 anchor and the P4 section count below.
+            $p451Ast = (Get-P451Parse $p451Text).Ast
+            # P4-53: the planted P7 string goes into the P7-41 self-test try, found on the AST by its catch message (its catch
+            # adds the '"P7-41 self-test threw' failure), as the first statement of its body. No source line is matched, so a
+            # P7-70 edit of that try's lines keeps the plant; renaming that catch message (or a second try with it) fails the
+            # anchor count here (a stated dependence on the P7-41 catch text, not on the $p741Own line).
+            $p453Anchors = @($p451Ast.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and @($n.CatchClauses | Where-Object { $_.Body.Extent.Text -cmatch '\$failures\.Add\("P7-41 self-test threw' }).Count -gt 0 }, $true))
+            $p452Text = $p451Text
+            if ($p453Anchors.Count -eq 1) { $p452Text = $p451Text.Insert($p453Anchors[0].Body.Extent.StartOffset + 1, "`n                    `$p760Planted = 'over $p449Width'") }
+            $p452Where = "anchors $($p453Anchors.Count) changed $($p452Text -cne $p451Text) $(Get-P453PlantTry (Get-P451Parse $p452Text).Ast)"
+            Assert ($p452Where -cmatch '^anchors 1 changed True plants 1 tries [1-9]\d* P4 section tries 0 innermost P7 True section 1$') "P4-53 self-test: the P7 plant sits directly in the P7-41 try (found by its catch message) outside the P4 section: $p452Where (want anchors 1 changed True plants 1 tries <n> P4 section tries 0 innermost P7 True section 1)"
             $p451P7 = @(Get-P450WidthLiterals $p452Text)
             Assert (('over ' + $p449Width) -cmatch '(at most|over) 1\d\d\b' -and ($p451P7 -join ';') -ceq ($p451Literals -join ';')) "P4-51 self-test: a planted P7 string with a width inside a P7 try block does not fail P4: $(Format-P431List $p451P7) (want $(Format-P431List $p451Literals))"
-            $p451Sections = @(Get-P451Sections (Get-P451Parse $p451Text).Ast)
+            # P4-53 self-test: the innermost check reads the catch clause of the try directly containing the plant: a plant in a
+            # plain try nested in a P7 try (beside a nested P7 try) is not innermost P7, one in a P7 try nested in a plain try
+            # is, and one directly in the P4 section try is in the P4 section.
+            $p453Section = @('try {', '    function ConvertTo-P431Path { }', '} finally { }')
+            $p453Cases = @(
+                @('a plain try in a P7 try, beside a nested P7 try', @('try {', '    try {', '        $p760Planted = 1', '        try { $z = 1 } catch { $failures.Add("P7-42 self-test threw: z") }', '    } catch { $x = 1 }', '} catch { $failures.Add("P7-40 self-test threw: x") }'), 'plants 1 tries 2 P4 section tries 0 innermost P7 False section 1')
+                @('a P7 try in a plain try', @('try {', '    try {', '        $p760Planted = 1', '    } catch { $failures.Add("P7-42 self-test threw: z") }', '} catch { $x = 1 }'), 'plants 1 tries 2 P4 section tries 0 innermost P7 True section 1')
+                @('the P4 section try', @('try {', '    function ConvertTo-P431Path { }', '    $p760Planted = 1', '} finally { }'), 'plants 1 tries 1 P4 section tries 1 innermost P7 False section 1')
+            )
+            foreach ($p453Case in $p453Cases) {
+                $p453Lines = if ($p453Case[0] -ceq 'the P4 section try') { $p453Case[1] } else { @($p453Section) + @($p453Case[1]) }
+                $p453Got = Get-P453PlantTry (Get-P451Parse ($p453Lines -join "`n")).Ast
+                Assert ($p453Got -ceq $p453Case[2]) "P4-53 self-test: the plant in $($p453Case[0]): $p453Got (want $($p453Case[2]))"
+            }
+            $p451Sections = @(Get-P451Sections $p451Ast)
             Assert ($p451Sections.Count -eq 1) "P4-51: this script has one P4 section (the try defining ConvertTo-P431Path): $($p451Sections.Count) (want 1)"
             $p451Kept = Get-P451KeptPin $p451Text
             Assert ($p451Kept -ceq $p451KeptWant) "P4-51: the Get-P450KeptNote note is printed once, under its if: $p451Kept (want $p451KeptWant)"
@@ -4458,13 +4500,26 @@ try {
             $p451ParsePlant = Get-P451ParsePin ($p451Text + "`n" + 'function Get-P450ReaderPin([string]$Text) { return [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null) }')
             $p451ParsePlantWant = $p451ParseWant.Replace('Get-P450ReaderPin 1/0', 'Get-P450ReaderPin 2/1')
             Assert ($p451ParsePlant -ceq $p451ParsePlantWant) "P4-51 self-test: the parse pin fails a planted copy with its own parse: $p451ParsePlant (want $p451ParsePlantWant)"
-            # P4-52: the read count is exact: 14 reads of this script's own text reach Get-P451Parse by this line, one each in
+            # P4-53 self-test: an inline ParseInput planted as the first statement of the P4 section try is counted and named.
+            $p453InlineText = if ($p451Sections.Count -eq 1) { $p451Text.Insert($p451Sections[0].Body.Extent.StartOffset + 1, "`n        `$p453Inline = [Management.Automation.Language.Parser]::ParseInput('1', [ref]`$null, [ref]`$null)") } else { $p451Text }
+            $p453InlinePin = Get-P451ParsePin $p453InlineText
+            $p453InlineWant = $p451ParseWant.Replace('inline 1 (p448Ast)', 'inline 2 (p453Inline p448Ast)')
+            Assert ($p453InlinePin -ceq $p453InlineWant) "P4-53 self-test: the parse pin counts a planted inline ParseInput in the P4 section: $p453InlinePin (want $p453InlineWant)"
+            # P4-52: the read count is exact: 14 reads of this script's own text reach Get-P451Parse by this line; planted
+            # copies are parsed apart and not counted, and a new own-text read changes the count. P4-53: each read's script-body
+            # line is kept and mapped to its P4 block (Get-P453ReadBlocks), so the count is asserted per block: one each in
             # P4-35 (Get-P435FinallyPin), P4-36 (Get-P436Header) and P4-39 (Get-P439NeutralPin), three in P4-49 (width, reader,
-            # print pins), three in P4-50 (width pin, width literals, outcome AST) and five in this block (width literals,
-            # sections, Kept-note pin, outcome prints, parse pin); planted copies are parsed apart and not counted. A block
-            # that throws before its read gives fewer (that throw is its own failure); a new own-text read changes the count.
-            $p451Once = "$($p451Script.Parses) parse, $($p451Script.Uses) reads"
-            Assert ($p451Once -ceq '1 parse, 14 reads') "P4-52: this script's text is parsed once for the P4 AST pins and read exactly 14 times by here: $p451Once (want 1 parse, 14 reads)"
+            # print pins), three in P4-50 (width pin, width literals, outcome AST) and five in P4-51 (width literals, the
+            # anchor/section AST, Kept-note pin, outcome prints, parse pin). A block that throws before its read gives fewer
+            # (that throw is its own failure). The P4-48 $p448Ast parse is inline (outside the count; pinned by the parse pin).
+            $p453ReadWant = 'P4-35 1, P4-36 1, P4-39 1, P4-49 3, P4-50 3, P4-51 5'
+            $p451Once = "$($p451Script.Parses) parse, $($p451Script.Uses) reads: $(Get-P453ReadBlocks $p451Ast $p451Script.Lines)"
+            Assert ($p451Once -ceq "1 parse, 14 reads: $p453ReadWant") "P4-52/P4-53: this script's text is parsed once for the P4 AST pins and read exactly 14 times by here, per P4 block: $p451Once (want 1 parse, 14 reads: $p453ReadWant)"
+            # P4-53 self-test: read lines map to the innermost P4-labelled try of the P4 section (a plain nested try is not a
+            # block); a line in no block is named by its line.
+            $p453Blocks = @('try {', '    function ConvertTo-P431Path { }', '    try {', '        $a = 1', '    } catch { $failures.Add("P4-35 a self-test threw: x") }', '    try {', '        try { $b = 2 } catch { $c = 3 }', '    } catch { $failures.Add("P4-36 b self-test threw: x") }', '} finally { }', '$d = 4') -join "`n"
+            $p453BlocksGot = Get-P453ReadBlocks (Get-P451Parse $p453Blocks).Ast @(4, 4, 7, 10)
+            Assert ($p453BlocksGot -ceq 'P4-35 2, P4-36 1, outside line 10 1') "P4-53 self-test: read lines map to their P4 blocks: $p453BlocksGot (want P4-35 2, P4-36 1, outside line 10 1)"
         } catch { $failures.Add("P4-51 literal scope/Kept-note pin/summary throw source/one print/parse count self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
