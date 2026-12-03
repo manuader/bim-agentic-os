@@ -1081,10 +1081,11 @@ internal static class RevitCommandDeadlineTests
 
     // P1-59: the comment lines right over the first line whose trimmed text starts with declaration, joined with single
     // spaces (each line's '//' and outer spaces dropped, as StatedCommentProblems' CommentAbove); "" when there is none.
-    static string CommentOver(string self, string declaration)
+    // P1-62: whole: the trimmed line is the declaration itself (StatedCommentProblems' exact match).
+    static string CommentOver(string self, string declaration, bool whole = false)
     {
         var lines = self.ReplaceLineEndings("\n").Split('\n');
-        var at = Array.FindIndex(lines, line => line.Trim().StartsWith(declaration, StringComparison.Ordinal));
+        var at = Array.FindIndex(lines, line => whole ? line.Trim() == declaration : line.Trim().StartsWith(declaration, StringComparison.Ordinal));
         var start = at;
         while (start > 0 && lines[start - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) start--;
         return at < 0 ? "" : string.Join(" ", lines[start..at].Select(line => line.Trim().TrimStart('/').Trim()));
@@ -1111,6 +1112,91 @@ internal static class RevitCommandDeadlineTests
     // P1-59: a check detail that quotes an escaped line: GitHub decodes the percent escapes of an annotation's message
     // (a %0A becomes a line break, a %25 a bare '%'), so each '%' is shown as <pct> and the escapes read as text.
     static string AnnotationSafe(string detail) => detail.Replace("%", "<pct>", StringComparison.Ordinal);
+
+    // P1-62: the check calls whose detail quotes an escaped line, by name prefix; each detail is one AnnotationSafe call.
+    static readonly string[] EscapedDetailChecks = { "P1-53 summary self-test: ", "P1-56 Retitled self-test: ", "P1-56 summary self-test: " };
+
+    // P1-62: every check( call of source, its top-level arguments as text (read from the comment-blanked source, so a
+    // name literal is whole) and as mask (CodeMask at the same spans: a call, bracket or ',' inside a comment or literal
+    // is none). An unclosed call is left out; a ',' between generic type arguments splits (such a call has more than
+    // three arguments here, so the pins below skip it: none of the EscapedDetailChecks calls holds one).
+    static List<(string[] Text, string[] Mask)> CheckCalls(string source)
+    {
+        var text = DeadlineSourceScan.CommentsBlanked(source.ReplaceLineEndings("\n"));
+        var mask = DeadlineSourceScan.CodeMask(source.ReplaceLineEndings("\n"));
+        var calls = new List<(string[] Text, string[] Mask)>();
+        foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(mask, @"(?<![\w.])check\s*\("))
+        {
+            var spans = new List<(int From, int To)>();
+            var (from, depth, closed) = (call.Index + call.Length, 0, false);
+            for (var k = from; k < mask.Length && !closed; k++)
+            {
+                var c = mask[k];
+                if (c is '(' or '[' or '{') depth++;
+                else if (c is ')' or ']' or '}') { if (depth-- == 0) { spans.Add((from, k)); closed = true; } }
+                else if (c == ',' && depth == 0) { spans.Add((from, k)); from = k + 1; }
+            }
+            if (closed) calls.Add((spans.Select(s => text[s.From..s.To].Trim()).ToArray(), spans.Select(s => mask[s.From..s.To].Trim()).ToArray()));
+        }
+        return calls;
+    }
+
+    // P1-62: true when masked code is one call of name whose matching ')' is its last character (not name(x) + y).
+    static bool WholeCall(string masked, string name)
+    {
+        var head = System.Text.RegularExpressions.Regex.Match(masked, "^" + name + @"\s*\(");
+        if (!head.Success) return false;
+        var depth = 0;
+        for (var k = head.Length; k < masked.Length; k++)
+        {
+            var c = masked[k];
+            if (c is '(' or '[' or '{') depth++;
+            else if (c is ')' or ']' or '}') { if (depth-- == 0) return k == masked.Length - 1; }
+        }
+        return false;
+    }
+
+    // P1-62: "" when each EscapedDetailChecks call is found once and its detail (third argument) is one AnnotationSafe
+    // call, so no '%' of the quoted line reaches the annotation: a detail held in a variable, or AnnotationSafe(x) + y,
+    // is flagged (the pin reads the call, not the detail's value).
+    static string DetailProblems(string source)
+    {
+        var calls = CheckCalls(source);
+        var problems = new List<string>();
+        foreach (var prefix in EscapedDetailChecks)
+        {
+            var label = prefix.TrimEnd(' ', ':');
+            var named = calls.Where(call => call.Text.Length == 3 && call.Text[1].StartsWith("\"" + prefix, StringComparison.Ordinal)).ToList();
+            if (named.Count != 1) problems.Add(N(named.Count) + " check calls named '" + label + "', not one");
+            else if (!WholeCall(named[0].Mask[2], "AnnotationSafe")) problems.Add("the detail of '" + label + "' is not one AnnotationSafe call");
+        }
+        return string.Join("; ", problems);
+    }
+
+    // P1-62: "" when no check name of source holds a percent escape an annotation decodes (%25, %0D or %0A, any case):
+    // Program.cs's Check writes the name into its ::error:: line unescaped, so such a name would read as a bare '%' or a
+    // line break there. The names write '%' as <pct> (AnnotationSafe's notation) instead.
+    static string NameProblems(string source) =>
+        string.Join("; ", CheckCalls(source).Where(call => call.Text.Length == 3
+                && System.Text.RegularExpressions.Regex.IsMatch(call.Text[1], "%(?:25|0[ad])", System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+            .Select(call => "a check name holds a decoded escape: " + AnnotationSafe(call.Text[1].Length > 90 ? call.Text[1][..90] + "..." : call.Text[1])));
+
+    // P1-62: "" when StatedCommentProblems reads the comments over its declarations through the shared CommentOver (two
+    // calls, exact-line match) with no comment walk of its own (no lines[start - 1] loop). The P1-54 and P1-58 parts
+    // (WindowsPositionProblem, the FormatClauseSelfTests 'intentional' comment) keep their own walks: outside this pin.
+    static string CommentReaderProblems(string source)
+    {
+        var stated = MemberText(StripCode(source.ReplaceLineEndings("\n")), "static string StatedCommentProblems(");
+        var walks = System.Text.RegularExpressions.Regex.IsMatch(stated, @"\blines\s*\[\s*start\s*-\s*1\s*\]");
+        return stated.Length == 0 ? "no StatedCommentProblems member"
+            : (System.Text.RegularExpressions.Regex.Matches(stated, @"\bCommentOver\s*\(").Count == 2 ? "" : "StatedCommentProblems does not call CommentOver twice; ")
+                + (walks ? "StatedCommentProblems walks the comment lines itself (lines[start - 1])" : "");
+    }
+
+    // P1-62: a hard-coded 80 in a stripped member: the whole number 80 (no letter, digit, '_' or '.' before it, no digit
+    // or '_' after it), so a 180, an 800 or a 0x80 is not one; an 80u or 80L is. QuoteCutProblems reads it so;
+    // StatedCommentProblems keeps its substring rule for RetitleProblem (stricter: any 80 there, a 180 too, reds).
+    static bool HardCoded80(string member) => System.Text.RegularExpressions.Regex.IsMatch(member, @"(?<![\w.])80(?![\d_])");
 
     // P1-56: FailSummary's fallback line keeps raw line endings off the line through one named guard,
     // FallbackLineEndings, and through nothing else: no SummaryEscape or CliInputsSummary.Escape (the line is already
@@ -1521,14 +1607,74 @@ internal static class RevitCommandDeadlineTests
             AnnotationSafe(FallbackEscapeProblems(reflowedGuard) + " | " + FallbackEscapeProblems(rewrittenGuard)));
 
         // The P1-53 and P1-56 fallback details show their escapes as text (AnnotationSafe): no percent sign is left for an
-        // annotation to decode into a line break or a lost %25.
-        check(!endingDetail.Contains('%') && !plainDetail.Contains('%') && AnnotationSafe("a%0Ab%25c%0Dd") == "a<pct>0Ab<pct>25c<pct>0Dd",
+        // annotation to decode into a line break or a lost '%'.
+        // P1-62: read from the check calls themselves (DetailProblems): each EscapedDetailChecks detail is one
+        // AnnotationSafe call, so a detail not passed through it reds (planted copies below), not a check on
+        // AnnotationSafe's own output, which never holds a '%'.
+        var detailProblems = self.Length == 0 ? "not read" : DetailProblems(self);
+        check(detailProblems.Length == 0 && AnnotationSafe("a%0Ab%25c%0Dd") == "a<pct>0Ab<pct>25c<pct>0Dd",
             "P1-59 check details: the P1-53 and P1-56 fallback details hold no percent sign an annotation decodes",
-            N(CountOf(endingDetail, "%")) + " and " + N(CountOf(plainDetail, "%")) + " percent signs");
+            detailProblems);
 
         // The file header has the P1-54, P1-55 and P1-59 lines.
         var followUpHeader = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-54", "P1-55", "P1-59");
         check(followUpHeader.Length == 0, "P1-59 stated pins: the file header has '//   P1-54: ', '//   P1-55: ' and '//   P1-59: ' lines", followUpHeader);
+
+        // ---- P1-62: retitle escape follow-ups ----
+        // The details pin reds a detail that is not one AnnotationSafe call: unwrapped, held whole in a variable, or
+        // wrapped in part (AnnotationSafe(x) + y), each planted once on this file.
+        var detailCopies = new (string Label, string Prefix, string Source)[]
+        {
+            ("the P1-53 summary detail unwrapped", "P1-53 summary self-test", self.Replace("AnnotationSafe(percentFallback + \" | \"", "(percentFallback + \" | \"", StringComparison.Ordinal)),
+            ("the P1-56 Retitled detail unwrapped", "P1-56 Retitled self-test", self.Replace("AnnotationSafe((RetitleProblem(splitTwo) ?? \"null\")", "((RetitleProblem(splitTwo) ?? \"null\")", StringComparison.Ordinal)),
+            ("the P1-56 summary detail wrapped in part", "P1-56 summary self-test", self.Replace("AnnotationSafe(plainLf + \" | \" + crLf)", "AnnotationSafe(plainLf) + \" | \" + crLf", StringComparison.Ordinal)),
+            ("the P1-56 summary detail held in a variable", "P1-56 summary self-test", self.Replace("AnnotationSafe(plainLf + \" | \" + crLf)", "plainDetail", StringComparison.Ordinal)),
+        };
+        foreach (var (detailLabel, detailPrefix, detailSource) in detailCopies)
+            check(detailSource != self && DetailProblems(detailSource).Contains("'" + detailPrefix + "'", StringComparison.Ordinal),
+                "P1-62 details pin planted self-test: " + detailLabel + " is flagged",
+                AnnotationSafe(detailSource == self ? "copy not planted" : DetailProblems(detailSource)));
+
+        // The check names quote escapes in <pct> notation: Program.cs's Check writes a name into its ::error:: line
+        // unescaped, so a <pct>25 there would read as a bare '%' and a <pct>0A as a line break. A name holding one reds
+        // (planted on the P1-53 name).
+        var nameProblems = self.Length == 0 ? "not read" : NameProblems(self);
+        var plantedName = self.Replace("shows as <pct>25, not <pct>2525)", "shows as %25, not %2525)", StringComparison.Ordinal);
+        check(nameProblems.Length == 0 && plantedName != self && NameProblems(plantedName).Contains("P1-53 summary self-test", StringComparison.Ordinal),
+            "P1-62 check names: no check name holds a percent escape an annotation decodes (the P1-53 and P1-56 names write <pct>; a planted escape reds)",
+            AnnotationSafe(nameProblems + " | planted " + (plantedName == self ? "not planted" : NameProblems(plantedName))));
+
+        // QuoteCutProblems reads a hard-coded 80 as the whole number (HardCoded80): a copy capped at 180, 800 or 0x80
+        // holds; 80u is still 80.
+        var wholeCopies = new (string Label, string Member, bool Holds)[]
+        {
+            ("a copy also capped at 180", "    static int QuoteCut(string line) =>\n        Math.Min(line.Length, Math.Min(RetitleQuoteChars, 180));\n", true),
+            ("a copy also capped at 800", "    static int QuoteCut(string line) =>\n        Math.Min(line.Length, Math.Min(RetitleQuoteChars, 800));\n", true),
+            ("a copy also capped at 0x80", "    static int QuoteCut(string line) =>\n        Math.Min(line.Length, Math.Min(RetitleQuoteChars, 0x80));\n", true),
+            ("a copy also capped at 80u", "    static int QuoteCut(string line) =>\n        (int)Math.Min((uint)line.Length, Math.Min((uint)RetitleQuoteChars, 80u));\n", false),
+        };
+        foreach (var (wholeLabel, wholeMember, wholeHolds) in wholeCopies)
+        {
+            var wholeFound = QuoteCutProblems(CutSelf(wholeMember, true));
+            check(wholeHolds ? wholeFound.Length == 0 : wholeFound.Contains("RetitleQuoteChars", StringComparison.Ordinal),
+                "P1-62 whole-number 80 self-test: QuoteCutProblems on " + wholeLabel + (wholeHolds ? " (holds)" : " (flagged)"), wholeFound);
+        }
+        check(HardCoded80("x = 80;") && HardCoded80("x = 80L;") && !HardCoded80("x = 180;") && !HardCoded80("x = 800;") && !HardCoded80("x = 0x80;") && !HardCoded80("x = 1.80;"),
+            "P1-62 whole-number 80 self-test: HardCoded80 reads 80 and 80L, not 180, 800, 0x80 or 1.80", "");
+
+        // StatedCommentProblems and QuoteCutProblems share one comment reader (CommentOver; exact-line or prefix match).
+        var readerProblems = self.Length == 0 ? "not read" : CommentReaderProblems(self);
+        var localReader = self.Replace("var retitled = CommentOver(self, ", "var retitled = CommentAbove(lines, ", StringComparison.Ordinal);
+        check(readerProblems.Length == 0 && localReader != self && CommentReaderProblems(localReader).Length > 0,
+            "P1-62 shared comment reader: StatedCommentProblems reads its comments through CommentOver, no walk of its own (a local reader planted back reds)",
+            readerProblems + " | planted " + (localReader == self ? "not planted" : CommentReaderProblems(localReader)));
+        const string ReaderSample = "// a\n//  b\nint x = 1;\n";
+        check(CommentOver(ReaderSample, "int x") == "a b" && CommentOver(ReaderSample, "int x", whole: true) == "" && CommentOver(ReaderSample, "int x = 1;", whole: true) == "a b",
+            "P1-62 shared comment reader self-test: CommentOver matches a declaration's line by prefix, or whole (StatedCommentProblems)",
+            CommentOver(ReaderSample, "int x") + " | " + CommentOver(ReaderSample, "int x = 1;", whole: true));
+
+        var p162Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-62");
+        check(p162Header.Length == 0, "P1-62 stated pins: the file header has a '//   P1-62: ' line", p162Header);
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
