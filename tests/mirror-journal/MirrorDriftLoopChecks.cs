@@ -3401,7 +3401,32 @@ static class MirrorDriftLoopChecks
         return checks;
     }
 
-    const string MacOwnGermanName = "static pin (P2-50, P2-56: this file's own part, run even when another scanned file is malformed): this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset";
+    // P2-59: the current-culture set regexes, one field each. MacOwnCultureSetPattern (this file's own part, pinned at
+    // three) is narrower: C# CultureInfo.CurrentCulture sets only. MacEntryCultureSetPattern (Program.cs, pinned at zero)
+    // reads any receiver and the UI and default-thread cultures too.
+    const string MacOwnCultureSetPattern = @"CultureInfo\.CurrentCulture\s*=(?!=)";
+    const string MacEntryCultureSetPattern = @"\bCurrentCulture\s*=(?!=)";
+
+    // P2-59: the planted culture sets MacEntryCultureSetPattern must read (one each) and the texts it must not read.
+    static readonly string[] MacEntryCultureSetKinds =
+    {
+        "CultureInfo.Current" + "Culture = c;", "CultureInfo.Current" + "UICulture = c;", "CultureInfo.DefaultThreadCurrent" + "Culture = c;",
+        "CultureInfo.DefaultThreadCurrent" + "UICulture = c;", "Thread.CurrentThread.Current" + "Culture = c;", "Thread.CurrentThread.Current" + "UICulture= c;",
+    };
+    static readonly string[] MacEntryCultureNotSets = { "if (CultureInfo.Current" + "Culture == c) { }", "var f = CultureInfo.Current" + "UICulture;", "CultureInfo Current" + "Culture => c;" };
+
+    // P2-59: Program.cs' current-culture sets through MacEntryCultureSetPattern.
+    static int MacEntryCultureSets(string code, string pattern = MacEntryCultureSetPattern) => System.Text.RegularExpressions.Regex.Matches(code, pattern).Count;
+
+    // P2-59: copies of the char-literal skip's loop condition in code.
+    static int MacCharCopies(string code)
+    {
+        var (n, text) = (0, "!= '\\'' && ");
+        for (var i = code.IndexOf(text, StringComparison.Ordinal); i >= 0; i = code.IndexOf(text, i + text.Length, StringComparison.Ordinal)) n++;
+        return n;
+    }
+
+    const string MacOwnGermanName ="static pin (P2-50, P2-56: this file's own part, run even when another scanned file is malformed): this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset";
     const string MacEntryGermanName = "static pin (P2-57, P2-58): Program.cs, left out of the de-DE file list, builds no de-DE culture and sets no current culture (its de-DE count and its CurrentCulture sets pinned at zero)";
     const string MacOtherGermanName = "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own";
 
@@ -3952,6 +3977,73 @@ static class MirrorDriftLoopChecks
         check(braceFree == 0,
             "static pin (P2-58): MacBodyCalls' literal signatures are described as hole-free interpolated literals ('{{' escapes read as text) in every comment and check name",
             "old_wording_mentions=" + MacNumber(braceFree));
+
+        // P2-59: the culture-set regexes are one field each (MacEntryCultureSetPattern for Program.cs, read through
+        // MacEntryCultureSets by the live count and the self-tests here; MacOwnCultureSetPattern for this file): their two
+        // declarations are the only culture-set regex text in this file's code (no inline copy).
+        var setTexts = Count(loop, "Culture\\s*" + "=(?");
+        var entrySetCalls = Count(MacBody(loop, "static void MacCultureHelpersPinned("), "MacEntryCultureSets" + "(");
+        check(setTexts == 2 && entrySetCalls == 10,
+            "static pin (P2-59): the Program.cs culture-set regex is one field (MacEntryCultureSetPattern) read through MacEntryCultureSets by the live count and its self-tests, and this file's own sets one narrower field (MacOwnCultureSetPattern): no inline copy of either",
+            "pattern_texts=" + MacNumber(setTexts) + " entry_set_calls=" + MacNumber(entrySetCalls));
+
+        // P2-59: a planted copy edit (the P2-58 pattern, which reads no UI or default-thread set) reds both: with it
+        // MacEntryCultureSets misreads its own plant and reads -1, so the live Program.cs part is red on a Program.cs with
+        // no set, and the self-test over the planted kinds is red; with the field both are green.
+        const string editedSetPattern = @"\bCurrent" + "Culture\\s*=(?!=)";
+        const string programNoSet = "static class P { static void Main() { } }";
+        var (fieldLive, editedLive) = (MacGermanChecks(null, (0, MacEntryCultureSets(programNoSet)), 0, 3, 2), MacGermanChecks(null, (0, MacEntryCultureSets(programNoSet, editedSetPattern)), 0, 3, 2));
+        var kindPlant = string.Join(" ", MacEntryCultureSetKinds.Concat(MacEntryCultureNotSets));
+        var (fieldPlant, editedPlant) = (MacEntryCultureSets(kindPlant), MacEntryCultureSets(kindPlant, editedSetPattern));
+        check(fieldLive.Count == 2 && fieldLive[1].Ok && fieldPlant == MacEntryCultureSetKinds.Length && editedLive.Count == 2 && !editedLive[1].Ok && editedPlant != MacEntryCultureSetKinds.Length,
+            "static pin self-test (P2-59): a planted copy edit of the Program.cs culture-set regex (the P2-58 pattern) reds both the live Program.cs part (MacEntryCultureSets reads -1 when its regex misreads its plant) and the self-test over the planted sets; the field reads the plant and a Program.cs with no set green",
+            "field_live=" + MacBool(fieldLive[1].Ok) + " field_plant=" + MacNumber(fieldPlant) + " edited_live=" + MacBool(editedLive.Count == 2 && editedLive[1].Ok) + " edited_detail=[" + (editedLive.Count == 2 ? editedLive[1].Detail : "") + "] edited_plant=" + MacNumber(editedPlant));
+
+        // P2-59: CurrentUICulture, DefaultThreadCurrentCulture, DefaultThreadCurrentUICulture and a thread's culture
+        // (Thread.CurrentThread.CurrentCulture and CurrentUICulture) sets are each counted once in Program.cs (one planted
+        // alone reds its part), and a '==' comparison, a read and a '=>' property are not.
+        var kindCounts = MacEntryCultureSetKinds.Select(x => MacEntryCultureSets(x)).ToArray();
+        var notCounts = MacEntryCultureNotSets.Select(x => MacEntryCultureSets(x)).ToArray();
+        var kindReds = MacEntryCultureSetKinds.Select(x => MacGermanChecks(null, (0, MacEntryCultureSets(x)), 0, 3, 2)).ToArray();
+        check(kindCounts.All(x => x == 1) && notCounts.All(x => x == 0) && kindReds.All(x => x.Count == 2 && !x[1].Ok && x[1].Detail == "program_de_de=0 program_culture_sets=1"),
+            "static pin self-test (P2-59): Program.cs' culture-set count reads one CurrentCulture, CurrentUICulture, DefaultThreadCurrentCulture, DefaultThreadCurrentUICulture, Thread.CurrentThread.CurrentCulture and Thread.CurrentThread.CurrentUICulture set each (each planted alone reds the Program.cs part), and no '==' comparison, read or '=>' property",
+            "kinds=[" + string.Join(",", kindCounts.Select(x => MacNumber(x))) + "] not_sets=[" + string.Join(",", notCounts.Select(x => MacNumber(x))) + "] reds=[" + string.Join(",", kindReds.Select(x => MacBool(x.Count == 2 && !x[1].Ok))) + "]");
+
+        // P2-59: stated difference: this file's own sets are read by the narrower MacOwnCultureSetPattern (C#
+        // CultureInfo.CurrentCulture sets only: UnderCulture's two and the P2-49 reset), Program.cs' by the wider
+        // MacEntryCultureSetPattern. Over this file's code the wider one reads exactly one more, the fake's PowerShell set
+        // of [Globalization.CultureInfo]::CurrentCulture (a raw string's text); over the planted kinds the narrower reads
+        // only the CultureInfo.CurrentCulture set.
+        var (ownSets, wideSets) = (System.Text.RegularExpressions.Regex.Matches(loop, MacOwnCultureSetPattern).Count, MacEntryCultureSets(loop));
+        var ownKinds = MacEntryCultureSetKinds.Select(x => System.Text.RegularExpressions.Regex.Matches(x, MacOwnCultureSetPattern).Count).ToArray();
+        check(ownSets == 3 && wideSets == ownSets + 1 && ownKinds.SequenceEqual(new[] { 1, 0, 0, 0, 0, 0 }),
+            "static pin (P2-59): this file's own culture sets are pinned through the narrower MacOwnCultureSetPattern (CultureInfo.CurrentCulture only, three), Program.cs' through the wider MacEntryCultureSetPattern, which reads one more here (the fake's PowerShell culture set) and every planted kind",
+            "own_sets=" + MacNumber(ownSets) + " wide_sets=" + MacNumber(wideSets) + " own_kinds=[" + string.Join(",", ownKinds.Select(x => MacNumber(x))) + "]");
+
+        // P2-59: MacBareReturns counts no return inside a comment (line, doc and block comments, a block comment inside
+        // an interpolation hole too), and its P2-56 comment states it (the plant is split so this method's own count does
+        // not see it).
+        var commentReturns = "\n    static void A()\n    {\n        // ret" + "urn;\n        /// ret" + "urn ;\n        /* ret" + "urn; */ if (a) ret" + "urn;\n"
+            + "        var h = $\"{F(/* ret" + "urn; */ 1)}\";\n    }\n";
+        var commentCount = MacBareReturns(commentReturns);
+        var rawLf = raw.Replace("\r\n", "\n");
+        var returnsAt = rawLf.IndexOf("\n    static int MacBareReturns" + "(", StringComparison.Ordinal);
+        var returnsDocAt = returnsAt < 0 ? -1 : rawLf.LastIndexOf("\n\n", returnsAt, StringComparison.Ordinal);
+        var returnsDoc = returnsDocAt < 0 ? "" : rawLf[returnsDocAt..returnsAt];
+        var docStated = returnsDoc.Contains("P2-56", StringComparison.Ordinal) && returnsDoc.Contains("inside a comment", StringComparison.Ordinal);
+        check(commentCount == 1 && docStated,
+            "static pin self-test (P2-59): MacBareReturns skips a return inside a comment (line, doc, block, and a block comment in an interpolation hole) and counts the real one after a block comment; its P2-56 comment states it",
+            "comment_returns=" + MacNumber(commentCount) + " doc_stated=" + MacBool(docStated));
+
+        // P2-59: the char-copy pin (MacCharCopies) finds a copy of the char-literal skip's loop condition with the quote
+        // test first ('&&' after it) and with it last (')' after it), planted (split so this file's own count does not see
+        // them); this file's code keeps one, MacCharLiteralEnd's own.
+        var quoteFirst = "for (; s[i] != '\\" + "'' && s[i] != '\\n'; i++) { }";
+        var quoteLast = "while (i < s.Length && s[i] != '\\n' && s[i] != '\\" + "'') i++;";
+        var (firstCopies, lastCopies, liveCopies) = (MacCharCopies(quoteFirst), MacCharCopies(quoteLast), MacCharCopies(loop));
+        check(firstCopies == 1 && lastCopies == 1 && liveCopies == 1,
+            "static pin self-test (P2-59): the char-copy pin finds a copy of the char-literal loop condition written with the quote test first and one written with it last before ')' (planted), and this file's code keeps one (MacCharLiteralEnd's)",
+            "quote_first=" + MacNumber(firstCopies) + " quote_last=" + MacNumber(lastCopies) + " live=" + MacNumber(liveCopies));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
