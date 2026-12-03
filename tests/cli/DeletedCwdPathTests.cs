@@ -874,9 +874,11 @@ internal static class DeletedCwdPathTests
         PlaceholderSelfTest75(Check);
         PlaceholderSelfTest77(Check);
         PlaceholderSelfTest79(Check);
+        PlaceholderSelfTest81(Check);
         PlaceholderWiring71(root, Check);
         PlaceholderWiring77(root, Check);
         PlaceholderWiring79(root, Check);
+        PlaceholderWiring81(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1813,6 +1815,29 @@ internal static class DeletedCwdPathTests
         Check(wrong.Length == 0, Label("Parameters51 reads $@ and @$ literals as verbatim, agreeing with Condition73"), string.Join(" | ", wrong));
     }
 
+    // P10-81 self-tests: Parameters51 reads a plain interpolated literal ($" with no @) as a regular one, as Condition73
+    // does: the $ is a plain character, a backslash escapes, a quote not escaped ends it. Each argument list below is read
+    // whole by Parameters51 (Arguments79) and Condition73 returns its first argument. Stated limit, pinned: a quote inside
+    // an interpolation hole ends the literal for both readers ($"{F(")")}": Parameters51 does not read the list whole and
+    // Condition73 stops at the hole's closing parenthesis); Contract47 uses no such literal.
+    static void PlaceholderSelfTest81(Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-81 Parameters51 self-test: " + what;
+        var lists = new (string Name, string Arguments, string Condition)[]
+        {
+            ("an escaped quote after a parenthesis", "x == $" + Q + "(\\" + Q + Q + " && y, label)", "x == $" + Q + "(\\" + Q + Q + " && y"),
+            ("a hole, a comma and a parenthesis", "x == $" + Q + "{y}, )" + Q + " && z, label)", "x == $" + Q + "{y}, )" + Q + " && z"),
+            ("an escaped backslash before the closing quote", "x == $" + Q + "a\\\\" + Q + " && y == " + Q + ")" + Q + ", label)", "x == $" + Q + "a\\\\" + Q + " && y == " + Q + ")" + Q),
+        };
+        var wrong = lists.Where(c => !Arguments79.IsMatch("(" + c.Arguments) || Condition73(c.Arguments) != c.Condition)
+            .Select(c => c.Name + ": Parameters51 " + (Arguments79.IsMatch("(" + c.Arguments) ? "reads it whole" : "does not read it whole") + ", Condition73 returns " + Condition73(c.Arguments)).ToArray();
+        Check(wrong.Length == 0, Label("Parameters51 reads a plain $\" literal as a regular one, agreeing with Condition73"), string.Join(" | ", wrong));
+        var hole = "x == $" + Q + "{F(" + Q + ")" + Q + ")}" + Q + " && y, label)";
+        Check(!Arguments79.IsMatch("(" + hole) && Condition73(hole) == "x == $" + Q + "{F(" + Q,
+            Label("stated limit: a quote inside an interpolation hole ends the literal for Parameters51 and Condition73"),
+            (Arguments79.IsMatch("(" + hole) ? "Parameters51 reads it whole" : "Parameters51 does not read it whole") + ", Condition73 returns " + Condition73(hole));
+    }
+
     // P10-71: the placeholder refusals in Contract47 for the P10-57, P10-59, P10-61, P10-63, P10-65, P10-67 and P10-69
     // paragraphs call BoardPlaceholder69 (no exact-phrase Contains left). Null when they do, else what is wrong.
     // P10-73: extended to the P10-71 paragraph, and each refusal must sit in the condition (first argument) of its
@@ -2039,6 +2064,68 @@ internal static class DeletedCwdPathTests
             Label("the header comment reader is one shared Header55, called by WiringComments55 and PlaceholderWiring77"), loops.ToString(CultureInfo.InvariantCulture));
     }
 
+    // P10-81: null when each P10-75..P10-81 line of the PlaceholderWiringProblem71 header comment says where its plants
+    // live ('planted in <method>') and each method named holds them (a 'P10-NN: ' label or the 'P10-NN placeholder
+    // wiring: ' label prefix), else what is wrong.
+    static string? HeaderProblem81(string source)
+    {
+        var header = Header55(source, "static string? PlaceholderWiringProblem71(");
+        if (header.Length == 0) return "PlaceholderWiringProblem71 header comment not found";
+        var marks = System.Text.RegularExpressions.Regex.Matches(header, @"\bP10-(\d+):").ToArray();
+        var wrong = new List<string>();
+        foreach (var step in new[] { "75", "77", "79", "81" })
+        {
+            var mark = marks.FirstOrDefault(m => m.Groups[1].Value == step);
+            if (mark is null) { wrong.Add("no P10-" + step + " line"); continue; }
+            var after = marks.FirstOrDefault(m => m.Index > mark.Index);
+            var line = header[mark.Index..(after?.Index ?? header.Length)];
+            var named = System.Text.RegularExpressions.Regex.Matches(line, @"\bplanted in (\w+)").Select(m => m.Groups[1].Value).ToArray();
+            if (named.Length == 0) wrong.Add("the P10-" + step + " line does not say where its plants live");
+            foreach (var name in named)
+            {
+                var body = SelfBody57(source, name);
+                if (!body.Contains("\"P10-" + step + ": ", StringComparison.Ordinal) && !body.Contains("\"P10-" + step + " placeholder wiring: \"", StringComparison.Ordinal))
+                    wrong.Add("the P10-" + step + " line names " + name + ", which holds no P10-" + step + " plant");
+            }
+        }
+        return wrong.Count == 0 ? null : string.Join(" | ", wrong);
+    }
+
+    // P10-81: null when no local copy of the raw quote run is left (the ScopingSelfTest47..61 'var q3' locals use the
+    // class-level Q3), else what is wrong.
+    static string? Q3Problem81(string source)
+    {
+        var copies = System.Text.RegularExpressions.Regex.Matches(source, @"\bq3\s*=\s*""").Count;
+        if (copies > 0) return "local q3 copies: " + copies.ToString(CultureInfo.InvariantCulture);
+        var local = new[] { "ScopingSelfTest49", "ScopingSelfTest51" }
+            .Where(name => SelfBody57(source, name) is var body && (body.Length == 0 || System.Text.RegularExpressions.Regex.IsMatch(body, @"\bq3\b") || !body.Contains("Q3", StringComparison.Ordinal))).ToArray();
+        return local.Length == 0 ? null : "not on the class-level Q3: " + string.Join(", ", local);
+    }
+
+    // P10-81: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the refusal list
+    // covers the P10-79 paragraph, the ScopingSelfTest q3 locals are gone (the class-level Q3 is used), and the
+    // PlaceholderWiringProblem71 header comment says where each step's plants live; each with a planted mutant refused.
+    static void PlaceholderWiring81(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-81 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring81")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        var unlisted = contract.Replace(" && !BoardPlaceholder69(p79),", ",", StringComparison.Ordinal);
+        Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,
+            Label("PlaceholderWiringProblem71 covers the P10-79 paragraph: a Contract47 body without its refusal is refused"), unlisted == contract ? "not planted" : "accepted");
+        Check(Q3Problem81(source) is null, Label("ScopingSelfTest49 and ScopingSelfTest51 use the class-level Q3 (no local q3 copy in the file)"), Q3Problem81(source) ?? "");
+        var s49 = SelfBody57(source, "ScopingSelfTest49");
+        var copy = "var q" + "3 = " + Q + "\\" + Q + "\\" + Q + "\\" + Q + Q + ";";
+        var planted = s49.Length == 0 ? source : source.Replace(s49, s49.Replace("{\n", "{\n        " + copy + "\n", StringComparison.Ordinal), StringComparison.Ordinal);
+        Check(planted != source && Q3Problem81(planted) is not null, Label("a planted local q3 copy in ScopingSelfTest49 is refused"), planted == source ? "not planted" : "accepted");
+        Check(HeaderProblem81(source) is null, Label("the PlaceholderWiringProblem71 header comment says where the P10-75..P10-81 plants live"), HeaderProblem81(source) ?? "");
+        var stale = source.Replace("is not counted (planted in PlaceholderWiring" + "77)", "is not counted (planted in PlaceholderWiring" + "71)", StringComparison.Ordinal);
+        Check(stale != source && HeaderProblem81(stale) is not null, Label("a header P10-77 line naming PlaceholderWiring71 for the P10_41 copy plant is refused"), stale == source ? "not planted" : "accepted");
+        var p41 = SelfBody57(source, "P10_41");
+        Check(p41.Contains("PlaceholderSelfTest81(Check);", StringComparison.Ordinal) && p41.Contains("PlaceholderWiring81(root, Check);", StringComparison.Ordinal),
+            Label("PlaceholderSelfTest81 and PlaceholderWiring81 are called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
+    }
+
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites its
     // green run and the P10-47 paragraph states the scanner, declaration and wiring results (as the P3-34 paragraph check).
     static void Contract47(string root, Action<bool, string, string> Check)
@@ -2076,9 +2163,9 @@ internal static class DeletedCwdPathTests
             section.Length == 0 ? "section not found" : p49.Length == 0 ? "P10-49 paragraph not found" : p49);
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55, P10-57;
         // P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69 adds P10-69;
-        // P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79)", StringComparison.Ordinal),
-            "P10-79 contract: the section heading lists P10-47 through P10-79", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79; P10-81 adds P10-81).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, P10-81)", StringComparison.Ordinal),
+            "P10-81 contract: the section heading lists P10-47 through P10-81", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -2234,6 +2321,18 @@ internal static class DeletedCwdPathTests
             && p79.Contains("`Q3`", StringComparison.Ordinal) && p79.Contains("`Header55`", StringComparison.Ordinal) && p79.Contains("red 47110930102", StringComparison.Ordinal),
             "P10-79 contract: the P10-79 paragraph states the P10-77 green pin, the Parameters51 verbatim reading, the call site pin, the PlaceholderWiring77 move, the shared Q3 and Header55, and cites red 47110930102",
             section.Length == 0 ? "section not found" : p79.Length == 0 ? "P10-79 paragraph not found" : p79);
+        // P10-81: the P10-79 paragraph cites its green run (no board placeholder in any case or wording; PlaceholderWiringProblem71
+        // covers it), and an own paragraph states the green pin, the class-level Q3 in the ScopingSelfTests, the header
+        // comment lines, the plain $" reading and its stated limit.
+        Check(p79.Contains("green 47117518441", StringComparison.Ordinal) && !BoardPlaceholder69(p79),
+            "P10-81 contract: the P10-79 paragraph cites green 47117518441 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p79.Length == 0 ? "P10-79 paragraph not found" : p79);
+        var p81 = Paragraph("P10-81 (test tidy");
+        Check(p81.Contains("green 47117518441", StringComparison.Ordinal) && p81.Contains("`ScopingSelfTest49`", StringComparison.Ordinal) && p81.Contains("`ScopingSelfTest51`", StringComparison.Ordinal)
+            && p81.Contains("`Q3`", StringComparison.Ordinal) && p81.Contains("header comment", StringComparison.Ordinal) && p81.Contains("`PlaceholderWiring77`", StringComparison.Ordinal)
+            && p81.Contains("`Parameters51`", StringComparison.Ordinal) && p81.Contains("`PlaceholderSelfTest81`", StringComparison.Ordinal) && p81.Contains("`PlaceholderWiring81`", StringComparison.Ordinal)
+            && p81.Contains("Stated limit", StringComparison.Ordinal),
+            "P10-81 contract: the P10-81 paragraph states the P10-79 green pin, the class-level Q3 in the ScopingSelfTests, the header comment lines, the plain $\" reading and its stated limit",
+            section.Length == 0 ? "section not found" : p81.Length == 0 ? "P10-81 paragraph not found" : p81);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
