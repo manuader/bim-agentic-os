@@ -620,3 +620,6 @@ Phases (board tasks done): P1 59/62 (~95 %) · P2 57/59 (~97 %) · P3 65/67 (~97
 
 ## Relay337 (2026-12-02/03, cloud)
 - [x] P3-67, P7-69, P1-60 merged (main 53db817, CI 46997908839 green). No new owner action required; ADR0010/ADR0011, the -Catalogue run and N21 run 3 remain as listed above.
+
+## Relay338 (2026-12-03T02:27:49Z)
+- [x] No new owner action: P5-55, P2-59, P10-75 merged (test-only, CI green). Pending owner items unchanged (ADR0010/ADR0011, -Catalogue run, N21 run 3, Blender).
