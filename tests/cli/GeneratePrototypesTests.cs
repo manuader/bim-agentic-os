@@ -5451,6 +5451,63 @@ internal static class GeneratePrototypesTests
         Check(akAt >= 0 && akWidest <= 124, "P7-72 the P7-67 (ak) intro comment's lines are at most 124 characters (the file's comment width)",
             "found " + (akAt >= 0) + ", widest " + akWidest.ToString(CultureInfo.InvariantCulture));
 
+        // P7-73: the follow-ups stated in the section 16 comments (each statement read raw from the line comments).
+        var staleWidth = testLines.Count(l => l.Contains("the file's comment" + " width", StringComparison.Ordinal));
+        Check(staleWidth == 0, "P7-73 no line calls 124 characters the file's comment width (the file's comment lines run wider)",
+            "lines " + staleWidth.ToString(CultureInfo.InvariantCulture));
+        foreach (var statement in new[]
+        {
+            "124 characters is a limit of this block only",
+            "a - inside the text-match limit's own text cuts its span early",
+            "the bullet stop is computed for the last anchor only",
+            "the historical mark counts only on the same line",
+        })
+            Check(comments.Contains(statement, StringComparison.Ordinal), "P7-73 the section 16 comments state: " + statement, "");
+        var limitBody = System.Text.RegularExpressions.Regex.Match(tests,
+            @"static\s+List\s*<\s*\(\s*string\s+Anchor\s*,\s*string\s+Cause\s*\)\s*>\s*LimitProblems\s*\(.*?static\s+List\s*<\s*string\s*>\s*UnsupersededLimits\s*\(",
+            System.Text.RegularExpressions.RegexOptions.Singleline);
+        var bulletCalls = System.Text.RegularExpressions.Regex.Matches(limitBody.Value, @"\bBulletStop\s*\(").Count;
+        var lastOnly = System.Text.RegularExpressions.Regex.Matches(limitBody.Value, @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)").Count;
+        Check(limitBody.Success && !limitBody.Value.Contains("Regex", StringComparison.Ordinal) && bulletCalls == 1 && lastOnly == 1,
+            "P7-73 LimitProblems computes the bullet stop only for the last anchor (one BulletStop call, in the last anchor's branch)",
+            "found " + limitBody.Success + ", BulletStop calls " + bulletCalls.ToString(CultureInfo.InvariantCulture) + ", in the last branch "
+            + lastOnly.ToString(CultureInfo.InvariantCulture));
+        // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
+        // limit fails loudly (does not say pinned by P7-66), never passes silently.
+        var dashCut = marked.Replace("matched as text, so", "matched as text - so", StringComparison.Ordinal);
+        var dashDescribed = Describe(LimitProblems(dashCut));
+        Check(dashCut != marked && dashDescribed == TextAnchor + ": does not say pinned by P7-66",
+            "P7-73 text-match span self-test: a - inside the limit's own text cuts its span early and the limit fails loudly",
+            "described [" + dashDescribed + "]");
+        // P7-73: each note-locator phrase reworded by a word change (not only upper-cased) fails its check, naming the phrase.
+        foreach (var (phrase, wordChanged, noteCheck) in new[]
+        {
+            (NoteStart, "P7-64: - the seven query words", true),
+            (NoteStop, "P7-66: - InQuery's search", true),
+            (InQueryStart, "P7-64: whether the text before position", false),
+            (InQueryStop, "P7-66: a ; within a block", false),
+        })
+        {
+            var reworded = comments.Replace(phrase, wordChanged, StringComparison.Ordinal);
+            var (ok, detail) = noteCheck ? NoteMarked(reworded) : CommaLineFound(reworded);
+            Check(reworded != comments && !ok && detail.Contains("(" + phrase + ")", StringComparison.Ordinal),
+                "P7-73 note-locator self-test: the phrase (" + phrase + ") reworded to (" + wordChanged + ") fails its check, naming the phrase", detail);
+        }
+        // P7-73: the historical-label scan's same-line rule: a historical on a neighbouring line does not mark the line.
+        static int UnmarkedWindowLines(IEnumerable<string> lines, string wording) =>
+            lines.Count(l => l.Contains(wording, StringComparison.Ordinal) && !l.Contains("historical", StringComparison.Ordinal));
+        var windowPlanted = new (string Label, string[] Lines, int Unmarked)[]
+        {
+            ("historical on the same line", new[] { "a label (historical: " + WindowWording + ")" }, 0),
+            ("historical on the line before only", new[] { "a historical label:", "the dropped window, " + WindowWording }, 1),
+        };
+        foreach (var (label, lines, unmarked) in windowPlanted)
+        {
+            var found = UnmarkedWindowLines(lines, WindowWording);
+            Check(found == unmarked, "P7-73 historical-label self-test: " + label + " gives " + unmarked.ToString(CultureInfo.InvariantCulture) + " unmarked line(s)",
+                "found " + found.ToString(CultureInfo.InvariantCulture));
+        }
+
         // b. The one-copy ForcedRun pin through delegates, the caller's lambda, generic, qualified and method-group calls.
         const string ThirteenCall = @"var\s+r\s*=\s*ForcedRun\s*\(\s*runMethod\s*,\s*seams\s*,\s*stdout\s*,\s*null\s*,\s*null\s*,\s*stage\s*,\s*args\s*\)\s*;";
         const string Thirteen = "var r = ForcedRun(runMethod, seams, stdout, null, null, stage, args);";
