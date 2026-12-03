@@ -617,3 +617,6 @@ Phases (board tasks done): P1 59/62 (~95 %) · P2 57/59 (~97 %) · P3 65/67 (~97
 
 ## Relay336 (2026-12-02, cloud)
 - No new owner action. Merged P6-68, P4-52, P10-74 (test-only). Still open: ADR0010/ADR0011 decisions; 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once); 🔒 N21 `... -Runs 1`.
+
+## Relay337 (2026-12-02/03, cloud)
+- [x] P3-67, P7-69, P1-60 merged (main 53db817, CI 46997908839 green). No new owner action required; ADR0010/ADR0011, the -Catalogue run and N21 run 3 remain as listed above.
