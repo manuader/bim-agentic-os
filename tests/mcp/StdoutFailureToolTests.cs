@@ -544,7 +544,14 @@ internal static class StdoutFailureToolTests
             // false is the P5-49 count, the self-test mutant (a comment hit outside the blocks reds it as outside).
             // P5-54: commentFreeChecks false is the self-test mutant: the verify.ps1 counts and the runs-on, os: matrix and
             // section 9 Contains checks read the raw blocks, comment lines included.
-            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true, bool commentFreeChecks = true)
+            // P5-55 d: a setting matches whole: the token "key=value" bounded by whitespace or the line ends, followed by a
+            // token starting with `next`; tokenBoundary false is the self-test mutant, the P5-45 substring Contains.
+            static bool HasSetting(string text, string setting, string next, bool tokenBoundary = true)
+            {
+                if (!tokenBoundary) return text.Contains(setting + " " + next, StringComparison.Ordinal);
+                return text.Contains(setting + " " + next, StringComparison.Ordinal);
+            }
+            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true, bool commentFreeChecks = true, bool tokenBoundary = true)
             {
                 var core = JobBlock(workflow, "core");
                 var windows = JobBlock(workflow, "core-windows");
@@ -561,7 +568,7 @@ internal static class StdoutFailureToolTests
                 if (!coreRead.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(coreRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windowsRead.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windowsRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portableRead.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portableRead, "verify.ps1") != 0
-                    || !portableRead.Contains("BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=", StringComparison.Ordinal) || Count(skipCommentLines ? NonCommentLines(portable) : portable, McpRelease) != 1) wrong.Add("ifc-portable");
+                    || !HasSetting(portableRead, "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=", tokenBoundary) || Count(skipCommentLines ? NonCommentLines(portable) : portable, McpRelease) != 1) wrong.Add("ifc-portable");
                 return string.Join(", ", wrong);
             }
             Check(ci.Length > 0 && Reach(ci).Length == 0
@@ -699,14 +706,33 @@ internal static class StdoutFailureToolTests
             }
 
             // P5-54 b: the os: matrix and section 9 Contains checks read non-comment lines: a comment no longer stands in.
-            foreach (var (label, from, to) in new (string, string, string)[]
+            // P5-55 b: a plant must change ci.yml text (the anchor found once, the result different); "" otherwise, reported
+            // as '<label> not planted' (an anchor whose indentation moved is not found).
+            static string Plant(string workflow, string from, string to)
+            {
+                if (Count(workflow, from) != 1) return "";
+                return workflow.Replace(from, to, StringComparison.Ordinal);
+            }
+            static string PlantLabel(string label, string planted) => label + (planted.Length > 0 ? " planted" : " not planted");
+            var standIns = new (string Label, string From, string To)[]
             {
                 ("os: matrix", "\n        os: [windows-latest, macos-latest]\n", "\n        os: [windows-latest]\n        # os: [windows-latest, macos-latest]\n"),
                 ("section 9", "\n          BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=",
                     "\n          # BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=\n          BIM_TEST_P3_38_SECTION=8 DOTNET_STARTUP_HOOKS="),
-            })
+            };
+            foreach (var (label, from, to) in standIns)
             {
-                var plantedStandIn = Count(ci, from) == 1 ? ci.Replace(from, to, StringComparison.Ordinal) : "";
+                var plantedStandIn = Plant(ci, from, to);
+                Check(plantedStandIn.Length > 0,
+                    "P5-55: " + PlantLabel(label, plantedStandIn) + ": the stand-in anchor " + JsonSerializer.Serialize(from)
+                    + " is found once in ci.yml and the plant changes its text");
+                var moved = ci.Replace(from, from.Replace("\n", "\n  ", StringComparison.Ordinal), StringComparison.Ordinal);
+                var plantedMoved = Plant(moved, from, to);
+                Check(moved != ci && plantedMoved.Length == 0 && PlantLabel(label, plantedMoved) == label + " not planted"
+                    && Plant(ci, from, from).Length == 0,
+                    "P5-55: plant guard self-test: with the " + label + " anchor's indentation moved two spaces the plant fails as '"
+                    + label + " not planted', and a plant that leaves ci.yml unchanged fails too | moved: " + PlantLabel(label, plantedMoved)
+                    + " / unchanged: " + Plant(ci, from, from).Length.ToString(CultureInfo.InvariantCulture));
                 Check(plantedStandIn.Length > 0 && Reach(plantedStandIn) == "ifc-portable" && Reach(plantedStandIn, commentFreeChecks: false).Length == 0,
                     "P5-54: stand-in self-test: the " + label + " line changed and a comment holding its expected text planted beside it reds the"
                     + " reach as ifc-portable (the raw read, the mutant, takes the comment for it) | wrong: " + Reach(plantedStandIn)
@@ -732,6 +758,42 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("re-runs the P5-51 c condition on the mutant block", StringComparison.Ordinal),
                 "P5-54: the P5-41 header states the comment-free verify.ps1 counts and Contains checks, the runs-on whole-line match and the"
                 + " re-run mutant self-test | " + Short(p541));
+
+            // P5-55 a: NonCommentLines is one named helper of section d, declared before Reach (not inside its body).
+            var nonCommentDecl = "            static string NonComment" + "Lines(string text) =>";
+            var nonCommentAt = here.IndexOf(nonCommentDecl, StringComparison.Ordinal);
+            var reachAt = here.IndexOf("            static string Reach" + "(string workflow,", StringComparison.Ordinal);
+            Check(Count(here, "static string NonComment" + "Lines(") == 1 && nonCommentAt >= 0 && reachAt > nonCommentAt,
+                "P5-55: NonCommentLines is one named helper of section d declared before Reach, outside its body | declared at "
+                + nonCommentAt.ToString(CultureInfo.InvariantCulture) + ", Reach at " + reachAt.ToString(CultureInfo.InvariantCulture));
+
+            // P5-55 c: one comment flag: skipCommentLines drives the counts and the Contains checks together.
+            Check(Count(here, "commentFree" + "Checks") == 0,
+                "P5-55: Reach has one comment flag, skipCommentLines (no second commentFree" + "Checks flag left) | occurrences "
+                + Count(here, "commentFree" + "Checks").ToString(CultureInfo.InvariantCulture));
+
+            // P5-55 d: the section 9 check matches the whole setting at a token boundary; a prefixed key does not stand in.
+            const string Section9 = "\n          BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=";
+            var plantedPrefix = Plant(ci, Section9, "\n          NOT_BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=");
+            Check(plantedPrefix.Length > 0 && Reach(plantedPrefix) == "ifc-portable" && Reach(plantedPrefix, tokenBoundary: false).Length == 0,
+                "P5-55: section 9 self-test: " + PlantLabel("a prefixed key NOT_BIM_TEST_P3_38_SECTION=9", plantedPrefix) + " in ci.yml reds the"
+                + " reach as ifc-portable (the substring Contains, the mutant, takes it) | wrong: " + Reach(plantedPrefix)
+                + " / mutant: " + Reach(plantedPrefix, tokenBoundary: false));
+            Check(HasSetting("  A=1 B=2\n", "A=1", "B=") && HasSetting("A=1\tB=2", "A=1", "B=") && !HasSetting("XA=1 B=2", "A=1", "B=")
+                && !HasSetting("A=10 B=2", "A=1", "B=") && !HasSetting("A=1\nB=2", "A=1", "B=") && !HasSetting("A=1 C=3 B=2", "A=1", "B=")
+                && HasSetting("XA=1 B=2", "A=1", "B=", tokenBoundary: false),
+                "P5-55: HasSetting self-test: the key=value token matches at whitespace boundaries (space or tab) followed by the next token on"
+                + " the same line; a prefixed key, a longer value, a line break or a token between do not match (the substring mutant takes"
+                + " the prefixed key)");
+
+            // P5-55 e: the P5-41 header states these rules.
+            Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
+                && p541.Contains("a shell '#' line inside a run: | scalar is read as a comment too", StringComparison.Ordinal)
+                && p541.Contains("fails as '<label> not planted'", StringComparison.Ordinal)
+                && p541.Contains("skipCommentLines is the one comment flag of Reach", StringComparison.Ordinal)
+                && p541.Contains("the section 9 check matches the whole setting BIM_TEST_P3_38_SECTION=9 at a token boundary", StringComparison.Ordinal),
+                "P5-55: the P5-41 header states the lifted NonCommentLines and its run: scalar rule, the 'not planted' plant guard, the one"
+                + " comment flag and the whole-setting section 9 match | " + Short(p541));
 
             // P5-45 e, updated by P5-47: the P5-38 collapse in tests/mcp/TwiceReadToolTests.cs is now a CommentWords call.
             Check(p541.Contains("P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 calls CommentWords for the provenance paragraph (no inline copy left", StringComparison.Ordinal),
