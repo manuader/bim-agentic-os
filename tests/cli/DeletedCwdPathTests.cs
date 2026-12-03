@@ -1747,12 +1747,15 @@ internal static class DeletedCwdPathTests
 
     // P10-71: the placeholder refusals in Contract47 for the P10-57, P10-59, P10-61, P10-63, P10-65, P10-67 and P10-69
     // paragraphs call BoardPlaceholder69 (no exact-phrase Contains left). Null when they do, else what is wrong.
-    // P10-75: extended to the P10-73 paragraph.
     // P10-73: extended to the P10-71 paragraph, and each refusal must sit in the condition (first argument) of its
     // matching Check call: the call whose label says 'the P10-NN paragraph cites' and whose condition also pins the
     // paragraph's green ('pNN.Contains("green '); every BoardPlaceholder69(pNN) in Contract47 must sit in such a condition.
-    // Stated limit: the condition reader skips regular string and char literals only (Contract47 uses no verbatim, raw or
-    // interpolated literal in a condition).
+    // Stated limit (lifted for verbatim and raw literals by P10-75): the condition reader skipped regular string and char
+    // literals only.
+    // P10-75: extended to the P10-73 paragraph. The refusal count is taken over the whole Contract47 body, so an extra copy
+    // with the original kept is refused (planted in PlaceholderWiring71); a copy outside Contract47 is not counted.
+    // Condition73 now reads verbatim and raw literals as text (PlaceholderSelfTest75). Stated limit: an interpolated
+    // literal is read as a plain one, so a quote inside an interpolation hole is not handled (Contract47 uses none).
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
@@ -1778,13 +1781,34 @@ internal static class DeletedCwdPathTests
     static readonly System.Text.RegularExpressions.Regex CheckCall73 = new(@"(?<![\w.])Check\(" + Parameters51, System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     // P10-73: the first argument of a call's argument list (text after its '('): up to the first comma or closing
-    // parenthesis outside parentheses and regular string or char literals.
+    // parenthesis outside parentheses and regular string or char literals. P10-75: also outside verbatim literals (a quote
+    // after '@', '$@' or '@$': text to a quote not doubled, a backslash is text) and raw literals (three or more quotes:
+    // text to the next run of as many quotes, as Parameters51).
     static string Condition73(string arguments)
     {
         var depth = 0;
         for (var i = 0; i < arguments.Length; i++)
         {
             var c = arguments[i];
+            if (c == '"' && i > 0 && (arguments[i - 1] == '@' || (arguments[i - 1] == '$' && i > 1 && arguments[i - 2] == '@')))
+            {
+                for (i++; i < arguments.Length; i++)
+                {
+                    if (arguments[i] != '"') continue;
+                    if (i + 1 < arguments.Length && arguments[i + 1] == '"') { i++; continue; }
+                    break;
+                }
+                continue;
+            }
+            var run = 0;
+            while (c == '"' && i + run < arguments.Length && arguments[i + run] == '"') run++;
+            if (run >= 3)
+            {
+                var close = arguments.IndexOf(new string('"', run), i + run, StringComparison.Ordinal);
+                if (close < 0) return arguments;
+                i = close + run - 1;
+                continue;
+            }
             if (c == '"' || c == '\'')
             {
                 for (i++; i < arguments.Length && arguments[i] != c; i++) if (arguments[i] == '\\') i++;
@@ -2012,8 +2036,9 @@ internal static class DeletedCwdPathTests
         var p75 = Paragraph("P10-75 (test tidy");
         Check(p75.Contains("green 46937963749", StringComparison.Ordinal) && p75.Contains("extra copy", StringComparison.Ordinal) && p75.Contains("`RunNumber73`", StringComparison.Ordinal)
             && p75.Contains("8 or more digits", StringComparison.Ordinal) && p75.Contains("inside a code span", StringComparison.Ordinal) && p75.Contains("verbatim", StringComparison.Ordinal)
-            && p75.Contains("raw", StringComparison.Ordinal) && p75.Contains("`Condition73`", StringComparison.Ordinal) && p75.Contains("`PlaceholderSelfTest75`", StringComparison.Ordinal),
-            "P10-75 contract: the P10-75 paragraph states the P10-73 green pin, the extra-copy count, the RunNumber73 and code span green limits and the verbatim and raw literal reading",
+            && p75.Contains("raw", StringComparison.Ordinal) && p75.Contains("`Condition73`", StringComparison.Ordinal) && p75.Contains("`PlaceholderSelfTest75`", StringComparison.Ordinal)
+            && p75.Contains("red 47007415207", StringComparison.Ordinal),
+            "P10-75 contract: the P10-75 paragraph states the P10-73 green pin, the extra-copy count, the RunNumber73 and code span green limits and the verbatim and raw literal reading, and cites red 47007415207",
             section.Length == 0 ? "section not found" : p75.Length == 0 ? "P10-75 paragraph not found" : p75);
     }
 
