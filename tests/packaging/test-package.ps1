@@ -135,6 +135,9 @@
 # P4-54: an own-text read is placed by the outermost call-stack frame of this script file (Get-P454ReadLine; frames of other
 # files are skipped, a stated limit) and a read with no such frame is 'no script frame'; the P4 section try is not a P4 block;
 # the P4-48 block reads the shared parse (15 reads, inline 0); the inline plant names a section count other than 1.
+# P4-55: the header lists P4-54 and its paragraph; the P4-54 self-tests have their own try (a throw planted in it is a P4-54
+# failure); Get-P454ReadLine picks the outermost of two live frames of this file; the inline-plant case key is Want (not
+# Count); no assignment names $p453Inline (the variable the plant text assigns).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
