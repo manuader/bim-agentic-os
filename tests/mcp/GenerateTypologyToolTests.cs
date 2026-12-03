@@ -507,8 +507,12 @@ internal static class GenerateTypologyToolTests
     // `&>`, `&>>` and `|&`, and accepts `|| :` as a guard; the contract states that a check name that differs by OS is
     // covered by the notice-grep check only in that OS's job.
     // P3-50. BareGrepPipes masks the whole step (quoting followed across lines), joins a { ... }, ( ... ) or $( ... ) group
-    // left open at a line end up to its closing line, treats only a YAML `run: |` line as a block header, and the contract
-    // pins the number of checks this section runs (the macOS step's notice counts them).
+    // left open at a line end up to its closing line, treats a YAML `run:` block header line as a block header (every
+    // header form since P3-54), and the contract pins the number of checks this section runs (the macOS step's notice
+    // counts them).
+    // P3-66. The stale-header pattern reads one level of parentheses inside its clause (a rewording split by a
+    // parenthesis is refused); CommentText's interpolation-hole and raw-literal readings are self-tested and stated in
+    // the contract, which cites the P3-64 runs.
     // Duplication recorded (not removed): AttemptWriter overlaps tests/cli's RejectingWriter (linked here) and the
     // CountingWriter nested in tests/cli/GenerateTypologyTests.cs. It stays separate because it must run inside the server
     // process (this assembly is the startup hook) and report its attempts across the process boundary through a log file,
@@ -1663,7 +1667,8 @@ internal static class GenerateTypologyToolTests
             // a verbatim string or next to a char literal is not). The P3-50 self-test comment names every block header
             // form. andList keeps its name: its walk-to-group-end role is commented right above its declaration, which
             // this check pins (self-tested: a comment cut off by a blank line, or a moved one, is not read as above it).
-            var staleHeaderPipe = new Regex(@"\bheaders?\b[^.;()]*\bdo(?:es)? not end in\b", RegexOptions.IgnoreCase);
+            // P3-66: one level of parentheses inside the clause is read (`\([^()]*\)`), so a parenthesis no longer splits it.
+            var staleHeaderPipe = new Regex(@"\bheaders?\b(?:[^.;()]|\([^()]*\))*\bdo(?:es)? not end in\b", RegexOptions.IgnoreCase);
             const string RemovedP354 = "                // P3-50: the text is masked whole (quoting across lines); only a YAML `run: |` line is excluded from the\n"
                 + "                // join (P3-54: the `|-`, `|+` and `>` headers ShellOnly recognises do not end in `|`); and a line that";
             const string TrailingSample = "    var n = 1; // trailing: except a YAML block scalar header\n    var m = 2;";
