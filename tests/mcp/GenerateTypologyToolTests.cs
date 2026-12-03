@@ -507,8 +507,12 @@ internal static class GenerateTypologyToolTests
     // `&>`, `&>>` and `|&`, and accepts `|| :` as a guard; the contract states that a check name that differs by OS is
     // covered by the notice-grep check only in that OS's job.
     // P3-50. BareGrepPipes masks the whole step (quoting followed across lines), joins a { ... }, ( ... ) or $( ... ) group
-    // left open at a line end up to its closing line, treats only a YAML `run: |` line as a block header, and the contract
-    // pins the number of checks this section runs (the macOS step's notice counts them).
+    // left open at a line end up to its closing line, treats a YAML `run:` block header line as a block header (every
+    // header form since P3-54), and the contract pins the number of checks this section runs (the macOS step's notice
+    // counts them).
+    // P3-66. The stale-header pattern reads one level of parentheses inside its clause (a rewording split by a
+    // parenthesis is refused); CommentText's interpolation-hole and raw-literal readings are self-tested and stated in
+    // the contract, which cites the P3-64 runs.
     // Duplication recorded (not removed): AttemptWriter overlaps tests/cli's RejectingWriter (linked here) and the
     // CountingWriter nested in tests/cli/GenerateTypologyTests.cs. It stays separate because it must run inside the server
     // process (this assembly is the startup hook) and report its attempts across the process boundary through a log file,
@@ -1663,7 +1667,8 @@ internal static class GenerateTypologyToolTests
             // a verbatim string or next to a char literal is not). The P3-50 self-test comment names every block header
             // form. andList keeps its name: its walk-to-group-end role is commented right above its declaration, which
             // this check pins (self-tested: a comment cut off by a blank line, or a moved one, is not read as above it).
-            var staleHeaderPipe = new Regex(@"\bheaders?\b[^.;()]*\bdo(?:es)? not end in\b", RegexOptions.IgnoreCase);
+            // P3-66: one level of parentheses inside the clause is read (`\([^()]*\)`), so a parenthesis no longer splits it.
+            var staleHeaderPipe = new Regex(@"\bheaders?\b(?:[^.;()]|\([^()]*\))*\bdo(?:es)? not end in\b", RegexOptions.IgnoreCase);
             const string RemovedP354 = "                // P3-50: the text is masked whole (quoting across lines); only a YAML `run: |` line is excluded from the\n"
                 + "                // join (P3-54: the `|-`, `|+` and `>` headers ShellOnly recognises do not end in `|`); and a line that";
             const string TrailingSample = "    var n = 1; // trailing: except a YAML block scalar header\n    var m = 2;";
@@ -1708,6 +1713,42 @@ internal static class GenerateTypologyToolTests
                 && !testProject.Contains("yaml", StringComparison.OrdinalIgnoreCase),
                 "P3-64 docs/contracts P3-34 paragraph: YAML claims stay reasoned with the reason no load probe runs (tests/mcp has no package reference or YAML parser), the shallow-line join, the P3-62 runs | package reference "
                 + testProject.Contains("PackageReference", StringComparison.Ordinal) + " | " + Short(paragraph));
+            // P3-66: the stale-header pattern reads one level of parentheses inside its clause, so a rewording split by a
+            // parenthesis is refused, while a full stop still ends the clause and a nested parenthesis is not read (all
+            // self-tested). The CommentText limits stated above are self-tested as read: a comment marker inside a string
+            // in an interpolation hole is read, and a hole whose strings hold no marker adds nothing; a raw string literal
+            // is read as regular strings (its quotes paired off, each string ending at its line end), so a marker on an
+            // inner line of a multi-line raw literal is read and one inside a one-line raw literal is not. The header
+            // comment above StdioStderrRun names the P3-50 block header by its current reading and records P3-66; the
+            // historical P3-50 wording that named one header form only is refused in every comment (self-tested).
+            const string ParenthesisedHeader = "    // P3-54: the other headers (dash and plus forms) do not end in `|`.";
+            const string StdioStderrRunDeclaration = "static void StdioStderrRun(string root, string work, string dotnet, Func<string, JsonObject> call, Action<bool, string> check)";
+            var staleP350Header = new Regex(@"only a YAML `?run: \|`? line");
+            var readerSelfTests = new (string Name, bool Passed)[]
+            {
+                ("parenthesised header rewording refused", staleHeaderPipe.IsMatch(CommentText(ParenthesisedHeader))),
+                ("full stop still ends the clause", !staleHeaderPipe.IsMatch("the headers (all forms) are blanked. Lines do not end in `|`")),
+                ("nested parenthesis not read", !staleHeaderPipe.IsMatch("the headers (forms (dash)) do not end in `|`")),
+                ("hole string marker read", CommentText("var s = $\"x {Q(\"/* hole */\")} y\";") == "hole"),
+                ("hole strings paired off", CommentText("var s = $\"x {Q(\"a\")} y\"; // kept") == "kept"),
+                ("raw inner line read", CommentText("var r = \"\"\"\n    // raw\n    \"\"\";") == "raw"),
+                ("one-line raw skipped", CommentText("var r = \"\"\" // raw \"\"\"; // kept") == "kept"),
+                ("historical P3-50 header wording refused", staleP350Header.IsMatch(CommentText("    // treats only a YAML `run: |` line as a block header"))),
+            };
+            var failedReaderSelfTests = readerSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            var historicalFound = staleP350Header.Matches(comments).Select(m => m.Value).ToList();
+            var runHeader = CommentAbove(source, StdioStderrRunDeclaration);
+            Check(failedReaderSelfTests.Count == 0 && historicalFound.Count == 0
+                && runHeader.Contains("treats a YAML `run:` block header line as a block header (every header form since P3-54)", StringComparison.Ordinal)
+                && runHeader.Contains("P3-66. The stale-header pattern reads one level of parentheses", StringComparison.Ordinal),
+                "P3-66 tests/mcp/GenerateTypologyToolTests.cs comments: a parenthesised stale-header rewording refused, CommentText's interpolation-hole and raw-literal readings self-tested, the StdioStderrRun header without the historical P3-50 wording ("
+                + N(readerSelfTests.Length) + " self-tests) | historical [" + string.Join(" ; ", historicalFound) + "], failed self-tests ["
+                + string.Join(" ; ", failedReaderSelfTests) + "], header: " + Short(runHeader));
+            // P3-66: the contract states the comment reader's readings (the parenthesis in a stale-header clause, the
+            // interpolation hole, the raw literal) and cites the P3-64 runs.
+            Check(paragraph.Contains("the comments of this section's test file are read by a small lexer (whole-line and trailing `//` comments and `/* */` blocks; string, verbatim and char literals skipped): an interpolation hole is read as string text, so a comment marker inside a string in a hole is read, and a raw string literal is read as regular strings each ending at its line end, so a comment marker on an inner line of a multi-line raw literal is read (both self-tested; the file has neither); a stale header wording is refused when a header is named before a negated `end in` in one clause, one level of parentheses inside the clause included (self-tested)", StringComparison.Ordinal)
+                && paragraph.Contains("P3-64 relay331 CI red 46837029763, green 46839991741", StringComparison.Ordinal),
+                "P3-66 docs/contracts P3-34 paragraph: the comment reader's readings (parenthesis in a stale-header clause, interpolation hole, raw literal), the P3-64 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1719,7 +1760,8 @@ internal static class GenerateTypologyToolTests
             // P3-60: 46 → 47 (the P3-60 contract check).
             // P3-62: 47 → 49 (the P3-62 comment and contract checks).
             // P3-64: 49 → 51 (the P3-64 comment and contract checks).
-            const int SectionNineChecks = 51;
+            // P3-66: 51 → 53 (the P3-66 comment and contract checks).
+            const int SectionNineChecks = 53;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
