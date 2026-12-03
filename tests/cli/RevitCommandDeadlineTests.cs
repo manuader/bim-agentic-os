@@ -72,6 +72,10 @@ using Bim.Core;
 //   P1-62: the P1-59 details pin reads the P1-53/P1-56 check calls (each detail one AnnotationSafe call); check names
 //      write escapes as <pct> (NameProblems); QuoteCut's 80 is a whole number (HardCoded80); StatedCommentProblems
 //      reads its comments through the shared CommentOver (CommentReaderProblems).
+//   P1-65: CheckCalls splits a ',' between generic type arguments or an interpolation alignment ({x,5}) correctly, and
+//      any check( call it cannot split into three arguments is reported (CheckCallProblems), planted; WindowsPositionProblem
+//      and the P1-58 'intentional' pin read through CommentOver, the one comment walk of this file (planted walks red);
+//      the P1-59 and P1-62 checks with AnnotationSafe details are EscapedDetailChecks too.
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -1114,17 +1118,27 @@ internal static class RevitCommandDeadlineTests
 
     // P1-62: the check calls whose detail quotes an escaped line, by name prefix; each detail is one AnnotationSafe
     // call.
-    static readonly string[] EscapedDetailChecks = { "P1-53 summary self-test: ", "P1-56 Retitled self-test: ", "P1-56 summary self-test: " };
+    // P1-65: the P1-59 and P1-62 checks whose detail is already one AnnotationSafe call are pinned too (the P1-59
+    // summary detail wraps its whole text now; its output is unchanged, the ' | stated' tail holds no '%').
+    static readonly string[] EscapedDetailChecks =
+    {
+        "P1-53 summary self-test: ", "P1-56 Retitled self-test: ", "P1-56 summary self-test: ",
+        "P1-59 Retitled self-test: ", "P1-59 summary self-test: ", "P1-59 fallback escape self-test: ",
+        "P1-62 details pin planted self-test: ", "P1-62 check names: ",
+    };
 
     // P1-62: every check( call of source, its top-level arguments as text (read from the comment-blanked source, so
     // a name literal is whole) and as mask (CodeMask at the same spans: a call, bracket or ',' inside a comment or
-    // literal is none). An unclosed call is left out; a ',' between generic type arguments splits (such a call has
-    // more than three arguments here, so the pins below skip it: none of the EscapedDetailChecks calls holds one).
-    static List<(string[] Text, string[] Mask)> CheckCalls(string source)
+    // literal is none).
+    // P1-65: a ',' between generic type arguments (GenericClose) or an interpolation alignment ({x,5}, AlignmentComma)
+    // does not split. An unclosed call is kept with no arguments, and CheckCallProblems reports every call that does not
+    // split into check's three arguments (a split CheckCalls gets wrong is reported, never silently skipped). Line is
+    // the 1-based line of the call's 'check'.
+    static List<(string[] Text, string[] Mask, int Line)> CheckCalls(string source)
     {
         var text = DeadlineSourceScan.CommentsBlanked(source.ReplaceLineEndings("\n"));
         var mask = DeadlineSourceScan.CodeMask(source.ReplaceLineEndings("\n"));
-        var calls = new List<(string[] Text, string[] Mask)>();
+        var calls = new List<(string[] Text, string[] Mask, int Line)>();
         foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(mask, @"(?<![\w.])check\s*\("))
         {
             var spans = new List<(int From, int To)>();
@@ -1136,10 +1150,19 @@ internal static class RevitCommandDeadlineTests
                 else if (c is ')' or ']' or '}') { if (depth-- == 0) { spans.Add((from, k)); closed = true; } }
                 else if (c == ',' && depth == 0) { spans.Add((from, k)); from = k + 1; }
             }
-            if (closed) calls.Add((spans.Select(s => text[s.From..s.To].Trim()).ToArray(), spans.Select(s => mask[s.From..s.To].Trim()).ToArray()));
+            var line = 1 + mask.Take(call.Index).Count(ch => ch == '\n');
+            calls.Add(closed
+                ? (spans.Select(s => text[s.From..s.To].Trim()).ToArray(), spans.Select(s => mask[s.From..s.To].Trim()).ToArray(), line)
+                : (Array.Empty<string>(), Array.Empty<string>(), line));
         }
         return calls;
     }
+
+    // P1-65: "" when every check( call of source closes and splits into check's three arguments (condition, name,
+    // detail); else each other call by its line and argument count.
+    static string CheckCallProblems(string source) =>
+        string.Join("; ", CheckCalls(source).Where(call => call.Text.Length != 3)
+            .Select(call => "the check( call at line " + N(call.Line) + (call.Text.Length == 0 ? " is unclosed or empty" : " splits into " + N(call.Text.Length) + " arguments, not 3")));
 
     // P1-62: true when masked code is one call of name whose matching ')' is its last character (not name(x) + y).
     static bool WholeCall(string masked, string name)
@@ -1182,15 +1205,24 @@ internal static class RevitCommandDeadlineTests
             .Select(call => "a check name holds a decoded escape: " + AnnotationSafe(call.Text[1].Length > 90 ? call.Text[1][..90] + "..." : call.Text[1])));
 
     // P1-62: "" when StatedCommentProblems reads the comments over its declarations through the shared CommentOver (two
-    // calls, exact-line match) with no comment walk of its own (no lines[start - 1] loop). The P1-54 and P1-58 parts
-    // (WindowsPositionProblem, the FormatClauseSelfTests 'intentional' comment) keep their own walks: outside this pin.
+    // calls, exact-line match) with no comment walk of its own (no lines[start - 1] loop).
+    // P1-65: the P1-54 and P1-58 parts read through CommentOver too (WindowsPositionProblem and FormatClauseCaller each
+    // call it), and the stripped file holds one comment walk (lines[start - 1]), CommentOver's own.
+    const string CommentWalk = @"\blines\s*\[\s*start\s*-\s*1\s*\]";
     static string CommentReaderProblems(string source)
     {
-        var stated = MemberText(StripCode(source.ReplaceLineEndings("\n")), "static string StatedCommentProblems(");
-        var walks = System.Text.RegularExpressions.Regex.IsMatch(stated, @"\blines\s*\[\s*start\s*-\s*1\s*\]");
+        var code = StripCode(source.ReplaceLineEndings("\n"));
+        var stated = MemberText(code, "static string StatedCommentProblems(");
+        var walks = System.Text.RegularExpressions.Regex.IsMatch(stated, CommentWalk);
+        int Readers(string signature) => System.Text.RegularExpressions.Regex.Matches(MemberText(code, signature), @"\bCommentOver\s*\(").Count;
+        var fileWalks = System.Text.RegularExpressions.Regex.Matches(code, CommentWalk).Count;
+        var ownWalk = System.Text.RegularExpressions.Regex.IsMatch(MemberText(code, "static string CommentOver("), CommentWalk);
         return stated.Length == 0 ? "no StatedCommentProblems member"
             : (System.Text.RegularExpressions.Regex.Matches(stated, @"\bCommentOver\s*\(").Count == 2 ? "" : "StatedCommentProblems does not call CommentOver twice; ")
-                + (walks ? "StatedCommentProblems walks the comment lines itself (lines[start - 1])" : "");
+                + (walks ? "StatedCommentProblems walks the comment lines itself (lines[start - 1]); " : "")
+                + (Readers("static string WindowsPositionProblem(") == 1 ? "" : "WindowsPositionProblem does not read its comment through one CommentOver call; ")
+                + (Readers("static void FormatClauseCaller(") >= 1 ? "" : "FormatClauseCaller does not read the 'intentional' comment through CommentOver; ")
+                + (fileWalks == 1 && ownWalk ? "" : N(fileWalks) + " comment walks (lines[start - 1]) in the file, not CommentOver's one");
     }
 
     // P1-62: a hard-coded 80 in a stripped member: the whole number 80 (no letter, digit, '_' or '.' before it, no
@@ -1676,6 +1708,54 @@ internal static class RevitCommandDeadlineTests
 
         var p162Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-62");
         check(p162Header.Length == 0, "P1-62 stated pins: the file header has a '//   P1-62: ' line", p162Header);
+
+        // ---- P1-65: details pin follow-ups ----
+        // CheckCalls splits a ',' between generic type arguments or an interpolation alignment ({x,5}) correctly; a
+        // comparison pair (a < b, c > d) still splits; a call it cannot split into three arguments (a hole ending a nested
+        // literal before its alignment, an unclosed call) is reported by CheckCallProblems, not skipped. Planted copies.
+        var splitCopies = new (string Label, string Source, string Name)[]
+        {
+            ("a generic comma", "check(Pick<int, string>(1) == 1, \"P1-53 summary self-test: g\", AnnotationSafe(Map<string, List<int>>(d)));\n", "\"P1-53 summary self-test: g\""),
+            ("an interpolation alignment", "check($\"{x,5}\" == s, \"P1-53 summary self-test: a\", AnnotationSafe($\"{y,-3}|{f(a, b),4:N2}\"));\n", "\"P1-53 summary self-test: a\""),
+            ("a comparison pair (a<b, n, c>d)", "check(a<b, n, c>d);\n", "n"),
+            ("a hole ending a nested literal before its alignment", "check(ok, $\"n {\"x\".Length,5}\", d);\n", ""),
+            ("an unclosed call", "check(ok, \"n\", d;\n", ""),
+        };
+        foreach (var (splitLabel, splitSource, splitName) in splitCopies)
+        {
+            var split = CheckCalls(splitSource);
+            var splitProblems = CheckCallProblems(splitSource);
+            check(split.Count == 1 && (splitName.Length > 0
+                    ? split[0].Text.Length == 3 && split[0].Text[1] == splitName && splitProblems.Length == 0
+                    : splitProblems.Contains("line 1", StringComparison.Ordinal)),
+                "P1-65 check call split self-test: " + splitLabel + (splitName.Length > 0 ? " splits into three arguments" : " is reported"),
+                AnnotationSafe(string.Join(" | ", split.Select(call => string.Join(" ,, ", call.Text))) + " | " + splitProblems));
+        }
+        // The details pin reads the generic and alignment copies' P1-53 detail as one AnnotationSafe call.
+        var splitDetails = DetailProblems(splitCopies[0].Source) + " | " + DetailProblems(splitCopies[1].Source);
+        check(!splitDetails.Contains("'P1-53 summary self-test'", StringComparison.Ordinal),
+            "P1-65 check call split self-test: the details pin finds the P1-53 call of the generic and alignment copies, its detail one AnnotationSafe call",
+            AnnotationSafe(splitDetails));
+        var callProblems = self.Length == 0 ? "not read" : CheckCallProblems(self);
+        check(callProblems.Length == 0, "P1-65 check calls: every check( call of this file closes and splits into its three arguments", callProblems);
+
+        // WindowsPositionProblem and the P1-58 'intentional' pin read through CommentOver, the one comment walk of the
+        // file: a walk planted back in StatedCommentProblems (its two CommentOver calls kept) or in WindowsPositionProblem
+        // reds.
+        var plantedWalks = new (string Label, string Source)[]
+        {
+            ("a walk in StatedCommentProblems", self.Replace("var passes = CommentOver(scan, \"[ThreadStatic] static int maskPasses;\", whole: true);",
+                "var passes = CommentOver(scan, \"[ThreadStatic] static int maskPasses;\", whole: true);\n        var start = lines.Length - 1;\n        while (start > 0 && lines[start - 1].TrimStart().StartsWith(\"//\", StringComparison.Ordinal)) start--;", StringComparison.Ordinal)),
+            ("a walk in WindowsPositionProblem", self.Replace("var comment = CommentOver(self, \"const int WindowsSummaryWarning = 4;\", whole: true);",
+                "var lines = self.ReplaceLineEndings(\"\\n\").Split('\\n');\n        var at = Array.FindIndex(lines, line => line.Trim() == \"const int WindowsSummaryWarning = 4;\");\n        var start = at;\n        while (start > 0 && lines[start - 1].TrimStart().StartsWith(\"//\", StringComparison.Ordinal)) start--;\n        var comment = at < 0 ? \"\" : string.Join(\" \", lines[start..at]);", StringComparison.Ordinal)),
+        };
+        foreach (var (walkLabel, walkSource) in plantedWalks)
+            check(walkSource != self && CommentReaderProblems(walkSource).Contains("lines[start - 1]", StringComparison.Ordinal),
+                "P1-65 comment walk planted self-test: " + walkLabel + " is flagged",
+                walkSource == self ? "copy not planted" : CommentReaderProblems(walkSource));
+
+        var p165Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-65");
+        check(p165Header.Length == 0, "P1-65 stated pins: the file header has a '//   P1-65: ' line", p165Header);
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
