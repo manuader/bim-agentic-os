@@ -120,6 +120,9 @@ using Bim.Generative;
 //      three anchor phrases stated, a reworded anchor reported by name; InQuery's comma line is a pinned stated limit.
 //      P7-72: a reworded note-locator phrase fails naming it; a reworded anchor is named as the cause; the text-match
 //      limit stops before the next bullet; the comma line's clause is ordered; P7-67's window label is historical.
+//      P7-73: the (ak) width is stated as that block's own limit; a - in the text-match limit cuts its span early
+//      (planted); the bullet stop is computed for the last anchor only; locators reworded by a word change fail; the
+//      historical-label scan's same-line rule is named (planted).
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4437,6 +4440,11 @@ internal static class GeneratePrototypesTests
     //       the cause, the limit before it as unbounded by it; the text-match limit's text stops before the next bullet
     //       (planted markings there not taken); the comma line's clause needs stated limit before pinned by P7-66 (the
     //       reverse planted); P7-67's window label is historical and the (ak) intro comment is within 124 characters.
+    //   P7-73:
+    //   ao. the 124 characters are the (ak) block's own limit, not the file's (no line says otherwise); a - inside the
+    //       text-match limit cuts its span early, failing loudly (planted); LimitProblems has one BulletStop call, in the
+    //       last anchor's branch; each locator phrase reworded by a word change fails naming it (planted); the
+    //       historical-label scan takes historical only on the same line (planted: one on the line before is not taken).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5251,6 +5259,15 @@ internal static class GeneratePrototypesTests
         // P7-72: LimitProblems gives each unmarked limit's cause: a reworded or removed anchor is reported as not found
         // (named as the cause), the limit before it as unbounded by that anchor; the last (text-match) limit's text stops
         // at the note's next bullet ( - ), so the ConditionalReadings bullet after it is not read as its marking.
+        // P7-73: the bullet stop is computed for the last anchor only (BulletStop, called in the last anchor's branch);
+        // the other limits stop at the next anchor phrase. Stated limit: the stop is the first whitespace-dash-whitespace
+        // after the anchor, so a - inside the text-match limit's own text cuts its span early; its marking after the -
+        // is then not read and the limit fails loudly (does not say pinned by P7-66), never passes (planted below).
+        static int BulletStop(string note, int at)
+        {
+            var bullet = System.Text.RegularExpressions.Regex.Match(note[at..], @"\s-\s");
+            return bullet.Success ? at + bullet.Index : note.Length;
+        }
         const string LimitNotFound = "anchor phrase not found (reworded or removed)";
         static List<(string Anchor, string Cause)> LimitProblems(string note)
         {
@@ -5267,8 +5284,7 @@ internal static class GeneratePrototypesTests
                     problems.Add((anchor, LimitNotFound));
                     continue;
                 }
-                var bullet = System.Text.RegularExpressions.Regex.Match(note[at..], @"\s-\s");
-                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1].Item1, StringComparison.Ordinal) : bullet.Success ? at + bullet.Index : note.Length;
+                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1].Item1, StringComparison.Ordinal) : BulletStop(note, at);
                 if (stop < at)
                     problems.Add((anchor, "unbounded: the next anchor phrase (" + anchors[k + 1].Item1 + ") is " + (stop < 0 ? "not found" : "before it")));
                 else if (!note[at..stop].Contains(wanted, StringComparison.Ordinal))
@@ -5407,7 +5423,8 @@ internal static class GeneratePrototypesTests
             Check(found.SequenceEqual(missing), "P7-72 text-match span self-test: " + label + " reports " + missing.Length.ToString(CultureInfo.InvariantCulture)
                 + " limit(s) unmarked [" + string.Join(" | ", missing) + "]", "found [" + Describe(LimitProblems(text)) + "]");
         }
-        // P7-72: each note-locator phrase reworded (upper-cased) in the real comments fails its check, naming the phrase.
+        // P7-72: each note-locator phrase reworded (upper-cased) in the real comments fails its check, naming the phrase
+        // (P7-73: and reworded by a word change, below).
         foreach (var (phrase, noteCheck) in new[] { (NoteStart, true), (NoteStop, true), (InQueryStart, false), (InQueryStop, false) })
         {
             var reworded = comments.Replace(phrase, phrase.ToUpperInvariant(), StringComparison.Ordinal);
@@ -5438,22 +5455,27 @@ internal static class GeneratePrototypesTests
             "P7-72 InQuery comma-line self-test: pinned by P7-66 before stated limit fails, stated limit before it passes", "");
 
         // P7-72: P7-69's genericPlanted label for the next-sentence pin keeps P7-67's window wording only as historical,
-        // and the P7-67 (ak) intro comment keeps to the file's comment width (124 characters).
+        // and the P7-67 (ak) intro comment's lines stay within 124 characters (P7-73: 124 characters is a limit of
+        // this block only; other comment lines of the file run wider). P7-73: the historical-label scan reads each
+        // line alone, so the historical mark counts only on the same line as the window wording (UnmarkedWindowLines,
+        // planted below).
         var testLines = File.ReadAllLines(Path.Combine(root, "tests", "cli", "GeneratePrototypesTests.cs"));
         const string WindowWording = "within 120" + " characters";
-        var unmarkedWindow = testLines.Count(l => l.Contains(WindowWording, StringComparison.Ordinal) && !l.Contains("historical", StringComparison.Ordinal));
-        Check(unmarkedWindow == 0, "P7-72 every line naming P7-67's dropped window (" + WindowWording + ") marks it historical",
+        static int UnmarkedWindowLines(IEnumerable<string> lines, string wording) =>
+            lines.Count(l => l.Contains(wording, StringComparison.Ordinal) && !l.Contains("historical", StringComparison.Ordinal));
+        var unmarkedWindow = UnmarkedWindowLines(testLines, WindowWording);
+        Check(unmarkedWindow == 0, "P7-72 every line naming P7-67's dropped window (" + WindowWording + ") marks it historical on that same line",
             "unmarked lines " + unmarkedWindow.ToString(CultureInfo.InvariantCulture));
         var akAt = Array.FindIndex(testLines, l => l.TrimStart().StartsWith("// P7-67 (ak): ConditionalReadings walks", StringComparison.Ordinal));
         var akWidest = 0;
         for (var i = Math.Max(akAt, 0); akAt >= 0 && i < testLines.Length && testLines[i].TrimStart().StartsWith("//", StringComparison.Ordinal); i++)
             akWidest = Math.Max(akWidest, testLines[i].Length);
-        Check(akAt >= 0 && akWidest <= 124, "P7-72 the P7-67 (ak) intro comment's lines are at most 124 characters (the file's comment width)",
+        Check(akAt >= 0 && akWidest <= 124, "P7-72 the P7-67 (ak) intro comment's lines are at most 124 characters (a limit of this block only)",
             "found " + (akAt >= 0) + ", widest " + akWidest.ToString(CultureInfo.InvariantCulture));
 
         // P7-73: the follow-ups stated in the section 16 comments (each statement read raw from the line comments).
         var staleWidth = testLines.Count(l => l.Contains("the file's comment" + " width", StringComparison.Ordinal));
-        Check(staleWidth == 0, "P7-73 no line calls 124 characters the file's comment width (the file's comment lines run wider)",
+        Check(staleWidth == 0, "P7-73 no line calls the 124-character limit the width of the whole file (its comment lines run wider)",
             "lines " + staleWidth.ToString(CultureInfo.InvariantCulture));
         foreach (var statement in new[]
         {
@@ -5494,8 +5516,6 @@ internal static class GeneratePrototypesTests
                 "P7-73 note-locator self-test: the phrase (" + phrase + ") reworded to (" + wordChanged + ") fails its check, naming the phrase", detail);
         }
         // P7-73: the historical-label scan's same-line rule: a historical on a neighbouring line does not mark the line.
-        static int UnmarkedWindowLines(IEnumerable<string> lines, string wording) =>
-            lines.Count(l => l.Contains(wording, StringComparison.Ordinal) && !l.Contains("historical", StringComparison.Ordinal));
         var windowPlanted = new (string Label, string[] Lines, int Unmarked)[]
         {
             ("historical on the same line", new[] { "a label (historical: " + WindowWording + ")" }, 0),
