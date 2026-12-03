@@ -971,17 +971,30 @@ internal static class RepeatedEnvelopeKeyTests
 
     // P10-76: the literal spans of code (each opening quote to LiteralEnd's end, CodeOf's grammar), in order: the one
     // literal walker StartPatternLiterals and BareStartPieces share.
-    internal static List<(int Start, int End)> LiteralSpans(string code)
+    // P10-78: literalEnd, when given, replaces LiteralEnd only so a self-test can plant a walker bug (a naive next-quote
+    // end) and show the walker-independent count catches it; every caller in this file passes none.
+    internal static List<(int Start, int End)> LiteralSpans(string code, Func<string, int, int>? literalEnd = null)
     {
         var spans = new List<(int Start, int End)>();
         for (var at = 0; at < code.Length; at++)
         {
             if (code[at] != '"' && code[at] != '\'') continue;
-            var end = LiteralEnd(code, at);
+            var end = (literalEnd ?? LiteralEnd)(code, at);
             spans.Add((at, end));
             at = end - 1;
         }
         return spans;
+    }
+
+    // P10-78: the text of the method whose signature is signature in code, from the signature to its body's matching
+    // close brace (or, expression-bodied, its ;), braces counted outside the literals LiteralSpans walks, so the end
+    // does not depend on indentation (red: still the four-space close-brace locator). "" when not found.
+    internal static string MethodBody(string code, string signature)
+    {
+        var from = code.IndexOf(signature, StringComparison.Ordinal);
+        if (from < 0) return "";
+        var to = code.IndexOf("\n    }", from, StringComparison.Ordinal);
+        return to < 0 ? "" : code[from..to];
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
@@ -1294,6 +1307,16 @@ internal static class RepeatedEnvelopeKeyTests
         for (at++; at < code.Length && char.IsWhiteSpace(code[at]); at++) { }
         if (at >= code.Length) return false;
         return code[at] == '{' || code[at] == ';' || (code[at] == '=' && at + 1 < code.Length && code[at + 1] == '>');
+    }
+
+    // P10-78: BodyFollows read through LiteralSpans (spans of the whole code), the reference its own walker is compared
+    // with (red: not yet walked).
+    internal static bool BodyFollowsBySpans(string code, List<(int Start, int End)> spans, int open)
+    {
+        _ = code;
+        _ = spans;
+        _ = open;
+        return false;
     }
 
     // P10-62: the index just after the literal whose opening quote is at start, by DocUpdateLinkTests.CodeOf's grammar.
@@ -2309,6 +2332,18 @@ internal static class RepeatedEnvelopeKeyTests
             var nonCSharpPins = holePins.Where(pin => pin.NonCSharp).Select(pin => pin.Code).ToList();
             var nonCSharpOk = nonCSharpPins.Count == 11 && nonCSharpPins.Count(code => code.Contains("$$\"\"\"", StringComparison.Ordinal)) == 7
                 && nonCSharpPins.Count(code => code.StartsWith("var a = $\"\"\"{{", StringComparison.Ordinal)) == 2;
+            // P10-78: the NonCSharp label is about the brace rules only (a brace run C# rejects); it does not mark every
+            // pin C# rejects. Stated: the raw pins cut in a hole by their own closing quote run are unterminated (the hole
+            // never closes, not valid C#) yet labelled false, since their braces follow the C# rules; they are listed and
+            // pinned here (3: a {{{ run, a }}} run before a later hole, a single-$ raw hole).
+            var unterminatedFalse = holePins.Where(pin => !pin.NonCSharp && pin.Cut is { } cutText && cutText.EndsWith("\"\"\"", StringComparison.Ordinal))
+                .Select(pin => pin.Code).ToList();
+            var unterminatedOk = unterminatedFalse.SequenceEqual(new[]
+            {
+                "var a = $$\"\"\"{{{F(\"\"\";", "var a = $$\"\"\"{{x}}} {{F(\"\"\";", "var a = $\"\"\"{F(\"\"\";",
+            });
+            selfTest.Add((unterminatedOk ? "ok" : "FAIL") + " P10-78 the NonCSharp label covers the brace rules only; unterminated raw pins cut in a hole and labelled false: "
+                + unterminatedFalse.Count.ToString(CultureInfo.InvariantCulture) + " (expected 3: " + string.Join(" ; ", unterminatedFalse) + ")");
             var holeWrong = holePins.Where(pin => HoleCut(pin.Code) != pin.Cut)
                 .Select(pin => pin.Code + " => " + (HoleCut(pin.Code) ?? "none") + " (expected " + (pin.Cut ?? "none") + ")").ToList();
             // P10-70: every planted declarator snippet HoleCut fails is reported by name (its cut literal), and they are
@@ -2407,13 +2442,8 @@ internal static class RepeatedEnvelopeKeyTests
             // body reads LiteralSpans and calls LiteralEnd nowhere) and by result (this file's BareStart-matching spans are
             // exactly BareStartPieces' pieces; the guard copy's spans holding a start pattern or a bare Start( are exactly
             // its caught literals).
-            string Body(string signature)
-            {
-                var from = ownCode.IndexOf(signature, StringComparison.Ordinal);
-                if (from < 0) return "";
-                var to = ownCode.IndexOf("\n    }", from, StringComparison.Ordinal);
-                return to < 0 ? "" : ownCode[from..to];
-            }
+            // P10-78: the body is found by MethodBody (braces matched outside literals), not by a four-space close brace.
+            string Body(string signature) => MethodBody(ownCode, signature);
             var walkerBodies = new[] { Body("internal static List<string> " + "StartPatternLiterals(string source)"), Body("internal static List<string> " + "BareStartPieces(string code)") };
             var walkerShared = walkerBodies.All(body => body.Contains("LiteralSpans" + "(code)", StringComparison.Ordinal) && !body.Contains("LiteralEnd" + "(", StringComparison.Ordinal));
             var ownSpans = LiteralSpans(ownCode);
@@ -2428,6 +2458,81 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; this file's spans: " + ownSpans.Count.ToString(CultureInfo.InvariantCulture) + ", those holding a bare Start call: " + spanPieces.Count.ToString(CultureInfo.InvariantCulture)
                 + ", pieces scanned: " + scannedPieces.ToString(CultureInfo.InvariantCulture) + "; the guard copy's spans holding a pattern: " + copySpanTexts.Count.ToString(CultureInfo.InvariantCulture)
                 + ", caught literals: " + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + ")");
+            // P10-78: the floor's own line prints the current derived count beside the floor, so a failure names the figure.
+            selfTest.Add((piecesFloorOk ? "ok" : "FAIL") + " P10-78 own-piece floor: derived count now " + derivedPieces.ToString(CultureInfo.InvariantCulture)
+                + " (scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture) + "), floor " + ownPiecesFloor.ToString(CultureInfo.InvariantCulture)
+                + " (fails when either count is below the floor)");
+            // P10-78: a walker-independent second count. The shared walker feeds both the derived and the scanned count, so a
+            // walker bug moves both alike; the BareStart regex over this file's whole code (CodeOf output, comments removed,
+            // no literal walker) counts every bare Start call, and this file spells each one inside a literal (it does not
+            // import Process statically), so the regex count must equal the matches inside the walker's pieces. Planted: a
+            // walker given a naive next-quote end (a bug LiteralEnd fixes) on a sample whose first literal holds an escaped
+            // quote loses the later piece while the regex still counts it; the real walker keeps it.
+            var regexBare = BareStart.Matches(ownCode).Count;
+            var piecesBare = BareStartPieces(ownCode).Sum(piece => BareStart.Matches(piece).Count);
+            static int NaiveEnd(string text, int start)
+            {
+                var close = text.IndexOf(text[start], start + 1);
+                return close < 0 ? text.Length : close + 1;
+            }
+            int SpanMatches(string text, Func<string, int, int>? end) =>
+                LiteralSpans(text, end).Sum(span => BareStart.Matches(text[span.Start..span.End]).Count);
+            var walkerSample = "var m = \"a\\\"b\"; var n = \"" + "Start(x)\";";
+            var sampleRegex = BareStart.Matches(walkerSample).Count;
+            var sampleReal = SpanMatches(walkerSample, null);
+            var sampleNaive = SpanMatches(walkerSample, NaiveEnd);
+            var ownNaive = SpanMatches(ownCode, NaiveEnd);
+            var independentOk = regexBare > 0 && regexBare == piecesBare && sampleRegex == 1 && sampleReal == 1 && sampleNaive == 0;
+            selfTest.Add((independentOk ? "ok" : "FAIL") + " P10-78 a walker-independent count: bare Start calls by regex over this file's code "
+                + regexBare.ToString(CultureInfo.InvariantCulture) + ", inside the shared walker's pieces " + piecesBare.ToString(CultureInfo.InvariantCulture)
+                + " (expected equal; derived and scanned pieces " + derivedPieces.ToString(CultureInfo.InvariantCulture) + "/" + scannedPieces.ToString(CultureInfo.InvariantCulture)
+                + "); planted naive-end walker on an escaped-quote sample: regex " + sampleRegex.ToString(CultureInfo.InvariantCulture) + ", real walker "
+                + sampleReal.ToString(CultureInfo.InvariantCulture) + ", naive walker " + sampleNaive.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1, 1, 0); naive walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " (not pinned)");
+            // P10-78: MethodBody does not depend on indentation: planted reformatted bodies (tab indented with a } literal
+            // and a '{' char inside, eight-space indented with a nested block, and an expression body) are found whole,
+            // where the earlier four-space close-brace locator finds none of the tab body's end.
+            var tabSample = "class C\n{\n\tinternal static List<string> Walk(string code)\n\t{\n\t\tvar t = \"}\" + '{';\n\t\treturn [t];\n\t}\n\tint After() => 0;\n}\n";
+            var tabExpected = "internal static List<string> Walk(string code)\n\t{\n\t\tvar t = \"}\" + '{';\n\t\treturn [t];\n\t}";
+            var deepSample = "        void Deep()\n        {\n            if (a)\n            {\n            }\n        }\n        void Next() { }\n";
+            var deepExpected = "void Deep()\n        {\n            if (a)\n            {\n            }\n        }";
+            var bodyPins = new[]
+            {
+                (Got: MethodBody(tabSample, "internal static List<string> " + "Walk(string code)"), Expected: tabExpected),
+                (Got: MethodBody(deepSample, "void " + "Deep()"), Expected: deepExpected),
+                (Got: MethodBody(tabSample, "int " + "After()"), Expected: "int After() => 0;"),
+            };
+            var bodyWrong = bodyPins.Where(pin => pin.Got != pin.Expected).Select(pin => pin.Expected.Replace("\n", "\\n", StringComparison.Ordinal)
+                + " => " + pin.Got.Replace("\n", "\\n", StringComparison.Ordinal)).ToList();
+            var bodyOk = bodyWrong.Count == 0 && tabSample.IndexOf("\n    }", StringComparison.Ordinal) < 0;
+            selfTest.Add((bodyOk ? "ok" : "FAIL") + " P10-78 MethodBody finds a method end without the four-space indent (" + bodyPins.Length.ToString(CultureInfo.InvariantCulture)
+                + " reformatted bodies: tab with a brace literal and char, eight-space with a nested block, expression-bodied; wrong: " + string.Join(" ; ", bodyWrong) + ")");
+            // P10-78: HoleCut and StatementStarts walk literals through LiteralSpans (each body reads LiteralSpans and calls
+            // LiteralEnd nowhere). Stated own walkers: BodyFollows walks from a paren mid-code (a local walk; its parity
+            // with BodyFollowsBySpans is checked at every bare Start paren outside a literal of the start-form snippets),
+            // LaterDeclarator walks one statement from a start StatementStarts found outside literals, StatementStartScan
+            // is kept as the independent reference StatementStarts is compared with (P10-68 self-test), and
+            // InterpolatedCut skips char literals inside one literal's hole.
+            var spansBodies = new[] { MethodBody(ownCode, "internal static string? " + "HoleCut(string code)"), MethodBody(ownCode, "internal static int[] " + "StatementStarts(string code)") };
+            var spansShared = spansBodies.All(body => body.Contains("LiteralSpans" + "(code)", StringComparison.Ordinal) && !body.Contains("LiteralEnd" + "(", StringComparison.Ordinal));
+            var parityOpens = 0;
+            var parityWrong = new List<string>();
+            foreach (var form in startForms)
+            {
+                var formCode = DocUpdateLinkTests.CodeOf(form.Snippet);
+                var formSpans = LiteralSpans(formCode);
+                foreach (System.Text.RegularExpressions.Match found in BareStart.Matches(formCode))
+                {
+                    if (formSpans.Any(span => span.Start <= found.Index && found.Index < span.End)) continue;
+                    var parenAt = formCode.IndexOf('(', found.Index);
+                    parityOpens++;
+                    if (BodyFollows(formCode, parenAt) != BodyFollowsBySpans(formCode, formSpans, parenAt)) parityWrong.Add(form.Snippet + " @" + found.Index.ToString(CultureInfo.InvariantCulture));
+                }
+            }
+            var loopsOk = spansShared && parityOpens > 0 && parityWrong.Count == 0;
+            selfTest.Add((loopsOk ? "ok" : "FAIL") + " P10-78 the remaining literal loops: HoleCut and StatementStarts read LiteralSpans (" + spansShared
+                + "); BodyFollows keeps its own walker, equal to BodyFollowsBySpans at " + parityOpens.ToString(CultureInfo.InvariantCulture)
+                + " bare Start parens of the start-form snippets (differ: " + string.Join(" ; ", parityWrong) + ")");
             selfTest.Add((derivedOk && prefixOk ? "ok" : "FAIL") + " P10-74 the own-piece count is derived (the copy's caught literals less the message: "
                 + derivedPieces.ToString(CultureInfo.InvariantCulture) + "; scanned in this file: " + scannedPieces.ToString(CultureInfo.InvariantCulture)
                 + ", the new count when they differ; with one planted piece: derived " + extraDerived.ToString(CultureInfo.InvariantCulture) + ", scanned " + extraScanned.ToString(CultureInfo.InvariantCulture)
@@ -2445,7 +2550,8 @@ internal static class RepeatedEnvelopeKeyTests
             selfTest.Add((markerOk ? "ok" : "FAIL") + " a killed child's unread stderr counts no written chars (not read: " + notRead.Text + " " + notRead.Chars.ToString(CultureInfo.InvariantCulture)
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
-                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk,
+                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
+                    && independentOk && bodyOk && loopsOk && unterminatedOk,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2457,7 +2563,9 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-70: HoleCut reads interpolated braces by the C# rules (escaped {{ and }}, $$ raw runs, char braces in a hole) and is reported by name, the literal guard covers a bare Start( literal under a using static of Process and runs on every real file"
                 + "; P10-72: a lone } outside a hole, $$ runs longer than n, single-$ raw and verbatim \"\" holes pinned, one shared real-file floor, the guard copy's own literal pieces counted and pinned"
                 + "; P10-74: $$ runs of 2n and a single-$ raw {{ pinned, the own-piece count derived with a planted extra piece, the piece scan prefix-aware on verbatim and raw literals"
-                + "; P10-76: $$ runs of 5 pinned, non-C# pins labelled, a floor on the own-piece count, one literal walker shared by the guard and the piece scan, $@/@$ and char-quote prefix pieces | "
+                + "; P10-76: $$ runs of 5 pinned, non-C# pins labelled, a floor on the own-piece count, one literal walker shared by the guard and the piece scan, $@/@$ and char-quote prefix pieces"
+                + "; P10-78: a walker-independent regex count with a planted naive-end walker, NonCSharp brace-rule scope and unterminated pins, the floor line names the derived count,"
+                + " an indent-free MethodBody, HoleCut and StatementStarts on LiteralSpans and BodyFollows parity | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
