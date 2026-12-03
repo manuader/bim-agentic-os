@@ -118,6 +118,8 @@ using Bim.Generative;
 //      P7-71: the 120-character window check is dropped (superseded by the clause check); the P7-64 helper note says
 //      pinned by P7-66 for the limits P7-66 pinned (comma, text match) and superseded for the one it closed (}), its
 //      three anchor phrases stated, a reworded anchor reported by name; InQuery's comma line is a pinned stated limit.
+//      P7-72: a reworded note-locator phrase fails naming it; a reworded anchor is named as the cause; the text-match
+//      limit stops before the next bullet; the comma line's clause is ordered; P7-67's window label is historical.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4430,6 +4432,11 @@ internal static class GeneratePrototypesTests
     //       pinned by P7-66 for its comma and text-match limits and superseded by P7-66 for its } limit (planted P7-67-
     //       and P7-69-era notes fail); a reworded or removed anchor phrase is reported by name (planted); InQuery's comment
     //       calls its comma line a stated limit pinned by P7-66 (planted: the behaviour-only line and a doubled line fail).
+    //   P7-72:
+    //   an. the four note-locator phrases each reworded fail naming the phrase (planted); a reworded anchor is named as
+    //       the cause, the limit before it as unbounded by it; the text-match limit's text stops before the next bullet
+    //       (planted markings there not taken); the comma line's clause needs stated limit before pinned by P7-66 (the
+    //       reverse planted); P7-67's window label is historical and the (ak) intro comment is within 124 characters.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5179,9 +5186,10 @@ internal static class GeneratePrototypesTests
 
         // P7-67 (ak): ConditionalReadings walks its text's brackets once (one depth++ in its comment-stripped body), so its
         // group ends and its groups cannot disagree; and the comments state the P7-66 limits as they now stand: every
-        // mention of the generic-comma sample says it is pinned (checked by P7-69's clause check, al), the clamp is worded with the two-group
-        // count and the need for a third group, and the group-end self-test's input is stated as the only kind that shows
-        // the change. The comment text is read raw (line comments joined), so these checks' own literals are not counted.
+        // mention of the generic-comma sample says it is pinned (checked by P7-69's clause check, al), the clamp is worded
+        // with the two-group count and the need for a third group, and the group-end self-test's input is stated as the
+        // only kind that shows the change. The comment text is read raw (line comments joined), so these checks' own
+        // literals are not counted.
         var readingsBody = System.Text.RegularExpressions.Regex.Match(tests, @"static\s+int\s+ConditionalReadings\s*\(.*?static\s+int\s+GroupReadings\s*\(",
             System.Text.RegularExpressions.RegexOptions.Singleline);
         var depthLoops = System.Text.RegularExpressions.Regex.Matches(readingsBody.Value, @"\bdepth\s*\+\+").Count;
@@ -5254,9 +5262,19 @@ internal static class GeneratePrototypesTests
             {
                 var (anchor, wanted, unwanted) = anchors[k];
                 var at = note.IndexOf(anchor, StringComparison.Ordinal);
-                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1].Item1, StringComparison.Ordinal) : note.Length;
-                if (at < 0 || stop < at || !note[at..stop].Contains(wanted, StringComparison.Ordinal) || note[at..stop].Contains(unwanted, StringComparison.Ordinal))
-                    problems.Add((anchor, "unmarked"));
+                if (at < 0)
+                {
+                    problems.Add((anchor, LimitNotFound));
+                    continue;
+                }
+                var bullet = System.Text.RegularExpressions.Regex.Match(note[at..], @"\s-\s");
+                var stop = k + 1 < anchors.Length ? note.IndexOf(anchors[k + 1].Item1, StringComparison.Ordinal) : bullet.Success ? at + bullet.Index : note.Length;
+                if (stop < at)
+                    problems.Add((anchor, "unbounded: the next anchor phrase (" + anchors[k + 1].Item1 + ") is " + (stop < 0 ? "not found" : "before it")));
+                else if (!note[at..stop].Contains(wanted, StringComparison.Ordinal))
+                    problems.Add((anchor, "does not say " + wanted));
+                else if (note[at..stop].Contains(unwanted, StringComparison.Ordinal))
+                    problems.Add((anchor, "says " + unwanted));
             }
             return problems;
         }
@@ -5271,8 +5289,9 @@ internal static class GeneratePrototypesTests
         static (string Span, string Problem) NoteBetween(string text, string start, string end)
         {
             var at = text.IndexOf(start, StringComparison.Ordinal);
-            var stop = at < 0 ? -1 : text.IndexOf(end, at, StringComparison.Ordinal);
-            return at < 0 || stop < 0 ? ("", "not found") : (text[at..stop], "");
+            if (at < 0) return ("", "note-locator phrase (" + start + ") not found (reworded or removed)");
+            var stop = text.IndexOf(end, at, StringComparison.Ordinal);
+            return stop < 0 ? ("", "note-locator phrase (" + end + ") not found after (" + start + ") (reworded or removed)") : (text[at..stop], "");
         }
         static (bool Ok, string Detail) NoteMarked(string comments)
         {
@@ -5283,23 +5302,24 @@ internal static class GeneratePrototypesTests
         static (bool Ok, string Detail) CommaLineFound(string comments)
         {
             var (comment, problem) = NoteBetween(comments, InQueryStart, InQueryStop);
-            return (problem.Length == 0 && CommaLineClassified(comment), "found " + (problem.Length == 0));
+            return (problem.Length == 0 && CommaLineClassified(comment), problem.Length > 0 ? problem : "found, classified " + CommaLineClassified(comment));
         }
         // P7-71: the InQuery comment's P7-64 line (a , in the walk) is classified: its clause calls it a stated limit pinned
-        // by P7-66, not a plain statement of behaviour.
+        // by P7-66, not a plain statement of behaviour (P7-72: in that order, stated limit before pinned by P7-66).
         static bool CommaLineClassified(string comment)
         {
             const string Line = "a , does not stop the walk";
             var at = comment.IndexOf(Line, StringComparison.Ordinal);
             if (at < 0 || comment.IndexOf(Line, at + 1, StringComparison.Ordinal) >= 0) return false;
             var clause = ClauseAround(comment, at, at + Line.Length);
-            return clause.Contains("stated limit", StringComparison.Ordinal) && clause.Contains("pinned by P7-66", StringComparison.Ordinal);
+            var limitAt = clause.IndexOf("stated limit", StringComparison.Ordinal);
+            return limitAt >= 0 && clause.IndexOf("pinned by P7-66", limitAt, StringComparison.Ordinal) >= 0;
         }
         var genericPlanted = new (string Label, string Text, bool Passes)[]
         {
             ("a mention with pinned in its own clause", "The sample c ? new D<int, int>() : d counts 0 and is pinned.", true),
             ("no mention at all (the floor)", "The generic-comma limit is pinned.", false),
-            ("a mention whose pinned sits in the next sentence, within 120 characters", "The sample c ? new D<int, int>() : d counts 0. A clamp is pinned.", false),
+            ("a mention whose pinned sits in the next sentence (historical: P7-67's dropped window, within 120 characters, took it)", "The sample c ? new D<int, int>() : d counts 0. A clamp is pinned.", false),
             ("a mention whose pinned sits in the clause before it", "the clamp is pinned; c ? new D<int, int>() : d counts 0.", false),
         };
         foreach (var (label, text, passes) in genericPlanted)
