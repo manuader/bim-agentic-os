@@ -358,6 +358,15 @@ internal static class StdoutFailureToolTests
     //      os: matrix or section 9 text no longer stands in for a changed line); the runs-on check matches a whole line, so
     //      a comment line never stood in (self-test, both reads red). The column-0 '#' mutant self-test re-runs the P5-51 c
     //      condition on the mutant block instead of comparing a hard-coded block.
+    //      P5-55: NonCommentLines is a named helper outside Reach (self-test on a planted workflow: a column-0 '#', an
+    //      indented '#' and a shell '#' line read as comments, a '#' after content kept); stated: a shell '#' line inside a
+    //      run: | scalar is read as a comment too, though YAML holds it as scalar content (the shell runs nothing). The
+    //      os: matrix and section 9 stand-in plants must change ci.yml text: an anchor not found once (its indentation
+    //      moved) or a plant that changes nothing fails as '<label> not planted' (self-test). skipCommentLines is the one
+    //      comment flag of Reach: it drives the counts and the Contains checks together (false, the mutant, reads raw), and
+    //      the section 9 check matches the whole setting BIM_TEST_P3_38_SECTION=9 at a token boundary, followed on its
+    //      line by a DOTNET_STARTUP_HOOKS= token (self-test: a prefixed key reds it; the substring Contains, the mutant,
+    //      takes it).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -538,37 +547,45 @@ internal static class StdoutFailureToolTests
                     && !(skipHashLines && line.TrimStart().StartsWith('#')));
                 return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
             }
+            // P5-55 a: the one comment-line filter of section d, lifted out of Reach and self-tested below: a line whose
+            // first non-blank character is '#' is a comment (a column-0 '#', an indented YAML comment and a shell '#' line
+            // inside a run: | scalar alike, stated); a '#' after content on a line is kept.
+            static string NonCommentLines(string text) => string.Join("\n", text.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
             // P5-49: wholeFileCount keeps the whole-file tests/mcp/bin/Release count beside the block reach ("outside"
             // when a job outside the three named blocks runs it); false is the P5-47 block-only reach, the self-test mutant.
             // P5-51: skipCommentLines drops lines whose first non-blank character is '#' from both sides of that count;
             // false is the P5-49 count, the self-test mutant (a comment hit outside the blocks reds it as outside).
-            // P5-54: commentFreeChecks false is the self-test mutant: the verify.ps1 counts and the runs-on, os: matrix and
-            // section 9 Contains checks read the raw blocks, comment lines included.
+            // P5-54/P5-55: the same one flag drives the verify.ps1 counts and the runs-on, os: matrix and section 9 checks:
+            // false, the self-test mutant, reads the raw blocks, comment lines included (P5-54's second flag merged).
             // P5-55 d: a setting matches whole: the token "key=value" bounded by whitespace or the line ends, followed by a
             // token starting with `next`; tokenBoundary false is the self-test mutant, the P5-45 substring Contains.
             static bool HasSetting(string text, string setting, string next, bool tokenBoundary = true)
             {
                 if (!tokenBoundary) return text.Contains(setting + " " + next, StringComparison.Ordinal);
-                return text.Contains(setting + " " + next, StringComparison.Ordinal);
+                foreach (var line in text.Split('\n'))
+                {
+                    var tokens = line.Split(' ', '\t').Where(token => token.Length > 0).ToArray();
+                    for (var i = 0; i + 1 < tokens.Length; i++)
+                        if (tokens[i] == setting && tokens[i + 1].StartsWith(next, StringComparison.Ordinal)) return true;
+                }
+                return false;
             }
-            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true, bool commentFreeChecks = true, bool tokenBoundary = true)
+            static string Reach(string workflow, bool wholeFileCount = true, bool skipCommentLines = true, bool tokenBoundary = true)
             {
                 var core = JobBlock(workflow, "core");
                 var windows = JobBlock(workflow, "core-windows");
                 var portable = JobBlock(workflow, "ifc-portable");
                 var wrong = new List<string>();
                 const string McpRelease = "tests/mcp/bin/Release";
-                static string NonCommentLines(string text) => string.Join("\n", text.Split('\n').Where(line => !line.TrimStart().StartsWith('#')));
-                var countedFile = skipCommentLines ? NonCommentLines(workflow) : workflow;
-                var countedBlocks = skipCommentLines ? NonCommentLines(core) + NonCommentLines(windows) + NonCommentLines(portable) : core + windows + portable;
-                if (wholeFileCount && Count(countedFile, McpRelease) != Count(countedBlocks, McpRelease)) wrong.Add("outside");
-                var coreRead = commentFreeChecks ? NonCommentLines(core) : core;
-                var windowsRead = commentFreeChecks ? NonCommentLines(windows) : windows;
-                var portableRead = commentFreeChecks ? NonCommentLines(portable) : portable;
+                string Read(string text) => skipCommentLines ? NonCommentLines(text) : text;
+                var coreRead = Read(core);
+                var windowsRead = Read(windows);
+                var portableRead = Read(portable);
+                if (wholeFileCount && Count(Read(workflow), McpRelease) != Count(coreRead + windowsRead + portableRead, McpRelease)) wrong.Add("outside");
                 if (!coreRead.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(coreRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windowsRead.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windowsRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portableRead.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portableRead, "verify.ps1") != 0
-                    || !HasSetting(portableRead, "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=", tokenBoundary) || Count(skipCommentLines ? NonCommentLines(portable) : portable, McpRelease) != 1) wrong.Add("ifc-portable");
+                    || !HasSetting(portableRead, "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=", tokenBoundary) || Count(portableRead, McpRelease) != 1) wrong.Add("ifc-portable");
                 return string.Join(", ", wrong);
             }
             Check(ci.Length > 0 && Reach(ci).Length == 0
@@ -700,9 +717,9 @@ internal static class StdoutFailureToolTests
             })
             {
                 var plantedVerify = Append(ci, JobBlock(ci, job), line);
-                Check(plantedVerify.Length > 0 && Reach(plantedVerify).Length == 0 && Reach(plantedVerify, commentFreeChecks: false) == job,
+                Check(plantedVerify.Length > 0 && Reach(plantedVerify).Length == 0 && Reach(plantedVerify, skipCommentLines: false) == job,
                     "P5-54: verify.ps1 count self-test: a comment line naming verify.ps1 planted in the " + job + " block keeps the reach (the raw"
-                    + " read, the mutant, reds it as " + job + ") | wrong: " + Reach(plantedVerify) + " / mutant: " + Reach(plantedVerify, commentFreeChecks: false));
+                    + " read, the mutant, reds it as " + job + ") | wrong: " + Reach(plantedVerify) + " / mutant: " + Reach(plantedVerify, skipCommentLines: false));
             }
 
             // P5-54 b: the os: matrix and section 9 Contains checks read non-comment lines: a comment no longer stands in.
@@ -711,7 +728,8 @@ internal static class StdoutFailureToolTests
             static string Plant(string workflow, string from, string to)
             {
                 if (Count(workflow, from) != 1) return "";
-                return workflow.Replace(from, to, StringComparison.Ordinal);
+                var planted = workflow.Replace(from, to, StringComparison.Ordinal);
+                return planted == workflow ? "" : planted;
             }
             static string PlantLabel(string label, string planted) => label + (planted.Length > 0 ? " planted" : " not planted");
             var standIns = new (string Label, string From, string To)[]
@@ -733,19 +751,19 @@ internal static class StdoutFailureToolTests
                     "P5-55: plant guard self-test: with the " + label + " anchor's indentation moved two spaces the plant fails as '"
                     + label + " not planted', and a plant that leaves ci.yml unchanged fails too | moved: " + PlantLabel(label, plantedMoved)
                     + " / unchanged: " + Plant(ci, from, from).Length.ToString(CultureInfo.InvariantCulture));
-                Check(plantedStandIn.Length > 0 && Reach(plantedStandIn) == "ifc-portable" && Reach(plantedStandIn, commentFreeChecks: false).Length == 0,
+                Check(plantedStandIn.Length > 0 && Reach(plantedStandIn) == "ifc-portable" && Reach(plantedStandIn, skipCommentLines: false).Length == 0,
                     "P5-54: stand-in self-test: the " + label + " line changed and a comment holding its expected text planted beside it reds the"
                     + " reach as ifc-portable (the raw read, the mutant, takes the comment for it) | wrong: " + Reach(plantedStandIn)
-                    + " / mutant: " + Reach(plantedStandIn, commentFreeChecks: false));
+                    + " / mutant: " + Reach(plantedStandIn, skipCommentLines: false));
             }
 
             // P5-54 c: the runs-on check matches a whole line, so a comment line never stood in (both reads red a changed runs-on).
             var plantedRunsOn = Count(ci, "\n  core:\n    runs-on: ubuntu-latest\n") == 1
                 ? ci.Replace("\n  core:\n    runs-on: ubuntu-latest\n", "\n  core:\n    runs-on: macos-latest\n    # runs-on: ubuntu-latest\n", StringComparison.Ordinal) : "";
-            Check(plantedRunsOn.Length > 0 && Reach(plantedRunsOn) == "core" && Reach(plantedRunsOn, commentFreeChecks: false) == "core",
+            Check(plantedRunsOn.Length > 0 && Reach(plantedRunsOn) == "core" && Reach(plantedRunsOn, skipCommentLines: false) == "core",
                 "P5-54: runs-on self-test: core's runs-on changed to macos-latest with a '# runs-on: ubuntu-latest' comment beside it reds the"
                 + " reach as core on both reads (the whole-line match never took a comment) | wrong: " + Reach(plantedRunsOn)
-                + " / raw: " + Reach(plantedRunsOn, commentFreeChecks: false));
+                + " / raw: " + Reach(plantedRunsOn, skipCommentLines: false));
 
             // P5-54 d: the JobBlock mutant comment and the P5-41 header state these rules.
             var jobBlockComment = CommentWords(here, "// P5-53: skipHashLines false is the self-test mutant", "static string JobBlock(");
@@ -766,6 +784,12 @@ internal static class StdoutFailureToolTests
             Check(Count(here, "static string NonComment" + "Lines(") == 1 && nonCommentAt >= 0 && reachAt > nonCommentAt,
                 "P5-55: NonCommentLines is one named helper of section d declared before Reach, outside its body | declared at "
                 + nonCommentAt.ToString(CultureInfo.InvariantCulture) + ", Reach at " + reachAt.ToString(CultureInfo.InvariantCulture));
+
+            const string CommentPlant = "jobs:\n# column-0 comment\n  plant-job:\n    # indented comment\n\t# tab-indented comment\n    steps:\n"
+                + "      - run: |\n          # shell comment inside the run: scalar\n          echo kept # after content\n";
+            Check(NonCommentLines(CommentPlant) == "jobs:\n  plant-job:\n    steps:\n      - run: |\n          echo kept # after content\n",
+                "P5-55: NonCommentLines self-test on a planted workflow: a column-0 '#', an indented '#' (spaces or a tab) and a shell '#' line"
+                + " inside a run: | scalar are read as comments; a '#' after content is kept | " + JsonSerializer.Serialize(NonCommentLines(CommentPlant)));
 
             // P5-55 c: one comment flag: skipCommentLines drives the counts and the Contains checks together.
             Check(Count(here, "commentFree" + "Checks") == 0,
