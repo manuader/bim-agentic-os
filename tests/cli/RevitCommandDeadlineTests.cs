@@ -2600,8 +2600,57 @@ internal static class RevitCommandDeadlineTests
     // the 9 P1-55 entries, a one-dollar raw literal's shared hole path and the unclosed raw hole's synthetic tail (11).
     // CallChainSelfTests entry 1 drops its P1-55 suffix (its count pin, 12 since P1-57, is unchanged), and the compiled
     // probe's local named global carries a comment saying it is intentional.
+    // P1-61: why the pin is 11: FormatClauseSelfTests is the one home of the format clause reader's self-tests, so the
+    // two P1-58 entries (the one-dollar raw literal's shared path, the synthetic tail) joined the 9 P1-55 entries there
+    // (9 + 2; the P1-58 row's 9 predates them). P1-61 replaces an assertion inside the tail entry and adds its checks in
+    // this caller (the one-dollar 'cannot build' sentence labelled reasoned, the raw-hole branch's tail pointer), not
+    // entries, so the pin stays 11.
     static void FormatClauseCaller(string scan, Action<bool, string, string> check)
     {
+        // P1-61: every 'cannot build' clause in a comment of the scan (the clause: from its '(' or sentence start to its
+        // ')' or sentence end) says it is reasoned and that P10-61 measured $$ only; "" when it holds.
+        static string CannotBuildProblems(string source)
+        {
+            var comments = string.Join(" ", source.ReplaceLineEndings("\n").Split('\n').Select(line => line.Trim())
+                .Where(line => line.StartsWith("//", StringComparison.Ordinal)).Select(line => line.TrimStart('/').Trim()));
+            var found = 0;
+            var problems = new List<string>();
+            for (var at = comments.IndexOf("cannot build", StringComparison.Ordinal); at >= 0; at = comments.IndexOf("cannot build", at + 1, StringComparison.Ordinal))
+            {
+                found++;
+                var open = Math.Max(comments.LastIndexOf('(', at), comments.LastIndexOf(". ", at, StringComparison.Ordinal));
+                var paren = comments.IndexOf(')', at);
+                var stop = comments.IndexOf(". ", at, StringComparison.Ordinal);
+                var close = paren < 0 ? stop : stop < 0 ? paren : Math.Min(paren, stop);
+                var clause = comments[Math.Max(0, open)..(close < 0 ? comments.Length : close)];
+                if (!clause.Contains("reasoned", StringComparison.Ordinal) || !clause.Contains("P10-61 measured", StringComparison.Ordinal) || !clause.Contains("$$ only", StringComparison.Ordinal))
+                    problems.Add("not labelled reasoned: '" + clause + "'");
+            }
+            return found == 0 ? "no 'cannot build' clause in a comment" : string.Join(" | ", problems);
+        }
+        // P1-61: the unclosed raw-hole branch (its Blank(from, s.Length) line) has a comment over it pointing to the P1-58
+        // synthetic tail statement above FormatClauseSelfTests, and that statement is there; "" when it holds.
+        static string TailPointerProblems(string source)
+        {
+            var over = CommentOver(source, "Blank(from, s.Length);");
+            return !source.Contains("Blank(from, s.Length);", StringComparison.Ordinal) ? "unclosed raw-hole branch not found"
+                : !over.Contains("synthetic tail", StringComparison.Ordinal) || !over.Contains("FormatClauseSelfTests", StringComparison.Ordinal) ? "comment over the branch: '" + over + "'"
+                : !source.Contains("P1-58: the unclosed raw hole leaves a synthetic tail", StringComparison.Ordinal) ? "the synthetic tail statement it points to is gone"
+                : "";
+        }
+        var cannotBuild = CannotBuildProblems(scan);
+        check(cannotBuild.Length == 0, "P1-61 stated: the one-dollar raw literal's 'cannot build' clause is labelled reasoned (P10-61 measured $$ only)", cannotBuild);
+        var unlabelled = scan.Replace("reasoned, not measured: it cannot build", "it cannot build", StringComparison.Ordinal);
+        check(unlabelled != scan && CannotBuildProblems(unlabelled).Length > 0, "P1-61 mutation self-test: the unlabelled 'cannot build' wording (planted copy) is flagged", "no problem flagged");
+        var pointer = TailPointerProblems(scan);
+        check(pointer.Length == 0, "P1-61 stated: the unclosed raw-hole branch carries a pointer comment to the P1-58 synthetic tail statement above FormatClauseSelfTests", pointer);
+        foreach (var (label, mutant) in new[]
+        {
+            ("the pointer comment not naming the synthetic tail", scan.Replace("see the synthetic tail statement", "see the statement", StringComparison.Ordinal)),
+            ("the synthetic tail statement it points to reworded away", scan.Replace("P1-58: the unclosed raw hole leaves a synthetic tail", "P1-58: the unclosed raw hole leaves a tail", StringComparison.Ordinal)),
+        })
+            check(mutant != scan && TailPointerProblems(mutant).Length > 0, "P1-61 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
+
         var formatTests = DeadlineSourceScan.FormatClauseSelfTests();
         check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries (9 P1-55 quote, control, MemberBody and global:: cases; the one-dollar raw literal's shared path; the synthetic tail)", N(formatTests.Count) + " entries");
         foreach (var (label, problem) in formatTests)
