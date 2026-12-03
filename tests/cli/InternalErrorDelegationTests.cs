@@ -758,8 +758,9 @@ internal static class InternalErrorDelegationTests
             // P3-61: SectionBounds finds the section between its start and end markers and names a missing marker, so the
             // width check reports a renamed marker by name, not only through its over-500-lines guard (self-tested below).
             const string SectionStartMarker = "// P3-29: SeamHygiene for the Action<string>", SectionEndMarker = "// 2f. MCP audit_verify";
-            // P3-65: AtMarker's boundary also refuses '-' and '.' after the marker ('// 2f. MCP audit_verify-old',
+            // P3-65: AtMarker's boundary also refuses '-' and a '.' continuing the marker ('// 2f. MCP audit_verify-old',
             // 'audit_verify.x' are longer markers, not the marker), and KeysNote and the count note use the same rule.
+            // P3-67: a sentence-ending '.' (whitespace or the line's end after it) is accepted ('audit_verify. (...)').
             static bool AtMarker(string line, string marker)
             {
                 var text = line.TrimStart();
@@ -776,6 +777,34 @@ internal static class InternalErrorDelegationTests
             }
             var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
             var sectionEnd = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker).End;
+            // P3-68: the comment above AtMarker states the P3-67 sentence-ending '.' exception, not the P3-65 wording that a
+            // '.' after the marker is always refused (checked below, with a self-test on a copy carrying the stale line).
+            const string AtMarkerDeclaration = "static bool AtMarker(string line, string marker)", AtMarkerStopNote = "P3-67: a sentence-ending '.'";
+            const string StaleAtMarkerWording = "refuses '-' and '.' after the marker";
+            static (bool Ok, string Text) AtMarkerNote(string[] lines)
+            {
+                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                if (missing.Length > 0)
+                    return (false, missing);
+                var at = Enumerable.Range(start, end - start).Where(i => lines[i].TrimStart().StartsWith(AtMarkerDeclaration, StringComparison.Ordinal)).ToArray();
+                if (at.Length != 1)
+                    return (false, "[" + AtMarkerDeclaration + "] found " + at.Length.ToString(CultureInfo.InvariantCulture) + " times");
+                var first = at[0];
+                while (first > start && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    first--;
+                var text = string.Join(" ", lines[first..at[0]].Select(l => l.Trim().TrimStart('/').Trim()));
+                return (text.Contains(AtMarkerStopNote, StringComparison.Ordinal) && !text.Contains(StaleAtMarkerWording, StringComparison.Ordinal), text);
+            }
+            var atMarkerNote = AtMarkerNote(fileLines);
+            Check(atMarkerNote.Ok,
+                "P3-29 seam hygiene: the comment above [" + AtMarkerDeclaration + "] says [" + AtMarkerStopNote + "] and not [" + StaleAtMarkerWording + "]", atMarkerNote.Text);
+            var atMarkerAt = Array.FindIndex(fileLines, l => l.TrimStart().StartsWith(AtMarkerDeclaration, StringComparison.Ordinal));
+            var staleNoteCopy = atMarkerAt < 0 ? fileLines
+                : fileLines.Take(atMarkerAt).Append("            // P3-65: AtMarker's boundary also " + StaleAtMarkerWording + ".").Concat(fileLines.Skip(atMarkerAt)).ToArray();
+            Check(atMarkerAt >= 0 && !AtMarkerNote(staleNoteCopy).Ok,
+                "P3-29 seam hygiene self-test: the AtMarker comment check fails on a copy of this file with [" + StaleAtMarkerWording + "] planted above [" + AtMarkerDeclaration + "]",
+                AtMarkerNote(staleNoteCopy).Text);
+            selfTests++;
             // P3-63: the width check is one function (WidthReport) run on this file and on a planted copy, so its detail is
             // shown to carry a missing marker's text.
             static (bool Ok, string Detail) WidthReport(string[] lines)
@@ -835,10 +864,12 @@ internal static class InternalErrorDelegationTests
             // anchor; CountNoteSays reads the count note's last ': N.' (so a later sentence after it does not hide it).
             // P3-67: KeysNote reads its anchor inside SectionBounds only (a copy planted before the P3-29 section is not
             // taken; self-test below), and a doubled anchor is planted inside the section, after its start marker.
+            // P3-68: sectionStart (was countSectionStart) is shared: WithPlantedLine plants KeysNote and count-note lines
+            // after it, and the count-note end-anchor self-tests below require the end anchor after it.
             const string KeysAnchor = "// P3-57: named limit CliInvocationKeys";
-            var countSectionStart = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker).Start;
-            string[] WithPlantedLine(string line) => countSectionStart < 0 ? fileLines
-                : fileLines.Take(countSectionStart + 1).Append("        " + line).Concat(fileLines.Skip(countSectionStart + 1)).ToArray();
+            var sectionStart = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker).Start;
+            string[] WithPlantedLine(string line) => sectionStart < 0 ? fileLines
+                : fileLines.Take(sectionStart + 1).Append("        " + line).Concat(fileLines.Skip(sectionStart + 1)).ToArray();
             static (string Text, string Problem) KeysNote(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
@@ -918,14 +949,25 @@ internal static class InternalErrorDelegationTests
                 selfTests++;
             }
             // P3-67: the end anchor's line moved to just after the section's start marker (before the start anchor) is
-            // reported as not found after the start anchor (self-test).
-            var countEndAt = Array.FindIndex(fileLines, l => AtMarker(l, CountEndAnchor));
+            // reported as not found after the start anchor (self-test). P3-68: the copied end anchor line is found by
+            // AnchorInSection inside SectionBounds (a planted anchor line before the section is not taken; self-test).
+            static int AnchorInSection(string[] lines, string anchor)
+            {
+                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                return missing.Length > 0 ? -1 : Array.FindIndex(lines, start, end - start, l => AtMarker(l, anchor));
+            }
+            var countEndAt = AnchorInSection(fileLines, CountEndAnchor);
             var endBeforeStart = countEndAt < 0 ? fileLines
                 : WithPlantedLine(fileLines[countEndAt].TrimStart()).Where((_, i) => i != countEndAt + 1).ToArray();
             var endBeforeStartProblem = "count note end anchor [" + CountEndAnchor + "] not found after the start anchor";
-            Check(countEndAt > countSectionStart && countSectionStart >= 0 && CountNoteOf(endBeforeStart).Problem == endBeforeStartProblem,
+            Check(countEndAt > sectionStart && sectionStart >= 0 && CountNoteOf(endBeforeStart).Problem == endBeforeStartProblem,
                 "P3-29 seam hygiene self-test: CountNoteOf on a copy of this file with the end anchor line moved before the start anchor reports [" + endBeforeStartProblem + "]",
                 CountNoteOf(endBeforeStart).Problem);
+            selfTests++;
+            var endAnchorOutside = new[] { "        " + CountEndAnchor + " (a planted end anchor before the P3-29 section)", "" }.Concat(fileLines).ToArray();
+            Check(countEndAt > sectionStart && sectionStart >= 0 && AnchorInSection(endAnchorOutside, CountEndAnchor) == countEndAt + 2,
+                "P3-29 seam hygiene self-test: AnchorInSection on a copy of this file with [" + CountEndAnchor + "] planted before the P3-29 section finds the section's end anchor line, not the copy",
+                AnchorInSection(endAnchorOutside, CountEndAnchor).ToString(CultureInfo.InvariantCulture) + " vs " + (countEndAt + 2).ToString(CultureInfo.InvariantCulture));
             selfTests++;
             var outsideCopy = new[] { "        " + CountStartAnchor + " 2 planted cases outside the section: 9999.", "        " + CountEndAnchor + " (planted)", "" }
                 .Concat(fileLines).ToArray();
@@ -1013,6 +1055,7 @@ internal static class InternalErrorDelegationTests
             // '.'), 1 KeysNote longer-anchor self-test, 2 CountNoteSays self-tests, and 4 count-note anchor and 1
             // outside-copy CountNoteOf self-tests: 1231. P3-67: plus 1 SectionBounds sentence-ending-stop, 1 KeysNote
             // outside-copy, 1 singular CountNoteSays and 1 end-before-start CountNoteOf self-tests: 1235.
+            // P3-68: plus 1 AtMarker stale-note and 1 AnchorInSection outside-anchor self-tests: 1237.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1139,7 +1182,7 @@ internal static class InternalErrorDelegationTests
                 Check(MethodBody(header), "P3-29 seam hygiene self-test: named limit StarOperand: MethodBody reads [" + header + "] as a method header", header);
                 selfTests++;
             }
-            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 && selfTests == 1235, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 && selfTests == 1237, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
             // anchor (KeysNote names a missing or doubled one) and says the column-0 case needs no literal block scalar;
