@@ -653,3 +653,6 @@ Phases (board tasks done): P1 62/65 · P2 59/61 · P3 68/70 · P4 54/55 · P5 55
 - [x] No new owner action: P5-52, P2-61, P10-79 merged (test-only, CI green; main 77bf1d02). Pending owner items unchanged (ADR0010/ADR0011, -Catalogue run, N21 run 3, Blender).
 Progress: 558/578 done (96.5 %; new P5-58, P2-62, P10-81).
 Phases (board tasks done): P1 62/65 · P2 60/62 · P3 68/70 · P4 54/55 · P5 56/58 · P6 70/72 · P7 71/73 · P8 8/9 · P9 8/9 · P10 79/81.
+
+## Relay345 (2026-12-03)
+- [ ] Nada que hacer en Revit. Aviso: se alcanzó el límite semanal de uso de la cuenta (se renueva el 2026-12-07 16:00 UTC). Hasta entonces los relays programados probablemente no avancen. Quedaron 3 ramas listas para revisar e integrar (relay345-P6-71, relay345-P4-55, relay345-P10-80); main no cambió.
