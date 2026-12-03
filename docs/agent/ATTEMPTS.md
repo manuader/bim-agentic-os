@@ -489,3 +489,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P3-68: no failed attempts — red 47090856899 (d059e50b) → green 47094438161 (ebafb5a).
 - P7-72: no failed attempts — red 47091144652 → green 47094574532 (52af30e).
 - P1-62: no failed attempts — red 47091278401 → green 47094382166 (65694df).
+
+### Relay344 (2026-12-03, cloud)
+- P5-52: no failed attempts — red 47110880118 (8115217) → green 47116828880 (52ec86f).
+- P2-61: no failed attempts — red 47110998048 (2a7c007) → green 47114342943 (aea37b0).
+- P10-79: 1 failed attempt — red 47110930102 (5634ffc); attempt 1 bacfd29 run 47114550773 failed (hypothesis: `@\$?"` alone reads @$ verbatim — wrong, an unclosed verbatim backtracked to close at the first quote of a doubled pair); attempt 2 5820bce run 47117518441 green (closing quote not followed by another, `""(?!"")`); macOS runner-unavailable cancel re-run, not counted.
