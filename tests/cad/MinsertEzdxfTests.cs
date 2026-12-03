@@ -2472,6 +2472,37 @@ internal static class MinsertEzdxfTests
                 "justified: generator: P6-69 a return between then and echo breaks GuardDef (stated), one doubled-block expression, one docstring-end reader (parity self-tested), BodyWords reads every listed command position, a comment phrase is read in one comment block",
                 "then-echo return refused by GuardDef " + thenReturnHeld + " comments missing " + string.Join(" | ", p669ProseAbsent) + "; doubled-block expressions " + doubledExpressions.ToString(CultureInfo.InvariantCulture)
                 + "; docstring-end readers " + docEndReaders.ToString(CultureInfo.InvariantCulture) + " parity " + docParity + "; positions not read " + string.Join(" | ", positionsMissed.Select(p => p.TrimEnd('\n'))) + "; cross-comment matches " + crossComment.ToString(CultureInfo.InvariantCulture) + " whole block read " + wholeBlockRead);
+            static string CodeLines(string text) => text;
+            static int BothWords(string body) => BodyWords(body, "exit") + BodyWords(body.Replace("exit", "return", StringComparison.Ordinal), "return");
+            string[] pipeCommands = { "a | command exit 0\n", "a | eval exit 0\n", "a | time exit 0\n", "a | exec exit 0\n", "a && command exit 0\n", "(command exit 0)\n", "! time exit 0\n" };
+            var pipeLimitHeld = pipeCommands.Where(p => BothWords(p) != 0).ToList();
+            string[] redirected = { ">&2 exit 0\n", "2>&1 exit 0\n", "> f exit 0\n", ">/dev/null exit 0\n", "a; 2>/dev/null exit 0\n", "a | >&2 exit 0\n", ">>f 2>&1 exit 0\n", "<f exit 0\n" };
+            string[] notRedirected = { "a 2>&1 exit 0\n", "a >&2 exit 0\n", "a &>f exit 0\n", "a > f exit 0\n" };
+            var redirectMissed = redirected.Where(r => BothWords(r) != 2).Concat(notRedirected.Where(r => BothWords(r) != 0)).ToList();
+            string[] echoSeparators = { "echo \"a (exit\"\n", "echo \"a !exit\"\n", "echo \"a | exit\"\n", "echo \"a & exit\"\n" };
+            var echoNotCounted = echoSeparators.Where(e => BothWords(e) != 2).ToList();
+            var doubledPin = "Replace(checkBlock, checkBlock " + "+ checkBlock";
+            var docEndPin = "IndexOf(\"\\\"\\\"\\\"\", " + "3";
+            var commentCopy = source + "\n            // " + doubledPin + " " + docEndPin + "\n";
+            var codeCopy = source + "\n            x." + doubledPin + ").IndexOf(" + docEndPin.Replace("IndexOf(", "", StringComparison.Ordinal) + ");\n";
+            var codeLinesOk = Occurs(commentCopy, doubledPin) == 2 && Occurs(commentCopy, docEndPin) == 2
+                && Occurs(CodeLines(source), doubledPin) == 1 && Occurs(CodeLines(source), docEndPin) == 1
+                && Occurs(CodeLines(commentCopy), doubledPin) == 1 && Occurs(CodeLines(commentCopy), docEndPin) == 1
+                && Occurs(CodeLines(codeCopy), doubledPin) == 2 && Occurs(CodeLines(codeCopy), docEndPin) == 2
+                && Occurs(CodeLines("x(); // " + doubledPin + "\n"), doubledPin) == 1
+                && doubledExpressions == Occurs(CodeLines(source), doubledPin) && docEndReaders == Occurs(CodeLines(source), docEndPin);
+            var startRuleHeld = DocEnd("\n\"\"\"doc\"\"\"\nx = 1\n") < 0 && DocText("#!/usr/bin/env python\n\"\"\"doc\"\"\"\n").Length == 0
+                && AfterDoc("# c\n\"\"\"doc\"\"\"\n") == "# c\n\"\"\"doc\"\"\"\n" && generator.StartsWith("\"\"\"", StringComparison.Ordinal);
+            string[] p671Prose =
+            {
+                "P6-71: pipeline command-word " + "limit: ", "P6-71: redirection " + "rule: ", "P6-71: echo fail-closed " + "reading: ",
+                "P6-71: code-lines " + "rule: ", "P6-71: docstring start " + "rule: ",
+            };
+            var p671ProseAbsent = p671Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(pipeLimitHeld.Count == 0 && redirectMissed.Count == 0 && echoNotCounted.Count == 0 && codeLinesOk && startRuleHeld && p671ProseAbsent.Count == 0,
+                "justified: generator: P6-71 a command word after a pipe is a stated limit, exit or return after a redirection is read, echo separators are read fail-closed, the source pins count code lines only, and the docstring start rule is stated",
+                "P6-71 pipeline words read " + string.Join(" | ", pipeLimitHeld.Select(p => p.TrimEnd('\n'))) + "; redirections misread " + string.Join(" | ", redirectMissed.Select(p => p.TrimEnd('\n')))
+                + "; echo separators not counted " + string.Join(" | ", echoNotCounted.Select(p => p.TrimEnd('\n'))) + "; code lines only " + codeLinesOk + "; start rule held " + startRuleHeld + "; comments missing " + string.Join(" | ", p671ProseAbsent));
         }
         catch (Exception error)
         {
