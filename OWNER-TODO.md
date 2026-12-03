@@ -655,4 +655,10 @@ Progress: 558/578 done (96.5 %; new P5-58, P2-62, P10-81).
 Phases (board tasks done): P1 62/65 · P2 60/62 · P3 68/70 · P4 54/55 · P5 56/58 · P6 70/72 · P7 71/73 · P8 8/9 · P9 8/9 · P10 79/81.
 
 ## Relay345 (2026-12-03)
-- [ ] Nada que hacer en Revit. Aviso: se alcanzó el límite semanal de uso de la cuenta (se renueva el 2026-12-07 16:00 UTC). Hasta entonces los relays programados probablemente no avancen. Quedaron 3 ramas listas para revisar e integrar (relay345-P6-71, relay345-P4-55, relay345-P10-80); main no cambió.
+- [x] (resuelto por relay346: las 3 ramas se revisaron e integraron en main) Nada que hacer en Revit. Aviso: se alcanzó el límite semanal de uso de la cuenta (se renueva el 2026-12-07 16:00 UTC). Hasta entonces los relays programados probablemente no avancen. Quedaron 3 ramas listas para revisar e integrar (relay345-P6-71, relay345-P4-55, relay345-P10-80); main no cambió.
+
+## Relay346 (2026-12-03)
+- Nada que hacer en Revit ni acción nueva. Se integraron en main las 3 ramas pendientes del relay345 (P6-71, P4-55, P10-80) y 3 tareas nuevas (P3-69, P7-73, P1-65), todas solo de pruebas, con CI verde y revisión independiente. main = e41debd3.
+Progress: 564/584 done (96.6 %; new P6-73, P4-56, P10-82, P3-71, P7-74, P1-66).
+Phases (board tasks done): P1 63/66 · P2 60/62 · P3 69/71 · P4 55/56 · P5 56/58 · P6 71/73 · P7 72/74 · P8 8/9 · P9 8/9 · P10 80/82.
+Pendientes del owner sin cambios: ADR0010/ADR0011, una corrida -Catalogue, N21 run 3.
