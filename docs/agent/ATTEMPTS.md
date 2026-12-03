@@ -509,3 +509,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P5-57: no failed attempts — red 47190344071 (739645ac) → green 47192957528 (7a9bec47).
 - P2-62: no failed attempts — red 47190759134 (f0a43f55) → green 47194162130 (3ff7ba83; macOS job cancelled for runner capacity, re-run passed).
 - P10-81: no failed attempts — red 47190645910 (7e0b5524) → green 47193579756 (a7f32196); docs-only head 19e4e17f green 47194900479.
+
+### Relay348 (2026-12-03, cloud)
+- P6-72: no failed attempts — red 47211935323 (19c1af57) → green 47216335101 (2744be51).
+- P4-56: no failed attempts — red 47211904263 (e19420c) → green 47216890072 (d72cc07b).
+- P10-82: no failed attempts — red 47211870717 (7dd259f0) → green 47215186458 (0092fae4; core job re-run after an unrelated tests/integration/test-puente-modelado.ps1 failure "sin Claude Code: 409", passed on attempt 2).
