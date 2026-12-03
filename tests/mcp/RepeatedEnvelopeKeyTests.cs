@@ -963,25 +963,25 @@ internal static class RepeatedEnvelopeKeyTests
     // scan starts each piece at its bare opening quote and hands the $ or @ prefix to LiteralEnd, which reads it by
     // looking back from that quote (a verbatim or raw literal is read as such, planted), so a piece's text starts at the
     // quote and does not include its prefix.
+    // P10-76: the literals are walked by LiteralSpans, shared with StartPatternLiterals.
     internal static List<string> BareStartPieces(string code)
     {
-        var found = new List<string>();
+        return LiteralSpans(code).Select(span => code[span.Start..span.End]).Where(text => BareStart.IsMatch(text)).ToList();
+    }
+
+    // P10-76: the literal spans of code (each opening quote to LiteralEnd's end, CodeOf's grammar), in order: the one
+    // literal walker StartPatternLiterals and BareStartPieces share.
+    internal static List<(int Start, int End)> LiteralSpans(string code)
+    {
+        var spans = new List<(int Start, int End)>();
         for (var at = 0; at < code.Length; at++)
         {
             if (code[at] != '"' && code[at] != '\'') continue;
             var end = LiteralEnd(code, at);
-            if (BareStart.IsMatch(code[at..end])) found.Add(code[at..end]);
+            spans.Add((at, end));
             at = end - 1;
         }
-        return found;
-    }
-
-    // P10-76: the literal spans of code (each opening quote to LiteralEnd's end, CodeOf's grammar), in order: the one
-    // literal walker StartPatternLiterals and BareStartPieces share (red: not yet walked).
-    internal static List<(int Start, int End)> LiteralSpans(string code)
-    {
-        _ = code;
-        return new List<(int Start, int End)>();
+        return spans;
     }
     static readonly HashSet<string> OutKeyword = new(StringComparer.Ordinal) { "out" };
 
@@ -1192,17 +1192,10 @@ internal static class RepeatedEnvelopeKeyTests
     {
         var code = DocUpdateLinkTests.CodeOf(source);
         var bare = UsingStaticProcess.IsMatch(code);
-        var found = new List<string>();
-        for (var at = 0; at < code.Length; at++)
-        {
-            var c = code[at];
-            if (c != '"' && c != '\'') continue;
-            var end = LiteralEnd(code, at);
-            var text = code[at..end];
-            if (StartPatterns.Any(pattern => pattern.IsMatch(text)) || (bare && BareStart.IsMatch(text))) found.Add(text.Length > 80 ? text[..80] + "..." : text);
-            at = end - 1;
-        }
-        return found;
+        // P10-76: the literals are walked by LiteralSpans, shared with BareStartPieces.
+        return LiteralSpans(code).Select(span => code[span.Start..span.End])
+            .Where(text => StartPatterns.Any(pattern => pattern.IsMatch(text)) || (bare && BareStart.IsMatch(text)))
+            .Select(text => text.Length > 80 ? text[..80] + "..." : text).ToList();
     }
     // P10-64: matchGenericClose false restores the pre-P10-62 rule (any > not part of => or -> ends a type), only so the
     // real-file self-test can show the GenericClose change moves no real file's count.
