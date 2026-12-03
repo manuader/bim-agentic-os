@@ -2780,3 +2780,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay347
 - 2026-12-03T19:53:21Z lock taken (session_014pxpsTDmFhZ7i8E22sjyi6 relay347; was FREE, relay346 released 2026-12-03T19:32:04Z)
+- 2026-12-03T19:53:47Z picked P5-57 (phase 5), P2-62 (phase 2), P10-81 (phase 10) — oldest-touched (relay344 phases 5/2/10); P5-57 over P5-58 so nothing touches RevitCommandDeadlineTests.cs; disjoint files (tests/mcp/StdoutFailureToolTests.cs P5-41 header + section d; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Workers spawned; heartbeat loop in background.
