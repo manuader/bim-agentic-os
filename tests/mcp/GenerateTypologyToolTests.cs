@@ -1600,10 +1600,14 @@ internal static class GenerateTypologyToolTests
             // string text, so a quoted string inside a hole is paired off as two strings around the code between them;
             // stated limit: a comment marker in that code would be read (this file has none), and raw string literals
             // are not followed (this file has none).
-            static string CommentText(string code)
+            // P3-69: the same walk also lists every interpolated (`$"`, `$@"`, `@$"`) and raw (three quotes) literal it opens
+            // outside comments and other literals (ReadCode), so "this file has none" is pinned by a source check below.
+            static string CommentText(string code) => ReadCode(code).Comments;
+            static (string Comments, List<string> Openers) ReadCode(string code)
             {
                 var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
                 var parts = new List<string>();
+                var openers = new List<string>();
                 for (var i = 0; i < text.Length; i++)
                 {
                     var c = text[i];
@@ -1629,6 +1633,9 @@ internal static class GenerateTypologyToolTests
                     }
                     else if (c == '"')
                     {
+                        var raw = next == '"' && i + 2 < text.Length && text[i + 2] == '"';
+                        if (raw || (i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$'))
+                            openers.Add((raw ? "raw" : "interpolated") + " at line " + N(text.AsSpan(0, i).Count('\n') + 1));
                         var verbatim = (i > 0 && text[i - 1] == '@') || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@');
                         var j = i + 1;
                         while (j < text.Length)
@@ -1640,7 +1647,7 @@ internal static class GenerateTypologyToolTests
                         i = j;
                     }
                 }
-                return Regex.Replace(string.Join(" ", parts), @"\s+", " ").Trim();
+                return (Regex.Replace(string.Join(" ", parts), @"\s+", " ").Trim(), openers);
             }
             var staleJoinWording = new[] { "except a YAML block scalar header", "is excluded from the join", "not a YAML `run:` block header" };
             var comments = CommentText(source);
@@ -1721,6 +1728,8 @@ internal static class GenerateTypologyToolTests
             // inner line of a multi-line raw literal is read and one inside a one-line raw literal is not. The header
             // comment above StdioStderrRun names the P3-50 block header by its current reading and records P3-66; the
             // historical P3-50 wording that named one header form only is refused in every comment (self-tested).
+            // P3-69: the nested-parenthesis limit's example, shared with the contract check below.
+            const string NestedParenthesisSample = "the headers (forms (dash)) do not end in `|`";
             const string ParenthesisedHeader = "    // P3-54: the other headers (dash and plus forms) do not end in `|`.";
             const string StdioStderrRunDeclaration = "static void StdioStderrRun(string root, string work, string dotnet, Func<string, JsonObject> call, Action<bool, string> check)";
             var staleP350Header = new Regex(@"only a YAML `?run: \|`? line");
@@ -1728,7 +1737,7 @@ internal static class GenerateTypologyToolTests
             {
                 ("parenthesised header rewording refused", staleHeaderPipe.IsMatch(CommentText(ParenthesisedHeader))),
                 ("full stop still ends the clause", !staleHeaderPipe.IsMatch("the headers (all forms) are blanked. Lines do not end in `|`")),
-                ("nested parenthesis not read", !staleHeaderPipe.IsMatch("the headers (forms (dash)) do not end in `|`")),
+                ("nested parenthesis not read", !staleHeaderPipe.IsMatch(NestedParenthesisSample)),
                 ("hole string marker read", CommentText("var s = $\"x {Q(\"/* hole */\")} y\";") == "hole"),
                 ("hole strings paired off", CommentText("var s = $\"x {Q(\"a\")} y\"; // kept") == "kept"),
                 ("raw inner line read", CommentText("var r = \"\"\"\n    // raw\n    \"\"\";") == "raw"),
@@ -1749,6 +1758,36 @@ internal static class GenerateTypologyToolTests
             Check(paragraph.Contains("the comments of this section's test file are read by a small lexer (whole-line and trailing `//` comments and `/* */` blocks; string, verbatim and char literals skipped): an interpolation hole is read as string text, so a comment marker inside a string in a hole is read, and a raw string literal is read as regular strings each ending at its line end, so a comment marker on an inner line of a multi-line raw literal is read (both self-tested; the file has neither); a stale header wording is refused when a header is named before a negated `end in` in one clause, one level of parentheses inside the clause included (self-tested)", StringComparison.Ordinal)
                 && paragraph.Contains("P3-64 relay331 CI red 46837029763, green 46839991741", StringComparison.Ordinal),
                 "P3-66 docs/contracts P3-34 paragraph: the comment reader's readings (parenthesis in a stale-header clause, interpolation hole, raw literal), the P3-64 runs | " + Short(paragraph));
+            // P3-69: the contract's "the file has neither" (no interpolated or raw string literal in this file) is pinned:
+            // ReadCode lists no literal opener in this file's source, while a planted copy of the source holding one
+            // interpolated (`$"`, `$@"`, `@$"`) or raw literal is refused, and a verbatim string ending in `$` (as the
+            // regex patterns above) is no opener (all self-tested). The P3-66 reader self-test array is pinned at
+            // ReaderSelfTestCount entries; upkeep rule: a reader self-test added to or removed from readerSelfTests updates
+            // this constant and the contract's count of them in the same change.
+            const int ReaderSelfTestCount = 8;
+            var openersFound = ReadCode(source).Openers;
+            var literalSelfTests = new (string Name, bool Passed)[]
+            {
+                ("planted interpolated refused", ReadCode(source + "\n    var planted = $\"x\";\n").Openers.Count == 1),
+                ("planted verbatim interpolated refused", ReadCode(source + "\n    var planted = $@\"x\";\n").Openers.Count == 1
+                    && ReadCode(source + "\n    var planted = @$\"x\";\n").Openers.Count == 1),
+                ("planted raw refused", ReadCode(source + "\n    var planted = \"\"\"\n        x\n        \"\"\";\n").Openers.Count > 0),
+                ("verbatim ending in $ no opener", ReadCode("var v = @\"^a$\"; var s = \"$\";").Openers.Count == 0),
+            };
+            var failedLiteralSelfTests = literalSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            Check(openersFound.Count == 0 && failedLiteralSelfTests.Count == 0 && readerSelfTests.Length == ReaderSelfTestCount,
+                "P3-69 tests/mcp/GenerateTypologyToolTests.cs source: no interpolated or raw string literal (planted copies refused, "
+                + N(literalSelfTests.Length) + " self-tests), P3-66 reader self-tests pinned at " + N(ReaderSelfTestCount) + " | openers ["
+                + string.Join(" ; ", openersFound) + "], failed self-tests [" + string.Join(" ; ", failedLiteralSelfTests) + "], reader self-tests "
+                + N(readerSelfTests.Length));
+            // P3-69: the contract names the nested-parenthesis limit with its example, states the source pin and the reader
+            // self-test count with its upkeep rule, and cites the P3-66 runs.
+            Check(paragraph.Contains("a nested parenthesis is not read, so a rewording that nests one (`` " + NestedParenthesisSample + " ``) is not refused (a stated limit, self-tested)", StringComparison.Ordinal)
+                && paragraph.Contains("that the file has neither is pinned by a source check that lists every interpolated and raw string literal the lexer opens outside comments and other literals (a planted copy holding one fails)", StringComparison.Ordinal)
+                && paragraph.Contains("the comment reader's P3-66 self-tests number " + N(ReaderSelfTestCount) + " (pinned; a reader self-test added or removed updates the pin and this count in the same change)", StringComparison.Ordinal)
+                && paragraph.Contains("P3-66 relay340 CI red 47038924898, green 47040617370", StringComparison.Ordinal),
+                "P3-69 docs/contracts P3-34 paragraph: the nested-parenthesis limit with its example, the literal-free source pin, the "
+                + N(ReaderSelfTestCount) + " reader self-tests and upkeep rule, the P3-66 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1761,7 +1800,8 @@ internal static class GenerateTypologyToolTests
             // P3-62: 47 → 49 (the P3-62 comment and contract checks).
             // P3-64: 49 → 51 (the P3-64 comment and contract checks).
             // P3-66: 51 → 53 (the P3-66 comment and contract checks).
-            const int SectionNineChecks = 53;
+            // P3-69: 53 → 55 (the P3-69 source and contract checks).
+            const int SectionNineChecks = 55;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
