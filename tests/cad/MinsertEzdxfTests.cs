@@ -2416,6 +2416,23 @@ internal static class MinsertEzdxfTests
             c(headerParagraph == docParagraph && labelProseAbsent.Count == 0,
                 "justified: generator: P6-62 the header and docstring P6-50 paragraphs name the planted and checked self-test labels the annotation filter drops when caught",
                 "missing " + string.Join(" | ", labelProseAbsent) + " paragraphs equal " + (headerParagraph == docParagraph));
+            // P6-69 (red): the P6-67 follow-ups pinned before the change: a return between the then line and the echo
+            // line is refused by GuardDef and that wording is stated; the doubled self-check block is built by one
+            // expression; one docstring-end reader; BodyWords reads each listed command position; a comment phrase is
+            // read inside one comment block only.
+            var thenReturn = flatStep.Replace(GuardDef, GuardDef.Replace("; then\necho ", "; then\nreturn 0\necho ", StringComparison.Ordinal), StringComparison.Ordinal);
+            var thenReturnHeld = thenReturn != flatStep && ReasonHeld(thenReturn, "GuardDef", false);
+            string[] p669Prose = { "P6-69: a return between the then line and the echo " + "line always breaks GuardDef" };
+            var p669ProseAbsent = p669Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            var doubledExpressions = Occurs(source, "Replace(checkBlock, checkBlock " + "+ checkBlock");
+            var docEndReaders = Occurs(source, "IndexOf(\"\\\"\\\"\\\"\", " + "3");
+            string[] wordPositions = { "a | exit 0\n", "x=$(exit 0)\n", "(exit 0)\n", "! exit 0\n", "if a; then :; elif exit 0; then :; fi\n" };
+            var positionsMissed = wordPositions.Where(p => BodyWords(p, "exit") != 1 || BodyWords(p.Replace("exit", "return", StringComparison.Ordinal), "return") != 1).ToList();
+            var crossComment = Occurs(CommentProse("// a P6-66: string-prefix\nvar s = 1;\n// limit: b\n"), "P6-66: string-prefix " + "limit: ");
+            c(thenReturnHeld && p669ProseAbsent.Count == 0 && doubledExpressions == 1 && docEndReaders == 1 && positionsMissed.Count == 0 && crossComment == 0,
+                "justified: generator: P6-69 a return between then and echo breaks GuardDef (stated), one doubled-block expression, one docstring-end reader, BodyWords reads every listed command position, a comment phrase is read in one comment block",
+                "then-echo return refused by GuardDef " + thenReturnHeld + " comments missing " + string.Join(" | ", p669ProseAbsent) + "; doubled-block expressions " + doubledExpressions.ToString(CultureInfo.InvariantCulture)
+                + "; docstring-end readers " + docEndReaders.ToString(CultureInfo.InvariantCulture) + "; positions not read " + string.Join(" | ", positionsMissed.Select(p => p.TrimEnd('\n'))) + "; cross-comment matches " + crossComment.ToString(CultureInfo.InvariantCulture));
         }
         catch (Exception error)
         {
