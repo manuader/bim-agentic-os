@@ -474,3 +474,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P3-66: no failed attempts — red 47038924898 (c26ec3c4) → green 47040617370 (664cdeeb).
 - P7-71: no failed attempts — red 47038925155 (e6d17454) → green 47041404865 (380ef545).
 - P1-61: no failed attempts — red 47038926312 (2a42a9bb) → green 47041730340 (27532aad); the rhino job's pip install step failed once on attempt 1 (infrastructure, files untouched) and passed on a job re-run — not counted.
+
+### Relay341 (2026-12-03, cloud)
+- P5-56: no failed attempts — red 47054012351 (316d344f) → green 47055877121 (86973224).
+- P2-60: no failed attempts — red 47054221654 (9f6ccf17) → green 47056810033 (0b427e63).
+- P10-77: no failed attempts — red 47054112190 (d613f6a1) → green 47056414855 (a3bcac4c).
