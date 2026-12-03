@@ -132,6 +132,9 @@
 # maps to its innermost P4-labelled try); the P4-51 P7 plant anchors on the P7-41 try found on the AST by its catch message;
 # the innermost-try check reads the catch clause of the try holding the plant; inline ParseInput calls in the P4 section are
 # counted and named by the parse pin.
+# P4-54: an own-text read is placed by the outermost call-stack frame of this script file (Get-P454ReadLine; frames of other
+# files are skipped, a stated limit) and a read with no such frame is 'no script frame'; the P4 section try is not a P4 block;
+# the P4-48 block reads the shared parse (15 reads, inline 0); the inline plant names a section count other than 1.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4547,10 +4550,10 @@ try {
             Assert ($p451ParsePlant -ceq $p451ParsePlantWant) "P4-51 self-test: the parse pin fails a planted copy with its own parse: $p451ParsePlant (want $p451ParsePlantWant)"
             # P4-53 self-test: an inline ParseInput planted as the first statement of the P4 section try is counted and named.
             # P4-54: through Add-P454InlinePlant, so a section count other than 1 is a named failure (no unplanted fallback).
-            $p453Inline = Add-P454InlinePlant $p451Text $p451Sections
-            Assert ($p453Inline.Error -ceq '') "P4-53/P4-54 self-test: the inline ParseInput plant has its one P4 section: $($p453Inline.Error)"
-            if ($p453Inline.Error -ceq '') {
-                $p453InlinePin = Get-P451ParsePin $p453Inline.Text
+            $p455Plant = Add-P454InlinePlant $p451Text $p451Sections
+            Assert ($p455Plant.Error -ceq '') "P4-53/P4-54 self-test: the inline ParseInput plant has its one P4 section: $($p455Plant.Error)"
+            if ($p455Plant.Error -ceq '') {
+                $p453InlinePin = Get-P451ParsePin $p455Plant.Text
                 $p453InlineWant = $p451ParseWant.Replace('inline 0 ()', 'inline 1 (p453Inline)')
                 Assert ($p453InlinePin -ceq $p453InlineWant) "P4-53 self-test: the parse pin counts a planted inline ParseInput in the P4 section: $p453InlinePin (want $p453InlineWant)"
             }
@@ -4572,6 +4575,13 @@ try {
             $p453BlocksGot = Get-P453ReadBlocks (Get-P451Parse $p453Blocks).Ast @(0, 4, 4, 7, 9, 11)
             $p454BlocksWant = 'no script frame 1, P4-35 2, P4-36 1, outside line 9 1, outside line 11 1'
             Assert ($p453BlocksGot -ceq $p454BlocksWant) "P4-53/P4-54 self-test: read lines map to their P4 blocks: $p453BlocksGot (want $p454BlocksWant)"
+        } catch { $failures.Add("P4-51 literal scope/Kept-note pin/summary throw source/one print/parse count self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-55: the P4-54 self-tests have their own try (a throw in them is a P4-54 failure, not a P4-51 one): Get-P454ReadLine
+        # on a live stack with two frames of this file picks the outermost (the script body line, not the scriptblock's);
+        # the P4-54 self-test calls and a throw planted in this try map to P4-54 (Get-P453ReadBlocks); the inline plant
+        # result variable is not $p453Inline (the name the plant text assigns). This try's one own-text read comes after the
+        # exact P4-52..P4-54 read count, so it is not in it.
+        try {
             # P4-54 self-test: Get-P454ReadLine places a read by the outermost frame of this script file (0 for none).
             $p454Frames = @(
                 @{ Label = 'no frame'; Frames = @(); Want = 0 }
@@ -4586,19 +4596,14 @@ try {
             $p454LiveLine = Get-P454ReadLine $p454Live
             Assert ($p454LiveLine -gt 0 -and $p454LiveLine -eq $p454Live[0].ScriptLineNumber) "P4-54 self-test: Get-P454ReadLine on this script body's own call stack gives its line: $p454LiveLine (want $($p454Live[0].ScriptLineNumber))"
             # P4-54 self-test: the inline plant fails by name (no plant, text unchanged) when the section count is not 1.
-            foreach ($p454Set in @(@{ Count = 0; Sections = @() }, @{ Count = 2; Sections = @('a', 'b') })) {
+            # P4-55: the case key is Want, not Count (a hashtable's Count property is its entry count, 3 here, and a Count key
+            # would hide it), so reading the entry count instead of Want fails both cases.
+            foreach ($p454Set in @(@{ Label = 'no section'; Want = 0; Sections = @() }, @{ Label = 'two sections'; Want = 2; Sections = @('a', 'b') })) {
                 $p454NoPlant = Add-P454InlinePlant 'x' $p454Set.Sections
                 $p454NoGot = "$($p454NoPlant.Text)|$($p454NoPlant.Error)"
-                $p454NoWant = "x|P4-54: no inline ParseInput planted: P4 section count $($p454Set.Count) (want 1)"
-                Assert ($p454NoGot -ceq $p454NoWant) "P4-54 self-test: Add-P454InlinePlant with $($p454Set.Count) sections: '$p454NoGot' (want '$p454NoWant')"
+                $p454NoWant = "x|P4-54: no inline ParseInput planted: P4 section count $($p454Set.Want) (want 1)"
+                Assert ($p454Set.Count -ne $p454Set.Want -and $p454NoGot -ceq $p454NoWant) "P4-54 self-test: Add-P454InlinePlant with $($p454Set.Label): '$p454NoGot' (want '$p454NoWant'; the case has $($p454Set.Count) entries, not its Want)"
             }
-        } catch { $failures.Add("P4-51 literal scope/Kept-note pin/summary throw source/one print/parse count self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
-        # P4-55: the P4-54 self-tests have their own try (a throw in them is a P4-54 failure, not a P4-51 one): Get-P454ReadLine
-        # on a live stack with two frames of this file picks the outermost (the script body line, not the scriptblock's);
-        # the P4-54 self-test calls and a throw planted in this try map to P4-54 (Get-P453ReadBlocks); the inline plant
-        # result variable is not $p453Inline (the name the plant text assigns). This try's one own-text read comes after the
-        # exact P4-52..P4-54 read count, so it is not in it.
-        try {
             $p455Body = @(Get-PSCallStack)[0].ScriptLineNumber; $p455Nested = @(& {
                     @(Get-PSCallStack)
                 })
