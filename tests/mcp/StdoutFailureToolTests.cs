@@ -732,6 +732,13 @@ internal static class StdoutFailureToolTests
                 return planted == workflow ? "" : planted;
             }
             static string PlantLabel(string label, string planted) => label + (planted.Length > 0 ? " planted" : " not planted");
+            // P5-56: the number of lines that differ between two texts of one line count (-1 when the counts differ).
+            static int ChangedLines(string before, string after)
+            {
+                var a = before.Split('\n');
+                var b = after.Split('\n');
+                return a.Length != b.Length ? -1 : Enumerable.Range(0, a.Length).Count(index => a[index] != b[index]);
+            }
             var standIns = new (string Label, string From, string To)[]
             {
                 ("os: matrix", "\n        os: [windows-latest, macos-latest]\n", "\n        os: [windows-latest]\n        # os: [windows-latest, macos-latest]\n"),
@@ -746,7 +753,7 @@ internal static class StdoutFailureToolTests
                     + " is found once in ci.yml and the plant changes its text");
                 var moved = ci.Replace(from, from.Replace("\n", "\n  ", StringComparison.Ordinal), StringComparison.Ordinal);
                 var plantedMoved = Plant(moved, from, to);
-                Check(moved != ci && plantedMoved.Length == 0 && PlantLabel(label, plantedMoved) == label + " not planted"
+                Check(moved != ci && ChangedLines(ci, moved) == 1 && plantedMoved.Length == 0 && PlantLabel(label, plantedMoved) == label + " not planted"
                     && Plant(ci, from, from).Length == 0,
                     "P5-55: plant guard self-test: with the " + label + " anchor's indentation moved two spaces the plant fails as '"
                     + label + " not planted', and a plant that leaves ci.yml unchanged fails too | moved: " + PlantLabel(label, plantedMoved)
@@ -778,12 +785,29 @@ internal static class StdoutFailureToolTests
                 + " re-run mutant self-test | " + Short(p541));
 
             // P5-55 a: NonCommentLines is one named helper of section d, declared before Reach (not inside its body).
-            var nonCommentDecl = "            static string NonComment" + "Lines(string text) =>";
-            var nonCommentAt = here.IndexOf(nonCommentDecl, StringComparison.Ordinal);
-            var reachAt = here.IndexOf("            static string Reach" + "(string workflow,", StringComparison.Ordinal);
-            Check(Count(here, "static string NonComment" + "Lines(") == 1 && nonCommentAt >= 0 && reachAt > nonCommentAt,
-                "P5-55: NonCommentLines is one named helper of section d declared before Reach, outside its body | declared at "
-                + nonCommentAt.ToString(CultureInfo.InvariantCulture) + ", Reach at " + reachAt.ToString(CultureInfo.InvariantCulture));
+            // P5-56: read on the declarations: the 12-space static local function lines of section d, in order (a line read,
+            // not a C# parse, stated); Reach's own locals sit at 16 spaces, so a copy inside its body is not listed.
+            static string[] Declarations(string source)
+            {
+                var at = source.IndexOf("        // ---- d. P5-43", StringComparison.Ordinal);
+                var end = at < 0 ? -1 : source.IndexOf("        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check", at, StringComparison.Ordinal);
+                if (end < 0) return Array.Empty<string>();
+                return source[at..end].Split('\n').Where(line => line.StartsWith("            static ", StringComparison.Ordinal) && line.Contains('('))
+                    .Select(line => line[..line.IndexOf('(')].Split(' ').Last()).ToArray();
+            }
+            var declared = Declarations(here);
+            var nonCommentAt = Array.IndexOf(declared, "NonCommentLines");
+            var reachAt = Array.IndexOf(declared, "Reach");
+            Check(Count(here, "static string NonComment" + "Lines(") == 1 && Array.FindAll(declared, name => name == "NonCommentLines").Length == 1
+                && nonCommentAt >= 0 && reachAt > nonCommentAt,
+                "P5-55/P5-56: NonCommentLines is one named helper of section d declared before Reach, outside its body (read on the"
+                + " section's static local declarations) | declarations " + string.Join(", ", declared));
+            const string PlantedDeclarations = "        // ---- d. P5-43 planted\n            static string Reach(string w)\n            {\n"
+                + "                static string NonComment" + "Lines(string t) => t;\n            }\n"
+                + "        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check\n";
+            Check(string.Join(",", Declarations(PlantedDeclarations)) == "Reach" && Declarations("no section").Length == 0,
+                "P5-56: declaration read self-test: a NonCommentLines planted inside a Reach body (16 spaces) is not a section"
+                + " declaration, and a text without section d lists none | " + string.Join(",", Declarations(PlantedDeclarations)));
 
             const string CommentPlant = "jobs:\n# column-0 comment\n  plant-job:\n    # indented comment\n\t# tab-indented comment\n    steps:\n"
                 + "      - run: |\n          # shell comment inside the run: scalar\n          echo kept # after content\n";
@@ -809,6 +833,51 @@ internal static class StdoutFailureToolTests
                 "P5-55: HasSetting self-test: the key=value token matches at whitespace boundaries (space or tab) followed by the next token on"
                 + " the same line; a prefixed key, a longer value, a line break or a token between do not match (the substring mutant takes"
                 + " the prefixed key)");
+
+            // P5-56 a: a setting must start a shell command (the first token of its line): one following a '#' after
+            // content (a shell comment) or inside a quoted echo argument no longer stands in for the section 9 step.
+            var plantedAfterHash = Plant(ci, Section9, "\n          foo # BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=");
+            Check(plantedAfterHash.Length > 0 && Reach(plantedAfterHash) == "ifc-portable",
+                "P5-56: section 9 self-test: " + PlantLabel("a setting after 'foo #'", plantedAfterHash) + " in ci.yml reds the reach as"
+                + " ifc-portable (a '#' after content starts a shell comment) | wrong: " + Reach(plantedAfterHash));
+            var plantedEcho = Plant(ci, Section9, "\n          echo \" BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=");
+            Check(plantedEcho.Length > 0 && Reach(plantedEcho) == "ifc-portable",
+                "P5-56: section 9 self-test: " + PlantLabel("a quoted echo of the setting", plantedEcho) + " in ci.yml reds the reach as"
+                + " ifc-portable (the setting must start a shell command) | wrong: " + Reach(plantedEcho));
+            Check(HasSetting("  A=1 B=2 cmd\n", "A=1", "B=") && !HasSetting("foo # A=1 B=2", "A=1", "B=") && !HasSetting("echo \" A=1 B=2\"", "A=1", "B=")
+                && !HasSetting("echo \"BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=x\"", "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=")
+                && !HasSetting("true; A=1 B=2 cmd", "A=1", "B=") && !HasSetting("      - run: A=1 B=2 cmd", "A=1", "B="),
+                "P5-56: HasSetting self-test: the setting matches only as the first token of its line; after 'foo #', inside a quoted echo"
+                + " (with or without a space after the quote), after ';' or in a one-line '- run:' it is refused (stated, fails closed)");
+
+            // P5-56 b: the plants of section d go through Plant (no ad-hoc ci.Replace or Append plant left), and Reach's
+            // comment-flag read has a specific name.
+            var sectionAt = here.IndexOf("        // ---- d. P5-43", StringComparison.Ordinal);
+            var sectionEnd = sectionAt < 0 ? -1 : here.IndexOf("        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check", sectionAt, StringComparison.Ordinal);
+            var sectionD = sectionEnd < 0 ? "" : here[sectionAt..sectionEnd];
+            Check(sectionD.Length > 0 && Count(sectionD, "ci.Re" + "place(") == 0 && Count(sectionD, "Ap" + "pend(") == 0
+                && Count(sectionD, "workflow.Re" + "place(from, to, StringComparison.Ordinal)") == 1,
+                "P5-56: every ci.yml plant of section d goes through Plant (one workflow.Replace, no ci.Re" + "place or Ap" + "pend plant left) | ci.Re"
+                + "place " + Count(sectionD, "ci.Re" + "place(").ToString(CultureInfo.InvariantCulture) + ", Ap" + "pend "
+                + Count(sectionD, "Ap" + "pend(").ToString(CultureInfo.InvariantCulture));
+            Check(Count(sectionD, "string Re" + "ad(string text)") == 0 && Count(sectionD, "string ReadByComment" + "Flag(string text)") == 1,
+                "P5-56: Reach's local comment-flag read is named ReadByCommentFlag (no local named Re" + "ad left)");
+
+            // P5-56 c: the NonCommentLines self-test has a mutant that keeps a comment line (only column-0 '#' dropped).
+            static string KeepIndentedComments(string text) => string.Join("\n", text.Split('\n').Where(line => !line.StartsWith('#')));
+            const string CommentsDropped = "jobs:\n  plant-job:\n    steps:\n      - run: |\n          echo kept # after content\n";
+            Check(NonCommentLines(CommentPlant) == CommentsDropped && KeepIndentedComments(CommentPlant) != CommentsDropped
+                && KeepIndentedComments(CommentPlant).Contains("\n    # indented comment\n", StringComparison.Ordinal),
+                "P5-56: NonCommentLines mutant: a filter that drops only column-0 '#' lines keeps the indented comment line, so the P5-55"
+                + " self-test condition reds on it | mutant " + JsonSerializer.Serialize(KeepIndentedComments(CommentPlant)));
+
+            // P5-56 d: the header states these rules.
+            Check(p541.Contains("P5-56: HasSetting matches the setting only as the first token of its line", StringComparison.Ordinal)
+                && p541.Contains("every ci.yml plant of section d goes through Plant", StringComparison.Ordinal)
+                && p541.Contains("read line by line (12-space static declarations of section d), not parsed as C#", StringComparison.Ordinal)
+                && p541.Contains("re-indents only the anchor line", StringComparison.Ordinal),
+                "P5-56: the P5-41 header states the first-token setting rule, the Plant-only plants, the declaration read and the one-line"
+                + " re-indent | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
