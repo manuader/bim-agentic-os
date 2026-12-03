@@ -1111,11 +1111,12 @@ internal static class PdfType3GlyphListTests
             // body, the int[][,] field, the Y property and the signature after the ;, with SwallowGuard renamed
             // SwallowTwin (so the guard signature stays code once here). Its squeezed code body equals the sample's
             // (rename applied), and reflection finds the compiled members: so the whole sample class shape compiles.
+            // P6-72: the head ends with the class's {, and the body runs to its matching } (Body), not the first }.
             static string ClassBody(string squeezed, string head)
             {
                 var at = squeezed.IndexOf(head, StringComparison.Ordinal);
-                var end = at < 0 ? -1 : squeezed.IndexOf('}', at);
-                return end < 0 ? "" : squeezed[(at + head.Length)..end];
+                var (open, close) = at < 0 ? (-1, -1) : Body(squeezed, at, head.Length - 1);
+                return close < 0 ? "" : squeezed[(open + 1)..close];
             }
             var sampleBody = ClassBody(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(bracketSample)), "class S{")
                 .Replace("SwallowGuard(", "SwallowTwin(", StringComparison.Ordinal);
@@ -1141,7 +1142,8 @@ internal static class PdfType3GlyphListTests
                 StringComparison.Ordinal);
             var plantedTwinSource = selfSource.Replace("private sealed class BracketTwin\n    {\n        ",
                 "private sealed class BracketTwin\n    {\n        " + innerBraceMember, StringComparison.Ordinal);
-            var plantedSampleBody = ClassBody(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(plantedSample)), "class S{")
+            var plantedSampleBody = ClassBody(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(plantedSample)),
+                    "class S{")
                 .Replace("SwallowGuard(", "SwallowTwin(", StringComparison.Ordinal);
             var plantedTwinBody = ClassBody(CodePins.Squeeze(CodePins.StripCommentsAndLiterals(plantedTwinSource)),
                 "sealed class BracketTwin{");
@@ -1187,7 +1189,9 @@ internal static class PdfType3GlyphListTests
             // P6-70: likewise a call through a delegate field or a lambda field defined above the span (pinned 0); a
             // using static CodePins directive or a using alias of CodePins cannot rename the method, so a call through
             // either still names StripCommentsAndLiterals( and counts (pinned 1). The token parameter counts another
-            // name over the same span (the Fwd( pin below).
+            // name over the same span (the Fwd( pin below). P6-72: the count reads the call text, never the using
+            // directives, so the using plants count 1 by construction: the same calls planted with no directive
+            // count 1 too (pinned).
             static int DirectStrips(string code, string token = "StripCommentsAndLiterals(")
             {
                 var spanFrom = code.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
@@ -1216,7 +1220,8 @@ internal static class PdfType3GlyphListTests
             // call through a forwarder defined above StripLines, count 0.
             // P6-70: a plant goes above the first line that starts, after its indent, with the anchor (a copy of the
             // anchor in a literal is mid-line, so it is not matched), with that line's indent; the call plant replaces
-            // the first lastLineStrip (the definition's, not the copy in the literal above). Every plant runs on this
+            // the first lastLineStrip (the definition's in StripLines; P6-72: the copy in the lastLineStrip literal is
+            // below the definition, so the first occurrence is the definition's, pinned). Every plant runs on this
             // file and on a reindented copy (up to four leading spaces removed from each line, so StripLines sits at
             // 8 spaces) and must apply and give the same count on both, so no plant depends on the 12-space indent
             // (reindent self-test). The inside-span forwarder is also
@@ -1231,7 +1236,8 @@ internal static class PdfType3GlyphListTests
             {
                 var line = System.Text.RegularExpressions.Regex.Match(text,
                     @"(?m)^([ \t]*)" + System.Text.RegularExpressions.Regex.Escape(anchor));
-                return line.Success ? text[..line.Index] + line.Groups[1].Value + put + "\n" + text[line.Index..] : null;
+                return line.Success
+                    ? text[..line.Index] + line.Groups[1].Value + put + "\n" + text[line.Index..] : null;
             }
             static string? ReplaceFirst(string text, string find, string put)
             {
@@ -1253,7 +1259,8 @@ internal static class PdfType3GlyphListTests
                     "private static readonly Func<string, string> StripField = CodePins.StripCommentsAndLiterals;",
                     "StripField(text)", 0),
                 ("a call through a lambda field above the span (P6-70 stated limit)", runAt,
-                    "private static readonly Func<string, string> StripLambda = t => CodePins.StripCommentsAndLiterals(t);",
+                    "private static readonly Func<string, string> StripLambda = t => "
+                    + "CodePins.StripCommentsAndLiterals(t);",
                     "StripLambda(text)", 0),
                 ("an unqualified call under using static CodePins (P6-70)",
                     usingAt, "using static CodePins;", "StripCommentsAndLiterals(text)", 1),
@@ -1278,11 +1285,16 @@ internal static class PdfType3GlyphListTests
                     var missed = plantedSource is null || plantedCode == baseCode ? "plant not applied, " : "";
                     results.Add(form + ": " + missed + "direct strips x" + I(DirectStrips(plantedCode)) + fwdCount);
                 }
+                // P6-72: one label per task: the plant's own task (P6-68 unless its text names another) for the
+                // count on this file, and P6-70 for the same count on the reindented copy.
                 var wantResult = "direct strips x" + I(want) + (anchor == lastCodeAt ? ", Fwd( x2" : "");
-                C(results.All(r => r.EndsWith(": " + wantResult, StringComparison.Ordinal)),
-                    (what.Contains("(P6-70", StringComparison.Ordinal) ? "p6-70" : "p6-68")
-                    + " direct strip ban self-test: " + what
-                    + " counts " + I(want) + " (P6-70: on this file and reindented)", string.Join("; ", results));
+                var plantTask = System.Text.RegularExpressions.Regex.Match(what, @"\(P6-(\d+)");
+                C(results[0] == "as is: " + wantResult,
+                    (plantTask.Success ? "p6-" + plantTask.Groups[1].Value : "p6-68")
+                    + " direct strip ban self-test: " + what + " counts " + I(want), results[0]);
+                C(results[1] == "reindented: " + wantResult,
+                    "p6-70 reindent self-test: " + what + " applies and counts " + I(want) + " on the reindented copy",
+                    results[1]);
             }
             // P6-68 wording: the comment above DirectStrips states its limits and narrows the forwarder to one inside the span.
             // P6-70: the comment is found by its comment lines (CommentLinesAbove: each line above, indent trimmed,
@@ -1308,14 +1320,16 @@ internal static class PdfType3GlyphListTests
             var banComment = CodePins.Squeeze(banRaw.Replace("//", " ", StringComparison.Ordinal));
             C(banComment.Contains(CodePins.Squeeze("forwarder defined inside the span"), StringComparison.Ordinal) && banComment.Contains(CodePins.Squeeze("method-group use"), StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("defined above StripLines"), StringComparison.Ordinal) && banComment.Contains(CodePins.Squeeze("identifier boundaries"), StringComparison.Ordinal)
-                && !banComment.Contains(CodePins.Squeeze("local forwarder is refused"), StringComparison.Ordinal)
-                && banComment.StartsWith(CodePins.Squeeze("P6-65: the direct-call count"), StringComparison.Ordinal)
+                && !banComment.Contains(CodePins.Squeeze("local forwarder is refused"), StringComparison.Ordinal),
+                "p6-68 wording: the DirectStrips comment states the method-group and above-StripLines limits,"
+                + " identifier boundaries and a forwarder inside the span", banComment);
+            // P6-72: the P6-70 wording clauses under their own label.
+            C(banComment.StartsWith(CodePins.Squeeze("P6-65: the direct-call count"), StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("delegate field or a lambda field"), StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("using static CodePins directive or a using alias"),
                     StringComparison.Ordinal),
-                "p6-68 wording: the DirectStrips comment states the method-group and above-StripLines limits, identifier boundaries"
-                + " and a forwarder inside the span (P6-70: found by its comment lines from the P6-65 line, and states the"
-                + " delegate, lambda and using limits)", banComment);
+                "p6-70 wording: the DirectStrips comment is found by its comment lines from the P6-65 line and states"
+                + " the delegate, lambda and using limits", banComment);
             var banFirstLine = banRaw.IndexOf('\n') + 1;
             const string plantedSemicolonLine = "            // a planted comment line ending in ;\n";
             var semicolonAt = banFrom + banFirstLine;
@@ -1338,15 +1352,16 @@ internal static class PdfType3GlyphListTests
                 && banComment.Contains(CodePins.Squeeze("with no directive"), StringComparison.Ordinal),
                 "p6-72 wording: the DirectStrips comment states the using plants count 1 by construction (no-directive"
                 + " plants pinned at the same count)", banComment);
-            // P6-72 ReplaceFirst wording: the comment above the plant constants says the copy of lastLineStrip in its
-            // literal is below the definition in StripLines, and the first raw occurrence is the definition's (before the
-            // const line).
+            // P6-72 ReplaceFirst wording: the comment above the plant constants says the copy of lastLineStrip in
+            // its literal is below the definition in StripLines, and the first raw occurrence is the definition's
+            // (before the const line).
             var (plantNoteFrom, plantNoteAt) = CommentLinesAbove(selfSource, "const string stripLinesAt = ");
             var plantNote = plantNoteFrom < 0 ? ""
                 : CodePins.Squeeze(selfSource[plantNoteFrom..plantNoteAt].Replace("//", " ", StringComparison.Ordinal));
             var firstStrip = selfSource.IndexOf(lastLineStrip, StringComparison.Ordinal);
             var stripConstAt = selfSource.IndexOf("const string lastLineStrip = ", StringComparison.Ordinal);
-            C(plantNote.Contains(CodePins.Squeeze("the lastLineStrip literal is below the definition"), StringComparison.Ordinal)
+            C(plantNote.Contains(CodePins.Squeeze("the lastLineStrip literal is below the definition"),
+                    StringComparison.Ordinal)
                 && !plantNote.Contains(CodePins.Squeeze("in the literal above"), StringComparison.Ordinal)
                 && firstStrip >= 0 && stripConstAt > firstStrip,
                 "p6-72 ReplaceFirst wording: the plant comment says the lastLineStrip literal copy is below the"
