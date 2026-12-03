@@ -903,6 +903,52 @@ internal static class StdoutFailureToolTests
                 "P5-56: the P5-41 header states the first-token setting rule, the Plant-only plants, the declaration read and the one-line"
                 + " re-indent | " + Short(p541));
 
+            // P5-57 a: Plant fails an empty anchor as 'not planted' instead of throwing.
+            static string PlantOrThrow(string workflow, string from, string to)
+            {
+                try { return Plant(workflow, from, to); }
+                catch (Exception error) { return "threw " + error.GetType().Name; }
+            }
+            var emptyText = PlantOrThrow("", "", "x");
+            var emptyAnchor = PlantOrThrow(ci, "", "x");
+            Check(emptyText.Length == 0 && emptyAnchor.Length == 0 && PlantLabel("an empty anchor", emptyAnchor) == "an empty anchor not planted",
+                "P5-57: Plant self-test: an empty anchor on an empty workflow text and on ci.yml fails as 'not planted' (no throw) | empty text: "
+                + JsonSerializer.Serialize(emptyText) + " / ci.yml: " + JsonSerializer.Serialize(Short(emptyAnchor)));
+
+            // P5-57 b: a setting after '&&' or a pipe is refused, planted beside the ';' case.
+            foreach (var (label, prefix) in new (string, string)[] { ("';'", "true; "), ("'&&'", "true && "), ("a pipe", "echo x | ") })
+            {
+                var plantedChain = Plant(ci, Section9, "\n          " + prefix + "BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=");
+                Check(plantedChain.Length > 0 && Reach(plantedChain) == "ifc-portable" && Reach(plantedChain, firstToken: false).Length == 0
+                    && !HasSetting(prefix + "A=1 B=2 cmd", "A=1", "B=") && HasSetting(prefix + "A=1 B=2 cmd", "A=1", "B=", firstToken: false),
+                    "P5-57: section 9 self-test: " + PlantLabel("a setting after " + label, plantedChain) + " in ci.yml reds the reach as"
+                    + " ifc-portable (stated, fails closed; the any-token match, the mutant, takes it) | wrong: " + Reach(plantedChain)
+                    + " / mutant: " + Reach(plantedChain, firstToken: false));
+            }
+
+            // P5-57 c: the section-d boundary markers are written once, in the shared SectionD helper.
+            Check(Count(sectionD, "\"        // ---- d. P5-" + "43\"") == 1 && Count(sectionD, "stderr fallback: every che" + "ck\"") == 1
+                && Count(sectionD, "= Section" + "D(") == 2,
+                "P5-57: the section-d start and end markers are written once each, read through one helper by the inline sectionD and"
+                + " Declarations | start " + Count(sectionD, "\"        // ---- d. P5-" + "43\"").ToString(CultureInfo.InvariantCulture)
+                + ", end " + Count(sectionD, "stderr fallback: every che" + "ck\"").ToString(CultureInfo.InvariantCulture)
+                + ", calls " + Count(sectionD, "= Section" + "D(").ToString(CultureInfo.InvariantCulture));
+
+            // P5-57 d: the KeepIndentedComments mutant is a flag on NonCommentLines, the one comment-line filter.
+            Check(Count(here, "KeepIndented" + "Comments(") == 0 && Count(sectionD, "text.Split('\\n').Where(line" + " =>") == 1,
+                "P5-57: the indented-comment mutant is a flag on NonCommentLines (no separate KeepIndented" + "Comments copy), the one"
+                + " comment-line filter of section d | filters " + Count(sectionD, "text.Split('\\n').Where(line" + " =>").ToString(CultureInfo.InvariantCulture));
+
+            // P5-57 e: the header states the width scope, the comment-plant placement and these rules.
+            Check(p541.Contains("Plant fails an empty anchor as 'not planted'", StringComparison.Ordinal)
+                && p541.Contains("a setting after '&&' or a pipe is refused like ';'", StringComparison.Ordinal)
+                && p541.Contains("read by one helper, SectionD", StringComparison.Ordinal)
+                && p541.Contains("the 125-column limit is pinned on the headers only", StringComparison.Ordinal)
+                && p541.Contains("The P5-51 comment plant sits before jobs:, outside every job block", StringComparison.Ordinal)
+                && p541.Contains("the indentedComments flag of NonCommentLines", StringComparison.Ordinal),
+                "P5-57: the P5-41 header states the empty-anchor guard, the '&&' and pipe rule, the shared markers, the header-only width"
+                + " limit, the comment-plant placement and the mutant flag | " + Short(p541));
+
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
                 && p541.Contains("a shell '#' line inside a run: | scalar is read as a comment too", StringComparison.Ordinal)
