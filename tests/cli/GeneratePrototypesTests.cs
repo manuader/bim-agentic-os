@@ -125,6 +125,9 @@ using Bim.Generative;
 //      historical-label scan's same-line rule is named (planted).
 //      P7-74: each P7-73 statement is read only from its own comment block (header copies planted); the bullet-stop
 //      pin reds on a planted inline Regex or second BulletStop call; the stale-width check reds on a planted line.
+//      P7-76: CommentAbove's failure paths are planted (code line missing, found twice, a statement moved past a blank
+//      line); each statement check reds with only its sentence removed; both lists keep their entries in order; the
+//      bullet-stop pin reds on plants in the first branches and counts Regex as a whole word; the (ak) choice is stated.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4451,6 +4454,13 @@ internal static class GeneratePrototypesTests
     //   ap. each P7-73 statement is read only from the comment block above its code line (CommentAbove), and a copy with
     //       the block's statement removed but a header copy kept fails (planted); the bullet-stop pin reds on a planted
     //       inline Regex or second BulletStop call in LimitProblems; the stale-width check reds on a planted stale line.
+    //   P7-76:
+    //   aq. CommentAbove reports a missing code line and one found twice, and a statement moved above a blank line inside
+    //       its note is not read while one below it is (planted; the stated limit pinned); each block-scoped statement
+    //       check fails on a copy with only its sentence removed, the block's other statement still read (planted); the
+    //       header and section lists keep P7-74 after P7-73, ap. after ao. (planted swaps fail); the bullet-stop pin reds
+    //       on a BulletStop or Regex planted in the next-anchor or not-found branch and passes noRegexStop; the (ak)
+    //       statements' block (the width note above testLines) is stated.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5492,8 +5502,11 @@ internal static class GeneratePrototypesTests
         // P7-74: each P7-73 statement is read only from the comment block it belongs to (CommentAbove: the run of line
         // comments directly above one code line, found by that line's start), not from all the file's comments, so a copy
         // of a statement in the header list does not stand in for it (planted below: the block's statement removed, a
-        // header copy kept). Stated limit: a blank line or a code line ends a block, so a statement moved below a blank
-        // line inside its note is no longer read.
+        // header copy kept). Stated limit: a blank line or a code line ends a block, so a statement moved above a blank
+        // line inside its note (away from its code line) is no longer read (P7-76: planted, beside a statement below the
+        // blank line, next to its code line, which still is). P7-76: the (ak) block choice: the (ak) statements are read
+        // from the width note above testLines, not from the P7-67 (ak) intro comment above readingsBody, since that note
+        // (P7-72's width check and P7-73's statements) is where they are written; the intro comment holds neither.
         static (int From, int At, string Block, string Problem) CommentAbove(string[] lines, string codeStart)
         {
             var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(codeStart, StringComparison.Ordinal));
@@ -5546,7 +5559,9 @@ internal static class GeneratePrototypesTests
                 System.Text.RegularExpressions.RegexOptions.Singleline);
             var calls = System.Text.RegularExpressions.Regex.Matches(body.Value, @"\bBulletStop\s*\(").Count;
             var lastOnly = System.Text.RegularExpressions.Regex.Matches(body.Value, @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)").Count;
-            var inline = body.Value.Contains("Regex", StringComparison.Ordinal);
+            // P7-76: an inline Regex is the whole word Regex (Regex.Match, new Regex(, a qualified ...RegularExpressions.Regex),
+            // so an identifier merely containing it (noRegexStop) is not counted; other inline searches are not seen.
+            var inline = System.Text.RegularExpressions.Regex.IsMatch(body.Value, @"\bRegex\b");
             return (body.Success && !inline && calls == 1 && lastOnly == 1, "found " + body.Success + ", inline Regex " + inline
                 + ", BulletStop calls " + calls.ToString(CultureInfo.InvariantCulture) + ", in the last branch " + lastOnly.ToString(CultureInfo.InvariantCulture));
         }
@@ -5612,12 +5627,20 @@ internal static class GeneratePrototypesTests
             }
         }
         const string P776BlankLimit = "a statement moved above a blank line inside its note (away from its code line) is no longer read";
+        const string P776AkChoice = "the (ak) statements are read from the width note above testLines, not from the P7-67 (ak) intro comment";
         var (_, _, p776kNote, p776kProblem) = CommentAbove(testLines, CommentAboveLine);
         Check(p776kProblem.Length == 0 && p776kNote.Contains(P776BlankLimit, StringComparison.Ordinal),
             "P7-76 the note above CommentAbove states its limit: " + P776BlankLimit, p776kProblem);
         // P7-76: each block-scoped statement check also fails on a planted copy that removes only the statement's sentence
-        // (its clause, ClauseAround) and keeps the rest of the block: the block's other statement is still read there.
-        foreach (var (p776sName, p776sLine, p776sStatement) in p774Statements)
+        // (its clause, ClauseAround) and keeps the rest of the block: the block's other statements outside that sentence
+        // are still read there (the P7-73 statements and those of the note above CommentAbove).
+        var p776sStatements = p774Statements.Concat(new[]
+        {
+            ("the note above CommentAbove", CommentAboveLine, "a blank line or a code line ends a block"),
+            ("the note above CommentAbove", CommentAboveLine, P776BlankLimit),
+            ("the note above CommentAbove", CommentAboveLine, P776AkChoice),
+        }).ToArray();
+        foreach (var (p776sName, p776sLine, p776sStatement) in p776sStatements)
         {
             var (p776sFrom, p776sAt, p776sBlock, p776sProblem) = CommentAbove(testLines, p776sLine);
             var p776sIndex = p776sBlock.IndexOf(p776sStatement, StringComparison.Ordinal);
@@ -5631,7 +5654,8 @@ internal static class GeneratePrototypesTests
             var p776sPlanted = new[] { "// " + p776sStatement }.Concat(testLines[..p776sFrom]).Append("        // " + p776sRest)
                 .Concat(testLines[p776sAt..]).ToArray();
             var (_, _, p776sPlantedBlock, p776sPlantedProblem) = CommentAbove(p776sPlanted, p776sLine);
-            var p776sOthers = p774Statements.Where(s => s.Item2 == p776sLine && s.Item3 != p776sStatement).Select(s => s.Item3).ToList();
+            var p776sOthers = p776sStatements.Where(s => s.Item2 == p776sLine && !p776sSentence.Contains(s.Item3, StringComparison.Ordinal))
+                .Select(s => s.Item3).ToList();
             var p776sKept = p776sOthers.Count > 0 && p776sOthers.All(o => p776sPlantedBlock.Contains(o, StringComparison.Ordinal));
             Check(p776sPlantedProblem.Length == 0 && p776sPlantedBlock == p776sRest && !p776sPlantedBlock.Contains(p776sStatement, StringComparison.Ordinal)
                 && p776sKept && p776sSentence.Length < p776sBlock.Length,
@@ -5640,7 +5664,6 @@ internal static class GeneratePrototypesTests
         }
         // P7-76: the (ak) block choice is stated in the note above CommentAbove, and the P7-67 (ak) intro comment (above
         // readingsBody) holds neither (ak) statement, which is why the width note above testLines is the block read.
-        const string P776AkChoice = "the (ak) statements are read from the width note above testLines, not from the P7-67 (ak) intro comment";
         Check(p776kProblem.Length == 0 && p776kNote.Contains(P776AkChoice, StringComparison.Ordinal),
             "P7-76 the note above CommentAbove states the (ak) block choice: " + P776AkChoice, p776kProblem);
         var (_, _, p776kIntro, p776kIntroProblem) = CommentAbove(testLines, "var readingsBody = ");
