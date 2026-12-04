@@ -3916,8 +3916,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-58 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58') "P4-36..P4-59: this script's header lists P4-31..P4-58: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-59 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59') "P4-36..P4-60: this script's header lists P4-31..P4-59: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4818,15 +4818,72 @@ try {
                 "assigned $($assigned.Count) through Get-P447Paragraph P4-56 $through"
             }
             $p459Lead = & $p459LeadOf $p457Ast
-            Assert ($p459Lead -ceq 'assigned 1 through Get-P447Paragraph P4-56 1') "P4-59: `$p458Lead reads the P4-56 paragraph through Get-P447Paragraph: $p459Lead (want assigned 1 through Get-P447Paragraph P4-56 1)"
+            Assert ($p459Lead -ceq 'assigned 1 through Get-P447Paragraph Id P4-56 1') "P4-59/P4-60: `$p458Lead reads the P4-56 paragraph through Get-P447Paragraph ('P4-56' bound to its Id parameter): $p459Lead (want assigned 1 through Get-P447Paragraph Id P4-56 1)"
             $p459Call = 'Get-P447Paragraph $Lines ' + "'P4-56'"
             $p459MutantText = $p451Script.Text.Replace($p459Call, 'Get-P447Paragraph $Lines ' + "'P4-57'")
             $p459Mutant = "$($p451Script.Text.Contains($p459Call)) $(& $p459LeadOf (Get-P451Parse $p459MutantText).Ast)"
-            Assert ($p459Mutant -ceq 'True assigned 1 through Get-P447Paragraph P4-56 0') "P4-59 self-test: a mutant whose `$p458Lead reads the P4-57 paragraph: $p459Mutant (want True assigned 1 through Get-P447Paragraph P4-56 0)"
+            Assert ($p459Mutant -ceq 'True assigned 1 through Get-P447Paragraph Id P4-56 0') "P4-59 self-test: a mutant whose `$p458Lead reads the P4-57 paragraph: $p459Mutant (want True assigned 1 through Get-P447Paragraph Id P4-56 0)"
+            # P4-60 self-test: a mutant of this script whose $p458Lead call passes 'P4-56' first (bound to Lines, not Id) fails
+            # the pin; planted assignments bind 'P4-56' to Id by position (the second positional argument, or the first when
+            # -Lines is named) or by name (-Id, -Id:), and a 'P4-56' bound to Lines does not count.
+            $p460Wrong = 'Get-P447Paragraph ' + "'P4-56'" + ' $Lines'
+            $p460WrongText = $p451Script.Text.Replace($p459Call, $p460Wrong)
+            $p460WrongGot = "$($p460WrongText.Contains($p460Wrong)) $(& $p459LeadOf (Get-P451Parse $p460WrongText).Ast)"
+            Assert ($p460WrongGot -ceq 'True assigned 1 through Get-P447Paragraph Id P4-56 0') "P4-60 self-test: a mutant whose `$p458Lead call passes 'P4-56' in the Lines position: $p460WrongGot (want True assigned 1 through Get-P447Paragraph Id P4-56 0)"
+            $p460Binds = [ordered]@{
+                'second positional' = '$p458Lead = Get-P447Paragraph $Lines ' + "'P4-56'"
+                'named Id' = '$p458Lead = Get-P447Paragraph -Id ' + "'P4-56'" + ' $Lines'
+                'named Id colon' = '$p458Lead = Get-P447Paragraph $Lines -Id:' + "'P4-56'"
+                'named Lines first positional' = '$p458Lead = Get-P447Paragraph -Lines $Lines ' + "'P4-56'"
+                'first positional' = '$p458Lead = Get-P447Paragraph ' + "'P4-56'" + ' $Lines'
+                'named Lines' = '$p458Lead = Get-P447Paragraph -Lines ' + "'P4-56' 'P4-57'"
+            }
+            $p460BindsGot = @(foreach ($p460Bind in $p460Binds.Keys) { $p460Bind + '=' + (& $p459LeadOf (Get-P451Parse $p460Binds[$p460Bind]).Ast).Split(' ')[-1] }) -join '|'
+            $p460BindsWant = 'second positional=1|named Id=1|named Id colon=1|named Lines first positional=1|first positional=0|named Lines=0'
+            Assert ($p460BindsGot -ceq $p460BindsWant) "P4-60 self-test: planted `$p458Lead calls with 'P4-56' bound to Id (1) or to Lines (0): '$p460BindsGot' (want '$p460BindsWant')"
             # P4-59 self-test: a throw planted first in this script's one P4-58 try maps to P4-58 and its catch adds one
             # failure starting with the derived P4-58 label.
             $p459Run58 = & $p457Run 'P4-58' 'P4-59 planted throw'
             Assert ($p459Run58 -ceq 'tries 1 throws 1 P4-58 1; ran 1 failures 1 label 1 own added 0') "P4-59 self-test: a throw planted first in this script's one P4-58 try is a P4-58 failure: $p459Run58 (want tries 1 throws 1 P4-58 1; ran 1 failures 1 label 1 own added 0)"
+            # P4-60: the comment above the one $p458LabelOf assignment (its comment-token lines, read from the parse tokens)
+            # calls a format-operator or concatenation Add argument's string an operand of that binary expression, not a
+            # nested expression of it; a mutant carrying the old wording fails.
+            $p460Operand = 'the string is an operand of that binary expression'
+            $p460Nested = 'the string is a nested expression of that operator'
+            $p460CommentOf = { param($Parsed)
+                $assigned = @($Parsed.Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p458LabelOf' }, $true))
+                if ($assigned.Count -ne 1) { return "assigned $($assigned.Count)" }
+                $comments = @{}
+                foreach ($token in $Parsed.Tokens) { if ($token.Kind -eq [Management.Automation.Language.TokenKind]::Comment) { $comments[$token.Extent.StartLineNumber] = $token.Text } }
+                $above = [Collections.Generic.List[string]]::new()
+                for ($l = $assigned[0].Extent.StartLineNumber - 1; $comments.ContainsKey($l); $l--) { $above.Insert(0, $comments[$l].Substring(1).Trim()) }
+                $comment = $above -join ' '
+                "assigned 1 lines $($above.Count) operand $($comment.Contains($p460Operand)) nested $($comment.Contains($p460Nested))"
+            }
+            $p460Comment = & $p460CommentOf (Get-P451Parse $p451Script.Text)
+            Assert ($p460Comment -cmatch '^assigned 1 lines [1-9]\d* operand True nested False$') "P4-60: the `$p458LabelOf comment calls the format/concatenation string an operand of that binary expression ('$p460Operand'), not '$p460Nested': $p460Comment (want assigned 1 lines <n> operand True nested False)"
+            $p460OldText = $p451Script.Text.Replace($p460Operand, $p460Nested)
+            $p460Old = & $p460CommentOf (Get-P451Parse $p460OldText)
+            Assert ($p460Old -cmatch '^assigned 1 lines [1-9]\d* operand False nested True$') "P4-60 self-test: a mutant whose `$p458LabelOf comment has the old nested-expression wording: $p460Old (want assigned 1 lines <n> operand False nested True)"
+            # P4-60: the dependency of this try on the P4-56 try, pinned: a throw planted in the P4-56 try just before the one
+            # $p458LabelOf assignment, run with this try of the same planted copy (one scriptblock, a local failure list, and
+            # $p458LabelOf and $p457Run shadowed by $null as in a run where they were never assigned), adds one P4-56 failure
+            # and one P4-58 failure (& on the missing $p458LabelOf throws in this try), each starting with its derived label.
+            $p460Dependency = { param([string]$Message)
+                $assigned = @($p457Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p458LabelOf' }, $true))
+                if ($assigned.Count -ne 1) { return "assigned $($assigned.Count)" }
+                $plantedText = $p451Script.Text.Insert($assigned[0].Extent.StartOffset, "throw '$Message'`n            ")
+                $plantedAst = (Get-P451Parse $plantedText).Ast
+                $throwLines = @($plantedAst.FindAll({ param($n) $n -is [Management.Automation.Language.ThrowStatementAst] -and $null -ne $n.Pipeline -and $n.Pipeline.Extent.Text -ceq "'$Message'" }, $true) | ForEach-Object { $_.Extent.StartLineNumber })
+                $ranTries = @(foreach ($id in @('P4-56', 'P4-58')) { & $p457TriesOf $plantedAst $id })
+                $ranText = @($ranTries | ForEach-Object { $_.Extent.Text }) -join "`n"
+                $before = $failures.Count
+                $ran = @(if ($ranTries.Count -eq 2) { & { $failures = [Collections.Generic.List[string]]::new(); $p458LabelOf = $null; $p457Run = $null; & ([scriptblock]::Create($ranText)); $failures } })
+                $labels = @(foreach ($id in @('P4-56', 'P4-58')) { $count = @($ran | Where-Object { "$_".StartsWith($p457Label[$id], [StringComparison]::Ordinal) }).Count; $id + ' ' + $count }) -join ' '
+                return "throws $($throwLines.Count) $(Get-P453ReadBlocks $plantedAst $throwLines); ran $($ranTries.Count) failures $($ran.Count) $labels own added $($failures.Count - $before)"
+            }
+            $p460Run = & $p460Dependency 'P4-60 planted throw'
+            Assert ($p460Run -ceq 'throws 1 P4-56 1; ran 2 failures 2 P4-56 1 P4-58 1 own added 0') "P4-60 self-test: a throw planted in the P4-56 try before `$p458LabelOf is assigned, run with the P4-58 try, gives one P4-56 and one P4-58 failure: $p460Run (want throws 1 P4-56 1; ran 2 failures 2 P4-56 1 P4-58 1 own added 0)"
         } catch { $failures.Add("P4-58 derived label/paragraph wording self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
