@@ -142,7 +142,11 @@
 # Count); no assignment names $p453Inline (the variable the plant text assigns).
 # P4-56: the header lists P4-55 and its paragraph; a planted copy carrying the inline plant's $p453Inline = assignment makes
 # the $p455Named pin count 1; the P4-54 self-test try taken from a planted copy runs as a scriptblock against a local failure
-# list and its planted throw adds one failure starting 'P4-54 ' (this script's failure list is untouched).
+# list and its planted throw adds one failure starting with the full P4-54 catch label (this script's failure list is
+# untouched).
+# P4-57: the header lists P4-56 and its paragraph; the P4-56 self-tests have their own try (a throw planted first in it is
+# a P4-56 failure, not a P4-54 one); the executed catch is matched by its catch label, never by the exception text (two
+# planted messages, one without 'P4-55', give the same result).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
