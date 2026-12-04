@@ -2869,4 +2869,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 **NEXT STEP:** next relay: oldest-touched phases first — P6-75 or P6-76, P4-59, P10-88 (relay354 phases 6/4/10; P4-59 serializes with P7-77 on test-package.ps1); then P3-73/P3-74, P7-76/P7-77, one of P1-67/P1-68/P1-69 (relay355; P1 items serialize on RevitCommandDeadlineTests.cs); then P5-61/P5-62, P2-66, P10-89 (relay356).
 
 ## Relay357
-- 2026-12-04T17:52:59Z lock taken (session_014pxpsZ9yH9f3EPQ8Z36qDZ relay357; was FREE, relay356 released 2026-12-04T17:34:38Z)
+- 2026-12-04T17:52:59Z lock taken (session_014pxpsS9yH9f3EPQ8Z36qDZ relay357; was FREE, relay356 released 2026-12-04T17:34:38Z)
+- 2026-12-04T17:53:23Z picked P6-75 (phase 6), P4-59 (phase 4), P10-88 (phase 10) — oldest-touched (relay354 phases 6/4/10); P6-75 over P6-76 (older); no P7 item taken so P4-59 owns test-package.ps1; disjoint files (tests/cad/MinsertEzdxfTests.cs P6-60..P6-73 pins; tests/packaging/test-package.ps1 P4 section + P4 header lines; tests/mcp/RepeatedEnvelopeKeyTests.cs P10-40..P10-86 blocks)
