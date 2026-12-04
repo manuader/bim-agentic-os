@@ -5474,26 +5474,88 @@ internal static class GeneratePrototypesTests
             "found " + (akAt >= 0) + ", widest " + akWidest.ToString(CultureInfo.InvariantCulture));
 
         // P7-73: the follow-ups stated in the section 16 comments (each statement read raw from the line comments).
-        var staleWidth = testLines.Count(l => l.Contains("the file's comment" + " width", StringComparison.Ordinal));
+        // P7-74: the stale-width scan is one helper (StaleWidthLines), so a planted stale line is counted by the same code.
+        static int StaleWidthLines(IEnumerable<string> lines) =>
+            lines.Count(l => l.Contains("the file's comment" + " width", StringComparison.Ordinal));
+        var staleWidth = StaleWidthLines(testLines);
         Check(staleWidth == 0, "P7-73 no line calls the 124-character limit the width of the whole file (its comment lines run wider)",
             "lines " + staleWidth.ToString(CultureInfo.InvariantCulture));
-        foreach (var statement in new[]
+        var p774Stale = StaleWidthLines(testLines.Append("    // the (ak) lines keep to the file's comment" + " width (124 characters)."));
+        Check(p774Stale == 1, "P7-74 stale-width self-test: a planted line with the stale wording is counted (the check reds)",
+            "lines " + p774Stale.ToString(CultureInfo.InvariantCulture));
+        // P7-74: each P7-73 statement is read only from the comment block it belongs to (CommentAbove: the run of line
+        // comments directly above one code line, found by that line's start), not from all the file's comments, so a copy
+        // of a statement in the header list does not stand in for it (planted below: the block's statement removed, a
+        // header copy kept).
+        static (int From, int At, string Block, string Problem) CommentAbove(string[] lines, string codeStart)
         {
-            "124 characters is a limit of this block only",
-            "a - inside the text-match limit's own text cuts its span early",
-            "the bullet stop is computed for the last anchor only",
-            "the historical mark counts only on the same line",
+            var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(codeStart, StringComparison.Ordinal));
+            if (at < 0) return (0, 0, "", "code line (" + codeStart + ") not found");
+            if (Array.FindIndex(lines, at + 1, l => l.TrimStart().StartsWith(codeStart, StringComparison.Ordinal)) >= 0)
+                return (0, 0, "", "code line (" + codeStart + ") found more than once");
+            var from = at;
+            while (from > 0 && lines[from - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) from--;
+            var block = string.Join(" ", lines[from..at].Select(l => l.Trim()[2..].Trim()));
+            return (from, at, block, from == at ? "no comment block above (" + codeStart + ")" : "");
+        }
+        const string BulletStopLine = "static int BulletStop(";
+        const string TestLinesLine = "var testLines = File.ReadAllLines(";
+        const string CommentAboveLine = "static (int From, int At, string Block, string Problem) CommentAbove(";
+        foreach (var (p774Name, p774Line, statement) in new[]
+        {
+            ("the (ak) width note above testLines", TestLinesLine, "124 characters is a limit of this block only"),
+            ("the note above BulletStop", BulletStopLine, "a - inside the text-match limit's own text cuts its span early"),
+            ("the note above BulletStop", BulletStopLine, "the bullet stop is computed for the last anchor only"),
+            ("the (ak) width note above testLines", TestLinesLine, "the historical mark counts only on the same line"),
         })
-            Check(comments.Contains(statement, StringComparison.Ordinal), "P7-73 the section 16 comments state: " + statement, "");
-        var limitBody = System.Text.RegularExpressions.Regex.Match(tests,
-            @"static\s+List\s*<\s*\(\s*string\s+Anchor\s*,\s*string\s+Cause\s*\)\s*>\s*LimitProblems\s*\(.*?static\s+List\s*<\s*string\s*>\s*UnsupersededLimits\s*\(",
-            System.Text.RegularExpressions.RegexOptions.Singleline);
-        var bulletCalls = System.Text.RegularExpressions.Regex.Matches(limitBody.Value, @"\bBulletStop\s*\(").Count;
-        var lastOnly = System.Text.RegularExpressions.Regex.Matches(limitBody.Value, @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)").Count;
-        Check(limitBody.Success && !limitBody.Value.Contains("Regex", StringComparison.Ordinal) && bulletCalls == 1 && lastOnly == 1,
-            "P7-73 LimitProblems computes the bullet stop only for the last anchor (one BulletStop call, in the last anchor's branch)",
-            "found " + limitBody.Success + ", BulletStop calls " + bulletCalls.ToString(CultureInfo.InvariantCulture) + ", in the last branch "
-            + lastOnly.ToString(CultureInfo.InvariantCulture));
+        {
+            var (p774From, p774At, p774Block, p774Problem) = CommentAbove(testLines, p774Line);
+            Check(p774Problem.Length == 0 && p774Block.Contains(statement, StringComparison.Ordinal),
+                "P7-73 " + p774Name + " states: " + statement, p774Problem);
+            if (p774Problem.Length > 0) continue;
+            var p774Planted = new[] { "// " + statement }.Concat(testLines[..p774From])
+                .Append("        // a planted note without the statement.").Concat(testLines[p774At..]).ToArray();
+            var p774AllComments = string.Join(" ", p774Planted.Select(l => l.Trim()).Where(l => l.StartsWith("//", StringComparison.Ordinal))
+                .Select(l => l[2..].Trim()));
+            var (_, _, p774PlantedBlock, p774PlantedProblem) = CommentAbove(p774Planted, p774Line);
+            Check(p774AllComments.Contains(statement, StringComparison.Ordinal) && p774PlantedProblem.Length == 0
+                && !p774PlantedBlock.Contains(statement, StringComparison.Ordinal),
+                "P7-74 block-scope self-test: " + p774Name + " with the statement removed fails though the header keeps it (" + statement + ")",
+                "all comments keep it " + p774AllComments.Contains(statement, StringComparison.Ordinal) + ", block [" + p774PlantedBlock + "] "
+                + p774PlantedProblem);
+        }
+        var (_, _, p774OwnBlock, p774OwnProblem) = CommentAbove(testLines, CommentAboveLine);
+        Check(p774OwnProblem.Length == 0 && p774OwnBlock.Contains("a blank line or a code line ends a block", StringComparison.Ordinal),
+            "P7-74 the note above CommentAbove states: a blank line or a code line ends a block", p774OwnProblem);
+        Check(testLines.Any(l => l.StartsWith("//      P7-74:", StringComparison.Ordinal))
+            && testLines.Any(l => l.StartsWith("    //   P7-74:", StringComparison.Ordinal)),
+            "P7-74 the file's header list and the section 16 list name P7-74", "");
+        // P7-74: the bullet-stop source pin is one helper (BulletStopPin) read on the real code and on planted copies.
+        static (bool Ok, string Detail) BulletStopPin(string code)
+        {
+            var body = System.Text.RegularExpressions.Regex.Match(code,
+                @"static\s+List\s*<\s*\(\s*string\s+Anchor\s*,\s*string\s+Cause\s*\)\s*>\s*LimitProblems\s*\(.*?static\s+List\s*<\s*string\s*>\s*UnsupersededLimits\s*\(",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            var calls = System.Text.RegularExpressions.Regex.Matches(body.Value, @"\bBulletStop\s*\(").Count;
+            var lastOnly = System.Text.RegularExpressions.Regex.Matches(body.Value, @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)").Count;
+            var inline = body.Value.Contains("Regex", StringComparison.Ordinal);
+            return (body.Success && !inline && calls == 1 && lastOnly == 1, "found " + body.Success + ", inline Regex " + inline
+                + ", BulletStop calls " + calls.ToString(CultureInfo.InvariantCulture) + ", in the last branch " + lastOnly.ToString(CultureInfo.InvariantCulture));
+        }
+        var (bulletOk, bulletDetail) = BulletStopPin(tests);
+        Check(bulletOk, "P7-73 LimitProblems computes the bullet stop only for the last anchor (one BulletStop call, in the last anchor's branch)",
+            bulletDetail);
+        const string LastBranchCall = @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)\s*;";
+        foreach (var (p774Label, p774Replacement) in new[]
+        {
+            ("an inline Regex beside the call", ": BulletStop(note, at); var inline = System.Text.RegularExpressions.Regex.Match(note, \"\");"),
+            ("a second BulletStop call", ": BulletStop(note, at); var second = BulletStop(note, 0);"),
+        })
+        {
+            var p774Code = Mutate(tests, (LastBranchCall, p774Replacement));
+            var (p774Ok, p774Detail) = p774Code is null ? (true, "plant not applied") : BulletStopPin(p774Code);
+            Check(p774Code is not null && !p774Ok, "P7-74 bullet-stop pin self-test: " + p774Label + " in LimitProblems fails the pin", p774Detail);
+        }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
         var dashCut = marked.Replace("matched as text, so", "matched as text - so", StringComparison.Ordinal);
