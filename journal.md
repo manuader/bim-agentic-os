@@ -2871,3 +2871,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay357
 - 2026-12-04T17:52:59Z lock taken (session_014pxpsS9yH9f3EPQ8Z36qDZ relay357; was FREE, relay356 released 2026-12-04T17:34:38Z)
 - 2026-12-04T17:53:23Z picked P6-75 (phase 6), P4-59 (phase 4), P10-88 (phase 10) — oldest-touched (relay354 phases 6/4/10); P6-75 over P6-76 (older); no P7 item taken so P4-59 owns test-package.ps1; disjoint files (tests/cad/MinsertEzdxfTests.cs P6-60..P6-73 pins; tests/packaging/test-package.ps1 P4 section + P4 header lines; tests/mcp/RepeatedEnvelopeKeyTests.cs P10-40..P10-86 blocks)
+- 2026-12-04T19:02:01Z workers green: P6-75 ec6f0d28 (red 47392457867, green 47396134734 code jobs; macOS ifc-portable runner not acquired twice), P4-59 660e9580 (red 47392481674, green 47398033657 first attempt), P10-88 9fb12568 (red 47392404214, green 47395852321 first attempt). Review next.
