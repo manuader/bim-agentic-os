@@ -1191,7 +1191,8 @@ internal static class PdfType3GlyphListTests
             // either still names StripCommentsAndLiterals( and counts (pinned 1). The token parameter counts another
             // name over the same span (the Fwd( pin below). P6-72: the count reads the call text, never the using
             // directives, so the using plants count 1 by construction: the same calls planted with no directive
-            // count 1 too (pinned).
+            // count 1 too (pinned). P6-74: those two no-directive calls differ from both P6-65 plant calls (the P6-65
+            // unqualified plant passes a named argument, source: text), so neither repeats a P6-65 case (pinned).
             static int DirectStrips(string code, string token = "StripCommentsAndLiterals(")
             {
                 var spanFrom = code.IndexOf("static string[] StripLines(", StringComparison.Ordinal);
@@ -1207,10 +1208,11 @@ internal static class PdfType3GlyphListTests
             // P6-65 planted self-test: the last-line strip in StripLines replaced (in memory) by an unqualified
             // StripCommentsAndLiterals( call, and by a CodePins-qualified one, each counts one direct strip.
             const string lastLineStrip = "{ kept[k] = Strip(text, tally); break; }";
-            // P6-68: each plant also asserts it changed the stripped code (the replaced text was found).
+            // P6-68: each plant also asserts it changed the stripped code (the replaced text was found). P6-74: the
+            // unqualified call passes a named argument (source: text), so it differs from the P6-72 no-directive plant.
             var p665Plants = new[]
             {
-                ("unqualified", "StripCommentsAndLiterals(text)"),
+                ("unqualified", "StripCommentsAndLiterals(source: text)"),
                 ("CodePins-qualified", "CodePins.StripCommentsAndLiterals(text)"),
             };
             foreach (var (what, call) in p665Plants)
@@ -1376,8 +1378,17 @@ internal static class PdfType3GlyphListTests
             // StripLines fails it (planted self-test).
             static bool FirstStripInBody(string text, string strip)
             {
+                var head = System.Text.RegularExpressions.Regex.Match(text,
+                    @"(?m)^[ \t]*static string\[\] StripLines\(");
+                var bodyOpen = head.Success ? text.IndexOf('{', head.Index) : -1;
+                var bodyClose = -1;
+                for (int at = bodyOpen, depth = 0; at >= 0 && at < text.Length && bodyClose < 0; at++)
+                {
+                    if (text[at] == '{') depth++;
+                    else if (text[at] == '}' && --depth == 0) bodyClose = at;
+                }
                 var first = text.IndexOf(strip, StringComparison.Ordinal);
-                return first >= 0 && first < text.IndexOf("const string lastLineStrip = ", StringComparison.Ordinal);
+                return bodyClose > bodyOpen && first > bodyOpen && first + strip.Length <= bodyClose;
             }
             var (plantNoteFrom, plantNoteAt) = CommentLinesAbove(selfSource, "const string stripLinesAt = ");
             var plantNote = plantNoteFrom < 0 ? ""
