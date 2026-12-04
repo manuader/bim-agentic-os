@@ -677,3 +677,8 @@ Pendientes del owner sin cambios: ADR0010/ADR0011, una corrida -Catalogue, N21 r
 
 ## Relay351 (2026-12-04, cloud)
 - No new owner action. P6-73, P4-57, P10-84 merged (test-only, CI green, main f1005592). Still open: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3, Phase 8 Blender.
+
+## Relay352 (2026-12-04, cloud)
+- No new owner action. P3-71, P7-74, P1-64 merged (test-only, CI green, main bcfed279). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 run 3, Phase 8 Blender.
+Progress: 582/602 done (96.7 %; new P3-73, P7-76, P1-68).
+Phases (board tasks done): P1 65/68 · P2 62/64 · P3 71/73 · P4 57/58 · P5 58/60 · P6 73/75 · P7 74/76 · P8 8/9 · P9 8/9 · P10 84/86.
