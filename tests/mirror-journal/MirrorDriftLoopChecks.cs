@@ -3539,7 +3539,8 @@ static class MirrorDriftLoopChecks
     // single word, no white space in it) in the tagged comment blocks (MacTaggedCommentLines). P2-63: exempt by
     // exclusion only: a token with no letter or digit in it ('}', '---'), a label (ending in ':') or a URL (holding
     // '://'); every other token is a tail, whatever it opens or closes with: 'columns).', 'x].', '120.' and a word
-    // in backticks are all tails.
+    // in backticks are all tails. P2-64: stated: a lone identifier line ('MacBody.', 'MacCommentTags') stays a tail
+    // too: a wrapped name is rewrapped with the words before it, never exempted (self-tested).
     static int[] MacOneWordTails(string raw)
     {
         static bool OneWord(string text) => text.Length > 0 && !text.Any(char.IsWhiteSpace) && text.Any(char.IsLetterOrDigit)
@@ -3588,7 +3589,8 @@ static class MirrorDriftLoopChecks
     // P2-63: the tags numbered P2-60 or above (the tags since the width pin) that open a comment line ('// P2-NN', or a
     // run such as '// P2-NN/P2-MM:') in text and are not in tags; a block's heading and a paragraph inside it are both
     // read. Stated: older tags (P2-59 and below) predate the width and one-word pins and are not read, and only a tag
-    // that opens a comment line is read (one later in a line, after other words, is not).
+    // that opens a comment line is read (one later in a line, after other words, is not). P2-64: self-tested beside
+    // this reason: a planted P2-59 block is not read, a P2-60 block after it is.
     static string[] MacUnlistedTags(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
@@ -3627,8 +3629,12 @@ static class MirrorDriftLoopChecks
             kindsName.Replace("DefaultThreadCurrentUICulture, ", ""), kindsName.Replace("Thread.CurrentThread.CurrentCulture and ", ""), kindsName.Replace("'??='", "'+='"),
             kindsName.Replace("'??='", "??="), kindsName.Replace("Thread.CurrentThread.CurrentCulture", "the current thread's CurrentCulture"),
         };
-        var wanted = new[] { plants[3], plants[4], plants[6], plants[6], plants[4] };
-        return altered.Select((x, i) => (MacKindsUnnamed(x, plants), new[] { wanted[i] })).ToArray();
+        var wanted = new[]
+        {
+            "CultureInfo.DefaultThreadCurrentUICulture=", "Thread.CurrentThread.CurrentCulture=", "CultureInfo.CurrentCulture??=", "CultureInfo.CurrentCulture??=",
+            "Thread.CurrentThread.CurrentCulture=",
+        };
+        return altered.Select((x, i) => (MacKindsUnnamed(x, plants), MacKindsNamed(plants, wanted[i]))).ToArray();
     }
 
     // P2-61: the comment block (consecutive '//' lines, trimmed, joined by '\n') right above the first line of raw that
@@ -4357,7 +4363,7 @@ static class MirrorDriftLoopChecks
         var widePlant = "a();\n    // P2-6" + "1: tagged\n" + wideLine + "\nb();\n" + wideLine + "\n";
         var (wideLive, widePlanted) = (MacWideTaggedComments(raw), MacWideTaggedComments(widePlant));
         check(wideLine.Length == 121 && wideLive.Length == 0 && widePlanted.SequenceEqual(new[] { 3 }),
-            "static pin (P2-61): every comment block naming P2-60 or P2-61 (the culture-set pattern header included) is reflowed to 120 columns (P2-62: tagged blocks only, P2-62 tags too); a planted tagged block with a 121-character line is found, an untagged one is not",
+            "static pin (P2-61): every comment block naming P2-60 and later (MacCommentTags; the culture-set pattern header included) is reflowed to 120 columns (P2-62: tagged blocks only); a planted tagged block with a 121-character line is found, an untagged one is not",
             "wide_lines=[" + string.Join(",", wideLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", widePlanted.Select(x => MacNumber(x))) + "]");
 
         // P2-61: the gate-kinds pin's self-test: a planted gate that drops the compound kind and repeats the thread
@@ -4446,10 +4452,11 @@ static class MirrorDriftLoopChecks
 
         // P2-62: no line of a comment block naming P2-60, P2-61 or P2-62 is a one-word wrap tail (MacOneWordTails); a
         // planted tagged block whose last line is one word is found, the same line in an untagged block is not.
+        // P2-64: the name reads 'P2-60 and later' (MacCommentTags), so a new tag leaves it current.
         var tailPlant = "a();\n    // P2-6" + "2: a tagged block whose last line is\n    // alone.\nb();\n    // an untagged block, its last line\n    // alone.\n";
         var (tailsLive, tailsPlanted) = (MacOneWordTails(raw), MacOneWordTails(tailPlant));
         check(tailsLive.Length == 0 && tailsPlanted.SequenceEqual(new[] { 3 }),
-            "static pin (P2-62): no comment line in a block naming P2-60, P2-61 or P2-62 is a one-word wrap tail ('only.', 'equals.', 'those.'); a planted tagged block ending in a one-word line is found, an untagged one is not",
+            "static pin (P2-62): no comment line in a block naming P2-60 and later (MacCommentTags) is a one-word wrap tail ('only.', 'equals.', 'those.'); a planted tagged block ending in a one-word line is found, an untagged one is not",
             "one_word_lines=[" + string.Join(",", tailsLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", tailsPlanted.Select(x => MacNumber(x))) + "]");
 
         // P2-63: the untagged wide count (MacUntaggedWide) is asserted against the width pin's statement: it stands
