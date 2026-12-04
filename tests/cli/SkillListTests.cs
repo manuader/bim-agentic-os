@@ -128,6 +128,8 @@ using Bim.Core;
 //      P5-52: the flake history's run ids are pinned from tests/mcp; the planted-reader ChildGone self-tests pass the
 //      named constant PlantedPid; the real-process Win32Exception path is checked on Windows (a listed process whose
 //      exit cannot be read is read as not gone) and stated unobservable on Linux and macOS with its reason.
+//      P5-58: id 0's Win32Exception is stated as .NET's own access-denied (not an OS refusal), the Unix reason is
+//      labelled reasoned from the runtime source, and the Windows candidate scan is bounded (RealScanBound).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1628,20 +1630,30 @@ internal static class SkillListTests
             "P5-50: ChildGone on this test's own live process id is not gone",
             "pid " + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + " " + selfSeen);
         // P5-52: the real-process Win32Exception path. On Windows the OS lists the System Idle process (id 0) and the
-        // System process (id 4), but their exit cannot be read: opening their handle is refused even for an
-        // administrator, which .NET reports as a Win32Exception. They are tried first, then every other listed process
-        // in id order, up to the first whose read throws one; ChildGone must read that real refusal as not gone.
+        // System process (id 4), and a real process's exit read can throw a Win32Exception. They are tried first, then
+        // the other listed processes in id order, up to the first whose read throws one; ChildGone must read that real
+        // Win32Exception as not gone.
+        // P5-58: for id 0 that Win32Exception is not an OS refusal: it is .NET itself that throws it. In the runtime's
+        // ProcessManager.Windows.cs, OpenProcess asks the OS for the handle and, when that fails for id 0, throws
+        // Win32Exception(ERROR_ACCESS_DENIED) whatever the OS answered (the OS rejects id 0 as an invalid parameter).
+        // So id 0 shows ChildGone's mapping of a real Win32Exception from the exit reader, not that the OS refused a
+        // live process; an OS refusal of id 4 is expected, not observed (id 0 is tried first and stops the scan). The
+        // scan is bounded: at most RealScanBound (64) ids are tried, ids 0 and 4 included, so a runner where no listed
+        // process refuses ends the scan, red with the tried count, instead of reading every listed process.
         // UNOBSERVABLE (stated, P5-52) on Linux and macOS: .NET reads another process's exit there by its id with no
         // handle to open (a signal-0 probe of the id, where a refusal still means alive), so no Win32Exception reaches
-        // the reader; what id 1 gives there is recorded in the P5-50 notice line below.
+        // the reader; what id 1 gives there is recorded in the P5-50 notice line below. REASONED (P5-58), from the
+        // runtime source, not observed: ProcessWaitState.Unix.cs (CheckForNonChildExit) sends kill(pid, 0) for a
+        // process that is not this one's child; success and EPERM read as alive, ESRCH as exited.
         const int IdlePid = 0;
         const int SystemPid = 4;
         const int UnixInitPid = 1;
+        const int RealScanBound = 64;
         int[] RealCandidates()
         {
             if (!OperatingSystem.IsWindows()) return new[] { UnixInitPid };
             var listed = Process.GetProcesses();
-            try { return new[] { IdlePid, SystemPid }.Concat(listed.Select(other => other.Id).Where(id => id != IdlePid && id != SystemPid).OrderBy(id => id)).ToArray(); }
+            try { return new[] { IdlePid, SystemPid }.Concat(listed.Select(other => other.Id).Where(id => id != IdlePid && id != SystemPid).OrderBy(id => id)).Take(RealScanBound).ToArray(); }
             finally { foreach (var other in listed) other.Dispose(); }
         }
         var realRecord = "no candidate read";
