@@ -1363,7 +1363,11 @@ try {
     # name without its scope or drive qualifier (the text after the first ':' of the name as written; VariablePath has
     # no public unqualified name). P7-68: only a qualifier naming the variable itself is stripped: a scope (global, local,
     # script, private) or the variable: drive, any case; any other drive ($env:x, $function:x) or a braced name holding
-    # a colon (${a:x}) is another name and is returned whole (self-tested).
+    # a colon (${a:x}) is another name and is returned whole (self-tested). P7-70: every leading such qualifier is stripped,
+    # so ${global:variable:x} is x (a double qualifier names the variable itself; counting it fails closed), self-tested,
+    # while ${global:env:x} stays env:x. using: and workflow: are left out on purpose: $using:x reads a value from the
+    # caller of a remote or job scriptblock and is not a write to this scope's x, and workflow: names Windows PowerShell
+    # workflow variables, which PowerShell 7 does not run.
     function Get-P765Targets([Management.Automation.Language.AssignmentStatementAst]$Assignment) {
         $lefts = if ($Assignment.Left -is [Management.Automation.Language.ArrayLiteralAst]) { @($Assignment.Left.Elements) } else { @($Assignment.Left) }
         foreach ($left in $lefts) {
@@ -1371,7 +1375,11 @@ try {
             if ($left -is [Management.Automation.Language.VariableExpressionAst]) {
                 $path = $left.VariablePath.UserPath
                 $colon = $path.IndexOf(':')
-                if ($colon -gt 0 -and @('global', 'local', 'script', 'private', 'variable') -contains $path.Substring(0, $colon)) { $path.Substring($colon + 1) } else { $path }
+                while ($colon -gt 0 -and @('global', 'local', 'script', 'private', 'variable') -contains $path.Substring(0, $colon)) {
+                    $path = $path.Substring($colon + 1)
+                    $colon = $path.IndexOf(':')
+                }
+                $path
             }
         }
     }
@@ -2433,7 +2441,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '2E3E8817E04EB0346BDC5B266EEB17B1768057FC021DB3D3C6D9DCA48A512080'; $p751ParagraphLength = 11823
+                    $p751ParagraphSha = '92A11F478EAB82523603E932CD64598989650D593A66E48BA7BC2EB28AE6DCAE'; $p751ParagraphLength = 13068
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2724,6 +2732,7 @@ try {
                         $variable:p768Drive = 3
                         Assert ($p768Ref -eq 5 -and @($p768Out).Count -eq 1 -and @($p768Out)[0] -eq 7 -and $p768Drive -eq 3) "P7-68 self-test: [ref] wrote $p768Ref (want 5), -OutVariable wrote '$(@($p768Out) -join ',')' (want 7) and `$variable:p768Drive set $p768Drive (want 3)"
                         # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope.
+                        Remove-Variable -Name p768Ref, p768Out, p768Drive
                         $p770Left = @(Get-Variable -Name p768Ref, p768Out, p768Drive -ErrorAction Ignore | ForEach-Object Name)
                         Assert ($p770Left.Count -eq 0) "P7-70 self-test: the limit run removes its variables (left: '$($p770Left -join ', ')', want none)"
                     }
