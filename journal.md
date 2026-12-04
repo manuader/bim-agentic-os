@@ -2807,3 +2807,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay350
 - 2026-12-04T01:53:25Z lock taken (session_014pxpsSpY27uty2hkJcbQXb relay350; was FREE, relay349 released 2026-12-04T01:31:45Z)
+- 2026-12-04T01:53:52Z picked P5-58 (phase 5), P2-63 (phase 2), P10-83 (phase 10) — oldest-touched (relay347 phases 5/2/10); P5-58 over P5-59 (older; no P1 item taken so it owns the P5-52 pin in RevitCommandDeadlineTests.cs); disjoint files (tests/cli/SkillListTests.cs s16 + tests/mcp/TwiceReadToolTests.cs P5-48..P5-52 + RevitCommandDeadlineTests.cs P5-52 pin; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Workers spawned; heartbeat loop in background.
