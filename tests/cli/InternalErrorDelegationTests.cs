@@ -777,13 +777,27 @@ internal static class InternalErrorDelegationTests
             }
             var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
             // P3-70: sectionStart and sectionEnd come from one SectionBounds call (checked below); WithPlantedLine plants a
-            // line just after the section's start marker.
+            // line just after the section's start marker. P3-72: SectionBoundsCalls counts that call's exact text in a
+            // source, so the one-call check also fails on a planted copy holding a second call (self-test below). Named
+            // limit SplitCallText: only the exact text is counted, so a second call written with other spacing (or with
+            // its text split across literals, as here) is not counted (self-test below).
             var (sectionStart, sectionEnd, _) = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker);
-            Check(helpers.Split("SectionBounds(" + "fileLines, SectionStartMarker, SectionEndMarker)").Length == 2,
+            static int SectionBoundsCalls(string source) => source.Split("SectionBounds(" + "fileLines, SectionStartMarker, SectionEndMarker)").Length - 1;
+            Check(SectionBoundsCalls(helpers) == 1,
                 "P3-29 seam hygiene: sectionStart and sectionEnd come from one SectionBounds call on this file",
-                (helpers.Split("SectionBounds(" + "fileLines, SectionStartMarker, SectionEndMarker)").Length - 1).ToString(CultureInfo.InvariantCulture));
+                SectionBoundsCalls(helpers).ToString(CultureInfo.InvariantCulture));
             string[] WithPlantedLine(string line) => sectionStart < 0 ? fileLines
                 : fileLines.Take(sectionStart + 1).Append("        " + line).Concat(fileLines.Skip(sectionStart + 1)).ToArray();
+            var secondCall = string.Join("\n", WithPlantedLine("var (s2, e2, _) = SectionBounds(" + "fileLines, SectionStartMarker, SectionEndMarker);"));
+            Check(sectionStart >= 0 && SectionBoundsCalls(secondCall) == 2,
+                "P3-29 seam hygiene self-test: the one-call check fails on a copy of this file with a second SectionBounds call on fileLines planted in the section (2 calls counted)",
+                SectionBoundsCalls(secondCall).ToString(CultureInfo.InvariantCulture));
+            selfTests++;
+            var spacedCall = string.Join("\n", WithPlantedLine("var (s2, e2, _) = SectionBounds(" + "fileLines,  SectionStartMarker, SectionEndMarker);"));
+            Check(sectionStart >= 0 && SectionBoundsCalls(spacedCall) == 1,
+                "P3-29 seam hygiene self-test: named limit SplitCallText: a second SectionBounds call on fileLines planted with two spaces after its first comma is not counted (1 call counted)",
+                SectionBoundsCalls(spacedCall).ToString(CultureInfo.InvariantCulture));
+            selfTests++;
             // P3-68: the comment above AtMarker states the P3-67 sentence-ending '.' exception, not the P3-65 wording that a
             // '.' after the marker is always refused (checked below, with a self-test on a copy carrying the stale line).
             const string AtMarkerDeclaration = "static bool AtMarker(string line, string marker)", AtMarkerStopNote = "P3-67: a sentence-ending '.'";
@@ -821,7 +835,8 @@ internal static class InternalErrorDelegationTests
             // P3-70: AtMarkerNote fails on a copy without the P3-67 note, finds the declaration with AtMarker's boundary
             // rule (a longer planted declaration in the section is not taken), and refuses a reworded stale claim: any
             // 'always refuse' wording, any case (another rewording, such as '. is never accepted', is not caught: a stated
-            // limit). AboveDeclaration plants above the section's declaration (AnchorInSection), not a copy before it.
+            // limit, pinned by the P3-72 self-test below). AboveDeclaration plants above the section's declaration
+            // (AnchorInSection), not a copy before it. P3-72: the longer declaration is planted as '...marker)_x'.
             var noStopNote = fileLines.Where(l => !l.TrimStart().StartsWith("// " + AtMarkerStopNote, StringComparison.Ordinal)).ToArray();
             Check(noStopNote.Length == fileLines.Length - 1 && !AtMarkerNote(noStopNote).Ok,
                 "P3-29 seam hygiene self-test: the AtMarker comment check fails on a copy of this file without its [" + AtMarkerStopNote + "] line",
@@ -833,15 +848,20 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene self-test: AboveDeclaration on a copy of this file with [" + AtMarkerDeclaration + "] planted before the P3-29 section plants above the section's declaration (the AtMarker comment check fails)",
                 AtMarkerNote(staleOutsideCopy).Text);
             selfTests++;
-            var longerDeclaration = WithPlantedLine(AtMarkerDeclaration + "Old => false; // a planted longer declaration");
+            var longerDeclaration = WithPlantedLine(AtMarkerDeclaration + "_x => false; // a planted longer declaration");
             Check(atMarkerNote.Ok && AtMarkerNote(longerDeclaration) == atMarkerNote,
-                "P3-29 seam hygiene self-test: the AtMarker comment check on a copy of this file with [" + AtMarkerDeclaration + "Old] planted in the section reads the declaration, not the longer one",
+                "P3-29 seam hygiene self-test: the AtMarker comment check on a copy of this file with [" + AtMarkerDeclaration + "_x] planted in the section reads the declaration, not the longer one",
                 AtMarkerNote(longerDeclaration).Text);
             selfTests++;
             var rewordedStale = AboveDeclaration(fileLines, "// P3-65: a '.' after the marker is Always Refused, like '-'.");
             Check(!AtMarkerNote(rewordedStale).Ok,
                 "P3-29 seam hygiene self-test: the AtMarker comment check fails on a copy of this file with a reworded [always refused] claim planted above [" + AtMarkerDeclaration + "]",
                 AtMarkerNote(rewordedStale).Text);
+            selfTests++;
+            var neverAccepted = AboveDeclaration(fileLines, "// P3-65: a '.' after the marker is never accepted, like '-'.");
+            Check(atMarkerAt >= 0 && AtMarkerNote(neverAccepted).Ok,
+                "P3-29 seam hygiene self-test: the AtMarker comment check does not catch a reworded [never accepted] claim planted above [" + AtMarkerDeclaration + "] (the stated limit)",
+                AtMarkerNote(neverAccepted).Text);
             selfTests++;
             // P3-63: the width check is one function (WidthReport) run on this file and on a planted copy, so its detail is
             // shown to carry a missing marker's text.
@@ -905,6 +925,16 @@ internal static class InternalErrorDelegationTests
             // P3-68: sectionStart (was countSectionStart) is shared: WithPlantedLine plants KeysNote and count-note lines
             // after it, and the count-note end-anchor self-tests below require the end anchor after it.
             const string KeysAnchor = "// P3-57: named limit CliInvocationKeys";
+            // P3-72: the comment above KeysAnchor points to sectionStart's and WithPlantedLine's one place (checked here).
+            var keysAnchorAt = AnchorInSection(fileLines, "const string KeysAnchor");
+            var keysAbove = keysAnchorAt;
+            while (keysAbove > 0 && fileLines[keysAbove - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
+                keysAbove--;
+            var keysComment = keysAnchorAt < 0 ? "" : string.Join(" ", fileLines[keysAbove..keysAnchorAt].Select(l => l.Trim().TrimStart('/').Trim()));
+            Check(keysComment.Contains("P3-72: sectionStart and WithPlantedLine are defined once, after fileLines", StringComparison.Ordinal)
+                    && !keysComment.Contains("is shared: WithPlantedLine plants", StringComparison.Ordinal),
+                "P3-29 seam hygiene: the comment above [const string KeysAnchor] says sectionStart and WithPlantedLine are defined once, after fileLines, and no longer reads as their definition",
+                keysComment);
             static (string Text, string Problem) KeysNote(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
@@ -1092,6 +1122,7 @@ internal static class InternalErrorDelegationTests
             // outside-copy, 1 singular CountNoteSays and 1 end-before-start CountNoteOf self-tests: 1235.
             // P3-68: plus 1 AtMarker stale-note and 1 AnchorInSection outside-anchor self-tests: 1237. P3-70: plus 1
             // missing-note, 1 outside-declaration, 1 longer-declaration and 1 reworded-claim AtMarker self-tests: 1241.
+            // P3-72: plus 1 second-call, 1 SplitCallText and 1 never-accepted AtMarker self-tests: 1244.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1218,7 +1249,7 @@ internal static class InternalErrorDelegationTests
                 Check(MethodBody(header), "P3-29 seam hygiene self-test: named limit StarOperand: MethodBody reads [" + header + "] as a method header", header);
                 selfTests++;
             }
-            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 && selfTests == 1241, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
+            Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 && selfTests == 1244, "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
             // anchor (KeysNote names a missing or doubled one) and says the column-0 case needs no literal block scalar;
