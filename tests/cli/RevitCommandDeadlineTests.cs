@@ -76,6 +76,10 @@ using Bim.Core;
 //      any check( call it cannot split into three arguments is reported (CheckCallProblems), planted; WindowsPositionProblem
 //      and the P1-58 'intentional' pin read through CommentOver, the one comment walk of this file (planted walks red);
 //      the P1-59 and P1-62 checks with AnnotationSafe details are EscapedDetailChecks too.
+//   P1-66: CheckCalls counts its call lines in one pass (one cursor, LinePassProblems, planted per-call recounts red);
+//      FormatClauseCaller reads the 'intentional' comment through exactly one CommentOver call (a planted second call
+//      reds); a hole ending a nested literal before its alignment ({"x".Length,5}) splits into three arguments, and a
+//      nested literal holding a quote of its own is still reported (stated limit, self-tested).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -1134,13 +1138,17 @@ internal static class RevitCommandDeadlineTests
     // does not split. An unclosed call is kept with no arguments, and CheckCallProblems reports every call that does not
     // split into check's three arguments (a split CheckCalls gets wrong is reported, never silently skipped). Line is
     // the 1-based line of the call's 'check'.
+    // P1-66: the lines are counted in one pass: one cursor (lineAt) moves forward to each call in source order, never
+    // back to the start (LinePassProblems).
     static List<(string[] Text, string[] Mask, int Line)> CheckCalls(string source)
     {
         var text = DeadlineSourceScan.CommentsBlanked(source.ReplaceLineEndings("\n"));
         var mask = DeadlineSourceScan.CodeMask(source.ReplaceLineEndings("\n"));
         var calls = new List<(string[] Text, string[] Mask, int Line)>();
+        var (lineAt, line) = (0, 1);
         foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(mask, @"(?<![\w.])check\s*\("))
         {
+            for (; lineAt < call.Index; lineAt++) if (mask[lineAt] == '\n') line++;
             var spans = new List<(int From, int To)>();
             var (from, depth, closed) = (call.Index + call.Length, 0, false);
             for (var k = from; k < mask.Length && !closed; k++)
@@ -1151,7 +1159,6 @@ internal static class RevitCommandDeadlineTests
                 else if (c is ')' or ']' or '}') { if (depth-- == 0) { spans.Add((from, k)); closed = true; } }
                 else if (c == ',' && depth == 0 && !AlignmentComma(text, mask, k, from)) { spans.Add((from, k)); from = k + 1; }
             }
-            var line = 1 + mask.Take(call.Index).Count(ch => ch == '\n');
             calls.Add(closed
                 ? (spans.Select(s => text[s.From..s.To].Trim()).ToArray(), spans.Select(s => mask[s.From..s.To].Trim()).ToArray(), line)
                 : (Array.Empty<string>(), Array.Empty<string>(), line));
@@ -1192,9 +1199,13 @@ internal static class RevitCommandDeadlineTests
 
     // P1-65: true when the ',' at comma (bracket depth 0 of the call) is an interpolation alignment: read back over the
     // code at bracket depth 0, the first comment or literal character (blanked in mask, not a space in text) is the
-    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator. Limit: a hole whose code
-    // ends a nested literal before the alignment ({"x".Length,5}) reads as a separator, so its call has four
-    // arguments and CheckCallProblems reports it.
+    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator.
+    // P1-66: a literal whose closing '"' is followed by code other than whitespace ("x".Length) is read back over to its
+    // opening '"' (and a '$' or '@' prefix) and the walk goes on before it, so a hole ending a nested literal before
+    // its alignment ({"x".Length,5}) reads as an alignment. Limit: the opening '"' is the nearest '"' before the
+    // closing one, so a nested literal holding a '"' of its own (an escaped or doubled quote), a raw nested literal or
+    // a char literal still reads as a separator; such a call has more than three arguments and CheckCallProblems
+    // reports it (self-tested). A wrong read back can only join arguments, which CheckCallProblems reports too.
     static bool AlignmentComma(string text, string mask, int comma, int from)
     {
         var nest = 0;
@@ -1203,9 +1214,34 @@ internal static class RevitCommandDeadlineTests
             var c = mask[k];
             if (c is ')' or ']' or '}') nest++;
             else if (c is '(' or '[' or '{') { if (nest-- == 0) return false; }
-            else if (nest == 0 && c == ' ' && text[k] != ' ') return text[k] == '{';
+            else if (nest == 0 && c == ' ' && text[k] != ' ')
+            {
+                if (text[k] != '"' || k + 1 >= comma || mask[k + 1] != text[k + 1] || char.IsWhiteSpace(mask[k + 1])) return text[k] == '{';
+                var open = k - 1;
+                while (open >= from && text[open] != '"') open--;
+                if (open < from) return false;
+                while (open > from && text[open - 1] is '$' or '@') open--;
+                k = open;
+            }
         }
         return false;
+    }
+
+    // P1-66: "" when CheckCalls counts its call lines in one pass over the source: one cursor loop (lineAt runs up to
+    // each call's index, the calls in source order), its cursor never assigned again, and no per-call count over the
+    // source from its start (a Take, Substring, AsSpan or range up to call.Index). Read from the stripped member.
+    const string CheckCallsSignature = "static List<(string[] Text, string[] Mask, int Line)> CheckCalls(";
+    static string LinePassProblems(string source)
+    {
+        var member = MemberText(StripCode(source.ReplaceLineEndings("\n")), CheckCallsSignature);
+        int Count(string pattern) => System.Text.RegularExpressions.Regex.Matches(member, pattern).Count;
+        var cursors = Count(@"\bfor\s*\(\s*;\s*lineAt\s*<\s*call\.Index\s*;\s*lineAt\s*\+\+\s*\)");
+        var resets = Count(@"\blineAt\s*(?:[-+]?=(?!=)|--)");
+        var recounts = Count(@"\b(?:Take|Substring|AsSpan)\s*\(\s*(?:0\s*,\s*)?call\.Index\b|\.\.\s*call\.Index\s*\]");
+        return member.Length == 0 ? "no CheckCalls member"
+            : (cursors == 1 ? "" : N(cursors) + " line cursor loops in CheckCalls, not one; ")
+                + (resets == 0 ? "" : "the line cursor is assigned again " + N(resets) + " times; ")
+                + (recounts == 0 ? "" : N(recounts) + " per-call counts from the start of the source");
     }
 
     // P1-65: "" when every check( call of source closes and splits into check's three arguments (condition, name,
@@ -1258,6 +1294,8 @@ internal static class RevitCommandDeadlineTests
     // calls, exact-line match) with no comment walk of its own (no lines[start - 1] loop).
     // P1-65: the P1-54 and P1-58 parts read through CommentOver too (WindowsPositionProblem and FormatClauseCaller each
     // call it), and the stripped file holds one comment walk (lines[start - 1]), CommentOver's own.
+    // P1-66: FormatClauseCaller calls CommentOver exactly once for the 'intentional' comment: its calls outside its
+    // TailPointerProblems local function (the P1-61 pointer read, itself exactly one call) are one.
     const string CommentWalk = @"\blines\s*\[\s*start\s*-\s*1\s*\]";
     static string CommentReaderProblems(string source)
     {
@@ -1271,7 +1309,8 @@ internal static class RevitCommandDeadlineTests
             : (System.Text.RegularExpressions.Regex.Matches(stated, @"\bCommentOver\s*\(").Count == 2 ? "" : "StatedCommentProblems does not call CommentOver twice; ")
                 + (walks ? "StatedCommentProblems walks the comment lines itself (lines[start - 1]); " : "")
                 + (Readers("static string WindowsPositionProblem(") == 1 ? "" : "WindowsPositionProblem does not read its comment through one CommentOver call; ")
-                + (Readers("static void FormatClauseCaller(") >= 1 ? "" : "FormatClauseCaller does not read the 'intentional' comment through CommentOver; ")
+                + (Readers("static void FormatClauseCaller(") - Readers("static string TailPointerProblems(") == 1 && Readers("static string TailPointerProblems(") == 1
+                    ? "" : "FormatClauseCaller does not read the 'intentional' comment through exactly one CommentOver call (its TailPointerProblems local function through one more); ")
                 + (fileWalks == 1 && ownWalk ? "" : N(fileWalks) + " comment walks (lines[start - 1]) in the file, not CommentOver's one");
     }
 
@@ -1768,7 +1807,11 @@ internal static class RevitCommandDeadlineTests
             ("a generic comma", "check(Pick<int, string>(1) == 1, \"P1-53 summary self-test: g\", AnnotationSafe(Map<string, List<int>>(d)));\n", "\"P1-53 summary self-test: g\""),
             ("an interpolation alignment", "check($\"{x,5}\" == s, \"P1-53 summary self-test: a\", AnnotationSafe($\"{y,-3}|{f(a, b),4:N2}\"));\n", "\"P1-53 summary self-test: a\""),
             ("a comparison pair (a<b, n, c>d)", "check(a<b, n, c>d);\n", "n"),
-            ("a hole ending a nested literal before its alignment", "check(ok, $\"n {\"x\".Length,5}\", d);\n", ""),
+            // P1-66: the hole ending a nested literal before its alignment splits now; a nested literal holding a quote
+            // of its own is the stated limit, still reported; a literal argument read by member access still separates.
+            ("a hole ending a nested literal before its alignment", "check(ok, $\"n {\"x\".Length,5}\", d);\n", "$\"n {\"x\".Length,5}\""),
+            ("a hole whose nested literal holds a quote of its own", "check(ok, $\"n {\"a\\\"b\".Length,5}\", d);\n", ""),
+            ("a literal argument read by member access", "check(ok, \"s\".Length, d);\n", "\"s\".Length"),
             ("an unclosed call", "check(ok, \"n\", d;\n", ""),
         };
         foreach (var (splitLabel, splitSource, splitName) in splitCopies)
@@ -1806,6 +1849,36 @@ internal static class RevitCommandDeadlineTests
 
         var p165Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-65");
         check(p165Header.Length == 0, "P1-65 stated pins: the file header has a '//   P1-65: ' line", p165Header);
+
+        // ---- P1-66: details pin follow-ups ----
+        // CheckCalls counts its call lines in one pass (LinePassProblems); the lines stay 1-based and right for several
+        // calls on one line and after a blank line. Planted copies: the P1-65 per-call count from the start of the
+        // source, and a cursor reset before each call, both red.
+        var lineSample = CheckCalls("check(a, \"n\", d);\n\ncheck(b, \"m\", e); check(c, \"o\", f);\n").Select(call => call.Line).ToArray();
+        check(lineSample.SequenceEqual(new[] { 1, 3, 3 }), "P1-66 check call lines self-test: three calls read at lines 1, 3 and 3",
+            string.Join(", ", lineSample.Select(at => N(at))));
+        var linePass = self.Length == 0 ? "not read" : LinePassProblems(self);
+        check(linePass.Length == 0, "P1-66 check call lines: CheckCalls counts its call lines in one pass over the source", linePass);
+        const string LineCursor = "for (; lineAt < call.Index; " + "lineAt++) if (mask[lineAt] == '\\n') line++;";
+        var plantedRecounts = new (string Label, string Source)[]
+        {
+            ("a per-call count from the start of the source", self.Replace(LineCursor, "var line = 1 + mask.Take(" + "call.Index).Count(ch => ch == '\\n');", StringComparison.Ordinal)),
+            ("a cursor reset before each call", self.Replace(LineCursor, "lineAt = 0; line = 1;\n            " + LineCursor, StringComparison.Ordinal)),
+        };
+        foreach (var (recountLabel, recountSource) in plantedRecounts)
+            check(recountSource != self && LinePassProblems(recountSource).Length > 0,
+                "P1-66 check call lines planted self-test: " + recountLabel + " is flagged",
+                recountSource == self ? "copy not planted" : LinePassProblems(recountSource));
+
+        // The P1-58 'intentional' pin reads its comment through exactly one CommentOver call: a second call planted
+        // beside it reds (P1-65 only asked for at least one).
+        var secondReader = self.Replace("var above = CommentOver(scan, " + "GlobalProbe, whole: true);",
+            "var above = CommentOver(scan, " + "GlobalProbe, whole: true);\n        var again = CommentOver(scan, " + "GlobalProbe);", StringComparison.Ordinal);
+        check(secondReader != self && CommentReaderProblems(secondReader).Contains("FormatClauseCaller", StringComparison.Ordinal),
+            "P1-66 comment reader planted self-test: a second CommentOver call in FormatClauseCaller is flagged",
+            secondReader == self ? "copy not planted" : CommentReaderProblems(secondReader));
+        var p166Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-66");
+        check(p166Header.Length == 0, "P1-66 stated pins: the file header has a '//   P1-66: ' line", p166Header);
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
