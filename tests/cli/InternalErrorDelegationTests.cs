@@ -922,8 +922,10 @@ internal static class InternalErrorDelegationTests
             // anchor; CountNoteSays reads the count note's last ': N.' (so a later sentence after it does not hide it).
             // P3-67: KeysNote reads its anchor inside SectionBounds only (a copy planted before the P3-29 section is not
             // taken; self-test below), and a doubled anchor is planted inside the section, after its start marker.
-            // P3-68: sectionStart (was countSectionStart) is shared: WithPlantedLine plants KeysNote and count-note lines
-            // after it, and the count-note end-anchor self-tests below require the end anchor after it.
+            // P3-68: sectionStart (was countSectionStart) is shared by the KeysNote and count-note self-tests below.
+            // P3-72: sectionStart and WithPlantedLine are defined once, after fileLines (P3-70), above AtMarkerNote;
+            // WithPlantedLine plants KeysNote and count-note lines after sectionStart, and the count-note end-anchor
+            // self-tests below require the end anchor after it.
             const string KeysAnchor = "// P3-57: named limit CliInvocationKeys";
             // P3-72: the comment above KeysAnchor points to sectionStart's and WithPlantedLine's one place (checked here).
             var keysAnchorAt = AnchorInSection(fileLines, "const string KeysAnchor");
