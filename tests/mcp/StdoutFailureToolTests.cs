@@ -392,6 +392,13 @@ internal static class StdoutFailureToolTests
     //      'headers only' width statement: section d's P5-57 and P5-59 lines are at most 125 columns (wrapped, pinned:
     //      the NonCommentLines, Plant, SectionD and SectionDCallers helpers and the P5-57/P5-59 checks); the rest of
     //      section d's code and messages is not width-pinned.
+    //      P5-61: SectionDCallers reads section d as plain text, so a commented-out caller counts too: the == 2 pin
+    //      fails closed on it (self-test: a planted commented-out caller is counted, pinned at 3). JobNames, the P5-59 job
+    //      read, has the P5-51 d limit: it lists only '  <job>:' lines, so a one-line (flow) job is not read, and a
+    //      tab-indented line ends its read, so no job after it is listed (self-tests: a flow job planted beside the P5-51
+    //      comment plant is not listed and the plant check holds; a planted tab-indented job line stops the list). Section
+    //      d's lines over 125 columns outside the four width-pinned ranges are counted and the count pinned (173), not
+    //      wrapped (the check lists them).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -991,6 +998,7 @@ internal static class StdoutFailureToolTests
             // P5-59 a: the P5-51 comment plant sits outside every job block of ci.yml, as the header states: the
             // JobBlock of each job (the "  <job>:" lines under jobs:) on the planted text does not hold the planted
             // line. Self-test: the same line planted under core's first line is held by core's block (P5-51 c rule).
+            // Stated (the P5-51 d limit, P5-61 b): JobNames reads no one-line (flow) job and stops at a tab-indented line.
             static string[] JobNames(string workflow) => workflow.Split('\n').SkipWhile(line => line != "jobs:").Skip(1)
                 .TakeWhile(line => line.Length == 0 || line.StartsWith(' ') || line.StartsWith('#'))
                 .Where(line => line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) && line[2] != ' '
@@ -1045,6 +1053,56 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("SectionD is declared once (pinned)", StringComparison.Ordinal),
                 "P5-59: the P5-41 header states the every-job-block comment-plant read, the SectionD caller count"
                 + " and the P5-57/P5-59 width pin | " + Short(p541));
+
+            // P5-61 a: SectionDCallers reads section d as plain text, so a commented-out caller counts too (fails closed:
+            // the == 2 pin reds on it). Self-test: a planted commented-out caller is counted, pinned at 3.
+            var commentedCaller = sectionD + "\n            // var again = Section" + "D(here);\n";
+            Check(SectionDCallers(sectionD) == 2 && SectionDCallers(commentedCaller) == 3,
+                "P5-61: SectionD caller self-test: a planted commented-out caller (// var again = Section" + "D(here);)"
+                + " is counted (plain text, fails closed), pinned at 3 | planted "
+                + SectionDCallers(commentedCaller).ToString(CultureInfo.InvariantCulture));
+
+            // P5-61 b: the P5-59 a read restates the P5-51 d limit: JobNames lists only "  <job>:" lines, so a one-line
+            // (flow) job is not read (not listed, no block), and a tab-indented line ends its read (no job after it is
+            // listed). Self-tests: a flow job planted beside the P5-51 comment plant is not listed and the plant check
+            // holds; a planted tab-indented job line stops the list.
+            var plantedFlowJob = Plant(plantedComment, PortableLine,
+                "\n  flow-job: { runs-on: ubuntu-latest }\n  ifc-portable:\n");
+            var flowJobs = string.Join(",", JobNames(plantedFlowJob));
+            var tabJobs = string.Join(",", JobNames("jobs:\n  first-job:\n\ttab-job:\n  after-tab:\n"));
+            Check(plantedFlowJob.Length > 0 && flowJobs == string.Join(",", JobNames(ci))
+                && !flowJobs.Contains("flow-job", StringComparison.Ordinal)
+                && BlocksHolding(plantedFlowJob, P551CommentLine).Length == 0 && tabJobs == "first-job",
+                "P5-61: JobNames limit self-test (P5-51 d): a flow job planted beside the P5-51 comment plant is not"
+                + " listed and no job block holds the plant; a tab-indented job line ends the list | "
+                + PlantLabel("flow job", plantedFlowJob) + ": " + flowJobs + " / tab: " + tabJobs);
+
+            // P5-61 c: section d's lines over 125 columns outside the four P5-59 c ranges are counted and the count is
+            // pinned (173, not wrapped): a new wide line outside the ranges, or a wrapped one, changes it.
+            var hereLines = here.Split('\n');
+            var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
+            var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
+            var pinnedRanges = newRanges.Select(range => CommentRange(hereLines, range.First, range.Last)).ToArray();
+            var wideOutside = sectionD.Split('\n').Select((line, index) => (Line: sectionFirst + index, line.Length))
+                .Where(entry => entry.Length > 125
+                    && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
+                .ToArray();
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 173,
+                "P5-61: section d's lines over 125 columns outside the four P5-59 c ranges number 173 (pinned) | ranges "
+                + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
+                    + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
+                + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
+                + Short(string.Join(", ", wideOutside.Select(entry =>
+                    (entry.Line + 1).ToString(CultureInfo.InvariantCulture)))));
+
+            // P5-61 d: the P5-41 header states these rules.
+            Check(p541.Contains("P5-61: SectionDCallers reads section d as plain text, so a commented-out",
+                    StringComparison.Ordinal)
+                && p541.Contains("JobNames, the P5-59 job read, has the P5-51 d limit", StringComparison.Ordinal)
+                && p541.Contains("outside the four width-pinned ranges are counted and the count pinned (173)",
+                    StringComparison.Ordinal),
+                "P5-61: the P5-41 header states the plain-text SectionD caller count, the JobNames flow and tab limit"
+                + " and the pinned count of wide section-d lines | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
