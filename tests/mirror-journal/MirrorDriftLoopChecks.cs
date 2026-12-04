@@ -3629,10 +3629,11 @@ static class MirrorDriftLoopChecks
             kindsName.Replace("DefaultThreadCurrentUICulture, ", ""), kindsName.Replace("Thread.CurrentThread.CurrentCulture and ", ""), kindsName.Replace("'??='", "'+='"),
             kindsName.Replace("'??='", "??="), kindsName.Replace("Thread.CurrentThread.CurrentCulture", "the current thread's CurrentCulture"),
         };
+        // P2-64: split as the plants are, so neither culture-set pattern reads these texts as sets in this file.
         var wanted = new[]
         {
-            "CultureInfo.DefaultThreadCurrentUICulture=", "Thread.CurrentThread.CurrentCulture=", "CultureInfo.CurrentCulture??=", "CultureInfo.CurrentCulture??=",
-            "Thread.CurrentThread.CurrentCulture=",
+            "CultureInfo.DefaultThreadCurrent" + "UICulture=", "Thread.CurrentThread.Current" + "Culture=", "CultureInfo.Current" + "Culture??=", "CultureInfo.Current" + "Culture??=",
+            "Thread.CurrentThread.Current" + "Culture=",
         };
         return altered.Select((x, i) => (MacKindsUnnamed(x, plants), MacKindsNamed(plants, wanted[i]))).ToArray();
     }
