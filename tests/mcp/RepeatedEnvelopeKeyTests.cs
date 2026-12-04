@@ -2693,7 +2693,8 @@ internal static class RepeatedEnvelopeKeyTests
             var foreachHeader = "var at = -1;\n        foreach (var _ in " + "code)\n        {\n            if (++at >= code.Length) break;";
             var laterFor = "for (var i = 0; i < 0; i++) { }\n        return spans;";
             var whileInLoop = plantedInLoop.Replace(forHeader, whileHeader, StringComparison.Ordinal);
-            var foreachInLoop = plantedInLoop.Replace(forHeader + "\n        {", foreachHeader, StringComparison.Ordinal);
+            // P10-86: the header's { is matched across \r?\n (a Windows checkout reads the file with CRLF line ends).
+            var foreachInLoop = System.Text.RegularExpressions.Regex.Replace(plantedInLoop, System.Text.RegularExpressions.Regex.Escape(forHeader) + @"\r?\n[ \t]*\{", foreachHeader);
             var whileHoisted = spansWalker.Replace(forHeader, whileHeader, StringComparison.Ordinal);
             var whileThenFor = whileInLoop.Replace("return spans;", laterFor, StringComparison.Ordinal);
             var loopPlantsDerived = spansWalker.Contains(forHeader, StringComparison.Ordinal) && spansWalker.Contains("return spans;", StringComparison.Ordinal)
