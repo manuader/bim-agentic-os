@@ -1602,12 +1602,16 @@ internal static class GenerateTypologyToolTests
             // are not followed (this file has none).
             // P3-69: the same walk also lists every interpolated (`$"`, `$@"`, `@$"`) and raw (three quotes) literal it opens
             // outside comments and other literals (ReadCode), so "this file has none" is pinned by a source check below.
+            // P3-71: a raw opener followed only by blanks to its line end opens a multi-line raw literal; the next three
+            // quotes read as a raw opener then close it and are not listed (rawOpen), so a multi-line raw literal is
+            // listed once. Its inner lines are still read as code, as stated above.
             static string CommentText(string code) => ReadCode(code).Comments;
             static (string Comments, List<string> Openers) ReadCode(string code)
             {
                 var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
                 var parts = new List<string>();
                 var openers = new List<string>();
+                var rawOpen = false;
                 for (var i = 0; i < text.Length; i++)
                 {
                     var c = text[i];
@@ -1634,7 +1638,13 @@ internal static class GenerateTypologyToolTests
                     else if (c == '"')
                     {
                         var raw = next == '"' && i + 2 < text.Length && text[i + 2] == '"';
-                        if (raw || (i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$'))
+                        var rawCloses = raw && rawOpen;
+                        if (raw)
+                        {
+                            var rawEnd = text.IndexOf('\n', i);
+                            rawOpen = !rawOpen && text[(i + 3)..(rawEnd < 0 ? text.Length : rawEnd)].Trim().Length == 0;
+                        }
+                        if (!rawCloses && (raw || (i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$')))
                             openers.Add((raw ? "raw" : "interpolated") + " at line " + N(text.AsSpan(0, i).Count('\n') + 1));
                         var verbatim = (i > 0 && text[i - 1] == '@') || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@');
                         var j = i + 1;
