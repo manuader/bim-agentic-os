@@ -603,12 +603,11 @@ internal static class DeadlineSourceScan
         // constructor's ')', still no method: the '=' before it), so each call in it counts once, not as a loop.
         // P1-60: the entry asserts what the reading means, the call count and no loop or lambda problem, not the nested
         // block's exact header text (a header reading change that keeps the count still holds; the entry count is 12).
+        // P1-63: Expect with no problem wanted already requires no problem at all (a loop or lambda one included), so the
+        // separate loop-or-lambda filter is folded into it; Expect's detail lists every problem found.
         var initialiser = Read("C", "B", "C.Top();\nstatic class C\n{\n    static void Top()\n    {\n        var o = new P(0) { X = B(), Y = B() };\n    }\n    static int B() => 1;\n}\n");
-        var initialiserExpect = Expect(initialiser, 2, null);
-        var initialiserLoops = initialiser.Problems.Where(found => found.Contains("is in a loop or lambda", StringComparison.Ordinal)).ToArray();
         results.Add(("limit, object initialiser: calls in an object initialiser read as in a nested block, each counted once (no loop or lambda named)",
-            initialiserExpect.Length == 0 && initialiserLoops.Length == 0 ? ""
-                : initialiserExpect + (initialiserLoops.Length == 0 ? "" : "; loop or lambda named: " + string.Join(" | ", initialiserLoops))));
+            Expect(initialiser, 2, null)));
         return results;
     }
 

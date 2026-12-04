@@ -2551,12 +2551,22 @@ internal static class RevitCommandDeadlineTests
     // through CliInputsSummary (T => U ?? typeof(..); U => T) are followed and flagged. The loop ends: names only grows
     // and a name already held adds nothing, so a cycle stops and one that never names CliInputsSummary adds nothing. A
     // short alias name such as T is matched as a bare word, so once such an alias exists a type parameter T next to
-    // reflection on any type is flagged too (fail closed). Stated limits, self-tested as not flagged: a field typed by a
-    // using alias of System.Type (using RT = System.Type; RT T = ..) and a Type[] field are not followed (TypeDeclared
-    // reads the spelled Type or System.Type only).
+    // reflection on any type is flagged too (fail closed). Stated limit, self-tested as not flagged: a Type[] field is not
+    // followed (TypeDeclared reads a Type spelling, not an array of it). P1-63 lifted the P1-60 using-alias limit (below).
+    // P1-63: a using alias of Type (using RT = System.Type; also = Type, = global::System.Type and a global using;
+    // TypeUsingAlias) adds its name to the Type spellings TypeDeclared reads, so a field or property typed RT or RT? is
+    // followed (self-tests); a using alias of another type adds nothing. The walk runs through AliasWalk, bounded by the
+    // masked source's distinct words plus one, so a walk that never settles is named, not left running (planted
+    // non-shrinking pass). A Type[] field in any initialiser form ([..], { .. }, new Type[] { .. }, new[] { .. }) is not
+    // followed (stated, self-tested), and a broken chain (W = X, X unrelated) is not flagged. The stale-wording pin also
+    // reads reworded forms of the lifted limit (StaleAliasReworded).
     static readonly System.Text.RegularExpressions.Regex ReflectionToken = new(@"\b(?:GetMethods?|GetMembers?|GetFields?|InvokeMember|GetRuntimeMethods?|BindingFlags|MethodInfo)\b|\bSystem\s*\.\s*Reflection\b");
     static readonly char[] StatementEnds = { ';', '{', '}' };
-    static readonly System.Text.RegularExpressions.Regex TypeDeclared = new(@"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|readonly|new|volatile|required)\s+)*(?:global\s*::\s*)?(?:System\s*\.\s*)?Type\s*\??\s+(\w+)\s*(?:=>|=(?!=)|$)");
+    static readonly System.Text.RegularExpressions.Regex TypeUsingAlias = new(@"\busing\s+(\w+)\s*=\s*(?:global\s*::\s*)?(?:System\s*\.\s*)?Type\s*;");
+    static System.Text.RegularExpressions.Regex TypeDeclared(IEnumerable<string> aliases) => new(
+        @"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|readonly|new|volatile|required)\s+)*(?:(?:global\s*::\s*)?(?:System\s*\.\s*)?Type"
+        + string.Concat(aliases.Select(alias => "|" + System.Text.RegularExpressions.Regex.Escape(alias)))
+        + @")\s*\??\s+(\w+)\s*(?:=>|=(?!=)|$)");
     static string ReflectionNearSummary(string source)
     {
         var mask = CodeMask(source.ReplaceLineEndings("\n"));
@@ -2571,18 +2581,22 @@ internal static class RevitCommandDeadlineTests
         static System.Text.RegularExpressions.Regex Words(IEnumerable<string> words) =>
             new(@"\b(?:" + string.Join("|", words.Select(System.Text.RegularExpressions.Regex.Escape)) + @")\b");
         var names = new SortedSet<string>(StringComparer.Ordinal) { "CliInputsSummary", "SummaryEscape" };
-        for (var added = true; added;)
+        var typeDeclared = TypeDeclared(TypeUsingAlias.Matches(mask).Select(alias => alias.Groups[1].Value).Distinct(StringComparer.Ordinal));
+        var bound = System.Text.RegularExpressions.Regex.Matches(mask, @"\w+").Select(word => word.Value).Distinct(StringComparer.Ordinal).Count() + 1;
+        var unsettled = AliasWalk(() =>
         {
-            added = false;
+            var added = false;
             foreach (System.Text.RegularExpressions.Match named in Words(names).Matches(mask))
             {
                 var context = DeadlineSourceScan.ContextAt(blocks, named.Index);
                 if (context.Type is null || context.Member is not null) continue;
                 var declaration = DeadlineSourceScan.MemberBlockAt(blocks, named.Index) is { } member ? member.Header : DeadlineSourceScan.Collapsed(Statement(named.Index));
-                var declared = TypeDeclared.Match(declaration);
+                var declared = typeDeclared.Match(declaration);
                 if (declared.Success && names.Add(declared.Groups[1].Value)) added = true;
             }
-        }
+            return added;
+        }, bound);
+        if (unsettled.Length > 0) return "reflection next to CliInputsSummary or SummaryEscape in RevitCommandDeadlineTests.cs not read: " + unsettled;
         var near = Words(names);
         var found = new List<string>();
         foreach (System.Text.RegularExpressions.Match token in ReflectionToken.Matches(mask))
@@ -2595,6 +2609,8 @@ internal static class RevitCommandDeadlineTests
     // StaleAliasWording is the P1-54 one-step limit wording P1-57 lifted. "" when that comment holds none of it.
     const string ReflectionCommentAnchor = "static readonly System.Text.RegularExpressions.Regex ReflectionToken";
     static readonly string[] StaleAliasWording = { "one step only", "a field set from such a field" };
+    // P1-63: a reworded form of the same limit ('only one alias step', 'a single step', 'one-hop'), read case-insensitive.
+    static readonly System.Text.RegularExpressions.Regex StaleAliasReworded = new(@"\b(?:only\s+one|one|a\s+single|single)[\s-]+(?:alias\s+|Type\s+)?(?:step|hop)s?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     // P1-63: the P1-60 alias self-test sources shared by the P1-60 flag checks and the P1-63 bounded-walk checks.
     const string ThreeHopAliases = "\nstatic class G { static readonly Type T = typeof(CliInputsSummary); static readonly Type U = T; static readonly Type V = U; static readonly Type W = V; static object? M() => W.GetMethod(\"Escape\"); }\n";
@@ -2604,7 +2620,8 @@ internal static class RevitCommandDeadlineTests
     {
         var comment = CommentOver(self, ReflectionCommentAnchor);
         if (comment.Length == 0) return "no comment over ReflectionToken";
-        var stale = StaleAliasWording.Where(wording => comment.Contains(wording, StringComparison.Ordinal)).ToArray();
+        var stale = StaleAliasWording.Where(wording => comment.Contains(wording, StringComparison.Ordinal))
+            .Concat(StaleAliasReworded.Matches(comment).Select(reworded => reworded.Value)).ToArray();
         return stale.Length == 0 ? "" : "the comment over ReflectionNearSummary still states the lifted one-step limit ('" + string.Join("', '", stale) + "')";
     }
 
