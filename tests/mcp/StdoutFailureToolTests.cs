@@ -392,6 +392,13 @@ internal static class StdoutFailureToolTests
     //      'headers only' width statement: section d's P5-57 and P5-59 lines are at most 125 columns (wrapped, pinned:
     //      the NonCommentLines, Plant, SectionD and SectionDCallers helpers and the P5-57/P5-59 checks); the rest of
     //      section d's code and messages is not width-pinned.
+    //      P5-61: SectionDCallers reads section d as plain text, so a commented-out caller counts too: the == 2 pin
+    //      fails closed on it (self-test: a planted commented-out caller is counted, pinned at 3). JobNames, the P5-59 job
+    //      read, has the P5-51 d limit: it lists only '  <job>:' lines, so a one-line (flow) job is not read, and a
+    //      tab-indented line ends its read, so no job after it is listed (self-tests: a flow job planted beside the P5-51
+    //      comment plant is not listed and the plant check holds; a planted tab-indented job line stops the list). Section
+    //      d's lines over 125 columns outside the four width-pinned ranges are counted and the count pinned (173), not
+    //      wrapped (the check lists them).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
