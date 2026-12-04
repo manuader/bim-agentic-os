@@ -2744,7 +2744,77 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (expected True), a real for loop there: " + realFirstHoisted + " (expected False); the foreach plant assigns its iteration variable: " + iterationAssigned
                 + " (expected False); the floor-gate condition's own count: " + floorGates.ToString(CultureInfo.InvariantCulture) + " (expected 1), planted: "
                 + plantedGateCount.ToString(CultureInfo.InvariantCulture) + " (expected 2)");
-            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            // P10-88: the delegate text itself in a string literal before the hoisted line is not a build: Hoisted counts the
+            // one build outside literals and passes (planted; the plant holds the text twice). A loop keyword inside an
+            // interpolated literal's hole is read as literal text: LiteralSpans (CodeOf's grammar) spans an interpolated
+            // literal whole, holes included, so a loop in a hole (a lambda's loop there, not LiteralSpans' own walk) does not
+            // move the loop start; stated and planted: that plant passes Hoisted. A quoted literal inside a hole ends the
+            // literal there (the LiteralSamples limit), so the hole plant holds no quote in its hole.
+            var delegateLiteral = "var note = \"" + delegateText + "\";\n        ";
+            var holeLoop = "var note = $\"{new Func<int>(() => { while" + " (false) { } return 0; })()}\";\n        ";
+            var delegateLiteralFirst = spansWalker.Replace(hoistedLine, delegateLiteral + hoistedLine, StringComparison.Ordinal);
+            var holeLoopFirst = spansWalker.Replace(hoistedLine, holeLoop + hoistedLine, StringComparison.Ordinal);
+            // P10-88: no plant depends on LF-only text. Plants derives every plant above again from a walker text; it is
+            // pinned equal to the plants above on the real body (one derivation), then run on an LF copy and a CRLF copy of
+            // the real body (whatever the checkout's line ends): each plant differs from the text it is derived from and
+            // Hoisted reads it as expected on both copies. The plants' search keys are one line each (the foreach header's
+            // { is matched across \r?\n by a regex); the text they insert is LF, read by Hoisted only.
+            string[] Plants(string walker)
+            {
+                var inLoop = walker.Replace(hoistedLine, "", StringComparison.Ordinal).Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
+                var whileIn = inLoop.Replace(forHeader, whileHeader, StringComparison.Ordinal);
+                return new[]
+                {
+                    inLoop,
+                    walker.Replace(loopEnd, loopBuilt, StringComparison.Ordinal),
+                    whileIn,
+                    System.Text.RegularExpressions.Regex.Replace(inLoop, System.Text.RegularExpressions.Regex.Escape(forHeader) + @"\r?\n[ \t]*\{", foreachHeader),
+                    walker.Replace(forHeader, whileHeader, StringComparison.Ordinal),
+                    whileIn.Replace("return spans;", laterFor, StringComparison.Ordinal),
+                    inLoop.Replace(forHeader, doHeader, StringComparison.Ordinal).Replace("return spans;", doTail, StringComparison.Ordinal),
+                    walker.Replace(forHeader, doHeader, StringComparison.Ordinal).Replace("return spans;", doTail, StringComparison.Ordinal),
+                    walker.Replace(hoistedLine, commentLoop + hoistedLine, StringComparison.Ordinal),
+                    walker.Replace(hoistedLine, stringLoop + hoistedLine, StringComparison.Ordinal),
+                    walker.Replace(hoistedLine, realLoop + hoistedLine, StringComparison.Ordinal),
+                    walker.Replace(hoistedLine, delegateLiteral + hoistedLine, StringComparison.Ordinal),
+                    walker.Replace(hoistedLine, holeLoop + hoistedLine, StringComparison.Ordinal),
+                };
+            }
+            var plantNames = new[] { "in loop", "twice", "while in", "foreach in", "while before", "while then for", "do in", "do before", "comment", "string", "real for", "delegate literal", "hole loop" };
+            var plantExpected = new[] { false, false, false, false, true, false, false, true, true, true, false, true, true };
+            // the plant each one is derived from (-1: the walker itself)
+            var plantBase = new[] { -1, -1, 0, 0, -1, 2, 0, -1, -1, -1, -1, -1, -1 };
+            var ownPlants = new[] { plantedInLoop, plantedTwice, whileInLoop, foreachInLoop, whileHoisted, whileThenFor, doInLoop, doHoisted, commentFirst, stringFirst, realFirst, delegateLiteralFirst, holeLoopFirst };
+            var lfWalker = spansWalker.Replace("\r\n", "\n", StringComparison.Ordinal);
+            var crlfWalker = lfWalker.Replace("\n", "\r\n", StringComparison.Ordinal);
+            var lfPlants = Plants(lfWalker);
+            var crlfPlants = Plants(crlfWalker);
+            var plantsOneDerivation = Plants(spansWalker).SequenceEqual(ownPlants);
+            var keysOneLine = new[] { hoistedLine, loopEnd, forHeader, "return spans;" }.All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
+            var lineEndWrong = new List<string>();
+            for (var plantIndex = 0; plantIndex < plantNames.Length; plantIndex++)
+            {
+                var lfFrom = plantBase[plantIndex] < 0 ? lfWalker : lfPlants[plantBase[plantIndex]];
+                var crlfFrom = plantBase[plantIndex] < 0 ? crlfWalker : crlfPlants[plantBase[plantIndex]];
+                var lfRead = Hoisted(lfPlants[plantIndex]);
+                var crlfRead = Hoisted(crlfPlants[plantIndex]);
+                if (lfPlants[plantIndex] == lfFrom || crlfPlants[plantIndex] == crlfFrom || lfRead != plantExpected[plantIndex] || crlfRead != plantExpected[plantIndex])
+                    lineEndWrong.Add(plantNames[plantIndex] + " (LF " + lfRead + ", CRLF " + crlfRead + ", expected " + plantExpected[plantIndex] + ")");
+            }
+            // P10-88: the P10-86 plant comment's wording: the foreach plant declares a local named _ (not a discard) and the
+            // while and do plants are stated as non-terminating text (pinned on this file's text).
+            var wordingOk = ownSource.Contains("plant declares a " + "local named _", StringComparison.Ordinal) && !ownSource.Contains("iterates a " + "discard", StringComparison.Ordinal)
+                && ownSource.Contains("plants are " + "non-terminating text", StringComparison.Ordinal);
+            var p1088Derived = DelegateBuilt(delegateLiteralFirst) == 2 && holeLoopFirst.Contains(holeLoop, StringComparison.Ordinal) && holeLoopFirst != spansWalker
+                && lfWalker.IndexOf('\r', StringComparison.Ordinal) < 0 && crlfWalker.Contains("\r\n", StringComparison.Ordinal) && lfWalker.Contains('\n', StringComparison.Ordinal);
+            var delegateLiteralHoisted = Hoisted(delegateLiteralFirst);
+            var holeLoopHoisted = Hoisted(holeLoopFirst);
+            var p1088Ok = p1088Derived && delegateLiteralHoisted && holeLoopHoisted && plantsOneDerivation && keysOneLine && lineEndWrong.Count == 0 && wordingOk;
+            selfTest.Add((p1088Ok ? "ok" : "FAIL") + " P10-88 (derived from the real text: " + p1088Derived + "): the delegate text in a string literal before the hoisted line: "
+                + delegateLiteralHoisted + " (expected True); a loop keyword in an interpolated literal's hole: " + holeLoopHoisted + " (expected True, a hole read as literal text); "
+                + plantNames.Length.ToString(CultureInfo.InvariantCulture) + " plants derived once: " + plantsOneDerivation + " (expected True), one-line search keys: " + keysOneLine
+                + " (expected True), on LF and CRLF copies wrong: " + string.Join(" ; ", lineEndWrong) + " (expected none); the plant comment wording: " + wordingOk + " (expected True)");
+            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
@@ -2769,7 +2839,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
-                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok,
+                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2788,7 +2858,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + " one floor gate, an abstract signature's MethodBody"
                 + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate fails the one-gate condition"
                 + "; P10-84: one floor-gate condition for the real file and the plant, the hoisted pin on while/foreach loop forms (planted)"
-                + "; P10-86: a do-loop plant, the hoisted pin outside comments and literals (planted), the floor count from the one-gate condition, a foreach plant with no assigned iteration variable | "
+                + "; P10-86: a do-loop plant, the hoisted pin outside comments and literals (planted), the floor count from the one-gate condition, a foreach plant with no assigned iteration variable"
+                + "; P10-88: the delegate text in a literal and a loop in an interpolation hole (planted), every plant derived once and read alike on LF and CRLF copies, the plant comment wording | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
