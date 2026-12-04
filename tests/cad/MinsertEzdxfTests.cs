@@ -2227,6 +2227,17 @@ internal static class MinsertEzdxfTests
             // count; an unquoted character may still be a quote, so an unclosed quote reads as before (fail-closed).
             // P6-73: escaped-space limit: a target with a backslash-escaped space (> a\ b exit 0) or a quoted piece that
             // spans a line break is not read, so the exit or return after it is not counted (planted self-tests).
+            // P6-75: escaped-character rule: a backslash and the character after it (not a line break) belong to the
+            // redirection target, so > a\ b exit 0, 2>a\ b\ c exit 0 and >\(a exit 0 count; a backslash right before a line
+            // break (a continued line) is not read, like the P6-73 line-break limit (planted self-test).
+            // P6-75: dollar-quote reading: $"..." and $'...' targets need no rule of their own: the $ is an unquoted
+            // character and the quotes after it a quoted piece; an escaped quote inside (2>$'a\'b c' exit 0) is read by
+            // taking the quote characters as unquoted ones (planted self-tests).
+            // P6-75: quoted separator reading: a ;, &, pipe or ( inside a quoted target is read like P6-71 echo text
+            // (fail-closed): > "a; exit" b counts the quoted exit or return, while > "a; exit" exit 0 counts one per word,
+            // the target being read whole first (planted self-tests, counts pinned).
+            // P6-75: one helper: Misread holds the read and not-read expectations, so the P6-71 and P6-73 checks share the
+            // P6-71 redirected and notRedirected lists through it instead of rebuilding them (code-lines pin).
             static int BodyWords(string body, string word) =>
                 System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^ \\t\\n;&|()<>])+[ \\t]+)*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
@@ -2541,6 +2552,30 @@ internal static class MinsertEzdxfTests
                 "justified: generator: P6-73 exit or return after a quoted redirection target is read, the escaped-space and line-break limits are stated, and the P6-71 redirection plants keep their counts",
                 "P6-73 quoted targets misread " + string.Join(" | ", quotedMissed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
                 + "; P6-71 counts kept " + p671Kept + "; comments missing " + string.Join(" | ", p673ProseAbsent));
+            // P6-75: escaped characters in a target are read, $"..." and $'...' targets are read, separators inside a quoted
+            // target have their counts pinned, the P6-73 escaped-space plant moved out of the limits, and the P6-71
+            // expectations are shared through one helper (code lines).
+            string[] escapedTargets = { "> a\\ b exit 0\n", "2>a\\ b\\ c exit 0\n", "> a\\;b exit 0\n", ">\\(a exit 0\n" };
+            string[] escapedNotRead = { "a > a\\ b exit 0\n", "> a\\\nb exit 0\n" };
+            string[] dollarTargets = { "> $\"a b\" exit 0\n", "> $'a b' exit 0\n", "2>$'a\\'b c' exit 0\n", ">\"a\\\" b\" exit 0\n", "a; >$'x;y' exit 0\n" };
+            string[] dollarNotRead = { "a > $'a b' exit 0\n", "a > $\"a b\" exit 0\n" };
+            string[] separatorTargets =
+            {
+                ">\"a; exit\" exit 0\n", ">'a & exit' exit 0\n", ">\"a | exit\" exit 0\n", ">'(exit' exit 0\n",
+                ">\"a; exit\" b\n", ">'a & exit' b\n", ">\"a | exit\" b\n", ">'(exit' b\n",
+            };
+            var p675Missed = escapedTargets.Concat(dollarTargets).Concat(separatorTargets).Where(q => BothWords(q) != 2)
+                .Concat(escapedNotRead.Concat(dollarNotRead).Where(q => BothWords(q) != 0)).ToList();
+            var limitMoved = !quotedLimits.Contains(escapedTargets[0]) && quotedLimits.Length == 1;
+            var inlineExpectations = Occurs(CodeLines(source), "redirected" + ".All(") + Occurs(CodeLines(source), "notRedirected" + ".Where(");
+            var helperUses = Occurs(CodeLines(source), "Misread(redirected, " + "notRedirected)");
+            string[] p675Prose = { "P6-75: escaped-character " + "rule: ", "P6-75: dollar-quote " + "reading: ", "P6-75: quoted separator " + "reading: ", "P6-75: one " + "helper: " };
+            var p675ProseAbsent = p675Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(p675Missed.Count == 0 && limitMoved && inlineExpectations == 0 && helperUses == 2 && p675ProseAbsent.Count == 0,
+                "justified: generator: P6-75 escaped characters and $-quoted targets are read, quoted separators are counted fail-closed, and the P6-71 redirection expectations are shared through one helper",
+                "P6-75 targets misread " + string.Join(" | ", p675Missed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
+                + "; P6-73 escaped-space plant moved " + limitMoved + "; inline expectations " + inlineExpectations.ToString(CultureInfo.InvariantCulture)
+                + "; helper uses " + helperUses.ToString(CultureInfo.InvariantCulture) + "; comments missing " + string.Join(" | ", p675ProseAbsent));
         }
         catch (Exception error)
         {
