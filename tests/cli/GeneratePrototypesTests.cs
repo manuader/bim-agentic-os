@@ -5508,13 +5508,14 @@ internal static class GeneratePrototypesTests
         const string BulletStopLine = "static int BulletStop(";
         const string TestLinesLine = "var testLines = File.ReadAllLines(";
         const string CommentAboveLine = "static (int From, int At, string Block, string Problem) CommentAbove(";
-        foreach (var (p774Name, p774Line, statement) in new[]
+        var p774Statements = new[]
         {
             ("the (ak) width note above testLines", TestLinesLine, "124 characters is a limit of this block only"),
             ("the note above BulletStop", BulletStopLine, "a - inside the text-match limit's own text cuts its span early"),
             ("the note above BulletStop", BulletStopLine, "the bullet stop is computed for the last anchor only"),
             ("the (ak) width note above testLines", TestLinesLine, "the historical mark counts only on the same line"),
-        })
+        };
+        foreach (var (p774Name, p774Line, statement) in p774Statements)
         {
             var (p774From, p774At, p774Block, p774Problem) = CommentAbove(testLines, p774Line);
             Check(p774Problem.Length == 0 && p774Block.Contains(statement, StringComparison.Ordinal),
@@ -5562,6 +5563,128 @@ internal static class GeneratePrototypesTests
             var p774Code = Mutate(tests, (LastBranchCall, p774Replacement));
             var (p774Ok, p774Detail) = p774Code is null ? (true, "plant not applied") : BulletStopPin(p774Code);
             Check(p774Code is not null && !p774Ok, "P7-74 bullet-stop pin self-test: " + p774Label + " in LimitProblems fails the pin", p774Detail);
+        }
+        // P7-76: a bullet-stop plant in LimitProblems' first branches (the next-anchor stop of the conditional, the
+        // not-found branch) fails the pin too; an identifier merely containing Regex is no inline Regex and passes it.
+        const string NextAnchorStop = @"\?\s*note\s*\.\s*IndexOf\s*\(\s*anchors\s*\[\s*k\s*\+\s*1\s*\]\s*\.\s*Item1\s*,\s*StringComparison\s*\.\s*Ordinal\s*\)";
+        const string NotFoundBranch = @"problems\s*\.\s*Add\s*\(\s*\(\s*anchor\s*,\s*LimitNotFound\s*\)\s*\)\s*;";
+        foreach (var (p776bLabel, p776bEdits, p776bPasses) in new (string, (string Pattern, string Replacement)[], bool)[]
+        {
+            ("the bullet stop moved to the next-anchor branch", new[] { (NextAnchorStop, "? BulletStop(note, at)"), (LastBranchCall, ": note.Length;") }, false),
+            ("a BulletStop call copied into the next-anchor branch", new[] { (NextAnchorStop, "? BulletStop(note, at)") }, false),
+            ("an inline Regex in the next-anchor branch", new[] { (NextAnchorStop, "? System.Text.RegularExpressions.Regex.Match(note[at..], \"x\").Index") }, false),
+            ("a BulletStop call in the not-found branch", new[] { (NotFoundBranch, "problems.Add((anchor, LimitNotFound)); var early = BulletStop(note, at);") }, false),
+            ("an identifier merely containing Regex beside the call", new[] { (LastBranchCall, ": BulletStop(note, at); var noRegexStop = note.Length;") }, true),
+        })
+        {
+            var p776bCode = Mutate(tests, p776bEdits);
+            var (p776bOk, p776bDetail) = p776bCode is null ? (!p776bPasses, "plant not applied") : BulletStopPin(p776bCode);
+            Check(p776bCode is not null && p776bOk == p776bPasses,
+                "P7-76 bullet-stop pin self-test: " + p776bLabel + " in LimitProblems " + (p776bPasses ? "passes" : "fails") + " the pin", p776bDetail);
+        }
+        // P7-76: CommentAbove's failure paths, planted on copies of the file's lines around the BulletStop code line: the
+        // code line removed is reported not found, the code line doubled is reported found more than once; the stated
+        // limit is pinned: with a blank line inside the note, a statement above it is no longer read, one below it is.
+        var p776fAt = Array.FindIndex(testLines, l => l.TrimStart().StartsWith(BulletStopLine, StringComparison.Ordinal));
+        var (p776fFrom, _, p776fNote, _) = CommentAbove(testLines, BulletStopLine);
+        const string P776Statement = "a - inside the text-match limit's own text cuts its span early";
+        Check(p776fAt >= 0 && p776fFrom < p776fAt && p776fNote.Contains(P776Statement, StringComparison.Ordinal),
+            "P7-76 CommentAbove self-tests find the BulletStop code line and its note", "line " + p776fAt.ToString(CultureInfo.InvariantCulture));
+        if (p776fAt >= 0 && p776fFrom < p776fAt)
+        {
+            var p776fRest = "        // " + p776fNote.Replace(P776Statement, "", StringComparison.Ordinal);
+            var p776fMoved = testLines[..p776fFrom].Append("        // " + P776Statement + ".").Append("").Append(p776fRest).Concat(testLines[p776fAt..]).ToArray();
+            var p776fBelow = testLines[..p776fFrom].Append(p776fRest).Append("").Append("        // " + P776Statement + ".").Concat(testLines[p776fAt..]).ToArray();
+            foreach (var (p776fLabel, p776fLines, p776fWant, p776fRead) in new (string, string[], string, bool)[]
+            {
+                ("the code line removed", testLines.Where((_, i) => i != p776fAt).ToArray(), "code line (" + BulletStopLine + ") not found", false),
+                ("the code line found twice", testLines[..(p776fAt + 1)].Concat(testLines[p776fAt..]).ToArray(),
+                    "code line (" + BulletStopLine + ") found more than once", false),
+                ("the statement moved above a blank line inside its note (stated limit)", p776fMoved, "", false),
+                ("the statement below a blank line inside its note, next to the code line", p776fBelow, "", true),
+            })
+            {
+                var (_, _, p776fBlock, p776fProblem) = CommentAbove(p776fLines, BulletStopLine);
+                var p776fIsRead = p776fProblem.Length == 0 && p776fBlock.Contains(P776Statement, StringComparison.Ordinal);
+                Check(p776fProblem == p776fWant && p776fIsRead == p776fRead, "P7-76 CommentAbove self-test: " + p776fLabel + " gives "
+                    + (p776fWant.Length == 0 ? "no problem" : "(" + p776fWant + ")") + ", the statement " + (p776fRead ? "read" : "not read"),
+                    "problem [" + p776fProblem + "], read " + p776fIsRead);
+            }
+        }
+        const string P776BlankLimit = "a statement moved above a blank line inside its note (away from its code line) is no longer read";
+        var (_, _, p776kNote, p776kProblem) = CommentAbove(testLines, CommentAboveLine);
+        Check(p776kProblem.Length == 0 && p776kNote.Contains(P776BlankLimit, StringComparison.Ordinal),
+            "P7-76 the note above CommentAbove states its limit: " + P776BlankLimit, p776kProblem);
+        // P7-76: each block-scoped statement check also fails on a planted copy that removes only the statement's sentence
+        // (its clause, ClauseAround) and keeps the rest of the block: the block's other statement is still read there.
+        foreach (var (p776sName, p776sLine, p776sStatement) in p774Statements)
+        {
+            var (p776sFrom, p776sAt, p776sBlock, p776sProblem) = CommentAbove(testLines, p776sLine);
+            var p776sIndex = p776sBlock.IndexOf(p776sStatement, StringComparison.Ordinal);
+            if (p776sProblem.Length > 0 || p776sIndex < 0)
+            {
+                Check(false, "P7-76 sentence-removal self-test: " + p776sName + " holds (" + p776sStatement + ")", p776sProblem);
+                continue;
+            }
+            var p776sSentence = ClauseAround(p776sBlock, p776sIndex, p776sIndex + p776sStatement.Length);
+            var p776sRest = p776sBlock.Replace(p776sSentence, " ", StringComparison.Ordinal).Trim();
+            var p776sPlanted = new[] { "// " + p776sStatement }.Concat(testLines[..p776sFrom]).Append("        // " + p776sRest)
+                .Concat(testLines[p776sAt..]).ToArray();
+            var (_, _, p776sPlantedBlock, p776sPlantedProblem) = CommentAbove(p776sPlanted, p776sLine);
+            var p776sOthers = p774Statements.Where(s => s.Item2 == p776sLine && s.Item3 != p776sStatement).Select(s => s.Item3).ToList();
+            var p776sKept = p776sOthers.Count > 0 && p776sOthers.All(o => p776sPlantedBlock.Contains(o, StringComparison.Ordinal));
+            Check(p776sPlantedProblem.Length == 0 && p776sPlantedBlock == p776sRest && !p776sPlantedBlock.Contains(p776sStatement, StringComparison.Ordinal)
+                && p776sKept && p776sSentence.Length < p776sBlock.Length,
+                "P7-76 sentence-removal self-test: " + p776sName + " with only the sentence of (" + p776sStatement + ") removed fails, the rest still read",
+                "sentence [" + p776sSentence + "], block [" + p776sPlantedBlock + "] " + p776sPlantedProblem + ", others kept " + p776sKept);
+        }
+        // P7-76: the (ak) block choice is stated in the note above CommentAbove, and the P7-67 (ak) intro comment (above
+        // readingsBody) holds neither (ak) statement, which is why the width note above testLines is the block read.
+        const string P776AkChoice = "the (ak) statements are read from the width note above testLines, not from the P7-67 (ak) intro comment";
+        Check(p776kProblem.Length == 0 && p776kNote.Contains(P776AkChoice, StringComparison.Ordinal),
+            "P7-76 the note above CommentAbove states the (ak) block choice: " + P776AkChoice, p776kProblem);
+        var (_, _, p776kIntro, p776kIntroProblem) = CommentAbove(testLines, "var readingsBody = ");
+        var p776kHeld = p774Statements.Where(s => s.Item2 == TestLinesLine && p776kIntro.Contains(s.Item3, StringComparison.Ordinal)).Count();
+        Check(p776kIntroProblem.Length == 0 && p776kIntro.Contains("P7-67 (ak)", StringComparison.Ordinal) && p776kHeld == 0,
+            "P7-76 the P7-67 (ak) intro comment above readingsBody holds neither (ak) statement",
+            p776kIntroProblem + " held " + p776kHeld.ToString(CultureInfo.InvariantCulture));
+        // P7-76: the header list and the section 16 list keep their entries in order (P7-74 after P7-73 and P7-76 after
+        // P7-74 in both; the section entry ap. after ao., aq. after ap.); a copy with two entries swapped fails (planted).
+        static string EntryOrder(string[] lines, string[] starts)
+        {
+            var last = -1;
+            foreach (var start in starts)
+            {
+                var at = Array.FindIndex(lines, l => l.StartsWith(start, StringComparison.Ordinal));
+                if (at < 0) return "(" + start + ") not found";
+                if (at <= last) return "(" + start + ") is not after the entry before it";
+                last = at;
+            }
+            return "";
+        }
+        var p776oLists = new (string Name, string[] Starts)[]
+        {
+            ("the header list", new[] { "//      P7-73:", "//      P7-74:", "//      P7-76:" }),
+            ("the section 16 list", new[] { "    //   P7-73:", "    //   ao. ", "    //   P7-74:", "    //   ap. ", "    //   P7-76:", "    //   aq. " }),
+        };
+        foreach (var (p776oName, p776oStarts) in p776oLists)
+        {
+            var p776oProblem = EntryOrder(testLines, p776oStarts);
+            Check(p776oProblem.Length == 0, "P7-76 " + p776oName + " names its entries in order (" + string.Join(", ", p776oStarts.Select(s => s.Trim())) + ")",
+                p776oProblem);
+        }
+        foreach (var (p776oName, p776oFirst, p776oSecond, p776oStarts) in new[]
+        {
+            ("the header list with P7-73 and P7-74 swapped", "//      P7-73:", "//      P7-74:", p776oLists[0].Starts),
+            ("the section 16 list with ao. and ap. swapped", "    //   ao. ", "    //   ap. ", p776oLists[1].Starts),
+        })
+        {
+            var p776oSwapped = (string[])testLines.Clone();
+            var p776oA = Array.FindIndex(p776oSwapped, l => l.StartsWith(p776oFirst, StringComparison.Ordinal));
+            var p776oB = Array.FindIndex(p776oSwapped, l => l.StartsWith(p776oSecond, StringComparison.Ordinal));
+            if (p776oA >= 0 && p776oB >= 0) (p776oSwapped[p776oA], p776oSwapped[p776oB]) = (p776oSwapped[p776oB], p776oSwapped[p776oA]);
+            var p776oProblem = EntryOrder(p776oSwapped, p776oStarts);
+            Check(p776oA >= 0 && p776oB >= 0 && p776oProblem.Length > 0, "P7-76 entry-order self-test: " + p776oName + " fails", p776oProblem);
         }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
