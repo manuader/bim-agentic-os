@@ -793,24 +793,26 @@ internal static class InternalErrorDelegationTests
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
                 if (missing.Length > 0)
                     return (false, missing);
-                var at = Enumerable.Range(start, end - start).Where(i => lines[i].TrimStart().StartsWith(AtMarkerDeclaration, StringComparison.Ordinal)).ToArray();
+                var at = Enumerable.Range(start, end - start).Where(i => AtMarker(lines[i], AtMarkerDeclaration)).ToArray();
                 if (at.Length != 1)
                     return (false, "[" + AtMarkerDeclaration + "] found " + at.Length.ToString(CultureInfo.InvariantCulture) + " times");
                 var first = at[0];
                 while (first > start && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
                     first--;
                 var text = string.Join(" ", lines[first..at[0]].Select(l => l.Trim().TrimStart('/').Trim()));
-                return (text.Contains(AtMarkerStopNote, StringComparison.Ordinal) && !text.Contains(StaleAtMarkerWording, StringComparison.Ordinal), text);
+                var stale = text.Contains(StaleAtMarkerWording, StringComparison.Ordinal)
+                    || System.Text.RegularExpressions.Regex.IsMatch(text, @"\balways\s+refuse", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                return (text.Contains(AtMarkerStopNote, StringComparison.Ordinal) && !stale, text);
             }
             var atMarkerNote = AtMarkerNote(fileLines);
             Check(atMarkerNote.Ok,
                 "P3-29 seam hygiene: the comment above [" + AtMarkerDeclaration + "] says [" + AtMarkerStopNote + "] and not [" + StaleAtMarkerWording + "]", atMarkerNote.Text);
             static string[] AboveDeclaration(string[] lines, string line)
             {
-                var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(AtMarkerDeclaration, StringComparison.Ordinal));
+                var at = AnchorInSection(lines, AtMarkerDeclaration);
                 return at < 0 ? lines : lines.Take(at).Append("            " + line).Concat(lines.Skip(at)).ToArray();
             }
-            var atMarkerAt = Array.FindIndex(fileLines, l => l.TrimStart().StartsWith(AtMarkerDeclaration, StringComparison.Ordinal));
+            var atMarkerAt = AnchorInSection(fileLines, AtMarkerDeclaration);
             var staleNoteCopy = AboveDeclaration(fileLines, "// P3-65: AtMarker's boundary also " + StaleAtMarkerWording + ".");
             Check(atMarkerAt >= 0 && !AtMarkerNote(staleNoteCopy).Ok,
                 "P3-29 seam hygiene self-test: the AtMarker comment check fails on a copy of this file with [" + StaleAtMarkerWording + "] planted above [" + AtMarkerDeclaration + "]",
