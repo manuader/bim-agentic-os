@@ -869,40 +869,134 @@ internal static class TwiceReadToolTests
             // (not the killed child's id); the real-process Win32Exception path is checked on Windows (a listed process
             // whose exit cannot be read is read as not gone) and stated unobservable on Linux and macOS with its reason;
             // oracle 16 carries a P5-52 sentence; the four comment-range finders above share one helper, CommentRange.
+            // P5-58: each of these five pins is a function of the source it reads, so it can be run on planted copies.
+            // GATE ORDER (stated, P5-58): this gate's Check throws at the first failing check (tests/mcp/Program.cs), so a
+            // red run names only the first failing pin of the five; the planted self-tests below break one pin per copy
+            // and require that pin to fail and the other four to pass, so each pin is shown red on its own.
             {
-                var cli = thereSource.ReplaceLineEndings("\n");
-                var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
-                var flakeAt = probe.IndexOf("// FLAKE HISTORY (P5-50)", StringComparison.Ordinal);
-                var flakeEnd = flakeAt < 0 ? -1 : probe.IndexOf("const int SettleMilliseconds", flakeAt, StringComparison.Ordinal);
-                var flake = flakeAt < 0 || flakeEnd < 0 ? "" : probe[flakeAt..flakeEnd];
-                var flakeIds = System.Text.RegularExpressions.Regex.Matches(flake, @"\d{8,}").Select(match => match.Value).ToArray();
-                var pinnedFlakeIds = new[] { "46587357811", "46735312174", "46712175907", "46679748192", "46646275910", "46604519946" };
-                Check(flakeIds.SequenceEqual(pinnedFlakeIds) && flake.Contains("P5-52: ", StringComparison.Ordinal) && flake.Contains("pinned", StringComparison.Ordinal),
-                    "P5-52: every run id in the PipeProbe FLAKE HISTORY comment is pinned from tests/mcp (in order, none unpinned) and the comment says so | ids "
-                    + string.Join(" ", flakeIds) + " | " + Short(flake));
-                var plantedArgs = System.Text.RegularExpressions.Regex.Matches(cli, @"ChildGone\(([^,()]+), _ =>").Select(match => match.Groups[1].Value).ToArray();
-                Check(cli.Contains("const int PlantedPid = ", StringComparison.Ordinal) && plantedArgs.Length == 5 && plantedArgs.All(arg => arg == "PlantedPid"),
-                    "P5-52: SkillListTests.cs passes the named constant PlantedPid to every planted-reader ChildGone self-test (five calls, not the killed child's id) | "
-                    + string.Join(", ", plantedArgs));
-                Check(cli.Contains("\"P5-52: on Windows a real process id whose exit cannot be read gives a Win32Exception that ChildGone reads as not gone\"", StringComparison.Ordinal)
-                    && cli.Contains("UNOBSERVABLE (stated, P5-52)", StringComparison.Ordinal) && cli.Contains("const int IdlePid = 0;", StringComparison.Ordinal)
-                    && cli.Contains("ChildGone(candidate, LiveExited, out var candidateSeen)", StringComparison.Ordinal),
-                    "P5-52: SkillListTests.cs checks the real-process Win32Exception path on Windows (a listed process whose exit cannot be read, read as not gone) and states it unobservable on Linux and macOS with the reason");
-                var oracleAt = cli.IndexOf("\n//  16. P5-34 ", StringComparison.Ordinal);
-                var oracleEnd = oracleAt < 0 ? -1 : cli.IndexOf("\n//  17. P5-35 ", oracleAt, StringComparison.Ordinal);
-                var oracle = oracleAt < 0 || oracleEnd < 0 ? "" : cli[oracleAt..oracleEnd];
-                Check(oracle.Contains("P5-52: ", StringComparison.Ordinal) && oracle.Contains("PlantedPid", StringComparison.Ordinal),
-                    "P5-52: tests/cli/SkillListTests.cs oracle 16 carries a P5-52 sentence | " + Short(oracle));
-                var here = hereSource.ReplaceLineEndings("\n");
-                var finders = new[] { "HeaderOf", "TwoDriftCommentOf", "Oracle16Of", "SelectionHeaderOf" };
-                var finderProblems = finders.Where(name =>
+                static string FlakeOf(string cli)
                 {
-                    var body = DeadlineSourceScan.MemberBody(here, "static string " + name + "(string source)", raw: true) ?? "";
-                    return body.Length == 0 || !body.Contains("CommentRange(source, ", StringComparison.Ordinal) || body.Contains("Split(", StringComparison.Ordinal);
-                }).ToArray();
-                Check(DeadlineSourceScan.MemberBody(here, "static string CommentRange(string source, ", raw: true) is { Length: > 0 } && finderProblems.Length == 0,
+                    var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
+                    var flakeAt = probe.IndexOf("// FLAKE HISTORY (P5-50)", StringComparison.Ordinal);
+                    var flakeEnd = flakeAt < 0 ? -1 : probe.IndexOf("const int SettleMilliseconds", flakeAt, StringComparison.Ordinal);
+                    return flakeAt < 0 || flakeEnd < 0 ? "" : probe[flakeAt..flakeEnd];
+                }
+                static string[] FlakeIdsOf(string cli) =>
+                    System.Text.RegularExpressions.Regex.Matches(FlakeOf(cli), @"\d{8,}").Select(match => match.Value).ToArray();
+                static bool FlakePinned(string cli)
+                {
+                    var flake = FlakeOf(cli);
+                    var pinnedFlakeIds = new[] { "46587357811", "46735312174", "46712175907", "46679748192", "46646275910", "46604519946" };
+                    return FlakeIdsOf(cli).SequenceEqual(pinnedFlakeIds) && flake.Contains("P5-52: ", StringComparison.Ordinal) && flake.Contains("pinned", StringComparison.Ordinal);
+                }
+                static string[] PlantedArgsOf(string cli) =>
+                    System.Text.RegularExpressions.Regex.Matches(cli, @"ChildGone\(([^,()]+), _ =>").Select(match => match.Groups[1].Value).ToArray();
+                static bool PlantedPidPinned(string cli) =>
+                    cli.Contains("const int PlantedPid = ", StringComparison.Ordinal) && PlantedArgsOf(cli) is { Length: 5 } plantedArgs && plantedArgs.All(arg => arg == "PlantedPid");
+                static bool RealPathPinned(string cli) =>
+                    cli.Contains("\"P5-52: on Windows a real process id whose exit cannot be read gives a Win32Exception that ChildGone reads as not gone\"", StringComparison.Ordinal)
+                    && cli.Contains("UNOBSERVABLE (stated, P5-52)", StringComparison.Ordinal) && cli.Contains("const int IdlePid = 0;", StringComparison.Ordinal)
+                    && cli.Contains("ChildGone(candidate, LiveExited, out var candidateSeen)", StringComparison.Ordinal);
+                static string OracleOf(string cli)
+                {
+                    var oracleAt = cli.IndexOf("\n//  16. P5-34 ", StringComparison.Ordinal);
+                    var oracleEnd = oracleAt < 0 ? -1 : cli.IndexOf("\n//  17. P5-35 ", oracleAt, StringComparison.Ordinal);
+                    return oracleAt < 0 || oracleEnd < 0 ? "" : cli[oracleAt..oracleEnd];
+                }
+                static bool OraclePinned(string cli) =>
+                    OracleOf(cli) is var oracle && oracle.Contains("P5-52: ", StringComparison.Ordinal) && oracle.Contains("PlantedPid", StringComparison.Ordinal);
+                static string[] FinderProblemsOf(string here) =>
+                    new[] { "HeaderOf", "TwoDriftCommentOf", "Oracle16Of", "SelectionHeaderOf" }.Where(name =>
+                    {
+                        var body = DeadlineSourceScan.MemberBody(here, "static string " + name + "(string source)", raw: true) ?? "";
+                        return body.Length == 0 || !body.Contains("CommentRange(source, ", StringComparison.Ordinal) || body.Contains("Split(", StringComparison.Ordinal);
+                    }).ToArray();
+                static bool FindersPinned(string here) =>
+                    DeadlineSourceScan.MemberBody(here, "static string CommentRange(string source, ", raw: true) is { Length: > 0 } && FinderProblemsOf(here).Length == 0;
+                var cliSource = thereSource.ReplaceLineEndings("\n");
+                var hereText = hereSource.ReplaceLineEndings("\n");
+                Check(FlakePinned(cliSource),
+                    "P5-52: every run id in the PipeProbe FLAKE HISTORY comment is pinned from tests/mcp (in order, none unpinned) and the comment says so | ids "
+                    + string.Join(" ", FlakeIdsOf(cliSource)) + " | " + Short(FlakeOf(cliSource)));
+                Check(PlantedPidPinned(cliSource),
+                    "P5-52: SkillListTests.cs passes the named constant PlantedPid to every planted-reader ChildGone self-test (five calls, not the killed child's id) | "
+                    + string.Join(", ", PlantedArgsOf(cliSource)));
+                Check(RealPathPinned(cliSource),
+                    "P5-52: SkillListTests.cs checks the real-process Win32Exception path on Windows (a listed process whose exit cannot be read, read as not gone) and states it unobservable on Linux and macOS with the reason");
+                Check(OraclePinned(cliSource),
+                    "P5-52: tests/cli/SkillListTests.cs oracle 16 carries a P5-52 sentence | " + Short(OracleOf(cliSource)));
+                Check(FindersPinned(hereText),
                     "P5-52: the four comment-range finders (HeaderOf, TwoDriftCommentOf, Oracle16Of, SelectionHeaderOf) share the one helper CommentRange, no line walk of their own | not sharing: "
-                    + string.Join(", ", finderProblems));
+                    + string.Join(", ", FinderProblemsOf(hereText)));
+                // P5-58: section 16's real-process probe comment (from its P5-52 first line to const int IdlePid = 0;). For id 0
+                // the Win32Exception is .NET's own access-denied (not an OS refusal), the Unix reason is labelled reasoned and
+                // cites the runtime source, and the Windows candidate scan is bounded by the named RealScanBound.
+                static string RealProbeCommentOf(string cliText)
+                {
+                    var commentAt = cliText.IndexOf("// P5-52: the real-process Win32Exception path.", StringComparison.Ordinal);
+                    var commentEnd = commentAt < 0 ? -1 : cliText.IndexOf("const int IdlePid = 0;", commentAt, StringComparison.Ordinal);
+                    return commentAt < 0 || commentEnd < 0 ? "" : cliText[commentAt..commentEnd];
+                }
+                static string RealProbeProblems(string cliText)
+                {
+                    var comment = RealProbeCommentOf(cliText);
+                    var problems = new List<string>();
+                    if (comment.Length == 0) problems.Add("the real-process probe comment is not found");
+                    if (!comment.Contains("P5-58: ", StringComparison.Ordinal)) problems.Add("no P5-58 sentence");
+                    if (!comment.Contains(".NET itself", StringComparison.Ordinal) || !comment.Contains("ERROR_ACCESS_DENIED", StringComparison.Ordinal)
+                        || !comment.Contains("ProcessManager.Windows.cs", StringComparison.Ordinal))
+                        problems.Add("the id 0 Win32Exception is not stated as .NET's own ERROR_ACCESS_DENIED (ProcessManager.Windows.cs)");
+                    if (comment.Contains("refused even for an administrator", StringComparison.Ordinal))
+                        problems.Add("the id 0 refusal is still called an OS refusal ('refused even for an administrator')");
+                    if (!comment.Contains("REASONED (P5-58", StringComparison.Ordinal) || !comment.Contains("ProcessWaitState.Unix.cs", StringComparison.Ordinal))
+                        problems.Add("the Unix UNOBSERVABLE reason is not labelled REASONED (P5-58) with its runtime source ProcessWaitState.Unix.cs");
+                    if (!cliText.Contains("const int RealScanBound = ", StringComparison.Ordinal) || !cliText.Contains(".Take(RealScanBound)", StringComparison.Ordinal)
+                        || !comment.Contains("RealScanBound", StringComparison.Ordinal))
+                        problems.Add("the Windows candidate scan is not bounded by the named RealScanBound (const, .Take(RealScanBound), named in the comment)");
+                    return string.Join("; ", problems);
+                }
+                Check(RealProbeProblems(cliSource).Length == 0,
+                    "P5-58: SkillListTests.cs section 16's real-process probe comment states id 0's Win32Exception as .NET's own access-denied (not an OS refusal), labels the Unix reason REASONED with its runtime source, and the Windows scan is bounded by RealScanBound | "
+                    + RealProbeProblems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
+                var realPlants = new (string Label, string From, string To)[]
+                {
+                    ("id 0 called an OS refusal again", ".NET itself", "the OS"),
+                    ("the Unix reason without its runtime source", "ProcessWaitState.Unix.cs", "the runtime"),
+                    ("the Windows scan unbounded", ".Take(RealScanBound)", ""),
+                };
+                foreach (var (label, plantFrom, plantTo) in realPlants)
+                {
+                    var planted = cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    Check(planted != cliSource && RealProbeProblems(planted).Length > 0,
+                        "P5-58 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged | " + RealProbeProblems(planted));
+                }
+                // P5-58: each P5-52 pin red on its own: one planted copy per pin breaks that pin only; the pin must fail on
+                // it and the other four must still pass (so a red of one is not hidden behind, or caused by, another).
+                var pins = new (string Name, Func<string, string, bool> Pinned)[]
+                {
+                    ("flake history", (c, h) => FlakePinned(c)),
+                    ("PlantedPid", (c, h) => PlantedPidPinned(c)),
+                    ("real path", (c, h) => RealPathPinned(c)),
+                    ("oracle 16", (c, h) => OraclePinned(c)),
+                    ("finders", (c, h) => FindersPinned(h)),
+                };
+                var selectionAnchor = "static string Selection" + "HeaderOf(string source)\n                {\n";
+                var pinPlants = new (string Pin, string Cli, string Here)[]
+                {
+                    ("flake history", cliSource.Replace("test-puente-modelado 409 (46604519946)", "test-puente-modelado 409 (46604519947)", StringComparison.Ordinal), hereText),
+                    ("PlantedPid", cliSource.Replace("ChildGone(Planted" + "Pid, _ => throw new ArgumentException", "ChildGone(killed.Pid, _ => throw new ArgumentException", StringComparison.Ordinal), hereText),
+                    ("real path", cliSource.Replace("UNOBSERVABLE (stated, " + "P5-52)", "UNOBSERVABLE (P5-52)", StringComparison.Ordinal), hereText),
+                    ("oracle 16", cliSource.Replace("//      named constant Planted" + "Pid; the real-process", "//      named constant; the real-process", StringComparison.Ordinal), hereText),
+                    ("finders", cliSource, hereText.Replace(selectionAnchor, selectionAnchor + "                    _ = source.Split('\\n');\n", StringComparison.Ordinal)),
+                };
+                foreach (var (pin, plantedCli, plantedHere) in pinPlants)
+                {
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var red = pins.Where(other => !other.Pinned(plantedCli, plantedHere)).Select(other => other.Name).ToArray();
+                    Check(changed && red.SequenceEqual(new[] { pin }),
+                        "P5-58 self-test: the P5-52 " + pin + " pin alone fails on its planted copy (changed " + changed.ToString(CultureInfo.InvariantCulture)
+                        + ", failing pins: " + string.Join(", ", red) + ")");
+                }
             }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
             {

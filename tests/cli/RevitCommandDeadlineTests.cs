@@ -1848,6 +1848,10 @@ internal static class RevitCommandDeadlineTests
         var unnamed = printers.Replace("tests/cli", "tests/x", StringComparison.Ordinal);
         check(unnamed != printers && NoticePrinterProblems(unnamed).Length > 0,
             "P5-52 self-test: the notice-printer comment with its tests/cli entry taken out is flagged", unnamed);
+        // P5-58: a second plant, the comment with its 'section 16' taken out (tests/cli still named), is flagged too.
+        var unsectioned = printers.Replace("section 16", "section x", StringComparison.Ordinal);
+        check(unsectioned != printers && unsectioned.Contains("tests/cli", StringComparison.Ordinal) && NoticePrinterProblems(unsectioned).Contains("'section 16'", StringComparison.Ordinal),
+            "P5-58 self-test: the notice-printer comment with its 'section 16' taken out (tests/cli kept) is flagged", unsectioned);
     }
 
     // ---- 2g. P1-36: RevitDeadlineTransport has one page seam ----
