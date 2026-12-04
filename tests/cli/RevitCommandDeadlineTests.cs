@@ -72,6 +72,10 @@ using Bim.Core;
 //   P1-62: the P1-59 details pin reads the P1-53/P1-56 check calls (each detail one AnnotationSafe call); check names
 //      write escapes as <pct> (NameProblems); QuoteCut's 80 is a whole number (HardCoded80); StatedCommentProblems
 //      reads its comments through the shared CommentOver (CommentReaderProblems).
+//   P1-63: the reflection alias walk is bounded (AliasWalk, a planted non-shrinking pass is named); a using alias of
+//      System.Type (= Type, = global::System.Type, global using) types a followed field or property; brace and new-array
+//      Type[] initialisers are a stated limit; reworded forms of the lifted alias limit are refused (StaleAliasReworded);
+//      a broken chain and a using alias of another type are controls, not flagged.
 //   P1-65: CheckCalls splits a ',' between generic type arguments or an interpolation alignment ({x,5}) correctly, and
 //      any check( call it cannot split into three arguments is reported (CheckCallProblems), planted; WindowsPositionProblem
 //      and the P1-58 'intentional' pin read through CommentOver, the one comment walk of this file (planted walks red);
@@ -80,6 +84,10 @@ using Bim.Core;
 //      FormatClauseCaller reads the 'intentional' comment through exactly one CommentOver call (a planted second call
 //      reds); a hole ending a nested literal before its alignment ({"x".Length,5}) splits into three arguments, and a
 //      nested literal holding a quote of its own is still reported (stated limit, self-tested).
+//   P1-67: a using alias of a using alias of Type (using RT2 = RT;, either order, several links) is followed
+//      (TypeUsingAliases); the alias walk's bound is the fixed AliasWalkPasses (8; a chain of 7 Type names settles, 8 are
+//      named unsettled, fail closed); StaleAliasReworded's breadth and TypeUsingAlias's file-wide reading (namespace
+//      scope ignored) are stated beside them, planted; the file header lists P1-63.
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2632,14 +2640,37 @@ internal static class RevitCommandDeadlineTests
     // followed (TypeDeclared reads a Type spelling, not an array of it). P1-63 lifted the P1-60 using-alias limit (below).
     // P1-63: a using alias of Type (using RT = System.Type; also = Type, = global::System.Type and a global using;
     // TypeUsingAlias) adds its name to the Type spellings TypeDeclared reads, so a field or property typed RT or RT? is
-    // followed (self-tests); a using alias of another type adds nothing. The walk runs through AliasWalk, bounded by the
-    // masked source's distinct words plus one, so a walk that never settles is named, not left running (planted
-    // non-shrinking pass). A Type[] field in any initialiser form ([..], { .. }, new Type[] { .. }, new[] { .. }) is not
+    // followed (self-tests); a using alias of another type adds nothing. The walk runs through AliasWalk, bounded so
+    // that a walk that never settles is named, not left running (planted non-shrinking pass); P1-67 fixed the bound. A
+    // Type[] field in any initialiser form ([..], { .. }, new Type[] { .. }, new[] { .. }) is not
     // followed (stated, self-tested), and a broken chain (W = X, X unrelated) is not flagged. The stale-wording pin also
     // reads reworded forms of the lifted limit (StaleAliasReworded).
+    // P1-67: a using alias of a using alias of Type (using RT2 = RT; with RT = System.Type, declared in either order,
+    // over several links) is followed too (TypeUsingAliases); a using alias naming no Type alias adds nothing. The walk
+    // is bounded by the fixed AliasWalkPasses (its reason is stated over it), not by the source's distinct words.
     static readonly System.Text.RegularExpressions.Regex ReflectionToken = new(@"\b(?:GetMethods?|GetMembers?|GetFields?|InvokeMember|GetRuntimeMethods?|BindingFlags|MethodInfo)\b|\bSystem\s*\.\s*Reflection\b");
     static readonly char[] StatementEnds = { ';', '{', '}' };
-    static readonly System.Text.RegularExpressions.Regex TypeUsingAlias = new(@"\busing\s+(\w+)\s*=\s*(?:global\s*::\s*)?(?:System\s*\.\s*)?Type\s*;");
+    // P1-67: TypeUsingAlias reads every using alias directive (name, then its target with any global:: dropped) and
+    // TypeUsingAliases keeps the names whose target is Type, System.Type or a name it keeps, until none is added (a
+    // target is a dotted name; a generic target such as List<int> is no directive here). It is read file-wide: namespace
+    // scope is ignored, so a using alias declared inside a namespace block types a field outside it too (fail closed,
+    // planted self-test), and an alias of an alias is followed in whichever order the two directives come.
+    static readonly System.Text.RegularExpressions.Regex TypeUsingAlias = new(@"\busing\s+(\w+)\s*=\s*(?:global\s*::\s*)?(\w+(?:\s*\.\s*\w+)*)\s*;");
+    static string[] TypeUsingAliases(string mask)
+    {
+        var directives = TypeUsingAlias.Matches(mask).Select(directive => (Name: directive.Groups[1].Value, Target: System.Text.RegularExpressions.Regex.Replace(directive.Groups[2].Value, @"\s+", ""))).ToArray();
+        var aliases = new SortedSet<string>(StringComparer.Ordinal);
+        // Each round adds at least one directive's name or stops, so it ends within the number of directives.
+        int held;
+        do
+        {
+            held = aliases.Count;
+            foreach (var (name, target) in directives)
+                if (target is "Type" or "System.Type" || aliases.Contains(target)) aliases.Add(name);
+        }
+        while (aliases.Count > held);
+        return aliases.ToArray();
+    }
     static System.Text.RegularExpressions.Regex TypeDeclared(IEnumerable<string> aliases) => new(
         @"^(?:\[[^\]]*\]\s*)*(?:(?:public|internal|private|protected|static|readonly|new|volatile|required)\s+)*(?:(?:global\s*::\s*)?(?:System\s*\.\s*)?Type"
         + string.Concat(aliases.Select(alias => "|" + System.Text.RegularExpressions.Regex.Escape(alias)))
@@ -2658,8 +2689,7 @@ internal static class RevitCommandDeadlineTests
         static System.Text.RegularExpressions.Regex Words(IEnumerable<string> words) =>
             new(@"\b(?:" + string.Join("|", words.Select(System.Text.RegularExpressions.Regex.Escape)) + @")\b");
         var names = new SortedSet<string>(StringComparer.Ordinal) { "CliInputsSummary", "SummaryEscape" };
-        var typeDeclared = TypeDeclared(TypeUsingAlias.Matches(mask).Select(alias => alias.Groups[1].Value).Distinct(StringComparer.Ordinal));
-        var bound = System.Text.RegularExpressions.Regex.Matches(mask, @"\w+").Select(word => word.Value).Distinct(StringComparer.Ordinal).Count() + 1;
+        var typeDeclared = TypeDeclared(TypeUsingAliases(mask));
         var unsettled = AliasWalk(() =>
         {
             var added = false;
@@ -2672,7 +2702,7 @@ internal static class RevitCommandDeadlineTests
                 if (declared.Success && names.Add(declared.Groups[1].Value)) added = true;
             }
             return added;
-        }, bound);
+        }, AliasWalkPasses);
         if (unsettled.Length > 0) return "reflection next to CliInputsSummary or SummaryEscape in RevitCommandDeadlineTests.cs not read: " + unsettled;
         var near = Words(names);
         var found = new List<string>();
@@ -2687,6 +2717,9 @@ internal static class RevitCommandDeadlineTests
     const string ReflectionCommentAnchor = "static readonly System.Text.RegularExpressions.Regex ReflectionToken";
     static readonly string[] StaleAliasWording = { "one step only", "a field set from such a field" };
     // P1-63: a reworded form of the same limit ('only one alias step', 'a single step', 'one-hop'), read case-insensitive.
+    // P1-67: stated breadth: the regex fails closed: any 'one', 'only one', 'a single' or 'single' then 'step' or 'hop'
+    // (an 'alias' or 'Type' between them allowed) in the comment over ReflectionToken is flagged, in whatever sense, so a
+    // walk pass described there with such a phrase reds too (planted self-test); say 'a further link' there instead.
     static readonly System.Text.RegularExpressions.Regex StaleAliasReworded = new(@"\b(?:only\s+one|one|a\s+single|single)[\s-]+(?:alias\s+|Type\s+)?(?:step|hop)s?\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     // P1-63: the P1-60 alias self-test sources shared by the P1-60 flag checks and the P1-63 bounded-walk checks.
@@ -2704,9 +2737,16 @@ internal static class RevitCommandDeadlineTests
 
     // P1-63: the alias walk's pass bound. pass runs one pass over the source and says whether it added a name; the walk
     // stops at the first pass that adds none, and "" then. A walk still adding after bound passes is named
-    // (AliasWalkUnsettled), never left running: ReflectionNearSummary gives the number of distinct words of the masked
-    // source plus one, more than a settling walk can take (each adding pass adds a new word as a name), so only a pass
+    // (AliasWalkUnsettled), never left running: P1-63 had ReflectionNearSummary give the number of distinct words of the
+    // masked source plus one, more than a settling walk can take (each adding pass adds a new word as a name), so only a pass
     // that reports an addition without one (a non-shrinking copy, self-tested) reaches it.
+    // P1-67: the bound is the fixed AliasWalkPasses, not the distinct words (one regex pass over the whole masked source
+    // per run, for a bound no settling walk of this file comes near). Why 8: Words(names) is built once at the start of
+    // a pass, so each pass follows the chain one link further and a chain of n Type names settles in n + 1 passes; the
+    // deepest planted chain (ThreeHopAliases) has 4 names (5 passes), and 8 leaves room for a chain of 7. A chain of 8 or
+    // more Type names is named unsettled: a problem, fail closed (self-tested); a planted non-settling pass is named after
+    // exactly 8 passes.
+    const int AliasWalkPasses = 8;
     const string AliasWalkUnsettled = "the reflection alias walk did not settle";
     static string AliasWalk(Func<bool> pass, int bound)
     {
@@ -3313,7 +3353,7 @@ internal static class RevitCommandDeadlineTests
         // many passes; a chain of AliasWalkPasses - 1 Type names settles inside it (flagged for its reflection), one of
         // AliasWalkPasses names is named unsettled (fail closed, stated); ReflectionNearSummary passes it (static).
         var passesDeclared = System.Text.RegularExpressions.Regex.Match(StripCode(lf), @"\bconst\s+int\s+AliasWalkPasses\s*=\s*(\d+)\s*;");
-        var walkPasses = passesDeclared.Success ? int.Parse(passesDeclared.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        var walkPasses = passesDeclared.Success ? AliasWalkPasses : 0;
         var nonSettlingCalls = 0;
         var nonSettling = AliasWalk(() => { nonSettlingCalls++; return true; }, walkPasses);
         check(walkPasses is >= 5 and <= 16 && nonSettlingCalls == walkPasses && nonSettling.Contains(AliasWalkUnsettled, StringComparison.Ordinal),
