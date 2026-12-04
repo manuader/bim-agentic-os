@@ -3420,9 +3420,10 @@ static class MirrorDriftLoopChecks
     // right after the property); a self-test plants the two (MacEntryCultureDeconstructions, P2-62) and reads zero.
     // P2-65: warning: the own and wide counts (MacCultureHelpersPinned: three own sets, one more read by the wide
     // pattern) read this file's code with every string literal kept, so an unsplit culture-set literal in a check
-    // name, a detail or a plant text is counted by both pins (a kind-lookup text once was on Windows): split it
-    // before 'Culture', as the plants are. Stated: comment text is stripped first (MacCode) and is not counted by
-    // them; planted, a check name holding one reads one set for each pattern, a comment none.
+    // name, a detail or a plant text is counted by both pins (P2-66: in relay353 the P2-64 kind lookup texts were
+    // counted so and reddened core-windows on the first attempt; split, green in run 47309113459): split it before
+    // 'Culture', as the plants are. Stated: comment text is stripped first (MacCode) and is not counted by them;
+    // planted, a check name holding one reads one set for each pattern, a comment none.
     const string MacOwnCultureSetPattern = @"CultureInfo\.CurrentCulture\s*(?:\?\?)?=(?!=)";
     const string MacEntryCultureSetPattern = @"\b(?:DefaultThread)?Current(?:UI)?Culture\s*(?:\?\?|<<|>>>?|[-+*/%&|^])?=(?![=>])";
 
@@ -3610,7 +3611,8 @@ static class MirrorDriftLoopChecks
     // P2-64: the tag runs a check name ('"static pin' opening its line) spells as a list from P2-60 (the tags joined
     // by ', ' and ' or ' after 'naming') that are not MacCommentTags in order: a list written before a later tag is
     // stale once that tag is listed. A name reading 'P2-60 and later' holds no list and is never stale. P2-65: read
-    // through MacStaleTagRun, so a list after 'names', 'named', 'tagged' or 'tags' is read as well.
+    // through MacStaleTagRun, so a list after 'names', 'named', 'tagged' or 'tags' is read as well. P2-66: and one
+    // opening at a later tag.
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
@@ -3620,24 +3622,30 @@ static class MirrorDriftLoopChecks
             .ToArray();
     }
 
-    // P2-65: the stale tag list run MacStaleTagNames and MacStaleTagComments read: tags from P2-60 joined by ', ',
-    // ' or ' or ' and ' after a naming verb ('naming', 'names', 'named', 'tagged' or 'tags'). Stated: a list after
-    // another verb, or after none, is not read (a tag run heading a block is MacUnlistedTags' to read).
-    const string MacStaleTagRun = @"\b(?:naming|names|named|tagged|tags) P2-60(?:(?:, | or | and )P2-\d+)+";
+    // P2-65: the stale tag list run MacStaleTagNames and MacStaleTagComments read: tags joined by ', ', ' or ' or
+    // ' and ' after a naming verb ('naming', 'names', 'named', 'tagged' or 'tags'). Stated: a list after another
+    // verb, or after none, is not read (a tag run heading a block is MacUnlistedTags' to read).
+    // P2-66: a list opening at any tag from P2-60 on is read, so one opening at P2-61 is stale too; an older list
+    // (P2-59 and below) is not. Stated limit, pinned: a verb-free list or one after another verb ('reads') is not
+    // read, since this file's prose names tag pairs that are no tag list (the P2-61 and P2-62 blocks, the P2-62 and
+    // P2-63 self-tests); reading them would flag that prose.
+    const string MacStaleTagRun = @"\b(?:naming|names|named|tagged|tags) P2-(?:[6-9]\d|[1-9]\d{2,})(?:(?:, | or | and )P2-\d+)+";
 
     // P2-65: the stale tag lists (MacStaleTagRun runs that are not MacCommentTags in order) in the comment blocks of
     // text: consecutive lines whose trimmed text opens with '//', joined by MacCommentText, so a list wrapped across
-    // two comment lines is read whole, as MacStaleTagNames reads check names.
+    // two comment lines is read whole, as MacStaleTagNames reads check names. P2-66: the lines of a multi-line raw
+    // string (MacRawStringLines) are skipped, so a script line that looks like a comment opens no block.
     static string[] MacStaleTagComments(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
         var lines = text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).ToArray();
+        var raw = MacRawStringLines(text);
         var blocks = new List<string>();
         var i = 0;
         while (i < lines.Length)
         {
             var end = i;
-            while (end < lines.Length && lines[end].StartsWith("//", StringComparison.Ordinal)) end++;
+            while (end < lines.Length && !raw[end] && lines[end].StartsWith("//", StringComparison.Ordinal)) end++;
             if (end > i) blocks.Add(MacCommentText(string.Join("\n", lines[i..end])));
             i = Math.Max(end, i + 1);
         }
