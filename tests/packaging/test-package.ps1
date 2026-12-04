@@ -4670,7 +4670,11 @@ try {
             $p457Ast = (Get-P451Parse $p451Script.Text).Ast
             $p457TriesOf = { param($Ast, [string]$Id) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and $n.CatchClauses[0].Body.Extent.Text.Contains('$failures.Add("' + $Id + ' ') }, $true)) }
             $p457Label = @{ 'P4-54' = 'P4-54 read line/inline plant self-test threw: '; 'P4-56' = 'P4-56 executed catch/planted copy self-test threw: ' }
-            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56')) { "$p457Id $(@(& $p457TriesOf $p457Ast $p457Id | Where-Object { $_.CatchClauses[0].Body.Extent.Text.Contains('$failures.Add("' + $p457Label[$p457Id] + '$(') }).Count)" }) -join ', '
+            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56')) {
+                $p457Call = '$failures.Add("' + $p457Label[$p457Id] + '$('
+                $p457Labelled = @(& $p457TriesOf $p457Ast $p457Id | Where-Object { $_.CatchClauses[0].Body.Extent.Text.Contains($p457Call) }).Count
+                $p457Id + ' ' + $p457Labelled
+            }) -join ', '
             Assert ($p457Labels -ceq 'P4-54 1, P4-56 1') "P4-57: this script's one P4-54 and one P4-56 try catch with the labels the executed-catch checks read: $p457Labels (want P4-54 1, P4-56 1)"
             $p457Run = { param([string]$Id, [string]$Message)
                 $tries = @(& $p457TriesOf $p457Ast $Id)
@@ -4686,9 +4690,10 @@ try {
             }
             # P4-56 self-test (P4-57: label only): the P4-54 try of a planted copy runs with its planted throw and adds one
             # failure starting with the P4-54 catch label, whatever the planted message.
+            $p457Label54 = $p457Label['P4-54']
             foreach ($p457Message in @('P4-55 planted throw', 'p457 other message')) {
                 $p456Run = & $p457Run 'P4-54' $p457Message
-                Assert ($p456Run -ceq 'tries 1 throws 1 P4-54 1; ran 1 failures 1 label 1 own added 0') "P4-56 self-test: the P4-54 self-test try taken from the planted copy and run with its planted throw '$p457Message' adds one failure starting '$($p457Label['P4-54'])': $p456Run (want tries 1 throws 1 P4-54 1; ran 1 failures 1 label 1 own added 0)"
+                Assert ($p456Run -ceq 'tries 1 throws 1 P4-54 1; ran 1 failures 1 label 1 own added 0') "P4-56 self-test: the P4-54 self-test try taken from the planted copy and run with its planted throw ($p457Message) adds one failure starting with the P4-54 catch label ($p457Label54): $p456Run (want tries 1 throws 1 P4-54 1; ran 1 failures 1 label 1 own added 0)"
             }
             # P4-57 self-test: a throw planted first in this P4-56 try maps to P4-56 (not P4-54) and its catch adds a P4-56 failure.
             $p457Run56 = & $p457Run 'P4-56' 'P4-57 planted throw'
