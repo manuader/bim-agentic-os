@@ -388,8 +388,10 @@ internal static class StdoutFailureToolTests
     //      P5-59: the P5-51 comment plant is read against every job block of ci.yml (no job's JobBlock on the planted
     //      text holds it; self-test: planted under core, core's block holds it). The SectionD pin counts every SectionD(
     //      call minus its declaration (self-test: a planted third caller reading .Length is flagged; the P5-57 count of
-    //      assignments only, the mutant, misses it). Narrowing the P5-57 width statement: section d's P5-57 and P5-59
-    //      lines are at most 125 columns (wrapped, pinned); the rest of section d's code and messages is not width-pinned.
+    //      assignments only, the mutant, misses it); SectionD is declared once (pinned). This supersedes the P5-57
+    //      'headers only' width statement: section d's P5-57 and P5-59 lines are at most 125 columns (wrapped, pinned:
+    //      the NonCommentLines, Plant, SectionD and SectionDCallers helpers and the P5-57/P5-59 checks); the rest of
+    //      section d's code and messages is not width-pinned.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -575,10 +577,12 @@ internal static class StdoutFailureToolTests
             // inside a run: | scalar alike, stated); a '#' after content on a line is kept. P5-57: indentedComments false is
             // the self-test mutant (only column-0 '#' lines dropped, an indented comment kept), a flag, not a second filter.
             static string NonCommentLines(string text, bool indentedComments = true) =>
-                string.Join("\n", text.Split('\n').Where(line => !(indentedComments ? line.TrimStart() : line).StartsWith('#')));
+                string.Join("\n", text.Split('\n').Where(line =>
+                    !(indentedComments ? line.TrimStart() : line).StartsWith('#')));
             // P5-55 b: a plant must change ci.yml text (the anchor found once, the result different); "" otherwise, reported
-            // as '<label> not planted' (an anchor whose indentation moved is not found). P5-56: every ci.yml plant of section
-            // d goes through Plant and names its PlantLabel. P5-57: an empty anchor is not planted (no Count over "").
+            // as '<label> not planted' (an anchor whose indentation moved is not found). P5-56: every ci.yml plant of
+            // section d goes through Plant and names its PlantLabel. P5-57: an empty anchor is not planted (no Count
+            // over "").
             static string Plant(string workflow, string from, string to)
             {
                 if (from.Length == 0 || Count(workflow, from) != 1) return "";
@@ -825,11 +829,13 @@ internal static class StdoutFailureToolTests
             static string SectionD(string source)
             {
                 var at = source.IndexOf("        // ---- d. P5-43", StringComparison.Ordinal);
-                var end = at < 0 ? -1 : source.IndexOf("        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check", at, StringComparison.Ordinal);
+                const string EndMarker = "        check(failures.Count == 0, \"P5-41 mcp stderr fallback: every check";
+                var end = at < 0 ? -1 : source.IndexOf(EndMarker, at, StringComparison.Ordinal);
                 return end < 0 ? "" : source[at..end];
             }
-            // P5-59: the SectionD callers of a section-d text: every SectionD call text minus its one declaration, so a caller
-            // of any form (an assignment, a .Length read) counts; the P5-57 assignment-only count is the self-test mutant.
+            // P5-59: the SectionD callers of a section-d text: every SectionD call text minus its one declaration, so a
+            // caller of any form (an assignment, a .Length read) counts; the P5-57 assignment-only count is the self-test
+            // mutant. SectionD is declared once (pinned), so a second declaration cannot cancel a caller.
             static int SectionDCallers(string section) =>
                 Count(section, "Section" + "D(") - Count(section, "static string Section" + "D(");
             static string[] Declarations(string source)
@@ -1011,7 +1017,8 @@ internal static class StdoutFailureToolTests
                 "P5-59: SectionD caller self-test: a planted third caller of another form (Section" + "D(here).Length)"
                 + " is counted (3, flagged by the == 2 pin); the P5-57 '= Section" + "D(' count, the mutant, misses it;"
                 + " SectionD is declared once (a second declaration cannot cancel a caller) | declarations "
-                + Count(here, "static string Section" + "D(").ToString(CultureInfo.InvariantCulture) + ", callers " + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture) + ", planted "
+                + Count(here, "static string Section" + "D(").ToString(CultureInfo.InvariantCulture) + ", callers "
+                + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture) + ", planted "
                 + SectionDCallers(plantedCaller).ToString(CultureInfo.InvariantCulture));
 
             // P5-59 c: the P5-57 and P5-59 lines of section d are at most 125 columns (wrapped); the rest of section d
@@ -1033,7 +1040,9 @@ internal static class StdoutFailureToolTests
             Check(p541.Contains("P5-59: the P5-51 comment plant is read against every job block of ci.yml",
                     StringComparison.Ordinal)
                 && p541.Contains("counts every Section" + "D( call minus its declaration", StringComparison.Ordinal)
-                && p541.Contains("section d's P5-57 and P5-59 lines are at most 125 columns", StringComparison.Ordinal),
+                && p541.Contains("section d's P5-57 and P5-59 lines are at most 125 columns", StringComparison.Ordinal)
+                && p541.Contains("This supersedes the P5-57 'headers only' width statement", StringComparison.Ordinal)
+                && p541.Contains("SectionD is declared once (pinned)", StringComparison.Ordinal),
                 "P5-59: the P5-41 header states the every-job-block comment-plant read, the SectionD caller count"
                 + " and the P5-57/P5-59 width pin | " + Short(p541));
 
