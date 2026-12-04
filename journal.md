@@ -2849,3 +2849,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - 2026-12-04T13:27:18Z integration 081172ce CI 47339188208 success (9/9, first attempt) → main fast-forwarded (f2c320a6..081172ce). P6-74, P4-58, P10-86 ✅; new P6-76, P4-59, P10-88. Progress 588/608 (96.7 %). Worktrees retired by workers (branches relay354-* on origin).
 - CLOSE a) 3 tasks merged b) **subagents in flight: 0** c) session doc + HANDOFF on main d) STATUS updated, OWNER-TODO: relay354 note (no new required action; note on follow-up churn) e) LOCK released 2026-12-04T13:27:18Z.
 **NEXT STEP:** next relay: oldest-touched phases first — P3-72 or P3-73, P7-75 or P7-76 (P7-75 owns test-package.ps1; P4-59 must not run in parallel with it), one of P1-66/P1-67/P1-68 (relay352 phases 3/7/1; P1 items serialize on RevitCommandDeadlineTests.cs); then P5-60/P5-61, P2-65, P10-87 (relay353); then P6-75/P6-76, P4-59, P10-88 (relay354). Windows CI checks out CRLF: plant replacements over multi-line text must match \r?\n (P10-86 attempt 1). Workers ran 48-60 min; review ~3 min; integration CI ~27 min. No dotnet/pwsh locally. ADR0010/ADR0011 await the owner. Phase 8 remaining is 🔒 Blender.
+
+## Relay355
+- 2026-12-04T13:52:42Z lock taken (session_014pxpsT4RBP4uSFesKnrJpF relay355; was FREE, relay354 released 2026-12-04T13:27:18Z)
