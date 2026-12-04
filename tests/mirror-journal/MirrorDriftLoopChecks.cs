@@ -3564,6 +3564,35 @@ static class MirrorDriftLoopChecks
         }).ToArray();
     }
 
+    // P2-63: the comment lines past 120 characters outside the tagged blocks (every wide '//' line of raw less the
+    // tagged ones, MacWideTaggedComments); the width pin's scope statement stands while this count is above zero.
+    static int MacUntaggedWide(string raw) => raw.Replace("\r\n", "\n").Split('\n').Count(x => x.TrimStart().StartsWith("//", StringComparison.Ordinal) && x.Length > 120)
+        - MacWideTaggedComments(raw).Length;
+
+    // P2-63: the macOS helpers region of this file's raw text: from the LeverRecord class (its P2-36 comment is the
+    // first macOS helper) up to the RetentionScript field (the P2-25 part after the helpers); "" when one is missing.
+    static string MacHelpersRegion(string raw)
+    {
+        var lf = raw.Replace("\r\n", "\n");
+        var start = lf.IndexOf("\n    sealed class " + "LeverRecord", StringComparison.Ordinal);
+        var end = start < 0 ? -1 : lf.IndexOf("\n    const string Retention" + "Script = ", start, StringComparison.Ordinal);
+        return end < 0 ? "" : lf[start..end];
+    }
+
+    // P2-63: the tags numbered P2-60 or above (the tags since the width pin) that open a comment line ('// P2-NN', or a
+    // run such as '// P2-NN/P2-MM:') in text and are not in tags; a block's heading and a paragraph inside it are both
+    // read. Stated: older tags (P2-59 and below) predate the width and one-word pins and are not read.
+    static string[] MacUnlistedTags(string text, IEnumerable<string> tags)
+    {
+        var listed = tags.ToArray();
+        return text.Replace("\r\n", "\n").Split('\n')
+            .Select(x => System.Text.RegularExpressions.Regex.Match(x, @"^\s*//\s*(P2-\d+(?:\s*[/,]\s*P2-\d+)*)"))
+            .Where(x => x.Success)
+            .SelectMany(x => System.Text.RegularExpressions.Regex.Matches(x.Groups[1].Value, @"P2-\d+").Select(tag => tag.Value))
+            .Where(tag => int.Parse(tag[3..], CultureInfo.InvariantCulture) >= 60 && !listed.Contains(tag, StringComparer.Ordinal))
+            .Distinct(StringComparer.Ordinal).ToArray();
+    }
+
     // P2-61: the comment block (consecutive '//' lines, trimmed, joined by '\n') right above the first line of raw that
     // holds text; "" when that line is not found or no comment sits right above it.
     static string MacCommentAbove(string raw, string text)
@@ -4369,7 +4398,7 @@ static class MirrorDriftLoopChecks
         // them, still run past 120 columns), so no comment or check name here calls 120 the width of the whole file.
         var widthScope = MacCommentText(MacCommentAbove(raw, "var wide" + "Line = "));
         var widthClaims = Count(raw, "file's " + "comment width") + Count(raw, "file's " + "width");
-        var untaggedWide = raw.Replace("\r\n", "\n").Split('\n').Count(x => x.TrimStart().StartsWith("//", StringComparison.Ordinal) && x.Length > 120) - MacWideTaggedComments(raw).Length;
+        var untaggedWide = MacUntaggedWide(raw);
         check(widthClaims == 0 && widthScope.Contains("tagged blocks only", StringComparison.Ordinal),
             "static pin (P2-62): the comment-width pin states its scope (tagged blocks only) and nothing in this file calls 120 the comment width of the whole file",
             "width_claims=" + MacNumber(widthClaims) + " scope_stated=" + MacBool(widthScope.Contains("tagged blocks only", StringComparison.Ordinal)) + " untagged_wide=" + MacNumber(untaggedWide));
@@ -4381,6 +4410,49 @@ static class MirrorDriftLoopChecks
         check(tailsLive.Length == 0 && tailsPlanted.SequenceEqual(new[] { 3 }),
             "static pin (P2-62): no comment line in a block naming P2-60, P2-61 or P2-62 is a one-word wrap tail ('only.', 'equals.', 'those.'); a planted tagged block ending in a one-word line is found, an untagged one is not",
             "one_word_lines=[" + string.Join(",", tailsLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", tailsPlanted.Select(x => MacNumber(x))) + "]");
+
+        // P2-63: the untagged wide count (MacUntaggedWide) is asserted against the width pin's statement: it stands
+        // while untagged blocks still run past 120 columns and is removed once none does; a planted pair of wide lines
+        // (one tagged, one untagged) reads one, the tagged line alone reads zero.
+        var untaggedStated = MacCommentText(MacCommentAbove(raw, "var width" + "Scope = ")).Contains("still run past 120 columns", StringComparison.Ordinal);
+        var (untaggedPlanted, taggedOnlyPlanted) = (MacUntaggedWide(widePlant), MacUntaggedWide("a();\n    // P2-6" + "1: tagged\n" + wideLine + "\n"));
+        check(untaggedStated == (untaggedWide > 0) && untaggedPlanted == 1 && taggedOnlyPlanted == 0,
+            "static pin (P2-63): the untagged wide comment count is asserted: above zero while the width pin states that untagged blocks still run past 120 columns, zero once that statement is removed; a planted untagged wide line reads one, a tagged one zero",
+            "untagged_wide=" + MacNumber(untaggedWide) + " stated=" + MacBool(untaggedStated) + " planted=" + MacNumber(untaggedPlanted) + " tagged_only=" + MacNumber(taggedOnlyPlanted));
+
+        // P2-63: every tag from P2-60 on that opens a comment line in the macOS helpers region (MacHelpersRegion) is in
+        // MacCommentTags (MacUnlistedTags), so a new tag's blocks come under the width and one-word pins; a planted
+        // block tagged P2-99 and a P2-98 in a tag run are named until the list holds them, a P2-59 line is not read.
+        var helpersRegion = MacHelpersRegion(raw);
+        var unlistedLive = MacUnlistedTags(helpersRegion, MacCommentTags);
+        var tagPlant = "a();\n    // P2-9" + "9: a planted block\n    // its second line\nb();\n    // P2-6" + "2/P2-9" + "8: a run\n    // P2-5" + "9: an older tag\n";
+        var (unlistedPlanted, listedPlanted) = (MacUnlistedTags(tagPlant, MacCommentTags), MacUnlistedTags(tagPlant, MacCommentTags.Append("P2-99").Append("P2-98")));
+        check(helpersRegion.Contains("static readonly string[] MacComment" + "Tags = ", StringComparison.Ordinal) && unlistedLive.Length == 0
+            && unlistedPlanted.SequenceEqual(new[] { "P2-99", "P2-98" }, StringComparer.Ordinal) && listedPlanted.Length == 0,
+            "static pin (P2-63): every P2-NN tag (P2-60 on) opening a comment line in the macOS helpers region is in MacCommentTags; a planted P2-99 block (and a P2-98 in a tag run) without a tag-list entry is named, with the entry it is not",
+            "region_found=" + MacBool(helpersRegion.Length > 0) + " unlisted=[" + string.Join(",", unlistedLive) + "] planted=[" + string.Join(",", unlistedPlanted) + "] listed=["
+            + string.Join(",", listedPlanted) + "] tags=[" + string.Join(",", MacCommentTags) + "]");
+
+        // P2-63: MacOneWordTails exempts a one-token line that is no word: one not opening with a letter ('// }',
+        // '// ---'), a label (ending in ':') and a URL; planted in a tagged block, none is found and the one-word tail
+        // after them still is.
+        var exemptPlant = "a();\n    // P2-6" + "2: a tagged block with non-word lines\n    // }\n    // ---\n    // Oracles:\n    // https://example.com/a\n    // alone.\n";
+        var exemptFound = MacOneWordTails(exemptPlant);
+        check(exemptFound.SequenceEqual(new[] { 7 }),
+            "static pin self-test (P2-63): MacOneWordTails exempts non-word one-token lines in a tagged block ('// }', '// ---', a lone label 'Oracles:', a URL) and still finds the one-word wrap tail 'alone.' after them",
+            "found=[" + string.Join(",", exemptFound.Select(x => MacNumber(x))) + "] expected=[7]");
+
+        // P2-63: MacKindsUnnamed's exact-wording requirement is stated in the comment right above the kinds-name check
+        // and planted: the name reworded (the '??=' operator unquoted, the thread's CurrentCulture in words) reads that
+        // plant as unnamed although the kind is still meant.
+        var kindsAbove = MacCommentText(MacCommentAbove(raw, "var unnamed" + "Kinds = "));
+        var (unquotedKinds, wordedKinds) = (MacKindsUnnamed(kindsName.Replace("'??='", "??="), MacEntryCultureSetKinds),
+            MacKindsUnnamed(kindsName.Replace("Thread.CurrentThread.CurrentCulture", "the current thread's CurrentCulture"), MacEntryCultureSetKinds));
+        check(kindsAbove.Contains("exact wording", StringComparison.Ordinal) && unquotedKinds.SequenceEqual(new[] { MacEntryCultureSetKinds[6] })
+            && wordedKinds.SequenceEqual(new[] { MacEntryCultureSetKinds[4] }),
+            "static pin self-test (P2-63): the kinds-name check states MacKindsUnnamed's exact-wording requirement right above it, and a reworded name (the '??=' operator unquoted, the thread's CurrentCulture in words) reads that plant as unnamed",
+            "stated=" + MacBool(kindsAbove.Contains("exact wording", StringComparison.Ordinal)) + " unquoted=[" + string.Join(" ; ", unquotedKinds) + "] worded=["
+            + string.Join(" ; ", wordedKinds) + "]");
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
