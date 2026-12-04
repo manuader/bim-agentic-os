@@ -3536,13 +3536,14 @@ static class MirrorDriftLoopChecks
     }
 
     // P2-62: the 1-based numbers of the one-word comment lines (a wrap tail such as 'only.': the text after '//' is a
-    // single word, no white space in it) in the tagged comment blocks (MacTaggedCommentLines). P2-63: a word only:
-    // the token opens with a letter (after one '(' or quote at most) and holds letters, digits, '.', '_', '-' and
-    // quotes, then closing ',', ';', ')' or quotes; a token that is no word ('}', '---', a label ending in ':', a URL)
-    // is exempt from the pin.
+    // single word, no white space in it) in the tagged comment blocks (MacTaggedCommentLines). P2-63: exempt by
+    // exclusion only: a token with no letter or digit in it ('}', '---'), a label (ending in ':') or a URL (holding
+    // '://'); every other token is a tail, whatever it opens or closes with: 'columns).', 'x].', '120.' and a word
+    // in backticks are all tails.
     static int[] MacOneWordTails(string raw)
     {
-        static bool OneWord(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, @"^['""(]?\p{L}[\p{L}\p{N}'._-]*[,;)'""]*$");
+        static bool OneWord(string text) => text.Length > 0 && !text.Any(char.IsWhiteSpace) && text.Any(char.IsLetterOrDigit)
+            && !text.EndsWith(':') && !text.Contains("://", StringComparison.Ordinal);
         return MacTaggedCommentLines(raw).Where(x => OneWord(x.Line.TrimStart()[2..].Trim())).Select(x => x.Number).ToArray();
     }
 
@@ -3586,7 +3587,8 @@ static class MirrorDriftLoopChecks
 
     // P2-63: the tags numbered P2-60 or above (the tags since the width pin) that open a comment line ('// P2-NN', or a
     // run such as '// P2-NN/P2-MM:') in text and are not in tags; a block's heading and a paragraph inside it are both
-    // read. Stated: older tags (P2-59 and below) predate the width and one-word pins and are not read.
+    // read. Stated: older tags (P2-59 and below) predate the width and one-word pins and are not read, and only a tag
+    // that opens a comment line is read (one later in a line, after other words, is not).
     static string[] MacUnlistedTags(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
@@ -4441,9 +4443,9 @@ static class MirrorDriftLoopChecks
             "region_found=" + MacBool(helpersRegion.Length > 0) + " unlisted=[" + string.Join(",", unlistedLive) + "] planted=[" + string.Join(",", unlistedPlanted) + "] listed=["
             + string.Join(",", listedPlanted) + "] tags=[" + string.Join(",", MacCommentTags) + "]");
 
-        // P2-63: MacOneWordTails exempts a one-token line that is no word: one not opening with a letter ('// }',
-        // '// ---'), a label (ending in ':') and a URL; planted in a tagged block, none is found and the one-word tail
-        // after them still is.
+        // P2-63: MacOneWordTails exempts a one-token line that is no word: one with no letter or digit ('// }',
+        // '// ---'), a label (ending in ':') and a URL; planted in a tagged block, none is found and the one-word tails
+        // after them ('alone.', 'columns).', 'x].', '120.', a backticked word) still are.
         var exemptPlant = "a();\n    // P2-6" + "2: a tagged block with non-word lines\n    // }\n    // ---\n    // Oracles:\n    // https://example.com/a\n    // alone.\n    // columns).\n    // x].\n    // 120.\n    // `x`.\n";
         var exemptFound = MacOneWordTails(exemptPlant);
         check(exemptFound.SequenceEqual(new[] { 7, 8, 9, 10, 11 }),
