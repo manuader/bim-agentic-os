@@ -3286,6 +3286,65 @@ internal static class RevitCommandDeadlineTests
             check(plantedReworded != lf && StaleAliasWordingProblems(plantedReworded).Length > 0, "P1-63 stale wording mutation self-test: a reworded one-step limit ('" + reworded + "') planted over ReflectionNearSummary is flagged", "no problem flagged");
         }
 
+        // ---- P1-67: reflection alias follow-ups ----
+        // The file header lists P1-63 and P1-67.
+        var p167Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-63", "P1-67");
+        check(p167Header.Length == 0, "P1-67 stated pins: the file header has the P1-63 and P1-67 lines", p167Header);
+        // A using alias of a using alias of Type (using RT2 = RT; with RT = System.Type) is followed, in either order and
+        // over several links; a using alias declared inside a namespace block is read file-wide (stated, fail closed).
+        foreach (var (label, extra) in new[]
+        {
+            ("a field typed by a using alias of a using alias of System.Type (using RT2 = RT; RT = System.Type) read by reflection in another member", "\nusing RT = System.Type;\nusing RT2 = RT;\nstatic class G { static readonly RT2 T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("the alias of an alias declared before the alias it names (using RT2 = RT; then RT = Type) typing a Type? field", "\nusing RT2 = RT;\nusing RT = Type;\nstatic class G { static readonly RT2? T = typeof(CliInputsSummary); static object? M() => T!.GetMethod(\"Escape\"); }\n"),
+            ("a three-link using alias chain (RT3 = RT2, RT2 = RT, RT = global::System.Type) typing a property", "\nusing RT = global::System.Type;\nusing RT2 = RT;\nglobal using RT3 = RT2;\nstatic class G { static RT3 T => typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("limit, namespace scope: a using alias of System.Type inside a namespace block types a field outside it (read file-wide, fail closed)", "\nnamespace P167 { using RT = System.Type; }\nstatic class G { static readonly RT T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Escape\"); }\n"),
+        })
+            check(EscapeDirectProblems(cliProgram, self + extra).Length > 0, "P1-67 reflection alias mutation self-test: " + label + " is flagged", "no problem flagged");
+        foreach (var (label, extra) in new[]
+        {
+            ("control, alias of an alias of another type (using RS2 = RS; RS = System.String) naming CliInputsSummary", "\nusing RS = System.String;\nusing RS2 = RS;\nstatic class G { static readonly RS2 T = nameof(CliInputsSummary); static object? M() => T.GetType().GetMethod(\"Trim\"); }\n"),
+            ("control, alias of an undeclared alias (using RT2 = RX;) naming CliInputsSummary", "\nusing RT2 = RX;\nstatic class G { static readonly RT2 T = typeof(CliInputsSummary); static object? M() => T.GetMethod(\"Trim\"); }\n"),
+        })
+        {
+            var unrelated = EscapeDirectProblems(cliProgram, self + extra);
+            check(unrelated.Length == 0, "P1-67 reflection alias self-test: " + label + " is not flagged", unrelated);
+        }
+        // AliasWalk's bound is the small fixed AliasWalkPasses: a planted non-settling pass is named after exactly that
+        // many passes; a chain of AliasWalkPasses - 1 Type names settles inside it (flagged for its reflection), one of
+        // AliasWalkPasses names is named unsettled (fail closed, stated); ReflectionNearSummary passes it (static).
+        var passesDeclared = System.Text.RegularExpressions.Regex.Match(StripCode(lf), @"\bconst\s+int\s+AliasWalkPasses\s*=\s*(\d+)\s*;");
+        var walkPasses = passesDeclared.Success ? int.Parse(passesDeclared.Groups[1].Value, CultureInfo.InvariantCulture) : 0;
+        var nonSettlingCalls = 0;
+        var nonSettling = AliasWalk(() => { nonSettlingCalls++; return true; }, walkPasses);
+        check(walkPasses is >= 5 and <= 16 && nonSettlingCalls == walkPasses && nonSettling.Contains(AliasWalkUnsettled, StringComparison.Ordinal),
+            "P1-67 fixed alias walk bound: AliasWalkPasses is a fixed number from 5 to 16 and a planted non-settling pass is named after exactly that many passes",
+            "AliasWalkPasses " + (passesDeclared.Success ? N(walkPasses) : "not declared") + ", " + N(nonSettlingCalls) + " passes run: " + nonSettling);
+        static string AliasChain(int names) => "\nstatic class G { static readonly Type H1 = typeof(CliInputsSummary); "
+            + string.Concat(Enumerable.Range(2, Math.Max(names - 1, 0)).Select(k => "static readonly Type H" + N(k) + " = H" + N(k - 1) + "; "))
+            + "static object? M() => H" + N(Math.Max(names, 1)) + ".GetMethod(\"Escape\"); }\n";
+        var deepest = EscapeDirectProblems(cliProgram, self + AliasChain(walkPasses - 1));
+        check(walkPasses > 1 && deepest.Length > 0 && !deepest.Contains(AliasWalkUnsettled, StringComparison.Ordinal),
+            "P1-67 fixed alias walk bound self-test: a chain of AliasWalkPasses - 1 Type names settles within the bound and is flagged for its reflection", deepest.Length == 0 ? "no problem flagged" : deepest);
+        var overDeep = EscapeDirectProblems(cliProgram, self + AliasChain(walkPasses));
+        check(walkPasses > 0 && overDeep.Contains(AliasWalkUnsettled, StringComparison.Ordinal),
+            "P1-67 fixed alias walk bound limit self-test: a chain of AliasWalkPasses Type names is named unsettled (fail closed, stated)", overDeep.Length == 0 ? "no problem flagged" : overDeep);
+        check(System.Text.RegularExpressions.Regex.IsMatch(reflectionCode, @"\bAliasWalk\s*\([\s\S]*,\s*AliasWalkPasses\s*\)\s*;") && !System.Text.RegularExpressions.Regex.IsMatch(reflectionCode, @"\bvar\s+bound\b"),
+            "P1-67 static: ReflectionNearSummary bounds its alias walk with AliasWalkPasses (no distinct-word bound)", reflectionCode.Length == 0 ? "member not found" : "no AliasWalkPasses bound, or the distinct-word bound is back");
+        // The breadth of StaleAliasReworded and the file-wide reading of TypeUsingAlias are stated beside their regexes;
+        // the breadth is planted: a pass described with that wording over ReflectionToken reds even in another sense.
+        var rewordedNote = CommentOver(self, "static readonly System.Text.RegularExpressions.Regex StaleAliasReworded");
+        check(rewordedNote.Contains("stated breadth", StringComparison.Ordinal) && rewordedNote.Contains("fails closed", StringComparison.Ordinal),
+            "P1-67 stated: the comment over StaleAliasReworded states its breadth (any such phrase fails closed)", rewordedNote.Length == 0 ? "no comment" : rewordedNote);
+        var usingNote = CommentOver(self, "static readonly System.Text.RegularExpressions.Regex TypeUsingAlias");
+        check(usingNote.Contains("namespace scope is ignored", StringComparison.Ordinal) && usingNote.Contains("file-wide", StringComparison.Ordinal),
+            "P1-67 stated: the comment over TypeUsingAlias states the file-wide reading (namespace scope ignored)", usingNote.Length == 0 ? "no comment" : usingNote);
+        foreach (var otherSense in new[] { "each pass follows one " + "hop of the chain", "the walk reads a single " + "step at a time" })
+        {
+            var plantedSense = lf.Replace("\n    " + ReflectionCommentAnchor, "\n    // " + otherSense + "\n    " + ReflectionCommentAnchor, StringComparison.Ordinal);
+            check(plantedSense != lf && StaleAliasWordingProblems(plantedSense).Length > 0,
+                "P1-67 stale wording breadth self-test: '" + otherSense + "' planted over ReflectionNearSummary is flagged (fail closed)", "no problem flagged");
+        }
+
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
         const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
         var casesSkip = CasesTail[..CasesTail.IndexOf('\n')];
