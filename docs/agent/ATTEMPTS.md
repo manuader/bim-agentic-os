@@ -519,3 +519,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P3-70: no failed attempts — red 47231806311 (514b2d03) → green 47234595109 (d4a7ae93).
 - P7-70: no failed attempts — red 47231781122 (55f48ec9) → green 47234544357 (45f8e1f2).
 - P1-63: no failed attempts — red 47231909498 (269223fd) → green 47235311914 (46507e6a).
+
+### Relay350 (2026-12-04, cloud)
+- P5-58: no failed attempts — red 47247901528 (c2574552) → green 47249639379 (fc283fd0).
+- P2-63: no failed attempts — red 47248012015 (1812ce82) → green 47250931912 (7f0581b2); independent review found the first OneWord regex let wrap tails such as 'columns).' through, fixed by exclusion-only exemptions: red 47255100905 (2ccb98c2) → green 47258304069 (5577833a), first attempt.
+- P10-83: no failed attempts — red 47247925749 (b3ecc1a7) → green 47251063257 (1e29d837).
