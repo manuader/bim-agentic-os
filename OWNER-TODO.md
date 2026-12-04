@@ -668,3 +668,6 @@ Pendientes del owner sin cambios: ADR0010/ADR0011, una corrida -Catalogue, N21 r
 
 ## Relay348 (2026-12-03, cloud)
 - No new owner action. P6-72, P4-56, P10-82 merged (main 42de26c5). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 `... -Runs 1`.
+
+## Relay349 (2026-12-04, cloud)
+- No new owner action. P3-70, P7-70, P1-63 merged (main e13e42be). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 `... -Runs 1`.
