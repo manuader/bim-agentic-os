@@ -4444,11 +4444,11 @@ static class MirrorDriftLoopChecks
         // P2-63: MacOneWordTails exempts a one-token line that is no word: one not opening with a letter ('// }',
         // '// ---'), a label (ending in ':') and a URL; planted in a tagged block, none is found and the one-word tail
         // after them still is.
-        var exemptPlant = "a();\n    // P2-6" + "2: a tagged block with non-word lines\n    // }\n    // ---\n    // Oracles:\n    // https://example.com/a\n    // alone.\n";
+        var exemptPlant = "a();\n    // P2-6" + "2: a tagged block with non-word lines\n    // }\n    // ---\n    // Oracles:\n    // https://example.com/a\n    // alone.\n    // columns).\n    // x].\n    // 120.\n    // `x`.\n";
         var exemptFound = MacOneWordTails(exemptPlant);
-        check(exemptFound.SequenceEqual(new[] { 7 }),
-            "static pin self-test (P2-63): MacOneWordTails exempts non-word one-token lines in a tagged block ('// }', '// ---', a lone label 'Oracles:', a URL) and still finds the one-word wrap tail 'alone.' after them",
-            "found=[" + string.Join(",", exemptFound.Select(x => MacNumber(x))) + "] expected=[7]");
+        check(exemptFound.SequenceEqual(new[] { 7, 8, 9, 10, 11 }),
+            "static pin self-test (P2-63): MacOneWordTails exempts non-word one-token lines in a tagged block ('// }', '// ---', a lone label 'Oracles:', a URL) and still finds the one-word wrap tails after them ('alone.', 'columns).', 'x].', '120.', a backticked word)",
+            "found=[" + string.Join(",", exemptFound.Select(x => MacNumber(x))) + "] expected=[7,8,9,10,11]");
 
         // P2-63: MacKindsUnnamed's exact-wording requirement is stated in the comment right above the kinds-name check
         // and planted: the name reworded (the '??=' operator unquoted, the thread's CurrentCulture in words) reads that
