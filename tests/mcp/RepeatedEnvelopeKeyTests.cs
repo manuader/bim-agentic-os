@@ -2589,8 +2589,9 @@ internal static class RepeatedEnvelopeKeyTests
             var loopStart = new System.Text.RegularExpressions.Regex(@"\b(?:for|foreach|while)\s*\(|\bdo\s*\{");
             bool Hoisted(string body)
             {
-                var code = body;
-                bool Outside(int index) => true;
+                var code = DocUpdateLinkTests.CodeOf(body);
+                var spans = LiteralSpans(code);
+                bool Outside(int index) => !spans.Any(span => span.Start <= index && index < span.End);
                 var built = System.Text.RegularExpressions.Regex.Matches(code, System.Text.RegularExpressions.Regex.Escape(delegateText))
                     .Where(found => Outside(found.Index)).ToList();
                 var loop = loopStart.Matches(code).FirstOrDefault(found => Outside(found.Index));
@@ -2689,10 +2690,10 @@ internal static class RepeatedEnvelopeKeyTests
             // (pinned below); the while and do plants declare at before the loop.
             var forHeader = "for (var at = 0; " + "at < code.Length; at++)";
             var whileHeader = "var at = 0;\n        while (at < code.Length)";
-            var foreachHeader = "foreach (var at in " + "Enumerable.Range(0, code.Length))";
+            var foreachHeader = "var at = -1;\n        foreach (var _ in " + "code)\n        {\n            if (++at >= code.Length) break;";
             var laterFor = "for (var i = 0; i < 0; i++) { }\n        return spans;";
             var whileInLoop = plantedInLoop.Replace(forHeader, whileHeader, StringComparison.Ordinal);
-            var foreachInLoop = plantedInLoop.Replace(forHeader, foreachHeader, StringComparison.Ordinal);
+            var foreachInLoop = plantedInLoop.Replace(forHeader + "\n        {", foreachHeader, StringComparison.Ordinal);
             var whileHoisted = spansWalker.Replace(forHeader, whileHeader, StringComparison.Ordinal);
             var whileThenFor = whileInLoop.Replace("return spans;", laterFor, StringComparison.Ordinal);
             var loopPlantsDerived = spansWalker.Contains(forHeader, StringComparison.Ordinal) && spansWalker.Contains("return spans;", StringComparison.Ordinal)
