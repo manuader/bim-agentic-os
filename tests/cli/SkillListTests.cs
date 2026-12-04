@@ -1640,7 +1640,7 @@ internal static class SkillListTests
         // ProcessManager.Windows.cs, OpenProcess asks the OS for the handle and, when that fails for id 0, throws
         // Win32Exception(ERROR_ACCESS_DENIED) whatever the OS answered (the OS rejects id 0 as an invalid parameter).
         // So id 0 shows ChildGone's mapping of a real Win32Exception from the exit reader, not that the OS refused a
-        // live process; an OS refusal of id 4 is expected, not observed (id 0 is tried first and stops the scan). The
+        // live process; an OS refusal of id 4 was expected, not observed (id 0 is tried first and stops the scan). The
         // scan is bounded: at most RealScanBound (64) ids are tried, ids 0 and 4 included, so a runner where no listed
         // process refuses ends the scan, red with the tried count, instead of reading every listed process.
         // UNOBSERVABLE (stated, P5-52) on Linux and macOS: .NET reads another process's exit there by its id with no
@@ -1656,7 +1656,9 @@ internal static class SkillListTests
         // installs (global.json: SDK 8.0.415, latestPatch).
         // ID 4 (stated, P5-60): the scan above never reaches id 4 on Windows, because id 0 is tried first and .NET's own
         // access-denied for it stops the scan; so id 4 is probed on its own below (Windows only), recorded in the P5-50
-        // notice line and not asserted: whether the OS refuses it depends on the runner account's rights.
+        // notice line and not asserted: whether the OS refuses it depends on the runner account's rights. OBSERVED
+        // (P5-60, run 47370545470, core-windows): id 4 read on its own gave "id found, exited False", no refusal, so on
+        // the CI runner's account the OS does not refuse id 4 and the expected refusal above did not hold there.
         const int IdlePid = 0;
         const int SystemPid = 4;
         const int UnixInitPid = 1;
