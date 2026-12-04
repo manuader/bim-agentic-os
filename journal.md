@@ -2853,3 +2853,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay355
 - 2026-12-04T13:52:42Z lock taken (session_014pxpsT4RBP4uSFesKnrJpF relay355; was FREE, relay354 released 2026-12-04T13:27:18Z)
 - 2026-12-04T13:53:04Z picked P3-72 (phase 3), P7-75 (phase 7), P1-66 (phase 1) — oldest-touched (relay352 phases 3/7/1); P3-72 over P3-73 and P1-66 over P1-67/P1-68 (older); P7-75 owns test-package.ps1 (no P4 item in flight); disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/packaging/test-package.ps1 P7 parts + docs/contracts P7-39..P7-68 paragraph; tests/cli/RevitCommandDeadlineTests.cs P1-43..P1-65 parts). Workers spawned; heartbeat loop in background.
+- 2026-12-04T14:50:10Z workers green: P3-72 915bbfcd (red 47348648920, green 47351915335 first attempt), P7-75 47add1e8 (red 47348754562, green 47352501450 first attempt), P1-66 3bc64c0c (red 47348826981, green 47351804094 first attempt). Review next.
