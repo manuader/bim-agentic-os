@@ -2222,8 +2222,13 @@ internal static class MinsertEzdxfTests
             // separator) are not command positions (planted self-tests). P6-71: echo fail-closed reading: echo text with
             // (, !, a pipe or & right before exit or return is counted like ; (read as a command position), so such text
             // in the guard body fails the pin rather than passing it (planted echo self-tests).
+            // P6-73: quoted target rule: a redirection target is one shell word built of "..." and '...' pieces (spaces and
+            // ;, &, |, (, ), <, > inside them kept) and unquoted characters, so > "a b" exit 0 and >f"a b" 2>&1 exit 0
+            // count; an unquoted character may still be a quote, so an unclosed quote reads as before (fail-closed).
+            // P6-73: escaped-space limit: a target with a backslash-escaped space (> a\ b exit 0) or a quoted piece that
+            // spans a line break is not read, so the exit or return after it is not counted (planted self-tests).
             static int BodyWords(string body, string word) =>
-                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*[^ \\t\\n;&|()<>]+[ \\t]+)*" + word + "\\b").Count;
+                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^ \\t\\n;&|()<>])+[ \\t]+)*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
             var appliedLate = unapplied + GuardApplied;
@@ -2518,6 +2523,24 @@ internal static class MinsertEzdxfTests
                 "justified: generator: P6-71 a command word after a pipe is a stated limit, exit or return after a redirection is read, echo separators are read fail-closed, the source pins count code lines only, and the docstring start rule is stated",
                 "P6-71 pipeline words read " + string.Join(" | ", pipeLimitHeld.Select(p => p.TrimEnd('\n'))) + "; redirections misread " + string.Join(" | ", redirectMissed.Select(p => p.TrimEnd('\n')))
                 + "; echo separators not counted " + string.Join(" | ", echoNotCounted.Select(p => p.TrimEnd('\n'))) + "; code lines only " + codeLinesOk + "; start rule held " + startRuleHeld + "; comments missing " + string.Join(" | ", p671ProseAbsent));
+            // P6-73: quoted redirection targets are read (planted bodies, each with exit and with return), a quoted target
+            // after a command's arguments is still not a command position, the escaped-space and line-break limits are
+            // pinned as they behave, and the P6-71 redirection plants keep their counts.
+            string[] quotedTargets =
+            {
+                "> \"a b\" exit 0\n", "2> 'a b' exit 0\n", "a; >\"x y\"z exit 0\n", ">f\"a b\" 2>&1 exit 0\n", "<\"a;b\" exit 0\n",
+                "a | >'a|b' exit 0\n", ">\"a&b\" >'(c)' exit 0\n", "if a; then > \"<a>\" exit 0; fi\n",
+            };
+            string[] quotedNotRead = { "a > \"a b\" exit 0\n", "echo \"x\" > 'a b' exit 0\n" };
+            string[] quotedLimits = { "> a\\ b exit 0\n", "> \"a\nb\" exit 0\n" };
+            var quotedMissed = quotedTargets.Where(q => BothWords(q) != 2).Concat(quotedNotRead.Where(q => BothWords(q) != 0)).Concat(quotedLimits.Where(q => BothWords(q) != 0)).ToList();
+            var p671Kept = redirected.All(r => BothWords(r) == 2) && notRedirected.All(r => BothWords(r) == 0) && BothWords(">\"a exit 0\n") == 2;
+            string[] p673Prose = { "P6-73: quoted target " + "rule: ", "P6-73: escaped-space " + "limit: " };
+            var p673ProseAbsent = p673Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(quotedMissed.Count == 0 && p671Kept && p673ProseAbsent.Count == 0,
+                "justified: generator: P6-73 exit or return after a quoted redirection target is read, the escaped-space and line-break limits are stated, and the P6-71 redirection plants keep their counts",
+                "P6-73 quoted targets misread " + string.Join(" | ", quotedMissed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
+                + "; P6-71 counts kept " + p671Kept + "; comments missing " + string.Join(" | ", p673ProseAbsent));
         }
         catch (Exception error)
         {
