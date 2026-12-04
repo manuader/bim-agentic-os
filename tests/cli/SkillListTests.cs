@@ -130,6 +130,9 @@ using Bim.Core;
 //      exit cannot be read is read as not gone) and stated unobservable on Linux and macOS with its reason.
 //      P5-58: id 0's Win32Exception is stated as .NET's own access-denied (not an OS refusal), the Unix reason is
 //      labelled reasoned from the runtime source, and the Windows candidate scan is bounded (RealScanBound).
+//      P5-60: the two runtime citations name their dotnet/runtime paths and are labelled unverified (no release tag
+//      read); id 4, never reached by the scan, is probed on its own on Windows (recorded in the notice line, not
+//      asserted); the RealScanBound value 64 is pinned from tests/mcp.
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1645,6 +1648,15 @@ internal static class SkillListTests
         // the reader; what id 1 gives there is recorded in the P5-50 notice line below. REASONED (P5-58), from the
         // runtime source, not observed: ProcessWaitState.Unix.cs (CheckForNonChildExit) sends kill(pid, 0) for a
         // process that is not this one's child; success and EPERM read as alive, ESRCH as exited.
+        // CITATIONS, UNVERIFIED (P5-60): the two runtime files named above are, in the dotnet/runtime repository,
+        // dotnet/runtime/src/libraries/System.Diagnostics.Process/src/System/Diagnostics/ProcessManager.Windows.cs and
+        // dotnet/runtime/src/libraries/System.Diagnostics.Process/src/System/Diagnostics/ProcessWaitState.Unix.cs. No
+        // release tag was read for either (the P5-58 and P5-60 sessions could not open dotnet/runtime), so both readings
+        // are recalled, not checked; the tag to check them against is the 8.0 runtime that the CI's setup-dotnet 8.0.x
+        // installs (global.json: SDK 8.0.415, latestPatch).
+        // ID 4 (stated, P5-60): the scan above never reaches id 4 on Windows, because id 0 is tried first and .NET's own
+        // access-denied for it stops the scan; so id 4 is probed on its own below (Windows only), recorded in the P5-50
+        // notice line and not asserted: whether the OS refuses it depends on the runner account's rights.
         const int IdlePid = 0;
         const int SystemPid = 4;
         const int UnixInitPid = 1;
@@ -1670,6 +1682,16 @@ internal static class SkillListTests
             realRefused = true;
             realRefusedGone = candidateGone;
             break;
+        }
+        var systemRecord = "not probed (Windows only)";
+        if (OperatingSystem.IsWindows())
+        {
+            try
+            {
+                var systemGone = ChildGone(SystemPid, LiveExited, out var systemSeen);
+                systemRecord = "gone " + systemGone.ToString(CultureInfo.InvariantCulture) + " (" + systemSeen + ")";
+            }
+            catch (Exception error) { systemRecord = "threw " + error.GetType().Name + ": " + error.Message; }
         }
         if (OperatingSystem.IsWindows())
             Check(realRefused && !realRefusedGone,
@@ -1765,7 +1787,8 @@ internal static class SkillListTests
             + drainedReal.Sightings.ToString(CultureInfo.InvariantCulture) + " (gate " + drainedReal.Opened + "), mutant "
             + drainedEarly.Sightings.ToString(CultureInfo.InvariantCulture) + " (gate " + drainedEarly.Opened + "); zero-timeout "
             + outcome + ", exit " + killed.Exit.ToString(CultureInfo.InvariantCulture) + ", stderr chars "
-            + killed.ErrChars.ToString(CultureInfo.InvariantCulture) + "; P5-52 real Win32Exception probe " + realRecord);
+            + killed.ErrChars.ToString(CultureInfo.InvariantCulture) + "; P5-52 real Win32Exception probe " + realRecord
+            + "; P5-60 id 4 on its own " + systemRecord);
 
         Check(AppContext.BaseDirectory == originalBase, "AppContext.BaseDirectory is restored after the in-process runs", AppContext.BaseDirectory + " != " + originalBase);
     }
