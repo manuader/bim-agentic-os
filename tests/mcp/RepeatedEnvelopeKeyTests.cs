@@ -2582,10 +2582,14 @@ internal static class RepeatedEnvelopeKeyTests
             var delegateText = "literalEnd ?? " + "LiteralEnd";
             // P10-82: the pin reads the body it is given, so the planted copies below run through the same check.
             int DelegateBuilt(string body) => System.Text.RegularExpressions.Regex.Matches(body, System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
+            // P10-84: the loop is the body's first loop of any form (for, foreach, while, do), a keyword at a word start;
+            // no loop at all fails closed.
+            var loopStart = new System.Text.RegularExpressions.Regex(@"\b(?:for|foreach|while)\s*\(|\bdo\s*\{");
             bool Hoisted(string body)
             {
                 var builtAt = body.IndexOf(delegateText, StringComparison.Ordinal);
-                return DelegateBuilt(body) == 1 && builtAt >= 0 && builtAt < body.IndexOf("for (", StringComparison.Ordinal);
+                var loop = loopStart.Match(body);
+                return DelegateBuilt(body) == 1 && builtAt >= 0 && loop.Success && builtAt < loop.Index;
             }
             var delegateBuilt = DelegateBuilt(spansWalker);
             var hoistedOk = Hoisted(spansWalker);
@@ -2631,6 +2635,10 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-82: the count reads the code it is given, so the planted second gate below runs through the same count.
             static int FloorGates(string code) => System.Text.RegularExpressions.Regex.Matches(code, System.Text.RegularExpressions.Regex.Escape("selfTest.Add((" + "piecesFloorOk")).Count;
             var floorGates = FloorGates(ownCode);
+            // P10-84: the one-gate condition is a function over code, so the real file and the planted copy below run through
+            // the same condition (the plant fails it), not a separate count on the plant.
+            static bool OneFloorGate(string code) => FloorGates(code) == 1;
+            var oneFloorGate = OneFloorGate(ownCode);
             // P10-80: stated MethodBody result: a ; at depth 0 before any { ends the text there, so an abstract (or interface,
             // extern, partial) signature yields the signature and its ; with an empty body, never the next method's body (a
             // caller looking for a call in that body then fails closed); a signature not found yields "". Planted.
@@ -2657,12 +2665,40 @@ internal static class RepeatedEnvelopeKeyTests
             var plantedInLoopHoisted = Hoisted(plantedInLoop);
             var plantedTwiceHoisted = Hoisted(plantedTwice);
             var plantedGateCount = FloorGates(plantedGates);
-            var p1082Ok = plantsDerived && !plantedInLoopHoisted && !plantedTwiceHoisted && plantedGateCount == 2;
+            var plantedOneGate = OneFloorGate(plantedGates);
+            var p1082Ok = plantsDerived && !plantedInLoopHoisted && !plantedTwiceHoisted && !plantedOneGate;
             selfTest.Add((p1082Ok ? "ok" : "FAIL") + " P10-82 planted copies for the P10-80 pins (derived from the real text: " + plantsDerived
                 + "): a LiteralSpans body building the end delegate inside its loop passes the hoisted pin: " + plantedInLoopHoisted
                 + " (expected False), built before and inside its loop: " + plantedTwiceHoisted + " (expected False); a second floor gate line: "
-                + plantedGateCount.ToString(CultureInfo.InvariantCulture) + " floor gates (expected 2)");
-            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && floorGates == 1 && abstractOk;
+                + plantedGateCount.ToString(CultureInfo.InvariantCulture) + " floor gates, passes the one-gate condition the real file uses: " + plantedOneGate + " (expected False)");
+            // P10-84: the hoisted pin reads the first loop of the body whatever its form (for, foreach, while, do), not only
+            // for (. Planted from the real body with its for header swapped: a while loop building the delegate inside
+            // fails, and so does a foreach loop; the same while loop with the delegate built before it passes (recognised,
+            // not failed closed); a while loop building it inside and a later for ( loop fails (the first loop counts).
+            var forHeader = "for (var at = 0; " + "at < code.Length; at++)";
+            var whileHeader = "var at = 0;\n        while (at < code.Length)";
+            var foreachHeader = "foreach (var at in " + "Enumerable.Range(0, code.Length))";
+            var laterFor = "for (var i = 0; i < 0; i++) { }\n        return spans;";
+            var whileInLoop = plantedInLoop.Replace(forHeader, whileHeader, StringComparison.Ordinal);
+            var foreachInLoop = plantedInLoop.Replace(forHeader, foreachHeader, StringComparison.Ordinal);
+            var whileHoisted = spansWalker.Replace(forHeader, whileHeader, StringComparison.Ordinal);
+            var whileThenFor = whileInLoop.Replace("return spans;", laterFor, StringComparison.Ordinal);
+            var loopPlantsDerived = spansWalker.Contains(forHeader, StringComparison.Ordinal) && spansWalker.Contains("return spans;", StringComparison.Ordinal)
+                && !whileInLoop.Contains("for (", StringComparison.Ordinal) && whileInLoop.Contains(loopBuilt, StringComparison.Ordinal)
+                && foreachInLoop.Contains(foreachHeader, StringComparison.Ordinal) && foreachInLoop.Contains(loopBuilt, StringComparison.Ordinal)
+                && whileHoisted.Contains(hoistedLine, StringComparison.Ordinal) && !whileHoisted.Contains("for (", StringComparison.Ordinal)
+                && whileThenFor.Contains(laterFor, StringComparison.Ordinal);
+            var whileInLoopHoisted = Hoisted(whileInLoop);
+            var foreachInLoopHoisted = Hoisted(foreachInLoop);
+            var whileHoistedOk = Hoisted(whileHoisted);
+            var whileThenForHoisted = Hoisted(whileThenFor);
+            var p1084Ok = loopPlantsDerived && oneFloorGate && !plantedOneGate && !whileInLoopHoisted && !foreachInLoopHoisted && whileHoistedOk && !whileThenForHoisted;
+            selfTest.Add((p1084Ok ? "ok" : "FAIL") + " P10-84 one floor-gate condition for the real file (" + oneFloorGate + ", expected True) and the planted second gate ("
+                + plantedOneGate + ", expected False); the hoisted pin on non-for loop forms (derived from the real text: " + loopPlantsDerived
+                + "): a while loop building the delegate inside: " + whileInLoopHoisted + " (expected False), a foreach loop building it inside: " + foreachInLoopHoisted
+                + " (expected False), a while loop with it built before: " + whileHoistedOk + " (expected True), a while loop building it inside then a later for loop: "
+                + whileThenForHoisted + " (expected False)");
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
@@ -2687,7 +2723,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
-                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok,
+                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2704,7 +2740,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + " an indent-free MethodBody, HoleCut and StatementStarts on LiteralSpans and BodyFollows parity"
                 + "; P10-80: the naive-end walker pinned to differ on this file, LiteralSpans' end delegate built once, no second LiteralSpans argument outside the self-test,"
                 + " one floor gate, an abstract signature's MethodBody"
-                + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate counts 2 | "
+                + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate fails the one-gate condition"
+                + "; P10-84: one floor-gate condition for the real file and the plant, the hoisted pin on while/foreach loop forms (planted) | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
