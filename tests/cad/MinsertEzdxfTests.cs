@@ -2225,8 +2225,9 @@ internal static class MinsertEzdxfTests
             // P6-73: quoted target rule: a redirection target is one shell word built of "..." and '...' pieces (spaces and
             // ;, &, |, (, ), <, > inside them kept) and unquoted characters, so > "a b" exit 0 and >f"a b" 2>&1 exit 0
             // count; an unquoted character may still be a quote, so an unclosed quote reads as before (fail-closed).
-            // P6-73: escaped-space limit: a target with a backslash-escaped space (> a\ b exit 0) or a quoted piece that
-            // spans a line break is not read, so the exit or return after it is not counted (planted self-tests).
+            // P6-73: escaped-space limit: a quoted piece that spans a line break is not read, so the exit or return after it
+            // is not counted (planted self-test); the backslash-escaped space (> a\ b exit 0) this limit also named is read
+            // since P6-75 (escaped-character rule below), its planted self-test moved there.
             // P6-75: escaped-character rule: a backslash and the character after it (not a line break) belong to the
             // redirection target, so > a\ b exit 0, 2>a\ b\ c exit 0 and >\(a exit 0 count; a backslash right before a line
             // break (a continued line) is not read, like the P6-73 line-break limit (planted self-test).
@@ -2239,7 +2240,7 @@ internal static class MinsertEzdxfTests
             // P6-75: one helper: Misread holds the read and not-read expectations, so the P6-71 and P6-73 checks share the
             // P6-71 redirected and notRedirected lists through it instead of rebuilding them (code-lines pin).
             static int BodyWords(string body, string word) =>
-                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*(?:\"[^\"\\n]*\"|'[^'\\n]*'|[^ \\t\\n;&|()<>])+[ \\t]+)*" + word + "\\b").Count;
+                System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*(?:\"[^\"\\n]*\"|'[^'\\n]*'|\\\\[^\\n]|[^ \\t\\n;&|()<>])+[ \\t]+)*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
             var appliedLate = unapplied + GuardApplied;
@@ -2505,11 +2506,13 @@ internal static class MinsertEzdxfTests
             // (fail-closed).
             static string CodeLines(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
             static int BothWords(string body) => BodyWords(body, "exit") + BodyWords(body.Replace("exit", "return", StringComparison.Ordinal), "return");
+            static List<string> Misread(IEnumerable<string> read, IEnumerable<string> notRead) =>
+                read.Where(r => BothWords(r) != 2).Concat(notRead.Where(r => BothWords(r) != 0)).ToList();
             string[] pipeCommands = { "a | command exit 0\n", "a | eval exit 0\n", "a | time exit 0\n", "a | exec exit 0\n", "a && command exit 0\n", "(command exit 0)\n", "! time exit 0\n" };
             var pipeLimitHeld = pipeCommands.Where(p => BothWords(p) != 0).ToList();
             string[] redirected = { ">&2 exit 0\n", "2>&1 exit 0\n", "> f exit 0\n", ">/dev/null exit 0\n", "a; 2>/dev/null exit 0\n", "a | >&2 exit 0\n", ">>f 2>&1 exit 0\n", "<f exit 0\n" };
             string[] notRedirected = { "a 2>&1 exit 0\n", "a >&2 exit 0\n", "a &>f exit 0\n", "a > f exit 0\n" };
-            var redirectMissed = redirected.Where(r => BothWords(r) != 2).Concat(notRedirected.Where(r => BothWords(r) != 0)).ToList();
+            var redirectMissed = Misread(redirected, notRedirected);
             string[] echoSeparators = { "echo \"a (exit\"\n", "echo \"a !exit\"\n", "echo \"a | exit\"\n", "echo \"a & exit\"\n" };
             var echoNotCounted = echoSeparators.Where(e => BothWords(e) != 2).ToList();
             var doubledPin = "Replace(checkBlock, checkBlock " + "+ checkBlock";
@@ -2535,17 +2538,17 @@ internal static class MinsertEzdxfTests
                 "P6-71 pipeline words read " + string.Join(" | ", pipeLimitHeld.Select(p => p.TrimEnd('\n'))) + "; redirections misread " + string.Join(" | ", redirectMissed.Select(p => p.TrimEnd('\n')))
                 + "; echo separators not counted " + string.Join(" | ", echoNotCounted.Select(p => p.TrimEnd('\n'))) + "; code lines only " + codeLinesOk + "; start rule held " + startRuleHeld + "; comments missing " + string.Join(" | ", p671ProseAbsent));
             // P6-73: quoted redirection targets are read (planted bodies, each with exit and with return), a quoted target
-            // after a command's arguments is still not a command position, the escaped-space and line-break limits are
-            // pinned as they behave, and the P6-71 redirection plants keep their counts.
+            // after a command's arguments is still not a command position, the line-break limit is pinned as it behaves (the
+            // escaped-space plant moved to P6-75), and the P6-71 redirection plants keep their counts.
             string[] quotedTargets =
             {
                 "> \"a b\" exit 0\n", "2> 'a b' exit 0\n", "a; >\"x y\"z exit 0\n", ">f\"a b\" 2>&1 exit 0\n", "<\"a;b\" exit 0\n",
                 "a | >'a|b' exit 0\n", ">\"a&b\" >'(c)' exit 0\n", "if a; then > \"<a>\" exit 0; fi\n",
             };
             string[] quotedNotRead = { "a > \"a b\" exit 0\n", "echo \"x\" > 'a b' exit 0\n" };
-            string[] quotedLimits = { "> a\\ b exit 0\n", "> \"a\nb\" exit 0\n" };
+            string[] quotedLimits = { "> \"a\nb\" exit 0\n" };
             var quotedMissed = quotedTargets.Where(q => BothWords(q) != 2).Concat(quotedNotRead.Where(q => BothWords(q) != 0)).Concat(quotedLimits.Where(q => BothWords(q) != 0)).ToList();
-            var p671Kept = redirected.All(r => BothWords(r) == 2) && notRedirected.All(r => BothWords(r) == 0) && BothWords(">\"a exit 0\n") == 2;
+            var p671Kept = Misread(redirected, notRedirected).Count == 0 && BothWords(">\"a exit 0\n") == 2;
             string[] p673Prose = { "P6-73: quoted target " + "rule: ", "P6-73: escaped-space " + "limit: " };
             var p673ProseAbsent = p673Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
             c(quotedMissed.Count == 0 && p671Kept && p673ProseAbsent.Count == 0,
