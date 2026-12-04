@@ -712,10 +712,36 @@ internal static class DeadlineSourceScan
         // held for any reader): the strip ends with '}"' while CodeMask is blank from the hole's format colon to the end,
         // so no source character after the colon reaches the strip and the '}"' is the tail. The planted copy without the
         // quote (a closed hole, its code after the literal kept in the mask) fails that assertion.
+        // P1-64: the colon is the hole's format colon (FormatColon), not the first ':' of the source: a label or a
+        // ternary before the literal, or a parenthesised ternary inside the hole, comes first in the planted copies below.
         static bool TailSynthetic(string source)
         {
-            var colon = source.IndexOf(':', StringComparison.Ordinal);
+            var colon = FormatColon(source);
             return colon >= 0 && StripCode(source).EndsWith("}\"", StringComparison.Ordinal) && CodeMask(source)[colon..].All(c => c is ' ' or '\n');
+        }
+        // P1-64: the format colon of the first hole after the first '$' of source, as C# reads it: past the hole's '{'
+        // run, the first ':' at bracket depth 0 of the hole's code that is not half of a '::'; -1 when the hole closes (a
+        // '}' at depth 0) or ends first. Limit: it reads one hole and does not skip a literal inside the hole's code,
+        // which the planted sources do not hold.
+        static int FormatColon(string source)
+        {
+            var dollar = source.IndexOf('$', StringComparison.Ordinal);
+            var hole = dollar < 0 ? -1 : source.IndexOf('{', dollar);
+            if (hole < 0) return -1;
+            while (hole < source.Length && source[hole] == '{') hole++;
+            var depth = 0;
+            for (var k = hole; k < source.Length; k++)
+            {
+                var c = source[k];
+                if (c is '(' or '[' or '{') depth++;
+                else if (c is ')' or ']' or '}')
+                {
+                    if (depth == 0) return -1;
+                    depth--;
+                }
+                else if (c == ':' && depth == 0 && source[k - 1] != ':' && (k + 1 == source.Length || source[k + 1] != ':')) return k;
+            }
+            return -1;
         }
         var tailed = StripCode(twoDollar);
         var memberStrip = StripCode(quoted);
@@ -728,7 +754,8 @@ internal static class DeadlineSourceScan
             "var c = q ? 1 : 2;\n" + twoDollar,
             "var t = $$" + Q3 + "{{(q ? y : z):a\"b}}" + Q3 + ";\nB();\n",
         };
-        var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)));
+        var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)))
+            && earlierColons.All(planted => FormatColon(planted) == planted.IndexOf(":a\"b", StringComparison.Ordinal));
         results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
             tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
                 && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null && earlierRead
