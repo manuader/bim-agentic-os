@@ -529,3 +529,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P6-73: no failed attempts — red 47270018631 (05501183) → green 47272438654 (f340cc74); the first attempt of the green run failed only on core in the unrelated tests/integration/test-puente-modelado.ps1 (bridge server did not start), failed jobs re-run green.
 - P4-57: one failed attempt — red 47270032428 (8ee39243) → run 47273299662 (79371c67) failed harness-check: PowerShell parse "$(subexpression) is missing the closing ')'" from a single-quoted string with a double quote nested inside $() inside an expandable string (hypothesis: parser quote nesting) → fix b00dc901 builds that text outside the expandable string → green 47274661099.
 - P10-84: no failed attempts — red 47270011803 (857d5725) → green 47271609086 (b4967b17).
+
+### Relay352 (2026-12-04, cloud)
+- P3-71: no failed attempts — red 47285046559 (096df55a) → green 47286671094 (91fafc0e).
+- P7-74: no failed attempts — red 47285299746 (58d219dd) → green 47287307468 (e2ba946b).
+- P1-64: no failed attempts — red 47285657247 (7344d1dd) → green 47288789042 (98748cd7).
