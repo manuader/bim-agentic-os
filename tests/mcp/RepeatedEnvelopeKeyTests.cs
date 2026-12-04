@@ -2582,10 +2582,14 @@ internal static class RepeatedEnvelopeKeyTests
             var delegateText = "literalEnd ?? " + "LiteralEnd";
             // P10-82: the pin reads the body it is given, so the planted copies below run through the same check.
             int DelegateBuilt(string body) => System.Text.RegularExpressions.Regex.Matches(body, System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
+            // P10-84: the loop is the body's first loop of any form (for, foreach, while, do), a keyword at a word start;
+            // no loop at all fails closed.
+            var loopStart = new System.Text.RegularExpressions.Regex(@"\b(?:for|foreach|while)\s*\(|\bdo\s*\{");
             bool Hoisted(string body)
             {
                 var builtAt = body.IndexOf(delegateText, StringComparison.Ordinal);
-                return DelegateBuilt(body) == 1 && builtAt >= 0 && builtAt < body.IndexOf("for (", StringComparison.Ordinal);
+                var loop = loopStart.Match(body);
+                return DelegateBuilt(body) == 1 && builtAt >= 0 && loop.Success && builtAt < loop.Index;
             }
             var delegateBuilt = DelegateBuilt(spansWalker);
             var hoistedOk = Hoisted(spansWalker);
