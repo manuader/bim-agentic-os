@@ -524,3 +524,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 - P5-58: no failed attempts — red 47247901528 (c2574552) → green 47249639379 (fc283fd0).
 - P2-63: no failed attempts — red 47248012015 (1812ce82) → green 47250931912 (7f0581b2); independent review found the first OneWord regex let wrap tails such as 'columns).' through, fixed by exclusion-only exemptions: red 47255100905 (2ccb98c2) → green 47258304069 (5577833a), first attempt.
 - P10-83: no failed attempts — red 47247925749 (b3ecc1a7) → green 47251063257 (1e29d837).
+
+### Relay351 (2026-12-04, cloud)
+- P6-73: no failed attempts — red 47270018631 (05501183) → green 47272438654 (f340cc74); the first attempt of the green run failed only on core in the unrelated tests/integration/test-puente-modelado.ps1 (bridge server did not start), failed jobs re-run green.
+- P4-57: one failed attempt — red 47270032428 (8ee39243) → run 47273299662 (79371c67) failed harness-check: PowerShell parse "$(subexpression) is missing the closing ')'" from a single-quoted string with a double quote nested inside $() inside an expandable string (hypothesis: parser quote nesting) → fix b00dc901 builds that text outside the expandable string → green 47274661099.
+- P10-84: no failed attempts — red 47270011803 (857d5725) → green 47271609086 (b4967b17).
