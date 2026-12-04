@@ -2686,8 +2686,10 @@ internal static class RepeatedEnvelopeKeyTests
             // fails, and so does a foreach loop; the same while loop with the delegate built before it passes (recognised,
             // not failed closed); a while loop building it inside and a later for ( loop fails (the first loop counts).
             // P10-86: the plants are C# by shape (no compiler runs here; they are text read by Hoisted only): the foreach
-            // plant iterates a discard and steps its own at local, so its at = end - 1 assigns no iteration variable
-            // (pinned below); the while and do plants declare at before the loop.
+            // plant declares a local named _ (its iteration variable, not a discard) and steps its own at local, so its
+            // at = end - 1 assigns no iteration variable (pinned below); the while and do plants declare at before the loop.
+            // P10-88: the while and do plants are non-terminating text: their bodies never step at (the for header's at++ is
+            // gone with it), so they would not end if run; they are read by Hoisted, never run.
             var forHeader = "for (var at = 0; " + "at < code.Length; at++)";
             var whileHeader = "var at = 0;\n        while (at < code.Length)";
             var foreachHeader = "var at = -1;\n        foreach (var _ in " + "code)\n        {\n            if (++at >= code.Length) break;";
@@ -2801,10 +2803,12 @@ internal static class RepeatedEnvelopeKeyTests
                 if (lfPlants[plantIndex] == lfFrom || crlfPlants[plantIndex] == crlfFrom || lfRead != plantExpected[plantIndex] || crlfRead != plantExpected[plantIndex])
                     lineEndWrong.Add(plantNames[plantIndex] + " (LF " + lfRead + ", CRLF " + crlfRead + ", expected " + plantExpected[plantIndex] + ")");
             }
-            // P10-88: the P10-86 plant comment's wording: the foreach plant declares a local named _ (not a discard) and the
-            // while and do plants are stated as non-terminating text (pinned on this file's text).
-            var wordingOk = ownSource.Contains("plant declares a " + "local named _", StringComparison.Ordinal) && !ownSource.Contains("iterates a " + "discard", StringComparison.Ordinal)
-                && ownSource.Contains("plants are " + "non-terminating text", StringComparison.Ordinal);
+            // P10-88: the plant comment's wording above, pinned on this file's text: the foreach plant's _ is worded as a
+            // declared local (once), never as an iterated discard, and the while and do plants' non-termination is stated
+            // (once); this comment does not spell either phrase, so it cannot satisfy the pin.
+            int Phrase(string text) => System.Text.RegularExpressions.Regex.Matches(ownSource, System.Text.RegularExpressions.Regex.Escape(text)).Count;
+            var wordingOk = Phrase("plant declares a " + "local named _") == 1 && Phrase("iterates a " + "discard") == 0
+                && Phrase("plants are " + "non-terminating text") == 1;
             var p1088Derived = DelegateBuilt(delegateLiteralFirst) == 2 && holeLoopFirst.Contains(holeLoop, StringComparison.Ordinal) && holeLoopFirst != spansWalker
                 && lfWalker.IndexOf('\r', StringComparison.Ordinal) < 0 && crlfWalker.Contains("\r\n", StringComparison.Ordinal) && lfWalker.Contains('\n', StringComparison.Ordinal);
             var delegateLiteralHoisted = Hoisted(delegateLiteralFirst);
