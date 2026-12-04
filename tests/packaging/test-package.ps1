@@ -67,6 +67,8 @@
 # limits are self-tested; only scope and variable: qualifiers are stripped from targets ($env:x and ${a:x} are other names).
 # P7-70: the paragraph cites P7-68 runs, its name suffix comes from $p751HeaderIds; every leading scope or variable:
 # qualifier is stripped (${global:variable:x} is x); the limit self-test removes its variables; using:/workflow: stated.
+# P7-75: the paragraph cites P7-70 runs; the P7-70 cases have their own loop; the limit run is a child scope (AST check,
+# planted leftover); a header list under two ids fails by name; unbraced $global:variable:x and a $using:x plant are self-tested.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1221,7 +1223,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1389,6 +1391,15 @@ try {
                 $path
             }
         }
+    }
+    # P7-75: the header id the contract paragraph is named after and cites the runs of: the id before the last one of a
+    # comma-separated header list ($p751HeaderIds), or $null when the list holds fewer than two ids (a one-id list has no
+    # id before the last, and [-2] of it would index from the end past the start), so the caller fails by name instead
+    # of throwing on a null id (self-tested on an empty, a one-id and a two-id list).
+    function Get-P775CitedId([string]$Ids) {
+        $all = @($Ids -split ',')
+        if ($all.Count -lt 2) { return $null }
+        return $all[-2]
     }
     # P7-61: the planted-run gate as one line: calls = Invoke-P753Finally command calls; gated = those inside the else clause
     # of an if whose one clause tests !$p757RunPlanted; runs = assignments to $p757RunPlanted whose right side is
@@ -2457,15 +2468,21 @@ try {
                     # before the last one (the last id is the task adding these pins, whose CI runs exist only after it
                     # lands, so the next task cites them and renames the paragraph); a new header id therefore fails this
                     # check until the paragraph is renamed and its sha pin updated, with no second number to edit.
-                    $p770CitedId = @($p751HeaderIds -split ',')[-2]
-                    $p765ParagraphName = "$($p768ParagraphPrefix)$($p770CitedId.Substring('P7-'.Length))"
+                    # P7-75: Get-P775CitedId returns $null for a header list of fewer than two ids; that is a named failure
+                    # here and the name falls back to the prefix with '?', so the paragraph check below fails too.
+                    $p770CitedId = Get-P775CitedId $p751HeaderIds
+                    Assert ($null -ne $p770CitedId) "P7-75: `$p751HeaderIds lists fewer than two ids ('$p751HeaderIds'), so no id names the contract paragraph"
+                    $p765ParagraphName = if ($null -ne $p770CitedId) { "$($p768ParagraphPrefix)$($p770CitedId.Substring('P7-'.Length))" } else { "$($p768ParagraphPrefix)?" }
+                    # P7-75 self-test: an empty and a one-id list give no cited id, a two-id list cites the first.
+                    $p775Guard = @('', 'P7-39', 'P7-39,P7-41' | ForEach-Object { "$(Get-P775CitedId $_)" }) -join '/'
+                    Assert ($p775Guard -ceq '//P7-39') "P7-75 self-test: Get-P775CitedId on an empty, a one-id and a two-id list reads '$p775Guard' (want '//P7-39')"
                     # P7-70: the name StartsWith check stays beside the whole-line sha pin: the pin is updated by hand from
                     # the observed sha whenever the wording changes, so it would accept a wrongly named paragraph pinned
                     # that way; the name check reads $p751HeaderIds instead, so the name cannot lag the header list.
                     $p751Paragraphs = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith($p768ParagraphPrefix, [StringComparison]::Ordinal) })
                     $p751Bytes = if ($p751Paragraphs.Count -eq 1) { [Text.Encoding]::UTF8.GetBytes($p751Paragraphs[0]) } else { [byte[]]@() }
                     $p751Sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$p751Bytes))
-                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith("$p765ParagraphName (package cleanup pin, test-only): ", [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one $p765ParagraphName cleanup pin paragraph, pinned whole (P7-70: cites the $p770CitedId runs): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
+                    Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith("$p765ParagraphName (package cleanup pin, test-only): ", [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one $p765ParagraphName cleanup pin paragraph, pinned whole (P7-70: cites the runs of $p770CitedId): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
                     # P7-51 self-test: the failure summary names mutants by name and other failures by their first 60
                     # characters, in order, in one line; no failure gives no line.
                     $p751Synthetic = Get-P751FailureSummary ([string[]]@("$($p757MutantPrefix)P7-51 one': header x (want y)", '', "P7-49: docs/contracts/module-contracts.md has one P7-39..P7-49 cleanup pin paragraph`nciting"))
@@ -2721,14 +2738,32 @@ try {
                                 @('named limit: a [ref] argument is not counted', ($p761Decide + $p765Gate + 'Set-P768Flag ([ref]$p757RunPlanted)'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
                                 @('named limit: a [ref] value assignment is not counted', ($p761Decide + $p765Gate + '([ref]$p759Skip).Value = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
                                 @('named limit: -OutVariable is not counted', ($p761Decide + $p765Gate + 'Write-Output $true -OutVariable p757RunPlanted'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
-                                @('named limit: -OutVariable +name is not counted', ($p761Decide + $p765Gate + 'Write-Output $null -OutVariable +p759Skip'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
-                                # P7-70 self-test: every leading scope or variable: qualifier is stripped, so a double qualifier
-                                # names the variable itself and is counted; a scope before another drive is still another name.
-                                @('P7-70: a braced double-qualified run flag', ($p761Decide + $p765Gate + '${global:variable:p757RunPlanted} = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
-                                @('P7-70: a braced double-qualified decision in another case', ($p761Decide + $p765Gate + '${Script:VARIABLE:p759Skip} = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
-                                @('P7-70: a scope before the env: drive', ($p761Decide + $p765Gate + '${global:env:p759Skip} = ''x'''), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
+                                @('named limit: -OutVariable +name is not counted', ($p761Decide + $p765Gate + 'Write-Output $null -OutVariable +p759Skip'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
                             $p768Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p768Case[1], [ref]$null, [ref]$null))
                             Assert ($p768Got -ceq $p768Case[2]) "P7-68 self-test: Get-P761PlantedGate on $($p768Case[0]) reads '$p768Got' (want '$($p768Case[2])')"
+                        }
+                        # P7-70 self-test: every leading scope or variable: qualifier is stripped, so a double qualifier
+                        # names the variable itself and is counted; a scope before another drive is still another name.
+                        # P7-75: these cases run in their own loop, so a failure message starts with P7-70.
+                        foreach ($p770Case in @(
+                                @('a braced double-qualified run flag', ($p761Decide + $p765Gate + '${global:variable:p757RunPlanted} = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('a braced double-qualified decision in another case', ($p761Decide + $p765Gate + '${Script:VARIABLE:p759Skip} = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
+                                @('a scope before the env: drive', ($p761Decide + $p765Gate + '${global:env:p759Skip} = ''x'''), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
+                            $p770Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p770Case[1], [ref]$null, [ref]$null))
+                            Assert ($p770Got -ceq $p770Case[2]) "P7-70 self-test: Get-P761PlantedGate on $($p770Case[0]) reads '$p770Got' (want '$($p770Case[2])')"
+                        }
+                        # P7-75 self-test: the unbraced double qualifier ($global:variable:x) has the same UserPath as the
+                        # braced one and is counted; $using:x is no target: as an assignment left side it is a parse error
+                        # whose left is a UsingExpressionAst, not a variable, so Get-P765Targets returns nothing for it and
+                        # it is not counted (using: is left out of the qualifier list on purpose, see Get-P765Targets).
+                        foreach ($p775Case in @(
+                                @('an unbraced double-qualified run flag', ($p761Decide + $p765Gate + '$global:variable:p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 2 skips 1 of 1'),
+                                @('an unbraced double-qualified decision in another case', ($p761Decide + $p765Gate + '$Script:VARIABLE:p759Skip = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 2'),
+                                @('an unbraced scope before the env: drive', ($p761Decide + $p765Gate + '$global:env:p759Skip = ''x'''), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a using: run flag plant', ($p761Decide + $p765Gate + '$using:p757RunPlanted = $true'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a using: decision plant', ($p761Decide + $p765Gate + '$using:p759Skip = $null'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
+                            $p775Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p775Case[1], [ref]$null, [ref]$null))
+                            Assert ($p775Got -ceq $p775Case[2]) "P7-75 self-test: Get-P761PlantedGate on $($p775Case[0]) reads '$p775Got' (want '$($p775Case[2])')"
                         }
                         # P7-68 self-test: the named limits are real writes (a [ref] argument and -OutVariable fill the variable,
                         # and the variable: drive sets it), so leaving them uncounted is a gap, not a no-op.
@@ -2740,8 +2775,18 @@ try {
                         Assert ($p768Ref -eq 5 -and @($p768Out).Count -eq 1 -and @($p768Out)[0] -eq 7 -and $p768Drive -eq 3) "P7-68 self-test: [ref] wrote $p768Ref (want 5), -OutVariable wrote '$(@($p768Out) -join ',')' (want 7) and `$variable:p768Drive set $p768Drive (want 3)"
                         # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope.
                         Remove-Variable -Name p768Ref, p768Out, p768Drive
-                        $p770Left = @(Get-Variable -Name p768Ref, p768Out, p768Drive -ErrorAction Ignore | ForEach-Object Name)
+                        # P7-75: the none-left read is one scriptblock, also run on a planted leftover below.
+                        $p775LeftOf = { @(Get-Variable -Name p768Ref, p768Out, p768Drive -ErrorAction Ignore | ForEach-Object Name) }
+                        $p770Left = @(& $p775LeftOf)
                         Assert ($p770Left.Count -eq 0) "P7-70 self-test: the limit run removes its variables (left: '$($p770Left -join ', ')', want none)"
+                        # P7-75: the limit run is a child scope: this script's one $variable: drive write of the run is a direct
+                        # statement of a scriptblock invoked with & (found on the AST), so its variables end with that scope.
+                        $p775Writes = @($p743Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq ('variable:' + 'p768Drive') }, $true))
+                        $p775Child = @($p775Writes | Where-Object { $_.Parent.Parent.Parent -is [Management.Automation.Language.ScriptBlockExpressionAst] -and $_.Parent.Parent.Parent.Parent -is [Management.Automation.Language.CommandAst] -and $_.Parent.Parent.Parent.Parent.InvocationOperator -eq [Management.Automation.Language.TokenKind]::Ampersand })
+                        Assert ($p775Writes.Count -eq 1 -and $p775Child.Count -eq 1) "P7-75: the limit run executes in a child scope (& { }): drive writes $($p775Writes.Count) (want 1), in an & scriptblock $($p775Child.Count) (want 1)"
+                        # P7-75 self-test: the none-left read sees a leftover: a planted p768Out in a child scope is listed.
+                        $p775Planted = & { $p768Out = 1; & $p775LeftOf }
+                        Assert ((@($p775Planted) -join ',') -ceq 'p768Out') "P7-75 self-test: a planted leftover makes the none-left read list it (got '$(@($p775Planted) -join ',')', want 'p768Out')"
                     }
                 } catch { $failures.Add("P7-43 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
                 finally {
