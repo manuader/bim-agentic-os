@@ -1006,15 +1006,26 @@ internal static class StdoutFailureToolTests
             // P5-59 b: the SectionD pin counts every caller form: a planted third caller reading .Length is flagged.
             var plantedCaller = sectionD + "\n            Check(Section" + "D(here).Length > 0, \"planted\");\n";
             Check(SectionDCallers(sectionD) == 2 && SectionDCallers(plantedCaller) == 3
+                && Count(here, "static string Section" + "D(") == 1
                 && Count(plantedCaller, "= Section" + "D(") == Count(sectionD, "= Section" + "D("),
                 "P5-59: SectionD caller self-test: a planted third caller of another form (Section" + "D(here).Length)"
-                + " is counted (3, flagged by the == 2 pin); the P5-57 '= Section" + "D(' count, the mutant, misses it"
-                + " | callers " + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture) + ", planted "
+                + " is counted (3, flagged by the == 2 pin); the P5-57 '= Section" + "D(' count, the mutant, misses it;"
+                + " SectionD is declared once (a second declaration cannot cancel a caller) | declarations "
+                + Count(here, "static string Section" + "D(").ToString(CultureInfo.InvariantCulture) + ", callers " + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture) + ", planted "
                 + SectionDCallers(plantedCaller).ToString(CultureInfo.InvariantCulture));
 
             // P5-59 c: the P5-57 and P5-59 lines of section d are at most 125 columns (wrapped); the rest of section d
-            // is not width-pinned (stated in the P5-41 header).
-            var wideNew = Wide(here, "// P5-57 a: Plant", "// P5-55" + " e: the P5-41 header");
+            // is not width-pinned (stated in the P5-41 header). The ranges: the NonCommentLines and Plant helpers, the
+            // SectionD and SectionDCallers helpers, and the P5-57/P5-59 checks (each from a first line to an end line).
+            var newRanges = new (string First, string Last)[]
+            {
+                ("// P5-55 a: the one comment-line filter", "// P5-55 b: a plant must change"),
+                ("// P5-55 b: a plant must change", "static string PlantLabel("),
+                ("// P5-57: the section-d boundary markers", "static string[] Declarations("),
+                ("// P5-57 a: Plant", "// P5-55" + " e: the P5-41 header"),
+            };
+            var wideNew = string.Join("; ", newRanges.Select(range => Wide(here, range.First, range.Last))
+                .Where(wider => wider.Length > 0));
             Check(wideNew.Length == 0,
                 "P5-59: section d's P5-57 and P5-59 lines are at most 125 columns | wider: " + wideNew);
 
