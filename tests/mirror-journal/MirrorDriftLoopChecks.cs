@@ -3513,8 +3513,9 @@ static class MirrorDriftLoopChecks
     // through MacTaggedCommentLines; tagged blocks only, an untagged block is not read.
     static int[] MacWideTaggedComments(string raw) => MacTaggedCommentLines(raw).Where(x => x.Line.Length > 120).Select(x => x.Number).ToArray();
 
-    // P2-62: the tags that put a comment block under the width and one-word-line pins.
-    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62" };
+    // P2-62: the tags that put a comment block under the width and one-word-line pins. P2-63: every tag from P2-60 on
+    // that opens a comment line in the macOS helpers region is listed (MacUnlistedTags reads none missing).
+    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it.
@@ -3535,10 +3536,13 @@ static class MirrorDriftLoopChecks
     }
 
     // P2-62: the 1-based numbers of the one-word comment lines (a wrap tail such as 'only.': the text after '//' is a
-    // single word, no white space in it) in the tagged comment blocks (MacTaggedCommentLines).
+    // single word, no white space in it) in the tagged comment blocks (MacTaggedCommentLines). P2-63: a word only:
+    // the token opens with a letter (after one '(' or quote at most) and holds letters, digits, '.', '_', '-' and
+    // quotes, then closing ',', ';', ')' or quotes; a token that is no word ('}', '---', a label ending in ':', a URL)
+    // is exempt from the pin.
     static int[] MacOneWordTails(string raw)
     {
-        static bool OneWord(string text) => text.Length > 0 && !text.Any(char.IsWhiteSpace);
+        static bool OneWord(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, @"^['""(]?\p{L}[\p{L}\p{N}'._-]*[,;)'""]*$");
         return MacTaggedCommentLines(raw).Where(x => OneWord(x.Line.TrimStart()[2..].Trim())).Select(x => x.Number).ToArray();
     }
 
@@ -3549,7 +3553,8 @@ static class MirrorDriftLoopChecks
     // P2-62: the planted culture-set kinds (MacEntryCultureSetKinds' form) a check name does not mention: a set on
     // CultureInfo or with no receiver is named by its bare property (no '.' or letter right before it), a set on an
     // instance by receiver and property (Thread.CurrentThread.CurrentCulture), a compound set by receiver, property and
-    // quoted operator (CultureInfo.CurrentCulture '??='); a plant read as no set is returned too.
+    // quoted operator (CultureInfo.CurrentCulture '??='); a plant read as no set is returned too. P2-63: stated: exact
+    // wording, so a name meaning the kind in other words (an unquoted '??=', the thread's culture in prose) is unnamed.
     static string[] MacKindsUnnamed(string name, IEnumerable<string> plants)
     {
         return plants.Where(plant =>
@@ -4385,6 +4390,9 @@ static class MirrorDriftLoopChecks
         // P2-62: the P2-59 kinds check's name is compared with every planted kind (MacKindsUnnamed), not only '??=': it
         // names each kind of MacEntryCultureSetKinds; a planted name dropping DefaultThreadCurrentUICulture, the thread
         // CurrentCulture or the '??=' operator names that plant alone.
+        // P2-63: stated: exact wording is required (MacKindsUnnamed): a kind counts as named only when the name spells
+        // its mention as written (the bare property, Thread.CurrentThread.CurrentCulture, CultureInfo.CurrentCulture
+        // '??=' quoted), so a rewording that still means the kind reds this pin until the mention is spelled again.
         var unnamedKinds = MacKindsUnnamed(kindsName, MacEntryCultureSetKinds);
         var (dropDefault, dropThread, dropCompound) = (MacKindsUnnamed(kindsName.Replace("DefaultThreadCurrentUICulture, ", ""), MacEntryCultureSetKinds),
             MacKindsUnnamed(kindsName.Replace("Thread.CurrentThread.CurrentCulture and ", ""), MacEntryCultureSetKinds), MacKindsUnnamed(kindsName.Replace("'??='", "'+='"), MacEntryCultureSetKinds));
