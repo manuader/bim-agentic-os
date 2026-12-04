@@ -981,14 +981,20 @@ internal static class TwiceReadToolTests
                     ("finders", (c, h) => FindersPinned(h)),
                 };
                 var selectionAnchor = "static string Selection" + "HeaderOf(string source)\n                {\n";
-                var pinPlants = new (string Pin, string Cli, string Here)[]
+                // P5-60: ANCHORS (one place): every exact text a pinPlants copy replaces is listed in pinAnchors (the pin it
+                // breaks, whether it is planted in this file instead of SkillListTests.cs, the anchor and its replacement);
+                // pinPlants is built from this list only, and a P5-60 check below requires each anchor exactly once.
+                var pinAnchors = new (string Pin, bool InHere, string From, string To)[]
                 {
-                    ("flake history", cliSource.Replace("test-puente-modelado 409 (46604519946)", "test-puente-modelado 409 (46604519947)", StringComparison.Ordinal), hereText),
-                    ("PlantedPid", cliSource.Replace("ChildGone(Planted" + "Pid, _ => throw new ArgumentException", "ChildGone(killed.Pid, _ => throw new ArgumentException", StringComparison.Ordinal), hereText),
-                    ("real path", cliSource.Replace("UNOBSERVABLE (stated, " + "P5-52)", "UNOBSERVABLE (P5-52)", StringComparison.Ordinal), hereText),
-                    ("oracle 16", cliSource.Replace("//      named constant Planted" + "Pid; the real-process", "//      named constant; the real-process", StringComparison.Ordinal), hereText),
-                    ("finders", cliSource, hereText.Replace(selectionAnchor, selectionAnchor + "                    _ = source.Split('\\n');\n", StringComparison.Ordinal)),
+                    ("flake history", false, "test-puente-modelado 409 (46604519946)", "test-puente-modelado 409 (46604519947)"),
+                    ("PlantedPid", false, "ChildGone(Planted" + "Pid, _ => throw new ArgumentException", "ChildGone(killed.Pid, _ => throw new ArgumentException"),
+                    ("real path", false, "UNOBSERVABLE (stated, " + "P5-52)", "UNOBSERVABLE (P5-52)"),
+                    ("oracle 16", false, "//      named constant Planted" + "Pid; the real-process", "//      named constant; the real-process"),
+                    ("finders", true, selectionAnchor, selectionAnchor + "                    _ = source.Split('\\n');\n"),
                 };
+                var pinPlants = pinAnchors.Select(anchor => (anchor.Pin,
+                    Cli: anchor.InHere ? cliSource : cliSource.Replace(anchor.From, anchor.To, StringComparison.Ordinal),
+                    Here: anchor.InHere ? hereText.Replace(anchor.From, anchor.To, StringComparison.Ordinal) : hereText)).ToArray();
                 foreach (var (pin, plantedCli, plantedHere) in pinPlants)
                 {
                     var changed = plantedCli != cliSource || plantedHere != hereText;
@@ -996,6 +1002,68 @@ internal static class TwiceReadToolTests
                     Check(changed && red.SequenceEqual(new[] { pin }),
                         "P5-58 self-test: the P5-52 " + pin + " pin alone fails on its planted copy (changed " + changed.ToString(CultureInfo.InvariantCulture)
                         + ", failing pins: " + string.Join(", ", red) + ")");
+                }
+                // P5-60: section 16's real-probe follow-ups. The ProcessManager.Windows.cs and ProcessWaitState.Unix.cs
+                // citations name their dotnet/runtime paths and either a release tag they were read from or the label
+                // CITATIONS, UNVERIFIED (P5-60); id 4's refusal, unobserved because id 0 stops the scan first, is stated
+                // and id 4 is probed on its own (recorded in the notice line); RealScanBound's value 64 is pinned (const and
+                // comment); oracle 16 carries a P5-60 sentence. Planted copies: one keeping 'refused even for an
+                // administrator' is flagged by RealProbeProblems (that problem alone), each other plant by these P5-60
+                // problems alone (RealProbeProblems still passing); every pinAnchors and P5-60 plant anchor occurs once.
+                static string RealProbeP560Problems(string cliText)
+                {
+                    var comment = RealProbeCommentOf(cliText);
+                    var problems = new List<string>();
+                    foreach (var file in new[] { "ProcessManager.Windows.cs", "ProcessWaitState.Unix.cs" })
+                        if (!comment.Contains("dotnet/runtime/src/libraries/System.Diagnostics.Process/src/System/Diagnostics/" + file, StringComparison.Ordinal))
+                            problems.Add(file + " is not cited with its dotnet/runtime path");
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(comment, @"read at release tag v\d+\.\d+\.\d+")
+                        && !comment.Contains("CITATIONS, UNVERIFIED (P5-60)", StringComparison.Ordinal))
+                        problems.Add("the runtime citations name no release tag they were read from and are not labelled CITATIONS, UNVERIFIED (P5-60)");
+                    if (!comment.Contains("ID 4 (stated, P5-60)", StringComparison.Ordinal)
+                        || !cliText.Contains("ChildGone(SystemPid, LiveExited, out var systemSeen)", StringComparison.Ordinal)
+                        || !cliText.Contains("\"; P5-60 id 4 on its own \" + systemRecord", StringComparison.Ordinal))
+                        problems.Add("id 4's unobserved refusal is not stated (ID 4 (stated, P5-60)) with id 4 probed on its own and recorded in the notice line");
+                    if (!cliText.Contains("const int RealScanBound = 64;", StringComparison.Ordinal) || !comment.Contains("RealScanBound (64)", StringComparison.Ordinal))
+                        problems.Add("RealScanBound is not the pinned 64 (const int RealScanBound = 64; and RealScanBound (64) in the comment)");
+                    if (!OracleOf(cliText).Contains("P5-60: ", StringComparison.Ordinal)) problems.Add("oracle 16 has no P5-60 sentence");
+                    return string.Join("; ", problems);
+                }
+                static int AnchorCount(string text, string anchor)
+                {
+                    var count = 0;
+                    for (var at = text.IndexOf(anchor, StringComparison.Ordinal); anchor.Length > 0 && at >= 0; at = text.IndexOf(anchor, at + anchor.Length, StringComparison.Ordinal))
+                        count++;
+                    return count;
+                }
+                Check(RealProbeP560Problems(cliSource).Length == 0,
+                    "P5-60: SkillListTests.cs section 16's runtime citations name their dotnet/runtime paths and a release tag or the UNVERIFIED label, id 4 is stated and probed on its own, RealScanBound is 64 and oracle 16 has a P5-60 sentence | "
+                    + RealProbeP560Problems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
+                const string RuntimeDir = "dotnet/runtime/src/libraries/System.Diagnostics.Process/src/System/Diagnostics/";
+                var p560Plants = new (string Label, bool ByP558, string From, string To)[]
+                {
+                    ("the id 0 sentence keeping 'refused even for an administrator'", true, "it is .NET itself that throws it.", "it is .NET itself that throws it, refused even for an administrator."),
+                    ("RealScanBound 65", false, "const int RealScanBound = 64;", "const int RealScanBound = 65;"),
+                    ("the citations unlabelled", false, "CITATIONS, UNVERIFIED (P5-60)", "CITATIONS (P5-60)"),
+                    ("ProcessManager.Windows.cs without its dotnet/runtime path", false, RuntimeDir + "ProcessManager.Windows.cs", "ProcessManager.Windows.cs"),
+                    ("ProcessWaitState.Unix.cs without its dotnet/runtime path", false, RuntimeDir + "ProcessWaitState.Unix.cs", "ProcessWaitState.Unix.cs"),
+                    ("id 4 not probed on its own", false, "ChildGone(SystemPid, LiveExited, out var systemSeen)", "ChildGone(IdlePid, LiveExited, out var systemSeen)"),
+                };
+                var anchorCounts = pinAnchors.Select(anchor => (Name: anchor.Pin, Count: AnchorCount(anchor.InHere ? hereText : cliSource, anchor.From)))
+                    .Concat(p560Plants.Select(plant => (Name: plant.Label, Count: AnchorCount(cliSource, plant.From)))).ToArray();
+                Check(anchorCounts.All(anchor => anchor.Count == 1),
+                    "P5-60: every pinAnchors anchor and every P5-60 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", anchorCounts.Where(anchor => anchor.Count != 1).Select(anchor => anchor.Name + " " + anchor.Count.ToString(CultureInfo.InvariantCulture))));
+                var adminProblem = "the id 0 refusal is still called an OS refusal ('refused even for an administrator')";
+                foreach (var (label, byP558, plantFrom, plantTo) in p560Plants)
+                {
+                    var planted = cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var flagged = byP558
+                        ? RealProbeProblems(planted) == adminProblem
+                        : RealProbeP560Problems(planted).Length > 0 && RealProbeProblems(planted).Length == 0;
+                    Check(planted != cliSource && flagged,
+                        "P5-60 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged by " + (byP558 ? "RealProbeProblems" : "the P5-60 problems")
+                        + " alone | P5-58: " + RealProbeProblems(planted) + " | P5-60: " + RealProbeP560Problems(planted));
                 }
             }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
