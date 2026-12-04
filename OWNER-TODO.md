@@ -671,3 +671,6 @@ Pendientes del owner sin cambios: ADR0010/ADR0011, una corrida -Catalogue, N21 r
 
 ## Relay349 (2026-12-04, cloud)
 - No new owner action. P3-70, P7-70, P1-63 merged (main e13e42be). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 `... -Runs 1`.
+
+## Relay350 (2026-12-04, cloud)
+- Nada que hacer en Revit ni acción nueva. Se integraron en main 3 tareas solo de pruebas (P5-58, P2-63, P10-83), con CI verde y revisión independiente (la revisión encontró un problema en P2-63 y se corrigió antes de integrar). main = 075ecb20. Siguen pendientes tus decisiones sobre ADR0010/ADR0011 y la corrida -Catalogue / N21.
