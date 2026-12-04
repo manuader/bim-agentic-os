@@ -1605,13 +1605,18 @@ internal static class GenerateTypologyToolTests
             // P3-71: a raw opener followed only by blanks to its line end opens a multi-line raw literal; the next three
             // quotes read as a raw opener then close it and are not listed (rawOpen), so a multi-line raw literal is
             // listed once. Its inner lines are still read as code, as stated above.
+            // P3-73: the opener's whole quote run is read (three or more quotes, not after `@`; rawRun holds the opener's
+            // run while a multi-line raw literal is open, in place of rawOpen): a one-line raw literal is skipped to the
+            // first run of as many quotes on its line (a comment marker inside it is not read), and a multi-line one is
+            // closed by the first later run at least as long, a shorter run inside it being text, not an opener. Its
+            // inner lines are still read as code otherwise (the P3-66 reading, kept).
             static string CommentText(string code) => ReadCode(code).Comments;
             static (string Comments, List<string> Openers) ReadCode(string code)
             {
                 var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
                 var parts = new List<string>();
                 var openers = new List<string>();
-                var rawOpen = false;
+                var rawRun = 0;
                 for (var i = 0; i < text.Length; i++)
                 {
                     var c = text[i];
@@ -1637,16 +1642,36 @@ internal static class GenerateTypologyToolTests
                     }
                     else if (c == '"')
                     {
-                        var raw = next == '"' && i + 2 < text.Length && text[i + 2] == '"';
-                        var rawCloses = raw && rawOpen;
-                        if (raw)
-                        {
-                            var rawEnd = text.IndexOf('\n', i);
-                            rawOpen = !rawOpen && text[(i + 3)..(rawEnd < 0 ? text.Length : rawEnd)].Trim().Length == 0;
-                        }
-                        if (!rawCloses && (raw || (i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$')))
-                            openers.Add((raw ? "raw" : "interpolated") + " at line " + N(text.AsSpan(0, i).Count('\n') + 1));
                         var verbatim = (i > 0 && text[i - 1] == '@') || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@');
+                        var run = 0;
+                        while (i + run < text.Length && text[i + run] == '"') run++;
+                        if (run >= 3 && !verbatim)
+                        {
+                            // P3-73: the whole quote run is read. Inside a multi-line raw literal a run at least as long as
+                            // its opener's closes it and a shorter one is text; otherwise the run opens a raw literal.
+                            if (rawRun > 0)
+                            {
+                                if (run >= rawRun) rawRun = 0;
+                                i += run - 1;
+                                continue;
+                            }
+                            openers.Add("raw at line " + N(text.AsSpan(0, i).Count('\n') + 1));
+                            var rawEnd = text.IndexOf('\n', i);
+                            if (rawEnd < 0) rawEnd = text.Length;
+                            if (text[(i + run)..rawEnd].Trim().Length == 0)
+                            {
+                                rawRun = run;
+                                i += run - 1;
+                                continue;
+                            }
+                            var close = text.IndexOf(new string('"', run), i + run, rawEnd - (i + run), StringComparison.Ordinal);
+                            if (close < 0) { i = rawEnd - 1; continue; }
+                            while (close < text.Length && text[close] == '"') close++;
+                            i = close - 1;
+                            continue;
+                        }
+                        if ((i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$'))
+                            openers.Add("interpolated at line " + N(text.AsSpan(0, i).Count('\n') + 1));
                         var j = i + 1;
                         while (j < text.Length)
                         {
