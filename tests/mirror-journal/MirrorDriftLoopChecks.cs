@@ -3520,7 +3520,7 @@ static class MirrorDriftLoopChecks
 
     // P2-62: the tags that put a comment block under the width and one-word-line pins. P2-63: every tag from P2-60 on
     // that opens a comment line in the macOS helpers region is listed (MacUnlistedTags reads none missing).
-    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65" };
+    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it.
@@ -3644,6 +3644,30 @@ static class MirrorDriftLoopChecks
         return blocks.SelectMany(x => System.Text.RegularExpressions.Regex.Matches(x, MacStaleTagRun).Select(run => run.Value))
             .Where(run => !System.Text.RegularExpressions.Regex.Matches(run, @"P2-\d+").Select(tag => tag.Value).SequenceEqual(listed, StringComparer.Ordinal))
             .ToArray();
+    }
+
+    // P2-66: which lines of text (CRLF read as LF) lie inside a multi-line raw string: the lines after an opener (a
+    // line whose trimmed text ends in a run of three or more quotes and holds no other quote, not a comment line) up
+    // to its closer (the next line whose trimmed text opens with that run, read as inside too). Stated: an opener
+    // after another literal on its line is not read, so that raw string's lines are read as code; a one-line raw
+    // string holds more quotes than its closing run and opens nothing.
+    static bool[] MacRawStringLines(string text)
+    {
+        var lines = text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).ToArray();
+        var inside = new bool[lines.Length];
+        var run = 0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (run > 0)
+            {
+                inside[i] = true;
+                if (lines[i].StartsWith(new string('"', run), StringComparison.Ordinal)) run = 0;
+                continue;
+            }
+            var quotes = lines[i].Length - lines[i].TrimEnd('"').Length;
+            if (quotes >= 3 && lines[i].Count(c => c == '"') == quotes && !lines[i].StartsWith("//", StringComparison.Ordinal)) run = quotes;
+        }
+        return inside;
     }
 
     // P2-64: the planted culture-set kinds whose set, its spaces dropped, opens with text: a kind found by name,
@@ -4622,6 +4646,45 @@ static class MirrorDriftLoopChecks
         check(literalWarned && literalOwn.SequenceEqual(new[] { 1, 0 }) && literalWide.SequenceEqual(new[] { 1, 0 }),
             "static pin (P2-65): the culture-set pattern header warns that an unsplit culture-set literal in a string (check name, detail, plant) is counted by the own and wide culture-set pins; planted, a check name holding one reads one set for each, a comment none (stripped)",
             "warned=" + MacBool(literalWarned) + " own=[" + string.Join(",", literalOwn.Select(x => MacNumber(x))) + "] wide=[" + string.Join(",", literalWide.Select(x => MacNumber(x))) + "]");
+
+        // P2-66: a stale list opening at a later tag (P2-61 then P2-62 after 'naming', or every tag but P2-60) is read
+        // by MacStaleTagRun as a list from P2-60 is, in a comment block and in a check name; planted, both are found,
+        // the full MacCommentTags list and an older list (P2-14 then P2-16 after 'naming') are not.
+        var laterPlant = "a();\n    // a block naming P2-6" + "1 or P2-62 is read\nb();\n    // a block naming " + string.Join(", ", MacCommentTags[1..^1]) + " or " + MacCommentTags[^1]
+            + "\nc();\n    // a block naming P2-1" + "4 or P2-16\nd();\n    // a block naming " + string.Join(", ", MacCommentTags[..^1]) + " or " + MacCommentTags[^1] + "\n";
+        var laterWanted = new[] { "naming P2-6" + "1 or P2-62", "naming " + string.Join(", ", MacCommentTags[1..^1]) + " or " + MacCommentTags[^1] };
+        var (laterComments, laterNames) = (MacStaleTagComments(laterPlant, MacCommentTags), MacStaleTagNames("a(\n            \"static pin (w): a block naming P2-6" + "1 or P2-62 is read\",\n", MacCommentTags));
+        check(laterComments.SequenceEqual(laterWanted, StringComparer.Ordinal) && laterNames.SequenceEqual(laterWanted[..1], StringComparer.Ordinal),
+            "static pin self-test (P2-66): a stale tag list opening at a later tag (P2-61 then P2-62 after 'naming', every tag but P2-60) is read by MacStaleTagRun in a comment and in a check name; the full list and an older list (P2-14 then P2-16) are not",
+            "comments=[" + string.Join(" ; ", laterComments) + "] names=[" + string.Join(" ; ", laterNames) + "]");
+
+        // P2-66: stated limit, pinned: a verb-free list, or one after another verb, is not read (MacStaleTagRun's
+        // comment says why); planted, a verb-free list of three tags and a list after 'reads' are not found.
+        var runAbove = MacCommentText(MacCommentAbove(raw, "const string MacStaleTag" + "Run = "));
+        var freePlant = "a();\n    // the P2-6" + "0, P2-61 or P2-62 blocks are read\nb();\n    // a block that reads P2-6" + "0 or P2-61\n";
+        var freeFound = MacStaleTagComments(freePlant, MacCommentTags);
+        var freeStated = runAbove.Contains("a verb-free list", StringComparison.Ordinal) && runAbove.Contains("another verb", StringComparison.Ordinal);
+        check(freeStated && freeFound.Length == 0,
+            "static pin self-test (P2-66): a verb-free tag list and one after another verb ('reads') are not read as stale lists, a limit MacStaleTagRun's comment states; planted, neither is found",
+            "stated=" + MacBool(freeStated) + " found=[" + string.Join(" ; ", freeFound) + "]");
+
+        // P2-66: the culture-literal warning cites what happened instead of its old parenthesis: the relay353 kind
+        // lookup texts (P2-64) counted as culture sets until split, with the green run 47309113459.
+        var lookupOld = literalHeader.Contains("a kind-lookup text once was on Windows", StringComparison.Ordinal);
+        var lookupCited = literalHeader.Contains("relay353", StringComparison.Ordinal) && literalHeader.Contains("47309113459", StringComparison.Ordinal);
+        check(!lookupOld && lookupCited,
+            "static pin (P2-66): the culture-literal warning no longer reads '(a kind-lookup text once was on Windows)' and cites relay353 and run 47309113459 instead",
+            "old=" + MacBool(lookupOld) + " cited=" + MacBool(lookupCited));
+
+        // P2-66: MacStaleTagComments skips the lines of a multi-line raw string (MacRawStringLines), so a script line
+        // that looks like a comment opens no comment block; planted, a stale list on such a line is not found and the
+        // same list in a real comment after the closer is; no line of the macOS helpers region is read as raw.
+        var rawPlant = "const string S = \"\"\"\n    // a script naming P2-6" + "0 or P2-61\n    \"\"\";\n    // a comment naming P2-6" + "0 or P2-61\n";
+        var rawFound = MacStaleTagComments(rawPlant, MacCommentTags);
+        var (regionRaw, fileRaw) = (MacRawStringLines(helpersRegion).Count(x => x), MacRawStringLines(raw).Count(x => x));
+        check(rawFound.SequenceEqual(new[] { "naming P2-6" + "0 or P2-61" }, StringComparer.Ordinal) && helpersRegion.Length > 0 && regionRaw == 0 && fileRaw > 0,
+            "static pin self-test (P2-66): MacStaleTagComments skips raw-string lines that look like comments; planted, a stale list inside a raw string is not found, the same list in a comment after it is, and no macOS helpers line is read as raw",
+            "found=[" + string.Join(" ; ", rawFound) + "] region_raw=" + MacNumber(regionRaw) + " file_raw=" + MacNumber(fileRaw));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
