@@ -2867,3 +2867,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - 2026-12-04T17:34:38Z integration 114c49b1 CI 47382149570 success (9/9, first attempt) → main fast-forwarded (f812bf0a..114c49b1). P5-60, P2-65, P10-87 ✅; new P5-62, P2-66, P10-89. Progress 594/614 (96.7 %). Worktrees retired (branches relay356-* on origin).
 - CLOSE a) 3 tasks merged b) **subagents in flight: 0** c) session doc + HANDOFF on main d) STATUS updated, OWNER-TODO: relay356 note (no new required action) e) LOCK released 2026-12-04T17:34:38Z.
 **NEXT STEP:** next relay: oldest-touched phases first — P6-75 or P6-76, P4-59, P10-88 (relay354 phases 6/4/10; P4-59 serializes with P7-77 on test-package.ps1); then P3-73/P3-74, P7-76/P7-77, one of P1-67/P1-68/P1-69 (relay355; P1 items serialize on RevitCommandDeadlineTests.cs); then P5-61/P5-62, P2-66, P10-89 (relay356).
+
+## Relay357
+- 2026-12-04T17:52:59Z lock taken (session_014pxpsZ9yH9f3EPQ8Z36qDZ relay357; was FREE, relay356 released 2026-12-04T17:34:38Z)
