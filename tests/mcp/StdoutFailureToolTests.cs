@@ -385,6 +385,11 @@ internal static class StdoutFailureToolTests
     //      the headers only; section d's code and Check-message lines are not width-pinned. The P5-51 comment plant sits
     //      before jobs:, outside every job block. The column-0-only mutant is the indentedComments flag of NonCommentLines
     //      (false keeps an indented comment), so NonCommentLines stays the one comment-line filter (pinned).
+    //      P5-59: the P5-51 comment plant is read against every job block of ci.yml (no job's JobBlock on the planted
+    //      text holds it; self-test: planted under core, core's block holds it). The SectionD pin counts every SectionD(
+    //      call minus its declaration (self-test: a planted third caller reading .Length is flagged; the P5-57 count of
+    //      assignments only, the mutant, misses it). Narrowing the P5-57 width statement: section d's P5-57 and P5-59
+    //      lines are at most 125 columns (wrapped, pinned); the rest of section d's code and messages is not width-pinned.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -920,6 +925,7 @@ internal static class StdoutFailureToolTests
                 + " re-indent | " + Short(p541));
 
             // P5-57 a: Plant fails an empty anchor as 'not planted' instead of throwing.
+            // P5-59: the P5-57 and P5-59 lines below are wrapped at 125 columns (pinned in P5-59 c).
             static string PlantOrThrow(string workflow, string from, string to)
             {
                 try { return Plant(workflow, from, to); }
@@ -927,84 +933,98 @@ internal static class StdoutFailureToolTests
             }
             var emptyText = PlantOrThrow("", "", "x");
             var emptyAnchor = PlantOrThrow(ci, "", "x");
-            Check(emptyText.Length == 0 && emptyAnchor.Length == 0 && PlantLabel("an empty anchor", emptyAnchor) == "an empty anchor not planted",
-                "P5-57: Plant self-test: an empty anchor on an empty workflow text and on ci.yml fails as 'not planted' (no throw) | empty text: "
-                + JsonSerializer.Serialize(emptyText) + " / ci.yml: " + JsonSerializer.Serialize(Short(emptyAnchor)));
+            Check(emptyText.Length == 0 && emptyAnchor.Length == 0
+                && PlantLabel("an empty anchor", emptyAnchor) == "an empty anchor not planted",
+                "P5-57: Plant self-test: an empty anchor on an empty workflow text and on ci.yml fails as 'not planted'"
+                + " (no throw) | empty text: " + JsonSerializer.Serialize(emptyText)
+                + " / ci.yml: " + JsonSerializer.Serialize(Short(emptyAnchor)));
 
             // P5-57 b: a setting after '&&' or a pipe is refused, planted beside the ';' case.
-            foreach (var (label, prefix) in new (string, string)[] { ("';'", "true; "), ("'&&'", "true && "), ("a pipe", "echo x | ") })
+            var chains = new (string, string)[] { ("';'", "true; "), ("'&&'", "true && "), ("a pipe", "echo x | ") };
+            foreach (var (label, prefix) in chains)
             {
-                var plantedChain = Plant(ci, Section9, "\n          " + prefix + "BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=");
-                Check(plantedChain.Length > 0 && Reach(plantedChain) == "ifc-portable" && Reach(plantedChain, firstToken: false).Length == 0
-                    && !HasSetting(prefix + "A=1 B=2 cmd", "A=1", "B=") && HasSetting(prefix + "A=1 B=2 cmd", "A=1", "B=", firstToken: false),
-                    "P5-57: section 9 self-test: " + PlantLabel("a setting after " + label, plantedChain) + " in ci.yml reds the reach as"
-                    + " ifc-portable (stated, fails closed; the any-token match, the mutant, takes it) | wrong: " + Reach(plantedChain)
-                    + " / mutant: " + Reach(plantedChain, firstToken: false));
+                var chained = prefix + "BIM_TEST_P3_38_SECTION=9 DOTNET_STARTUP_HOOKS=";
+                var plantedChain = Plant(ci, Section9, "\n          " + chained);
+                Check(plantedChain.Length > 0 && Reach(plantedChain) == "ifc-portable"
+                    && Reach(plantedChain, firstToken: false).Length == 0
+                    && !HasSetting(prefix + "A=1 B=2 cmd", "A=1", "B=")
+                    && HasSetting(prefix + "A=1 B=2 cmd", "A=1", "B=", firstToken: false),
+                    "P5-57: section 9 self-test: " + PlantLabel("a setting after " + label, plantedChain)
+                    + " in ci.yml reds the reach as ifc-portable (stated, fails closed; the any-token match, the mutant,"
+                    + " takes it) | wrong: " + Reach(plantedChain) + " / mutant: " + Reach(plantedChain, firstToken: false));
             }
 
             // P5-57 c: the section-d boundary markers are written once, in the shared SectionD helper.
-            Check(Count(sectionD, "\"        // ---- d. P5-" + "43\"") == 1 && Count(sectionD, "stderr fallback: every che" + "ck\"") == 1
-                && SectionDCallers(sectionD) == 2,
-                "P5-57: the section-d start and end markers are written once each, read through one helper by the inline sectionD and"
-                + " Declarations | start " + Count(sectionD, "\"        // ---- d. P5-" + "43\"").ToString(CultureInfo.InvariantCulture)
-                + ", end " + Count(sectionD, "stderr fallback: every che" + "ck\"").ToString(CultureInfo.InvariantCulture)
+            // P5-59: the call count is SectionDCallers (every caller form; P5-59 b self-tests it).
+            var startMarkers = Count(sectionD, "\"        // ---- d. P5-" + "43\"");
+            var endMarkers = Count(sectionD, "stderr fallback: every che" + "ck\"");
+            Check(startMarkers == 1 && endMarkers == 1 && SectionDCallers(sectionD) == 2,
+                "P5-57: the section-d start and end markers are written once each, read through one helper by the inline"
+                + " sectionD and Declarations | start " + startMarkers.ToString(CultureInfo.InvariantCulture)
+                + ", end " + endMarkers.ToString(CultureInfo.InvariantCulture)
                 + ", calls " + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture));
 
             // P5-57 d: the KeepIndentedComments mutant is a flag on NonCommentLines, the one comment-line filter.
-            Check(Count(here, "KeepIndented" + "Comments(") == 0 && Count(sectionD, "text.Split('\\n').Where(line" + " =>") == 1,
-                "P5-57: the indented-comment mutant is a flag on NonCommentLines (no separate KeepIndented" + "Comments copy), the one"
-                + " comment-line filter of section d | filters " + Count(sectionD, "text.Split('\\n').Where(line" + " =>").ToString(CultureInfo.InvariantCulture));
+            var lineFilters = Count(sectionD, "text.Split('\\n').Where(line" + " =>");
+            Check(Count(here, "KeepIndented" + "Comments(") == 0 && lineFilters == 1,
+                "P5-57: the indented-comment mutant is a flag on NonCommentLines (no separate KeepIndented" + "Comments"
+                + " copy), the one comment-line filter of section d | filters "
+                + lineFilters.ToString(CultureInfo.InvariantCulture));
 
             // P5-57 e: the header states the width scope, the comment-plant placement and these rules.
             Check(p541.Contains("Plant fails an empty anchor as 'not planted'", StringComparison.Ordinal)
                 && p541.Contains("a setting after '&&' or a pipe is refused like ';'", StringComparison.Ordinal)
                 && p541.Contains("read by one helper, SectionD", StringComparison.Ordinal)
                 && p541.Contains("the 125-column limit is pinned on the headers only", StringComparison.Ordinal)
-                && p541.Contains("The P5-51 comment plant sits before jobs:, outside every job block", StringComparison.Ordinal)
+                && p541.Contains("The P5-51 comment plant sits before jobs:, outside every job block",
+                    StringComparison.Ordinal)
                 && p541.Contains("the indentedComments flag of NonCommentLines", StringComparison.Ordinal),
-                "P5-57: the P5-41 header states the empty-anchor guard, the '&&' and pipe rule, the shared markers, the header-only width"
-                + " limit, the comment-plant placement and the mutant flag | " + Short(p541));
+                "P5-57: the P5-41 header states the empty-anchor guard, the '&&' and pipe rule, the shared markers, the"
+                + " header-only width limit, the comment-plant placement and the mutant flag | " + Short(p541));
 
-            // P5-59 a: the P5-51 comment plant sits outside every job block of ci.yml, as the header states: JobBlock of each
-            // job (the "  <job>:" lines under jobs:) on the planted text does not hold the planted line. Self-test: the same
-            // line planted under core's first line is held by core's block (a column-0 '#' line stays inside, P5-51 c).
+            // P5-59 a: the P5-51 comment plant sits outside every job block of ci.yml, as the header states: the
+            // JobBlock of each job (the "  <job>:" lines under jobs:) on the planted text does not hold the planted
+            // line. Self-test: the same line planted under core's first line is held by core's block (P5-51 c rule).
             static string[] JobNames(string workflow) => workflow.Split('\n').SkipWhile(line => line != "jobs:").Skip(1)
                 .TakeWhile(line => line.Length == 0 || line.StartsWith(' ') || line.StartsWith('#'))
                 .Where(line => line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) && line[2] != ' '
                     && line.EndsWith(':') && line.IndexOf(' ', 2) < 0)
                 .Select(line => line[2..^1]).ToArray();
-            static string[] BlocksHolding(string workflow, string planted) =>
-                JobNames(workflow).Where(job => JobBlock(workflow, job).Split('\n').Contains(planted)).ToArray();
+            static string BlocksHolding(string workflow, string planted) => string.Join(",",
+                JobNames(workflow).Where(job => JobBlock(workflow, job).Split('\n').Contains(planted)));
             var plantedJobs = JobNames(plantedComment);
             var plantedUnderCore = Plant(ci, "\n  core:\n", "\n  core:\n" + P551CommentLine + "\n");
+            var holding = BlocksHolding(plantedComment, P551CommentLine);
+            var holdingUnderCore = BlocksHolding(plantedUnderCore, P551CommentLine);
             Check(plantedComment.Length > 0 && string.Join(",", plantedJobs) == string.Join(",", JobNames(ci))
-                && plantedJobs.Contains("core") && plantedJobs.Contains("core-windows") && plantedJobs.Contains("ifc-portable")
-                && BlocksHolding(plantedComment, P551CommentLine).Length == 0
-                && string.Join(",", BlocksHolding(plantedUnderCore, P551CommentLine)) == "core",
-                "P5-59: the P5-51 comment plant sits outside every job block of ci.yml (no JobBlock of its jobs holds the planted"
-                + " line; planted under core, core's block holds it) | jobs " + string.Join(",", plantedJobs) + " / holding: "
-                + string.Join(",", BlocksHolding(plantedComment, P551CommentLine)) + " / " + PlantLabel("under core", plantedUnderCore)
-                + ": " + string.Join(",", BlocksHolding(plantedUnderCore, P551CommentLine)));
+                && plantedJobs.Contains("core") && plantedJobs.Contains("core-windows")
+                && plantedJobs.Contains("ifc-portable") && holding.Length == 0 && holdingUnderCore == "core",
+                "P5-59: the P5-51 comment plant sits outside every job block of ci.yml (no JobBlock of its jobs holds"
+                + " the planted line; planted under core, core's block holds it) | jobs " + string.Join(",", plantedJobs)
+                + " / holding: " + holding + " / " + PlantLabel("under core", plantedUnderCore) + ": " + holdingUnderCore);
 
             // P5-59 b: the SectionD pin counts every caller form: a planted third caller reading .Length is flagged.
             var plantedCaller = sectionD + "\n            Check(Section" + "D(here).Length > 0, \"planted\");\n";
             Check(SectionDCallers(sectionD) == 2 && SectionDCallers(plantedCaller) == 3
                 && Count(plantedCaller, "= Section" + "D(") == Count(sectionD, "= Section" + "D("),
-                "P5-59: SectionD caller self-test: a planted third caller of another form (Section" + "D(here).Length) is counted (3,"
-                + " flagged by the == 2 pin); the P5-57 '= Section" + "D(' count, the mutant, misses it | callers "
-                + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture) + ", planted "
+                "P5-59: SectionD caller self-test: a planted third caller of another form (Section" + "D(here).Length)"
+                + " is counted (3, flagged by the == 2 pin); the P5-57 '= Section" + "D(' count, the mutant, misses it"
+                + " | callers " + SectionDCallers(sectionD).ToString(CultureInfo.InvariantCulture) + ", planted "
                 + SectionDCallers(plantedCaller).ToString(CultureInfo.InvariantCulture));
 
-            // P5-59 c: the P5-57 and P5-59 lines of section d are at most 125 columns (wrapped); the rest is not width-pinned.
+            // P5-59 c: the P5-57 and P5-59 lines of section d are at most 125 columns (wrapped); the rest of section d
+            // is not width-pinned (stated in the P5-41 header).
             var wideNew = Wide(here, "// P5-57 a: Plant", "// P5-55" + " e: the P5-41 header");
-            Check(wideNew.Length == 0, "P5-59: section d's P5-57 and P5-59 lines are at most 125 columns | wider: " + wideNew);
+            Check(wideNew.Length == 0,
+                "P5-59: section d's P5-57 and P5-59 lines are at most 125 columns | wider: " + wideNew);
 
             // P5-59 d: the P5-41 header states these rules.
-            Check(p541.Contains("P5-59: the P5-51 comment plant is read against every job block of ci.yml", StringComparison.Ordinal)
+            Check(p541.Contains("P5-59: the P5-51 comment plant is read against every job block of ci.yml",
+                    StringComparison.Ordinal)
                 && p541.Contains("counts every Section" + "D( call minus its declaration", StringComparison.Ordinal)
                 && p541.Contains("section d's P5-57 and P5-59 lines are at most 125 columns", StringComparison.Ordinal),
-                "P5-59: the P5-41 header states the every-job-block comment-plant read, the SectionD caller count and the P5-57/P5-59"
-                + " width pin | " + Short(p541));
+                "P5-59: the P5-41 header states the every-job-block comment-plant read, the SectionD caller count"
+                + " and the P5-57/P5-59 width pin | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
