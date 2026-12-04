@@ -1138,13 +1138,17 @@ internal static class RevitCommandDeadlineTests
     // does not split. An unclosed call is kept with no arguments, and CheckCallProblems reports every call that does not
     // split into check's three arguments (a split CheckCalls gets wrong is reported, never silently skipped). Line is
     // the 1-based line of the call's 'check'.
+    // P1-66: the lines are counted in one pass: one cursor (lineAt) moves forward to each call in source order, never
+    // back to the start (LinePassProblems).
     static List<(string[] Text, string[] Mask, int Line)> CheckCalls(string source)
     {
         var text = DeadlineSourceScan.CommentsBlanked(source.ReplaceLineEndings("\n"));
         var mask = DeadlineSourceScan.CodeMask(source.ReplaceLineEndings("\n"));
         var calls = new List<(string[] Text, string[] Mask, int Line)>();
+        var (lineAt, line) = (0, 1);
         foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(mask, @"(?<![\w.])check\s*\("))
         {
+            for (; lineAt < call.Index; lineAt++) if (mask[lineAt] == '\n') line++;
             var spans = new List<(int From, int To)>();
             var (from, depth, closed) = (call.Index + call.Length, 0, false);
             for (var k = from; k < mask.Length && !closed; k++)
@@ -1155,7 +1159,6 @@ internal static class RevitCommandDeadlineTests
                 else if (c is ')' or ']' or '}') { if (depth-- == 0) { spans.Add((from, k)); closed = true; } }
                 else if (c == ',' && depth == 0 && !AlignmentComma(text, mask, k, from)) { spans.Add((from, k)); from = k + 1; }
             }
-            var line = 1 + mask.Take(call.Index).Count(ch => ch == '\n');
             calls.Add(closed
                 ? (spans.Select(s => text[s.From..s.To].Trim()).ToArray(), spans.Select(s => mask[s.From..s.To].Trim()).ToArray(), line)
                 : (Array.Empty<string>(), Array.Empty<string>(), line));
@@ -1196,9 +1199,13 @@ internal static class RevitCommandDeadlineTests
 
     // P1-65: true when the ',' at comma (bracket depth 0 of the call) is an interpolation alignment: read back over the
     // code at bracket depth 0, the first comment or literal character (blanked in mask, not a space in text) is the
-    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator. Limit: a hole whose code
-    // ends a nested literal before the alignment ({"x".Length,5}) reads as a separator, so its call has four
-    // arguments and CheckCallProblems reports it.
+    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator.
+    // P1-66: a literal whose closing '"' is followed by code other than whitespace ("x".Length) is read back over to its
+    // opening '"' (and a '$' or '@' prefix) and the walk goes on before it, so a hole ending a nested literal before
+    // its alignment ({"x".Length,5}) reads as an alignment. Limit: the opening '"' is the nearest '"' before the
+    // closing one, so a nested literal holding a '"' of its own (an escaped or doubled quote), a raw nested literal or
+    // a char literal still reads as a separator; such a call has more than three arguments and CheckCallProblems
+    // reports it (self-tested). A wrong read back can only join arguments, which CheckCallProblems reports too.
     static bool AlignmentComma(string text, string mask, int comma, int from)
     {
         var nest = 0;
@@ -1207,7 +1214,15 @@ internal static class RevitCommandDeadlineTests
             var c = mask[k];
             if (c is ')' or ']' or '}') nest++;
             else if (c is '(' or '[' or '{') { if (nest-- == 0) return false; }
-            else if (nest == 0 && c == ' ' && text[k] != ' ') return text[k] == '{';
+            else if (nest == 0 && c == ' ' && text[k] != ' ')
+            {
+                if (text[k] != '"' || k + 1 >= comma || mask[k + 1] != text[k + 1] || char.IsWhiteSpace(mask[k + 1])) return text[k] == '{';
+                var open = k - 1;
+                while (open >= from && text[open] != '"') open--;
+                if (open < from) return false;
+                while (open > from && text[open - 1] is '$' or '@') open--;
+                k = open;
+            }
         }
         return false;
     }
@@ -1279,6 +1294,8 @@ internal static class RevitCommandDeadlineTests
     // calls, exact-line match) with no comment walk of its own (no lines[start - 1] loop).
     // P1-65: the P1-54 and P1-58 parts read through CommentOver too (WindowsPositionProblem and FormatClauseCaller each
     // call it), and the stripped file holds one comment walk (lines[start - 1]), CommentOver's own.
+    // P1-66: FormatClauseCaller calls CommentOver exactly once for the 'intentional' comment: its calls outside its
+    // TailPointerProblems local function (the P1-61 pointer read, itself exactly one call) are one.
     const string CommentWalk = @"\blines\s*\[\s*start\s*-\s*1\s*\]";
     static string CommentReaderProblems(string source)
     {
@@ -1292,7 +1309,8 @@ internal static class RevitCommandDeadlineTests
             : (System.Text.RegularExpressions.Regex.Matches(stated, @"\bCommentOver\s*\(").Count == 2 ? "" : "StatedCommentProblems does not call CommentOver twice; ")
                 + (walks ? "StatedCommentProblems walks the comment lines itself (lines[start - 1]); " : "")
                 + (Readers("static string WindowsPositionProblem(") == 1 ? "" : "WindowsPositionProblem does not read its comment through one CommentOver call; ")
-                + (Readers("static void FormatClauseCaller(") >= 1 ? "" : "FormatClauseCaller does not read the 'intentional' comment through CommentOver; ")
+                + (Readers("static void FormatClauseCaller(") - Readers("static string TailPointerProblems(") == 1 && Readers("static string TailPointerProblems(") == 1
+                    ? "" : "FormatClauseCaller does not read the 'intentional' comment through exactly one CommentOver call (its TailPointerProblems local function through one more); ")
                 + (fileWalks == 1 && ownWalk ? "" : N(fileWalks) + " comment walks (lines[start - 1]) in the file, not CommentOver's one");
     }
 
