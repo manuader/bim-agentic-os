@@ -3913,8 +3913,8 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-57 add their lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57') "P4-36..P4-58: this script's header lists P4-31..P4-57: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-58 add their lines.
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58') "P4-36..P4-59: this script's header lists P4-31..P4-58: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -4717,8 +4717,10 @@ try {
             $p457Ast = (Get-P451Parse $p451Script.Text).Ast
             $p457TriesOf = { param($Ast, [string]$Id) @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and $n.CatchClauses[0].Body.Extent.Text.Contains('$failures.Add("' + $Id + ' ') }, $true)) }
             # P4-58: the catch label of the one try whose catch adds an '<id> ' failure, derived from the catch AST: the
-            # static text of its one $failures.Add argument (an expandable string) before its first subexpression; '' when
-            # there is not exactly one such try, Add call or subexpression.
+            # static text of its one $failures.Add argument (an expandable string) before its first nested expression (P4-59:
+            # NestedExpressions, a $(...) subexpression or a $variable); '' when there is not exactly one such try, Add call or
+            # nested expression. P4-59: a format-operator (-f) or concatenation (+) Add argument is not an expandable string
+            # (the string is a nested expression of that operator), so it gives '' (a stated limit, pinned by planted cases).
             $p458LabelOf = { param($Ast, [string]$Id)
                 $tries = @(& $p457TriesOf $Ast $Id)
                 if ($tries.Count -ne 1) { return '' }
@@ -4729,19 +4731,22 @@ try {
                 return $arg.Extent.Text.Substring(1, $first - $arg.Extent.StartOffset - 1)
             }
             $p457Label = @{}
-            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56')) {
+            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56', 'P4-58')) {
                 $p457Label[$p457Id] = & $p458LabelOf $p457Ast $p457Id
                 $p457Ok = $p457Label[$p457Id].StartsWith($p457Id + ' ', [StringComparison]::Ordinal) -and $p457Label[$p457Id].EndsWith(' self-test threw: ', [StringComparison]::Ordinal)
                 $p457Id + ' ' + $p457Ok
             }) -join ', '
-            Assert ($p457Labels -ceq 'P4-54 True, P4-56 True') "P4-57/P4-58: this script's one P4-54 and one P4-56 try catch have labels derived from the catch AST ('<id> ... self-test threw: '): $p457Labels (want P4-54 True, P4-56 True)"
+            Assert ($p457Labels -ceq 'P4-54 True, P4-56 True, P4-58 True') "P4-57/P4-58/P4-59: this script's one P4-54, one P4-56 and one P4-58 try catch have labels derived from the catch AST ('<id> ... self-test threw: '): $p457Labels (want P4-54 True, P4-56 True, P4-58 True)"
             # P4-58 self-test: the derived label of planted catches (one try each): the static prefix before the first
-            # subexpression; no subexpression, no labelled try, or two labelled tries give ''.
+            # subexpression; no subexpression, no labelled try, or two labelled tries give ''. P4-59: a format-operator or a
+            # concatenation Add argument gives '' too (the stated limit above).
             $p458Catch = 'try { } catch { $failures.Add("P4-0 planted label: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)") }'
             $p458Plain = 'try { } catch { $failures.Add("P4-0 plain label") }'
-            $p458Cases = [ordered]@{ 'labelled' = $p458Catch; 'no subexpression' = $p458Plain; 'no labelled try' = 'try { } catch { }'; 'two labelled tries' = $p458Catch + [Environment]::NewLine + $p458Catch }
+            $p459Format = 'try { } catch { $failures.Add("P4-0 format label: {0}" -f $_.Exception.Message) }'
+            $p459Concat = 'try { } catch { $failures.Add("P4-0 concatenated label: " + $_.Exception.Message) }'
+            $p458Cases = [ordered]@{ 'labelled' = $p458Catch; 'no subexpression' = $p458Plain; 'no labelled try' = 'try { } catch { }'; 'two labelled tries' = $p458Catch + [Environment]::NewLine + $p458Catch; 'format operator' = $p459Format; 'concatenation' = $p459Concat }
             $p458Got = @(foreach ($p458Case in $p458Cases.Keys) { $p458Case + '=' + (& $p458LabelOf (Get-P451Parse $p458Cases[$p458Case]).Ast 'P4-0') }) -join '|'
-            Assert ($p458Got -ceq 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=') "P4-58 self-test: labels derived from planted catches: '$p458Got' (want 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=')"
+            Assert ($p458Got -ceq 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=|format operator=|concatenation=') "P4-58/P4-59 self-test: labels derived from planted catches: '$p458Got' (want 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=|format operator=|concatenation=')"
             $p457Run = { param([string]$Id, [string]$Message)
                 $tries = @(& $p457TriesOf $p457Ast $Id)
                 if ($tries.Count -ne 1) { return "tries $($tries.Count)" }
@@ -4776,16 +4781,44 @@ try {
             $p456Plant = Add-P454InlinePlant $p451Script.Text @(Get-P451Sections $p457Ast)
             $p456Named = "$($p456Plant.Error)|$(if ($p456Plant.Error -ceq '') { & $p456NamedOf (Get-P451Parse $p456Plant.Text).Ast })"
             Assert ($p456Named -ceq '|1') "P4-56 self-test: a planted copy with the inline plant's `$p453Inline = assignment makes the `$p455Named pin count 1: '$p456Named' (want '|1')"
-            # P4-58: the P4-56 header paragraph names the full P4-54 catch label check (not only a 'P4-54 ' start).
-            $p458Lead = @(foreach ($p458Token in (Get-P451Parse $p451Script.Text).Tokens) {
-                if ($p458Token.Kind -eq [Management.Automation.Language.TokenKind]::NewLine) { continue }
-                if ($p458Token.Kind -ne [Management.Automation.Language.TokenKind]::Comment) { break }
-                $p458Token.Text
-            }) -join [Environment]::NewLine
+            # P4-58: the P4-56 header paragraph names the full P4-54 catch label check (not only a 'P4-54 ' start). P4-59:
+            # $p458WordingOf reads only the P4-56 paragraph of script lines ($p458Lead), so a copy of the full wording planted
+            # in another paragraph does not satisfy it.
             $p458OldWording = 'adds one failure starting ' + "'P4-54 '"
             $p458NewWording = 'starting with the full P4-54 catch label'
-            $p458Wording = 'old ' + $p458Lead.Contains($p458OldWording) + ' full ' + $p458Lead.Contains($p458NewWording)
+            $p458WordingOf = { param([string[]]$Lines)
+                $p458Lead = (Get-P448Leading $Lines) -join ' '
+                'old ' + $p458Lead.Contains($p458OldWording) + ' full ' + $p458Lead.Contains($p458NewWording)
+            }
+            $p459Lines = [IO.File]::ReadAllLines($PSCommandPath)
+            $p458Wording = & $p458WordingOf $p459Lines
             Assert ($p458Wording -ceq 'old False full True') "P4-58: the P4-56 header paragraph names the full P4-54 catch label: $p458Wording (want old False full True)"
+            # P4-59 self-test: a planted copy whose P4-56 paragraph has the old wording and whose P4-57 paragraph carries the
+            # full wording reads 'old True full False' (the full wording in another paragraph does not count).
+            $p459Planted = [Collections.Generic.List[string]]::new()
+            foreach ($p459Line in $p459Lines) {
+                $p459Planted.Add($p459Line.Replace($p458NewWording, 'starting ' + "'P4-54 '"))
+                if ($p459Line.StartsWith('# P4-57: ')) { $p459Planted.Add('# ' + $p458NewWording) }
+            }
+            $p459Moved = & $p458WordingOf $p459Planted.ToArray()
+            Assert ($p459Moved -ceq 'old True full False') "P4-59 self-test: a planted copy with the old wording in the P4-56 paragraph and the full wording in the P4-57 paragraph: $p459Moved (want old True full False)"
+            # P4-59: $p458Lead is assigned once, from one Get-P447Paragraph call naming 'P4-56' (the one leading-block
+            # reader; no own token or line reader); a mutant naming another paragraph is caught.
+            $p459LeadOf = { param($Ast)
+                $assigned = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p458Lead' }, $true))
+                $through = @($assigned | Where-Object { @($_.Right.FindAll({ param($m) $m -is [Management.Automation.Language.CommandAst] -and $m.GetCommandName() -ceq 'Get-P447Paragraph' -and @($m.CommandElements | Where-Object { $_ -is [Management.Automation.Language.StringConstantExpressionAst] -and $_.Value -ceq 'P4-56' }).Count -eq 1 }, $true)).Count -eq 1 }).Count
+                "assigned $($assigned.Count) through Get-P447Paragraph P4-56 $through"
+            }
+            $p459Lead = & $p459LeadOf $p457Ast
+            Assert ($p459Lead -ceq 'assigned 1 through Get-P447Paragraph P4-56 1') "P4-59: `$p458Lead reads the P4-56 paragraph through Get-P447Paragraph: $p459Lead (want assigned 1 through Get-P447Paragraph P4-56 1)"
+            $p459Call = 'Get-P447Paragraph $Lines ' + "'P4-56'"
+            $p459MutantText = $p451Script.Text.Replace($p459Call, 'Get-P447Paragraph $Lines ' + "'P4-57'")
+            $p459Mutant = "$($p451Script.Text.Contains($p459Call)) $(& $p459LeadOf (Get-P451Parse $p459MutantText).Ast)"
+            Assert ($p459Mutant -ceq 'True assigned 1 through Get-P447Paragraph P4-56 0') "P4-59 self-test: a mutant whose `$p458Lead reads the P4-57 paragraph: $p459Mutant (want True assigned 1 through Get-P447Paragraph P4-56 0)"
+            # P4-59 self-test: a throw planted first in this script's one P4-58 try maps to P4-58 and its catch adds one
+            # failure starting with the derived P4-58 label.
+            $p459Run58 = & $p457Run 'P4-58' 'P4-59 planted throw'
+            Assert ($p459Run58 -ceq 'tries 1 throws 1 P4-58 1; ran 1 failures 1 label 1 own added 0') "P4-59 self-test: a throw planted first in this script's one P4-58 try is a P4-58 failure: $p459Run58 (want tries 1 throws 1 P4-58 1; ran 1 failures 1 label 1 own added 0)"
         } catch { $failures.Add("P4-56 executed catch/planted copy self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
