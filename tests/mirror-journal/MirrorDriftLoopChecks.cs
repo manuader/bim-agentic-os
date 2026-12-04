@@ -4679,8 +4679,8 @@ static class MirrorDriftLoopChecks
         // P2-66: MacStaleTagComments skips the lines of a multi-line raw string (MacRawStringLines), so a script line
         // that looks like a comment opens no comment block; planted, a stale list on such a line is not found and the
         // same list in a real comment after the closer is; no line of the macOS helpers region is read as raw.
-        var rawPlant = "const string S = \"\"\"\n    // a script naming P2-6" + "0 or P2-61\n    \"\"\";\n    // a comment naming P2-6" + "0 or P2-61\n";
-        var rawFound = MacStaleTagComments(rawPlant, MacCommentTags);
+        var rawCommentPlant = "const string S = \"\"\"\n    // a script naming P2-6" + "0 or P2-61\n    \"\"\";\n    // a comment naming P2-6" + "0 or P2-61\n";
+        var rawFound = MacStaleTagComments(rawCommentPlant, MacCommentTags);
         var (regionRaw, fileRaw) = (MacRawStringLines(helpersRegion).Count(x => x), MacRawStringLines(raw).Count(x => x));
         check(rawFound.SequenceEqual(new[] { "naming P2-6" + "0 or P2-61" }, StringComparer.Ordinal) && helpersRegion.Length > 0 && regionRaw == 0 && fileRaw > 0,
             "static pin self-test (P2-66): MacStaleTagComments skips raw-string lines that look like comments; planted, a stale list inside a raw string is not found, the same list in a comment after it is, and no macOS helpers line is read as raw",
