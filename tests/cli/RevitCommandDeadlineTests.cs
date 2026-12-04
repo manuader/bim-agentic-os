@@ -2972,6 +2972,26 @@ internal static class RevitCommandDeadlineTests
         check(cannotBuild.Length == 0, "P1-61 stated: the one-dollar raw literal's 'cannot build' clause is labelled reasoned (P10-61 measured $$ only)", cannotBuild);
         var unlabelled = scan.Replace("reasoned, not measured: it cannot build", "it cannot build", StringComparison.Ordinal);
         check(unlabelled != scan && CannotBuildProblems(unlabelled).Length > 0, "P1-61 mutation self-test: the unlabelled 'cannot build' wording (planted copy) is flagged", "no problem flagged");
+        // P1-64: planted copies of the clause bounds and of the comment kinds CannotBuildProblems reads.
+        var text = scan.ReplaceLineEndings("\n");
+        var nestedLabelled = text.Replace("(reasoned, not measured: it cannot build by the same CS8076 rule;",
+            "(reasoned, not measured (no compiled probe): it cannot build by the same CS8076 rule (as for $$);", StringComparison.Ordinal);
+        var nestedProblems = CannotBuildProblems(nestedLabelled);
+        check(nestedLabelled != text && nestedProblems.Length == 0,
+            "P1-64 clause bounds self-test: a labelled clause with closed nested parentheses before and after 'cannot build' (planted copy) is read to its enclosing parentheses and not flagged", nestedProblems);
+        var spanningLine = CannotBuildProblems(text + "\n// reasoned, P10-61 measured $$ only: a raw quote here\n// cannot build.\n");
+        check(spanningLine.Length == 0, "P1-64 clause bounds self-test: a labelled sentence whose 'cannot build' spans a line end (planted copy) is not flagged", spanningLine);
+        foreach (var (label, planted) in new[]
+        {
+            ("a closed labelled group before the clause's own enclosing parentheses", text + "\n// Elsewhere (reasoned, P10-61 measured $$ only) and (a raw quote here cannot build (CS8076)).\n"),
+            ("a sentence ended at a line end, the label in the next sentence", text + "\n// A raw quote here cannot build.\n// reasoned, P10-61 measured $$ only.\n"),
+            ("a sentence ended at the end of the comments", text + "\n// A raw quote here cannot build."),
+            ("a '///' doc comment", text + "\n/// A raw quote here cannot build.\n"),
+            ("a one-line block comment", text + "\n/* A raw quote here cannot build. */\n"),
+            ("a block comment over lines", text + "\n/*\n * A raw quote here\n * cannot build.\n */\n"),
+            ("a comment after code", text + "\nstatic class Planted64 { } // A raw quote here cannot build.\n"),
+        })
+            check(CannotBuildProblems(planted).Length > 0, "P1-64 cannot-build mutation self-test: " + label + " (planted copy) is flagged", "no problem flagged");
         var pointer = TailPointerProblems(scan);
         check(pointer.Length == 0, "P1-61 stated: the unclosed raw-hole branch carries a pointer comment to the P1-58 synthetic tail statement above FormatClauseSelfTests", pointer);
         foreach (var (label, mutant) in new[]
@@ -2980,6 +3000,30 @@ internal static class RevitCommandDeadlineTests
             ("the synthetic tail statement it points to reworded away", scan.Replace("P1-58: the unclosed raw hole leaves a synthetic tail", "P1-58: the unclosed raw hole leaves a tail", StringComparison.Ordinal)),
         })
             check(mutant != scan && TailPointerProblems(mutant).Length > 0, "P1-61 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
+        // P1-64: the statement's position (above FormatClauseSelfTests, below CallChainSelfTests) and the comment kinds
+        // read: a '///' pointer and a block-comment statement are read; a block-comment pointer is not (CommentOver walks
+        // '//' lines only: stated, fail closed).
+        const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
+        var statementLine = text.Split('\n').FirstOrDefault(line => line.Contains("P1-58: the unclosed raw hole leaves a synthetic tail", StringComparison.Ordinal)) ?? "";
+        var withoutStatement = statementLine.Length == 0 ? text : text.Replace(statementLine + "\n", "", StringComparison.Ordinal);
+        foreach (var (label, mutant) in new[]
+        {
+            ("the synthetic tail statement moved below the FormatClauseSelfTests declaration", withoutStatement.Replace(FormatDeclaration, FormatDeclaration + "\n" + statementLine, StringComparison.Ordinal)),
+            ("the synthetic tail statement moved to the top of the file", statementLine + "\n" + withoutStatement),
+            ("a block-comment pointer (CommentOver reads '//' lines only)", text.Replace("// P1-61: Hole then appends", "/* P1-61: Hole then appends", StringComparison.Ordinal)
+                .Replace("// see the synthetic tail statement (P1-58) above FormatClauseSelfTests.", "see the synthetic tail statement (P1-58) above FormatClauseSelfTests. */", StringComparison.Ordinal)),
+        })
+            check(statementLine.Length > 0 && mutant != text && TailPointerProblems(mutant).Length > 0, "P1-64 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
+        foreach (var (label, kept) in new[]
+        {
+            ("a '///' pointer", text.Replace("// P1-61: Hole then appends", "/// P1-61: Hole then appends", StringComparison.Ordinal)
+                .Replace("// see the synthetic tail statement (P1-58)", "/// see the synthetic tail statement (P1-58)", StringComparison.Ordinal)),
+            ("the synthetic tail statement's line as a block comment", statementLine.Length == 0 ? text : text.Replace(statementLine, statementLine.Replace("// P1-58:", "/* P1-58:", StringComparison.Ordinal) + " */", StringComparison.Ordinal)),
+        })
+        {
+            var keptProblems = TailPointerProblems(kept);
+            check(kept != text && keptProblems.Length == 0, "P1-64 tail pointer self-test: " + label + " (planted copy) is read and not flagged", keptProblems);
+        }
 
         var formatTests = DeadlineSourceScan.FormatClauseSelfTests();
         check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries (9 P1-55 quote, control, MemberBody and global:: cases; the one-dollar raw literal's shared path; the synthetic tail)", N(formatTests.Count) + " entries");

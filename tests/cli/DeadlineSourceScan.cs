@@ -720,10 +720,19 @@ internal static class DeadlineSourceScan
         var tailed = StripCode(twoDollar);
         var memberStrip = StripCode(quoted);
         var plantedClosed = twoDollar.Replace("a\"b", "ab", StringComparison.Ordinal);
+        // P1-64: planted sources holding a ':' before the hole's format colon (a label, a ternary before the literal, a
+        // parenthesised ternary inside the hole): each reads as a synthetic tail, and its closed copy (no quote) does not.
+        var earlierColons = new[]
+        {
+            "retry:\n" + twoDollar,
+            "var c = q ? 1 : 2;\n" + twoDollar,
+            "var t = $$" + Q3 + "{{(q ? y : z):a\"b}}" + Q3 + ";\nB();\n",
+        };
+        var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)));
         results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
             tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
-                && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null
-                ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar) + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "'"));
+                && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null && earlierRead
+                ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar) + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "', earlier ':' copies read from the format colon " + earlierRead));
         return results;
     }
 
