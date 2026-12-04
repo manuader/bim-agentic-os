@@ -674,3 +674,6 @@ Pendientes del owner sin cambios: ADR0010/ADR0011, una corrida -Catalogue, N21 r
 
 ## Relay350 (2026-12-04, cloud)
 - Nada que hacer en Revit ni acción nueva. Se integraron en main 3 tareas solo de pruebas (P5-58, P2-63, P10-83), con CI verde y revisión independiente (la revisión encontró un problema en P2-63 y se corrigió antes de integrar). main = 075ecb20. Siguen pendientes tus decisiones sobre ADR0010/ADR0011 y la corrida -Catalogue / N21.
+
+## Relay351 (2026-12-04, cloud)
+- No new owner action. P6-73, P4-57, P10-84 merged (test-only, CI green, main f1005592). Still open: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3, Phase 8 Blender.
