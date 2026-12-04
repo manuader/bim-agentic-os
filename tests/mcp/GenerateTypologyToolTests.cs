@@ -1771,7 +1771,8 @@ internal static class GenerateTypologyToolTests
                 ("planted interpolated refused", ReadCode(source + "\n    var planted = $\"x\";\n").Openers.Count == 1),
                 ("planted verbatim interpolated refused", ReadCode(source + "\n    var planted = $@\"x\";\n").Openers.Count == 1
                     && ReadCode(source + "\n    var planted = @$\"x\";\n").Openers.Count == 1),
-                ("planted raw refused", ReadCode(source + "\n    var planted = \"\"\"\n        x\n        \"\"\";\n").Openers.Count > 0),
+                // P3-71: exactly one opener (the closing quotes of the multi-line raw literal are not counted).
+                ("planted raw refused", ReadCode(source + "\n    var planted = \"\"\"\n        x\n        \"\"\";\n").Openers.Count == 1),
                 ("verbatim ending in $ no opener", ReadCode("var v = @\"^a$\"; var s = \"$\";").Openers.Count == 0),
             };
             var failedLiteralSelfTests = literalSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
@@ -1788,6 +1789,11 @@ internal static class GenerateTypologyToolTests
                 && paragraph.Contains("P3-66 relay340 CI red 47038924898, green 47040617370", StringComparison.Ordinal),
                 "P3-69 docs/contracts P3-34 paragraph: the nested-parenthesis limit with its example, the literal-free source pin, the "
                 + N(ReaderSelfTestCount) + " reader self-tests and upkeep rule, the P3-66 runs | " + Short(paragraph));
+            // P3-71: the contract states that a planted multi-line raw literal opens exactly one literal (its closing
+            // quotes are not counted as a second opener) and cites the P3-69 runs.
+            Check(paragraph.Contains("P3-71: a planted multi-line raw literal opens exactly one (its closing quotes, alone on their line, end it and are not counted as a second opener; self-tested)", StringComparison.Ordinal)
+                && paragraph.Contains("P3-69 relay346 CI red 47156634506, green 47159416634", StringComparison.Ordinal),
+                "P3-71 docs/contracts P3-34 paragraph: a planted multi-line raw literal opens exactly one, the P3-69 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1801,7 +1807,8 @@ internal static class GenerateTypologyToolTests
             // P3-64: 49 → 51 (the P3-64 comment and contract checks).
             // P3-66: 51 → 53 (the P3-66 comment and contract checks).
             // P3-69: 53 → 55 (the P3-69 source and contract checks).
-            const int SectionNineChecks = 55;
+            // P3-71: 55 → 56 (the P3-71 contract check).
+            const int SectionNineChecks = 56;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
