@@ -123,6 +123,8 @@ using Bim.Generative;
 //      P7-73: the (ak) width is stated as that block's own limit; a - in the text-match limit cuts its span early
 //      (planted); the bullet stop is computed for the last anchor only; locators reworded by a word change fail; the
 //      historical-label scan's same-line rule is named (planted).
+//      P7-74: each P7-73 statement is read only from its own comment block (header copies planted); the bullet-stop
+//      pin reds on a planted inline Regex or second BulletStop call; the stale-width check reds on a planted line.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4445,6 +4447,10 @@ internal static class GeneratePrototypesTests
     //       text-match limit cuts its span early, failing loudly (planted); LimitProblems has one BulletStop call, in the
     //       last anchor's branch; each locator phrase reworded by a word change fails naming it (planted); the
     //       historical-label scan takes historical only on the same line (planted: one on the line before is not taken).
+    //   P7-74:
+    //   ap. each P7-73 statement is read only from the comment block above its code line (CommentAbove), and a copy with
+    //       the block's statement removed but a header copy kept fails (planted); the bullet-stop pin reds on a planted
+    //       inline Regex or second BulletStop call in LimitProblems; the stale-width check reds on a planted stale line.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5486,7 +5492,8 @@ internal static class GeneratePrototypesTests
         // P7-74: each P7-73 statement is read only from the comment block it belongs to (CommentAbove: the run of line
         // comments directly above one code line, found by that line's start), not from all the file's comments, so a copy
         // of a statement in the header list does not stand in for it (planted below: the block's statement removed, a
-        // header copy kept).
+        // header copy kept). Stated limit: a blank line or a code line ends a block, so a statement moved below a blank
+        // line inside its note is no longer read.
         static (int From, int At, string Block, string Problem) CommentAbove(string[] lines, string codeStart)
         {
             var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(codeStart, StringComparison.Ordinal));
