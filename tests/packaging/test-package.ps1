@@ -149,6 +149,9 @@
 # P4-57: the header lists P4-56 and its paragraph; the P4-56 self-tests have their own try (a throw planted first in it is
 # a P4-56 failure, not a P4-54 one); the executed catch is matched by its catch label, never by the exception text (two
 # planted messages, one without 'P4-55', give the same result).
+# P4-58: the header lists P4-57 and its paragraph; the P4-56 paragraph names the full P4-54 catch label; the catch labels the
+# executed-catch checks read are derived from the catch AST ($p458LabelOf: the Add text before its first nested expression);
+# the P4-55 planted-throw check is folded into the P4-56 runs; $p457Run with an id no try catches gives 'tries 0'.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4737,16 +4740,6 @@ try {
                 $p457Id + ' ' + $p457Ok
             }) -join ', '
             Assert ($p457Labels -ceq 'P4-54 True, P4-56 True, P4-58 True') "P4-57/P4-58/P4-59: this script's one P4-54, one P4-56 and one P4-58 try catch have labels derived from the catch AST ('<id> ... self-test threw: '): $p457Labels (want P4-54 True, P4-56 True, P4-58 True)"
-            # P4-58 self-test: the derived label of planted catches (one try each): the static prefix before the first
-            # subexpression; no subexpression, no labelled try, or two labelled tries give ''. P4-59: a format-operator or a
-            # concatenation Add argument gives '' too (the stated limit above).
-            $p458Catch = 'try { } catch { $failures.Add("P4-0 planted label: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)") }'
-            $p458Plain = 'try { } catch { $failures.Add("P4-0 plain label") }'
-            $p459Format = 'try { } catch { $failures.Add("P4-0 format label: {0}" -f $_.Exception.Message) }'
-            $p459Concat = 'try { } catch { $failures.Add("P4-0 concatenated label: " + $_.Exception.Message) }'
-            $p458Cases = [ordered]@{ 'labelled' = $p458Catch; 'no subexpression' = $p458Plain; 'no labelled try' = 'try { } catch { }'; 'two labelled tries' = $p458Catch + [Environment]::NewLine + $p458Catch; 'format operator' = $p459Format; 'concatenation' = $p459Concat }
-            $p458Got = @(foreach ($p458Case in $p458Cases.Keys) { $p458Case + '=' + (& $p458LabelOf (Get-P451Parse $p458Cases[$p458Case]).Ast 'P4-0') }) -join '|'
-            Assert ($p458Got -ceq 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=|format operator=|concatenation=') "P4-58/P4-59 self-test: labels derived from planted catches: '$p458Got' (want 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=|format operator=|concatenation=')"
             $p457Run = { param([string]$Id, [string]$Message)
                 $tries = @(& $p457TriesOf $p457Ast $Id)
                 if ($tries.Count -ne 1) { return "tries $($tries.Count)" }
@@ -4759,9 +4752,6 @@ try {
                 $labelled = @($ran | Where-Object { "$_".StartsWith($p457Label[$Id], [StringComparison]::Ordinal) }).Count
                 return "tries 1 throws $($throwLines.Count) $(Get-P453ReadBlocks $plantedAst $throwLines); ran $($ranTries.Count) failures $($ran.Count) label $labelled own added $($failures.Count - $before)"
             }
-            # P4-58 self-test: an id with no labelled try in this script gives 'tries 0' (nothing planted or run).
-            $p458None = & $p457Run 'P4-0' 'p458 unplanted'
-            Assert ($p458None -ceq 'tries 0') "P4-58 self-test: `$p457Run with an id whose catch no try of this script has: $p458None (want tries 0)"
             # P4-56 self-test (P4-57: label only): the P4-54 try of a planted copy runs with its planted throw and adds one
             # failure starting with the P4-54 catch label, whatever the planted message. P4-58: this is also the P4-55 check
             # (a throw planted first in the one P4-54 try maps to P4-54: 'tries 1 throws 1 P4-54 1'), folded here.
@@ -4781,13 +4771,31 @@ try {
             $p456Plant = Add-P454InlinePlant $p451Script.Text @(Get-P451Sections $p457Ast)
             $p456Named = "$($p456Plant.Error)|$(if ($p456Plant.Error -ceq '') { & $p456NamedOf (Get-P451Parse $p456Plant.Text).Ast })"
             Assert ($p456Named -ceq '|1') "P4-56 self-test: a planted copy with the inline plant's `$p453Inline = assignment makes the `$p455Named pin count 1: '$p456Named' (want '|1')"
+        } catch { $failures.Add("P4-56 executed catch/planted copy self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-59: the P4-58 self-tests have their own try (a throw in them is a P4-58 failure, not a P4-56 one; its catch label
+        # is derived like the P4-54 and P4-56 ones). They use $p457Ast, $p457TriesOf, $p458LabelOf and $p457Run of the P4-56
+        # try (the same script scope; when that try threw first they are missing and this try fails under its own label).
+        try {
+            # P4-58 self-test: the derived label of planted catches (one try each): the static prefix before the first nested
+            # expression; no nested expression, no labelled try, or two labelled tries give ''. P4-59: a format-operator or a
+            # concatenation Add argument gives '' too (the stated limit at $p458LabelOf).
+            $p458Catch = 'try { } catch { $failures.Add("P4-0 planted label: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)") }'
+            $p458Plain = 'try { } catch { $failures.Add("P4-0 plain label") }'
+            $p459Format = 'try { } catch { $failures.Add("P4-0 format label: {0}" -f $_.Exception.Message) }'
+            $p459Concat = 'try { } catch { $failures.Add("P4-0 concatenated label: " + $_.Exception.Message) }'
+            $p458Cases = [ordered]@{ 'labelled' = $p458Catch; 'no subexpression' = $p458Plain; 'no labelled try' = 'try { } catch { }'; 'two labelled tries' = $p458Catch + [Environment]::NewLine + $p458Catch; 'format operator' = $p459Format; 'concatenation' = $p459Concat }
+            $p458Got = @(foreach ($p458Case in $p458Cases.Keys) { $p458Case + '=' + (& $p458LabelOf (Get-P451Parse $p458Cases[$p458Case]).Ast 'P4-0') }) -join '|'
+            Assert ($p458Got -ceq 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=|format operator=|concatenation=') "P4-58/P4-59 self-test: labels derived from planted catches: '$p458Got' (want 'labelled=P4-0 planted label: |no subexpression=|no labelled try=|two labelled tries=|format operator=|concatenation=')"
+            # P4-58 self-test: an id with no labelled try in this script gives 'tries 0' (nothing planted or run).
+            $p458None = & $p457Run 'P4-0' 'p458 unplanted'
+            Assert ($p458None -ceq 'tries 0') "P4-58 self-test: `$p457Run with an id whose catch no try of this script has: $p458None (want tries 0)"
             # P4-58: the P4-56 header paragraph names the full P4-54 catch label check (not only a 'P4-54 ' start). P4-59:
             # $p458WordingOf reads only the P4-56 paragraph of script lines ($p458Lead), so a copy of the full wording planted
             # in another paragraph does not satisfy it.
             $p458OldWording = 'adds one failure starting ' + "'P4-54 '"
             $p458NewWording = 'starting with the full P4-54 catch label'
             $p458WordingOf = { param([string[]]$Lines)
-                $p458Lead = (Get-P448Leading $Lines) -join ' '
+                $p458Lead = Get-P447Paragraph $Lines 'P4-56'
                 'old ' + $p458Lead.Contains($p458OldWording) + ' full ' + $p458Lead.Contains($p458NewWording)
             }
             $p459Lines = [IO.File]::ReadAllLines($PSCommandPath)
@@ -4819,7 +4827,7 @@ try {
             # failure starting with the derived P4-58 label.
             $p459Run58 = & $p457Run 'P4-58' 'P4-59 planted throw'
             Assert ($p459Run58 -ceq 'tries 1 throws 1 P4-58 1; ran 1 failures 1 label 1 own added 0') "P4-59 self-test: a throw planted first in this script's one P4-58 try is a P4-58 failure: $p459Run58 (want tries 1 throws 1 P4-58 1; ran 1 failures 1 label 1 own added 0)"
-        } catch { $failures.Add("P4-56 executed catch/planted copy self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        } catch { $failures.Add("P4-58 derived label/paragraph wording self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
