@@ -1376,7 +1376,9 @@ try {
     # so ${global:variable:x} is x (a double qualifier names the variable itself; counting it fails closed), self-tested,
     # while ${global:env:x} stays env:x. using: and workflow: are left out on purpose: $using:x reads a value from the
     # caller of a remote or job scriptblock and is not a write to this scope's x, and workflow: names Windows PowerShell
-    # workflow variables, which PowerShell 7 does not run.
+    # workflow variables, which PowerShell 7 does not run. P7-75: the unbraced $global:variable:x has the same UserPath and
+    # is x too (self-tested); a $using:x assignment is a parse error whose left is a UsingExpressionAst, not a variable, so
+    # it gives no target (self-tested: a planted $using:x is not counted).
     function Get-P765Targets([Management.Automation.Language.AssignmentStatementAst]$Assignment) {
         $lefts = if ($Assignment.Left -is [Management.Automation.Language.ArrayLiteralAst]) { @($Assignment.Left.Elements) } else { @($Assignment.Left) }
         foreach ($left in $lefts) {
@@ -2459,7 +2461,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '92A11F478EAB82523603E932CD64598989650D593A66E48BA7BC2EB28AE6DCAE'; $p751ParagraphLength = 13068
+                    $p751ParagraphSha = 'E0A390440FA5CFDC6FD2FFBB7141700967E1D2A643572A1B8BC703095A5D406E'; $p751ParagraphLength = 14133
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2767,18 +2769,21 @@ try {
                         }
                         # P7-68 self-test: the named limits are real writes (a [ref] argument and -OutVariable fill the variable,
                         # and the variable: drive sets it), so leaving them uncounted is a gap, not a no-op.
-                        $p768Ref = 0
-                        & { param([ref]$Target) $Target.Value = 5 } ([ref]$p768Ref)
-                        $p768Out = $null
-                        Write-Output 7 -OutVariable p768Out | Out-Null
-                        $variable:p768Drive = 3
-                        Assert ($p768Ref -eq 5 -and @($p768Out).Count -eq 1 -and @($p768Out)[0] -eq 7 -and $p768Drive -eq 3) "P7-68 self-test: [ref] wrote $p768Ref (want 5), -OutVariable wrote '$(@($p768Out) -join ',')' (want 7) and `$variable:p768Drive set $p768Drive (want 3)"
-                        # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope.
-                        Remove-Variable -Name p768Ref, p768Out, p768Drive
+                        # P7-75: the run executes in a child scope (& { }), so its variables end with that scope.
+                        & {
+                            $p768Ref = 0
+                            & { param([ref]$Target) $Target.Value = 5 } ([ref]$p768Ref)
+                            $p768Out = $null
+                            Write-Output 7 -OutVariable p768Out | Out-Null
+                            $variable:p768Drive = 3
+                            Assert ($p768Ref -eq 5 -and @($p768Out).Count -eq 1 -and @($p768Out)[0] -eq 7 -and $p768Drive -eq 3) "P7-68 self-test: [ref] wrote $p768Ref (want 5), -OutVariable wrote '$(@($p768Out) -join ',')' (want 7) and `$variable:p768Drive set $p768Drive (want 3)"
+                        }
+                        # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope (since
+                        # P7-75 because it runs in a child scope, not by removing them).
                         # P7-75: the none-left read is one scriptblock, also run on a planted leftover below.
                         $p775LeftOf = { @(Get-Variable -Name p768Ref, p768Out, p768Drive -ErrorAction Ignore | ForEach-Object Name) }
                         $p770Left = @(& $p775LeftOf)
-                        Assert ($p770Left.Count -eq 0) "P7-70 self-test: the limit run removes its variables (left: '$($p770Left -join ', ')', want none)"
+                        Assert ($p770Left.Count -eq 0) "P7-70 self-test: the limit run leaves none of its variables behind (left: '$($p770Left -join ', ')', want none)"
                         # P7-75: the limit run is a child scope: this script's one $variable: drive write of the run is a direct
                         # statement of a scriptblock invoked with & (found on the AST), so its variables end with that scope.
                         $p775Writes = @($p743Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq ('variable:' + 'p768Drive') }, $true))
