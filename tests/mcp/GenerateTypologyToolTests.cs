@@ -1605,13 +1605,18 @@ internal static class GenerateTypologyToolTests
             // P3-71: a raw opener followed only by blanks to its line end opens a multi-line raw literal; the next three
             // quotes read as a raw opener then close it and are not listed (rawOpen), so a multi-line raw literal is
             // listed once. Its inner lines are still read as code, as stated above.
+            // P3-73: the opener's whole quote run is read (three or more quotes, not after `@`; rawRun holds the opener's
+            // run while a multi-line raw literal is open, in place of rawOpen): a one-line raw literal is skipped to the
+            // first run of as many quotes on its line (a comment marker inside it is not read), and a multi-line one is
+            // closed by the first later run at least as long, a shorter run inside it being text, not an opener. Its
+            // inner lines are still read as code otherwise (the P3-66 reading, kept).
             static string CommentText(string code) => ReadCode(code).Comments;
             static (string Comments, List<string> Openers) ReadCode(string code)
             {
                 var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
                 var parts = new List<string>();
                 var openers = new List<string>();
-                var rawOpen = false;
+                var rawRun = 0;
                 for (var i = 0; i < text.Length; i++)
                 {
                     var c = text[i];
@@ -1637,16 +1642,36 @@ internal static class GenerateTypologyToolTests
                     }
                     else if (c == '"')
                     {
-                        var raw = next == '"' && i + 2 < text.Length && text[i + 2] == '"';
-                        var rawCloses = raw && rawOpen;
-                        if (raw)
-                        {
-                            var rawEnd = text.IndexOf('\n', i);
-                            rawOpen = !rawOpen && text[(i + 3)..(rawEnd < 0 ? text.Length : rawEnd)].Trim().Length == 0;
-                        }
-                        if (!rawCloses && (raw || (i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$')))
-                            openers.Add((raw ? "raw" : "interpolated") + " at line " + N(text.AsSpan(0, i).Count('\n') + 1));
                         var verbatim = (i > 0 && text[i - 1] == '@') || (i > 1 && text[i - 1] == '$' && text[i - 2] == '@');
+                        var run = 0;
+                        while (i + run < text.Length && text[i + run] == '"') run++;
+                        if (run >= 3 && !verbatim)
+                        {
+                            // P3-73: the whole quote run is read. Inside a multi-line raw literal a run at least as long as
+                            // its opener's closes it and a shorter one is text; otherwise the run opens a raw literal.
+                            if (rawRun > 0)
+                            {
+                                if (run >= rawRun) rawRun = 0;
+                                i += run - 1;
+                                continue;
+                            }
+                            openers.Add("raw at line " + N(text.AsSpan(0, i).Count('\n') + 1));
+                            var rawEnd = text.IndexOf('\n', i);
+                            if (rawEnd < 0) rawEnd = text.Length;
+                            if (text[(i + run)..rawEnd].Trim().Length == 0)
+                            {
+                                rawRun = run;
+                                i += run - 1;
+                                continue;
+                            }
+                            var close = text.IndexOf(new string('"', run), i + run, rawEnd - (i + run), StringComparison.Ordinal);
+                            if (close < 0) { i = rawEnd - 1; continue; }
+                            while (close < text.Length && text[close] == '"') close++;
+                            i = close - 1;
+                            continue;
+                        }
+                        if ((i > 0 && text[i - 1] == '$') || (i > 1 && text[i - 1] == '@' && text[i - 2] == '$'))
+                            openers.Add("interpolated at line " + N(text.AsSpan(0, i).Count('\n') + 1));
                         var j = i + 1;
                         while (j < text.Length)
                         {
@@ -1804,6 +1829,34 @@ internal static class GenerateTypologyToolTests
             Check(paragraph.Contains("P3-71: a planted multi-line raw literal opens exactly one (its closing quotes, alone on their line, end it and are not counted as a second opener; self-tested)", StringComparison.Ordinal)
                 && paragraph.Contains("P3-69 relay346 CI red 47156634506, green 47159416634", StringComparison.Ordinal),
                 "P3-71 docs/contracts P3-34 paragraph: a planted multi-line raw literal opens exactly one, the P3-69 runs | " + Short(paragraph));
+            // P3-73: ReadCode reads a raw opener's whole quote run, so a four-quote raw literal, and three quotes inside one,
+            // are read as one literal; planted one-line copies (the blank-content edge included), own-line opener copies
+            // and four-quote copies are pinned at their exact opener counts; the inner lines of a multi-line raw literal
+            // are still read as code (the P3-66 reading, kept and self-tested here), so a comment on them is read.
+            var rawRunSelfTests = new (string Name, bool Passed)[]
+            {
+                ("one-line raw one opener", ReadCode(source + "\n    var planted = \"\"\"x\"\"\";\n").Openers.Count == 1),
+                ("blank one-line raw edge one opener", ReadCode(source + "\n    var planted = \"\"\" \"\"\";\n").Openers.Count == 1),
+                ("two one-line raw two openers", ReadCode(source + "\n    var a = \"\"\"x\"\"\"; var b = \"\"\"y\"\"\";\n").Openers.Count == 2),
+                ("own-line opener one opener", ReadCode(source + "\n    var planted =\n        \"\"\"\n        x\n        \"\"\";\n").Openers.Count == 1),
+                ("four-quote one-line with three inside one opener", ReadCode(source + "\n    var planted = \"\"\"\" a \"\"\" b \"\"\"\";\n").Openers.Count == 1),
+                ("four-quote multi-line with three inside one opener", ReadCode(source + "\n    var planted = \"\"\"\"\n        a \"\"\" b\n        \"\"\"\";\n").Openers.Count == 1),
+                ("own-line four-quote opener one opener", ReadCode(source + "\n    var planted =\n        \"\"\"\"\n        \"\"\"\n        \"\"\"\";\n").Openers.Count == 1),
+                ("four-quote then three-quote two openers", ReadCode("var r = \"\"\"\"\n    \"\"\"\n    \"\"\"\";\nvar s = \"\"\"\n    x\n    \"\"\";").Openers.Count == 2),
+                ("code after a four-quote literal read", ReadCode("var r = \"\"\"\" a \"\"\" b \"\"\"\"; var s = $\"x\";").Openers.Count == 2),
+                ("four-quote one-line marker skipped", CommentText("var r = \"\"\"\" /* x \"\"\" y */ \"\"\"\"; // kept") == "kept"),
+                ("four-quote inner line read", CommentText("var r = \"\"\"\"\n    // raw\n    \"\"\"\"; // kept") == "raw kept"),
+            };
+            var failedRawRunSelfTests = rawRunSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            Check(ReadCode(source).Openers.Count == 0 && failedRawRunSelfTests.Count == 0,
+                "P3-73 tests/mcp/GenerateTypologyToolTests.cs source: a raw opener's quote run read whole, planted one-line, own-line and four-quote raw copies at their exact opener counts, inner lines still read ("
+                + N(rawRunSelfTests.Length) + " self-tests) | failed self-tests [" + string.Join(" ; ", failedRawRunSelfTests) + "]");
+            // P3-73: the contract states the quote-run reading, the pinned plants and the kept inner-line reading, and cites
+            // the P3-71 runs.
+            const string RawRunSentence = "P3-73: a raw opener's whole quote run is read (three or more quotes, not after `@`): a one-line raw literal ends at the first run of as many quotes on its line, so a four-quote literal holding three quotes is one literal and a comment marker inside it is not read; an opener followed only by blanks to its line end opens a multi-line raw literal, closed by the first later run at least as long (a shorter run inside it, such as three quotes in a four-quote literal, is text, not an opener), and its inner lines are still read as code (the P3-66 reading above, kept), so a comment marker on them is read; planted one-line (`\"\"\" \"\"\"` included), own-line opener and four-quote copies open exactly the raw literals they hold (all self-tested)";
+            Check(paragraph.Contains(RawRunSentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-71 relay352 CI red 47285046559, green 47286671094", StringComparison.Ordinal),
+                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the kept inner-line reading, the P3-71 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1818,7 +1871,8 @@ internal static class GenerateTypologyToolTests
             // P3-66: 51 → 53 (the P3-66 comment and contract checks).
             // P3-69: 53 → 55 (the P3-69 source and contract checks).
             // P3-71: 55 → 56 (the P3-71 contract check).
-            const int SectionNineChecks = 56;
+            // P3-73: 56 → 58 (the P3-73 source and contract checks).
+            const int SectionNineChecks = 58;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
