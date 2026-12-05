@@ -2579,6 +2579,35 @@ internal static class MinsertEzdxfTests
                 "P6-75 targets misread " + string.Join(" | ", p675Missed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
                 + "; P6-73 escaped-space plant moved " + limitMoved + "; inline expectations " + inlineExpectations.ToString(CultureInfo.InvariantCulture)
                 + "; helper uses " + helperUses.ToString(CultureInfo.InvariantCulture) + "; comments missing " + string.Join(" | ", p675ProseAbsent));
+            // P6-77: the P6-75 dollar-quote comment says how 2>$'a\'b c' is read, the P6-73 success label and limit key
+            // name only the line-break limit, every read and not-read list goes through Misread (four calls, no inline
+            // rebuild, code lines), and the backslash-newline limit and escaped-quote reading are planted with their
+            // counts (each plant with exit and with return).
+            (string Body, int Count)[] p677Plants =
+            {
+                ("> a\\\nb exit 0\n", 0), ("2>a\\\nb 2>&1 exit 0\n", 0), (">\\\na exit 0\n", 0), (">\"a\"\\\nb exit 0\n", 0), (">a\\\nexit 0\n", 2),
+                (">\"a\\\"b\" exit 0\n", 2), ("> $'a\\'b' exit 0\n", 2), (">\"a\\\" exit 0\"\n", 2), ("> $'a\\' exit 0'\n", 2),
+                (">\"a\\\" b\\\" c\" exit 0\n", 0), ("> $'a\\' b\\' c' exit 0\n", 0),
+            };
+            var p677Missed = p677Plants.Where(p => BothWords(p.Body) != p.Count).ToList();
+            var helperCalls = Occurs(CodeLines(source), "= Misread" + "(");
+            var rebuildPin = "Where(q => BothWords(q) " + "!= ";
+            var inlineRebuilds = Occurs(CodeLines(source), rebuildPin);
+            var rebuildSeen = Occurs(CodeLines(source + "\n            var x = a." + rebuildPin + "2);\n"), rebuildPin) == inlineRebuilds + 1;
+            var labelHeld = Occurs(CodeLines(source), "the escaped-space and line-break " + "limits are stated") == 0
+                && Occurs(CodeLines(source), "the line-break limit " + "is stated") == 1;
+            var keyRenamed = Occurs(sourceComments, "P6-73: escaped-space " + "limit: ") == 0 && Occurs(sourceComments, "P6-73: line-break " + "limit: ") == 1;
+            string[] p677Prose =
+            {
+                "in 2>$'a\\'b c' exit 0 the first ' and the backslash are read as unquoted characters and the escaped ' " + "opens the quoted piece 'b c'",
+                "P6-77: backslash-newline " + "limit: ", "P6-77: escaped-quote " + "reading: ",
+            };
+            var p677ProseAbsent = p677Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(p677Missed.Count == 0 && helperCalls == 4 && inlineRebuilds == 0 && rebuildSeen && labelHeld && keyRenamed && p677ProseAbsent.Count == 0,
+                "justified: generator: P6-77 the dollar-quote reading is worded as read, the P6-73 label and key name the line-break limit, all expectation lists share Misread, and the backslash-newline limit and escaped-quote reading are stated with plants",
+                "P6-77 plants miscounted " + string.Join(" | ", p677Missed.Select(p => p.Body.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal) + " (want " + p.Count.ToString(CultureInfo.InvariantCulture) + ")"))
+                + "; Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "; inline rebuilds " + inlineRebuilds.ToString(CultureInfo.InvariantCulture) + " seen " + rebuildSeen
+                + "; label held " + labelHeld + "; key renamed " + keyRenamed + "; comments missing " + string.Join(" | ", p677ProseAbsent));
         }
         catch (Exception error)
         {
