@@ -2623,9 +2623,13 @@ internal static class MinsertEzdxfTests
             // > a\<newline>b exit 0 expectation is kept), the P6-77 plants go through Misread (five calls) instead of
             // a (body, count) list, and the P6-77 summary names five calls.
             var p679Read = ">\"a\\\"b\" exit 0 is read as the quoted piece \"a\\\" then b then an " + "unquoted \"";
-            var p679Joined = "a real shell joins > a\\ then a line break, then b exit 0 into the target ab and " + "runs exit 0";
+            var p679Joined = "a real shell joins > a\\ then a line break, then b exit 0 into the target ab and "
+                + "runs exit 0";
             var p679Escaped = "reads >\"a\\\" b\\\" c\" exit 0 as the one target a\" b\" c and " + "runs exit 0";
-            string[] p679Prose = { p679Read, "P6-79: missed-exit " + "statement: ", p679Joined, p679Escaped, "five calls since " + "P6-79" };
+            string[] p679Prose =
+            {
+                p679Read, "P6-79: missed-exit " + "statement: ", p679Joined, p679Escaped, "five calls since " + "P6-79",
+            };
             var p679ProseAbsent = p679Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
             var oldReading = Occurs(sourceComments, "the opening quote and the backslash as " + "unquoted characters")
                 + Occurs(sourceComments, "Misread (four " + "calls");
@@ -2637,7 +2641,8 @@ internal static class MinsertEzdxfTests
                 + " real-shell exit, and the P6-77 plants go through Misread",
                 "P6-79 comments missing " + string.Join(" | ", p679ProseAbsent) + "; old wording "
                 + oldReading.ToString(CultureInfo.InvariantCulture) + "; plants through Misread " + plantsThroughHelper
-                + " (Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "); P6-75 join plant kept " + p675Kept);
+                + " (Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "); P6-75 join plant kept "
+                + p675Kept);
         }
         catch (Exception error)
         {
