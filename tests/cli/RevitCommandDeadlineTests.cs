@@ -76,6 +76,9 @@ using Bim.Core;
 //      System.Type (= Type, = global::System.Type, global using) types a followed field or property; brace and new-array
 //      Type[] initialisers are a stated limit; reworded forms of the lifted alias limit are refused (StaleAliasReworded);
 //      a broken chain and a using alias of another type are controls, not flagged.
+//   P1-64: FormatClauseCaller's follow-ups (clause bounds by the innermost '(' and a line-end sentence end, '///' and
+//      block comments read by the cannot-build and pointer checks, the statement position, the FormatColon locator) are
+//      checks there and sub-checks of the tail entry, not entries (FormatClauseSelfTests 11, CallChainSelfTests 12).
 //   P1-65: CheckCalls splits a ',' between generic type arguments or an interpolation alignment ({x,5}) correctly, and
 //      any check( call it cannot split into three arguments is reported (CheckCallProblems), planted; WindowsPositionProblem
 //      and the P1-58 'intentional' pin read through CommentOver, the one comment walk of this file (planted walks red);
@@ -93,6 +96,10 @@ using Bim.Core;
 //      {"x",5} split into three arguments; the P1-66 nearest-quote limit is lifted); LinePassProblems' fixed cursor
 //      shape (lineAt) is stated, a renamed cursor and tuple or prefix resets planted red; the 'intentional' CommentOver
 //      count subtracts every static local function of FormatClauseCaller (OutsideLocalFunctions, planted).
+//   P1-70: the numbers of the comment over AliasWalkPasses are the declared constant's (AliasBoundCommentProblems; a
+//      planted AliasWalkPasses = 9 under the old comment reds); a using alias with a generic or tuple target is no
+//      directive (stated limit kept, planted, not followed); the P1-67 bound check reads AliasWalkPasses once, from the
+//      source (DeclaredAliasWalkPasses); the file header lists P1-64 and P1-70.
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2738,6 +2745,8 @@ internal static class RevitCommandDeadlineTests
     // target is a dotted name; a generic target such as List<int> is no directive here). It is read file-wide: namespace
     // scope is ignored, so a using alias declared inside a namespace block types a field outside it too (fail closed,
     // planted self-test), and an alias of an alias is followed in whichever order the two directives come.
+    // P1-70: stated limit kept: a generic or tuple target (using L = System.Collections.Generic.List<System.Type>;,
+    // using P = (System.Type, int);) is no directive, so a field typed L or P is not followed (planted self-tests).
     static readonly System.Text.RegularExpressions.Regex TypeUsingAlias = new(@"\busing\s+(\w+)\s*=\s*(?:global\s*::\s*)?(\w+(?:\s*\.\s*\w+)*)\s*;");
     static string[] TypeUsingAliases(string mask)
     {
@@ -2829,6 +2838,7 @@ internal static class RevitCommandDeadlineTests
     // deepest planted chain (ThreeHopAliases) has 4 names (5 passes), and 8 leaves room for a chain of 7. A chain of 8 or
     // more Type names is named unsettled: a problem, fail closed (self-tested); a planted non-settling pass is named after
     // exactly 8 passes.
+    // P1-70: these numbers are pinned to the declared constant (AliasBoundCommentProblems, planted).
     const int AliasWalkPasses = 8;
     const string AliasWalkUnsettled = "the reflection alias walk did not settle";
     static string AliasWalk(Func<bool> pass, int bound)
@@ -2847,8 +2857,24 @@ internal static class RevitCommandDeadlineTests
         return declared.Success && int.TryParse(declared.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture,
             out var passes) ? passes : 0;
     }
-    // P1-70: "" when the comment over AliasWalkPasses states the declared bound (red stub).
-    static string AliasBoundCommentProblems(string source) => "";
+    // P1-70: "" when the comment over AliasWalkPasses (CommentOver) states the declared bound k: 'Why k:', 'k leaves room
+    // for a chain of k - 1', 'A chain of k or more' and 'exactly k passes', and no number other than those, the n + 1
+    // and ThreeHopAliases' 4 names (5 passes); a P1-NN tag is not read as a number.
+    static string AliasBoundCommentProblems(string source)
+    {
+        var passes = DeclaredAliasWalkPasses(source);
+        var comment = CommentOver(source, "const int AliasWalkPasses");
+        if (passes == 0 || comment.Length == 0)
+            return passes == 0 ? "no const int AliasWalkPasses" : "no comment over AliasWalkPasses";
+        var missing = new[] { "Why " + N(passes) + ":", N(passes) + " leaves room for a chain of " + N(passes - 1),
+                "A chain of " + N(passes) + " or more", "exactly " + N(passes) + " passes" }
+            .Where(phrase => !comment.Contains(phrase, StringComparison.Ordinal)).Select(phrase => "no '" + phrase + "'");
+        var allowed = new long[] { 1, 4, 5, passes - 1, passes };
+        var stray = System.Text.RegularExpressions.Regex.Matches(comment, @"(?<![\w-])\d{1,9}\b")
+            .Select(number => long.Parse(number.Value, CultureInfo.InvariantCulture))
+            .Where(number => !allowed.Contains(number)).Select(number => "stray number " + N(number));
+        return string.Join("; ", missing.Concat(stray));
+    }
 
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
     // (DeadlineWarningLines; WarningBudgetProblems pins them); tests/cli/DeletedCwdPathTests.cs then prints one P10-30
@@ -3491,13 +3517,13 @@ internal static class RevitCommandDeadlineTests
         // AliasWalk's bound is the small fixed AliasWalkPasses: a planted non-settling pass is named after exactly that
         // many passes; a chain of AliasWalkPasses - 1 Type names settles inside it (flagged for its reflection), one of
         // AliasWalkPasses names is named unsettled (fail closed, stated); ReflectionNearSummary passes it (static).
-        var passesDeclared = System.Text.RegularExpressions.Regex.Match(StripCode(lf), @"\bconst\s+int\s+AliasWalkPasses\s*=\s*(\d+)\s*;");
-        var walkPasses = passesDeclared.Success ? AliasWalkPasses : 0;
+        var walkPasses = DeclaredAliasWalkPasses(lf);
         var nonSettlingCalls = 0;
         var nonSettling = AliasWalk(() => { nonSettlingCalls++; return true; }, walkPasses);
         check(walkPasses is >= 5 and <= 16 && nonSettlingCalls == walkPasses && nonSettling.Contains(AliasWalkUnsettled, StringComparison.Ordinal),
             "P1-67 fixed alias walk bound: AliasWalkPasses is a fixed number from 5 to 16 and a planted non-settling pass is named after exactly that many passes",
-            "AliasWalkPasses " + (passesDeclared.Success ? N(walkPasses) : "not declared") + ", " + N(nonSettlingCalls) + " passes run: " + nonSettling);
+            "AliasWalkPasses " + (walkPasses > 0 ? N(walkPasses) : "not declared") + ", " + N(nonSettlingCalls)
+                + " passes run: " + nonSettling);
         static string AliasChain(int names) => "\nstatic class G { static readonly Type H1 = typeof(CliInputsSummary); "
             + string.Concat(Enumerable.Range(2, Math.Max(names - 1, 0)).Select(k => "static readonly Type H" + N(k) + " = H" + N(k - 1) + "; "))
             + "static object? M() => H" + N(Math.Max(names, 1)) + ".GetMethod(\"Escape\"); }\n";
