@@ -168,6 +168,11 @@
 # runs only when that call comes before the first & $p460Dependency ($p461OrderOf: the recursion hazard); the
 # $p460IdArg switch, splatting and dangling Id limits are planted; one $p458LabelOf assignment finder
 # ($p461LabelOfAssigned) is shared by $p460CommentOf and $p460Dependency.
+# P4-62: the header lists P4-61 and its paragraph; $p461OrderOf reads only & calls naming $p458LabelOf or $p460Dependency
+# (dot-sourced, Invoke-Command and through-another-variable calls are planted limits); $p461FinderOf counts only -ceq
+# 'p458LabelOf' finders (-eq and a name held in a variable are planted limits); an unrelated throw planted mid-try, before
+# the statement holding the first & $p458LabelOf ($p462MidAt), fails the cause pin; wide P4-58 try lines hold no comment
+# ($p462WideOf; a planted wide comment line counts 1).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4044,9 +4049,9 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-61 add their
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-62 add their
             # lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61') "P4-36..P4-62: this script's header lists P4-31..P4-61: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61)"
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62') "P4-36..P4-63: this script's header lists P4-31..P4-62: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -5046,8 +5051,11 @@ try {
             # Index, its place among the try's statements; -1 when there is none); 'unrelated mid' plants a throw there.
             $p462MidAt = { param($Try)
                 $commandAst = [Management.Automation.Language.CommandAst]
-                $calls = @($Try.FindAll({ param($n) $n -is $commandAst -and $n.InvocationOperator -eq 'Ampersand' }, $true))
-                $labelOf = @($calls | Where-Object { $_.CommandElements[0].Extent.Text -ceq '$p458LabelOf' })
+                $ampersand = [Management.Automation.Language.TokenKind]::Ampersand
+                $calls = @($Try.FindAll({ param($n) $n -is $commandAst -and $n.InvocationOperator -eq $ampersand }, $true))
+                # P4-63: sorted by start offset (FindAll visits a block's traps before its statements).
+                $labelOf = @($calls | Where-Object { $_.CommandElements[0].Extent.Text -ceq '$p458LabelOf' } |
+                    Sort-Object { $_.Extent.StartOffset })
                 $statement = if ($labelOf.Count) { $labelOf[0] } else { $null }
                 while ($null -ne $statement -and ![object]::ReferenceEquals($statement.Parent, $Try.Body)) {
                     $statement = $statement.Parent
@@ -5139,6 +5147,12 @@ try {
             $p461FirstTry = @(& $p457TriesOf (Get-P451Parse $p461FirstText).Ast 'P4-58')
             $p461First = if ($p461FirstTry.Count -eq 1) { "$((& $p461OrderOf $p461FirstTry[0]).Before)" } else { "tries $($p461FirstTry.Count)" }
             Assert ("$p461Order $p461First" -ceq 'True False') "P4-61: this script's P4-58 try invokes `$p458LabelOf before `$p460Dependency; a planted copy calling `$p460Dependency first does not: $p461Order $p461First (want True False)"
+        } catch { $failures.Add("P4-58 derived label/paragraph wording self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-63: the P4-62 self-tests have their own try (a throw in them is a P4-62 failure, not a P4-58 one; its catch
+        # label is derived like the others). They use $p457Ast, $p457TriesOf, $p461OrderOf, $p461FinderOf, $p462MidAt,
+        # $p460Dependency and $p461UnrelatedWant of the P4-56 and P4-58 tries (the same script scope; when one of those
+        # threw first they are missing and this try fails under its own label).
+        try {
             # P4-62 self-test: the stated $p461OrderOf limits, planted: a try whose first $p460Dependency call is
             # dot-sourced, made by Invoke-Command or made through another variable (line 2), before its first & $p458LabelOf
             # (line 3) and an & $p460Dependency (line 4), reads '3 4 True' (the earlier call is not seen); the & control
@@ -5184,9 +5198,12 @@ try {
             $p462Unrelated = & $p460Dependency 'P4-62 planted throw' 'unrelated mid'
             $p462UnrelatedOk = $p462Unrelated -ceq $p461UnrelatedWant
             Assert $p462UnrelatedOk "P4-62 self-test: mid-try unrelated throw: $p462Unrelated (want $p461UnrelatedWant)"
-            # P4-62: the P4-61 lines wider than $p449Width are code lines of this try, a stated exception (like the
+            # P4-62: the P4-61 lines wider than $p449Width are code lines of the P4-58 try, a stated exception (like the
             # section's other code lines they stay wide; its comment lines are wrapped): no line of the P4-58 try wider than
             # $p449Width holds a comment token ($p462WideOf); a planted copy with a wide comment line in that try counts 1.
+            # P4-63: the $p436Own assert of the P4-36 try (outside the P4-58 try, not read here) is a wide code line too:
+            # its want lists every P4 id and stays one line. The pins read wide either way ($p462WidePattern): when
+            # every wide code line is wrapped, wide reads False and they still hold.
             $p462WideOf = { param([string]$Text)
                 $parsed = Get-P451Parse $Text
                 $tries = @(& $p457TriesOf $parsed.Ast 'P4-58')
@@ -5199,16 +5216,109 @@ try {
                 "wide $($wide.Count -gt $commented.Count) comment lines $($commented.Count)"
             }
             $p462Wide = & $p462WideOf $p451Script.Text
-            $p462WideWant = 'wide True comment lines 0'
-            $p462WideOk = $p462Wide -ceq $p462WideWant
+            $p462WidePattern = '^wide (True|False) comment lines {0}$'
+            $p462WideWant = $p462WidePattern -f 0
+            $p462WideOk = $p462Wide -cmatch $p462WideWant
             Assert $p462WideOk "P4-62: wide P4-58 try lines hold no comment: $p462Wide (want $p462WideWant)"
             $p462WideAt = if ($p462Try58.Count -eq 1) { $p462Try58[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p462WideText = $p451Script.Text.Insert($p462WideAt, "`n            # " + ('w' * $p449Width))
             $p462WidePlanted = & $p462WideOf $p462WideText
-            $p462PlantWant = 'wide True comment lines 1'
-            $p462PlantOk = $p462WidePlanted -ceq $p462PlantWant
+            $p462PlantWant = $p462WidePattern -f 1
+            $p462PlantOk = $p462WidePlanted -cmatch $p462PlantWant
             Assert $p462PlantOk "P4-62 self-test: a planted wide comment line: $p462WidePlanted (want $p462PlantWant)"
-        } catch { $failures.Add("P4-58 derived label/paragraph wording self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        } catch { $failures.Add("P4-62 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-63: the P4-62 follow-ups. They use $p457Ast, $p457Run, $p457Label, $p458LabelOf (P4-56 try), $p462MidAt (P4-58
+        # try), $p462WideOf and $p462WidePattern (P4-62 try) in the same script scope; when one of those tries threw first
+        # they are missing and this try fails under its own label.
+        try {
+            # P4-63 self-test: the P4-62 checks have their own try, labelled like the P4-54..P4-58 ones: a throw planted
+            # first in it maps to P4-62 and its catch adds one failure starting with the derived P4-62 label.
+            $p457Label['P4-62'] = & $p458LabelOf $p457Ast 'P4-62'
+            $p463Run62 = & $p457Run 'P4-62' 'P4-63 planted throw'
+            $p463Run62Want = 'tries 1 throws 1 P4-62 1; ran 1 failures 1 label 1 own added 0'
+            $p463Run62Ok = $p463Run62 -ceq $p463Run62Want
+            Assert $p463Run62Ok "P4-63 self-test: a throw planted first in the one P4-62 try: $p463Run62 (want $p463Run62Want)"
+            # P4-63 self-test: $p462MidAt picks the first & $p458LabelOf by start offset, not in FindAll order. A trap is
+            # visited before the statements of its block, so a planted try whose trap (after its statements) holds a call
+            # finds the trap's call first; the pick is still the second statement (index 1).
+            $p463Trap = 'try {', '$p463A = 1', '$p463B = & $p458LabelOf ''statement''', 'trap { & $p458LabelOf ''trap'' }'
+            $p463TrapText = ($p463Trap + '} catch { }') -join "`n"
+            $p463TrapAst = (Get-P451Parse $p463TrapText).Ast
+            $p463TrapTry = $p463TrapAst.Find({ param($n) $n -is [Management.Automation.Language.TryStatementAst] }, $true)
+            $p463Calls = @($p463TrapTry.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] }, $true))
+            $p463Found = if ($p463Calls.Count) { $p463Calls[0].CommandElements[1].Value } else { 'none' }
+            $p463Mid = & $p462MidAt $p463TrapTry
+            $p463MidText = if ($p463Mid.At -ge 0) { $p463TrapText.Substring($p463Mid.At).Split("`n")[0] } else { '-1' }
+            $p463TrapGot = "found first $p463Found; index $($p463Mid.Index) at $p463MidText"
+            $p463TrapWant = 'found first trap; index 1 at ' + $p463Trap[2]
+            $p463TrapOk = $p463TrapGot -ceq $p463TrapWant
+            Assert $p463TrapOk "P4-63 self-test: `$p462MidAt on a planted out-of-order try: $p463TrapGot (want $p463TrapWant)"
+            # P4-63: InvocationOperator is compared with the TokenKind enum form in the P4 section, never with a string
+            # ($p463StringOpsOf counts the string-form comparisons); a planted copy with one string form counts 1.
+            $p463StringOpsOf = { param($Ast)
+                $sections = @(Get-P451Sections $Ast)
+                if ($sections.Count -ne 1) { return "sections $($sections.Count)" }
+                $isString = { param($n)
+                    $n -is [Management.Automation.Language.BinaryExpressionAst] -and
+                        $n.Right -is [Management.Automation.Language.StringConstantExpressionAst] -and
+                        $n.Left -is [Management.Automation.Language.MemberExpressionAst] -and
+                        $n.Left.Member.Extent.Text -ceq 'InvocationOperator'
+                }
+                "string forms $(@($sections[0].FindAll($isString, $true)).Count)"
+            }
+            $p463StringOps = & $p463StringOpsOf $p457Ast
+            $p463StringOpsOk = $p463StringOps -ceq 'string forms 0'
+            Assert $p463StringOpsOk "P4-63: InvocationOperator in the TokenKind form: $p463StringOps (want string forms 0)"
+            $p463Sections = @(Get-P451Sections $p457Ast)
+            $p463PlantAt = if ($p463Sections.Count -eq 1) { $p463Sections[0].Body.Extent.StartOffset + 1 } else { 0 }
+            $p463PlantText = "`n        `$p463Planted = { param(`$n) `$n.InvocationOperator -eq 'Ampersand' }"
+            $p463PlantAst = (Get-P451Parse $p451Script.Text.Insert($p463PlantAt, $p463PlantText)).Ast
+            $p463Planted = & $p463StringOpsOf $p463PlantAst
+            $p463PlantedOk = $p463Planted -ceq 'string forms 1'
+            Assert $p463PlantedOk "P4-63 self-test: a planted string-form comparison: $p463Planted (want string forms 1)"
+            # P4-63: the comment above the one $p462WideOf assignment names the $p436Own assert (a wide code line outside the
+            # P4-58 try) and says what the wide pin reads when every wide code line is wrapped; a mutant without them fails
+            # (each phrase sits on one comment line, so the mutant's text replace reaches it).
+            $p463OwnPhrase = 'the $p436Own assert'
+            $p463WrapPhrase = 'every wide code line is wrapped'
+            $p463CommentOf = { param($Parsed)
+                $isWideOf = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ceq 'p462WideOf'
+                }
+                $assigned = @($Parsed.Ast.FindAll($isWideOf, $true))
+                if ($assigned.Count -ne 1) { return "assigned $($assigned.Count)" }
+                $comments = @{}
+                foreach ($token in $Parsed.Tokens) {
+                    $isComment = $token.Kind -eq [Management.Automation.Language.TokenKind]::Comment
+                    if ($isComment) { $comments[$token.Extent.StartLineNumber] = $token.Text }
+                }
+                $above = [Collections.Generic.List[string]]::new()
+                for ($l = $assigned[0].Extent.StartLineNumber - 1; $comments.ContainsKey($l); $l--) {
+                    $above.Insert(0, $comments[$l].Substring(1).Trim())
+                }
+                $comment = $above -join ' '
+                "assigned 1 own $($comment.Contains($p463OwnPhrase)) wrapped $($comment.Contains($p463WrapPhrase))"
+            }
+            $p463Comment = & $p463CommentOf (Get-P451Parse $p451Script.Text)
+            $p463CommentWant = 'assigned 1 own True wrapped True'
+            $p463CommentOk = $p463Comment -ceq $p463CommentWant
+            Assert $p463CommentOk "P4-63: the `$p462WideOf comment names its phrases: $p463Comment (want $p463CommentWant)"
+            $p463MutantText = $p451Script.Text.Replace($p463OwnPhrase, 'the P4-36 assert')
+            $p463MutantText = $p463MutantText.Replace($p463WrapPhrase, 'all lines are narrow')
+            $p463Mutant = & $p463CommentOf (Get-P451Parse $p463MutantText)
+            $p463MutantWant = 'assigned 1 own False wrapped False'
+            $p463MutantOk = $p463Mutant -ceq $p463MutantWant
+            Assert $p463MutantOk "P4-63 self-test: a mutant without both phrases: $p463Mutant (want $p463MutantWant)"
+            # P4-63 self-test: a planted P4-58 try without a wide line (every wide code line wrapped) reads wide False and
+            # comment lines 0, which the P4-62 pin pattern accepts ($p462WidePattern reads wide either way).
+            $p463NarrowLines = 'try {', '$x = 1', '} catch { $failures.Add("P4-58 narrow: $($_)") }'
+            $p463Narrow = & $p462WideOf ($p463NarrowLines -join "`n")
+            $p463NarrowGot = "$p463Narrow $($p463Narrow -cmatch ($p462WidePattern -f 0))"
+            $p463NarrowOk = $p463NarrowGot -ceq 'wide False comment lines 0 True'
+            Assert $p463NarrowOk "P4-63 self-test: a narrow P4-58 try: $p463NarrowGot (want wide False comment lines 0 True)"
+        } catch { $failures.Add("P4-63 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
