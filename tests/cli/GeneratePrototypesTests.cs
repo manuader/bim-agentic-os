@@ -128,6 +128,9 @@ using Bim.Generative;
 //      P7-76: CommentAbove's failure paths are planted (code line missing, found twice, a statement moved past a blank
 //      line); each statement check reds with only its sentence removed; both lists keep their entries in order; the
 //      bullet-stop pin reds on plants in the first branches and counts Regex as a whole word; the (ak) choice is stated.
+//      P7-78: a [GeneratedRegex] helper call (StopRegex().Match) reds the bullet-stop pin; a statement sharing its clause
+//      with another is removed alone (the other still read); the P7-76 entry moved before P7-74, or aq. before ap., fails;
+//      the note above CommentAbove says a statement above a blank line is not read (P7-76's reading, not its row's).
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4461,6 +4464,12 @@ internal static class GeneratePrototypesTests
     //       header and section lists keep P7-74 after P7-73, ap. after ao. (planted swaps fail); the bullet-stop pin reds
     //       on a BulletStop or Regex planted in the next-anchor or not-found branch and passes noRegexStop; the (ak)
     //       statements' block (the width note above testLines) is stated.
+    //   P7-78:
+    //   ar. the bullet-stop pin reds on a planted [GeneratedRegex] helper call (StopRegex().Match) in the next-anchor
+    //       branch; the blank-line limit and the block end share one clause, so each removal plant takes out its statement
+    //       alone and the other is still read (planted); copies with the P7-76 header entry moved before P7-74 and aq.
+    //       moved before ap. fail EntryOrder naming the moved entry (planted); the note above CommentAbove says a statement
+    //       above a blank line is not read (P7-76's moved above reading, not its row's moved below); both lists name P7-78.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5506,7 +5515,8 @@ internal static class GeneratePrototypesTests
         // line inside its note (away from its code line) is no longer read (P7-76: planted, beside a statement below the
         // blank line, next to its code line, which still is). P7-76: the (ak) block choice: the (ak) statements are read
         // from the width note above testLines, not from the P7-67 (ak) intro comment above readingsBody, since that note
-        // (P7-72's width check and P7-73's statements) is where they are written; the intro comment holds neither.
+        // (P7-72's width check and P7-73's statements) is where they are written; the intro comment holds neither. P7-78:
+        // a statement above a blank line inside its note is not read (P7-76's moved above reading, not its row's moved below).
         static (int From, int At, string Block, string Problem) CommentAbove(string[] lines, string codeStart)
         {
             var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(codeStart, StringComparison.Ordinal));
@@ -5561,7 +5571,9 @@ internal static class GeneratePrototypesTests
             var lastOnly = System.Text.RegularExpressions.Regex.Matches(body.Value, @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)").Count;
             // P7-76: an inline Regex is the whole word Regex (Regex.Match, new Regex(, a qualified ...RegularExpressions.Regex),
             // so an identifier merely containing it (noRegexStop) is not counted; other inline searches are not seen.
-            var inline = System.Text.RegularExpressions.Regex.IsMatch(body.Value, @"\bRegex\b");
+            // P7-78: a [GeneratedRegex] helper call counts too: a call with no arguments of a name ending in Regex
+            // (StopRegex().Match, planted); such a helper called with arguments or named otherwise is not seen.
+            var inline = System.Text.RegularExpressions.Regex.IsMatch(body.Value, @"\bRegex\b|\b\w+Regex\s*\(\s*\)");
             return (body.Success && !inline && calls == 1 && lastOnly == 1, "found " + body.Success + ", inline Regex " + inline
                 + ", BulletStop calls " + calls.ToString(CultureInfo.InvariantCulture) + ", in the last branch " + lastOnly.ToString(CultureInfo.InvariantCulture));
         }
@@ -5720,8 +5732,7 @@ internal static class GeneratePrototypesTests
         // P7-78: where two statements of one block share one ClauseAround clause (the note above CommentAbove: a blank line
         // or a code line ends a block, so a statement moved above a blank line ... is no longer read), the removal plant
         // takes out that statement alone (StatementRemoved), so the clause's other statement is still read there.
-        static string StatementRemoved(string block, string statement, string sentence) =>
-            block.Replace(sentence.Contains(statement, StringComparison.Ordinal) ? sentence : statement, " ", StringComparison.Ordinal).Trim();
+        static string StatementRemoved(string block, string statement) => block.Replace(statement, " ", StringComparison.Ordinal).Trim();
         const string P778AboveReading = "a statement above a blank line inside its note is not read (P7-76's moved above reading, not its row's moved below)";
         var p778sStatements = p776sStatements.Append(("the note above CommentAbove", CommentAboveLine, P778AboveReading)).ToArray();
         var p778sShared = 0;
@@ -5735,7 +5746,7 @@ internal static class GeneratePrototypesTests
                 && p778sSentence.Contains(s.Item3, StringComparison.Ordinal)).Select(s => s.Item3).ToList();
             if (p778sSharers.Count == 0) continue;
             p778sShared++;
-            var p778sRest = StatementRemoved(p778sBlock, p778sStatement, p778sSentence);
+            var p778sRest = StatementRemoved(p778sBlock, p778sStatement);
             var p778sPlanted = new[] { "// " + p778sStatement }.Concat(testLines[..p778sFrom]).Append("        // " + p778sRest)
                 .Concat(testLines[p778sAt..]).ToArray();
             var (_, _, p778sPlantedBlock, p778sPlantedProblem) = CommentAbove(p778sPlanted, p778sLine);
