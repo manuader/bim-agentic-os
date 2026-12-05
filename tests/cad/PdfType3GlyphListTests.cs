@@ -1365,8 +1365,8 @@ internal static class PdfType3GlyphListTests
                 && banComment.Contains(CodePins.Squeeze("delegate field or a lambda field"), StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("using static CodePins directive or a using alias"),
                     StringComparison.Ordinal),
-                "p6-70 wording: the DirectStrips comment is found by its comment lines from the P6-65 line and states"
-                + " the delegate, lambda and using limits", banComment);
+                "p6-70 wording (P6-72 pin): the DirectStrips comment is found by its comment lines from the P6-65"
+                + " line and states the delegate, lambda and using limits", banComment);
             var banFirstLine = banRaw.IndexOf('\n') + 1;
             const string plantedSemicolonLine = "            // a planted comment line ending in ;\n";
             var semicolonAt = banFrom + banFirstLine;
@@ -1391,13 +1391,25 @@ internal static class PdfType3GlyphListTests
                 + " plants pinned at the same count)", banComment);
             // P6-76: the P6-74 sentence of the DirectStrips comment (the no-directive calls differ from both P6-65 plant
             // calls, the unqualified one passing source: text, so neither repeats a P6-65 case) under its own label.
+            // P6-78: wording-pin labels name the task whose sentence they check, and the task that added the pin in
+            // parentheses when it is another (p6-70 wording (P6-72 pin), p6-74 wording (P6-76 pin)); pinned below.
             C(banComment.Contains(CodePins.Squeeze("P6-74: those two no-directive calls differ from both P6-65 plant calls"),
                     StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("unqualified plant passes a named argument, source: text"),
                     StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("so neither repeats a P6-65 case"), StringComparison.Ordinal),
-                "p6-74 wording: the DirectStrips comment states that the no-directive calls differ from both P6-65"
-                + " plant calls (source: text), so neither repeats a P6-65 case", banComment);
+                "p6-74 wording (P6-76 pin): the DirectStrips comment states that the no-directive calls differ from"
+                + " both P6-65 plant calls (source: text), so neither repeats a P6-65 case", banComment);
+            // P6-78 label pin on this file's raw text (each needle split so it is not its own match): the two labels
+            // name their pin's task, no bare p6-74 or p6-70 wording label is left, and the convention is stated.
+            var labelCounts = new[]
+            {
+                "\"p6-74 wording (" + "P6-76 pin): ", "\"p6-70 wording (" + "P6-72 pin): ", "\"p6-74 wording" + ": ",
+                "\"p6-70 wording" + ": ", "// P6-78: wording-pin labels name the task whose " + "sentence they check",
+            }.Select(needle => I(Occurrences(selfSource, needle))).ToList();
+            C(string.Join(",", labelCounts) == "1,1,0,0,1",
+                "p6-78 wording-pin label: the p6-74 and p6-70 wording labels name the P6-76 and P6-72 pins, and the"
+                + " label convention is stated", "x" + string.Join(",", labelCounts) + ", want 1,1,0,0,1");
             // P6-72 ReplaceFirst wording: the comment above the plant constants says the copy of lastLineStrip in
             // its literal is below the definition in StripLines, and the first raw occurrence is the definition's.
             // P6-74: FirstStripInBody finds that first raw occurrence inside the StripLines body (from the { after the
@@ -1408,13 +1420,20 @@ internal static class PdfType3GlyphListTests
             // { and a } in each, planted inside the StripLines body). StripBodyLines gives the body's open and close
             // lines and the first occurrence's line (0-based, -1 when not found); the first occurrence is inside when
             // its line is strictly between the open and close lines (stated: line granularity).
-            static (int Open, int Close, int First) StripBodyLines(string text, string strip)
+            // P6-78: StripBodyLines takes the stripped lines (StripLines output) instead of stripping the text itself,
+            // so the locator strips this file once (LinesOf counts its passes over this file, pinned at 1); stated:
+            // CommentAbove (the guard comment) and the p6-61 "this file" sample strip it once more each, being under
+            // test themselves. The bounds also run on the reindented copy: only leading spaces go, so the open, close
+            // and first lines stay (offset 0 lines) and each of those lines loses 4 spaces of indent (pinned). The
+            // brace plants add a { and a } inside a /* */ comment, a verbatim string and a raw string, each spanning
+            // three lines (the bounds shift by the plant's line count, pinned).
+            static (int Open, int Close, int First) StripBodyLines(string[] kept, string text, string strip)
             {
                 var head = System.Text.RegularExpressions.Regex.Match(text,
                     @"(?m)^[ \t]*static string\[\] StripLines\(");
-                var kept = head.Success ? StripLines(text, out _) : Array.Empty<string>();
                 var (open, close, depth) = (-1, -1, 0);
-                for (var k = head.Success ? text[..head.Index].Count(c => c == '\n') : 0; k < kept.Length && close < 0; k++)
+                var startLine = head.Success ? text[..head.Index].Count(c => c == '\n') : kept.Length;
+                for (var k = startLine; k < kept.Length && close < 0; k++)
                 {
                     foreach (var c in kept[k])
                     {
@@ -1425,48 +1444,73 @@ internal static class PdfType3GlyphListTests
                 var at = text.IndexOf(strip, StringComparison.Ordinal);
                 return (open, close, at < 0 ? -1 : text[..at].Count(c => c == '\n'));
             }
-            static bool FirstStripInBody(string text, string strip)
+            static bool FirstStripInBody((int Open, int Close, int First) at)
+                => at.Open >= 0 && at.Open < at.First && at.First < at.Close;
+            var selfLineStrips = 0;
+            string[] LinesOf(string text)
             {
-                var (open, close, first) = StripBodyLines(text, strip);
-                return open >= 0 && open < first && first < close;
+                if (text == selfSource) selfLineStrips++;
+                return StripLines(text, out _);
             }
+            (int Open, int Close, int First) BodyOf(string? text)
+                => text is null ? (-1, -1, -1) : StripBodyLines(LinesOf(text), text, lastLineStrip);
             var (plantNoteFrom, plantNoteAt) = CommentLinesAbove(selfSource, "const string stripLinesAt = ");
             var plantNote = plantNoteFrom < 0 ? ""
                 : CodePins.Squeeze(selfSource[plantNoteFrom..plantNoteAt].Replace("//", " ", StringComparison.Ordinal));
-            var bodyLines = StripBodyLines(selfSource, lastLineStrip);
+            var bodyLines = BodyOf(selfSource);
             static string ShowLines((int Open, int Close, int First) at) => "first lastLineStrip on line "
                 + I(at.First + 1) + ", StripLines body lines " + I(at.Open + 1) + ".." + I(at.Close + 1);
             foreach (var brace in new[]
             {
                 "// a planted brace: }", "// a planted brace: {", "var plantedBrace = \"}\";",
                 "var plantedBrace = \"{\";", "var plantedBrace = '}';", "var plantedBrace = '{';",
+                "/* a planted\nbrace: }\n*/", "/* a planted\nbrace: {\n*/", "var plantedBrace = @\"\n}\n\";",
+                "var plantedBrace = @\"\n{\n\";", "var plantedBrace = \"\"\"\n}\n\"\"\";",
+                "var plantedBrace = \"\"\"\n{\n\"\"\";",
             })
             {
                 var braceCopy = PlantAbove(selfSource, "var kept = new string[lines.Length];", brace);
-                (int Open, int Close, int First) braceLines = braceCopy is null ? (-1, -1, -1) : StripBodyLines(braceCopy, lastLineStrip);
+                var braceLines = BodyOf(braceCopy);
+                var shift = brace.Count(c => c == '\n') + 1;
                 C(braceCopy is not null && bodyLines.Open >= 0
-                    && braceLines == (bodyLines.Open, bodyLines.Close + 1, bodyLines.First + 1)
-                    && FirstStripInBody(braceCopy, lastLineStrip),
-                    "p6-76 brace-in-text self-test: " + brace + " planted in the StripLines body does not move the"
-                    + " body end, and the first lastLineStrip stays inside it",
+                    && braceLines == (bodyLines.Open, bodyLines.Close + shift, bodyLines.First + shift)
+                    && FirstStripInBody(braceLines),
+                    (shift > 1 ? "p6-78" : "p6-76") + " brace-in-text self-test: "
+                    + brace.Replace("\n", "\\n", StringComparison.Ordinal) + " planted in the StripLines body does"
+                    + " not move the body end, and the first lastLineStrip stays inside it",
                     (braceCopy is null ? "plant not applied, " : "") + "file " + ShowLines(bodyLines) + "; planted "
-                    + ShowLines(braceLines));
+                    + ShowLines(braceLines) + ", shift " + I(shift));
             }
+            var reindentedLines = BodyOf(reindented);
+            var (selfRows, reindentedRows) = (selfSource.Split('\n'), reindented.Split('\n'));
+            static string Indents(string[] rows, (int Open, int Close, int First) at, int less = 0) => string.Join("/",
+                new[] { at.Open, at.Close, at.First }.Select(row => row < 0 || row >= rows.Length ? "-"
+                    : I(rows[row].Length - rows[row].TrimStart(' ').Length - less)));
+            var wantIndents = Indents(selfRows, bodyLines, 4);
+            C(bodyLines.Open >= 0 && reindentedLines == bodyLines && FirstStripInBody(reindentedLines)
+                && Indents(reindentedRows, reindentedLines) == wantIndents,
+                "p6-78 reindent body bounds: StripBodyLines on the reindented copy finds this file's body lines (offset"
+                + " 0 lines) with the open, close and first lines 4 spaces less indented",
+                "file " + ShowLines(bodyLines) + " (indents " + Indents(selfRows, bodyLines) + "); reindented "
+                + ShowLines(reindentedLines) + " (indents " + Indents(reindentedRows, reindentedLines) + ", want "
+                + wantIndents + ")");
             var commentCopy = PlantAbove(selfSource, stripLinesAt, "// a planted copy: " + lastLineStrip);
-            C(commentCopy is not null && FirstStripInBody(selfSource, lastLineStrip)
-                && !FirstStripInBody(commentCopy, lastLineStrip),
+            var commentLines = BodyOf(commentCopy);
+            C(commentCopy is not null && FirstStripInBody(bodyLines) && !FirstStripInBody(commentLines),
                 "p6-74 ReplaceFirst locator self-test: the first lastLineStrip is inside the StripLines body, and a"
                 + " copy planted in a comment above StripLines fails the check",
-                (commentCopy is null ? "plant not applied, " : "") + "file "
-                + FirstStripInBody(selfSource, lastLineStrip) + ", planted "
-                + (commentCopy is not null && FirstStripInBody(commentCopy, lastLineStrip)));
+                (commentCopy is null ? "plant not applied, " : "") + "file " + ShowLines(bodyLines) + "; planted "
+                + ShowLines(commentLines));
             C(plantNote.Contains(CodePins.Squeeze("the lastLineStrip literal is below the definition"),
                     StringComparison.Ordinal)
                 && !plantNote.Contains(CodePins.Squeeze("in the literal above"), StringComparison.Ordinal)
-                && FirstStripInBody(selfSource, lastLineStrip),
+                && FirstStripInBody(bodyLines),
                 "p6-72 ReplaceFirst wording: the plant comment says the lastLineStrip literal copy is below the"
                 + " definition, and the first occurrence is the definition's",
                 ShowLines(bodyLines) + ": " + plantNote);
+            C(selfLineStrips == 1,
+                "p6-78 single StripLines pass: the body locator strips this file once (StripBodyLines takes the"
+                + " stripped lines)", "StripLines passes over this file x" + I(selfLineStrips));
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
