@@ -2933,3 +2933,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay364
 - 2026-12-05T07:52:59Z lock taken (session_014pxpsTLa2qJeTMZgbe7iAw relay364; was FREE, relay363 released 2026-12-05T07:21:20Z)
+- 2026-12-05T07:53:22Z picked P3-75 (phase 3), P7-78 (phase 7), P1-69 (phase 1) — oldest-touched (relay361 phases 3/7/1); P3-75 over P3-76, P7-78 over P7-79, P1-69 over P1-70/P1-71 (older); P7-78 avoids test-package.ps1; disjoint files (tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph; tests/cli/GeneratePrototypesTests.cs header/sections 14-16; tests/cli/RevitCommandDeadlineTests.cs P1-43..P1-66 parts + header). Workers spawned; heartbeat loop in background.
