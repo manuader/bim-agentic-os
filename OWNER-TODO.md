@@ -765,3 +765,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay368 (2026-12-05T17:25:42Z)
 - No new required owner action. Merged P5-64, P2-69, P10-95 (test-only). Still pending from earlier: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3. P5-66 needs the dotnet/runtime release-tag read, which the cloud sandbox cannot reach (optional; relays keep the UNREACHABLE note otherwise).
+
+## Relay369 (2026-12-05T19:58:40Z)
+- [x] No new owner action. P6-79, P4-63, P10-96 merged (test-only, CI green). ADR0010/ADR0011, the -Catalogue run and N21 run 3 remain as listed above.
