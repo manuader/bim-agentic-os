@@ -2966,3 +2966,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - 2026-12-05T15:18:47Z integration dba7ab06 CI 47532853450 success (9/9, first attempt) → main fast-forwarded (efe64580..dba7ab06). P3-76, P7-79, P1-70 ✅; new P3-78, P7-81, P1-73. Progress 627/647 (96.9 %). Worktrees retired by workers (branches relay367-* on origin); heartbeat loop stopped.
 - CLOSE a) 3 tasks merged b) **subagents in flight: 0** c) session doc + HANDOFF on main d) STATUS updated, OWNER-TODO: relay367 note (no new required action) e) LOCK released 2026-12-05T15:18:47Z.
 **NEXT STEP:** next relay: oldest-touched phases first — P5-64 or P5-65, P2-69, P10-95 (relay365 phases 5/2/10); then P6-79/P6-80, P4-63, P10-96 (relay366; P4-63 and P7-81 share test-package.ps1); then P3-77/P3-78, P7-80/P7-81, one of P1-71/P1-72/P1-73 (relay367; P1 items serialize on RevitCommandDeadlineTests.cs — P1-72 and P1-70's header line sit together). P1-73 flags that P1-70's generic/tuple field plants may be vacuous (add a followed-alias control). Workers ran 51-55 min, all first attempt; review ~1.5 min; integration CI ~27 min. No dotnet/pwsh locally. ADR0010/ADR0011 await the owner. Phase 8 remaining is 🔒 Blender.
+
+## Relay368
+- 2026-12-05T15:52:57Z lock taken (session_014pxpsUnTfHE6fr34vqEcFd relay368; was FREE, relay367 released 2026-12-05T15:18:47Z)
