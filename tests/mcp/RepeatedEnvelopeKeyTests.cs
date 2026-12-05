@@ -2837,7 +2837,8 @@ internal static class RepeatedEnvelopeKeyTests
             var bareLf = new System.Text.RegularExpressions.Regex("(?<!\r)\n");
             var crlfBareLf = bareLf.IsMatch(crlfWalker);
             var mixedWrong = MixedWrong(plantNames, crlfPlants, lfPlants);
-            var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf && plantNames.Count(name => !PlantInserts(name)) == 2 && mixedWrong.Count == 0;
+            var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf
+                && lfPlants.Count(plant => !PlantInserts(plant)) == 2 && mixedWrong.Count == 0;
             selfTest.Add((p1090Ok ? "ok" : "FAIL") + " P10-90 the p1080Ok declaration spaced: " + p1080Spaced + " (expected True); the walker-step wording of the P10-88 plant comment: "
                 + walkerWording + " (expected True); the two limits stated: " + limitsStated + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
                 + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture) + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
@@ -2852,7 +2853,7 @@ internal static class RepeatedEnvelopeKeyTests
             // file-wide count still finds it once.
             // P10-92: which plants insert text is keyed by plant name (PlantInserts: every plant but the two that insert
             // none), not by position. Planted: the plant names and the plants reversed together read right by name and
-            // wrong by a positional list like the one P10-90 held.
+            // wrong by a positional list like the one P10-90 held. P10-94 derives it from the plant texts instead.
             bool OneDerivation(string[] plants) => Plants(spansWalker).SequenceEqual(plants);
             int DriftCaught(Func<string[], bool> oneDerivation) => ownPlants
                 .Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]).ToArray())
@@ -2863,14 +2864,19 @@ internal static class RepeatedEnvelopeKeyTests
             string PlantComment(string source)
             {
                 var commentLines = source.Split('\n');
-                var commentStart = Array.FindIndex(commentLines, line => line.TrimStart().StartsWith("// P10-88: the while and do " + "plants are", StringComparison.Ordinal));
-                return commentStart < 0 ? "" : string.Join("\n", commentLines.Skip(commentStart).TakeWhile(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+                var commentStart = Array.FindIndex(commentLines, PlantAnchor);
+                if (commentStart < 0 || AnchorLines(source) != 1) return "";
+                var following = commentLines.Skip(commentStart + 1)
+                    .TakeWhile(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                        && !line.TrimStart().StartsWith("// P10-", StringComparison.Ordinal));
+                return string.Join("\n", following.Prepend(commentLines[commentStart]));
             }
             int Occurrences(string source, string text) => System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(text)).Count;
             bool WalkerWording(string source) => Occurrences(PlantComment(source), "never advance at past a " + "non-quote character") == 1 && Occurrences(source, "never step " + "at") == 0;
-            bool PlantInserts(string name) => name != "in loop" && name != "twice";
+            bool PlantInserts(string lfPlant) => Occurrences(lfPlant, "\n") > Occurrences(lfWalker, "\n");
             List<string> MixedWrong(string[] names, string[] crlf, string[] lf) => names
-                .Where((name, mixedIndex) => bareLf.IsMatch(crlf[mixedIndex]) != PlantInserts(name) || lf[mixedIndex].IndexOf('\r', StringComparison.Ordinal) >= 0).ToList();
+                .Where((_, mixedIndex) => bareLf.IsMatch(crlf[mixedIndex]) != PlantInserts(lf[mixedIndex])
+                    || lf[mixedIndex].IndexOf('\r', StringComparison.Ordinal) >= 0).ToList();
             var weakDrift = DriftCaught(_ => true);
             var sharedDrift = DriftCaught(OneDerivation);
             var sharedWired = Phrase("var plantsOneDerivation = " + "OneDerivation(ownPlants);") == 1 && Phrase("var driftCaught = " + "DriftCaught(OneDerivation);") == 1
@@ -2883,11 +2889,11 @@ internal static class RepeatedEnvelopeKeyTests
             var reversedNames = Enumerable.Reverse(plantNames).ToArray();
             var reversedCrlf = Enumerable.Reverse(crlfPlants).ToArray();
             var reversedLf = Enumerable.Reverse(lfPlants).ToArray();
-            var positionalInserts = plantNames.Select(PlantInserts).ToArray();
+            var positionalInserts = lfPlants.Select(PlantInserts).ToArray();
             var positionalReversedWrong = reversedNames.Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex]).Count();
             var reversedByName = MixedWrong(reversedNames, reversedCrlf, reversedLf);
             var namedWired = Phrase("var plantInserts = " + "new[]") == 0 && Phrase("var mixedWrong = " + "MixedWrong(plantNames, crlfPlants, lfPlants);") == 1
-                && plantNames.Count(name => !PlantInserts(name)) == 2;
+                && lfPlants.Count(plant => !PlantInserts(plant)) == 2;
             var p1092Ok = weakDrift == 0 && sharedDrift == ownPlants.Length && sharedWired && anchoredWired && namedWired && reversedByName.Count == 0 && positionalReversedWrong > 0;
             selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: " + weakDrift.ToString(CultureInfo.InvariantCulture)
                 + " (expected 0), OneDerivation catches: " + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of " + ownPlants.Length.ToString(CultureInfo.InvariantCulture)
