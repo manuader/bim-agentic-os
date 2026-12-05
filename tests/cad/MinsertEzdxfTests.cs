@@ -2618,6 +2618,26 @@ internal static class MinsertEzdxfTests
                 "P6-77 plants miscounted " + string.Join(" | ", p677Missed.Select(p => p.Body.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal) + " (want " + p.Count.ToString(CultureInfo.InvariantCulture) + ")"))
                 + "; Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "; inline rebuilds " + inlineRebuilds.ToString(CultureInfo.InvariantCulture) + " seen " + rebuildSeen
                 + "; label held " + labelHeld + "; key renamed " + keyRenamed + "; comments missing " + string.Join(" | ", p677ProseAbsent));
+            // P6-79 (P6-77 pins only): the escaped-quote comment says how >"a\"b" exit 0 is read, the two count-0 groups
+            // stay missed with the real-shell exit they let through stated (no escape rule, no join, so the P6-75
+            // > a\<newline>b exit 0 expectation is kept), the P6-77 plants go through Misread (five calls) instead of
+            // a (body, count) list, and the P6-77 summary names five calls.
+            var p679Read = ">\"a\\\"b\" exit 0 is read as the quoted piece \"a\\\" then b then an " + "unquoted \"";
+            var p679Joined = "a real shell joins > a\\ then a line break, then b exit 0 into the target ab and " + "runs exit 0";
+            var p679Escaped = "reads >\"a\\\" b\\\" c\" exit 0 as the one target a\" b\" c and " + "runs exit 0";
+            string[] p679Prose = { p679Read, "P6-79: missed-exit " + "statement: ", p679Joined, p679Escaped, "five calls since " + "P6-79" };
+            var p679ProseAbsent = p679Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            var oldReading = Occurs(sourceComments, "the opening quote and the backslash as " + "unquoted characters")
+                + Occurs(sourceComments, "Misread (four " + "calls");
+            var plantsThroughHelper = Occurs(CodeLines(source), "Misread(p677Read, " + "p677NotRead)") == 1
+                && Occurs(CodeLines(source), "(string Body, int " + "Count)") == 0 && helperCalls == 5;
+            var p675Kept = escapedNotRead.Contains("> a\\\nb exit 0\n") && BothWords("> a\\\nb exit 0\n") == 0;
+            c(p679ProseAbsent.Count == 0 && oldReading == 0 && plantsThroughHelper && p675Kept,
+                "justified: generator: P6-79 the escaped-quote reading is worded as read, the missed groups name the"
+                + " real-shell exit, and the P6-77 plants go through Misread",
+                "P6-79 comments missing " + string.Join(" | ", p679ProseAbsent) + "; old wording "
+                + oldReading.ToString(CultureInfo.InvariantCulture) + "; plants through Misread " + plantsThroughHelper
+                + " (Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "); P6-75 join plant kept " + p675Kept);
         }
         catch (Exception error)
         {
