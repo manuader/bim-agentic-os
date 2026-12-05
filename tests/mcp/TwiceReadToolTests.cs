@@ -1065,6 +1065,80 @@ internal static class TwiceReadToolTests
                         "P5-60 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged by " + (byP558 ? "RealProbeProblems" : "the P5-60 problems")
                         + " alone | P5-58: " + RealProbeProblems(planted) + " | P5-60: " + RealProbeP560Problems(planted));
                 }
+                // P5-62: section 16's probe follow-ups. The dotnet/runtime release tag matching SDK 8.0.415 was not read (the
+                // P5-62 relay could not reach the dotnet/runtime repository), so the citations keep CITATIONS, UNVERIFIED
+                // (P5-60) and the comment states the unreachable repository as UNREACHABLE (P5-62), or a later relay replaces
+                // the label with 'read at release tag v8.0.N'; the OBSERVED id 4 sentence and its run 47370545470 are pinned
+                // and its inference is what was observed (HasExited was readable for id 4 under the CI runner's account), not
+                // an OS rule ('does not refuse id 4' fails); id 4's probe and the P5-52 Windows check share one
+                // OperatingSystem.IsWindows() block; oracle 16 carries a P5-62 sentence. Here, the P5-58 real-probe plants
+                // are pinAnchors rows (Gate P5-58), so the exactly-once check above covers their anchors. Planted copies:
+                // each is flagged by these P5-62 problems alone (P5-58 and P5-60 problems still passing).
+                static string WindowsSpanOf(string cliText)
+                {
+                    var spanAt = cliText.IndexOf("var systemRecord = ", StringComparison.Ordinal);
+                    var spanEnd = spanAt < 0 ? -1 : cliText.IndexOf("// P5-44: Drain's early-return mutant self-test", spanAt, StringComparison.Ordinal);
+                    return spanAt < 0 || spanEnd < 0 ? "" : cliText[spanAt..spanEnd];
+                }
+                static string RealProbeP562Problems(string cliText)
+                {
+                    var comment = RealProbeCommentOf(cliText);
+                    var problems = new List<string>();
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(comment, @"read at release tag v8\.0\.\d+")
+                        && !(comment.Contains("CITATIONS, UNVERIFIED (P5-60)", StringComparison.Ordinal)
+                            && comment.Contains("UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable", StringComparison.Ordinal)))
+                        problems.Add("the runtime citations are neither read at release tag v8.0.N nor UNVERIFIED with the unreachable repository stated (UNREACHABLE (P5-62))");
+                    if (!comment.Contains("OBSERVED (P5-60, run 47370545470, core-windows): id 4 read on its own gave \"id found, exited False\"", StringComparison.Ordinal))
+                        problems.Add("the OBSERVED id 4 sentence with its run 47370545470 is missing");
+                    if (!comment.Contains("HasExited was readable for id 4 under the CI runner's account", StringComparison.Ordinal)
+                        || comment.Contains("does not refuse id 4", StringComparison.Ordinal))
+                        problems.Add("the id 4 observation is not stated as observed (HasExited was readable for id 4 under the CI runner's account) or still infers 'does not refuse id 4'");
+                    var windows = WindowsSpanOf(cliText);
+                    if (AnchorCount(windows, "if (OperatingSystem.IsWindows())") != 1 || !windows.Contains("ChildGone(SystemPid, LiveExited, out var systemSeen)", StringComparison.Ordinal)
+                        || !windows.Contains("Check(realRefused && !realRefusedGone,", StringComparison.Ordinal))
+                        problems.Add("id 4's probe and the P5-52 Windows check are not one OperatingSystem.IsWindows() block");
+                    if (!OracleOf(cliText).Contains("P5-62: ", StringComparison.Ordinal)) problems.Add("oracle 16 has no P5-62 sentence");
+                    return string.Join("; ", problems);
+                }
+                static string HereP562Problems(string here)
+                {
+                    var problems = new List<string>();
+                    if (!here.Contains("var realPlants = " + "pinAnchors.Where(anchor => anchor.Gate == \"P5-58\")", StringComparison.Ordinal))
+                        problems.Add("the P5-58 realPlants are not built from pinAnchors (Gate P5-58)");
+                    if (here.Contains("var realPlants = " + "new (", StringComparison.Ordinal))
+                        problems.Add("the P5-58 realPlants are still a list of their own");
+                    return string.Join("; ", problems);
+                }
+                Check(RealProbeP562Problems(cliSource).Length == 0,
+                    "P5-62: SkillListTests.cs section 16's runtime citations are read at a v8.0.N tag or UNVERIFIED with the unreachable repository stated, the OBSERVED id 4 sentence and run 47370545470 are pinned and stated as observed, id 4's probe and the Windows check are one block and oracle 16 has a P5-62 sentence | "
+                    + RealProbeP562Problems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
+                Check(HereP562Problems(hereText).Length == 0,
+                    "P5-62: the P5-58 realPlants anchors are pinAnchors rows (one place, under the exactly-once check) | " + HereP562Problems(hereText));
+                var p562Plants = new (string Label, bool InHere, string From, string To)[]
+                {
+                    ("the OBSERVED id 4 run removed", false, "OBSERVED (P5-60, run 47370545470, core-windows)", "OBSERVED (P5-60, core-windows)"),
+                    ("the OBSERVED id 4 sentence removed", false, "OBSERVED (P5-60, run 47370545470, core-windows): id 4 read on its own gave \"id found, exited False\", no refusal:", ""),
+                    ("the 'does not refuse id 4' inference restored", false, "HasExited was readable for id 4 under the CI runner's account", "the OS does not refuse id 4 under the CI runner's account"),
+                    ("the unreachable repository unstated", false, "UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable", "P5-62: the dotnet/runtime repository was read"),
+                    ("a second OperatingSystem.IsWindows() block", false, "var systemRecord = \"not probed (Windows only)\";\n",
+                        "var systemRecord = \"not probed (Windows only)\";\n        if (OperatingSystem.IsWindows())\n            _ = systemRecord;\n"),
+                    ("oracle 16 without a P5-62 sentence", false, "//      P5-62: ", "//      P5-6x: "),
+                    ("the realPlants as a list of their own", true, "var realPlants = " + "pinAnchors.Where(", "var realPlants = " + "new ("),
+                };
+                var p562Counts = p562Plants.Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1).Select(plant => plant.Label).ToArray();
+                Check(p562Counts.Length == 0,
+                    "P5-62: every P5-62 plant anchor occurs exactly once in the source it plants | not once: " + string.Join(", ", p562Counts));
+                foreach (var (label, inHere, plantFrom, plantTo) in p562Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = (RealProbeP562Problems(plantedCli).Length > 0 || HereP562Problems(plantedHere).Length > 0)
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    Check(changed && flagged,
+                        "P5-62 self-test: a planted copy with " + label + " is flagged by the P5-62 problems alone | P5-58: " + RealProbeProblems(plantedCli)
+                        + " | P5-60: " + RealProbeP560Problems(plantedCli) + " | P5-62: " + RealProbeP562Problems(plantedCli) + " " + HereP562Problems(plantedHere));
+                }
             }
             // P5-46: the QuoteRunWalks comment lists the four spellings it searches, each as a char literal.
             {
