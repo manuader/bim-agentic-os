@@ -5202,8 +5202,8 @@ try {
             # section's other code lines they stay wide; its comment lines are wrapped): no line of the P4-58 try wider than
             # $p449Width holds a comment token ($p462WideOf); a planted copy with a wide comment line in that try counts 1.
             # P4-63: the $p436Own assert of the P4-36 try (outside the P4-58 try, not read here) is a wide code line too:
-            # its want lists every P4 id and stays one line. The pins read wide either way ($p462WidePattern): when every
-            # wide code line is wrapped, wide reads False and they still hold.
+            # its want lists every P4 id and stays one line. The pins read wide either way ($p462WidePattern): when
+            # every wide code line is wrapped, wide reads False and they still hold.
             $p462WideOf = { param([string]$Text)
                 $parsed = Get-P451Parse $Text
                 $tries = @(& $p457TriesOf $parsed.Ast 'P4-58')
@@ -5277,7 +5277,8 @@ try {
             $p463PlantedOk = $p463Planted -ceq 'string forms 1'
             Assert $p463PlantedOk "P4-63 self-test: a planted string-form comparison: $p463Planted (want string forms 1)"
             # P4-63: the comment above the one $p462WideOf assignment names the $p436Own assert (a wide code line outside the
-            # P4-58 try) and says what the wide pin reads when every wide code line is wrapped; a mutant without them fails.
+            # P4-58 try) and says what the wide pin reads when every wide code line is wrapped; a mutant without them fails
+            # (each phrase sits on one comment line, so the mutant's text replace reaches it).
             $p463OwnPhrase = 'the $p436Own assert'
             $p463WrapPhrase = 'every wide code line is wrapped'
             $p463CommentOf = { param($Parsed)
