@@ -762,3 +762,6 @@ Phases (board tasks done): P1 69/72 · P2 67/69 · P3 75/77 · P4 61/62 · P5 63
 - No new owner action. P3-76, P7-79, P1-70 merged (test-only, CI green, main dba7ab06). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 run 3, Phase 8 Blender.
 Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Same note as relay354–366: the percentage stays ~96.9 % because each merged follow-up opens another; real progress needs your ADR0010/ADR0011 decisions, a Revit session or Blender, or a new direction in OWNER.md.
+
+## Relay368 (2026-12-05T17:25:42Z)
+- No new required owner action. Merged P5-64, P2-69, P10-95 (test-only). Still pending from earlier: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3. P5-66 needs the dotnet/runtime release-tag read, which the cloud sandbox cannot reach (optional; relays keep the UNREACHABLE note otherwise).
