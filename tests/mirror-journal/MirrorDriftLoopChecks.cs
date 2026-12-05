@@ -3522,17 +3522,19 @@ static class MirrorDriftLoopChecks
 
     // P2-62: the tags that put a comment block under the width and one-word-line pins. P2-63: every tag from P2-60 on
     // that opens a comment line in the macOS helpers region is listed (MacUnlistedTags reads none missing).
-    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67", "P2-68" };
+    // P2-69: wrapped at 125 columns (pinned).
+    static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
+        "P2-68", "P2-69" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacRawStringLines)
     // are skipped, so a script line that looks like a comment opens no block (MacOneWordTails reads through here).
-    // P2-68: and the lines of a multi-line verbatim string (MacRawStringLines with verbatim), as in every comment
-    // reader and MacUnlistedTags; wrapped at 125 columns (pinned).
+    // P2-68: and the lines of a multi-line verbatim string, as in every comment reader and MacUnlistedTags; wrapped at
+    // 125 columns (pinned). P2-69: both read through MacStringLines.
     static (int Number, string Line)[] MacTaggedCommentLines(string raw)
     {
         var lines = raw.Replace("\r\n", "\n").Split('\n');
-        var inRaw = MacRawStringLines(raw, verbatim: true);
+        var inRaw = MacStringLines(raw);
         var tagged = new List<(int Number, string Line)>();
         var i = 0;
         while (i < lines.Length)
@@ -3588,10 +3590,10 @@ static class MirrorDriftLoopChecks
     // P2-63: the comment lines past 120 characters outside the tagged blocks (every wide '//' line of raw less the
     // tagged ones, MacWideTaggedComments); the width pin's scope statement stands while this count is above zero.
     // P2-67: a line of a multi-line raw string (MacRawStringLines) is no comment line and is not counted. P2-68: nor
-    // is a line of a multi-line verbatim string; wrapped at 125 columns (pinned).
+    // is a line of a multi-line verbatim string; wrapped at 125 columns (pinned). P2-69: read through MacStringLines.
     static int MacUntaggedWide(string raw)
     {
-        var inRaw = MacRawStringLines(raw, verbatim: true);
+        var inRaw = MacStringLines(raw);
         return raw.Replace("\r\n", "\n").Split('\n')
             .Where((x, i) => !inRaw[i] && x.TrimStart().StartsWith("//", StringComparison.Ordinal) && x.Length > 120).Count()
             - MacWideTaggedComments(raw).Length;
@@ -3612,11 +3614,11 @@ static class MirrorDriftLoopChecks
     // read. Stated: older tags (P2-59 and below) predate the width and one-word pins and are not read, and only a tag
     // that opens a comment line is read (one later in a line, after other words, is not). P2-64: self-tested beside
     // this reason: a planted P2-59 block is not read, a P2-60 block after it is. P2-68: the lines of a multi-line raw
-    // or verbatim string (MacRawStringLines with verbatim) are skipped (planted); wrapped at 125 columns (pinned).
+    // or verbatim string (MacStringLines, P2-69) are skipped (planted); wrapped at 125 columns (pinned).
     static string[] MacUnlistedTags(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
-        var inString = MacRawStringLines(text, verbatim: true);
+        var inString = MacStringLines(text);
         return text.Replace("\r\n", "\n").Split('\n').Where((x, i) => !inString[i])
             .Select(x => System.Text.RegularExpressions.Regex.Match(x, @"^\s*//\s*(P2-\d+(?:\s*[/,]\s*P2-\d+)*)"))
             .Where(x => x.Success)
@@ -3632,12 +3634,14 @@ static class MirrorDriftLoopChecks
     // are not MacCommentTags in order, since a list written before a later tag is stale once that tag is listed. A
     // name reading 'P2-60 and later' holds no list and is never stale. P2-67: the lines of a multi-line raw string
     // (MacRawStringLines) are skipped, so a script line that looks like a check name is not read. P2-68: verbatim
-    // string lines are skipped too, though a check name cannot lie inside one (stated beside its plant); wrapped at
-    // 125 columns (pinned).
+    // string lines are skipped too; wrapped at 125 columns (pinned). P2-69: both read through MacStringLines. Stated
+    // limit, planted: a check-name line lies in a verbatim string's span only inside an interpolation hole (a lone
+    // quote opening a line closes the string, a doubled one opens the line with two quotes), and such a hole line is
+    // read as inside, so a check name there is not read.
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
-        var inRaw = MacRawStringLines(text, verbatim: true);
+        var inRaw = MacStringLines(text);
         return text.Replace("\r\n", "\n").Split('\n')
             .Where((x, i) => !inRaw[i] && x.TrimStart().StartsWith("\"static pin", StringComparison.Ordinal))
             .SelectMany(x => System.Text.RegularExpressions.Regex.Matches(x, MacStaleTagRun).Select(run => run.Value))
@@ -3660,12 +3664,12 @@ static class MirrorDriftLoopChecks
     // text: consecutive lines whose trimmed text opens with '//', joined by MacCommentText, so a list wrapped across
     // two comment lines is read whole, as MacStaleTagNames reads check names. P2-66: the lines of a multi-line raw
     // string (MacRawStringLines) are skipped, so a script line that looks like a comment opens no block. P2-68: and
-    // the lines of a multi-line verbatim string; wrapped at 125 columns (pinned).
+    // the lines of a multi-line verbatim string; wrapped at 125 columns (pinned). P2-69: read through MacStringLines.
     static string[] MacStaleTagComments(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
         var lines = text.Replace("\r\n", "\n").Split('\n').Select(x => x.Trim()).ToArray();
-        var raw = MacRawStringLines(text, verbatim: true);
+        var raw = MacStringLines(text);
         var blocks = new List<string>();
         var i = 0;
         while (i < lines.Length)
@@ -3680,6 +3684,30 @@ static class MirrorDriftLoopChecks
             .Where(run => !System.Text.RegularExpressions.Regex.Matches(run, @"P2-\d+").Select(tag => tag.Value)
                 .SequenceEqual(listed, StringComparer.Ordinal))
             .ToArray();
+    }
+
+    // P2-69: the span of lines of each of signatures (null when not found): from the first line holding it to its
+    // closing brace at class indentation (when the next line is a lone '{') or to its first line ending in ';'.
+    static string[]?[] MacSpans(string[] lines, IEnumerable<string> signatures)
+    {
+        return signatures.Select(name =>
+        {
+            var at = Array.FindIndex(lines, x => x.Contains(name, StringComparison.Ordinal));
+            var braced = at >= 0 && at + 1 < lines.Length && lines[at + 1].Trim() == "{";
+            var end = at < 0 ? -1
+                : Array.FindIndex(lines, at, x => braced ? x.TrimEnd() == "    }" : x.TrimEnd().EndsWith(';'));
+            return end < 0 ? null : lines[at..(end + 1)];
+        }).ToArray();
+    }
+
+    // P2-69: the width read of the P2-68 readers pin: Wide counts the lines past 125 columns in the spans of signatures
+    // (MacSpans) and is -1 when one is not found; Lengths is each span's line count (-1 when not found). Self-tested
+    // with a planted 126-column reader line.
+    static (int Wide, int[] Lengths) MacSpanWidths(string[] lines, IEnumerable<string> signatures)
+    {
+        var spans = MacSpans(lines, signatures);
+        var wide = spans.Any(x => x == null) ? -1 : spans.Sum(x => x!.Count(line => line.Length > 125));
+        return (wide, spans.Select(x => x?.Length ?? -1).ToArray());
     }
 
     // P2-66: which lines of text (CRLF read as LF) lie inside a multi-line raw string: the lines after its opener's
@@ -3720,6 +3748,14 @@ static class MirrorDriftLoopChecks
         }
         return inside;
     }
+
+    // P2-69: the lines of text inside a multi-line raw or verbatim string (MacRawStringLines with verbatim), named for
+    // both kinds: the one string-line read of the comment readers and MacUnlistedTags. Stated, pinned: a string's
+    // closing line is read whole as inside, since each reader reads a line by its opening text and on that line it
+    // lies in the string (or is the closer), so code after the closer there opens no comment or check name and is not
+    // read (planted). A line of an interpolation hole in a multi-line verbatim string is read as inside too (stated
+    // above MacStaleTagNames, planted).
+    static bool[] MacStringLines(string text) => MacRawStringLines(text, verbatim: true);
 
     // P2-64: the planted culture-set kinds whose set, its spaces dropped, opens with text: a kind found by name,
     // so a reordered kinds list finds the same plant. P2-65: refused (no plant read) when text opens two plants or
@@ -4787,21 +4823,24 @@ static class MirrorDriftLoopChecks
 
         // P2-68: the comment readers skip the lines of a multi-line verbatim string (@"...) as they skip a raw one's;
         // planted in a verbatim string, a tagged block, its one-word tail, an untagged wide line and a stale comment
-        // list read nothing, and with the string closed on its opener line they read 2, 1, 1 and 1. Stated: a check
-        // name ('"static pin' opening its line) cannot lie inside a verbatim string (a lone quote closes it, a doubled
-        // one opens the line with two quotes), so MacStaleTagNames reads the planted doubled-quote name in neither.
+        // list read nothing, and with the string closed on its opener line they read 2, 1, 1 and 1. P2-69: the
+        // doubled-quote check-name plant (read 0 both ways) is replaced by the interpolation-hole plant below, the one
+        // way a check-name line lies in a verbatim string's span.
         var verbatimLines = "    // P2-6" + "1: a tagged script line naming P2-6" + "0 or P2-61\n    // alone.\n    x\n    // "
-            + new string('w', 120) + "\n    \"\"static pin (w): a block naming P2-6" + "0 or P2-61 is read\"\",\n";
+            + new string('w', 120) + "\n";
         var (verbatimString, verbatimCode) = ("const string S = @\"\n" + verbatimLines + "    \";\n",
             "const string S = \"\";\n" + verbatimLines + "    \"\";\n");
         var verbatimRead = new[] { verbatimString, verbatimCode }
             .Select(x => new[]
             {
                 MacTaggedCommentLines(x).Length, MacOneWordTails(x).Length, MacUntaggedWide(x),
-                MacStaleTagComments(x, MacCommentTags).Length, MacStaleTagNames(x, MacCommentTags).Length,
+                MacStaleTagComments(x, MacCommentTags).Length,
             }).ToArray();
-        check(verbatimRead[0].All(x => x == 0) && verbatimRead[1].SequenceEqual(new[] { 2, 1, 1, 1, 0 }),
-            "static pin self-test (P2-68): MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide and MacStaleTagComments skip the lines of a multi-line verbatim string; planted in one, a tagged block, its one-word tail, an untagged wide line and a stale comment list read nothing, outside one 2, 1, 1 and 1; a check name cannot lie inside one (MacStaleTagNames reads 0 in both, stated)",
+        check(verbatimRead[0].All(x => x == 0) && verbatimRead[1].SequenceEqual(new[] { 2, 1, 1, 1 }),
+            "static pin self-test (P2-68): MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide and MacStaleTagComments"
+            + " skip the lines of a multi-line verbatim string; planted in one, a tagged block, its one-word tail, an"
+            + " untagged wide line and a stale comment list read nothing, outside one 2, 1, 1 and 1 (P2-69:"
+            + " MacStaleTagNames is planted in an interpolation hole)",
             "verbatim=[" + string.Join(",", verbatimRead[0].Select(x => MacNumber(x))) + "] code=["
             + string.Join(",", verbatimRead[1].Select(x => MacNumber(x))) + "]");
 
@@ -4827,17 +4866,11 @@ static class MirrorDriftLoopChecks
             "static int MacUntagged" + "Wide(", "static string[] MacUnlisted" + "Tags(", "static string[] MacStaleTag" + "Names(",
             "static string[] MacStaleTag" + "Comments(",
         };
-        var readerSpans = readerSignatures.Select(name =>
-        {
-            var at = Array.FindIndex(fileLines, x => x.Contains(name, StringComparison.Ordinal));
-            var braced = at >= 0 && at + 1 < fileLines.Length && fileLines[at + 1].Trim() == "{";
-            var end = at < 0 ? -1 : Array.FindIndex(fileLines, at, x => braced ? x.TrimEnd() == "    }" : x.TrimEnd().EndsWith(';'));
-            return end < 0 ? null : fileLines[at..(end + 1)];
-        }).ToArray();
-        var readersWide = readerSpans.Any(x => x == null) ? -1 : readerSpans.Sum(x => x!.Count(line => line.Length > 125));
+        // P2-69: read through MacSpanWidths (self-tested below with a planted 126-column reader line).
+        var (readersWide, readerSpans) = MacSpanWidths(fileLines, readerSignatures);
         check(readersWide == 0,
             "static pin (P2-68): the comment readers MacWideTaggedComments, MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide, MacUnlistedTags, MacStaleTagNames and MacStaleTagComments (signature to closing brace or ';') are wrapped at 125 columns",
-            "wide=" + MacNumber(readersWide) + " spans=[" + string.Join(",", readerSpans.Select(x => MacNumber(x?.Length ?? -1))) + "]");
+            "wide=" + MacNumber(readersWide) + " spans=[" + string.Join(",", readerSpans.Select(x => MacNumber(x))) + "]");
 
         // P2-68: the pinned char-helper count (helper_mentions, in the P2-58 one-helper check) carries its bump rule in
         // the comment right above it, as the entry-call count does (P2-61).
@@ -4845,6 +4878,78 @@ static class MirrorDriftLoopChecks
         check(charAbove.Contains("bump rule", StringComparison.Ordinal),
             "static pin (P2-68): the pinned char-helper count (MacCharLiteralEnd mentions) states its bump rule in the comment right above it",
             "comment_above=[" + charAbove.Replace("\n", "\\n") + "]");
+
+        // P2-69: the string-line read every comment reader and MacUnlistedTags take is named for both kinds it reads:
+        // MacStringLines (defined once) is called once in each of the five readers holding the read, and the only
+        // verbatim option left in this file's code is the one MacStringLines hands to MacRawStringLines.
+        var stringReaders = new[]
+        {
+            "static (int Number, string Line)[] MacTaggedComment" + "Lines(", "static int MacUntagged" + "Wide(",
+            "static string[] MacUnlisted" + "Tags(", "static string[] MacStaleTag" + "Names(",
+            "static string[] MacStaleTag" + "Comments(",
+        };
+        var stringCalls = MacSpans(fileLines, stringReaders)
+            .Select(x => x?.Sum(line => Count(line, "MacString" + "Lines(")) ?? -1).ToArray();
+        var stringDefined = Count(loop, "static bool[] MacString" + "Lines(");
+        var verbatimLeft = Count(loop, "verbatim: " + "true");
+        check(stringCalls.All(x => x == 1) && stringDefined == 1 && verbatimLeft == 1,
+            "static pin (P2-69): the comment readers and MacUnlistedTags read string lines through MacStringLines (raw and"
+            + " verbatim), called once in each of the five readers holding the read; the one verbatim option left is"
+            + " its own",
+            "calls=[" + string.Join(",", stringCalls.Select(x => MacNumber(x))) + "] defined=" + MacNumber(stringDefined)
+            + " verbatim_options=" + MacNumber(verbatimLeft));
+
+        // P2-69: a string's closing line is read whole as inside, stated above MacStringLines: each reader reads a line
+        // by its opening text, which lies in the string there, so code after the closer on that line opens no comment;
+        // planted, a verbatim string's closing line (a tagged comment after its closer) is inside and its tag is not
+        // read, the tagged line after it is.
+        var closingPlant = "var v = @\"a\n    b\"; // P2-9" + "9: a tail\n    // P2-9" + "8: after\n";
+        var closingInside = MacStringLines(closingPlant).Select((x, i) => (Inside: x, Line: i))
+            .Where(x => x.Inside).Select(x => x.Line).ToArray();
+        var closingTags = MacUnlistedTags(closingPlant, MacCommentTags);
+        var closingAbove = MacCommentText(MacCommentAbove(raw, "static bool[] MacString" + "Lines("));
+        var closingStated = closingAbove.Contains("closing line is read whole", StringComparison.Ordinal);
+        check(closingStated && closingInside.SequenceEqual(new[] { 1 }) && closingTags.SequenceEqual(new[] { "P2-9" + "8" }),
+            "static pin self-test (P2-69): a string's closing line is read whole as inside (stated above MacStringLines);"
+            + " planted, a verbatim string's closing line is inside, a tag after its closer is not read, the next line's is",
+            "stated=" + MacBool(closingStated) + " inside=[" + string.Join(",", closingInside.Select(x => MacNumber(x)))
+            + "] tags=[" + string.Join(",", closingTags) + "]");
+
+        // P2-69: a check-name line ('"static pin' opening it) lies in a multi-line verbatim string's span only inside
+        // an interpolation hole, and that line is read as inside (stated above MacStaleTagNames); planted, a stale list
+        // on such a hole line reads 0, the same line in a call's arguments reads 1.
+        var holeLine = "            \"static pin (w): a block naming P2-6" + "0 or P2-61 is read\")";
+        var holeRead = new[] { "var s = $@\"{(\n" + holeLine + "}\";\n", "var s = F((\n" + holeLine + ");\n" }
+            .Select(x => MacStaleTagNames(x, MacCommentTags).Length).ToArray();
+        var holeAbove = MacCommentText(MacCommentAbove(raw, "static string[] MacStale" + "TagNames("));
+        var holeStated = holeAbove.Contains("interpolation hole", StringComparison.Ordinal);
+        check(holeStated && holeRead.SequenceEqual(new[] { 0, 1 }),
+            "static pin self-test (P2-69): a check-name line lies in a verbatim string's span only in an interpolation hole,"
+            + " read as inside (stated above MacStaleTagNames); planted, a stale list there reads 0, in a call 1",
+            "stated=" + MacBool(holeStated) + " read=[" + string.Join(",", holeRead.Select(x => MacNumber(x))) + "]");
+
+        // P2-69: the MacCommentTags declaration (signature to ';') is wrapped at 125 columns.
+        var (tagsWide, tagsSpan) = MacSpanWidths(fileLines, new[] { "static readonly string[] MacComment" + "Tags = " });
+        check(tagsWide == 0,
+            "static pin (P2-69): the MacCommentTags declaration (signature to ';') is wrapped at 125 columns",
+            "wide=" + MacNumber(tagsWide) + " lines=" + MacNumber(tagsSpan[0]));
+
+        // P2-69: the readers width pin's read (MacSpanWidths) self-tested: planted, an expression-bodied reader with a
+        // 126-column line and a block-bodied one with a 125-column line read one wide line over spans of 2 and 4 lines;
+        // a signature not found reads -1.
+        var spanPlant = new[]
+        {
+            "    static int A(string raw) =>", "        " + new string('w', 117) + ";", "    static int B(string raw)",
+            "    {", "        " + new string('w', 117), "    }",
+        };
+        var (spanFound, spanMissing) = (MacSpanWidths(spanPlant, new[] { "static int A(", "static int B(" }),
+            MacSpanWidths(spanPlant, new[] { "static int A(", "static int C(" }));
+        check(spanPlant[1].Length == 126 && spanPlant[4].Length == 125 && spanFound.Wide == 1
+            && spanFound.Lengths.SequenceEqual(new[] { 2, 4 }) && spanMissing.Wide == -1,
+            "static pin self-test (P2-69): the readers width read (MacSpanWidths) finds a planted 126-column reader line,"
+            + " not a 125-column one, over an expression-bodied and a block-bodied span; a signature not found reads -1",
+            "found=" + MacNumber(spanFound.Wide) + " spans=[" + string.Join(",", spanFound.Lengths.Select(x => MacNumber(x)))
+            + "] missing=" + MacNumber(spanMissing.Wide));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
