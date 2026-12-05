@@ -1094,6 +1094,8 @@ internal static class StdoutFailureToolTests
             // P5-61 c: section d's lines over 125 columns outside the four P5-59 c ranges are counted and the count is
             // pinned: a new wide line outside the ranges, or a wrapped one, changes it. P5-61 pinned 173 (not wrapped);
             // P5-63 wrapped the two widest (the P5-45 reach check message, 327, and the P5-47 extra-job one, 283): 171.
+            // P5-65 wrapped the next three (the P5-53 shell-comment and per-block messages, 234 and 228, and the P5-51
+            // comment-line one, 223): 168.
             var hereLines = here.Split('\n');
             var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
             var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
@@ -1102,9 +1104,9 @@ internal static class StdoutFailureToolTests
                 .Where(entry => entry.Length > 125
                     && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
                 .ToArray();
-            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 171,
-                "P5-61/P5-63: section d's lines over 125 columns outside the four P5-59 c ranges number 171 (pinned;"
-                + " 173 before the P5-63 wrapping) | ranges "
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 168,
+                "P5-61/P5-63/P5-65: section d's lines over 125 columns outside the four P5-59 c ranges number 168 (pinned;"
+                + " 173 before the P5-63 wrapping, 171 before the P5-65 one) | ranges "
                 + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
                     + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
                 + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
@@ -1130,18 +1132,23 @@ internal static class StdoutFailureToolTests
             var wideEnds = pinnedRanges.Where(range => range.End >= 0 && hereLines[range.End].Length > 125
                     && !pinnedRanges.Any(other => range.End >= other.Start && range.End < other.End))
                 .Select(range => range.End).ToArray();
-            var listedEnds = wideEnds.Where(end => wideOutside.Any(entry => entry.Line == end)).ToArray();
+            // P5-65: the wide end lines are counted by a closed read of the ranges (end line included), independent of
+            // the P5-61 c list: the half-open count minus the closed one is the number of wide end lines (the P5-63
+            // listedEnds filter of that list, true by construction, is dropped).
+            var closedOutside = sectionD.Split('\n').Select((line, index) => (Line: sectionFirst + index, line.Length))
+                .Count(entry => entry.Length > 125
+                    && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line <= range.End));
             Check(plantedEnd.Split('\n')[3].Length == 126 && plantedEndRange == (1, 3)
                 && Wide(plantedEnd, "// Planted end", "static void End(").Length == 0
-                && wideEnds.Length == 1 && listedEnds.Length == 1
+                && wideEnds.Length == 1 && wideOutside.Length - closedOutside == wideEnds.Length
                 && hereLines[wideEnds[0]].Contains("static string PlantLabel(", StringComparison.Ordinal),
                 "P5-63: half-open ranges: a planted 126-column end-marker line is not width-checked by Wide (range "
                 + plantedEndRange.Start.ToString(CultureInfo.InvariantCulture) + "-"
                 + plantedEndRange.End.ToString(CultureInfo.InvariantCulture)
                 + "); the wide end-marker lines of the four P5-59 c ranges ("
                 + string.Join(", ", wideEnds.Select(end => (end + 1).ToString(CultureInfo.InvariantCulture)))
-                + ") are counted outside by P5-61 c (listed " + listedEnds.Length.ToString(CultureInfo.InvariantCulture)
-                + ")");
+                + ") are counted outside by P5-61 c (half-open minus closed count: "
+                + (wideOutside.Length - closedOutside).ToString(CultureInfo.InvariantCulture) + ")");
             var rangeComment = CommentWords(here, "// P5-47: the one range finder of CommentWords", "CommentRange(string[]");
             Check(rangeComment.Contains("P5-63: the range is half-open: the end-marker line is not in it",
                     StringComparison.Ordinal)
@@ -1153,16 +1160,19 @@ internal static class StdoutFailureToolTests
             // P5-63 b: JobNames reads a job key as written: a quoted key ('  "core":') is listed with its quotes, so it is
             // not the job core; a key with a trailing comment ('  core: # x') does not end with ':' and is not listed.
             // Stated limit, fails closed: Reach and the P5-59 a plant check then miss core and red (self-tests).
+            // P5-65 supersedes this: JobNames unquotes a quoted key and strips a trailing comment, so both are listed
+            // as core. JobBlock still reads the key as written, so Reach still reds both (fails closed, self-tested).
             var keyJobs = string.Join(",", JobNames("jobs:\n  \"quoted-job\":\n  commented-job: # x\n  plain-job:\n"));
             var quotedCore = Plant(ci, "\n  core:\n", "\n  \"core\":\n");
             var commentedCore = Plant(ci, "\n  core:\n", "\n  core: # x\n");
             var quotedJobs = JobNames(quotedCore);
             var commentedJobs = JobNames(commentedCore);
-            Check(keyJobs == "\"quoted-job\",plain-job" && quotedCore.Length > 0 && commentedCore.Length > 0
-                && quotedJobs.Contains("\"core\"") && !quotedJobs.Contains("core") && !commentedJobs.Contains("core")
+            Check(keyJobs == "quoted-job,commented-job,plain-job" && quotedCore.Length > 0 && commentedCore.Length > 0
+                && quotedJobs.Contains("core") && commentedJobs.Contains("core")
                 && Reach(quotedCore) == "core" && Reach(commentedCore) == "core",
-                "P5-63: JobNames key limit self-test: a quoted key is listed with its quotes and a trailing-comment key is"
-                + " not listed (planted: " + keyJobs + "); in ci.yml both red the reach as core (fails closed) | "
+                "P5-63/P5-65: JobNames key self-test: a quoted key is listed unquoted and a trailing-comment key is listed"
+                + " without its comment (planted: " + keyJobs + "); in ci.yml both are listed as core and still red the"
+                + " reach as core (JobBlock reads the key as written; fails closed) | "
                 + PlantLabel("quoted core", quotedCore) + ": " + Reach(quotedCore) + " / "
                 + PlantLabel("commented core", commentedCore) + ": " + Reach(commentedCore));
 
@@ -1173,10 +1183,11 @@ internal static class StdoutFailureToolTests
                 + (basePlanted.Length > 0 ? "" : " (cause: " + PlantLabel(baseLabel, basePlanted) + ")");
             var causeEmpty = PlantCause("flow job", Plant("", PortableLine, "x"), "comment line", "");
             var causeLive = PlantCause("flow job", plantedFlowJob, "comment line", plantedComment);
+            // P5-65: the P5-61 b message is pinned by its text in P5-65 c (no count of PlantCause calls here).
             Check(causeEmpty == "flow job not planted (cause: comment line not planted)"
-                && causeLive == "flow job planted" && Count(here, "PlantCause(\"flow job\", plantedFlowJob, ") == 2,
-                "P5-63: plant-cause self-test: a flow job planted on a failed comment plant names it as the cause; the"
-                + " P5-61 b message uses PlantCause | " + causeEmpty + " / " + causeLive);
+                && causeLive == "flow job planted",
+                "P5-63: plant-cause self-test: a flow job planted on a failed comment plant names it as the cause (the"
+                + " P5-61 b message text is pinned in P5-65 c) | " + causeEmpty + " / " + causeLive);
 
             // P5-63 d: the P5-41 header states these rules.
             Check(p541.Contains("P5-63: the two widest section-d lines outside the ranges are wrapped",
@@ -1186,6 +1197,83 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("names a failed comment plant as its cause", StringComparison.Ordinal),
                 "P5-63: the P5-41 header states the wrapping and new count, the half-open ranges, the quoted and"
                 + " trailing-comment job keys and the plant cause | " + Short(p541));
+
+            // P5-65 a: the P5-63 checks have their own named range (from P5-63 a to P5-65 a) and the P5-65 checks
+            // theirs (from P5-65 a to the P5-55 e header check); both sit inside the fourth P5-59 c range (pinned), so
+            // naming them leaves the P5-61 c count, read outside the four ranges, unchanged.
+            var namedRanges = new (string Name, string First, string Last)[]
+            {
+                ("P5-63", "// P5-63 a: the ranges are half-open", "// P5-65 a: the P5-63 checks"),
+                ("P5-65", "// P5-65 a: the P5-63 checks", "// P5-55" + " e: the P5-41 header"),
+            };
+            var fourth = pinnedRanges[3];
+            var namedRead = namedRanges.Select(named => (named.Name,
+                Range: CommentRange(hereLines, named.First, named.Last), Wider: Wide(here, named.First, named.Last)))
+                .ToArray();
+            Check(fourth.Start >= 0 && namedRead[0].Range.End == namedRead[1].Range.Start
+                && namedRead.All(named => named.Range.Start > fourth.Start && named.Range.End <= fourth.End
+                    && named.Range.Start < named.Range.End && named.Wider.Length == 0),
+                "P5-65: the P5-63 and P5-65 checks have their own named ranges, inside the fourth P5-59 c range and at"
+                + " most 125 columns | fourth " + (fourth.Start + 1).ToString(CultureInfo.InvariantCulture) + "-"
+                + fourth.End.ToString(CultureInfo.InvariantCulture) + " / " + string.Join("; ", namedRead.Select(named =>
+                    named.Name + " " + (named.Range.Start + 1).ToString(CultureInfo.InvariantCulture) + "-"
+                    + named.Range.End.ToString(CultureInfo.InvariantCulture) + " wider: " + named.Wider)));
+
+            // P5-65 b: the P5-59 a under-core and P5-63 b quoted and commented-core plants name their base, ci.yml,
+            // through PlantCause (an unread ci.yml is named as the cause); no PlantLabel call of theirs is left.
+            var causeCalls = new (string Label, string Planted)[]
+            {
+                ("under core", "plantedUnderCore"), ("quoted core", "quotedCore"), ("commented core", "commentedCore"),
+            };
+            var causeCounts = causeCalls.Select(call => (Name: call.Label,
+                Cause: Count(here, "PlantCause(\"" + call.Label + "\", " + call.Planted + ", \"ci.yml\", ci)"),
+                Labels: Count(here, "PlantLabel(\"" + call.Label + "\", " + call.Planted + ")"))).ToArray();
+            var causeUnread = PlantCause("under core", Plant("", "\n  core:\n", "x"), "ci.yml", "");
+            Check(causeCounts.All(call => call.Cause == 1 && call.Labels == 0)
+                && causeUnread == "under core not planted (cause: ci.yml not planted)",
+                "P5-65: the under-core, quoted-core and commented-core plants name their base ci.yml through PlantCause"
+                + " (one call each, no PlantLabel call left) | " + string.Join(", ", causeCounts.Select(call =>
+                    call.Name + " " + call.Cause.ToString(CultureInfo.InvariantCulture) + "/"
+                    + call.Labels.ToString(CultureInfo.InvariantCulture))) + " / unread: " + causeUnread);
+
+            // P5-65 c: the P5-61 b message text is pinned (its PlantCause call inside that Check's message), not a
+            // count of PlantCause calls (the P5-63 c self-test call is no longer counted). Self-test: a planted copy
+            // whose message names the flow job through PlantLabel is flagged.
+            var p561Message = string.Join("\n", new[]
+            {
+                "                \"P5-61: JobNames limit self-test (P5-51 d): a flow job planted beside the P5-51"
+                    + " comment plant is not\"",
+                "                + \" listed and no job block holds the plant; a tab-indented job line ends the list | \"",
+                "                + PlantCause(\"flow job\", plantedFlowJob, \"comment line\", plantedComment) + \": \""
+                    + " + flowJobs",
+                "                + \" / tab: \" + tabJobs);\n",
+            });
+            var plantedMessage = Plant(here, "+ PlantCause(\"flow job\", plantedFlowJob, \"comment line\", plantedComment)",
+                "+ PlantLabel(\"flow job\", plantedFlowJob)");
+            Check(Count(here, p561Message) == 1 && plantedMessage.Length > 0 && Count(plantedMessage, p561Message) == 0,
+                "P5-65: the P5-61 b message text is pinned (its PlantCause call; a planted copy naming the flow job"
+                + " through PlantLabel is flagged) | pinned "
+                + Count(here, p561Message).ToString(CultureInfo.InvariantCulture) + " / "
+                + PlantLabel("PlantLabel message", plantedMessage) + ": "
+                + Count(plantedMessage, p561Message).ToString(CultureInfo.InvariantCulture));
+
+            // P5-65 d: JobNames unquotes a key ('...' or "...") and strips a trailing comment (a '#' after a space);
+            // a '#' with no space before it is no comment, so '  hash-job:#x' ends with no ':' and is not listed.
+            // The as-written read (asWritten true, the P5-63 behaviour) is the self-test mutant.
+            var keyForms = "jobs:\n  'single-job':\n  spaced-job:   # x\n  hash-job:#x\n  \"double-job\": # y\n";
+            var keyRead = string.Join(",", JobNames(keyForms));
+            Check(keyRead == "single-job,spaced-job,double-job",
+                "P5-65: JobNames key self-test: single- and double-quoted keys are listed unquoted, a trailing comment is"
+                + " stripped, a '#' without a space before it is no comment | " + keyRead);
+
+            // P5-65 e: the P5-41 header states these rules.
+            Check(p541.Contains("P5-65: the three widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("P5-63 and P5-65 checks have their own named ranges", StringComparison.Ordinal)
+                && p541.Contains("This supersedes the P5-63 job-key statement", StringComparison.Ordinal)
+                && p541.Contains("The P5-61 b message text is pinned", StringComparison.Ordinal),
+                "P5-65: the P5-41 header states the wrapping and new count, the named P5-63/P5-65 ranges, the"
+                + " PlantCause bases, the JobNames unquoting and the P5-61 b message pin | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
