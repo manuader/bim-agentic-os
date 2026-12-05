@@ -736,3 +736,9 @@ Phases (board tasks done): P1 68/71 · P2 65/67 · P3 74/76 · P4 60/61 · P5 61
 Progress: 612/632 done (96.8 %; new P5-64, P2-68, P10-93).
 Phases (board tasks done): P1 68/71 · P2 66/68 · P3 74/76 · P4 60/61 · P5 62/64 · P6 76/78 · P7 77/79 · P8 8/9 · P9 8/9 · P10 91/93.
 - Same note as relay354–361: the percentage stays ~96.8 % because each merged follow-up opens another; real progress needs your ADR0010/ADR0011 decisions, a Revit session or Blender, or a new direction in OWNER.md.
+
+## Relay363 (2026-12-05, cloud)
+- No new owner action. P6-77, P4-61, P10-92 merged (test-only, CI green, main 14ec8df8). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 run 3, Phase 8 Blender.
+Progress: 615/635 done (96.9 %; new P6-79, P4-62, P10-94).
+Phases (board tasks done): P1 68/71 · P2 66/68 · P3 74/76 · P4 61/62 · P5 62/64 · P6 77/79 · P7 77/79 · P8 8/9 · P9 8/9 · P10 92/94.
+- Same note as relay354–362: the percentage stays ~96.9 % because each merged follow-up opens another; real progress needs your ADR0010/ADR0011 decisions, a Revit session or Blender, or a new direction in OWNER.md.
