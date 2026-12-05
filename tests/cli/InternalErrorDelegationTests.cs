@@ -778,11 +778,13 @@ internal static class InternalErrorDelegationTests
             var fileLines = helpers.ReplaceLineEndings("\n").Split('\n');
             // P3-70: sectionStart and sectionEnd come from one SectionBounds call (checked below); WithPlantedLine plants a
             // line just after the section's start marker. P3-72: SectionBoundsCalls counts that call's exact text in a
-            // source, so the one-call check also fails on a planted copy holding a second call (self-test below). Named
-            // limit SplitCallText: only the exact text is counted, so a second call written with other spacing (or with
-            // its text split across literals, as here) is not counted (self-test below).
+            // source, so the one-call check also fails on a planted copy holding a second call (self-test below). P3-74:
+            // the call is counted whatever its spacing (any whitespace, line breaks included, around its parentheses and
+            // commas; the two-space plant below counts 2). Named limit SplitCallText: a call whose text is split across
+            // string literals (as in the plants here) is not counted.
             var (sectionStart, sectionEnd, _) = SectionBounds(fileLines, SectionStartMarker, SectionEndMarker);
-            static int SectionBoundsCalls(string source) => source.Split("SectionBounds(" + "fileLines, SectionStartMarker, SectionEndMarker)").Length - 1;
+            static int SectionBoundsCalls(string source) =>
+                System.Text.RegularExpressions.Regex.Matches(source, @"\bSectionBounds\s*\(\s*fileLines\s*,\s*SectionStartMarker\s*,\s*SectionEndMarker\s*\)").Count;
             Check(SectionBoundsCalls(helpers) == 1,
                 "P3-29 seam hygiene: sectionStart and sectionEnd come from one SectionBounds call on this file",
                 SectionBoundsCalls(helpers).ToString(CultureInfo.InvariantCulture));
@@ -802,6 +804,15 @@ internal static class InternalErrorDelegationTests
             // '.' after the marker is always refused (checked below, with a self-test on a copy carrying the stale line).
             const string AtMarkerDeclaration = "static bool AtMarker(string line, string marker)", AtMarkerStopNote = "P3-67: a sentence-ending '.'";
             const string StaleAtMarkerWording = "refuses '-' and '.' after the marker";
+            // P3-74: CommentAbove is the one comment-block walk: the '//' lines just above line `at`, not above `floor`,
+            // joined; AtMarkerNote and KeysAnchorComment read through it (checked below).
+            static string CommentAbove(string[] lines, int at, int floor)
+            {
+                var first = at;
+                while (first > floor && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    first--;
+                return string.Join(" ", lines[first..at].Select(l => l.Trim().TrimStart('/').Trim()));
+            }
             static (bool Ok, string Text) AtMarkerNote(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
@@ -810,10 +821,7 @@ internal static class InternalErrorDelegationTests
                 var at = Enumerable.Range(start, end - start).Where(i => AtMarker(lines[i], AtMarkerDeclaration)).ToArray();
                 if (at.Length != 1)
                     return (false, "[" + AtMarkerDeclaration + "] found " + at.Length.ToString(CultureInfo.InvariantCulture) + " times");
-                var first = at[0];
-                while (first > start && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
-                    first--;
-                var text = string.Join(" ", lines[first..at[0]].Select(l => l.Trim().TrimStart('/').Trim()));
+                var text = CommentAbove(lines, at[0], start);
                 var stale = text.Contains(StaleAtMarkerWording, StringComparison.Ordinal)
                     || System.Text.RegularExpressions.Regex.IsMatch(text, @"\balways\s+refuse", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                 return (text.Contains(AtMarkerStopNote, StringComparison.Ordinal) && !stale, text);
@@ -936,10 +944,7 @@ internal static class InternalErrorDelegationTests
             static (bool Ok, string Text) KeysAnchorComment(string[] lines)
             {
                 var at = AnchorInSection(lines, "const string KeysAnchor");
-                var above = at;
-                while (above > 0 && lines[above - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
-                    above--;
-                var text = at < 0 ? "" : string.Join(" ", lines[above..at].Select(l => l.Trim().TrimStart('/').Trim()));
+                var text = at < 0 ? "" : CommentAbove(lines, at, SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start);
                 return (text.Contains("P3-72: sectionStart and WithPlantedLine are defined once, after fileLines", StringComparison.Ordinal)
                     && !text.Contains("is shared: WithPlantedLine plants", StringComparison.Ordinal), text);
             }
