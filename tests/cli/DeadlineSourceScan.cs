@@ -753,6 +753,13 @@ internal static class DeadlineSourceScan
             "retry:\n" + twoDollar,
             "var c = q ? 1 : 2;\n" + twoDollar,
             "var t = $$" + Q3 + "{{(q ? y : z):a\"b}}" + Q3 + ";\nB();\n",
+            // P1-68: a ':' or a bracket inside a string or char literal of the hole's code is literal text, not the
+            // format colon or a bracket of the hole (a parenthesised literal, a bare one, an escaped quote, a char).
+            "var t = $$" + Q3 + "{{(\"a:b\"):a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{\"a:b\".Length:a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{\"a\\\":b\".Length:a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{(\")\" + y):a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{':' + y:a\"b}}" + Q3 + ";\nB();\n",
         };
         var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)))
             && earlierColons.All(planted => FormatColon(planted) == planted.IndexOf(":a\"b", StringComparison.Ordinal));

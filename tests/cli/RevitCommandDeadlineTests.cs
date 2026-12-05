@@ -3158,6 +3158,15 @@ internal static class RevitCommandDeadlineTests
             ("a comment after code", text + "\nstatic class Planted64 { } // A raw quote here cannot build.\n"),
         })
             check(CannotBuildProblems(planted).Length > 0, "P1-64 cannot-build mutation self-test: " + label + " (planted copy) is flagged", "no problem flagged");
+        // P1-68: a stray ')' before an unlabelled clause does not widen it back over a labelled text: not across comment
+        // blocks (the walk stays in the clause's own block) and not across a sentence end in the same block (an
+        // unmatched ')' opens no group).
+        foreach (var (label, planted) in new[]
+        {
+            ("a stray ')' with the label in an earlier comment block", text + "\n// Elsewhere (reasoned, P10-61 measured $$ only\nstatic class Planted68 { }\n// 1) a raw quote here cannot build.\n"),
+            ("a stray ')' with the label in an earlier sentence of the same block", text + "\n// Elsewhere reasoned, P10-61 measured $$ only. Item 1) a raw quote here cannot build.\n"),
+        })
+            check(CannotBuildProblems(planted).Length > 0, "P1-68 cannot-build stray parenthesis self-test: " + label + " (planted copy) is flagged", "no problem flagged");
         var pointer = TailPointerProblems(scan);
         check(pointer.Length == 0, "P1-61 stated: the unclosed raw-hole branch carries a pointer comment to the P1-58 synthetic tail statement above FormatClauseSelfTests", pointer);
         foreach (var (label, mutant) in new[]
@@ -3177,6 +3186,10 @@ internal static class RevitCommandDeadlineTests
             ("the synthetic tail statement moved to the top of the file", statementLine + "\n" + withoutStatement),
             ("a block-comment pointer (CommentOver reads '//' lines only)", text.Replace("// P1-61: Hole then appends", "/* P1-61: Hole then appends", StringComparison.Ordinal)
                 .Replace("// see the synthetic tail statement (P1-58) above FormatClauseSelfTests.", "see the synthetic tail statement (P1-58) above FormatClauseSelfTests. */", StringComparison.Ordinal)),
+            // P1-68: the statement must sit in the comment block directly above FormatClauseSelfTests, not anywhere
+            // between the two declarations: moved into the CallChainSelfTests body, or a copy planted there first.
+            ("the synthetic tail statement moved into the CallChainSelfTests body", withoutStatement.Replace(ChainDeclaration + "\n    {\n", ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
+            ("a copy of the synthetic tail statement planted in the CallChainSelfTests body", text.Replace(ChainDeclaration + "\n    {\n", ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
         })
             check(statementLine.Length > 0 && mutant != text && TailPointerProblems(mutant).Length > 0, "P1-64 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
         foreach (var (label, kept) in new[]
