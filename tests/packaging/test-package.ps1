@@ -161,6 +161,11 @@
 # of that binary expression (token-read pin, old-wording mutant); a throw planted in the P4-56 try before $p458LabelOf is
 # assigned, run with the P4-58 try ($p458LabelOf and $p457Run shadowed through Set-Variable), gives one P4-56 and one P4-58
 # failure; $p458Lead's 'P4-56' binds to Get-P447Paragraph's Id ($p460IdArg; an abbreviated name is not resolved, a limit).
+# P4-61: the header lists P4-60 and its paragraph; the $p460Dependency P4-58 failure is pinned by cause (the
+# null-invocation message at the try's first & $p458LabelOf; an unrelated throw planted first fails it) and the copy
+# runs only when that call comes before the first & $p460Dependency ($p461OrderOf: the recursion hazard); the
+# $p460IdArg switch, splatting and dangling Id limits are planted; one $p458LabelOf assignment finder
+# ($p461LabelOfAssigned) is shared by $p460CommentOf and $p460Dependency.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -5037,6 +5042,10 @@ try {
                 $plantedText = $p451Script.Text
                 $plantAt = $tries58[0].Body.Extent.StartOffset + 1
                 if ($Plant -ceq 'unrelated') { $plantedText = $plantedText.Insert($plantAt, "`n            throw 'P4-61 unrelated throw'") }
+                elseif ($Plant -ceq 'unrelated mid') {
+                    $midAt = (& $p462MidAt $tries58[0]).At
+                    $plantedText = $plantedText.Insert($midAt, "throw 'P4-62 mid throw'`n            ")
+                }
                 elseif ($Plant -ceq 'dependency first') { $plantedText = $plantedText.Insert($plantAt, "`n            `$p461Again = & `$p460Dependency 'P4-61 again'") }
                 $plantedText = $plantedText.Insert($assigned[0].Extent.StartOffset, "throw '$Message'`n            ")
                 $plantedAst = (Get-P451Parse $plantedText).Ast
