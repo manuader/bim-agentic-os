@@ -2234,7 +2234,7 @@ internal static class MinsertEzdxfTests
             // P6-75: dollar-quote reading: $"..." and $'...' targets need no rule of their own: the $ is an unquoted
             // character and the quotes after it a quoted piece; in 2>$'a\'b c' exit 0 the first ' and the backslash are
             // read as unquoted characters and the escaped ' opens the quoted piece 'b c', which keeps the space (planted
-            // self-tests; the P6-77 escaped-quote reading below states this for every escaped quote).
+            // self-tests; the P6-77 escaped-quote reading below gives the reading of each escaped-quote plant).
             // P6-75: quoted separator reading: a ;, &, pipe or ( inside a quoted target is read like P6-71 echo text
             // (fail-closed): > "a; exit" b counts the quoted exit or return, while > "a; exit" exit 0 counts one per word,
             // the target being read whole first (planted self-tests, counts pinned).
@@ -2245,11 +2245,16 @@ internal static class MinsertEzdxfTests
             // and the next line starts with the rest of the target, so > a\ then a line break, then b exit 0 is not
             // counted (planted self-tests, missed like the P6-73 line-break limit); a continued line that starts with exit
             // or return is read as a command position and counted (fail-closed, planted).
-            // P6-77: escaped-quote reading: there is no escape rule inside "..." or $'...' pieces: an escaped quote there
-            // is read as in the P6-75 dollar-quote reading, the opening quote and the backslash as unquoted characters and
-            // the escaped quote opening the next quoted piece, so >"a\"b" exit 0 and > $'a\'b' exit 0 count, and
-            // >"a\" exit 0" counts the quoted word too (fail-closed); a target with two escaped quotes around a space
-            // (>"a\" b\" c" exit 0) has no such reading and is not counted (missed, planted self-tests).
+            // P6-77: escaped-quote reading: there is no escape rule inside "..." or $'...' pieces, so the escaped quote
+            // closes the piece: >"a\"b" exit 0 is read as the quoted piece "a\" then b then an unquoted " (P6-79
+            // wording), and > $'a\'b' exit 0 as the unquoted $, the quoted piece 'a\', then b then an unquoted ';
+            // both count, and >"a\" exit 0" counts the quoted word too (fail-closed); a target with two escaped quotes
+            // around a space (>"a\" b\" c" exit 0) has no such reading and is not counted (missed, planted self-tests).
+            // P6-79: missed-exit statement: the two count-0 groups above stay missed, since an escape rule or a join
+            // would change the P6-75 expectations (> a\ then a line break, then b exit 0 stays not read): a real shell
+            // joins > a\ then a line break, then b exit 0 into the target ab and runs exit 0, and reads >"a\" b\" c"
+            // exit 0 as the one target a" b" c and runs exit 0 (the $'...' form likewise), so a guard body holding
+            // either form exits 0 at run time while the pin counts no exit or return there.
             static int BodyWords(string body, string word) =>
                 System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*(?:\"[^\"\\n]*\"|'[^'\\n]*'|\\\\[^\\n]|[^ \\t\\n;&|()<>])+[ \\t]+)*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
@@ -2590,16 +2595,19 @@ internal static class MinsertEzdxfTests
                 + "; P6-73 escaped-space plant moved " + limitMoved + "; inline expectations " + inlineExpectations.ToString(CultureInfo.InvariantCulture)
                 + "; helper uses " + helperUses.ToString(CultureInfo.InvariantCulture) + "; comments missing " + string.Join(" | ", p675ProseAbsent));
             // P6-77: the P6-75 dollar-quote comment says how 2>$'a\'b c' is read, the P6-73 success label and limit key
-            // name only the line-break limit, every read and not-read list goes through Misread (four calls, no inline
-            // rebuild, code lines), and the backslash-newline limit and escaped-quote reading are planted with their
-            // counts (each plant with exit and with return).
-            (string Body, int Count)[] p677Plants =
+            // name only the line-break limit, every read and not-read list goes through Misread (five calls since P6-79
+            // routed the P6-77 plants through it, no inline rebuild, code lines), and the backslash-newline limit and
+            // escaped-quote reading are planted as read or not read (each plant with exit and with return).
+            string[] p677Read =
             {
-                ("> a\\\nb exit 0\n", 0), ("2>a\\\nb 2>&1 exit 0\n", 0), (">\\\na exit 0\n", 0), (">\"a\"\\\nb exit 0\n", 0), (">a\\\nexit 0\n", 2),
-                (">\"a\\\"b\" exit 0\n", 2), ("> $'a\\'b' exit 0\n", 2), (">\"a\\\" exit 0\"\n", 2), ("> $'a\\' exit 0'\n", 2),
-                (">\"a\\\" b\\\" c\" exit 0\n", 0), ("> $'a\\' b\\' c' exit 0\n", 0),
+                ">a\\\nexit 0\n", ">\"a\\\"b\" exit 0\n", "> $'a\\'b' exit 0\n", ">\"a\\\" exit 0\"\n", "> $'a\\' exit 0'\n",
             };
-            var p677Missed = p677Plants.Where(p => BothWords(p.Body) != p.Count).ToList();
+            string[] p677NotRead =
+            {
+                "> a\\\nb exit 0\n", "2>a\\\nb 2>&1 exit 0\n", ">\\\na exit 0\n", ">\"a\"\\\nb exit 0\n",
+                ">\"a\\\" b\\\" c\" exit 0\n", "> $'a\\' b\\' c' exit 0\n",
+            };
+            var p677Missed = Misread(p677Read, p677NotRead);
             var helperCalls = Occurs(CodeLines(source), "= Misread" + "(");
             var rebuildPin = "Where(q => BothWords(q) " + "!= ";
             var inlineRebuilds = Occurs(CodeLines(source), rebuildPin);
@@ -2613,9 +2621,9 @@ internal static class MinsertEzdxfTests
                 "P6-77: backslash-newline " + "limit: ", "P6-77: escaped-quote " + "reading: ",
             };
             var p677ProseAbsent = p677Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            c(p677Missed.Count == 0 && helperCalls == 4 && inlineRebuilds == 0 && rebuildSeen && labelHeld && keyRenamed && p677ProseAbsent.Count == 0,
+            c(p677Missed.Count == 0 && helperCalls == 5 && inlineRebuilds == 0 && rebuildSeen && labelHeld && keyRenamed && p677ProseAbsent.Count == 0,
                 "justified: generator: P6-77 the dollar-quote reading is worded as read, the P6-73 label and key name the line-break limit, all expectation lists share Misread, and the backslash-newline limit and escaped-quote reading are stated with plants",
-                "P6-77 plants miscounted " + string.Join(" | ", p677Missed.Select(p => p.Body.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal) + " (want " + p.Count.ToString(CultureInfo.InvariantCulture) + ")"))
+                "P6-77 plants miscounted " + string.Join(" | ", p677Missed.Select(p => p.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
                 + "; Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "; inline rebuilds " + inlineRebuilds.ToString(CultureInfo.InvariantCulture) + " seen " + rebuildSeen
                 + "; label held " + labelHeld + "; key renamed " + keyRenamed + "; comments missing " + string.Join(" | ", p677ProseAbsent));
             // P6-79 (P6-77 pins only): the escaped-quote comment says how >"a\"b" exit 0 is read, the two count-0 groups
