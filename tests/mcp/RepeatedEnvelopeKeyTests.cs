@@ -2851,9 +2851,9 @@ internal static class RepeatedEnvelopeKeyTests
             // comment lines that starts with that comment's first line (the earlier wording stays absent file-wide).
             // Planted: the wording moved out of that comment into a comment elsewhere fails WalkerWording, while a
             // file-wide count still finds it once.
-            // P10-92: which plants insert text is keyed by plant name (PlantInserts: every plant but the two that insert
-            // none), not by position. Planted: the plant names and the plants reversed together read right by name and
-            // wrong by a positional list like the one P10-90 held. P10-94 derives it from the plant texts instead.
+            // P10-92: which plants insert text is read at each plant's own index, not from a positional list. Planted:
+            // the plant names reversed with their plants read right, and wrong by a positional list like the one P10-90
+            // held. P10-94 reads it from the plant texts (PlantInserts), so no plant name decides it.
             bool OneDerivation(string[] plants) => Plants(spansWalker).SequenceEqual(plants);
             int DriftCaught(Func<string[], bool> oneDerivation) => ownPlants
                 .Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]).ToArray())
@@ -2899,8 +2899,11 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (expected 0), OneDerivation catches: " + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of " + ownPlants.Length.ToString(CultureInfo.InvariantCulture)
                 + "; plantsOneDerivation and the drift plant share OneDerivation: " + sharedWired + " (expected True); the walker-step wording counted in the P10-88 plant comment only: "
                 + anchoredWired + " (expected True; that comment found: " + (plantComment.Length > 0) + ", the wording moved elsewhere found file-wide " + movedFileWide.ToString(CultureInfo.InvariantCulture)
-                + " time(s), passes: " + WalkerWording(movedWording) + ", expected False); plant inserts keyed by name: " + namedWired + " (expected True); reversed plant list wrong by name: "
-                + string.Join(", ", reversedByName) + " (expected none), by position: " + positionalReversedWrong.ToString(CultureInfo.InvariantCulture) + " (expected more than 0)");
+                + " time(s), passes: " + WalkerWording(movedWording) + ", expected False);"
+                + " plant inserts read from the plant texts: " + namedWired
+                + " (expected True); the plant names reversed with their plants wrong: "
+                + string.Join(", ", reversedByName) + " (expected none), by position: "
+                + positionalReversedWrong.ToString(CultureInfo.InvariantCulture) + " (expected more than 0)");
             // P10-94: PlantComment is bounded: it takes the anchor line and the comment lines after it up to the next line
             // keyed '// P10-' (a following keyed comment belongs to another block). Planted: a keyed comment placed
             // directly after the P10-88 plant comment leaves PlantComment as it was, and the wording moved into that
@@ -2927,9 +2930,12 @@ internal static class RepeatedEnvelopeKeyTests
             var renamedNames = plantNames
                 .Select((name, renamedIndex) => renamedIndex == 0 ? name + " renamed" : name).ToArray();
             var renamedWrong = MixedWrong(renamedNames, crlfPlants, lfPlants);
-            var nonInserting = plantNames
+            string[] NonInserting(string[] names) => names
                 .Where((_, insertIndex) => !PlantInserts(lfPlants[insertIndex])).ToArray();
-            var insertsDerived = Phrase("name != \"in " + "loop\"") == 0 && nonInserting.Length == 2;
+            bool InsertsDerived(string[] names) => Phrase("name != \"in " + "loop\"") == 0
+                && NonInserting(names).SequenceEqual(new[] { "in loop", "twice" });
+            var nonInserting = NonInserting(plantNames);
+            var insertsDerived = InsertsDerived(plantNames);
             var p1094Ok = keyedBounded && !keyedMovedPasses && anchorOk && renamedWrong.Count == 0 && insertsDerived;
             selfTest.Add((p1094Ok ? "ok" : "FAIL") + " P10-94 a keyed comment after the P10-88 plant comment"
                 + " leaves it as it was: " + keyedBounded + " (expected True), the wording moved into that"
@@ -2940,6 +2946,41 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join(", ", renamedWrong) + " (expected none); plant inserts derived: " + insertsDerived
                 + " (expected True; non-inserting plants: " + string.Join(", ", nonInserting)
                 + ", expected in loop, twice)");
+            // P10-96: the P10-92 comment, self-test text and Check summary say the plant names are read at the index of
+            // their plants (reversed together), and no longer that plant inserts follow the names; pinned on this file's
+            // text (each pin's own text split). InsertsDerived compares the non-inserting plant names exactly (in loop,
+            // twice). Planted: the names of in loop and while in swapped still count two non-inserting plants and fail it.
+            // P10-96: stated: PlantInserts reads line ends: a plant inserting text holds more line ends than the LF
+            // walker, so a plant inserting text with no line end reads as non-inserting. That is the reading MixedWrong
+            // needs: only an inserted line end puts a bare LF in a CRLF copy. Planted: a note with no line end inserted
+            // before the hoisted line reads non-inserting, and its CRLF copy holds no bare LF.
+            var keyedWording = Phrase("keyed by " + "name") + Phrase("keyed by plant " + "name")
+                + Phrase("wrong by " + "name");
+            var reversedWording = Phrase("names reversed with their " + "plants");
+            var wordingFixed = keyedWording == 0 && reversedWording == 3;
+            var swappedNames = plantNames
+                .Select((name, swapIndex) => swapIndex == 0 ? plantNames[2] : swapIndex == 2 ? plantNames[0] : name)
+                .ToArray();
+            var swappedNonInserting = NonInserting(swappedNames);
+            var swappedPasses = InsertsDerived(swappedNames);
+            var exactOk = InsertsDerived(plantNames) && swappedNonInserting.Length == 2 && !swappedPasses;
+            var noEndNote = "/* a note, no line " + "end */ ";
+            var lfNoEnd = lfWalker.Replace(hoistedLine, noEndNote + hoistedLine, StringComparison.Ordinal);
+            var crlfNoEnd = crlfWalker.Replace(hoistedLine, noEndNote + hoistedLine, StringComparison.Ordinal);
+            var noEndInserts = PlantInserts(lfNoEnd);
+            var noEndWrong = MixedWrong(new[] { "no line end" }, new[] { crlfNoEnd }, new[] { lfNoEnd });
+            var lineCountStated = Phrase("PlantInserts reads line " + "ends") == 1;
+            var noEndOk = lfNoEnd != lfWalker && crlfNoEnd != crlfWalker && !noEndInserts && noEndWrong.Count == 0
+                && lineCountStated;
+            var p1096Ok = wordingFixed && exactOk && noEndOk;
+            selfTest.Add((p1096Ok ? "ok" : "FAIL") + " P10-96 the name-keyed wording left: "
+                + keyedWording.ToString(CultureInfo.InvariantCulture) + " (expected 0), the reversed-names wording: "
+                + reversedWording.ToString(CultureInfo.InvariantCulture) + " (expected 3); non-inserting plant names"
+                + " exact: " + InsertsDerived(plantNames) + " (expected True), with two names swapped: "
+                + string.Join(", ", swappedNonInserting) + " passes: " + swappedPasses + " (expected False);"
+                + " a plant inserting text with no line end reads inserting: " + noEndInserts + " (expected False),"
+                + " its CRLF copy wrong: " + string.Join(", ", noEndWrong) + " (expected none), the line-end reading"
+                + " stated: " + lineCountStated + " (expected True)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
@@ -2966,7 +3007,7 @@ internal static class RepeatedEnvelopeKeyTests
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok && p1092Ok
-                    && p1094Ok,
+                    && p1094Ok && p1096Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2988,9 +3029,14 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-86: a do-loop plant, the hoisted pin outside comments and literals (planted), the floor count from the one-gate condition, a foreach plant with no assigned iteration variable"
                 + "; P10-88: the delegate text in a literal and a loop in an interpolation hole (planted), every plant derived once and read alike on LF and CRLF copies, the plant comment wording"
                 + "; P10-90: the p1080Ok spacing and walker-step wording pinned, the plant duplication and the CRLF plants' mixed line ends stated and planted"
-                + "; P10-92: one OneDerivation comparison for the one-derivation pin and the drift plant (always-true planted), the walker-step wording counted in the P10-88 plant comment only (moved copy planted), plant inserts keyed by name (reversed list planted)"
+                + "; P10-92: one OneDerivation comparison for the one-derivation pin and the drift plant"
+                + " (always-true planted), the walker-step wording counted in the P10-88 plant comment only"
+                + " (moved copy planted),"
+                + " plant names reversed with their plants read right (planted)"
                 + "; P10-94: PlantComment bounded at the next keyed comment (planted), one anchor line (planted twice),"
-                + " plant inserts derived from the plant texts (renamed plant planted) | "
+                + " plant inserts derived from the plant texts (renamed plant planted)"
+                + "; P10-96: the reversed-plant wording pinned, the non-inserting plant names compared exactly (swapped"
+                + " names planted), PlantInserts' line-end reading stated (a no-line-end insert planted) | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
