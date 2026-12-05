@@ -2838,6 +2838,18 @@ internal static class RevitCommandDeadlineTests
         return AliasWalkUnsettled + " within " + N(bound) + " passes";
     }
 
+    // P1-70: the AliasWalkPasses literal as source declares it (const int, whole number), 0 when not so declared: the
+    // one read of the bound by the P1-67 bound check and AliasBoundCommentProblems.
+    static int DeclaredAliasWalkPasses(string source)
+    {
+        var declared = System.Text.RegularExpressions.Regex.Match(StripCode(source),
+            @"\bconst\s+int\s+AliasWalkPasses\s*=\s*(\d+)\s*;");
+        return declared.Success && int.TryParse(declared.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture,
+            out var passes) ? passes : 0;
+    }
+    // P1-70: "" when the comment over AliasWalkPasses states the declared bound (red stub).
+    static string AliasBoundCommentProblems(string source) => "";
+
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
     // (DeadlineWarningLines; WarningBudgetProblems pins them); tests/cli/DeletedCwdPathTests.cs then prints one P10-30
     // probe warning per verb with a failing case in each RunCases call (the distinct verbs of Cases and of Remainder's
@@ -3510,6 +3522,56 @@ internal static class RevitCommandDeadlineTests
             var plantedSense = lf.Replace("\n    " + ReflectionCommentAnchor, "\n    // " + otherSense + "\n    " + ReflectionCommentAnchor, StringComparison.Ordinal);
             check(plantedSense != lf && StaleAliasWordingProblems(plantedSense).Length > 0,
                 "P1-67 stale wording breadth self-test: '" + otherSense + "' planted over ReflectionNearSummary is flagged (fail closed)", "no problem flagged");
+        }
+
+        // ---- P1-70: reflection alias follow-ups ----
+        // The file header lists P1-64 and P1-70.
+        var p170Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-64", "P1-70");
+        check(p170Header.Length == 0, "P1-70 stated pins: the file header has the P1-64 and P1-70 lines", p170Header);
+        // The numbers of the comment over AliasWalkPasses are the declared constant's (AliasBoundCommentProblems): the live
+        // comment passes, and a planted copy declaring one pass more under the old comment reds.
+        var boundComment = AliasBoundCommentProblems(lf);
+        check(boundComment.Length == 0, "P1-70 stated: the comment over AliasWalkPasses states the declared bound",
+            boundComment);
+        var boundDeclaration = "const int AliasWalkPasses = " + N(walkPasses) + ";";
+        var plantedBound = lf.Replace(boundDeclaration, "const int AliasWalkPasses = " + N(walkPasses + 1) + ";",
+            StringComparison.Ordinal);
+        check(plantedBound != lf && AliasBoundCommentProblems(plantedBound).Length > 0,
+            "P1-70 bound comment mutation self-test: AliasWalkPasses one more under the old comment is flagged",
+            "no problem flagged");
+        // The P1-67 bound check reads AliasWalkPasses once: from the source (DeclaredAliasWalkPasses), not the constant too.
+        var walkRead = System.Text.RegularExpressions.Regex.Match(StripCode(lf), @"\bvar\s+walkPasses\s*=([^;]*);");
+        check(walkRead.Success && walkRead.Groups[1].Value.Contains("DeclaredAliasWalkPasses(", StringComparison.Ordinal)
+                && !System.Text.RegularExpressions.Regex.IsMatch(walkRead.Groups[1].Value, @"\bAliasWalkPasses\b"),
+            "P1-70 static: the P1-67 bound check reads AliasWalkPasses once, from the source (DeclaredAliasWalkPasses)",
+            walkRead.Success ? walkRead.Value.Trim() : "no var walkPasses");
+        // A using alias with a generic or tuple target is no directive (TypeUsingAlias reads a dotted name only): stated
+        // limit kept, planted; a field typed by it is not followed.
+        var usingLimit = CommentOver(self, "static readonly System.Text.RegularExpressions.Regex TypeUsingAlias");
+        check(usingLimit.Contains("generic or tuple target", StringComparison.Ordinal),
+            "P1-70 stated: the comment over TypeUsingAlias states the generic or tuple target limit",
+            usingLimit.Length == 0 ? "no comment" : usingLimit);
+        foreach (var directive in new[] { "using L = System.Collections.Generic.List<System.Type>;",
+            "using P = (System.Type, int);",
+            "global using L = global::System.Collections.Generic.List<global::System.Type>;" })
+        {
+            var read = TypeUsingAliases(CodeMask("\nusing RT = System.Type;\n" + directive + "\n"));
+            check(!TypeUsingAlias.IsMatch(CodeMask(directive)) && read.SequenceEqual(new[] { "RT" }),
+                "P1-70 using alias limit self-test: '" + directive + "' is no directive (only RT read beside it)",
+                string.Join(", ", read));
+        }
+        foreach (var (label, extra) in new[]
+        {
+            ("limit, generic target: a field typed L (using L = System.Collections.Generic.List<System.Type>;) not followed",
+                "\nusing L = System.Collections.Generic.List<System.Type>;\nstatic class G { static readonly L T = "
+                + "[typeof(CliInputsSummary)]; static object? M() => T[0].GetMethod(\"Escape\"); }\n"),
+            ("limit, tuple target: a field typed P (using P = (System.Type, int);) is not followed",
+                "\nusing P = (System.Type, int);\nstatic class G { static readonly P T = (typeof(CliInputsSummary), 0); "
+                + "static object? M() => T.Item1.GetMethod(\"Escape\"); }\n"),
+        })
+        {
+            var unrelated = EscapeDirectProblems(cliProgram, self + extra);
+            check(unrelated.Length == 0, "P1-70 reflection alias self-test: " + label, unrelated);
         }
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
