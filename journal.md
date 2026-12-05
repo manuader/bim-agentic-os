@@ -2930,3 +2930,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - 2026-12-05T07:21:20Z integration 14ec8df8 CI 47491365580 success (9/9, first attempt) → main fast-forwarded (b25831ef..14ec8df8). P6-77, P4-61, P10-92 ✅; new P6-79, P4-62, P10-94. Progress 615/635 (96.9 %). Worktrees retired by workers (branches relay363-* on origin); heartbeat loop stopped.
 - CLOSE a) 3 tasks merged b) **subagents in flight: 0** c) session doc + HANDOFF on main d) STATUS updated, OWNER-TODO: relay363 note (no new required action) e) LOCK released 2026-12-05T07:21:20Z.
 **NEXT STEP:** next relay: oldest-touched phases first — P3-75 or P3-76, P7-78 or P7-79, one of P1-69/P1-70/P1-71 (relay361 phases 3/7/1; P1 items serialize on RevitCommandDeadlineTests.cs; P7-79 and P4-62 share test-package.ps1); then P5-63/P5-64, P2-68, P10-93 (relay362); then P6-78/P6-79, P4-62, P10-94 (relay363). Check annotations of a red run for unintended failures (P10-92's red also caught an edit-tool slip that dropped a trailing space). Workers ran 47-58 min, all first attempt; review ~2 min; integration CI ~26 min. No dotnet/pwsh locally. ADR0010/ADR0011 await the owner. Phase 8 remaining is 🔒 Blender.
+
+## Relay364
+- 2026-12-05T07:52:59Z lock taken (session_014pxpsTLa2qJeTMZgbe7iAw relay364; was FREE, relay363 released 2026-12-05T07:21:20Z)
