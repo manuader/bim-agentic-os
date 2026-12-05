@@ -2688,8 +2688,8 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-86: the plants are C# by shape (no compiler runs here; they are text read by Hoisted only): the foreach
             // plant declares a local named _ (its iteration variable, not a discard) and steps its own at local, so its
             // at = end - 1 assigns no iteration variable (pinned below); the while and do plants declare at before the loop.
-            // P10-88: the while and do plants are non-terminating text: their bodies never step at (the for header's at++ is
-            // gone with it), so they would not end if run; they are read by Hoisted, never run.
+            // P10-88: the while and do plants are non-terminating text: their bodies (the for header's at++ is gone with
+            // it) never advance at past a non-quote character, so they would not end if run; Hoisted only reads them.
             var forHeader = "for (var at = 0; " + "at < code.Length; at++)";
             var whileHeader = "var at = 0;\n        while (at < code.Length)";
             var foreachHeader = "var at = -1;\n        foreach (var _ in " + "code)\n        {\n            if (++at >= code.Length) break;";
@@ -2818,7 +2818,34 @@ internal static class RepeatedEnvelopeKeyTests
                 + delegateLiteralHoisted + " (expected True); a loop keyword in an interpolated literal's hole: " + holeLoopHoisted + " (expected True, a hole read as literal text); "
                 + plantNames.Length.ToString(CultureInfo.InvariantCulture) + " plants derived once: " + plantsOneDerivation + " (expected True), one-line search keys: " + keysOneLine
                 + " (expected True), on LF and CRLF copies wrong: " + string.Join(" ; ", lineEndWrong) + " (expected none); the plant comment wording: " + wordingOk + " (expected True)");
-            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            // P10-90: the P10-80 line's p1080Ok declaration is spaced like the others, and the P10-88 plant comment says what
+            // the while and do plant bodies do with at: they move it only past a literal (at = end - 1 after a quote), so
+            // the wording is that they never advance it past any other character, and the earlier wording (never stepping
+            // it) is absent. Both pinned on this file's text (each pin's own text split, so it does not count itself).
+            // P10-90: stated: the plant variables of P10-82..P10-88 keep their own expressions, each beside the comment that
+            // describes it (Plants cannot be called there: the key texts it captures are declared after them), so the
+            // duplication stays pinned by plantsOneDerivation: the plants equal Plants(spansWalker) one for one. Planted: a
+            // copy of the plant list with any one plant left as the text it is derived from (its edit lost) fails that pin.
+            // P10-90: stated: Plants inserts LF text (the headers, loops and notes it plants hold \n, whatever the walker's
+            // line ends), so a plant of the CRLF copy that inserts text holds mixed line ends: a bare LF beside the copy's
+            // CRLF; Hoisted reads both copies alike (pinned above). Planted: the CRLF copy holds no bare LF, its plants hold
+            // one exactly where they insert text (every plant but in loop and twice), and the LF copy's plants hold no CR.
+            var p1080Spaced = Phrase("var p1080Ok =" + "naive") == 0 && Phrase("var p1080Ok = " + "naive") == 1;
+            var walkerWording = Phrase("never advance at past a " + "non-quote character") == 1 && Phrase("never step " + "at") == 0;
+            var limitsStated = Phrase("duplication stays pinned by " + "plantsOneDerivation") == 1 && Phrase("holds mixed " + "line ends") == 1;
+            var realPlants = Plants(spansWalker);
+            var driftCaught = ownPlants.Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]))
+                .Count(drifted => !realPlants.SequenceEqual(drifted));
+            var bareLf = new System.Text.RegularExpressions.Regex("(?<!\r)\n");
+            var crlfBareLf = bareLf.IsMatch(crlfWalker);
+            var plantInserts = new[] { false, false, true, true, true, true, true, true, true, true, true, true, true };
+            var mixedWrong = plantNames.Where((_, mixedIndex) => bareLf.IsMatch(crlfPlants[mixedIndex]) != plantInserts[mixedIndex] || lfPlants[mixedIndex].IndexOf('\r', StringComparison.Ordinal) >= 0).ToList();
+            var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf && plantInserts.Length == plantNames.Length && mixedWrong.Count == 0;
+            selfTest.Add((p1090Ok ? "ok" : "FAIL") + " P10-90 the p1080Ok declaration spaced: " + p1080Spaced + " (expected True); the walker-step wording of the P10-88 plant comment: "
+                + walkerWording + " (expected True); the two limits stated: " + limitsStated + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
+                + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture) + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
+                + " (expected False); plants whose bare LF in the CRLF copy does not match where they insert text: " + string.Join(", ", mixedWrong) + " (expected none)");
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
@@ -2843,7 +2870,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
-                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok,
+                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -2863,7 +2890,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate fails the one-gate condition"
                 + "; P10-84: one floor-gate condition for the real file and the plant, the hoisted pin on while/foreach loop forms (planted)"
                 + "; P10-86: a do-loop plant, the hoisted pin outside comments and literals (planted), the floor count from the one-gate condition, a foreach plant with no assigned iteration variable"
-                + "; P10-88: the delegate text in a literal and a loop in an interpolation hole (planted), every plant derived once and read alike on LF and CRLF copies, the plant comment wording | "
+                + "; P10-88: the delegate text in a literal and a loop in an interpolation hole (planted), every plant derived once and read alike on LF and CRLF copies, the plant comment wording"
+                + "; P10-90: the p1080Ok spacing and walker-step wording pinned, the plant duplication and the CRLF plants' mixed line ends stated and planted | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
