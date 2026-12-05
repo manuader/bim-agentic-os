@@ -3175,6 +3175,9 @@ internal static class RevitCommandDeadlineTests
     // are checks here and sub-checks of the tail entry again, not entries: the pin stays 11 (CallChainSelfTests 12), and
     // no CommentOver call is added (the P1-66 count is unchanged). CommentOver's '//'-only scope stays stated (the P1-64
     // block-comment pointer plant is unchanged): it is the shared reader of the P1-53..P1-62 pins, outside this caller.
+    // P1-71: per-sentence parentheses, the bare '//' or '*' block split, the trailing-comment reading of directlyAbove,
+    // FormatColon's verbatim and nested raw limit and the control wording are checks here and sub-checks of the tail
+    // entry, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
     static void FormatClauseCaller(string scan, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
@@ -3208,7 +3211,10 @@ internal static class RevitCommandDeadlineTests
         // P1-68: the clause stays in its own comment block (CommentLines: the lines of a block joined by a space, blocks
         // by a '\n' that bounds both walks), and its start is read forward from the block start: an unmatched ')' opens
         // no group and is skipped, so a stray ')' never carries the clause back over a sentence end or into an earlier
-        // block (planted copies). Stated limit: an unclosed '(' and a later stray ')' in one block pair up as a group.
+        // block (planted copies).
+        // P1-71: parentheses are matched per sentence: a sentence end at any depth closes every open group on the walk
+        // back and ends the clause on the walk forward, so an unclosed '(' and a later stray ')' pair up as a group only
+        // inside one sentence (stated limit, planted), never across a sentence end of the block (planted copies).
         static string CannotBuildProblems(string source)
         {
             var blocks = new List<string>();
@@ -3235,7 +3241,7 @@ internal static class RevitCommandDeadlineTests
                     var c = comments[k];
                     if (c == '(') groups.Push(k);
                     else if (c == ')') { if (groups.Count > 0) groups.Pop(); }
-                    else if (groups.Count == 0 && SentenceEnd(comments, k)) sentence = k + 1;
+                    else if (SentenceEnd(comments, k)) { sentence = k + 1; groups.Clear(); }
                 }
                 var open = groups.Count > 0 ? groups.Peek() : sentence;
                 for (var k = at; k < blockEnd; k++)
@@ -3247,7 +3253,7 @@ internal static class RevitCommandDeadlineTests
                         if (depth == 0) { close = k + 1; break; }
                         depth--;
                     }
-                    else if (depth == 0 && SentenceEnd(comments, k)) { close = k; break; }
+                    else if (SentenceEnd(comments, k)) { close = k; break; }
                 }
                 var clause = comments[open..close].Trim();
                 if (!clause.Contains("reasoned", StringComparison.Ordinal) || !clause.Contains("P10-61 measured", StringComparison.Ordinal) || !clause.Contains("$$ only", StringComparison.Ordinal))
@@ -3319,6 +3325,33 @@ internal static class RevitCommandDeadlineTests
             ("a stray ')' with the label in an earlier sentence of the same block", text + "\n// Elsewhere reasoned, P10-61 measured $$ only. Item 1) a raw quote here cannot build.\n"),
         })
             check(CannotBuildProblems(planted).Length > 0, "P1-68 cannot-build stray parenthesis self-test: " + label + " (planted copy) is flagged", "no problem flagged");
+        // P1-71: parentheses are matched per sentence: a sentence end closes every open group, so an unclosed '(' and a
+        // later stray ')' across a sentence end of one block do not pair up and widen the clause (planted copies).
+        foreach (var (label, planted) in new[]
+        {
+            ("an unclosed '(' holding the label, a stray ')' in a later sentence of the same block",
+                text + "\n// Elsewhere (reasoned, P10-61 measured $$ only. Item 1) a raw quote here cannot build.\n"),
+            ("an unclosed '(' after 'cannot build', the label in a later sentence inside it",
+                text + "\n// A raw quote here cannot build (see P1-58. reasoned, P10-61 measured $$ only).\n"),
+        })
+            check(CannotBuildProblems(planted).Length > 0, "P1-71 cannot-build per-sentence self-test: " + label
+                + " (planted copy) is flagged", "no problem flagged");
+        // P1-71 stated limit: in one sentence an unclosed '(' and a later stray ')' still pair up as a group, read whole.
+        var sameSentence = CannotBuildProblems(
+            text + "\n// Elsewhere (reasoned, P10-61 measured $$ only; item 1) a raw quote here cannot build.\n");
+        check(sameSentence.Length == 0, "P1-71 cannot-build stated limit: an unclosed '(' and a stray ')' in one sentence"
+            + " pair up as a group (planted copy, the labelled sentence read whole) and are not flagged", sameSentence);
+        // P1-71: a bare '//' or '*' line has no comment text (CommentLines), so it ends the comment block: a labelled
+        // phrase whose 'cannot build' sits past such a line is read in a block of its own and flagged (block split).
+        foreach (var (label, planted) in new[]
+        {
+            ("a bare '//' line", text + "\n// reasoned, P10-61 measured $$ only: a raw quote here\n//\n// cannot build.\n"),
+            ("a bare '*' line",
+                text + "\n/*\n * reasoned, P10-61 measured $$ only: a raw quote here\n *\n * cannot build.\n */\n"),
+        })
+            check(CannotBuildProblems(planted).Length > 0,
+                "P1-71 cannot-build block split self-test: a labelled phrase spanning " + label
+                + " (planted copy) is read as two blocks and flagged", "no problem flagged");
         var pointer = TailPointerProblems(scan);
         check(pointer.Length == 0, "P1-61 stated: the unclosed raw-hole branch carries a pointer comment to the P1-58 synthetic tail statement above FormatClauseSelfTests", pointer);
         foreach (var (label, mutant) in new[]
@@ -3344,6 +3377,26 @@ internal static class RevitCommandDeadlineTests
             ("a copy of the synthetic tail statement planted in the CallChainSelfTests body", text.Replace(ChainDeclaration + "\n    {\n", ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
         })
             check(statementLine.Length > 0 && mutant != text && TailPointerProblems(mutant).Length > 0, "P1-64 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
+        // P1-71: directlyAbove reads a trailing comment on a code line between the statement's block and the declaration
+        // as comment text (CommentLines), so that line is a block of its own and the statement's block is no longer the
+        // last one: flagged (fail closed, planted inside EchoFormat55). On the line right after the block (the Alias55
+        // const) a trailing comment joins the statement's block instead: read, not flagged (planted).
+        const string EchoLine = "        public override string ToString() => \"[no format]\";";
+        const string AliasLine = "    const string Alias55 = \"alias\";";
+        var echoTrailing = text.Replace(EchoLine, EchoLine + " // planted trailing comment", StringComparison.Ordinal);
+        check(echoTrailing != text && TailPointerProblems(echoTrailing).Length > 0,
+            "P1-71 tail pointer mutation self-test: a trailing comment on an EchoFormat55 code line below the"
+            + " statement's block is flagged (fail closed)", "no problem flagged");
+        var aliasTrailing = text.Replace(AliasLine, AliasLine + " // planted trailing comment", StringComparison.Ordinal);
+        var aliasProblems = TailPointerProblems(aliasTrailing);
+        check(aliasTrailing != text && aliasProblems.Length == 0,
+            "P1-71 tail pointer self-test: a trailing comment on the Alias55 line right after the statement's block"
+            + " joins that block (planted copy) and is not flagged", aliasProblems);
+        // P1-71: the parenthesised ("a:b") plant of FormatColon is called a control (it passed before P1-68), one line.
+        check(CommentChars(text).Contains("copy is a control (already passing before P1-68)", StringComparison.Ordinal),
+            "P1-71 stated: the parenthesised (\"a:b\") FormatColon plant's comment calls it a control"
+            + " (already passing before P1-68)",
+            "wording not found in a comment");
         foreach (var (label, kept) in new[]
         {
             ("a '///' pointer", text.Replace("// P1-61: Hole then appends", "/// P1-61: Hole then appends", StringComparison.Ordinal)
