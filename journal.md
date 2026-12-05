@@ -2987,3 +2987,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay370
 - 2026-12-05T20:52:49Z lock taken (session_014pxpsTtKFZQ12n9cxtpz2C relay370; was FREE, relay369 released 2026-12-05T19:58:40Z)
+- 2026-12-05T20:53:16Z picked P3-77 (phase 3), P7-80 (phase 7), P1-71 (phase 1) — oldest-touched (relay367 phases 3/7/1); P3-77 over P3-78, P7-80 over P7-81, P1-71 over P1-72/P1-73 (older); P7-80 avoids test-package.ps1; disjoint files (tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph; tests/cli/GeneratePrototypesTests.cs header/sections 14-16; tests/cli/DeadlineSourceScan.cs FormatClauseSelfTests + tests/cli/RevitCommandDeadlineTests.cs FormatClauseCaller). Workers spawned; heartbeat loop in background.
