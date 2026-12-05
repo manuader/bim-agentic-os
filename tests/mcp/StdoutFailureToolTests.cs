@@ -397,8 +397,16 @@ internal static class StdoutFailureToolTests
     //      read, has the P5-51 d limit: it lists only '  <job>:' lines, so a one-line (flow) job is not read, and a
     //      tab-indented line ends its read, so no job after it is listed (self-tests: a flow job planted beside the P5-51
     //      comment plant is not listed and the plant check holds; a planted tab-indented job line stops the list). Section
-    //      d's lines over 125 columns outside the four width-pinned ranges are counted and the count pinned (173), not
-    //      wrapped (the check lists them).
+    //      d's lines over 125 columns outside the four width-pinned ranges are counted and the count pinned (173 at
+    //      P5-61), not wrapped (the check lists them).
+    //      P5-63: the two widest section-d lines outside the ranges are wrapped (the P5-45 reach and P5-47 extra-job
+    //      check messages, 327 and 283 columns), so that count is now 171 (pinned). The ranges are half-open (stated
+    //      beside CommentRange): the end-marker line is not in its range, so Wide never width-checks it and P5-61 c counts
+    //      it as outside (self-tests: a planted 126-column end-marker line is not flagged; the PlantLabel end line is
+    //      counted). JobNames reads a job key as written: a quoted job key is listed with its quotes ('  "core":' is not
+    //      core) and a key with a trailing comment ('  core: # x') is not listed; a stated limit that fails closed (both
+    //      planted in ci.yml red the reach as core). The P5-61 b flow-job plant names a failed comment plant as its cause
+    //      (PlantCause, self-tested on an empty base).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -646,13 +654,18 @@ internal static class StdoutFailureToolTests
             }
             Check(ci.Length > 0 && Reach(ci).Length == 0
                 && verify.Contains("Invoke-EvidenceCommand mcp-contract $Dotnet @('run','--project',\"$root/tests/mcp\"", StringComparison.Ordinal),
-                "P5-45: the stated reach matches the workflow: core (ubuntu-latest) and core-windows (windows-latest) run scripts/verify.ps1, which runs tests/mcp whole; the one macOS tests/mcp run is the BIM_TEST_P3_38_SECTION=9 step (P5-47: read on the core, core-windows and ifc-portable job blocks) | wrong: " + Reach(ci));
+                "P5-45: the stated reach matches the workflow: core (ubuntu-latest) and core-windows (windows-latest) run"
+                + " scripts/verify.ps1, which runs tests/mcp whole; the one macOS tests/mcp run is the"
+                + " BIM_TEST_P3_38_SECTION=9 step (P5-47: read on the core, core-windows and ifc-portable job blocks)"
+                + " | wrong: " + Reach(ci));
             const string PortableLine = "\n  ifc-portable:\n";
             const string ExtraJob = "\n  extra-verify:\n    runs-on: macos-latest\n    steps:\n      - run: ./scripts/verify.ps1\n";
             var plantedExtra = Plant(ci, PortableLine, ExtraJob + "  ifc-portable:\n");
             var wholeFile = Count(plantedExtra, "run: ./scripts/verify.ps1") == 2;
             Check(plantedExtra.Length > 0 && Reach(plantedExtra).Length == 0 && !wholeFile,
-                "P5-47: block-anchored reach self-test: " + PlantLabel("an extra verify.ps1 job", plantedExtra) + ": a planted extra verify.ps1 job between core-windows and ifc-portable does not red it (the P5-45 whole-file count, the mutant, does) | wrong: " + Reach(plantedExtra));
+                "P5-47: block-anchored reach self-test: " + PlantLabel("an extra verify.ps1 job", plantedExtra)
+                + ": a planted extra verify.ps1 job between core-windows and ifc-portable does not red it (the P5-45"
+                + " whole-file count, the mutant, does) | wrong: " + Reach(plantedExtra));
             var plantedRenamed = Plant(ci, "\n  core:\n", "\n  core-renamed:\n");
             var plantedInside = Plant(ci, "\n  native-build:\n", "\n      - run: ./scripts/verify.ps1\n  native-build:\n");
             Check(plantedRenamed.Length > 0 && Reach(plantedRenamed) == "core" && plantedInside.Length > 0 && Reach(plantedInside) == "ifc-portable",
@@ -1075,7 +1088,8 @@ internal static class StdoutFailureToolTests
                 && BlocksHolding(plantedFlowJob, P551CommentLine).Length == 0 && tabJobs == "first-job",
                 "P5-61: JobNames limit self-test (P5-51 d): a flow job planted beside the P5-51 comment plant is not"
                 + " listed and no job block holds the plant; a tab-indented job line ends the list | "
-                + PlantLabel("flow job", plantedFlowJob) + ": " + flowJobs + " / tab: " + tabJobs);
+                + PlantCause("flow job", plantedFlowJob, "comment line", plantedComment) + ": " + flowJobs
+                + " / tab: " + tabJobs);
 
             // P5-61 c: section d's lines over 125 columns outside the four P5-59 c ranges are counted and the count is
             // pinned: a new wide line outside the ranges, or a wrapped one, changes it. P5-61 pinned 173 (not wrapped);
@@ -1122,12 +1136,15 @@ internal static class StdoutFailureToolTests
                 && wideEnds.Length == 1 && listedEnds.Length == 1
                 && hereLines[wideEnds[0]].Contains("static string PlantLabel(", StringComparison.Ordinal),
                 "P5-63: half-open ranges: a planted 126-column end-marker line is not width-checked by Wide (range "
-                + plantedEndRange.ToString() + "); the wide end-marker lines of the four P5-59 c ranges ("
+                + plantedEndRange.Start.ToString(CultureInfo.InvariantCulture) + "-"
+                + plantedEndRange.End.ToString(CultureInfo.InvariantCulture)
+                + "); the wide end-marker lines of the four P5-59 c ranges ("
                 + string.Join(", ", wideEnds.Select(end => (end + 1).ToString(CultureInfo.InvariantCulture)))
                 + ") are counted outside by P5-61 c (listed " + listedEnds.Length.ToString(CultureInfo.InvariantCulture)
                 + ")");
             var rangeComment = CommentWords(here, "// P5-47: the one range finder of CommentWords", "CommentRange(string[]");
-            Check(rangeComment.Contains("P5-63: the range is half-open: the end-marker line is not in it", StringComparison.Ordinal)
+            Check(rangeComment.Contains("P5-63: the range is half-open: the end-marker line is not in it",
+                    StringComparison.Ordinal)
                 && rangeComment.Contains("Wide never width-checks it", StringComparison.Ordinal)
                 && rangeComment.Contains("P5-61 c counts it as outside its range", StringComparison.Ordinal),
                 "P5-63: the comment beside CommentRange states the half-open reading (end-marker line excluded; Wide never"
@@ -1152,7 +1169,8 @@ internal static class StdoutFailureToolTests
             // P5-63 c: a plant built on another plant names a failed base plant as its cause (the P5-61 b flow job is
             // planted on the P5-51 comment plant). Self-test: an empty base gives "(cause: comment line not planted)".
             static string PlantCause(string label, string planted, string baseLabel, string basePlanted) =>
-                PlantLabel(label, planted);
+                PlantLabel(label, planted)
+                + (basePlanted.Length > 0 ? "" : " (cause: " + PlantLabel(baseLabel, basePlanted) + ")");
             var causeEmpty = PlantCause("flow job", Plant("", PortableLine, "x"), "comment line", "");
             var causeLive = PlantCause("flow job", plantedFlowJob, "comment line", plantedComment);
             Check(causeEmpty == "flow job not planted (cause: comment line not planted)"
@@ -1161,8 +1179,9 @@ internal static class StdoutFailureToolTests
                 + " P5-61 b message uses PlantCause | " + causeEmpty + " / " + causeLive);
 
             // P5-63 d: the P5-41 header states these rules.
-            Check(p541.Contains("P5-63: the two widest section-d lines outside the ranges are wrapped", StringComparison.Ordinal)
-                && p541.Contains("the ranges are half-open", StringComparison.Ordinal)
+            Check(p541.Contains("P5-63: the two widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("The ranges are half-open (stated beside CommentRange)", StringComparison.Ordinal)
                 && p541.Contains("a quoted job key is listed with its quotes", StringComparison.Ordinal)
                 && p541.Contains("names a failed comment plant as its cause", StringComparison.Ordinal),
                 "P5-63: the P5-41 header states the wrapping and new count, the half-open ranges, the quoted and"
@@ -1220,6 +1239,9 @@ internal static class StdoutFailureToolTests
 
     // P5-47: the one range finder of CommentWords and section d's Wide: the index of the first line starting with `first`
     // (trimmed) and of the first line from it containing `last`, or (-1, -1) when either marker is missing.
+    // P5-63: the range is half-open: the end-marker line is not in it, so CommentWords drops its words and Wide never
+    // width-checks it; P5-61 c counts it as outside its range (a wide end-marker line is in that count unless another
+    // range starts there). Self-tested in RunP5_41 section d (P5-63 a).
     internal static (int Start, int End) CommentRange(string[] lines, string first, string last)
     {
         var start = Array.FindIndex(lines, line => line.TrimStart().StartsWith(first, StringComparison.Ordinal));
