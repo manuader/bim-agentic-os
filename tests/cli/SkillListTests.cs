@@ -133,6 +133,9 @@ using Bim.Core;
 //      P5-60: the two runtime citations name their dotnet/runtime paths and are labelled unverified (no release tag
 //      read); id 4, never reached by the scan, is probed on its own on Windows (recorded in the notice line, not
 //      asserted); the RealScanBound value 64 is pinned from tests/mcp.
+//      P5-62: the runtime citations stay unverified with the unreachable dotnet/runtime repository stated; the observed
+//      id 4 read (run 47370545470) is pinned from tests/mcp as observed (HasExited readable on the runner account, no OS
+//      rule inferred); id 4's probe and the Windows check share one OperatingSystem.IsWindows() block.
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1654,11 +1657,15 @@ internal static class SkillListTests
         // release tag was read for either (the P5-58 and P5-60 sessions could not open dotnet/runtime), so both readings
         // are recalled, not checked; the tag to check them against is the 8.0 runtime that the CI's setup-dotnet 8.0.x
         // installs (global.json: SDK 8.0.415, latestPatch).
+        // UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable from the P5-62 cloud relay (its GitHub
+        // access covers this repository only, with no network access to other repositories), so no release tag v8.0.N
+        // matching SDK 8.0.415 was read and the label above stays; a relay that reads them there replaces it.
         // ID 4 (stated, P5-60): the scan above never reaches id 4 on Windows, because id 0 is tried first and .NET's own
         // access-denied for it stops the scan; so id 4 is probed on its own below (Windows only), recorded in the P5-50
-        // notice line and not asserted: whether the OS refuses it depends on the runner account's rights. OBSERVED
-        // (P5-60, run 47370545470, core-windows): id 4 read on its own gave "id found, exited False", no refusal, so on
-        // the CI runner's account the OS does not refuse id 4 and the expected refusal above did not hold there.
+        // notice line and not asserted: whether the OS refuses it depends on the runner account's rights.
+        // OBSERVED (P5-60, run 47370545470, core-windows): id 4 read on its own gave "id found, exited False", no refusal:
+        // HasExited was readable for id 4 under the CI runner's account in that run, so the expected refusal above did
+        // not occur there (P5-62: this is what was observed, one run on one account; no OS rule is inferred from it).
         const int IdlePid = 0;
         const int SystemPid = 4;
         const int UnixInitPid = 1;
@@ -1694,11 +1701,10 @@ internal static class SkillListTests
                 systemRecord = "gone " + systemGone.ToString(CultureInfo.InvariantCulture) + " (" + systemSeen + ")";
             }
             catch (Exception error) { systemRecord = "threw " + error.GetType().Name + ": " + error.Message; }
-        }
-        if (OperatingSystem.IsWindows())
             Check(realRefused && !realRefusedGone,
                 "P5-52: on Windows a real process id whose exit cannot be read gives a Win32Exception that ChildGone reads as not gone",
                 realRecord);
+        }
         // P5-44: Drain's early-return mutant self-test over an in-process anonymous pipe, the same fixture for both: a
         // writer sends a first chunk, then a second one and closes; the copy runs on the pool into a buffer that is
         // disposed right after the drain returns (as RawChild's using does). Drain returns both chunks and the copy
