@@ -2791,7 +2791,7 @@ internal static class RepeatedEnvelopeKeyTests
             var crlfWalker = lfWalker.Replace("\n", "\r\n", StringComparison.Ordinal);
             var lfPlants = Plants(lfWalker);
             var crlfPlants = Plants(crlfWalker);
-            var plantsOneDerivation = Plants(spansWalker).SequenceEqual(ownPlants);
+            var plantsOneDerivation = OneDerivation(ownPlants);
             var keysOneLine = new[] { hoistedLine, loopEnd, forHeader, "return spans;" }.All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
             var lineEndWrong = new List<string>();
             for (var plantIndex = 0; plantIndex < plantNames.Length; plantIndex++)
@@ -2831,16 +2831,13 @@ internal static class RepeatedEnvelopeKeyTests
             // CRLF; Hoisted reads both copies alike (pinned above). Planted: the CRLF copy holds no bare LF, its plants hold
             // one exactly where they insert text (every plant but in loop and twice), and the LF copy's plants hold no CR.
             var p1080Spaced = Phrase("var p1080Ok =" + "naive") == 0 && Phrase("var p1080Ok = " + "naive") == 1;
-            var walkerWording = Phrase("never advance at past a " + "non-quote character") == 1 && Phrase("never step " + "at") == 0;
+            var walkerWording = WalkerWording(ownSource);
             var limitsStated = Phrase("duplication stays pinned by " + "plantsOneDerivation") == 1 && Phrase("holds mixed " + "line ends") == 1;
-            var realPlants = Plants(spansWalker);
-            var driftCaught = ownPlants.Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]))
-                .Count(drifted => !realPlants.SequenceEqual(drifted));
+            var driftCaught = DriftCaught(OneDerivation);
             var bareLf = new System.Text.RegularExpressions.Regex("(?<!\r)\n");
             var crlfBareLf = bareLf.IsMatch(crlfWalker);
-            var plantInserts = new[] { false, false, true, true, true, true, true, true, true, true, true, true, true };
-            var mixedWrong = plantNames.Where((_, mixedIndex) => bareLf.IsMatch(crlfPlants[mixedIndex]) != plantInserts[mixedIndex] || lfPlants[mixedIndex].IndexOf('\r', StringComparison.Ordinal) >= 0).ToList();
-            var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf && plantInserts.Length == plantNames.Length && mixedWrong.Count == 0;
+            var mixedWrong = MixedWrong(plantNames, crlfPlants, lfPlants);
+            var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf && plantNames.Count(name => !PlantInserts(name)) == 2 && mixedWrong.Count == 0;
             selfTest.Add((p1090Ok ? "ok" : "FAIL") + " P10-90 the p1080Ok declaration spaced: " + p1080Spaced + " (expected True); the walker-step wording of the P10-88 plant comment: "
                 + walkerWording + " (expected True); the two limits stated: " + limitsStated + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
                 + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture) + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
@@ -2895,7 +2892,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + anchoredWired + " (expected True; that comment found: " + (plantComment.Length > 0) + ", the wording moved elsewhere found file-wide " + movedFileWide.ToString(CultureInfo.InvariantCulture)
                 + " time(s), passes: " + WalkerWording(movedWording) + ", expected False); plant inserts keyed by name: " + namedWired + " (expected True); reversed plant list wrong by name: "
                 + string.Join(", ", reversedByName) + " (expected none), by position: " + positionalReversedWrong.ToString(CultureInfo.InvariantCulture) + " (expected more than 0)");
-            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
