@@ -407,6 +407,17 @@ internal static class StdoutFailureToolTests
     //      core) and a key with a trailing comment ('  core: # x') is not listed; a stated limit that fails closed (both
     //      planted in ci.yml red the reach as core). The P5-61 b flow-job plant names a failed comment plant as its cause
     //      (PlantCause, self-tested on an empty base).
+    //      P5-65: the three widest section-d lines outside the ranges are wrapped (the P5-53 shell-comment and
+    //      per-block and the P5-51 comment-line check messages, 234, 228 and 223 columns), so that count is now 168
+    //      (pinned). The P5-63 and P5-65 checks have their own named ranges, inside the fourth width-pinned range
+    //      (pinned; naming them leaves the count unchanged). The P5-59 a under-core and P5-63 b quoted and
+    //      commented-core plants name their base, ci.yml, through PlantCause. This supersedes the P5-63 job-key
+    //      statement: JobNames strips a trailing comment (from the first ' #') and unquotes a quoted key, so
+    //      '  "core":' and '  core: # x' are both listed as core; the as-written read is the self-test mutant.
+    //      JobBlock still reads the key as written, so both planted in ci.yml still red the reach as core (fails
+    //      closed). The P5-61 b message text is pinned (a planted copy without PlantCause is flagged), not a count of
+    //      PlantCause calls; P5-63 a counts the wide end-marker line by a closed read of the ranges, independent of
+    //      the P5-61 c list.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -714,7 +725,8 @@ internal static class StdoutFailureToolTests
             var plantedComment = Plant(ci, "\njobs:\n", "\n" + P551CommentLine + "\njobs:\n");
             Check(plantedComment.Length > 0 && Reach(plantedComment).Length == 0 && Reach(plantedComment, skipCommentLines: false) == "outside",
                 "P5-51: whole-file count self-test: a comment line naming tests/mcp/bin/Release outside the named blocks keeps the reach"
-                + " (the P5-49 count, the mutant, reds it as outside) | " + PlantLabel("comment line", plantedComment) + ", wrong: " + Reach(plantedComment) + " / mutant: " + Reach(plantedComment, skipCommentLines: false));
+                + " (the P5-49 count, the mutant, reds it as outside) | " + PlantLabel("comment line", plantedComment)
+                + ", wrong: " + Reach(plantedComment) + " / mutant: " + Reach(plantedComment, skipCommentLines: false));
             var plantedTrailing = Plant(ci, "\njobs:\n", "\njobs: # tests/mcp/bin/Release\n");
             Check(plantedTrailing.Length > 0 && Reach(plantedTrailing) == "outside",
                 "P5-51: stated limit, self-tested: a '#' comment after content on a line is still counted, so a hit there reds the reach as"
@@ -751,13 +763,16 @@ internal static class StdoutFailureToolTests
             var plantedShell = Plant(ci, PortableLine, ShellJob + "  ifc-portable:\n");
             Check(plantedShell.Length > 0 && Reach(plantedShell).Length == 0 && Reach(plantedShell, skipCommentLines: false) == "outside",
                 "P5-53: whole-file count self-test: a shell '#' line naming tests/mcp/bin/Release inside a planted outside job's run: | scalar is"
-                + " not counted (the P5-49 count, the mutant, reds it as outside) | " + PlantLabel("shell comment job", plantedShell) + ", wrong: " + Reach(plantedShell) + " / mutant: " + Reach(plantedShell, skipCommentLines: false));
+                + " not counted (the P5-49 count, the mutant, reds it as outside) | "
+                + PlantLabel("shell comment job", plantedShell) + ", wrong: " + Reach(plantedShell) + " / mutant: "
+                + Reach(plantedShell, skipCommentLines: false));
 
             // P5-53 c: the per-block ifc-portable tests/mcp/bin/Release count skips comment lines too.
             var plantedPortable = Plant(ci, ReleaseLine, "\n          # P5-53 planted: tests/mcp/bin/Release in a shell comment" + ReleaseLine);
             Check(plantedPortable.Length > 0 && Reach(plantedPortable).Length == 0 && Reach(plantedPortable, skipCommentLines: false) == "ifc-portable",
                 "P5-53: per-block count self-test: a comment line naming tests/mcp/bin/Release in the ifc-portable block keeps the reach (the raw"
-                + " count, the mutant, reds it as ifc-portable) | " + PlantLabel("ifc-portable comment", plantedPortable) + ", wrong: " + Reach(plantedPortable) + " / mutant: " + Reach(plantedPortable, skipCommentLines: false));
+                + " count, the mutant, reds it as ifc-portable) | " + PlantLabel("ifc-portable comment", plantedPortable)
+                + ", wrong: " + Reach(plantedPortable) + " / mutant: " + Reach(plantedPortable, skipCommentLines: false));
 
             // P5-53 d: a flow-form (one-line) core job planted in the real ci.yml reds the reach as core.
             var coreBlock = JobBlock(ci, "core");
@@ -1012,11 +1027,18 @@ internal static class StdoutFailureToolTests
             // JobBlock of each job (the "  <job>:" lines under jobs:) on the planted text does not hold the planted
             // line. Self-test: the same line planted under core's first line is held by core's block (P5-51 c rule).
             // Stated (the P5-51 d limit, P5-61 b): JobNames reads no one-line (flow) job and stops at a tab-indented line.
-            static string[] JobNames(string workflow) => workflow.Split('\n').SkipWhile(line => line != "jobs:").Skip(1)
+            // P5-65: a trailing comment (from the first " #") is stripped and a quoted key ('...' or "...") unquoted;
+            // asWritten true is the self-test mutant, the P5-63 read of the key as written.
+            static string[] JobNames(string workflow, bool asWritten = false) => workflow.Split('\n')
+                .SkipWhile(line => line != "jobs:").Skip(1)
                 .TakeWhile(line => line.Length == 0 || line.StartsWith(' ') || line.StartsWith('#'))
+                .Select(line => asWritten || line.IndexOf(" #", StringComparison.Ordinal) < 0 ? line
+                    : line[..line.IndexOf(" #", StringComparison.Ordinal)].TrimEnd())
                 .Where(line => line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) && line[2] != ' '
                     && line.EndsWith(':') && line.IndexOf(' ', 2) < 0)
-                .Select(line => line[2..^1]).ToArray();
+                .Select(line => line[2..^1])
+                .Select(key => !asWritten && key.Length >= 2 && (key[0] == '"' || key[0] == '\'') && key[^1] == key[0]
+                    ? key[1..^1] : key).ToArray();
             static string BlocksHolding(string workflow, string planted) => string.Join(",",
                 JobNames(workflow).Where(job => JobBlock(workflow, job).Split('\n').Contains(planted)));
             var plantedJobs = JobNames(plantedComment);
@@ -1028,7 +1050,8 @@ internal static class StdoutFailureToolTests
                 && plantedJobs.Contains("ifc-portable") && holding.Length == 0 && holdingUnderCore == "core",
                 "P5-59: the P5-51 comment plant sits outside every job block of ci.yml (no JobBlock of its jobs holds"
                 + " the planted line; planted under core, core's block holds it) | jobs " + string.Join(",", plantedJobs)
-                + " / holding: " + holding + " / " + PlantLabel("under core", plantedUnderCore) + ": " + holdingUnderCore);
+                + " / holding: " + holding + " / " + PlantCause("under core", plantedUnderCore, "ci.yml", ci) + ": "
+                + holdingUnderCore);
 
             // P5-59 b: the SectionD pin counts every caller form: a planted third caller reading .Length is flagged.
             var plantedCaller = sectionD + "\n            Check(Section" + "D(here).Length > 0, \"planted\");\n";
@@ -1167,14 +1190,17 @@ internal static class StdoutFailureToolTests
             var commentedCore = Plant(ci, "\n  core:\n", "\n  core: # x\n");
             var quotedJobs = JobNames(quotedCore);
             var commentedJobs = JobNames(commentedCore);
-            Check(keyJobs == "quoted-job,commented-job,plain-job" && quotedCore.Length > 0 && commentedCore.Length > 0
+            var keyJobsAsWritten = string.Join(",",
+                JobNames("jobs:\n  \"quoted-job\":\n  commented-job: # x\n  plain-job:\n", asWritten: true));
+            Check(keyJobs == "quoted-job,commented-job,plain-job" && keyJobsAsWritten == "\"quoted-job\",plain-job"
+                && quotedCore.Length > 0 && commentedCore.Length > 0
                 && quotedJobs.Contains("core") && commentedJobs.Contains("core")
                 && Reach(quotedCore) == "core" && Reach(commentedCore) == "core",
                 "P5-63/P5-65: JobNames key self-test: a quoted key is listed unquoted and a trailing-comment key is listed"
                 + " without its comment (planted: " + keyJobs + "); in ci.yml both are listed as core and still red the"
                 + " reach as core (JobBlock reads the key as written; fails closed) | "
-                + PlantLabel("quoted core", quotedCore) + ": " + Reach(quotedCore) + " / "
-                + PlantLabel("commented core", commentedCore) + ": " + Reach(commentedCore));
+                + PlantCause("quoted core", quotedCore, "ci.yml", ci) + ": " + Reach(quotedCore) + " / "
+                + PlantCause("commented core", commentedCore, "ci.yml", ci) + ": " + Reach(commentedCore));
 
             // P5-63 c: a plant built on another plant names a failed base plant as its cause (the P5-61 b flow job is
             // planted on the P5-51 comment plant). Self-test: an empty base gives "(cause: comment line not planted)".
@@ -1262,9 +1288,13 @@ internal static class StdoutFailureToolTests
             // The as-written read (asWritten true, the P5-63 behaviour) is the self-test mutant.
             var keyForms = "jobs:\n  'single-job':\n  spaced-job:   # x\n  hash-job:#x\n  \"double-job\": # y\n";
             var keyRead = string.Join(",", JobNames(keyForms));
-            Check(keyRead == "single-job,spaced-job,double-job",
+            var keyMutant = string.Join(",", JobNames(keyForms, asWritten: true));
+            Check(keyRead == "single-job,spaced-job,double-job" && keyMutant == "'single-job'"
+                && string.Join(",", JobNames(ci)) == string.Join(",", JobNames(ci, asWritten: true)),
                 "P5-65: JobNames key self-test: single- and double-quoted keys are listed unquoted, a trailing comment is"
-                + " stripped, a '#' without a space before it is no comment | " + keyRead);
+                + " stripped, a '#' without a space before it is no comment (the as-written read, the mutant, lists only"
+                + " the quoted key with its quotes); ci.yml's jobs read alike on both | " + keyRead + " / mutant: "
+                + keyMutant);
 
             // P5-65 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-65: the three widest section-d lines outside the ranges are wrapped",
