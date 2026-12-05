@@ -1775,7 +1775,8 @@ internal static class GenerateTypologyToolTests
                 ("nested parenthesis not read", !staleHeaderPipe.IsMatch(NestedParenthesisSample)),
                 ("hole string marker read", CommentText("var s = $\"x {Q(\"/* hole */\")} y\";") == "hole"),
                 ("hole strings paired off", CommentText("var s = $\"x {Q(\"a\")} y\"; // kept") == "kept"),
-                ("raw inner line read", CommentText("var r = \"\"\"\n    // raw\n    \"\"\";") == "raw"),
+                // P3-75: inverted, the inner lines of a multi-line raw literal are skipped with it.
+                ("raw inner line skipped", CommentText("var r = \"\"\"\n    // raw\n    \"\"\"; // kept") == "kept"),
                 ("one-line raw skipped", CommentText("var r = \"\"\" // raw \"\"\"; // kept") == "kept"),
                 ("historical P3-50 header wording refused", staleP350Header.IsMatch(CommentText("    // treats only a YAML `run: |` line as a block header"))),
             };
@@ -1790,7 +1791,7 @@ internal static class GenerateTypologyToolTests
                 + string.Join(" ; ", failedReaderSelfTests) + "], header: " + Short(runHeader));
             // P3-66: the contract states the comment reader's readings (the parenthesis in a stale-header clause, the
             // interpolation hole, the raw literal) and cites the P3-64 runs.
-            Check(paragraph.Contains("the comments of this section's test file are read by a small lexer (whole-line and trailing `//` comments and `/* */` blocks; string, verbatim and char literals skipped): an interpolation hole is read as string text, so a comment marker inside a string in a hole is read, and a raw string literal is read as regular strings each ending at its line end, so a comment marker on an inner line of a multi-line raw literal is read (both self-tested; the file has neither); a stale header wording is refused when a header is named before a negated `end in` in one clause, one level of parentheses inside the clause included (self-tested)", StringComparison.Ordinal)
+            Check(paragraph.Contains("the comments of this section's test file are read by a small lexer (whole-line and trailing `//` comments and `/* */` blocks; string, verbatim and char literals skipped): an interpolation hole is read as string text, so a comment marker inside a string in a hole is read, and a raw string literal is skipped whole by its quote runs (P3-73, P3-75), so a comment marker on an inner line of a multi-line raw literal is not read (both self-tested; the file has neither); a stale header wording is refused when a header is named before a negated `end in` in one clause, one level of parentheses inside the clause included (self-tested)", StringComparison.Ordinal)
                 && paragraph.Contains("P3-64 relay331 CI red 46837029763, green 46839991741", StringComparison.Ordinal),
                 "P3-66 docs/contracts P3-34 paragraph: the comment reader's readings (parenthesis in a stale-header clause, interpolation hole, raw literal), the P3-64 runs | " + Short(paragraph));
             // P3-69: the contract's "the file has neither" (no interpolated or raw string literal in this file) is pinned:
@@ -1845,18 +1846,55 @@ internal static class GenerateTypologyToolTests
                 ("four-quote then three-quote two openers", ReadCode("var r = \"\"\"\"\n    \"\"\"\n    \"\"\"\";\nvar s = \"\"\"\n    x\n    \"\"\";").Openers.Count == 2),
                 ("code after a four-quote literal read", ReadCode("var r = \"\"\"\" a \"\"\" b \"\"\"\"; var s = $\"x\";").Openers.Count == 2),
                 ("four-quote one-line marker skipped", CommentText("var r = \"\"\"\" /* x \"\"\" y */ \"\"\"\"; // kept") == "kept"),
-                ("four-quote inner line read", CommentText("var r = \"\"\"\"\n    // raw\n    \"\"\"\"; // kept") == "raw kept"),
+                // P3-75: inverted, the inner lines of a four-quote raw literal are skipped with it.
+                ("four-quote inner line skipped", CommentText("var r = \"\"\"\"\n    // raw\n    \"\"\"\"; // kept") == "kept"),
             };
             var failedRawRunSelfTests = rawRunSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
             Check(ReadCode(source).Openers.Count == 0 && failedRawRunSelfTests.Count == 0,
-                "P3-73 tests/mcp/GenerateTypologyToolTests.cs source: a raw opener's quote run read whole, planted one-line, own-line and four-quote raw copies at their exact opener counts, inner lines still read ("
+                "P3-73 tests/mcp/GenerateTypologyToolTests.cs source: a raw opener's quote run read whole, planted one-line, own-line and four-quote raw copies at their exact opener counts, inner lines skipped since P3-75 ("
                 + N(rawRunSelfTests.Length) + " self-tests) | failed self-tests [" + string.Join(" ; ", failedRawRunSelfTests) + "]");
             // P3-73: the contract states the quote-run reading, the pinned plants and the kept inner-line reading, and cites
             // the P3-71 runs.
-            const string RawRunSentence = "P3-73: a raw opener's whole quote run is read (three or more quotes, not after `@`): a one-line raw literal ends at the first run of as many quotes on its line, so a four-quote literal holding three quotes is one literal and a comment marker inside it is not read; an opener followed only by blanks to its line end opens a multi-line raw literal, closed by the first later run at least as long (a shorter run inside it, such as three quotes in a four-quote literal, is text, not an opener), and its inner lines are still read as code (the P3-66 reading above, kept), so a comment marker on them is read; planted one-line (`\"\"\" \"\"\"` included), own-line opener and four-quote copies open exactly the raw literals they hold (all self-tested)";
+            const string RawRunSentence = "P3-73: a raw opener's whole quote run is read (three or more quotes, not after `@`): a one-line raw literal ends at the first run of as many quotes on its line, so a four-quote literal holding three quotes is one literal and a comment marker inside it is not read; an opener followed only by blanks to its line end opens a multi-line raw literal, closed by the first later run at least as long (a shorter run inside it, such as three quotes in a four-quote literal, is text, not an opener), and its inner lines are skipped with it (P3-75; the earlier inner-line reading superseded), so a comment marker on them is not read; planted one-line (`\"\"\" \"\"\"` included), own-line opener and four-quote copies open exactly the raw literals they hold (all self-tested)";
             Check(paragraph.Contains(RawRunSentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-71 relay352 CI red 47285046559, green 47286671094", StringComparison.Ordinal),
-                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the kept inner-line reading, the P3-71 runs | " + Short(paragraph));
+                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the inner lines skipped (P3-75), the P3-71 runs | " + Short(paragraph));
+            // P3-75: the stale raw-literal wordings of the P3-64, P3-66 and P3-71 comments (raw literals not followed, the
+            // closing three quotes read as an opener, the inner lines read as code) are gone from every comment of this
+            // file and from the contract (a planted copy of the source restoring the P3-64 or the P3-71 comment is
+            // refused), and the raw validity plants are pinned at their reading: a closing run not alone on its line
+            // still closes the literal (the C# compiler refuses it; the code after it is read), a double-dollar
+            // interpolated raw literal is listed once as raw with its holes read as raw text, an unterminated one-line
+            // raw literal ends at its line end and an unterminated multi-line one runs to the end of the text.
+            var staleRawWording = new[] { "raw string literals are not followed", "quotes read as a raw opener then close it", "inner lines are still read as code", "marker on an inner line of a multi-line raw literal is read" };
+            const string StaleP364 = "\n    // stated limit: a comment marker in that code would be read (this file has none), and raw string literals\n    // are not followed (this file has none).\n";
+            const string StaleP371 = "\n    // P3-71: a raw opener followed only by blanks to its line end opens a multi-line raw literal; the next three\n    // quotes read as a raw opener then close it and are not listed (rawOpen), so a multi-line raw literal is\n";
+            var staleRawFound = staleRawWording.Where(p => comments.Contains(p, StringComparison.Ordinal)).Concat(staleRawWording.Where(p => paragraph.Contains(p, StringComparison.Ordinal)).Select(p => "contract: " + p)).ToList();
+            var rawValiditySelfTests = new (string Name, bool Passed)[]
+            {
+                ("planted P3-64 comment refused", CommentText(source + StaleP364).Contains(staleRawWording[0], StringComparison.Ordinal)),
+                ("planted P3-71 comment refused", CommentText(source + StaleP371).Contains(staleRawWording[1], StringComparison.Ordinal)),
+                ("closing run not alone on its line closes", CommentText("var r = \"\"\"\n    // raw\n    x \"\"\"; // kept") == "kept"
+                    && ReadCode("var r = \"\"\"\n    x \"\"\"; var s = $\"y\";").Openers.Count == 2),
+                ("double-dollar raw one raw opener, hole read as raw text", CommentText("var r = $$\"\"\"x {{Q(\"/* hole */\")}} y\"\"\"; // kept") == "kept"
+                    && string.Join(" ; ", ReadCode("var r = $$\"\"\"x {{Q(\"/* hole */\")}} y\"\"\";").Openers) == "raw at line 1"),
+                ("planted double-dollar multi-line raw one opener", ReadCode(source + "\n    var planted = $$\"\"\"\n        {{x}} // y\n        \"\"\";\n").Openers.Count == 1),
+                ("unterminated one-line raw ends at its line end", CommentText("var r = \"\"\"x // raw\n// kept") == "kept"
+                    && ReadCode("var r = \"\"\"x\nvar s = $\"y\";").Openers.Count == 2),
+                ("unterminated multi-line raw runs to the end", CommentText("var r = \"\"\"\n    // raw\n    x;") == ""
+                    && ReadCode("var r = \"\"\"\n    x;\nvar s = $\"y\";").Openers.Count == 1),
+            };
+            var failedRawValiditySelfTests = rawValiditySelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            Check(staleRawFound.Count == 0 && failedRawValiditySelfTests.Count == 0 && ReadCode(source).Openers.Count == 0,
+                "P3-75 tests/mcp/GenerateTypologyToolTests.cs comments and source: stale raw-literal wordings refused (comments and contract), raw inner lines skipped, raw validity plants pinned ("
+                + N(rawValiditySelfTests.Length) + " self-tests) | stale [" + string.Join(" ; ", staleRawFound) + "], failed self-tests ["
+                + string.Join(" ; ", failedRawValiditySelfTests) + "]");
+            // P3-75: the contract states the skipped inner lines, the raw validity plants and the reworded comments, and
+            // cites the P3-73 runs.
+            const string RawValiditySentence = "P3-75: the inner lines of a multi-line raw literal are skipped with it (from the opener's line end to the first later run at least as long), so a comment marker on them is not read; a closing run not alone on its line (`x \"\"\";`, refused by the C# compiler) still closes the literal there and the code after it is read; a `$$\"\"\"` interpolated raw literal is listed once, as a raw literal, its holes read as raw text (a comment marker in a hole is not read); an unterminated one-line raw literal ends at its line end (the next line is read as code) and an unterminated multi-line one runs to the end of the text (all self-tested); the P3-64, P3-66 and P3-71 comments state this reading (a planted copy restoring the P3-64 or the P3-71 wording fails a stale-wording check)";
+            Check(paragraph.Contains(RawValiditySentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-73 relay358 CI red 47413424101, green 47415608585", StringComparison.Ordinal),
+                "P3-75 docs/contracts P3-34 paragraph: raw inner lines skipped, the raw validity plants, the reworded comments, the P3-73 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1872,7 +1910,8 @@ internal static class GenerateTypologyToolTests
             // P3-69: 53 → 55 (the P3-69 source and contract checks).
             // P3-71: 55 → 56 (the P3-71 contract check).
             // P3-73: 56 → 58 (the P3-73 source and contract checks).
-            const int SectionNineChecks = 58;
+            // P3-75: 58 → 60 (the P3-75 source and contract checks).
+            const int SectionNineChecks = 60;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
