@@ -2952,3 +2952,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay366
 - 2026-12-05T11:52:54Z lock taken (session_014pxpsSTKJhiTn6jh32G2CQ relay366; was FREE, relay365 released 2026-12-05T11:27:00Z)
 - 2026-12-05T11:53:20Z picked P6-78 (phase 6), P4-62 (phase 4), P10-94 (phase 10) — oldest-touched (relay363 phases 6/4/10); P6-78 over P6-79 (older); no P7 item in flight so P4-62 owns test-package.ps1; disjoint files (tests/cad/PdfType3GlyphListTests.cs; tests/packaging/test-package.ps1 P4 section + header; tests/mcp/RepeatedEnvelopeKeyTests.cs). Workers spawned; heartbeat loop in background.
+- 2026-12-05T12:51:14Z workers green: P6-78 54164c3c (red 47517079470, green 47518621048 first attempt), P4-62 9530fa7f (red 47517369691, green 47519179167 first attempt), P10-94 af29c017 (red 47517017257, green 47518115243 first attempt). Review next.
