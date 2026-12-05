@@ -1002,7 +1002,8 @@ internal static class InternalErrorDelegationTests
             // P3-76: a for-loop walk counts too (planted below). A TakeWhile walk is not counted, a stated limit pinned
             // below: the downward TakeWhile reads of KeysNote and CountNoteOf would otherwise count as walks.
             static int CommentWalks(string source) =>
-                System.Text.RegularExpressions.Regex.Matches(source, @"while\s*\([^\n]*\.TrimStart\(\)\.StartsWith\(""//""").Count;
+                System.Text.RegularExpressions.Regex.Matches(source,
+                    @"\b(?:while|for)\s*\([^\n]*\.TrimStart\(\)\.StartsWith\(""//""").Count;
             Check(CommentWalks(helpers) == 1,
                 "P3-29 seam hygiene: AtMarkerNote and KeysAnchorComment share one comment-block walk (CommentAbove)",
                 CommentWalks(helpers).ToString(CultureInfo.InvariantCulture));
