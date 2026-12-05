@@ -88,6 +88,11 @@ using Bim.Core;
 //      (TypeUsingAliases); the alias walk's bound is the fixed AliasWalkPasses (8; a chain of 7 Type names settles, 8 are
 //      named unsettled, fail closed); StaleAliasReworded's breadth and TypeUsingAlias's file-wide reading (namespace
 //      scope ignored) are stated beside them, planted; the file header lists P1-63.
+//   P1-69: AlignmentComma reads the argument before a ',' forward with the scanner's literal bounds (a CodeMask probe:
+//      a nested literal holding an escaped or doubled quote, a raw nested literal, a char literal of a quote and
+//      {"x",5} split into three arguments; the P1-66 nearest-quote limit is lifted); LinePassProblems' fixed cursor
+//      shape (lineAt) is stated, a renamed cursor and tuple or prefix resets planted red; the 'intentional' CommentOver
+//      count subtracts every static local function of FormatClauseCaller (OutsideLocalFunctions, planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -1165,7 +1170,7 @@ internal static class RevitCommandDeadlineTests
                 if (c == '<' && GenericClose(text, mask, k) is var close and > 0) k = close;
                 else if (c is '(' or '[' or '{') depth++;
                 else if (c is ')' or ']' or '}') { if (depth-- == 0) { spans.Add((from, k)); closed = true; } }
-                else if (c == ',' && depth == 0 && !AlignmentComma(text, mask, k, from)) { spans.Add((from, k)); from = k + 1; }
+                else if (c == ',' && depth == 0 && !AlignmentComma(text, k, from)) { spans.Add((from, k)); from = k + 1; }
             }
             calls.Add(closed
                 ? (spans.Select(s => text[s.From..s.To].Trim()).ToArray(), spans.Select(s => mask[s.From..s.To].Trim()).ToArray(), line)
@@ -1209,42 +1214,37 @@ internal static class RevitCommandDeadlineTests
     // code at bracket depth 0, the first comment or literal character (blanked in mask, not a space in text) is the
     // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator.
     // P1-66: a literal whose closing '"' is followed by code other than whitespace ("x".Length) is read back over to its
-    // opening '"' (and a '$' or '@' prefix) and the walk goes on before it, so a hole ending a nested literal before
-    // its alignment ({"x".Length,5}) reads as an alignment. Limit: the opening '"' is the nearest '"' before the
-    // closing one, so a nested literal holding a '"' of its own (an escaped or doubled quote), a raw nested literal or
-    // a char literal still reads as a separator; such a call has more than three arguments and CheckCallProblems
-    // reports it (self-tested). A wrong read back can only join arguments, which CheckCallProblems reports too.
-    static bool AlignmentComma(string text, string mask, int comma, int from)
+    // opening '"' and the walk goes on before it, so {"x".Length,5} reads as an alignment.
+    // P1-69: the argument before the ',' is read forward with the scanner's own literal bounds instead of back: the
+    // probe text[from..comma] + " :" is masked by DeadlineSourceScan.CodeMask, and the ',' is an alignment when the
+    // probe's ':' is masked (a format colon at hole depth 0: the ',' sits in an interpolation hole), a separator when
+    // it is code. So a nested literal holding an escaped or doubled quote, a raw nested literal, a char literal of a
+    // quote and a hole whose nested literal ends right at the ',' ({"x",5}) read as the compiler reads them
+    // (self-tested; the P1-66 nearest-quote limit is lifted). One CodeMask pass per ',' at the call's bracket depth 0.
+    // from is a code position outside any literal (the call's '(' or a separator ',' + 1), and text has its comments
+    // blanked, so the probe starts as the full scan does; a ',' at hole depth 0 is at the call's depth 0 too (a hole's
+    // braces are literal, its brackets code), so no other ',' reaches here from a hole.
+    static bool AlignmentComma(string text, int comma, int from)
     {
-        var nest = 0;
-        for (var k = comma - 1; k >= from; k--)
-        {
-            var c = mask[k];
-            if (c is ')' or ']' or '}') nest++;
-            else if (c is '(' or '[' or '{') { if (nest-- == 0) return false; }
-            else if (nest == 0 && c == ' ' && text[k] != ' ')
-            {
-                if (text[k] != '"' || k + 1 >= comma || mask[k + 1] != text[k + 1] || char.IsWhiteSpace(mask[k + 1])) return text[k] == '{';
-                var open = k - 1;
-                while (open >= from && text[open] != '"') open--;
-                if (open < from) return false;
-                while (open > from && text[open - 1] is '$' or '@') open--;
-                k = open;
-            }
-        }
-        return false;
+        var probe = DeadlineSourceScan.CodeMask(text[from..comma] + " :");
+        return probe[^1] != ':';
     }
 
     // P1-66: "" when CheckCalls counts its call lines in one pass over the source: one cursor loop (lineAt runs up to
     // each call's index, the calls in source order), its cursor never assigned again, and no per-call count over the
     // source from its start (a Take, Substring, AsSpan or range up to call.Index). Read from the stripped member.
+    // P1-69: the cursor shape is fixed and stated: the cursor is named lineAt, so a renamed cursor finds no lineAt loop
+    // and fails closed (planted); a reset is any other write of lineAt: an assignment or compound assignment, a postfix
+    // or prefix decrement, a ref or out argument, and a tuple deconstruction holding lineAt ((lineAt, line) = (0, 1),
+    // either position), all but the one declaration var (lineAt, line) = ... (planted tuple resets red).
     const string CheckCallsSignature = "static List<(string[] Text, string[] Mask, int Line)> CheckCalls(";
     static string LinePassProblems(string source)
     {
         var member = MemberText(StripCode(source.ReplaceLineEndings("\n")), CheckCallsSignature);
         int Count(string pattern) => System.Text.RegularExpressions.Regex.Matches(member, pattern).Count;
         var cursors = Count(@"\bfor\s*\(\s*;\s*lineAt\s*<\s*call\.Index\s*;\s*lineAt\s*\+\+\s*\)");
-        var resets = Count(@"\blineAt\s*(?:[-+]?=(?!=)|--)");
+        var resets = Count(@"\blineAt\s*(?:[-+*/%&|^]?=(?!=)|<<=|>>=|--)|--\s*lineAt\b|\b(?:ref|out)\s+lineAt\b")
+            + Count(@"(?<!\bvar\s*)\(\s*(?:[^()=;{}]*,\s*)?lineAt\s*(?:,[^()=;{}]*)?\)\s*=(?![=>])");
         var recounts = Count(@"\b(?:Take|Substring|AsSpan)\s*\(\s*(?:0\s*,\s*)?call\.Index\b|\.\.\s*call\.Index\s*\]");
         return member.Length == 0 ? "no CheckCalls member"
             : (cursors == 1 ? "" : N(cursors) + " line cursor loops in CheckCalls, not one; ")
@@ -1304,6 +1304,10 @@ internal static class RevitCommandDeadlineTests
     // call it), and the stripped file holds one comment walk (lines[start - 1]), CommentOver's own.
     // P1-66: FormatClauseCaller calls CommentOver exactly once for the 'intentional' comment: its calls outside its
     // TailPointerProblems local function (the P1-61 pointer read, itself exactly one call) are one.
+    // P1-69: the count subtracts every static local function of FormatClauseCaller, not only TailPointerProblems: its
+    // calls outside them all (OutsideLocalFunctions) are one, so a call in another local function is not the
+    // 'intentional' read and that read moved into a local function is flagged (planted); TailPointerProblems itself
+    // still reads through exactly one call. P1-68 added no CommentOver call, so the count stays one.
     const string CommentWalk = @"\blines\s*\[\s*start\s*-\s*1\s*\]";
     static string CommentReaderProblems(string source)
     {
@@ -1317,9 +1321,29 @@ internal static class RevitCommandDeadlineTests
             : (System.Text.RegularExpressions.Regex.Matches(stated, @"\bCommentOver\s*\(").Count == 2 ? "" : "StatedCommentProblems does not call CommentOver twice; ")
                 + (walks ? "StatedCommentProblems walks the comment lines itself (lines[start - 1]); " : "")
                 + (Readers("static string WindowsPositionProblem(") == 1 ? "" : "WindowsPositionProblem does not read its comment through one CommentOver call; ")
-                + (Readers("static void FormatClauseCaller(") - Readers("static string TailPointerProblems(") == 1 && Readers("static string TailPointerProblems(") == 1
-                    ? "" : "FormatClauseCaller does not read the 'intentional' comment through exactly one CommentOver call (its TailPointerProblems local function through one more); ")
+                + (System.Text.RegularExpressions.Regex.Matches(OutsideLocalFunctions(MemberText(code, "static void FormatClauseCaller(")), @"\bCommentOver\s*\(").Count == 1
+                        && Readers("static string TailPointerProblems(") == 1
+                    ? "" : "FormatClauseCaller does not read the 'intentional' comment through exactly one CommentOver call outside its local functions (its TailPointerProblems local function through one more); ")
                 + (fileWalks == 1 && ownWalk ? "" : N(fileWalks) + " comment walks (lines[start - 1]) in the file, not CommentOver's one");
+    }
+
+    // P1-69: member (stripped code) with every static local function declared in its block removed, each by its
+    // MemberText (a nested one goes with its parent): the code the member runs itself. A local function here is a
+    // 'static' declaration after a statement boundary ('{', '}' or ';') whose return type holds no '(', '=', ';' or
+    // brace; a non-static local function or one returning a tuple is not removed, so its calls count as the member's
+    // own (fail closed).
+    static string OutsideLocalFunctions(string member)
+    {
+        var open = member.IndexOf('{');
+        if (open < 0) return member;
+        var rest = member;
+        foreach (System.Text.RegularExpressions.Match local in System.Text.RegularExpressions.Regex.Matches(member[open..], @"(?<=[;{}]\s*)static\s+[^;{}=()]*?\b\w+\s*\("))
+        {
+            var text = MemberText(rest[open..], local.Value);
+            var at = text.Length == 0 ? -1 : rest.IndexOf(text, open, StringComparison.Ordinal);
+            if (at >= 0) rest = rest.Remove(at, text.Length);
+        }
+        return rest;
     }
 
     // P1-62: a hard-coded 80 in a stripped member: the whole number 80 (no letter, digit, '_' or '.' before it, no
@@ -1815,10 +1839,12 @@ internal static class RevitCommandDeadlineTests
             ("a generic comma", "check(Pick<int, string>(1) == 1, \"P1-53 summary self-test: g\", AnnotationSafe(Map<string, List<int>>(d)));\n", "\"P1-53 summary self-test: g\""),
             ("an interpolation alignment", "check($\"{x,5}\" == s, \"P1-53 summary self-test: a\", AnnotationSafe($\"{y,-3}|{f(a, b),4:N2}\"));\n", "\"P1-53 summary self-test: a\""),
             ("a comparison pair (a<b, n, c>d)", "check(a<b, n, c>d);\n", "n"),
-            // P1-66: the hole ending a nested literal before its alignment splits now; a nested literal holding a quote
-            // of its own is the stated limit, still reported; a literal argument read by member access still separates.
+            // P1-66: the hole ending a nested literal before its alignment splits now; a literal argument read by member
+            // access still separates.
+            // P1-69: a nested literal holding a quote of its own (the P1-66 stated limit) splits too (AlignmentComma
+            // reads the argument with the scanner's literal bounds).
             ("a hole ending a nested literal before its alignment", "check(ok, $\"n {\"x\".Length,5}\", d);\n", "$\"n {\"x\".Length,5}\""),
-            ("a hole whose nested literal holds a quote of its own", "check(ok, $\"n {\"a\\\"b\".Length,5}\", d);\n", ""),
+            ("a hole whose nested literal holds a quote of its own", "check(ok, $\"n {\"a\\\"b\".Length,5}\", d);\n", "$\"n {\"a\\\"b\".Length,5}\""),
             ("a literal argument read by member access", "check(ok, \"s\".Length, d);\n", "\"s\".Length"),
             ("an unclosed call", "check(ok, \"n\", d;\n", ""),
         };
@@ -1887,6 +1913,63 @@ internal static class RevitCommandDeadlineTests
             secondReader == self ? "copy not planted" : CommentReaderProblems(secondReader));
         var p166Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-66");
         check(p166Header.Length == 0, "P1-66 stated pins: the file header has a '//   P1-66: ' line", p166Header);
+
+        // ---- P1-69: details pin follow-ups ----
+        // AlignmentComma reads the argument before a ',' with the scanner's own literal bounds: a nested literal holding
+        // a doubled quote, a raw nested literal holding a quote and a char literal of a quote in a hole split into three
+        // arguments, and so does a hole whose nested literal ends right at its alignment ({"x",5}). A literal argument
+        // holding an escaped or doubled quote before a separator still separates (controls). Planted copies.
+        var p169Splits = new (string Label, string Source, string Name)[]
+        {
+            ("a nested verbatim literal holding a doubled quote", "check(ok, $\"n {@\"a\"\"b\".Length,5}\", d);\n", "$\"n {@\"a\"\"b\".Length,5}\""),
+            ("a raw nested literal holding a quote", "check(ok, $\"n {\"\"\"a\"b\"\"\".Length,5}\", d);\n", "$\"n {\"\"\"a\"b\"\"\".Length,5}\""),
+            ("a char literal of a quote in the hole", "check(ok, $\"n {'\"'.ToString(),5}\", d);\n", "$\"n {'\"'.ToString(),5}\""),
+            ("a nested literal right before the alignment comma", "check(ok, $\"n {\"x\",5}\", d);\n", "$\"n {\"x\",5}\""),
+            ("a literal argument holding an escaped quote (control)", "check(ok, \"a\\\"b\", d);\n", "\"a\\\"b\""),
+            ("a verbatim argument holding a doubled quote (control)", "check(ok, @\"a\"\"b\", d);\n", "@\"a\"\"b\""),
+        };
+        foreach (var (p169Label, p169Source, p169Name) in p169Splits)
+        {
+            var p169Split = CheckCalls(p169Source);
+            var p169Problems = CheckCallProblems(p169Source);
+            check(p169Split.Count == 1 && p169Split[0].Text.Length == 3 && p169Split[0].Text[1] == p169Name && p169Problems.Length == 0,
+                "P1-69 check call split self-test: " + p169Label + " splits into three arguments",
+                AnnotationSafe(string.Join(" | ", p169Split.Select(call => string.Join(" ,, ", call.Text))) + " | " + p169Problems));
+        }
+
+        // LinePassProblems reads a fixed cursor shape: the cursor is named lineAt and declared once with line
+        // (var (lineAt, line) = (0, 1);); a renamed cursor fails closed (no lineAt loop is found), and every other
+        // assignment of lineAt is a reset, a tuple deconstruction ((lineAt, line) = (0, 1)) and a prefix decrement
+        // included. Planted copies, all red.
+        var plantedCursors = new (string Label, string Source)[]
+        {
+            ("a renamed cursor", self.Replace("var (lineAt, line) = " + "(0, 1);", "var (at, line) = " + "(0, 1);", StringComparison.Ordinal)
+                .Replace(LineCursor, "for (; at < call.Index; " + "at++) if (mask[at] == '\\n') line++;", StringComparison.Ordinal)),
+            ("a tuple reset before each call", self.Replace(LineCursor, "(lineAt, line) = " + "(0, 1);\n            " + LineCursor, StringComparison.Ordinal)),
+            ("a tuple reset with the cursor second", self.Replace(LineCursor, "(line, lineAt) = " + "(1, 0);\n            " + LineCursor, StringComparison.Ordinal)),
+            ("a prefix decrement before each call", self.Replace(LineCursor, "--lineAt; " + LineCursor, StringComparison.Ordinal)),
+        };
+        foreach (var (cursorLabel, cursorSource) in plantedCursors)
+            check(cursorSource != self && LinePassProblems(cursorSource).Length > 0,
+                "P1-69 check call lines planted self-test: " + cursorLabel + " is flagged",
+                cursorSource == self ? "copy not planted" : LinePassProblems(cursorSource));
+
+        // The 'intentional' read is counted outside every static local function of FormatClauseCaller, not only outside
+        // TailPointerProblems: a CommentOver call planted in another local function (CannotBuildProblems) is not the
+        // 'intentional' read (not flagged), and the 'intentional' read moved into a new local function is flagged (no
+        // read is left outside them).
+        var strayReader = self.Replace("var blocks = new " + "List<string>();",
+            "var blocks = new " + "List<string>();\n            var stray = CommentOver(" + "source, \"x\");", StringComparison.Ordinal);
+        var movedReader = self.Replace("var above = CommentOver(scan, " + "GlobalProbe, whole: true);",
+            "static string Above(string text) => CommentOver(" + "text, GlobalProbe, whole: true);\n        var above = Above(scan);", StringComparison.Ordinal);
+        check(strayReader != self && !CommentReaderProblems(strayReader).Contains("FormatClauseCaller", StringComparison.Ordinal),
+            "P1-69 comment reader planted self-test: a CommentOver call in another local function of FormatClauseCaller is not the 'intentional' read",
+            strayReader == self ? "copy not planted" : CommentReaderProblems(strayReader));
+        check(movedReader != self && CommentReaderProblems(movedReader).Contains("FormatClauseCaller", StringComparison.Ordinal),
+            "P1-69 comment reader planted self-test: the 'intentional' read moved into a local function of FormatClauseCaller is flagged",
+            movedReader == self ? "copy not planted" : CommentReaderProblems(movedReader));
+        var p169Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-69");
+        check(p169Header.Length == 0, "P1-69 stated pins: the file header has a '//   P1-69: ' line", p169Header);
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
