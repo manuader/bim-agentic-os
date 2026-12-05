@@ -3175,6 +3175,9 @@ internal static class RevitCommandDeadlineTests
     // are checks here and sub-checks of the tail entry again, not entries: the pin stays 11 (CallChainSelfTests 12), and
     // no CommentOver call is added (the P1-66 count is unchanged). CommentOver's '//'-only scope stays stated (the P1-64
     // block-comment pointer plant is unchanged): it is the shared reader of the P1-53..P1-62 pins, outside this caller.
+    // P1-71: per-sentence parentheses, the bare '//' or '*' block split, the trailing-comment reading of directlyAbove,
+    // FormatColon's verbatim and nested raw limit and the control wording are checks here and sub-checks of the tail
+    // entry, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
     static void FormatClauseCaller(string scan, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
@@ -3208,7 +3211,10 @@ internal static class RevitCommandDeadlineTests
         // P1-68: the clause stays in its own comment block (CommentLines: the lines of a block joined by a space, blocks
         // by a '\n' that bounds both walks), and its start is read forward from the block start: an unmatched ')' opens
         // no group and is skipped, so a stray ')' never carries the clause back over a sentence end or into an earlier
-        // block (planted copies). Stated limit: an unclosed '(' and a later stray ')' in one block pair up as a group.
+        // block (planted copies).
+        // P1-71: parentheses are matched per sentence: a sentence end at any depth closes every open group on the walk
+        // back and ends the clause on the walk forward, so an unclosed '(' and a later stray ')' pair up as a group only
+        // inside one sentence (stated limit, planted), never across a sentence end of the block (planted copies).
         static string CannotBuildProblems(string source)
         {
             var blocks = new List<string>();
@@ -3235,7 +3241,7 @@ internal static class RevitCommandDeadlineTests
                     var c = comments[k];
                     if (c == '(') groups.Push(k);
                     else if (c == ')') { if (groups.Count > 0) groups.Pop(); }
-                    else if (groups.Count == 0 && SentenceEnd(comments, k)) sentence = k + 1;
+                    else if (SentenceEnd(comments, k)) { sentence = k + 1; groups.Clear(); }
                 }
                 var open = groups.Count > 0 ? groups.Peek() : sentence;
                 for (var k = at; k < blockEnd; k++)
@@ -3247,7 +3253,7 @@ internal static class RevitCommandDeadlineTests
                         if (depth == 0) { close = k + 1; break; }
                         depth--;
                     }
-                    else if (depth == 0 && SentenceEnd(comments, k)) { close = k; break; }
+                    else if (SentenceEnd(comments, k)) { close = k; break; }
                 }
                 var clause = comments[open..close].Trim();
                 if (!clause.Contains("reasoned", StringComparison.Ordinal) || !clause.Contains("P10-61 measured", StringComparison.Ordinal) || !clause.Contains("$$ only", StringComparison.Ordinal))
