@@ -1425,11 +1425,11 @@ try {
     # P7-77: the call-site guard of the paragraph name as one function (self-tested on a planted one-id list): Cited is
     # Get-P775CitedId of the header list, Name the prefix plus the cited id's number (the prefix plus '?' when there is
     # none, so the paragraph check fails too) and Failure the named P7-75 failure for a list of fewer than two ids, else
-    # $null.
+    # $null. P7-79: the failure text names the list it was given ($Ids), not $p751HeaderIds (self-tested on 'P7-39').
     function Get-P777ParagraphName([string]$Ids, [string]$Prefix) {
         $cited = Get-P775CitedId $Ids
         $name = "$($Prefix)?"
-        $failure = "P7-75: `$p751HeaderIds lists fewer than two ids ('$Ids'), so no id names the contract paragraph"
+        $failure = "P7-75: the header list '$Ids' holds fewer than two ids, so no id names the contract paragraph"
         if ($null -ne $cited) { $name = "$Prefix$($cited.Substring('P7-'.Length))"; $failure = $null }
         [pscustomobject]@{ Cited = $cited; Name = $name; Failure = $failure }
     }
@@ -1449,13 +1449,14 @@ try {
     }
     # P7-77: the names the none-left read looks for, read from the limit run itself instead of a second list: the
     # variables its direct assignment statements write (a $variable: drive target read as the plain name), sorted and
-    # unique; none for a $null run (self-tested on a planted run).
+    # unique; none for a $null run (self-tested on a planted run). P7-79: each direct assignment's targets are read with
+    # Get-P765Targets, so typed ([int]$c =) and multiple ($b, $a =) targets are read too (self-tested). Stated limits
+    # (self-tested): a name filled only by -OutVariable is not read (no assignment statement), nor a write inside a dot
+    # block or other nested block of the run (direct statements only).
     function Get-P777RunNames([Management.Automation.Language.ScriptBlockAst]$Run) {
         if ($null -eq $Run) { return @() }
         $names = foreach ($statement in $Run.EndBlock.Statements) {
-            if ($statement -is [Management.Automation.Language.AssignmentStatementAst] -and $statement.Left -is [Management.Automation.Language.VariableExpressionAst]) {
-                $statement.Left.VariablePath.UserPath -replace '^variable:', ''
-            }
+            if ($statement -is [Management.Automation.Language.AssignmentStatementAst]) { Get-P765Targets $statement }
         }
         @($names | Sort-Object -Unique)
     }
@@ -2517,7 +2518,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'C59087D61D1C738722FCC0715426B5B044F689ED3A4F08253E17B56AA2BC892D'; $p751ParagraphLength = 15219
+                    $p751ParagraphSha = 'B6A9F2ED1FE0B765F9294E00B58009597B44B06274B5EF2C3CAD240CE1570395'; $p751ParagraphLength = 16355
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
