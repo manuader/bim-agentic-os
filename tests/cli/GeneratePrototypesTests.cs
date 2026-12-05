@@ -131,6 +131,9 @@ using Bim.Generative;
 //      P7-78: a [GeneratedRegex] helper call (StopRegex().Match) reds the bullet-stop pin; a statement sharing its clause
 //      with another is removed alone (the other still read); the P7-76 entry moved before P7-74, or aq. before ap., fails;
 //      the note above CommentAbove says a statement above a blank line is not read (P7-76's reading, not its row's).
+//      P7-80: the P7-78 above-blank-line sentence reds removed alone; StopRegex() plants in the not-found and last
+//      branches red the bullet-stop pin, one called with arguments is not seen (pinned); the order plants move an entry
+//      with its continuation lines; each statement occurs once in its block; the authoritative removal plant is stated.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4470,6 +4473,12 @@ internal static class GeneratePrototypesTests
     //       alone and the other is still read (planted); copies with the P7-76 header entry moved before P7-74 and aq.
     //       moved before ap. fail EntryOrder naming the moved entry (planted); the note above CommentAbove says a statement
     //       above a blank line is not read (P7-76's moved above reading, not its row's moved below); both lists name P7-78.
+    //   P7-80:
+    //   as. the P7-78 above-blank-line sentence reds on a copy removing only its sentence (planted); StopRegex() plants
+    //       in the not-found and last branches red the bullet-stop pin and one called with arguments passes it (not seen,
+    //       pinned); copies moving the P7-78 header entry before P7-76 and ar. before aq. with their continuation lines
+    //       fail EntryOrder (planted); each statement occurs once in its block (a doubled one counts 2); the shared-clause
+    //       self-test's Contains reading and the authoritative removal plant are stated; both lists name P7-80.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5817,8 +5826,13 @@ internal static class GeneratePrototypesTests
                 "P7-80 bullet-stop pin self-test: " + p780gLabel + " " + (p780gPasses ? "passes" : "fails") + " the pin ("
                 + p780gInline + ")", p780gDetail);
         }
-        // P7-80: the order plants move an entry with all its lines (EntryMovedBefore: the entry line and the continuation
-        // lines after it, as one run, put before another entry), not its first line alone.
+        // P7-80: the order plants move an entry with its continuation lines (EntryMovedBefore: the entry line and the lines
+        // after it, as one run, put before another entry). Which removal plant is authoritative:
+        // the P7-78 one-statement plant is authoritative for a clause holding two statements;
+        // the P7-76 whole-clause plant is authoritative for every other statement. Stated, not reworked:
+        // the shared-clause self-test reads the planted block with Contains, not each statement's own Check;
+        // it is the same block read (CommentAbove) and test (Contains) as those checks, not a call of them. Pinned below:
+        // each statement occurs once in its block, so StatementRemoved's replace takes out that statement alone.
         static (string[] Lines, int Length) EntryMovedBefore(string[] lines, string moved, string before,
             Func<string, bool> continues)
         {
