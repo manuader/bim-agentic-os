@@ -958,18 +958,6 @@ internal static class TwiceReadToolTests
                 Check(RealProbeProblems(cliSource).Length == 0,
                     "P5-58: SkillListTests.cs section 16's real-process probe comment states id 0's Win32Exception as .NET's own access-denied (not an OS refusal), labels the Unix reason REASONED with its runtime source, and the Windows scan is bounded by RealScanBound | "
                     + RealProbeProblems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
-                var realPlants = new (string Label, string From, string To)[]
-                {
-                    ("id 0 called an OS refusal again", ".NET itself", "the OS"),
-                    ("the Unix reason without its runtime source", "ProcessWaitState.Unix.cs", "the runtime"),
-                    ("the Windows scan unbounded", ".Take(RealScanBound)", ""),
-                };
-                foreach (var (label, plantFrom, plantTo) in realPlants)
-                {
-                    var planted = cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
-                    Check(planted != cliSource && RealProbeProblems(planted).Length > 0,
-                        "P5-58 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged | " + RealProbeProblems(planted));
-                }
                 // P5-58: each P5-52 pin red on its own: one planted copy per pin breaks that pin only; the pin must fail on
                 // it and the other four must still pass (so a red of one is not hidden behind, or caused by, another).
                 var pins = new (string Name, Func<string, string, bool> Pinned)[]
@@ -984,15 +972,30 @@ internal static class TwiceReadToolTests
                 // P5-60: ANCHORS (one place): every exact text a pinPlants copy replaces is listed in pinAnchors (the pin it
                 // breaks, whether it is planted in this file instead of SkillListTests.cs, the anchor and its replacement);
                 // pinPlants is built from this list only, and a P5-60 check below requires each anchor exactly once.
-                var pinAnchors = new (string Pin, bool InHere, string From, string To)[]
+                // P5-62: the P5-58 real-probe plants are rows here too (Gate P5-58, Pin their label), so realPlants is built
+                // from this list and the exactly-once check covers their anchors. Their Unix plant removes the REASONED
+                // label: the bare file name ProcessWaitState.Unix.cs occurs twice since P5-60 (the REASONED sentence and the
+                // dotnet/runtime path), so no single exact anchor removes it, and the old replace-every-occurrence plant
+                // cannot be counted once.
+                var pinAnchors = new (string Gate, string Pin, bool InHere, string From, string To)[]
                 {
-                    ("flake history", false, "test-puente-modelado 409 (46604519946)", "test-puente-modelado 409 (46604519947)"),
-                    ("PlantedPid", false, "ChildGone(Planted" + "Pid, _ => throw new ArgumentException", "ChildGone(killed.Pid, _ => throw new ArgumentException"),
-                    ("real path", false, "UNOBSERVABLE (stated, " + "P5-52)", "UNOBSERVABLE (P5-52)"),
-                    ("oracle 16", false, "//      named constant Planted" + "Pid; the real-process", "//      named constant; the real-process"),
-                    ("finders", true, selectionAnchor, selectionAnchor + "                    _ = source.Split('\\n');\n"),
+                    ("P5-52", "flake history", false, "test-puente-modelado 409 (46604519946)", "test-puente-modelado 409 (46604519947)"),
+                    ("P5-52", "PlantedPid", false, "ChildGone(Planted" + "Pid, _ => throw new ArgumentException", "ChildGone(killed.Pid, _ => throw new ArgumentException"),
+                    ("P5-52", "real path", false, "UNOBSERVABLE (stated, " + "P5-52)", "UNOBSERVABLE (P5-52)"),
+                    ("P5-52", "oracle 16", false, "//      named constant Planted" + "Pid; the real-process", "//      named constant; the real-process"),
+                    ("P5-52", "finders", true, selectionAnchor, selectionAnchor + "                    _ = source.Split('\\n');\n"),
+                    ("P5-58", "id 0 called an OS refusal again", false, ".NET itself", "the OS"),
+                    ("P5-58", "the Unix reason unlabelled REASONED", false, "REASONED (P5-58)", "(P5-58)"),
+                    ("P5-58", "the Windows scan unbounded", false, ".Take(RealScanBound)", ""),
                 };
-                var pinPlants = pinAnchors.Select(anchor => (anchor.Pin,
+                var realPlants = pinAnchors.Where(anchor => anchor.Gate == "P5-58").Select(anchor => (Label: anchor.Pin, anchor.From, anchor.To)).ToArray();
+                foreach (var (label, plantFrom, plantTo) in realPlants)
+                {
+                    var planted = cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    Check(planted != cliSource && RealProbeProblems(planted).Length > 0,
+                        "P5-58 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged | " + RealProbeProblems(planted));
+                }
+                var pinPlants = pinAnchors.Where(anchor => anchor.Gate == "P5-52").Select(anchor => (anchor.Pin,
                     Cli: anchor.InHere ? cliSource : cliSource.Replace(anchor.From, anchor.To, StringComparison.Ordinal),
                     Here: anchor.InHere ? hereText.Replace(anchor.From, anchor.To, StringComparison.Ordinal) : hereText)).ToArray();
                 foreach (var (pin, plantedCli, plantedHere) in pinPlants)
