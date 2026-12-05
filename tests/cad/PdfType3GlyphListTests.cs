@@ -1224,8 +1224,7 @@ internal static class PdfType3GlyphListTests
                 var p665Results = new List<string>();
                 foreach (var (form, baseSource) in new[] { ("as is", selfSource), ("reindented", reindented) })
                 {
-                    var plantedSource = baseSource.Replace(lastLineStrip, "{ kept[k] = " + call + "; break; }",
-                        StringComparison.Ordinal);
+                    var plantedSource = ReplaceFirst(baseSource, lastLineStrip, "{ kept[k] = " + call + "; break; }");
                     var baseCode = CodePins.StripCommentsAndLiterals(baseSource);
                     var plantedCode = plantedSource is null ? baseCode : CodePins.StripCommentsAndLiterals(plantedSource);
                     var left = plantedSource is null ? -1 : Occurrences(plantedSource, lastLineStrip);
@@ -1413,7 +1412,7 @@ internal static class PdfType3GlyphListTests
             {
                 var head = System.Text.RegularExpressions.Regex.Match(text,
                     @"(?m)^[ \t]*static string\[\] StripLines\(");
-                var kept = head.Success ? text.Split('\n') : Array.Empty<string>();
+                var kept = head.Success ? StripLines(text, out _) : Array.Empty<string>();
                 var (open, close, depth) = (-1, -1, 0);
                 for (var k = head.Success ? text[..head.Index].Count(c => c == '\n') : 0; k < kept.Length && close < 0; k++)
                 {
