@@ -2903,3 +2903,6 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 - 2026-12-05T01:30:35Z integration 6b1b8623 CI 47458323952 success (9/9, first attempt) → main fast-forwarded (a9a18447..6b1b8623). P6-76, P4-60, P10-90 ✅; new P6-78, P4-61, P10-92. Progress 606/626 (96.8 %). Worktrees retired by workers (branches relay360-* on origin).
 - CLOSE a) 3 tasks merged b) **subagents in flight: 0** c) session doc + HANDOFF on main d) STATUS updated, OWNER-TODO: relay360 note (no new required action) e) LOCK released 2026-12-05T01:30:35Z.
 **NEXT STEP:** next relay: oldest-touched phases first — P3-74 or P3-75, P7-77 or P7-78, one of P1-68/P1-69/P1-70 (relay358 phases 3/7/1; P1 items serialize on RevitCommandDeadlineTests.cs; P7-77 owns test-package.ps1 so P4-61 must not run with it); then P5-62/P5-63, P2-67, P10-91 (relay359); then P6-77/P6-78, P4-61, P10-92 (relay360). PowerShell plants that shadow a variable must use Set-Variable, not '$x = $null' (P4-60: an assignment plant counts in the AST). Workers ran 45-62 min; review ~2.5 min; integration CI ~29 min. No dotnet/pwsh locally. ADR0010/ADR0011 await the owner. Phase 8 remaining is 🔒 Blender.
+
+## Relay361
+- 2026-12-05T01:52:58Z lock taken (session_014pxpsTJAfeEjNSwK8r5CCG relay361; was FREE, relay360 released 2026-12-05T01:30:35Z)
