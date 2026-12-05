@@ -152,6 +152,9 @@
 # P4-58: the header lists P4-57 and its paragraph; the P4-56 paragraph names the full P4-54 catch label; the catch labels the
 # executed-catch checks read are derived from the catch AST ($p458LabelOf: the Add text before its first nested expression);
 # the P4-55 planted-throw check is folded into the P4-56 runs; $p457Run with an id no try catches gives 'tries 0'.
+# P4-59: the header lists P4-58 and its paragraph; the P4-56 wording check reads only the P4-56 paragraph ($p458Lead through
+# Get-P447Paragraph, AST-pinned); the P4-58 self-tests have their own try; a format-operator or concatenation Add argument
+# gives no derived label (a stated limit, pinned by planted cases).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4723,7 +4726,8 @@ try {
             # static text of its one $failures.Add argument (an expandable string) before its first nested expression (P4-59:
             # NestedExpressions, a $(...) subexpression or a $variable); '' when there is not exactly one such try, Add call or
             # nested expression. P4-59: a format-operator (-f) or concatenation (+) Add argument is not an expandable string
-            # (the string is a nested expression of that operator), so it gives '' (a stated limit, pinned by planted cases).
+            # (P4-60: the string is an operand of that binary expression), so it gives '' (a stated limit, pinned by planted
+            # cases).
             $p458LabelOf = { param($Ast, [string]$Id)
                 $tries = @(& $p457TriesOf $Ast $Id)
                 if ($tries.Count -ne 1) { return '' }
@@ -4774,7 +4778,8 @@ try {
         } catch { $failures.Add("P4-56 executed catch/planted copy self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-59: the P4-58 self-tests have their own try (a throw in them is a P4-58 failure, not a P4-56 one; its catch label
         # is derived like the P4-54 and P4-56 ones). They use $p457Ast, $p457TriesOf, $p458LabelOf and $p457Run of the P4-56
-        # try (the same script scope; when that try threw first they are missing and this try fails under its own label).
+        # try (the same script scope; when that try threw first they are missing and this try fails under its own label;
+        # P4-60: pinned by a throw planted in the P4-56 try before $p458LabelOf is assigned, run with this try).
         try {
             # P4-58 self-test: the derived label of planted catches (one try each): the static prefix before the first nested
             # expression; no nested expression, no labelled try, or two labelled tries give ''. P4-59: a format-operator or a
@@ -4811,11 +4816,26 @@ try {
             $p459Moved = & $p458WordingOf $p459Planted.ToArray()
             Assert ($p459Moved -ceq 'old True full False') "P4-59 self-test: a planted copy with the old wording in the P4-56 paragraph and the full wording in the P4-57 paragraph: $p459Moved (want old True full False)"
             # P4-59: $p458Lead is assigned once, from one Get-P447Paragraph call naming 'P4-56' (the one leading-block
-            # reader; no own token or line reader); a mutant naming another paragraph is caught.
+            # reader; no own token or line reader); a mutant naming another paragraph is caught. P4-60: 'P4-56' must bind to
+            # Get-P447Paragraph's Id parameter ($p460IdArg: the -Id argument, else the second positional argument, or the
+            # first when -Lines is named; an abbreviated parameter name is not resolved, so it does not count).
+            $p460IdArg = { param($Cmd)
+                $elements = @($Cmd.CommandElements | Select-Object -Skip 1)
+                $named = @{}; $positional = @()
+                for ($i = 0; $i -lt $elements.Count; $i++) {
+                    if ($elements[$i] -is [Management.Automation.Language.CommandParameterAst]) {
+                        if ($null -ne $elements[$i].Argument) { $named[$elements[$i].ParameterName] = $elements[$i].Argument }
+                        elseif ($i + 1 -lt $elements.Count) { $named[$elements[$i].ParameterName] = $elements[$i + 1]; $i++ }
+                    } else { $positional += $elements[$i] }
+                }
+                $idIndex = if ($named.ContainsKey('Lines')) { 0 } else { 1 }
+                $id = if ($named.ContainsKey('Id')) { $named['Id'] } elseif ($positional.Count -gt $idIndex) { $positional[$idIndex] } else { $null }
+                if ($id -is [Management.Automation.Language.StringConstantExpressionAst]) { $id.Value } else { '' }
+            }
             $p459LeadOf = { param($Ast)
                 $assigned = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p458Lead' }, $true))
-                $through = @($assigned | Where-Object { @($_.Right.FindAll({ param($m) $m -is [Management.Automation.Language.CommandAst] -and $m.GetCommandName() -ceq 'Get-P447Paragraph' -and @($m.CommandElements | Where-Object { $_ -is [Management.Automation.Language.StringConstantExpressionAst] -and $_.Value -ceq 'P4-56' }).Count -eq 1 }, $true)).Count -eq 1 }).Count
-                "assigned $($assigned.Count) through Get-P447Paragraph P4-56 $through"
+                $through = @($assigned | Where-Object { @($_.Right.FindAll({ param($m) $m -is [Management.Automation.Language.CommandAst] -and $m.GetCommandName() -ceq 'Get-P447Paragraph' -and (& $p460IdArg $m) -ceq 'P4-56' }, $true)).Count -eq 1 }).Count
+                "assigned $($assigned.Count) through Get-P447Paragraph Id P4-56 $through"
             }
             $p459Lead = & $p459LeadOf $p457Ast
             Assert ($p459Lead -ceq 'assigned 1 through Get-P447Paragraph Id P4-56 1') "P4-59/P4-60: `$p458Lead reads the P4-56 paragraph through Get-P447Paragraph ('P4-56' bound to its Id parameter): $p459Lead (want assigned 1 through Get-P447Paragraph Id P4-56 1)"
@@ -4867,7 +4887,8 @@ try {
             Assert ($p460Old -cmatch '^assigned 1 lines [1-9]\d* operand False nested True$') "P4-60 self-test: a mutant whose `$p458LabelOf comment has the old nested-expression wording: $p460Old (want assigned 1 lines <n> operand False nested True)"
             # P4-60: the dependency of this try on the P4-56 try, pinned: a throw planted in the P4-56 try just before the one
             # $p458LabelOf assignment, run with this try of the same planted copy (one scriptblock, a local failure list, and
-            # $p458LabelOf and $p457Run shadowed by $null as in a run where they were never assigned), adds one P4-56 failure
+            # $p458LabelOf and $p457Run shadowed by $null through Set-Variable, as in a run where they were never assigned, so
+            # the one-assignment counts above stay 1), adds one P4-56 failure
             # and one P4-58 failure (& on the missing $p458LabelOf throws in this try), each starting with its derived label.
             $p460Dependency = { param([string]$Message)
                 $assigned = @($p457Ast.FindAll({ param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and $n.Left.VariablePath.UserPath -ceq 'p458LabelOf' }, $true))
@@ -4878,7 +4899,7 @@ try {
                 $ranTries = @(foreach ($id in @('P4-56', 'P4-58')) { & $p457TriesOf $plantedAst $id })
                 $ranText = @($ranTries | ForEach-Object { $_.Extent.Text }) -join "`n"
                 $before = $failures.Count
-                $ran = @(if ($ranTries.Count -eq 2) { & { $failures = [Collections.Generic.List[string]]::new(); $p458LabelOf = $null; $p457Run = $null; & ([scriptblock]::Create($ranText)); $failures } })
+                $ran = @(if ($ranTries.Count -eq 2) { & { $failures = [Collections.Generic.List[string]]::new(); Set-Variable -Name p458LabelOf -Value $null; Set-Variable -Name p457Run -Value $null; & ([scriptblock]::Create($ranText)); $failures } })
                 $labels = @(foreach ($id in @('P4-56', 'P4-58')) { $count = @($ran | Where-Object { "$_".StartsWith($p457Label[$id], [StringComparison]::Ordinal) }).Count; $id + ' ' + $count }) -join ' '
                 return "throws $($throwLines.Count) $(Get-P453ReadBlocks $plantedAst $throwLines); ran $($ranTries.Count) failures $($ran.Count) $labels own added $($failures.Count - $before)"
             }
