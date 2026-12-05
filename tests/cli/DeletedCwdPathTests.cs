@@ -883,6 +883,7 @@ internal static class DeletedCwdPathTests
         PlaceholderWiring85(root, Check);
         PlaceholderWiring87(root, Check);
         PlaceholderWiring89(root, Check);
+        PlaceholderWiring91(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1176,10 +1177,10 @@ internal static class DeletedCwdPathTests
     {
         string Label(string what) => "P10-57 shared self reader: " + what;
         if (SelfSource57(root, Check, Label("WiringComments57")) is not { } source) return;
-        var readers = new[] { "RestoreWiring47", "LockVerbsSelfTest51", "WiringComments55", "WiringComments57", "PlaceholderWiring71", "PlaceholderWiring77", "PlaceholderWiring79", "PlaceholderWiring81", "PlaceholderWiring83", "PlaceholderWiring85", "PlaceholderWiring87", "PlaceholderWiring89" };
+        var readers = new[] { "RestoreWiring47", "LockVerbsSelfTest51", "WiringComments55", "WiringComments57", "PlaceholderWiring71", "PlaceholderWiring77", "PlaceholderWiring79", "PlaceholderWiring81", "PlaceholderWiring83", "PlaceholderWiring85", "PlaceholderWiring87", "PlaceholderWiring89", "PlaceholderWiring91" };
         var own = readers.Where(reader => SelfBody57(source, reader) is var body && (body.Length == 0 || !body.Contains("SelfSource57(root, Check", StringComparison.Ordinal)
             || body.Contains("File.Read" + "AllText(", StringComparison.Ordinal))).ToArray();
-        Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57, PlaceholderWiring71, PlaceholderWiring77, PlaceholderWiring79, PlaceholderWiring81, PlaceholderWiring83, PlaceholderWiring85, PlaceholderWiring87 and PlaceholderWiring89 read this file through SelfSource57 only"), string.Join(", ", own));
+        Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57, PlaceholderWiring71, PlaceholderWiring77, PlaceholderWiring79, PlaceholderWiring81, PlaceholderWiring83, PlaceholderWiring85, PlaceholderWiring87, PlaceholderWiring89 and PlaceholderWiring91 read this file through SelfSource57 only"), string.Join(", ", own));
         var path = "\"tests\", \"cli\", \"Deleted" + "CwdPathTests.cs\"";
         var built = System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(path)).Count;
         Check(built == 1, Label("this file's path is built once (in SelfSource57)"), built.ToString(CultureInfo.InvariantCulture));
@@ -2475,6 +2476,73 @@ internal static class DeletedCwdPathTests
         Check(p41.Contains("PlaceholderWiring89(root, Check);", StringComparison.Ordinal), Label("PlaceholderWiring89 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
 
+    // P10-91: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the refusal list
+    // covers the P10-89 paragraph, Passed89 reads the order of the build and the call and follows plain reassignments, the
+    // PlaceholderWiring87 width window ends at the real Contract47 header comment (so it covers the PlaceholderWiring87
+    // tail), and the comment lines from the PlaceholderWiringProblem71 header to Contract47 are at most 125 columns.
+    static void PlaceholderWiring91(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-91 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring91")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        var unlisted = contract.Replace(" && !BoardPlaceholder69(p89),", ",", StringComparison.Ordinal);
+        Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,
+            Label("PlaceholderWiringProblem71 covers the P10-89 paragraph: a Contract47 body without its refusal is refused"), unlisted == contract ? "not planted" : "accepted");
+        Check(HeaderProblem81(source) is null,
+            Label("each PlaceholderWiringProblem71 header line (P10-75..P10-91) names a method that builds the mutant it describes and passes it on"), HeaderProblem81(source) ?? "");
+        var misnamed = source.Replace("extended to the P10-89 paragraph (planted in PlaceholderWiring" + "91)", "extended to the P10-89 paragraph (planted in PlaceholderWiring" + "89)", StringComparison.Ordinal);
+        Check(misnamed != source && HeaderProblem81(misnamed) is not null,
+            Label("the header P10-91 line is covered: naming PlaceholderWiring89 for the P10-89 coverage plant is refused"), misnamed == source ? "not planted" : "accepted");
+        // Passed89 reads the order and plain reassignments: the PlaceholderWiringProblem71 call must come after the build, a
+        // build by plain reassignment is followed, and so is a plain reassignment that puts back an unchanged copy.
+        var w85 = SelfBody57(source, "PlaceholderWiring85");
+        var build83 = "var unlisted = contract.Replace(" + Q + " && !BoardPlaceholder69(p83)," + Q + ", " + Q + "," + Q + ", StringComparison.Ordinal);";
+        var call83 = "Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,\n            Label(" + Q
+            + "PlaceholderWiringProblem71 covers the P10-83 paragraph: a Contract47 body without its refusal is refused" + Q + "), unlisted == contract ? "
+            + Q + "not planted" + Q + " : " + Q + "accepted" + Q + ");";
+        string InW85(string from, string to) => w85.Length == 0 ? source : source.Replace(w85, w85.Replace(from, to, StringComparison.Ordinal), StringComparison.Ordinal);
+        var plants = new (string Name, string Text, bool Refused)[]
+        {
+            ("calling PlaceholderWiringProblem71 before it builds its P10-83 mutant (the Check call moved above the build)",
+                InW85(build83 + "\n        " + call83, call83 + "\n        " + build83), true),
+            ("putting an unchanged copy back by a plain reassignment (unlisted = contract;) after the build",
+                InW85(build83, build83 + "\n        unlisted = contract;"), true),
+            ("building its P10-83 mutant by a plain reassignment after 'var unlisted = contract;'",
+                InW85(build83, "var unlisted = contract;\n        " + build83["var ".Length..]), false),
+            ("building its P10-83 mutant in a multi-line lambda after a ';' at a line end (stated limit: cut there, fails closed)",
+                InW85(build83, "var unlisted = new Func<string>(() =>\n        {\n            var cut = 0;\n            return " + build83["var unlisted = ".Length..]
+                    + "\n        })();"), true),
+        };
+        foreach (var (name, text, refused) in plants)
+            Check(text != source && (refused
+                    ? (HeaderProblem81(text) ?? "").Contains("which does not pass the mutant the line describes to PlaceholderWiringProblem71", StringComparison.Ordinal)
+                    : HeaderProblem81(text) is null),
+                Label("PlaceholderWiring85 " + name + (refused ? " is refused" : " is accepted") + " (the header P10-85 line names it)"),
+                text == source ? "not planted" : HeaderProblem81(text) ?? "accepted");
+        // The PlaceholderWiring87 width window ends where its 'var end' anchor is first found: the real Contract47 header
+        // comment (a line break before it), not that anchor's own literal inside PlaceholderWiring87.
+        var w87 = SelfBody57(source, "PlaceholderWiring87");
+        var endAt = w87.IndexOf("var end = source.IndexOf(" + Q, StringComparison.Ordinal);
+        var anchor = endAt < 0 ? "" : w87[(endAt + 26)..Math.Max(endAt + 26, w87.IndexOf(Q, endAt + 26, StringComparison.Ordinal))].Replace("\\n", "\n", StringComparison.Ordinal);
+        var end87 = anchor.Length == 0 ? -1 : source.IndexOf(anchor, StringComparison.Ordinal);
+        var at87 = w87.Length == 0 ? -1 : source.IndexOf(w87, StringComparison.Ordinal);
+        var decl = end87 < 0 ? -1 : source.IndexOf("\n    static void Contract47(", end87, StringComparison.Ordinal);
+        Check(anchor.StartsWith("\n    // P10-47: ", StringComparison.Ordinal) && at87 >= 0 && end87 > at87 + w87.Length && decl > end87
+            && source[(end87 + 1)..decl].Split('\n').All(line => line.StartsWith("    //", StringComparison.Ordinal)),
+            Label("the PlaceholderWiring87 width window ends at the real Contract47 header comment and covers the PlaceholderWiring87 tail"),
+            endAt < 0 ? "PlaceholderWiring87 window anchor not found" : "anchor " + anchor.Replace("\n", "\\n", StringComparison.Ordinal) + " found at "
+                + end87.ToString(CultureInfo.InvariantCulture) + ", PlaceholderWiring87 ends at " + (at87 + w87.Length).ToString(CultureInfo.InvariantCulture));
+        // The comment lines from the PlaceholderWiringProblem71 header to the Contract47 header (PlaceholderWiring71 and the
+        // PlaceholderWiring79 header comment held 126 and 127 columns) are at most 125 columns.
+        var first = source.IndexOf("\n    // P10-71: the placeholder refusals in Contract47", StringComparison.Ordinal);
+        var last = source.IndexOf("\n    // P10-47: the contract wording", StringComparison.Ordinal);
+        var wide = first < 0 || last < first ? new[] { "PlaceholderWiringProblem71 or Contract47 header not found" } : source[first..last].Split('\n')
+            .Where(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Length > 125).Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+        Check(wide.Length == 0, Label("the comment lines from the PlaceholderWiringProblem71 header to Contract47 are at most 125 columns"), string.Join(", ", wide));
+        var p41 = SelfBody57(source, "P10_41");
+        Check(p41.Contains("PlaceholderWiring91(root, Check);", StringComparison.Ordinal), Label("PlaceholderWiring91 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
+    }
+
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites
     // its green run and the P10-47 paragraph states the scanner, declaration and wiring results (as the P3-34 paragraph
     // check).
@@ -2514,9 +2582,10 @@ internal static class DeletedCwdPathTests
         // P10-57: the heading pin follows the heading (P10-51 listed P10-47, P10-49 and P10-51; P10-57 adds P10-53, P10-55,
         // P10-57; P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69
         // adds P10-69; P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79;
-        // P10-81 adds P10-81; P10-83 adds P10-83; P10-85 adds P10-85; P10-87 adds P10-87; P10-89 adds P10-89).
-        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, P10-81, P10-83, P10-85, P10-87, P10-89)", StringComparison.Ordinal),
-            "P10-89 contract: the section heading lists P10-47 through P10-89", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
+        // P10-81 adds P10-81; P10-83 adds P10-83; P10-85 adds P10-85; P10-87 adds P10-87; P10-89 adds P10-89; P10-91 adds
+        // P10-91).
+        Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, P10-81, P10-83, P10-85, P10-87, P10-89, P10-91)", StringComparison.Ordinal),
+            "P10-91 contract: the section heading lists P10-47 through P10-91", section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
         Check(p49.Contains("green 45665616001", StringComparison.Ordinal),
@@ -2734,6 +2803,14 @@ internal static class DeletedCwdPathTests
             && p89.Contains("`var spare`", StringComparison.Ordinal) && p89.Contains("`PlaceholderWiring85`", StringComparison.Ordinal) && p89.Contains("125 columns", StringComparison.Ordinal)
             && p89.Contains("Stated limit", StringComparison.Ordinal) && p89.Contains("red 47433759721", StringComparison.Ordinal),
             "P10-89 contract: the P10-89 paragraph states the P10-87 green pin, the static void reader limit, the mutant-to-call check, the PlaceholderWiring85 labels and the Contract47 widths, and cites red 47433759721",
+            section.Length == 0 ? "section not found" : p89.Length == 0 ? "P10-89 paragraph not found" : p89);
+        // P10-91: the P10-89 paragraph cites its green run (no board placeholder in any case or wording;
+        // PlaceholderWiringProblem71 covers it), and its wrapped-comment parenthesis names every wrapped Contract47 block.
+        Check(p89.Contains("green 47437608183", StringComparison.Ordinal) && !BoardPlaceholder69(p89),
+            "P10-91 contract: the P10-89 paragraph cites green 47437608183 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p89.Length == 0 ? "P10-89 paragraph not found" : p89);
+        Check(p89.Contains("(the `Contract47` header comment, the P10-49 block, the P10-57 heading pin comment and the P10-59, P10-63, P10-69, P10-71, P10-75, P10-77, P10-79, P10-81 and P10-83 blocks were 126 to 132 columns)", StringComparison.Ordinal)
+            && !p89.Contains("and the P10-79, P10-81 and P10-83 blocks were 132 columns", StringComparison.Ordinal),
+            "P10-91 contract: the P10-89 paragraph names every wrapped Contract47 comment block (the header comment, P10-49 and P10-57 through P10-83), not only P10-57 and P10-79..P10-83",
             section.Length == 0 ? "section not found" : p89.Length == 0 ? "P10-89 paragraph not found" : p89);
     }
 
