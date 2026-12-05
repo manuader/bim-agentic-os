@@ -136,6 +136,8 @@ using Bim.Core;
 //      P5-62: the runtime citations stay unverified with the unreachable dotnet/runtime repository stated; the observed
 //      id 4 read (run 47370545470) is pinned from tests/mcp as observed (HasExited readable on the runner account, no OS
 //      rule inferred); id 4's probe and the Windows check share one OperatingSystem.IsWindows() block.
+//      P5-64: the Unix reason's REASONED sentence names its runtime file in that sentence itself (checked from
+//      tests/mcp); relay368 tried the runtime tag read again and still found the repository unreachable (stated).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1660,6 +1662,8 @@ internal static class SkillListTests
         // UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable from the P5-62 cloud relay (its GitHub
         // access covers this repository only, with no network access to other repositories), so no release tag v8.0.N
         // matching SDK 8.0.415 was read and the label above stays; a relay that reads them there replaces it.
+        // UNREACHABLE AGAIN (P5-64): relay368 tried again from its cloud session (github.com/dotnet/runtime and the
+        // GitHub API for that repository both answered 403 there), so the tag is still unread and both labels stay.
         // ID 4 (stated, P5-60): the scan above never reaches id 4 on Windows, because id 0 is tried first and .NET's own
         // access-denied for it stops the scan; so id 4 is probed on its own below (Windows only), recorded in the P5-50
         // notice line and not asserted: whether the OS refuses it depends on the runner account's rights.
