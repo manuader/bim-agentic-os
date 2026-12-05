@@ -71,6 +71,8 @@
 # planted leftover); a header list under two ids fails by name; unbraced $global:variable:x and a $using:x plant are self-tested.
 # P7-77: the paragraph cites P7-75 runs; dot-sourced and extra-block copies of the limit run fail the child-scope check; the
 # none-left names come from the run; a right-side $using: read is not counted; the call-site guard is self-tested.
+# P7-79: the paragraph cites P7-77 runs; nested & and inner dot-block runs are planted; run names read typed and multiple
+# targets (an -OutVariable-only name is a stated limit) and are pinned sorted; the guard's failure names its given list.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1240,7 +1242,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1423,11 +1425,11 @@ try {
     # P7-77: the call-site guard of the paragraph name as one function (self-tested on a planted one-id list): Cited is
     # Get-P775CitedId of the header list, Name the prefix plus the cited id's number (the prefix plus '?' when there is
     # none, so the paragraph check fails too) and Failure the named P7-75 failure for a list of fewer than two ids, else
-    # $null.
+    # $null. P7-79: the failure text names the list it was given ($Ids), not $p751HeaderIds (self-tested on 'P7-39').
     function Get-P777ParagraphName([string]$Ids, [string]$Prefix) {
         $cited = Get-P775CitedId $Ids
         $name = "$($Prefix)?"
-        $failure = "P7-75: `$p751HeaderIds lists fewer than two ids ('$Ids'), so no id names the contract paragraph"
+        $failure = "P7-75: the header list '$Ids' holds fewer than two ids, so no id names the contract paragraph"
         if ($null -ne $cited) { $name = "$Prefix$($cited.Substring('P7-'.Length))"; $failure = $null }
         [pscustomobject]@{ Cited = $cited; Name = $name; Failure = $failure }
     }
@@ -1447,13 +1449,14 @@ try {
     }
     # P7-77: the names the none-left read looks for, read from the limit run itself instead of a second list: the
     # variables its direct assignment statements write (a $variable: drive target read as the plain name), sorted and
-    # unique; none for a $null run (self-tested on a planted run).
+    # unique; none for a $null run (self-tested on a planted run). P7-79: each direct assignment's targets are read with
+    # Get-P765Targets, so typed ([int]$c =) and multiple ($b, $a =) targets are read too (self-tested). Stated limits
+    # (self-tested): a name filled only by -OutVariable is not read (no assignment statement), nor a write inside a dot
+    # block or other nested block of the run (direct statements only).
     function Get-P777RunNames([Management.Automation.Language.ScriptBlockAst]$Run) {
         if ($null -eq $Run) { return @() }
         $names = foreach ($statement in $Run.EndBlock.Statements) {
-            if ($statement -is [Management.Automation.Language.AssignmentStatementAst] -and $statement.Left -is [Management.Automation.Language.VariableExpressionAst]) {
-                $statement.Left.VariablePath.UserPath -replace '^variable:', ''
-            }
+            if ($statement -is [Management.Automation.Language.AssignmentStatementAst]) { Get-P765Targets $statement }
         }
         @($names | Sort-Object -Unique)
     }
@@ -2515,7 +2518,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'C59087D61D1C738722FCC0715426B5B044F689ED3A4F08253E17B56AA2BC892D'; $p751ParagraphLength = 15219
+                    $p751ParagraphSha = 'B6A9F2ED1FE0B765F9294E00B58009597B44B06274B5EF2C3CAD240CE1570395'; $p751ParagraphLength = 16355
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2538,6 +2541,10 @@ try {
                     $p777GuardGot = "$($p777One.Name)|$($null -ne $p777One.Failure -and $p777One.Failure.StartsWith('P7-75: ', [StringComparison]::Ordinal))|$($p777Two.Name)|$($null -eq $p777Two.Failure)"
                     $p777GuardWant = "$($p768ParagraphPrefix)?|True|$($p768ParagraphPrefix)39|True"
                     Assert ($p777GuardGot -ceq $p777GuardWant) "P7-77 self-test: the call-site guard on a planted one-id and two-id list reads '$p777GuardGot' (want '$p777GuardWant')"
+                    # P7-79 self-test: the failure text names the list it was given (the planted 'P7-39'), not
+                    # $p751HeaderIds.
+                    $p779GuardWant = "P7-75: the header list 'P7-39' holds fewer than two ids, so no id names the contract paragraph"
+                    Assert ($p777One.Failure -ceq $p779GuardWant) "P7-79 self-test: the guard's failure on a planted one-id list reads '$($p777One.Failure)' (want '$p779GuardWant')"
                     # P7-75 self-test: an empty and a one-id list give no cited id, a two-id list cites the first.
                     $p775Guard = @('', 'P7-39', 'P7-39,P7-41' | ForEach-Object { "$(Get-P775CitedId $_)" }) -join '/'
                     Assert ($p775Guard -ceq '//P7-39') "P7-75 self-test: Get-P775CitedId on an empty, a one-id and a two-id list reads '$p775Guard' (want '//P7-39')"
@@ -2833,8 +2840,8 @@ try {
                         # P7-77 self-test: a $using: read on the right side of another variable's assignment is no write to
                         # the run flag or the decision: the target is the other variable, so neither count moves.
                         foreach ($p777Case in @(
-                                @('a right-side using: read of the run flag', ($p761Decide + $p765Gate + '$p777Copy = $using:p757RunPlanted'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
-                                @('a right-side using: read of the decision', ($p761Decide + $p765Gate + '$p777Copy = $using:p759Skip'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
+                                @('a right-side using: read of the run flag', ($p761Decide + $p765Gate + '$p777Other = $using:p757RunPlanted'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'),
+                                @('a right-side using: read of the decision', ($p761Decide + $p765Gate + '$p777Other = $using:p759Skip'), 'calls 1 gated 1 runs 1 of 1 skips 1 of 1'))) {
                             $p777Got = Get-P761PlantedGate ([Management.Automation.Language.Parser]::ParseInput($p777Case[1], [ref]$null, [ref]$null))
                             Assert ($p777Got -ceq $p777Case[2]) "P7-77 self-test: Get-P761PlantedGate on $($p777Case[0]) reads '$p777Got' (want '$($p777Case[2])')"
                         }
@@ -2860,24 +2867,53 @@ try {
                         if ($null -ne $p777Scope.Run) {
                             $p777Block = $p777Scope.Run.Parent.Extent.Text
                             $p777Call = $p777Scope.Run.Parent.Parent.Extent
-                            foreach ($p777Case in @(
+                            # P7-79: this loop's variable is $p777CopyCase and the planted target of the right-side
+                            # using: loop above is $p777Other, so no name is shared by the two P7-77 loops and the copy.
+                            foreach ($p777CopyCase in @(
                                     @('the unchanged & run', "& $p777Block", 'writes 1 child 1'),
                                     @('a dot-sourced run', ". $p777Block", 'writes 1 child 0'),
                                     @('a run in an extra block', "& { if (`$true) $p777Block }", 'writes 1 child 0'))) {
-                                $p777Copy = $p743Own.Substring(0, $p777Call.StartOffset) + $p777Case[1] + $p743Own.Substring($p777Call.EndOffset)
+                                $p777Copy = $p743Own.Substring(0, $p777Call.StartOffset) + $p777CopyCase[1] + $p743Own.Substring($p777Call.EndOffset)
                                 $p777CopyGot = (Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($p777Copy, [ref]$null, [ref]$null))).Summary
-                                Assert ($p777CopyGot -ceq $p777Case[2]) "P7-77 self-test: a planted copy with $($p777Case[0]) reads '$p777CopyGot' (want '$($p777Case[2])')"
+                                Assert ($p777CopyGot -ceq $p777CopyCase[2]) "P7-77 self-test: a planted copy with $($p777CopyCase[0]) reads '$p777CopyGot' (want '$($p777CopyCase[2])')"
                             }
+                        } else {
+                            # P7-79: the skip is named: with no run found there is no block to copy; the P7-75 check fails.
+                            Write-Host "SKIP P7-77 child-scope copies: the limit run was not found ($($p777Scope.Summary))"
+                        }
+                        # P7-79 self-test: planted runs nested in another & block and holding a dot block. A run nested
+                        # in another & block is still a child scope and reads child 1 (its names are read). A drive write
+                        # inside a dot block of the run lands in the run's child scope, but the fixed depth sees the dot
+                        # and reads child 0 (fails closed, stated). A dot block of the run holding another write keeps
+                        # child 1, and that write is not read as a name (direct statements only; it ends with the run's
+                        # scope; stated).
+                        foreach ($p779Case in @(
+                                @('a run nested in another & block', '& { & { $p779In = 1; $variable:p768Drive = 3 } }', 'writes 1 child 1|p768Drive,p779In'),
+                                @('a drive write in a dot block of the run', '& { . { $variable:p768Drive = 3 } }', 'writes 1 child 0|'),
+                                @('a dot block of the run', '& { . { $p779Dot = 1 }; $variable:p768Drive = 3 }', 'writes 1 child 1|p768Drive'))) {
+                            $p779Scope = Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($p779Case[1], [ref]$null, [ref]$null))
+                            $p779Got = "$($p779Scope.Summary)|$(@(Get-P777RunNames $p779Scope.Run) -join ',')"
+                            Assert ($p779Got -ceq $p779Case[2]) "P7-79 self-test: a planted $($p779Case[0]) reads '$p779Got' (want '$($p779Case[2])')"
                         }
                         # P7-77: the none-left read takes its names from the run (Get-P777RunNames), not from a second list;
                         # the run writes three (count pinned, so a run not found, with no names, fails here and not silently).
                         $p777Names = @(Get-P777RunNames $p777Scope.Run)
                         Assert ($p777Names.Count -eq 3) "P7-77: the none-left read takes its names from the limit run's direct assignments: read '$($p777Names -join ',')' (want 3 names)"
+                        # P7-79: the names themselves are pinned, sorted, not only counted.
+                        $p779Names = $p777Names -join ','
+                        Assert ($p779Names -ceq 'p768Drive,p768Out,p768Ref') "P7-79: the limit run's names read '$p779Names' (want 'p768Drive,p768Out,p768Ref')"
                         # P7-77 self-test: a planted run reads the names of its direct assignments, a drive write as the plain
                         # name; a $null run reads none.
                         $p777PlantRun = (Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput('& { $b = 1; $a = 2; $variable:p768Drive = 3 }', [ref]$null, [ref]$null))).Run
                         $p777PlantNames = "$(@(Get-P777RunNames $p777PlantRun) -join ',')|$(@(Get-P777RunNames $null).Count)"
                         Assert ($p777PlantNames -ceq 'a,b,p768Drive|0') "P7-77 self-test: Get-P777RunNames on a planted run and on none reads '$p777PlantNames' (want 'a,b,p768Drive|0')"
+                        # P7-79 self-test: a typed and a multiple assignment are read (Get-P765Targets); a name filled
+                        # only by -OutVariable is not read (a stated limit: no assignment statement; the limit run also
+                        # assigns p768Out, so its name is read).
+                        $p779Plant = '& { [int]$c = 1; $b, $a = 2, 3; Write-Output 4 -OutVariable p779Only | Out-Null; $variable:p768Drive = 5 }'
+                        $p779PlantRun = (Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($p779Plant, [ref]$null, [ref]$null))).Run
+                        $p779PlantNames = @(Get-P777RunNames $p779PlantRun) -join ','
+                        Assert ($p779PlantNames -ceq 'a,b,c,p768Drive') "P7-79 self-test: Get-P777RunNames on a typed, a multiple and an -OutVariable-only plant reads '$p779PlantNames' (want 'a,b,c,p768Drive')"
                         # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope (since
                         # P7-75 because it runs in a child scope, not by removing them).
                         # P7-75: the none-left read is one scriptblock, also run on a planted leftover below.
