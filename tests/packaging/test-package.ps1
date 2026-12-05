@@ -2506,7 +2506,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'E0A390440FA5CFDC6FD2FFBB7141700967E1D2A643572A1B8BC703095A5D406E'; $p751ParagraphLength = 14133
+                    $p751ParagraphSha = 'C59087D61D1C738722FCC0715426B5B044F689ED3A4F08253E17B56AA2BC892D'; $p751ParagraphLength = 15219
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
