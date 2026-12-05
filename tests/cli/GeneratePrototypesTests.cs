@@ -128,6 +128,9 @@ using Bim.Generative;
 //      P7-76: CommentAbove's failure paths are planted (code line missing, found twice, a statement moved past a blank
 //      line); each statement check reds with only its sentence removed; both lists keep their entries in order; the
 //      bullet-stop pin reds on plants in the first branches and counts Regex as a whole word; the (ak) choice is stated.
+//      P7-78: a [GeneratedRegex] helper call (StopRegex().Match) reds the bullet-stop pin; a statement sharing its clause
+//      with another is removed alone (the other still read); the P7-76 entry moved before P7-74, or aq. before ap., fails;
+//      the note above CommentAbove says a statement above a blank line is not read (P7-76's reading, not its row's).
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4461,6 +4464,12 @@ internal static class GeneratePrototypesTests
     //       header and section lists keep P7-74 after P7-73, ap. after ao. (planted swaps fail); the bullet-stop pin reds
     //       on a BulletStop or Regex planted in the next-anchor or not-found branch and passes noRegexStop; the (ak)
     //       statements' block (the width note above testLines) is stated.
+    //   P7-78:
+    //   ar. the bullet-stop pin reds on a planted [GeneratedRegex] helper call (StopRegex().Match) in the next-anchor
+    //       branch; the blank-line limit and the block end share one clause, so each removal plant takes out its statement
+    //       alone and the other is still read (planted); copies with the P7-76 header entry moved before P7-74 and aq.
+    //       moved before ap. fail EntryOrder naming the moved entry (planted); the note above CommentAbove says a statement
+    //       above a blank line is not read (P7-76's moved above reading, not its row's moved below); both lists name P7-78.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5506,7 +5515,8 @@ internal static class GeneratePrototypesTests
         // line inside its note (away from its code line) is no longer read (P7-76: planted, beside a statement below the
         // blank line, next to its code line, which still is). P7-76: the (ak) block choice: the (ak) statements are read
         // from the width note above testLines, not from the P7-67 (ak) intro comment above readingsBody, since that note
-        // (P7-72's width check and P7-73's statements) is where they are written; the intro comment holds neither.
+        // (P7-72's width check and P7-73's statements) is where they are written; the intro comment holds neither. P7-78:
+        // a statement above a blank line inside its note is not read (P7-76's moved above reading, not its row's moved below).
         static (int From, int At, string Block, string Problem) CommentAbove(string[] lines, string codeStart)
         {
             var at = Array.FindIndex(lines, l => l.TrimStart().StartsWith(codeStart, StringComparison.Ordinal));
@@ -5561,7 +5571,9 @@ internal static class GeneratePrototypesTests
             var lastOnly = System.Text.RegularExpressions.Regex.Matches(body.Value, @":\s*BulletStop\s*\(\s*note\s*,\s*at\s*\)").Count;
             // P7-76: an inline Regex is the whole word Regex (Regex.Match, new Regex(, a qualified ...RegularExpressions.Regex),
             // so an identifier merely containing it (noRegexStop) is not counted; other inline searches are not seen.
-            var inline = System.Text.RegularExpressions.Regex.IsMatch(body.Value, @"\bRegex\b");
+            // P7-78: a [GeneratedRegex] helper call counts too: a call with no arguments of a name ending in Regex
+            // (StopRegex().Match, planted); such a helper called with arguments or named otherwise is not seen.
+            var inline = System.Text.RegularExpressions.Regex.IsMatch(body.Value, @"\bRegex\b|\b\w+Regex\s*\(\s*\)");
             return (body.Success && !inline && calls == 1 && lastOnly == 1, "found " + body.Success + ", inline Regex " + inline
                 + ", BulletStop calls " + calls.ToString(CultureInfo.InvariantCulture) + ", in the last branch " + lastOnly.ToString(CultureInfo.InvariantCulture));
         }
@@ -5708,6 +5720,80 @@ internal static class GeneratePrototypesTests
             if (p776oA >= 0 && p776oB >= 0) (p776oSwapped[p776oA], p776oSwapped[p776oB]) = (p776oSwapped[p776oB], p776oSwapped[p776oA]);
             var p776oProblem = EntryOrder(p776oSwapped, p776oStarts);
             Check(p776oA >= 0 && p776oB >= 0 && p776oProblem.Length > 0, "P7-76 entry-order self-test: " + p776oName + " fails", p776oProblem);
+        }
+        // P7-78: a [GeneratedRegex] helper call (StopRegex().Match) planted in LimitProblems' next-anchor branch fails the
+        // bullet-stop pin: a call with no arguments of a method whose name ends in Regex counts as an inline Regex.
+        {
+            var p778gCode = Mutate(tests, (NextAnchorStop, "? StopRegex().Match(note[at..]).Index"));
+            var (p778gOk, p778gDetail) = p778gCode is null ? (true, "plant not applied") : BulletStopPin(p778gCode);
+            Check(p778gCode is not null && !p778gOk,
+                "P7-78 bullet-stop pin self-test: a [GeneratedRegex] helper call (StopRegex().Match) in the next-anchor branch fails the pin", p778gDetail);
+        }
+        // P7-78: where two statements of one block share one ClauseAround clause (the note above CommentAbove: a blank line
+        // or a code line ends a block, so a statement moved above a blank line ... is no longer read), the removal plant
+        // takes out that statement alone (StatementRemoved), so the clause's other statement is still read there.
+        static string StatementRemoved(string block, string statement) => block.Replace(statement, " ", StringComparison.Ordinal).Trim();
+        const string P778AboveReading = "a statement above a blank line inside its note is not read (P7-76's moved above reading, not its row's moved below)";
+        var p778sStatements = p776sStatements.Append(("the note above CommentAbove", CommentAboveLine, P778AboveReading)).ToArray();
+        var p778sShared = 0;
+        foreach (var (p778sName, p778sLine, p778sStatement) in p778sStatements)
+        {
+            var (p778sFrom, p778sAt, p778sBlock, p778sProblem) = CommentAbove(testLines, p778sLine);
+            var p778sIndex = p778sBlock.IndexOf(p778sStatement, StringComparison.Ordinal);
+            if (p778sProblem.Length > 0 || p778sIndex < 0) continue;
+            var p778sSentence = ClauseAround(p778sBlock, p778sIndex, p778sIndex + p778sStatement.Length);
+            var p778sSharers = p778sStatements.Where(s => s.Item2 == p778sLine && s.Item3 != p778sStatement
+                && p778sSentence.Contains(s.Item3, StringComparison.Ordinal)).Select(s => s.Item3).ToList();
+            if (p778sSharers.Count == 0) continue;
+            p778sShared++;
+            var p778sRest = StatementRemoved(p778sBlock, p778sStatement);
+            var p778sPlanted = new[] { "// " + p778sStatement }.Concat(testLines[..p778sFrom]).Append("        // " + p778sRest)
+                .Concat(testLines[p778sAt..]).ToArray();
+            var (_, _, p778sPlantedBlock, p778sPlantedProblem) = CommentAbove(p778sPlanted, p778sLine);
+            var p778sKept = p778sSharers.All(o => p778sPlantedBlock.Contains(o, StringComparison.Ordinal));
+            Check(p778sPlantedProblem.Length == 0 && !p778sPlantedBlock.Contains(p778sStatement, StringComparison.Ordinal) && p778sKept,
+                "P7-78 shared-clause self-test: " + p778sName + " with only (" + p778sStatement + ") removed fails, the statement sharing its clause ("
+                + string.Join(", ", p778sSharers) + ") still read",
+                "block [" + p778sPlantedBlock + "] " + p778sPlantedProblem + ", sharer kept " + p778sKept);
+        }
+        Check(p778sShared >= 2, "P7-78 the blank-line limit and the block end are found sharing one clause (both removal plants run)",
+            "shared statements " + p778sShared.ToString(CultureInfo.InvariantCulture));
+        // P7-78: the note above CommentAbove says which reading P7-76 pinned: a statement above the blank line is not read.
+        Check(p776kProblem.Length == 0 && p776kNote.Contains(P778AboveReading, StringComparison.Ordinal),
+            "P7-78 the note above CommentAbove states: " + P778AboveReading, p776kProblem);
+        // P7-78: both lists gain the P7-78 entry (and ar.) in order; a copy with the P7-76 header entry moved before P7-74,
+        // or aq. moved before ap., fails EntryOrder naming the moved entry (planted).
+        var p778oLists = new (string Name, string[] Starts)[]
+        {
+            ("the header list", new[] { "//      P7-73:", "//      P7-74:", "//      P7-76:", "//      P7-78:" }),
+            ("the section 16 list", new[] { "    //   P7-73:", "    //   ao. ", "    //   P7-74:", "    //   ap. ", "    //   P7-76:", "    //   aq. ",
+                "    //   P7-78:", "    //   ar. " }),
+        };
+        foreach (var (p778oName, p778oStarts) in p778oLists)
+        {
+            var p778oProblem = EntryOrder(testLines, p778oStarts);
+            Check(p778oProblem.Length == 0, "P7-78 " + p778oName + " names its entries in order (" + string.Join(", ", p778oStarts.Select(s => s.Trim())) + ")",
+                p778oProblem);
+        }
+        foreach (var (p778oName, p778oMoved, p778oBefore, p778oStarts) in new[]
+        {
+            ("the header list with the P7-76 entry moved before P7-74", "//      P7-76:", "//      P7-74:", p778oLists[0].Starts),
+            ("the section 16 list with aq. moved before ap.", "    //   aq. ", "    //   ap. ", p778oLists[1].Starts),
+        })
+        {
+            var p778oCopy = testLines.ToList();
+            var p778oFrom = p778oCopy.FindIndex(l => l.StartsWith(p778oMoved, StringComparison.Ordinal));
+            var p778oTo = p778oCopy.FindIndex(l => l.StartsWith(p778oBefore, StringComparison.Ordinal));
+            var p778oApplied = p778oFrom > p778oTo && p778oTo >= 0;
+            if (p778oApplied)
+            {
+                var p778oLine = p778oCopy[p778oFrom];
+                p778oCopy.RemoveAt(p778oFrom);
+                p778oCopy.Insert(p778oTo, p778oLine);
+            }
+            var p778oProblem = EntryOrder(p778oCopy.ToArray(), p778oStarts);
+            Check(p778oApplied && p778oProblem == "(" + p778oMoved + ") is not after the entry before it",
+                "P7-78 entry-order self-test: " + p778oName + " fails, naming the moved entry", p778oProblem);
         }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
