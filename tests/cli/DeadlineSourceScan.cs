@@ -721,8 +721,10 @@ internal static class DeadlineSourceScan
         }
         // P1-64: the format colon of the first hole after the first '$' of source, as C# reads it: past the hole's '{'
         // run, the first ':' at bracket depth 0 of the hole's code that is not half of a '::'; -1 when the hole closes (a
-        // '}' at depth 0) or ends first. Limit: it reads one hole and does not skip a literal inside the hole's code,
-        // which the planted sources do not hold.
+        // '}' at depth 0) or ends first. Limit: it reads one hole.
+        // P1-68: a regular string literal ("..", a backslash escaping the next character) or a char literal ('..') inside
+        // the hole's code is skipped whole, so a ':' or a bracket in it is literal text (planted copies below). Stated
+        // limit: a verbatim, raw or interpolated literal inside the hole is not skipped (the planted sources hold none).
         static int FormatColon(string source)
         {
             var dollar = source.IndexOf('$', StringComparison.Ordinal);
@@ -733,6 +735,12 @@ internal static class DeadlineSourceScan
             for (var k = hole; k < source.Length; k++)
             {
                 var c = source[k];
+                if (c is '"' or '\'')
+                {
+                    k++;
+                    while (k < source.Length && source[k] != c && source[k] != '\n') k += source[k] == '\\' ? 2 : 1;
+                    continue;
+                }
                 if (c is '(' or '[' or '{') depth++;
                 else if (c is ')' or ']' or '}')
                 {
@@ -753,6 +761,13 @@ internal static class DeadlineSourceScan
             "retry:\n" + twoDollar,
             "var c = q ? 1 : 2;\n" + twoDollar,
             "var t = $$" + Q3 + "{{(q ? y : z):a\"b}}" + Q3 + ";\nB();\n",
+            // P1-68: a ':' or a bracket inside a string or char literal of the hole's code is literal text, not the
+            // format colon or a bracket of the hole (a parenthesised literal, a bare one, an escaped quote, a char).
+            "var t = $$" + Q3 + "{{(\"a:b\"):a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{\"a:b\".Length:a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{\"a\\\":b\".Length:a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{(\")\" + y):a\"b}}" + Q3 + ";\nB();\n",
+            "var t = $$" + Q3 + "{{':' + y:a\"b}}" + Q3 + ";\nB();\n",
         };
         var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)))
             && earlierColons.All(planted => FormatColon(planted) == planted.IndexOf(":a\"b", StringComparison.Ordinal));
