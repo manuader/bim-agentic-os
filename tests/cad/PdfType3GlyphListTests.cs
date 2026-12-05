@@ -1365,7 +1365,7 @@ internal static class PdfType3GlyphListTests
                 && banComment.Contains(CodePins.Squeeze("delegate field or a lambda field"), StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("using static CodePins directive or a using alias"),
                     StringComparison.Ordinal),
-                "p6-70 wording: the DirectStrips comment is found by its comment lines from the P6-65"
+                "p6-70 wording (P6-72 pin): the DirectStrips comment is found by its comment lines from the P6-65"
                 + " line and states the delegate, lambda and using limits", banComment);
             var banFirstLine = banRaw.IndexOf('\n') + 1;
             const string plantedSemicolonLine = "            // a planted comment line ending in ;\n";
@@ -1398,7 +1398,7 @@ internal static class PdfType3GlyphListTests
                 && banComment.Contains(CodePins.Squeeze("unqualified plant passes a named argument, source: text"),
                     StringComparison.Ordinal)
                 && banComment.Contains(CodePins.Squeeze("so neither repeats a P6-65 case"), StringComparison.Ordinal),
-                "p6-74 wording: the DirectStrips comment states that the no-directive calls differ from"
+                "p6-74 wording (P6-76 pin): the DirectStrips comment states that the no-directive calls differ from"
                 + " both P6-65 plant calls (source: text), so neither repeats a P6-65 case", banComment);
             // P6-78 label pin on this file's raw text (each needle split so it is not its own match): the two labels
             // name their pin's task, no bare p6-74 or p6-70 wording label is left, and the convention is stated.
@@ -1496,7 +1496,7 @@ internal static class PdfType3GlyphListTests
                 + wantIndents + ")");
             var commentCopy = PlantAbove(selfSource, stripLinesAt, "// a planted copy: " + lastLineStrip);
             var commentLines = BodyOf(commentCopy);
-            C(commentCopy is not null && FirstStripInBody(BodyOf(selfSource)) && !FirstStripInBody(commentLines),
+            C(commentCopy is not null && FirstStripInBody(bodyLines) && !FirstStripInBody(commentLines),
                 "p6-74 ReplaceFirst locator self-test: the first lastLineStrip is inside the StripLines body, and a"
                 + " copy planted in a comment above StripLines fails the check",
                 (commentCopy is null ? "plant not applied, " : "") + "file " + ShowLines(bodyLines) + "; planted "
@@ -1504,7 +1504,7 @@ internal static class PdfType3GlyphListTests
             C(plantNote.Contains(CodePins.Squeeze("the lastLineStrip literal is below the definition"),
                     StringComparison.Ordinal)
                 && !plantNote.Contains(CodePins.Squeeze("in the literal above"), StringComparison.Ordinal)
-                && FirstStripInBody(BodyOf(selfSource)),
+                && FirstStripInBody(bodyLines),
                 "p6-72 ReplaceFirst wording: the plant comment says the lastLineStrip literal copy is below the"
                 + " definition, and the first occurrence is the definition's",
                 ShowLines(bodyLines) + ": " + plantNote);
