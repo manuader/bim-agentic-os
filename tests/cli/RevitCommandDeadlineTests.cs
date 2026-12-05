@@ -3050,6 +3050,10 @@ internal static class RevitCommandDeadlineTests
     // entries, so the pin stays 11.
     // P1-64: the clause bounds, comment kinds, statement position and format colon follow-ups are checks in this caller
     // and sub-checks inside the tail entry, not entries: the pin stays 11 (CallChainSelfTests stays 12).
+    // P1-68: the stray ')' clause walk, the quoted ':' in the hole, the statement's comment block and the planted copies
+    // are checks here and sub-checks of the tail entry again, not entries: the pin stays 11 (CallChainSelfTests 12), and
+    // no CommentOver call is added (the P1-66 count is unchanged). CommentOver's '//'-only scope stays stated (the P1-64
+    // block-comment pointer plant is unchanged): it is the shared reader of the P1-53..P1-62 pins, outside this caller.
     static void FormatClauseCaller(string scan, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
@@ -3067,6 +3071,12 @@ internal static class RevitCommandDeadlineTests
         // P1-64: a '.' followed by whitespace or the end ends a sentence; comment lines are joined by a space, so a '.' at
         // a line end is one too.
         static bool SentenceEnd(string comments, int k) => comments[k] == '.' && (k + 1 == comments.Length || char.IsWhiteSpace(comments[k + 1]));
+        // P1-68: the comment text of each line of text (CommentChars, its markers '//', '/*', '*/' and a block line's
+        // leading '*' dropped, trimmed); "" on a line without comment text (code, blank, or a bare marker). A comment
+        // block is a run of lines with comment text: such a line ends it.
+        static string[] CommentLines(string text) => CommentChars(text.ReplaceLineEndings("\n")).Split('\n')
+            .Select(line => line.Replace("/*", " ", StringComparison.Ordinal).Replace("*/", " ", StringComparison.Ordinal).Trim().TrimStart('/', '*').Trim())
+            .ToArray();
         // P1-61: every 'cannot build' clause in a comment of the scan (the clause: from its '(' or sentence start to its
         // ')' or sentence end) says it is reasoned and that P10-61 measured $$ only; "" when it holds.
         // P1-64: the comments are every comment the reader marks (CommentChars: '//', '///', block comments, a comment
@@ -3074,30 +3084,40 @@ internal static class RevitCommandDeadlineTests
         // space. The clause is bounded by its innermost enclosing parentheses (read outward at depth 0: a group closed
         // before or opened after 'cannot build' is inside the clause, not its bound) or, at depth 0, by a sentence end,
         // a '.' at a line end included (planted nested-parenthesis, line-end and comment-kind copies).
+        // P1-68: the clause stays in its own comment block (CommentLines: the lines of a block joined by a space, blocks
+        // by a '\n' that bounds both walks), and its start is read forward from the block start: an unmatched ')' opens
+        // no group and is skipped, so a stray ')' never carries the clause back over a sentence end or into an earlier
+        // block (planted copies). Stated limit: an unclosed '(' and a later stray ')' in one block pair up as a group.
         static string CannotBuildProblems(string source)
         {
-            var comments = string.Join(" ", CommentChars(source.ReplaceLineEndings("\n")).Split('\n')
-                .Select(line => line.Replace("/*", " ", StringComparison.Ordinal).Replace("*/", " ", StringComparison.Ordinal).Trim().TrimStart('/', '*').Trim())
-                .Where(line => line.Length > 0));
+            var blocks = new List<string>();
+            var block = new List<string>();
+            foreach (var line in CommentLines(source).Append(""))
+            {
+                if (line.Length > 0) { block.Add(line); continue; }
+                if (block.Count > 0) blocks.Add(string.Join(" ", block));
+                block.Clear();
+            }
+            var comments = string.Join("\n", blocks);
             var found = 0;
             var problems = new List<string>();
             for (var at = comments.IndexOf("cannot build", StringComparison.Ordinal); at >= 0; at = comments.IndexOf("cannot build", at + 1, StringComparison.Ordinal))
             {
                 found++;
-                var (open, close, depth) = (0, comments.Length, 0);
-                for (var k = at - 1; k >= 0; k--)
+                var blockStart = comments.LastIndexOf('\n', Math.Max(0, at - 1)) + 1;
+                var blockEnd = comments.IndexOf('\n', at);
+                if (blockEnd < 0) blockEnd = comments.Length;
+                var (sentence, close, depth) = (blockStart, blockEnd, 0);
+                var groups = new Stack<int>();
+                for (var k = blockStart; k < at; k++)
                 {
                     var c = comments[k];
-                    if (c == ')') depth++;
-                    else if (c == '(')
-                    {
-                        if (depth == 0) { open = k; break; }
-                        depth--;
-                    }
-                    else if (depth == 0 && SentenceEnd(comments, k)) { open = k + 1; break; }
+                    if (c == '(') groups.Push(k);
+                    else if (c == ')') { if (groups.Count > 0) groups.Pop(); }
+                    else if (groups.Count == 0 && SentenceEnd(comments, k)) sentence = k + 1;
                 }
-                depth = 0;
-                for (var k = at; k < comments.Length; k++)
+                var open = groups.Count > 0 ? groups.Peek() : sentence;
+                for (var k = at; k < blockEnd; k++)
                 {
                     var c = comments[k];
                     if (c == '(') depth++;
@@ -3120,6 +3140,10 @@ internal static class RevitCommandDeadlineTests
         // FormatClauseSelfTests declaration and below the CallChainSelfTests one (the member before it; planted moved
         // copies fail). The pointer itself is read by CommentOver, which walks '//' lines only: a '///' pointer is read, a
         // block-comment pointer is not and is flagged (stated scope, fail closed, planted).
+        // P1-68: "above" is the comment block directly above the declaration: the first statement copy's comment block
+        // (CommentLines) is the last one before the FormatClauseSelfTests declaration, only code lines (the Alias55 const
+        // and the EchoFormat55 class today) between them; a copy moved into, or planted first in, the CallChainSelfTests
+        // body fails (planted). The pointer stays read by CommentOver, '//' lines only (stated, P1-64 plant unchanged).
         static string TailPointerProblems(string source)
         {
             var text = source.ReplaceLineEndings("\n");
@@ -3128,10 +3152,17 @@ internal static class RevitCommandDeadlineTests
             var statement = CommentChars(text).IndexOf(TailStatement, StringComparison.Ordinal);
             var format = code.IndexOf(FormatDeclaration, StringComparison.Ordinal);
             var chain = code.IndexOf(ChainDeclaration, StringComparison.Ordinal);
+            var commentLines = CommentLines(text);
+            var statementLine = statement < 0 ? -1 : text[..statement].Count(c => c == '\n');
+            var formatLine = format < 0 ? -1 : text[..format].Count(c => c == '\n');
+            var blockEnd = statementLine;
+            while (blockEnd >= 0 && blockEnd + 1 < commentLines.Length && commentLines[blockEnd + 1].Length > 0) blockEnd++;
+            var directlyAbove = statementLine >= 0 && formatLine > blockEnd && commentLines[(blockEnd + 1)..formatLine].All(line => line.Length == 0);
             return !code.Contains("Blank(from, s.Length);", StringComparison.Ordinal) ? "unclosed raw-hole branch not found"
                 : !over.Contains("synthetic tail", StringComparison.Ordinal) || !over.Contains("FormatClauseSelfTests", StringComparison.Ordinal) ? "comment over the branch: '" + over + "'"
                 : statement < 0 ? "the synthetic tail statement it points to is gone (no comment holds it)"
                 : format < 0 || chain < 0 || statement > format || statement < chain ? "the synthetic tail statement is not above the FormatClauseSelfTests declaration (below CallChainSelfTests)"
+                : !directlyAbove ? "the synthetic tail statement is not in the comment block directly above the FormatClauseSelfTests declaration (line " + N(statementLine + 1) + ", block to line " + N(blockEnd + 1) + ", declaration line " + N(formatLine + 1) + ")"
                 : "";
         }
         var cannotBuild = CannotBuildProblems(scan);

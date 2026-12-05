@@ -721,8 +721,10 @@ internal static class DeadlineSourceScan
         }
         // P1-64: the format colon of the first hole after the first '$' of source, as C# reads it: past the hole's '{'
         // run, the first ':' at bracket depth 0 of the hole's code that is not half of a '::'; -1 when the hole closes (a
-        // '}' at depth 0) or ends first. Limit: it reads one hole and does not skip a literal inside the hole's code,
-        // which the planted sources do not hold.
+        // '}' at depth 0) or ends first. Limit: it reads one hole.
+        // P1-68: a regular string literal ("..", a backslash escaping the next character) or a char literal ('..') inside
+        // the hole's code is skipped whole, so a ':' or a bracket in it is literal text (planted copies below). Stated
+        // limit: a verbatim, raw or interpolated literal inside the hole is not skipped (the planted sources hold none).
         static int FormatColon(string source)
         {
             var dollar = source.IndexOf('$', StringComparison.Ordinal);
@@ -733,6 +735,12 @@ internal static class DeadlineSourceScan
             for (var k = hole; k < source.Length; k++)
             {
                 var c = source[k];
+                if (c is '"' or '\'')
+                {
+                    k++;
+                    while (k < source.Length && source[k] != c && source[k] != '\n') k += source[k] == '\\' ? 2 : 1;
+                    continue;
+                }
                 if (c is '(' or '[' or '{') depth++;
                 else if (c is ')' or ']' or '}')
                 {
