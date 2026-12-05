@@ -855,8 +855,8 @@ internal static class DeletedCwdPathTests
     // 3. macOS and Linux: jurisdiction-resolve --lock and skills-lock pin/update/unpin with a relative lock under a mode-000
     //    working directory or parent, through the real CLI entry point; the searchable reference succeeds, the locked line
     //    is pinned (macOS skills_lock_path_invalid "lock"; Linux as measured), exit 1, empty stderr, the lock bytes
-    //    unchanged and nothing written. Every case runs or is a counted SKIP; on a non-root Linux or macOS runner every case
-    //    runs.
+    //    unchanged and nothing written. Every case runs or is a counted
+    //    SKIP; on a non-root Linux or macOS runner every case runs.
     static void P10_41(string root, string scratch, string cliDll, Action<bool, string, string> Check, Action<string, string> skip)
     {
         PathProblemFilters41(root, Check);
@@ -908,8 +908,8 @@ internal static class DeletedCwdPathTests
     // string (raw, verbatim, regular) and char defaults are skipped; stated limit: an interpolated string default
     // ($"...") is read as a regular string, so a quote inside one of its holes ends it early.
     // P10-51: the parameter list pattern (after the opening parenthesis, through the closing one), shared with LockVerbs47
-    // (P10-53: renamed from the P10-49 name to its P10-51 name; the interpolated string default limit above applies to
-    // both).
+    // (P10-53: renamed from the P10-49 name to its P10-51 name; the
+    // interpolated string default limit above applies to both).
     // P10-79: a verbatim literal opens at @" or @$" (and $@" through the $ read as a plain character), so the @$ order is
     // read as verbatim (a backslash is text), as Condition73 reads it (PlaceholderSelfTest79). Its closing quote may not be
     // followed by another quote (else a doubled quote could close it by backtracking), so a verbatim literal left unclosed
@@ -948,8 +948,8 @@ internal static class DeletedCwdPathTests
             Check(problem is null, "P10-41 static pin: " + tool + ".PathProblem's GetFullPath catch takes UnauthorizedAccessException (with ArgumentException, NotSupportedException, PathTooLongException, FileNotFoundException)", problem ?? "");
         }
         Check(Tools41.Length == 8 && Tools41.Distinct().Count() == 8, "P10-41 static pin: fixture: eight PathProblem copies", string.Join(",", Tools41));
-        // The reader refuses a planted mutant (the SkillLockTool filter without UnauthorizedAccessException) and a missing
-        // try.
+        // The reader refuses a planted mutant (the SkillLockTool filter
+        // without UnauthorizedAccessException) and a missing try.
         if (skillLock is not null)
         {
             var mutant = skillLock.Replace(" or UnauthorizedAccessException)", ")", StringComparison.Ordinal);
@@ -1014,8 +1014,8 @@ internal static class DeletedCwdPathTests
 
     // P10-57 self-tests: in a non-raw hole ($"..." or $@"...") C# ends the format clause at its first closing brace, which
     // closes the hole; the closing braces right after it are content and follow the P10-55 rule (}} is an escaped brace, a
-    // lone one is refused). Measured by a compiled probe (EchoFormat57 returns the format it receives) and pinned on
-    // BlockEnd45.
+    // lone one is refused). Measured by a compiled probe (EchoFormat57
+    // returns the format it receives) and pinned on BlockEnd45.
     static void ScopingSelfTest57(Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-57 static pin scanner self-test: " + what;
@@ -1185,9 +1185,9 @@ internal static class DeletedCwdPathTests
         string Label(string what) => "P10-57 shared self reader: " + what;
         if (SelfSource57(root, Check, Label("WiringComments57")) is not { } source) return;
         var readers = new[] { "RestoreWiring47", "LockVerbsSelfTest51", "WiringComments55", "WiringComments57",
-            "PlaceholderWiring71", "PlaceholderWiring77", "PlaceholderWiring79", "PlaceholderWiring81",
-            "PlaceholderWiring83", "PlaceholderWiring85", "PlaceholderWiring87", "PlaceholderWiring89",
-            "PlaceholderWiring91", "PlaceholderWiring93", "PlaceholderWiring95" };
+            "PlaceholderWiring71", "PlaceholderWiring77", "PlaceholderWiring79",
+            "PlaceholderWiring81", "PlaceholderWiring83", "PlaceholderWiring85", "PlaceholderWiring87",
+            "PlaceholderWiring89", "PlaceholderWiring91", "PlaceholderWiring93", "PlaceholderWiring95" };
         var own = readers.Where(reader => SelfBody57(source, reader) is var body && (body.Length == 0 || !body.Contains("SelfSource57(root, Check", StringComparison.Ordinal)
             || body.Contains("File.Read" + "AllText(", StringComparison.Ordinal))).ToArray();
         Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57, "
@@ -1202,8 +1202,8 @@ internal static class DeletedCwdPathTests
 
     // P10-55: this file's wiring and comments: P10_41 calls LockVerbsSelfTest51 beside the other P10_41 self-tests (not from
     // inside RestoreWiring47), and the BlockEnd45 and CodeEnd47 header comments state the P10-51, P10-53 and P10-55 brace
-    // rules. Each header comment is the run of // lines right above the declaration. P10-57: read through SelfSource57 and
-    // SelfBody57.
+    // rules. Each header comment is the run of // lines right above the
+    // declaration. P10-57: read through SelfSource57 and SelfBody57.
     static void WiringComments55(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-55 wiring and comments: " + what;
@@ -1356,11 +1356,11 @@ internal static class DeletedCwdPathTests
     // closing brace (so strings, chars, comments and nested interpolated strings there are skipped too). P10-49: a hole's
     // format clause ({x:...}) is text to the hole's closing brace, and a $$ raw hole must close with as many braces as
     // dollars. Brace runs in literals (LiteralEnd47): P10-51: of a raw hole's opening or closing run, as many braces as
-    // dollars open or close the hole and the rest are text, fewer than the dollars, so a run reaching twice the dollars is
-    // unclosed.
+    // dollars open or close the hole and the rest are text, fewer than
+    // the dollars, so a run reaching twice the dollars is unclosed.
     // P10-53: a raw content closing brace run (not the text rest of a hole's closing run) must be shorter than the dollars
-    // (C# CS9007), else unclosed. P10-55: in non-raw interpolated content a lone closing brace (not }}) is unclosed
-    // (CS8086).
+    // (C# CS9007), else unclosed. P10-55: in non-raw interpolated
+    // content a lone closing brace (not }}) is unclosed (CS8086).
     static int BlockEnd45(string source, int open) => open >= 0 && open < source.Length && source[open] == '{' ? CodeEnd47(source, open + 1) : -1;
 
     // P10-47: index of the first '}' at depth 0 from start (comments and literals skipped), or -1. P10-49: in an
@@ -1372,8 +1372,8 @@ internal static class DeletedCwdPathTests
     // }}) in non-raw interpolated content is unclosed (CS8086). P10-57: a non-raw hole's format clause ends at its first
     // closing brace (as C# reads it, measured), so the braces right after it are content under the P10-55 rule. P10-59: the
     // format clause is read by FormatEnd59 with the literal's kind (verbatim, raw), so a quote or backslash there follows
-    // C#. P10-61: the first ':' of a '::' (global::) opens the format clause too, as C# reads it (measured,
-    // ScopingSelfTest61).
+    // C#. P10-61: the first ':' of a '::' (global::) opens the
+    // format clause too, as C# reads it (measured, ScopingSelfTest61).
     static int CodeEnd47(string source, int start, bool hole = false, bool verbatim = false, bool raw = false)
     {
         var depth = 0;
@@ -1469,8 +1469,8 @@ internal static class DeletedCwdPathTests
                 {
                     var run = Run(i, '{');
                     if (run < dollars) { i += run - 1; continue; }
-                    // P10-51: of a brace run at a hole, n (the dollars) open or close it and the rest, fewer than n, are
-                    // text.
+                    // P10-51: of a brace run at a hole, n (the dollars) open
+                    // or close it and the rest, fewer than n, are text.
                     if (run >= 2 * dollars) return -1;
                     var close = CodeEnd47(source, i + run, hole: true, raw: true);
                     if (close < 0 || Run(close, '}') < dollars || Run(close, '}') >= 2 * dollars) return -1;
@@ -1556,8 +1556,8 @@ internal static class DeletedCwdPathTests
     // P10-47: the lock-verb restore aggregation wiring, read from this file. Inside LockVerbsUnsearchable41's body (found by
     // Declaration-style balanced parentheses and BlockEnd45) the one RestoreProblems45 call must pass both calls' restore
     // problems, ("reference", reference.Restore) and ("locked", result.Restore), into restoreProblem, which the restore
-    // check requires empty, with reference = Call(false) and result = Call(true). Whitespace free. Null when wired, else
-    // why.
+    // check requires empty, with reference = Call(false) and result =
+    // Call(true). Whitespace free. Null when wired, else why.
     // P10-51: the parameter list skips parentheses inside string and char defaults (Parameters51, as Declaration45).
     static readonly System.Text.RegularExpressions.Regex LockVerbs47 = new(@"\bstatic\s+void\s+LockVerbsUnsearchable41\s*\(" + Parameters51 + @"\s*\{", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1631,8 +1631,8 @@ internal static class DeletedCwdPathTests
     // word inside a code span, still counts.
     // P10-75: stated limits pinned by PlaceholderSelfTest75: RunNumber73 accepts any number of 8 or more digits after the
     // last green (it is not tied to a run id cited elsewhere, so a made-up 'green 12345678' opens the exemption), and the
-    // last 'green' word may be one inside a code span (a quoted 'green 46860907222' in backticks after a pending green
-    // counts).
+    // last 'green' word may be one inside a code span (a quoted
+    // 'green 46860907222' in backticks after a pending green counts).
     static readonly System.Text.RegularExpressions.Regex Placeholder69 = new(@"\brun[\s_-]*ids?\b[^\n]{0,80}?\b(?:board|tasks\.md)\b(?!\s+placeholder)|\b(?:on|see|in)\s+(?:the\s+)?(?:\w+\s+)?(?:board|tasks\.md)\b(?!\s+placeholder)",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
@@ -1875,8 +1875,8 @@ internal static class DeletedCwdPathTests
     // A Check call whose condition Condition73 reads as an unclosed literal (Unclosed77) is refused (planted in
     // PlaceholderWiring77; both plants sat in PlaceholderWiring71 until P10-79 moved them).
     // P10-79: extended to the P10-77 paragraph (planted in PlaceholderWiring79); the P10-77 plants moved to
-    // PlaceholderWiring77, and the caller passing the Contract47 body is pinned at its call site in PlaceholderWiring71
-    // (CallerProblem79).
+    // PlaceholderWiring77, and the caller passing the Contract47 body is
+    // pinned at its call site in PlaceholderWiring71 (CallerProblem79).
     // P10-81: extended to the P10-79 paragraph (planted in PlaceholderWiring81); each line from P10-75 on says where its
     // plants live, pinned by HeaderProblem81.
     // P10-83: extended to the P10-81 paragraph (planted in PlaceholderWiring83); each method these lines name must hold
@@ -1890,6 +1890,7 @@ internal static class DeletedCwdPathTests
     // P10-91: extended to the P10-89 paragraph (planted in PlaceholderWiring91); Passed89 also reads the order of the
     // build and the call and follows plain reassignments.
     // P10-93: extended to the P10-91 paragraph (planted in PlaceholderWiring93).
+    // P10-95: extended to the P10-93 paragraph (planted in PlaceholderWiring95).
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
@@ -2064,8 +2065,8 @@ internal static class DeletedCwdPathTests
     // P10-79: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the real caller of
     // PlaceholderWiringProblem71 passes the Contract47 body (read at its call site in PlaceholderWiring71, three planted
     // mutants refused), the refusal list covers the P10-77 paragraph, the P10-77 pins sit in PlaceholderWiring77 under their
-    // own label prefix, the raw quote run Q3 is one class-level constant and the header comment reader is the shared
-    // Header55.
+    // own label prefix, the raw quote run Q3 is one class-level
+    // constant and the header comment reader is the shared Header55.
     static void PlaceholderWiring79(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-79 placeholder wiring: " + what;
@@ -2120,8 +2121,8 @@ internal static class DeletedCwdPathTests
     // P10-89: extended to the P10-89 line, and the mutant built must be the argument the method passes to
     // PlaceholderWiringProblem71 (Passed89): a method that builds it but passes the Contract47 body, or builds it into an
     // unrelated copy and passes an unchanged one, is refused (planted in PlaceholderWiring89).
-    // P10-91: extended to the P10-91 line; Passed89 reads the order and plain reassignments (planted in
-    // PlaceholderWiring91).
+    // P10-91: extended to the P10-91 line; Passed89 reads the order
+    // and plain reassignments (planted in PlaceholderWiring91).
     // P10-93: extended to the P10-93 line.
     // P10-95: extended to the P10-95 line. One shared 'HeaderProblem81(source) is null' check is left (in
     // PlaceholderWiring81, pinned by SharedHeader95), so a step added here without its header line fails that one check;
@@ -2464,7 +2465,8 @@ internal static class DeletedCwdPathTests
     // P10-89: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the refusal list
     // covers the P10-87 paragraph, HeaderProblem81 wants the mutant each header line describes passed to
     // PlaceholderWiringProblem71 (Passed89), the PlaceholderWiring87 mutant labels name PlaceholderWiring85, the
-    // ReaderListProblem87 static void limit is pinned, and the Contract47 comment lines are at most 125 columns.
+    // ReaderListProblem87 static void limit is pinned, and the Contract47 comment lines were pinned at 125 columns (that pin
+    // was removed by P10-95, superseded by PlaceholderWiring93's).
     static void PlaceholderWiring89(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-89 placeholder wiring: " + what;
@@ -2501,15 +2503,11 @@ internal static class DeletedCwdPathTests
             + Q + "x" + Q + ");\n    }\n";
         Check(ReaderListProblem87(nonVoid) is null,
             Label("stated limit: ReaderListProblem87 reads static void callers only (a planted non-void caller NewReader89 is not read)"), ReaderListProblem87(nonVoid) ?? "");
-        // Contract47 (its header comment and body) has no argument after a comma without a space and no comment line over
-        // 125 columns.
+        // Contract47 has no argument after a comma without a space. Its comment width pin was removed by P10-95: the
+        // PlaceholderWiring93 width pin (Wide95) reads every P10_41 comment line up to the P10-43 header, Contract47's
+        // among them.
         Check(contract.Length > 0 && !contract.Contains(Q + ",section.", StringComparison.Ordinal),
             Label("no Contract47 Check argument follows its comma without a space (the P10-87 heading label)"), contract.Length == 0 ? "Contract47 body not found" : "");
-        var start = source.IndexOf("\n    // P10-47: the contract wording", StringComparison.Ordinal);
-        var end = source.IndexOf("\n    static void McpUnsearchable41(", StringComparison.Ordinal);
-        var wide = start < 0 || end < start ? new[] { "Contract47 not found" } : source[start..end].Split('\n')
-            .Where(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Length > 125).Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
-        Check(wide.Length == 0, Label("the Contract47 comment lines (header and body) are at most 125 columns"), string.Join(", ", wide));
         var p41 = SelfBody57(source, "P10_41");
         Check(p41.Contains("PlaceholderWiring89(root, Check);", StringComparison.Ordinal), Label("PlaceholderWiring89 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
@@ -2517,7 +2515,8 @@ internal static class DeletedCwdPathTests
     // P10-91: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the refusal list
     // covers the P10-89 paragraph, Passed89 reads the order of the build and the call and follows plain reassignments, the
     // PlaceholderWiring87 width window ends at the real Contract47 header comment (so it covers the PlaceholderWiring87
-    // tail), and the comment lines from the PlaceholderWiringProblem71 header to Contract47 are at most 125 columns.
+    // tail), and the comment lines from the PlaceholderWiringProblem71 header to Contract47 were pinned at 125 columns
+    // (that pin was removed by P10-95, superseded by PlaceholderWiring93's).
     static void PlaceholderWiring91(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-91 placeholder wiring: " + what;
@@ -2570,13 +2569,8 @@ internal static class DeletedCwdPathTests
             Label("the PlaceholderWiring87 width window ends at the real Contract47 header comment and covers the PlaceholderWiring87 tail"),
             endAt < 0 ? "PlaceholderWiring87 window anchor not found" : "anchor " + anchor.Replace("\n", "\\n", StringComparison.Ordinal) + " found at "
                 + end87.ToString(CultureInfo.InvariantCulture) + ", PlaceholderWiring87 ends at " + (at87 + w87.Length).ToString(CultureInfo.InvariantCulture));
-        // The comment lines from the PlaceholderWiringProblem71 header to the Contract47 header (PlaceholderWiring71 and the
-        // PlaceholderWiring79 header comment held 126 and 127 columns) are at most 125 columns.
-        var first = source.IndexOf("\n    // P10-71: the placeholder refusals in Contract47", StringComparison.Ordinal);
-        var last = source.IndexOf("\n    // P10-47: the contract wording", StringComparison.Ordinal);
-        var wide = first < 0 || last < first ? new[] { "PlaceholderWiringProblem71 or Contract47 header not found" } : source[first..last].Split('\n')
-            .Where(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Length > 125).Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
-        Check(wide.Length == 0, Label("the comment lines from the PlaceholderWiringProblem71 header to Contract47 are at most 125 columns"), string.Join(", ", wide));
+        // The comment width pin from the PlaceholderWiringProblem71 header to Contract47 was removed by P10-95: the
+        // PlaceholderWiring93 width pin (Wide95) reads every P10_41 comment line up to the P10-43 header.
         var p41 = SelfBody57(source, "P10_41");
         Check(p41.Contains("PlaceholderWiring91(root, Check);", StringComparison.Ordinal), Label("PlaceholderWiring91 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
@@ -2585,7 +2579,7 @@ internal static class DeletedCwdPathTests
     // covers the P10-91 paragraph, the Passed89 header comment states its lifted limits as history only, an assignment
     // inside a string literal is read as text (planted before and after the PlaceholderWiring85 build), the
     // PlaceholderWiring91 window offset is named from its literal, and the P10_41 section comment lines are at most 125
-    // columns.
+    // columns (P10-95: read by Wide95, to the P10-43 header, plus LockVerbsUnsearchable41).
     static void PlaceholderWiring93(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-93 placeholder wiring: " + what;
@@ -2605,8 +2599,8 @@ internal static class DeletedCwdPathTests
             Label("the Passed89 header comment states the order and plain-reassignment limits as history (until P10-91), not as current limits"),
             passed.Length == 0 ? "Passed89 header comment not found" : passed);
         // Stated limit, planted: Passed89 reads code as text, so an assignment inside a string literal counts. Before the
-        // real build it is read and then built over (accepted); after the build it unmarks the mutant (refused, fails
-        // closed).
+        // real build it is read and then built over (accepted); after
+        // the build it unmarks the mutant (refused, fails closed).
         var w85 = SelfBody57(source, "PlaceholderWiring85");
         var build83 = "var unlisted = contract.Replace(" + Q + " && !BoardPlaceholder69(p83)," + Q + ", " + Q + "," + Q + ", StringComparison.Ordinal);";
         var literal = "Check(true, Label(" + Q + "unlisted = contract;" + Q + "), " + Q + Q + ");";
@@ -2628,12 +2622,12 @@ internal static class DeletedCwdPathTests
         var w91 = SelfBody57(source, "PlaceholderWiring91");
         Check(w91.Length > 0 && !w91.Contains("endAt + 26", StringComparison.Ordinal) && w91.Contains("endAt + endPrefix.Length", StringComparison.Ordinal),
             Label("the PlaceholderWiring91 window offset is named from its literal (endPrefix.Length, not 26)"), w91.Length == 0 ? "PlaceholderWiring91 body not found" : "");
-        // Every comment line of the P10_41 section (from its '---- P10-41' header to the end of the file) is at most 125
-        // columns.
-        var first = source.IndexOf("\n    // ---- P10-41: ", StringComparison.Ordinal);
-        var wide = first < 0 ? new[] { "P10_41 section header not found" } : source[first..].Split('\n')
-            .Where(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Length > 125).Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
-        Check(wide.Length == 0, Label("the P10_41 section comment lines are at most 125 columns"), string.Join(", ", wide));
+        // Every comment line of the P10_41 section is at most 125 columns. P10-95: read by Wide95, from the '---- P10-41'
+        // header to the '---- P10-43' header, plus LockVerbsUnsearchable41 (the file's end was read until P10-95).
+        var wide = Wide95(source);
+        Check(wide.Length == 0,
+            Label("the P10_41 comment lines (to the P10-43 header, and LockVerbsUnsearchable41) are at most 125 columns"),
+            string.Join(", ", wide));
         var p41 = SelfBody57(source, "P10_41");
         Check(p41.Contains("PlaceholderWiring93(root, Check);", StringComparison.Ordinal), Label("PlaceholderWiring93 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
@@ -2773,8 +2767,8 @@ internal static class DeletedCwdPathTests
     }
 
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites
-    // its green run and the P10-47 paragraph states the scanner, declaration and wiring results (as the P3-34 paragraph
-    // check).
+    // its green run and the P10-47 paragraph states the scanner,
+    // declaration and wiring results (as the P3-34 paragraph check).
     static void Contract47(string root, Action<bool, string, string> Check)
     {
         string contracts;
@@ -2854,8 +2848,8 @@ internal static class DeletedCwdPathTests
             "P10-57 contract: the P10-57 paragraph states the format clause brace run rule, its compiled probe and the shared self reader",
             section.Length == 0 ? "section not found" : p57.Length == 0 ? "P10-57 paragraph not found" : p57);
         // P10-59: the P10-57 paragraph cites its red and green runs (not the board placeholder), and an own paragraph states
-        // the raw format clause probe, the non-raw format clause quote and backslash rule, SelfBody57 and the CRLF
-        // normalisation.
+        // the raw format clause probe, the non-raw format clause quote
+        // and backslash rule, SelfBody57 and the CRLF normalisation.
         Check(p57.Contains("red 45925500111", StringComparison.Ordinal) && p57.Contains("green 45927562052", StringComparison.Ordinal) && !BoardPlaceholder69(p57),
             "P10-59 contract: the P10-57 paragraph cites red 45925500111 and green 45927562052 instead of the board placeholder (P10-71: in any case or wording)", section.Length == 0 ? "section not found" : p57.Length == 0 ? "P10-57 paragraph not found" : p57);
         var p59 = Paragraph("P10-59 (test tidy");
@@ -2942,8 +2936,8 @@ internal static class DeletedCwdPathTests
             "P10-73 contract: the P10-73 paragraph states the code span scope with its self-test, the P10-71 green pin, the superseded P10-69 description and the in-Check wiring pin, and cites red 46935142516",
             section.Length == 0 ? "section not found" : p73.Length == 0 ? "P10-73 paragraph not found" : p73);
         // P10-75: the P10-73 paragraph cites its green run (no board placeholder in any case or wording), and an own
-        // paragraph states the green pin, the extra-copy count, the RunNumber73 and code span green limits and the literal
-        // kinds.
+        // paragraph states the green pin, the extra-copy count, the
+        // RunNumber73 and code span green limits and the literal kinds.
         Check(p73.Contains("green 46937963749", StringComparison.Ordinal) && !BoardPlaceholder69(p73),
             "P10-75 contract: the P10-73 paragraph cites green 46937963749 instead of the board placeholder (in any case or wording)", section.Length == 0 ? "section not found" : p73.Length == 0 ? "P10-73 paragraph not found" : p73);
         var p75 = Paragraph("P10-75 (test tidy");
@@ -3073,6 +3067,18 @@ internal static class DeletedCwdPathTests
         Check(p93.Contains("green 47508036515", StringComparison.Ordinal) && !BoardPlaceholder69(p93),
             "P10-95 contract: the P10-93 paragraph cites green 47508036515, not the board placeholder (any case or wording)",
             section.Length == 0 ? "section not found" : p93.Length == 0 ? "P10-93 paragraph not found" : p93);
+        var p95 = Paragraph("P10-95 (test tidy");
+        Check(p95.Contains("green 47508036515", StringComparison.Ordinal)
+            && p95.Contains("`SharedHeader95`", StringComparison.Ordinal)
+            && p95.Contains("superseded by the `PlaceholderWiring93` width pin", StringComparison.Ordinal)
+            && p95.Contains("`Wide95`", StringComparison.Ordinal)
+            && p95.Contains("`LockVerbsUnsearchable41`", StringComparison.Ordinal)
+            && p95.Contains("126-column", StringComparison.Ordinal) && p95.Contains("`Orphans95`", StringComparison.Ordinal)
+            && p95.Contains("Stated reach", StringComparison.Ordinal)
+            && p95.Contains("red 47539564270", StringComparison.Ordinal),
+            "P10-95 contract: the P10-95 paragraph states the P10-93 green pin, the shared header check, the superseded "
+                + "width pins, the Wide95 window and self-test and the wrap tails, and cites red 47539564270",
+            section.Length == 0 ? "section not found" : p95.Length == 0 ? "P10-95 paragraph not found" : p95);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
