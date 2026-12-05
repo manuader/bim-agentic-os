@@ -2960,3 +2960,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay367
 - 2026-12-05T13:52:54Z lock taken (session_014pxpsQy9sYXPfiPL4R1SjD relay367; was FREE, relay366 released 2026-12-05T13:25:18Z)
+- 2026-12-05T13:53:15Z picked P3-76 (phase 3), P7-79 (phase 7), P1-70 (phase 1) — oldest-touched (relay364 phases 3/7/1); P3-76 over P3-77, P7-79 over P7-80, P1-70 over P1-71/P1-72 (older); no P4 item in flight so P7-79 owns test-package.ps1; disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/packaging/test-package.ps1 header/P7 blocks/cleanup helpers + docs/contracts P7-39..P7-75 paragraph; tests/cli/RevitCommandDeadlineTests.cs header + ReflectionNearSummary). Workers spawned; heartbeat loop in background.
