@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
         "P2-68", "P2-69", "P2-70" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
-    // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacRawStringLines)
+    // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
     // are skipped, so a script line that looks like a comment opens no block (MacOneWordTails reads through here).
     // P2-68: and the lines of a multi-line verbatim string, as in every comment reader and MacUnlistedTags; wrapped at
     // 125 columns (pinned). P2-69: both read through MacStringLines.
@@ -3589,7 +3589,7 @@ static class MirrorDriftLoopChecks
 
     // P2-63: the comment lines past 120 characters outside the tagged blocks (every wide '//' line of raw less the
     // tagged ones, MacWideTaggedComments); the width pin's scope statement stands while this count is above zero.
-    // P2-67: a line of a multi-line raw string (MacRawStringLines) is no comment line and is not counted. P2-68: nor
+    // P2-67: a line of a multi-line raw string (MacStringLines) is no comment line and is not counted. P2-68: nor
     // is a line of a multi-line verbatim string; wrapped at 125 columns (pinned). P2-69: read through MacStringLines.
     static int MacUntaggedWide(string raw)
     {
@@ -3633,11 +3633,11 @@ static class MirrorDriftLoopChecks
     // (tags joined after a naming verb, opening at P2-60 or any later tag, as P2-65 and P2-66 widened the run) that
     // are not MacCommentTags in order, since a list written before a later tag is stale once that tag is listed. A
     // name reading 'P2-60 and later' holds no list and is never stale. P2-67: the lines of a multi-line raw string
-    // (MacRawStringLines) are skipped, so a script line that looks like a check name is not read. P2-68: verbatim
-    // string lines are skipped too; wrapped at 125 columns (pinned). P2-69: both read through MacStringLines. Stated
-    // limit, planted: a check-name line lies in a verbatim string's span only inside an interpolation hole (a lone
-    // quote opening a line closes the string, a doubled one opens the line with two quotes), and such a hole line is
-    // read as inside, so a check name there is not read.
+    // (MacStringLines) are skipped, so a script line that looks like a check name is not read. P2-68: verbatim
+    // string lines are skipped too; wrapped at 125 columns (pinned). P2-69: both read through MacStringLines. A
+    // check-name line lies in a verbatim string's span only inside an interpolation hole (a lone quote opening a line
+    // closes the string, a doubled one opens the line with two quotes). P2-70: such a hole line is read as code
+    // (MacStringLines), so a check name there is read (planted).
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags)
     {
         var listed = tags.ToArray();
@@ -3663,7 +3663,7 @@ static class MirrorDriftLoopChecks
     // P2-65: the stale tag lists (MacStaleTagRun runs that are not MacCommentTags in order) in the comment blocks of
     // text: consecutive lines whose trimmed text opens with '//', joined by MacCommentText, so a list wrapped across
     // two comment lines is read whole, as MacStaleTagNames reads check names. P2-66: the lines of a multi-line raw
-    // string (MacRawStringLines) are skipped, so a script line that looks like a comment opens no block. P2-68: and
+    // string (MacStringLines) are skipped, so a script line that looks like a comment opens no block. P2-68: and
     // the lines of a multi-line verbatim string; wrapped at 125 columns (pinned). P2-69: read through MacStringLines.
     static string[] MacStaleTagComments(string text, IEnumerable<string> tags)
     {
@@ -3688,11 +3688,13 @@ static class MirrorDriftLoopChecks
 
     // P2-69: the span of lines of each of signatures (null when not found): from the first line holding it to its
     // closing brace at class indentation (when the next line is a lone '{') or to its first line ending in ';'.
+    // P2-70: the first line holding it is its declaration, a line opening with it at class indentation, so an earlier
+    // quote of it (in a statement or a comment) is not taken (planted).
     static string[]?[] MacSpans(string[] lines, IEnumerable<string> signatures)
     {
         return signatures.Select(name =>
         {
-            var at = Array.FindIndex(lines, x => x.Contains(name, StringComparison.Ordinal));
+            var at = Array.FindIndex(lines, x => x.StartsWith("    " + name, StringComparison.Ordinal));
             var braced = at >= 0 && at + 1 < lines.Length && lines[at + 1].Trim() == "{";
             var end = at < 0 ? -1
                 : Array.FindIndex(lines, at, x => braced ? x.TrimEnd() == "    }" : x.TrimEnd().EndsWith(';'));
@@ -3734,13 +3736,20 @@ static class MirrorDriftLoopChecks
     // (both planted). Stated: a raw string inside an interpolation hole is not read (its lines are read as code), and
     // a malformed raw interpolated one (MacMalformed) is read as running to the end of text. P2-68: with verbatim,
     // the lines of a multi-line verbatim string (@"..." or an interpolated one) are read as inside too, as the comment
-    // readers and MacUnlistedTags read them; without it (the P2-66 and P2-67 pins) raw strings alone are.
-    static bool[] MacRawStringLines(string text, bool verbatim = false)
+    // readers and MacUnlistedTags read them; without it (the P2-66 and P2-67 pins) raw strings alone are. P2-70: the
+    // scan is MacLiteralLines, its option required and read through two named reads (MacRawStringLines without it,
+    // MacStringLines with it); a line opening in an interpolation hole of a multi-line verbatim string
+    // (MacVerbatimHoles) is read as code, its text lines as inside. Stated limit, planted: a hole of a multi-line raw
+    // interpolated string keeps its lines inside. Stated: a string inside a verbatim string's hole is not read apart
+    // (its lines are code, as the P2-67 statement reads a raw string in a hole).
+    static bool[] MacLiteralLines(string text, bool verbatim)
     {
         var s = text.Replace("\r\n", "\n");
         var lineAt = new int[s.Length + 1];
         for (var k = 0; k < s.Length; k++) lineAt[k + 1] = lineAt[k] + (s[k] == '\n' ? 1 : 0);
         var inside = new bool[lineAt[s.Length] + 1];
+        var lineStart = new int[inside.Length];
+        for (var k = 0; k < s.Length; k++) if (s[k] == '\n') lineStart[lineAt[k + 1]] = k + 1;
         var i = 0;
         while (i < s.Length)
         {
@@ -3759,20 +3768,51 @@ static class MirrorDriftLoopChecks
             var from = i;
             var raw = !s[i..quote].Contains('@') && s.AsSpan(quote).StartsWith("\"\"\"", StringComparison.Ordinal)
                 || verbatim && s[i..quote].Contains('@');
-            try { MacLiteralInto(s, ref i, new StringBuilder(), blank: true); }
+            var holes = new List<(int From, int To)>();
+            try
+            {
+                MacLiteralInto(s, ref i, new StringBuilder(), blank: true);
+                if (verbatim && s[from..quote].Contains('@') && s[from..quote].Contains('$'))
+                    holes = MacVerbatimHoles(s, quote, i);
+            }
             catch (FormatException) { i = s.Length; }
-            for (var line = lineAt[from] + 1; raw && line <= lineAt[Math.Max(from, i - 1)]; line++) inside[line] = true;
+            for (var line = lineAt[from] + 1; raw && line <= lineAt[Math.Max(from, i - 1)]; line++)
+                inside[line] = !holes.Any(x => x.From <= lineStart[line] && lineStart[line] < x.To);
         }
         return inside;
     }
 
-    // P2-69: the lines of text inside a multi-line raw or verbatim string (MacRawStringLines with verbatim), named for
-    // both kinds: the one string-line read of the comment readers and MacUnlistedTags. Stated, pinned: a string's
+    // P2-70: the holes of the interpolated verbatim string whose opening quote is s[quote] and which ends before end:
+    // each From just past its '{' and To at its closing '}' (or end of text), read by MacCodeInto as MacLiteralInto
+    // reads them; a doubled quote or brace is text.
+    static List<(int From, int To)> MacVerbatimHoles(string s, int quote, int end)
+    {
+        var holes = new List<(int From, int To)>();
+        var j = quote + 1;
+        while (j < end)
+        {
+            var next = j + 1 < s.Length ? s[j + 1] : '\0';
+            if ((s[j] == '"' && next == '"') || (s[j] == '{' && next == '{')) { j += 2; continue; }
+            if (s[j] != '{') { j++; continue; }
+            var from = ++j;
+            MacCodeInto(s, ref j, new StringBuilder(), hole: true);
+            holes.Add((from, j));
+            j++;
+        }
+        return holes;
+    }
+
+    // P2-70: the raw-only read of MacLiteralLines, which the P2-66 and P2-67 pins take: the lines of text inside a
+    // multi-line raw string, a verbatim string's lines not read.
+    static bool[] MacRawStringLines(string text) => MacLiteralLines(text, verbatim: false);
+
+    // P2-69: the lines of text inside a multi-line raw or verbatim string (MacLiteralLines with verbatim, P2-70), named
+    // for both kinds: the one string-line read of the comment readers and MacUnlistedTags. Stated, pinned: a string's
     // closing line is read whole as inside, since each reader reads a line by its opening text and on that line it
     // lies in the string (or is the closer), so code after the closer there opens no comment or check name and is not
-    // read (planted). A line of an interpolation hole in a multi-line verbatim string is read as inside too (stated
-    // above MacStaleTagNames, planted).
-    static bool[] MacStringLines(string text) => MacRawStringLines(text, verbatim: true);
+    // read (planted). P2-70: a line opening in an interpolation hole of a multi-line verbatim string is read as code
+    // (stated above MacStaleTagNames, planted).
+    static bool[] MacStringLines(string text) => MacLiteralLines(text, verbatim: true);
 
     // P2-64: the planted culture-set kinds whose set, its spaces dropped, opens with text: a kind found by name,
     // so a reordered kinds list finds the same plant. P2-65: refused (no plant read) when text opens two plants or
@@ -4352,10 +4392,10 @@ static class MirrorDriftLoopChecks
         // P2-67: MacRawStringLines calls it too (its literal scan), so four mentions.
         // P2-68: bump rule: helper_mentions counts each 'MacCharLiteralEnd(' text in this file's code (its definition
         // and each call); a new caller bumps the pinned count by one and is named in the check name, a caller's
-        // new option (as MacRawStringLines' verbatim) does not.
+        // new option (as MacRawStringLines' verbatim) does not. P2-70: the scan is MacLiteralLines since the split.
         var (charHelper, charCopies) = (Count(loop, "MacCharLiteralEnd" + "("), MacCharCopies(loop));
         check(charHelper == 4 && charCopies == 1,
-            "static pin (P2-58): the char-literal skip is one helper, MacCharLiteralEnd (defined once, called by MacCodeInto, MacBodyCalls and MacRawStringLines; MacBareReturns reads through MacCodeInto), with no copy of its loop",
+            "static pin (P2-58): the char-literal skip is one helper, MacCharLiteralEnd (defined once, called by MacCodeInto, MacBodyCalls and MacLiteralLines; MacBareReturns reads through MacCodeInto), with no copy of its loop",
             "helper_mentions=" + MacNumber(charHelper) + " loop_copies=" + MacNumber(charCopies));
 
         // P2-58: Program.cs' culture sets (CurrentCulture =) pinned at zero beside its de-DE count (MacGermanChecks).
@@ -4460,7 +4500,9 @@ static class MirrorDriftLoopChecks
         var rawCopy = MacSetPatternCopies("var p = \"\"\"\\bCurrent" + "Culture" + "\\s*=(?![=>])\"\"\";");
         var splitCopy = MacSetPatternCopies("var p = @\"\\bCurrent" + "Culture\" + @\"" + "\\s*=(?![=>])\";");
         check(regularCopy == (0, 1) && verbatimCopy == (1, 0) && rawCopy == (1, 0) && splitCopy == (0, 0),
-            "static pin self-test (P2-60): the no-inline-copy pin finds a culture-set regex copy written as a regular string (backslash doubled), a verbatim one and a raw one (planted); stated limit: a copy split by concatenation after 'Culture' is not found",
+            "static pin self-test (P2-60): the no-inline-copy pin finds a culture-set regex copy written as a regular"
+            + " string (backslash doubled), a verbatim one and a raw one (planted); stated limit: a copy split by"
+            + " concatenation after 'Culture' is not found",
             "regular=" + MacNumber(regularCopy.Verbatim) + "/" + MacNumber(regularCopy.Regular) + " verbatim=" + MacNumber(verbatimCopy.Verbatim) + "/" + MacNumber(verbatimCopy.Regular)
             + " raw=" + MacNumber(rawCopy.Verbatim) + "/" + MacNumber(rawCopy.Regular) + " split=" + MacNumber(splitCopy.Verbatim) + "/" + MacNumber(splitCopy.Regular));
 
@@ -4473,7 +4515,9 @@ static class MirrorDriftLoopChecks
         var compoundOwn = compoundSets.Select(x => System.Text.RegularExpressions.Regex.Matches(x, MacOwnCultureSetPattern).Count).ToArray();
         var (notEntry, notOwn) = (MacEntryCultureSets(compoundNot), System.Text.RegularExpressions.Regex.Matches(compoundNot, MacOwnCultureSetPattern).Count);
         check(compoundEntry.SequenceEqual(new[] { 1, 1, 1 }) && compoundOwn.SequenceEqual(new[] { 1, 0, 0 }) && notEntry == 0 && notOwn == 0,
-            "static pin self-test (P2-60): Program.cs' culture-set count reads a '??=' set (CultureInfo and thread receivers) and another compound set once each, this file's own count a CultureInfo.CurrentCulture '??=' only, and neither a '??' read",
+            "static pin self-test (P2-60): Program.cs' culture-set count reads a '??=' set (CultureInfo and thread"
+            + " receivers) and another compound set once each, this file's own count a CultureInfo.CurrentCulture '??='"
+            + " only, and neither a '??' read",
             "entry=[" + string.Join(",", compoundEntry.Select(x => MacNumber(x))) + "] own=[" + string.Join(",", compoundOwn.Select(x => MacNumber(x))) + "] not_entry=" + MacNumber(notEntry) + " not_own=" + MacNumber(notOwn));
 
         // P2-60: MacEntryCultureSets' gate reads its own plants (MacEntryCultureGateSets, MacEntryCultureGateNotSets),
@@ -4486,7 +4530,8 @@ static class MirrorDriftLoopChecks
         var gateKinds = MacOnePerKind(MacCultureSetKindsOf(MacEntryCultureGateSets), MacCultureSetKindsOf(MacEntryCultureSetKinds))
             && MacOnePerKind(MacCultureNotSetKindsOf(MacEntryCultureGateNotSets), MacCultureNotSetKindsOf(MacEntryCultureNotSets));
         check(gateUsesOwn && gateUsesTests == 0 && gateDisjoint && gateKinds,
-            "static pin (P2-60): MacEntryCultureSets' gate reads its own plants (one set per kind and as many non-sets), disjoint from the self-test plants, not the self-test plants",
+            "static pin (P2-60): MacEntryCultureSets' gate reads its own plants (one set per kind and as many non-sets),"
+            + " disjoint from the self-test plants, not the self-test plants",
             "gate_own=" + MacBool(gateUsesOwn) + " gate_tests=" + MacNumber(gateUsesTests) + " disjoint=" + MacBool(gateDisjoint) + " kinds=" + MacBool(gateKinds)
             + " gate_kinds=[" + string.Join(",", MacCultureSetKindsOf(MacEntryCultureGateSets)) + "] test_kinds=[" + string.Join(",", MacCultureSetKindsOf(MacEntryCultureSetKinds))
             + "] gate_not=[" + string.Join(",", MacCultureNotSetKindsOf(MacEntryCultureGateNotSets)) + "] test_not=[" + string.Join(",", MacCultureNotSetKindsOf(MacEntryCultureNotSets)) + "]");
@@ -4506,14 +4551,17 @@ static class MirrorDriftLoopChecks
         var (liveCall, plantedCall, plantedPattern, plantedDefault) = (LiveSetCall(helpersBody, loop), LiveSetCall(plantCall, plantDeclaration),
             LiveSetCall(plantPatternCall, plantDeclaration), LiveSetCall(plantCall, plantOtherDefault));
         check(liveCall && plantedCall && !plantedPattern && !plantedDefault,
-            "static pin (P2-60): the live Program.cs culture-set count calls MacEntryCultureSets over program with the field (call site read: no pattern handed, the default the field), and a planted call site handing a pattern or another default is red",
+            "static pin (P2-60): the live Program.cs culture-set count calls MacEntryCultureSets over program with the"
+            + " field (call site read: no pattern handed, the default the field), and a planted call site handing a pattern"
+            + " or another default is red",
             "live=" + MacBool(liveCall) + " planted=" + MacBool(plantedCall) + " planted_pattern=" + MacBool(plantedPattern) + " planted_default=" + MacBool(plantedDefault));
 
         // P2-60: the char-copy pin also finds a reversed quote test (the quote on the left of '!='), planted; this
         // file's code still keeps one copy (MacCharLiteralEnd's).
         var reversed = MacCharCopies("for (; '\\" + "'' != s[i] && s[i] != '\\n'; i++) { }");
         check(reversed == 1 && MacCharCopies(loop) == 1,
-            "static pin self-test (P2-60): the char-copy pin finds a copy of the char-literal loop condition written with the quote on the left of '!=' (planted), and this file's code keeps one (MacCharLiteralEnd's)",
+            "static pin self-test (P2-60): the char-copy pin finds a copy of the char-literal loop condition written with"
+            + " the quote on the left of '!=' (planted), and this file's code keeps one (MacCharLiteralEnd's)",
             "reversed=" + MacNumber(reversed) + " live=" + MacNumber(MacCharCopies(loop)));
 
         // P2-60: the MacBareReturns doc comment is at most 120 columns wide (no line past 120 characters), and the
@@ -4521,7 +4569,8 @@ static class MirrorDriftLoopChecks
         var docWidest = returnsDoc.Split('\n').Max(x => x.Length);
         var (ownNameSpaced, ownNameTight) = (Count(raw, "MacOwnGermanName = " + "\"static"), Count(raw, "MacOwnGermanName =" + "\"static"));
         check(returnsDoc.Length > 0 && docWidest <= 120 && ownNameSpaced == 1 && ownNameTight == 0,
-            "static pin (P2-60): the MacBareReturns doc comment is reflowed to 120 columns and MacOwnGermanName is declared with ' = '",
+            "static pin (P2-60): the MacBareReturns doc comment is reflowed to 120 columns and MacOwnGermanName is declared"
+            + " with ' = '",
             "doc_widest=" + MacNumber(docWidest) + " own_name_spaced=" + MacNumber(ownNameSpaced) + " own_name_tight=" + MacNumber(ownNameTight));
 
         // P2-61: every comment block naming P2-60 and later (MacCommentTags; the culture-set pattern header among them)
@@ -4533,7 +4582,9 @@ static class MirrorDriftLoopChecks
         var widePlant = "a();\n    // P2-6" + "1: tagged\n" + wideLine + "\nb();\n" + wideLine + "\n";
         var (wideLive, widePlanted) = (MacWideTaggedComments(raw), MacWideTaggedComments(widePlant));
         check(wideLine.Length == 121 && wideLive.Length == 0 && widePlanted.SequenceEqual(new[] { 3 }),
-            "static pin (P2-61): every comment block naming P2-60 and later (MacCommentTags; the culture-set pattern header included) is reflowed to 120 columns (P2-62: tagged blocks only); a planted tagged block with a 121-character line is found, an untagged one is not",
+            "static pin (P2-61): every comment block naming P2-60 and later (MacCommentTags; the culture-set pattern header"
+            + " included) is reflowed to 120 columns (P2-62: tagged blocks only); a planted tagged block with a"
+            + " 121-character line is found, an untagged one is not",
             "wide_lines=[" + string.Join(",", wideLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", widePlanted.Select(x => MacNumber(x))) + "]");
 
         // P2-61: the gate-kinds pin's self-test: a planted gate that drops the compound kind and repeats the thread
@@ -4548,7 +4599,9 @@ static class MirrorDriftLoopChecks
         var (droppedOk, everyOk, droppedNotOk) = (MacOnePerKind(MacCultureSetKindsOf(droppedKind), testKinds), MacOnePerKind(MacCultureSetKindsOf(everyKind), testKinds),
             MacOnePerKind(MacCultureNotSetKindsOf(droppedNot), MacCultureNotSetKindsOf(MacEntryCultureNotSets)));
         check(droppedKind.Length == MacEntryCultureSetKinds.Length && !droppedOk && everyOk && droppedNot.Length == MacEntryCultureNotSets.Length && !droppedNotOk,
-            "static pin self-test (P2-61): the gate-kinds pin proves one gate set per kind (receiver/property/operator): a planted gate of the same length that drops the '??=' kind for a repeat is red, every kind reordered is green, and a non-set list repeating '==' for '??' is red",
+            "static pin self-test (P2-61): the gate-kinds pin proves one gate set per kind (receiver/property/operator): a"
+            + " planted gate of the same length that drops the '??=' kind for a repeat is red, every kind reordered is"
+            + " green, and a non-set list repeating '==' for '??' is red",
             "dropped=" + MacBool(droppedOk) + " every=" + MacBool(everyOk) + " dropped_not=" + MacBool(droppedNotOk) + " dropped_kinds=[" + string.Join(",", MacCultureSetKindsOf(droppedKind))
             + "] test_kinds=[" + string.Join(",", testKinds) + "]");
 
@@ -4557,7 +4610,8 @@ static class MirrorDriftLoopChecks
         var editedAbove = MacCommentAbove(raw, "const string edited" + "SetPattern = ");
         var editedNote = editedAbove.Split('\n')[^1];
         check(editedNote.Contains("intentional split copy", StringComparison.Ordinal) && kindsName.Contains("'??='", StringComparison.Ordinal),
-            "static pin (P2-61): editedSetPattern carries a one-line comment stating it is an intentional split copy, and the P2-59 kinds check's name mentions '??='",
+            "static pin (P2-61): editedSetPattern carries a one-line comment stating it is an intentional split copy, and"
+            + " the P2-59 kinds check's name mentions '??='",
             "edited_note=[" + editedNote + "] kinds_name_compound=" + MacBool(kindsName.Contains("'??='", StringComparison.Ordinal)));
 
         // P2-61: LiveSetCall reads the entry-counts call site with white space ignored, so a reformatted call (line
@@ -4566,14 +4620,16 @@ static class MirrorDriftLoopChecks
         const string plantReformattedPattern = "var e = program is null ? null\n            : (Count(program, german), MacEntryCultureSets" + "(\n                program, edited));";
         var (reformatted, reformattedPattern) = (LiveSetCall(plantReformatted, plantDeclaration), LiveSetCall(plantReformattedPattern, plantDeclaration));
         check(reformatted && !reformattedPattern,
-            "static pin self-test (P2-61): the live call-site pin (LiveSetCall) tolerates white-space reformatting of the entry-counts expression: a planted reformatted call is found, a reformatted one handing a pattern is red",
+            "static pin self-test (P2-61): the live call-site pin (LiveSetCall) tolerates white-space reformatting of the"
+            + " entry-counts expression: a planted reformatted call is found, a reformatted one handing a pattern is red",
             "reformatted=" + MacBool(reformatted) + " reformatted_pattern=" + MacBool(reformattedPattern));
 
         // P2-61: the entry-call count (entry_set_calls, pinned in the P2-59 no-inline-copy check) carries its bump
         // rule in the comment right above it.
         var bumpAbove = MacCommentAbove(raw, "var entrySet" + "Calls = ");
         check(bumpAbove.Contains("bump rule", StringComparison.Ordinal),
-            "static pin (P2-61): the pinned entry-call count (MacEntryCultureSets calls in this method) states its bump rule in the comment right above it",
+            "static pin (P2-61): the pinned entry-call count (MacEntryCultureSets calls in this method) states its bump"
+            + " rule in the comment right above it",
             "comment_above=[" + bumpAbove.Replace("\n", "\\n") + "]");
 
         // P2-61: stated limit, with a self-test: a deconstruction set ('(CultureInfo.CurrentCulture, x) = ...', any
@@ -4583,7 +4639,8 @@ static class MirrorDriftLoopChecks
         var deconstructions = MacEntryCultureDeconstructions.Select(x => MacEntryCultureSets(x)).ToArray();
         var patternHeader = MacCommentAbove(raw, "const string MacOwn" + "CultureSetPattern = ");
         check(deconstructions.All(x => x == 0) && patternHeader.Contains("deconstruction", StringComparison.Ordinal),
-            "static pin self-test (P2-61): stated limit: a deconstruction culture set ((CultureInfo.CurrentCulture, x) = ...) is not counted by Program.cs' culture-set pattern (planted: zero), and the pattern header states it",
+            "static pin self-test (P2-61): stated limit: a deconstruction culture set ((CultureInfo.CurrentCulture, x) ="
+            + " ...) is not counted by Program.cs' culture-set pattern (planted: zero), and the pattern header states it",
             "deconstructions=[" + string.Join(",", deconstructions.Select(x => MacNumber(x))) + "] header_states=" + MacBool(patternHeader.Contains("deconstruction", StringComparison.Ordinal)));
 
         // P2-62: the deconstruction statement is pinned against the planted pair (MacEntryCultureDeconstructions): the
@@ -4593,7 +4650,10 @@ static class MirrorDriftLoopChecks
         var unstatedForms = deconstructionForms.Where(x => !MacCommentText(patternHeader).Contains(x, StringComparison.Ordinal)).ToArray();
         var ownDeconstructions = MacEntryCultureDeconstructions.Select(x => System.Text.RegularExpressions.Regex.Matches(x, MacOwnCultureSetPattern).Count).ToArray();
         check(MacEntryCultureDeconstructions.Length == 2 && unstatedForms.Length == 0 && deconstructions.All(x => x == 0) && ownDeconstructions.All(x => x == 0),
-            "static pin (P2-62): the deconstruction statement is pinned against the planted pair: the culture-set pattern header quotes both planted forms ((CultureInfo.CurrentCulture, x) = ... and (x, Thread.CurrentThread.CurrentUICulture) = ...), and neither Program.cs' nor this file's own pattern reads either",
+            "static pin (P2-62): the deconstruction statement is pinned against the planted pair: the culture-set pattern"
+            + " header quotes both planted forms ((CultureInfo.CurrentCulture, x) = ... and (x,"
+            + " Thread.CurrentThread.CurrentUICulture) = ...), and neither Program.cs' nor this file's own pattern reads"
+            + " either",
             "unstated=[" + string.Join(" ; ", unstatedForms) + "] entry=[" + string.Join(",", deconstructions.Select(x => MacNumber(x))) + "] own=[" + string.Join(",", ownDeconstructions.Select(x => MacNumber(x))) + "]");
 
         // P2-62: the P2-59 kinds check's name is compared with every planted kind (MacKindsUnnamed), not only '??=': it
@@ -4607,7 +4667,9 @@ static class MirrorDriftLoopChecks
         var kindsAltered = MacKindsAlterations(kindsName, MacEntryCultureSetKinds);
         var (dropDefault, dropThread, dropCompound) = (kindsAltered[0].Got, kindsAltered[1].Got, kindsAltered[2].Got);
         check(unnamedKinds.Length == 0 && kindsAltered[..3].All(x => x.Want.Length == 1 && x.Got.SequenceEqual(x.Want, StringComparer.Ordinal)),
-            "static pin self-test (P2-62): the P2-59 kinds check's name names every planted culture-set kind (receiver, property and operator), and a planted name dropping one kind (DefaultThreadCurrentUICulture, the thread CurrentCulture, the '??=' operator) names that plant alone",
+            "static pin self-test (P2-62): the P2-59 kinds check's name names every planted culture-set kind (receiver,"
+            + " property and operator), and a planted name dropping one kind (DefaultThreadCurrentUICulture, the thread"
+            + " CurrentCulture, the '??=' operator) names that plant alone",
             "unnamed=[" + string.Join(" ; ", unnamedKinds) + "] drop_default=[" + string.Join(" ; ", dropDefault) + "] drop_thread=[" + string.Join(" ; ", dropThread)
             + "] drop_compound=[" + string.Join(" ; ", dropCompound) + "]");
 
@@ -4617,7 +4679,8 @@ static class MirrorDriftLoopChecks
         var widthClaims = Count(raw, "file's " + "comment width") + Count(raw, "file's " + "width");
         var untaggedWide = MacUntaggedWide(raw);
         check(widthClaims == 0 && widthScope.Contains("tagged blocks only", StringComparison.Ordinal),
-            "static pin (P2-62): the comment-width pin states its scope (tagged blocks only) and nothing in this file calls 120 the comment width of the whole file",
+            "static pin (P2-62): the comment-width pin states its scope (tagged blocks only) and nothing in this file calls"
+            + " 120 the comment width of the whole file",
             "width_claims=" + MacNumber(widthClaims) + " scope_stated=" + MacBool(widthScope.Contains("tagged blocks only", StringComparison.Ordinal)) + " untagged_wide=" + MacNumber(untaggedWide));
 
         // P2-62: no line of a comment block naming P2-60 and later (MacCommentTags) is a one-word wrap tail
@@ -4627,7 +4690,9 @@ static class MirrorDriftLoopChecks
         var tailPlant = "a();\n    // P2-6" + "2: a tagged block whose last line is\n    // alone.\nb();\n    // an untagged block, its last line\n    // alone.\n";
         var (tailsLive, tailsPlanted) = (MacOneWordTails(raw), MacOneWordTails(tailPlant));
         check(tailsLive.Length == 0 && tailsPlanted.SequenceEqual(new[] { 3 }),
-            "static pin (P2-62): no comment line in a block naming P2-60 and later (MacCommentTags) is a one-word wrap tail ('only.', 'equals.', 'those.'); a planted tagged block ending in a one-word line is found, an untagged one is not",
+            "static pin (P2-62): no comment line in a block naming P2-60 and later (MacCommentTags) is a one-word wrap tail"
+            + " ('only.', 'equals.', 'those.'); a planted tagged block ending in a one-word line is found, an untagged one"
+            + " is not",
             "one_word_lines=[" + string.Join(",", tailsLive.Select(x => MacNumber(x))) + "] planted=[" + string.Join(",", tailsPlanted.Select(x => MacNumber(x))) + "]");
 
         // P2-63: the untagged wide count (MacUntaggedWide) is asserted against the width pin's statement: it stands
@@ -4636,7 +4701,9 @@ static class MirrorDriftLoopChecks
         var untaggedStated = MacCommentText(MacCommentAbove(raw, "var width" + "Scope = ")).Contains("still run past 120 columns", StringComparison.Ordinal);
         var (untaggedPlanted, taggedOnlyPlanted) = (MacUntaggedWide(widePlant), MacUntaggedWide("a();\n    // P2-6" + "1: tagged\n" + wideLine + "\n"));
         check(untaggedStated == (untaggedWide > 0) && untaggedPlanted == 1 && taggedOnlyPlanted == 0,
-            "static pin (P2-63): the untagged wide comment count is asserted: above zero while the width pin states that untagged blocks still run past 120 columns, zero once that statement is removed; a planted untagged wide line reads one, a tagged one zero",
+            "static pin (P2-63): the untagged wide comment count is asserted: above zero while the width pin states that"
+            + " untagged blocks still run past 120 columns, zero once that statement is removed; a planted untagged wide"
+            + " line reads one, a tagged one zero",
             "untagged_wide=" + MacNumber(untaggedWide) + " stated=" + MacBool(untaggedStated) + " planted=" + MacNumber(untaggedPlanted) + " tagged_only=" + MacNumber(taggedOnlyPlanted));
 
         // P2-63: every tag from P2-60 on that opens a comment line in the macOS helpers region (MacHelpersRegion) is in
@@ -4648,7 +4715,9 @@ static class MirrorDriftLoopChecks
         var (unlistedPlanted, listedPlanted) = (MacUnlistedTags(tagPlant, MacCommentTags), MacUnlistedTags(tagPlant, MacCommentTags.Append("P2-99").Append("P2-98")));
         check(helpersRegion.Contains("static readonly string[] MacComment" + "Tags = ", StringComparison.Ordinal) && unlistedLive.Length == 0
             && unlistedPlanted.SequenceEqual(new[] { "P2-99", "P2-98" }, StringComparer.Ordinal) && listedPlanted.Length == 0,
-            "static pin (P2-63): every P2-NN tag (P2-60 on) opening a comment line in the macOS helpers region is in MacCommentTags; a planted P2-99 block (and a P2-98 in a tag run) without a tag-list entry is named, with the entry it is not",
+            "static pin (P2-63): every P2-NN tag (P2-60 on) opening a comment line in the macOS helpers region is in"
+            + " MacCommentTags; a planted P2-99 block (and a P2-98 in a tag run) without a tag-list entry is named, with"
+            + " the entry it is not",
             "region_found=" + MacBool(helpersRegion.Length > 0) + " unlisted=[" + string.Join(",", unlistedLive) + "] planted=[" + string.Join(",", unlistedPlanted) + "] listed=["
             + string.Join(",", listedPlanted) + "] tags=[" + string.Join(",", MacCommentTags) + "]");
 
@@ -4658,7 +4727,9 @@ static class MirrorDriftLoopChecks
         var exemptPlant = "a();\n    // P2-6" + "2: a tagged block with non-word lines\n    // }\n    // ---\n    // Oracles:\n    // https://example.com/a\n    // alone.\n    // columns).\n    // x].\n    // 120.\n    // `x`.\n";
         var exemptFound = MacOneWordTails(exemptPlant);
         check(exemptFound.SequenceEqual(new[] { 7, 8, 9, 10, 11 }),
-            "static pin self-test (P2-63): MacOneWordTails exempts non-word one-token lines in a tagged block ('// }', '// ---', a lone label 'Oracles:', a URL) and still finds the one-word wrap tails after them ('alone.', 'columns).', 'x].', '120.', a backticked word)",
+            "static pin self-test (P2-63): MacOneWordTails exempts non-word one-token lines in a tagged block ('// }', '//"
+            + " ---', a lone label 'Oracles:', a URL) and still finds the one-word wrap tails after them ('alone.',"
+            + " 'columns).', 'x].', '120.', a backticked word)",
             "found=[" + string.Join(",", exemptFound.Select(x => MacNumber(x))) + "] expected=[7,8,9,10,11]");
 
         // P2-63: MacKindsUnnamed's exact-wording requirement is stated in the comment right above the kinds-name check
@@ -4668,7 +4739,9 @@ static class MirrorDriftLoopChecks
         // P2-64: read through MacKindsAlterations too (the plant each rewording must read found by name, not index).
         var (unquotedKinds, wordedKinds) = (kindsAltered[3].Got, kindsAltered[4].Got);
         check(kindsAbove.Contains("exact wording", StringComparison.Ordinal) && kindsAltered[3..].All(x => x.Want.Length == 1 && x.Got.SequenceEqual(x.Want, StringComparer.Ordinal)),
-            "static pin self-test (P2-63): the kinds-name check states MacKindsUnnamed's exact-wording requirement right above it, and a reworded name (the '??=' operator unquoted, the thread's CurrentCulture in words) reads that plant as unnamed",
+            "static pin self-test (P2-63): the kinds-name check states MacKindsUnnamed's exact-wording requirement right"
+            + " above it, and a reworded name (the '??=' operator unquoted, the thread's CurrentCulture in words) reads"
+            + " that plant as unnamed",
             "stated=" + MacBool(kindsAbove.Contains("exact wording", StringComparison.Ordinal)) + " unquoted=[" + string.Join(" ; ", unquotedKinds) + "] worded=["
             + string.Join(" ; ", wordedKinds) + "]");
 
@@ -4680,7 +4753,9 @@ static class MirrorDriftLoopChecks
             + "            \"static pin (z): a block naming " + string.Join(", ", MacCommentTags[..^1]) + " or " + MacCommentTags[^1] + " is read\",\n    // a comment naming P2-6" + "0 or P2-61\n";
         var stalePlanted = MacStaleTagNames(stalePlant, MacCommentTags);
         check(staleLive.Length == 0 && stalePlanted.SequenceEqual(new[] { "naming P2-6" + "0, P2-61 or P2-62" }, StringComparer.Ordinal),
-            "static pin (P2-64): no check name spells a stale list of comment tags from P2-60 (each list names every MacCommentTags tag, or the name reads 'P2-60 and later'); a planted name listing up to P2-62 is found, a full list, 'and later' and a comment are not",
+            "static pin (P2-64): no check name spells a stale list of comment tags from P2-60 (each list names every"
+            + " MacCommentTags tag, or the name reads 'P2-60 and later'); a planted name listing up to P2-62 is found, a"
+            + " full list, 'and later' and a comment are not",
             "stale=[" + string.Join(" ; ", staleLive) + "] planted=[" + string.Join(" ; ", stalePlanted) + "]");
 
         // P2-64: MacUnlistedTags' older-tag scope (P2-60 and up) is self-tested beside its stated reason: the helper's
@@ -4690,14 +4765,18 @@ static class MirrorDriftLoopChecks
         var (olderAlone, olderAndNewer) = (MacUnlistedTags(olderPlant[..olderPlant.IndexOf("b();", StringComparison.Ordinal)], Array.Empty<string>()), MacUnlistedTags(olderPlant, Array.Empty<string>()));
         var olderStated = unlistedAbove.Contains("predate the width and one-word pins", StringComparison.Ordinal) && unlistedAbove.Contains("a planted P2-59 block", StringComparison.Ordinal);
         check(olderStated && olderAlone.Length == 0 && olderAndNewer.SequenceEqual(new[] { "P2-60" }, StringComparer.Ordinal),
-            "static pin self-test (P2-64): MacUnlistedTags reads tags from P2-60 on: its comment states why (older tags predate the width and one-word pins) beside this plant; a planted P2-59 block is not read with no tag listed, a P2-60 block after it is",
+            "static pin self-test (P2-64): MacUnlistedTags reads tags from P2-60 on: its comment states why (older tags"
+            + " predate the width and one-word pins) beside this plant; a planted P2-59 block is not read with no tag"
+            + " listed, a P2-60 block after it is",
             "stated=" + MacBool(olderStated) + " older=[" + string.Join(",", olderAlone) + "] older_and_newer=[" + string.Join(",", olderAndNewer) + "]");
 
         // P2-64: the kinds self-tests find each kind by name (MacKindsNamed through MacKindsAlterations), not by an
         // index into MacEntryCultureSetKinds: the same plants reversed read the same plant for every altered name.
         var kindsReversed = MacKindsAlterations(kindsName, Enumerable.Reverse(MacEntryCultureSetKinds).ToArray());
         check(kindsReversed.All(x => x.Want.Length == 1 && x.Got.SequenceEqual(x.Want, StringComparer.Ordinal)),
-            "static pin self-test (P2-64): the kinds-name self-tests find each planted kind by name, so the plants reversed still read DefaultThreadCurrentUICulture, the thread CurrentCulture and CultureInfo.CurrentCulture '??=' as the one unnamed kind of each altered name",
+            "static pin self-test (P2-64): the kinds-name self-tests find each planted kind by name, so the plants reversed"
+            + " still read DefaultThreadCurrentUICulture, the thread CurrentCulture and CultureInfo.CurrentCulture '??=' as"
+            + " the one unnamed kind of each altered name",
             string.Join(" ; ", kindsReversed.Select(x => "got=[" + string.Join(",", x.Got) + "] want=[" + string.Join(",", x.Want) + "]")));
 
         // P2-64: a lone identifier line ('MacBody.', 'MacCommentTags') stays a one-word wrap tail, as stated next to
@@ -4707,7 +4786,8 @@ static class MirrorDriftLoopChecks
         var identifierFound = MacOneWordTails(identifierPlant);
         var identifierStated = tailsAbove.Contains("lone identifier", StringComparison.Ordinal) && tailsAbove.Contains("'MacBody.'", StringComparison.Ordinal);
         check(identifierStated && identifierFound.SequenceEqual(new[] { 3, 4 }),
-            "static pin self-test (P2-64): a lone identifier line ('MacBody.', 'MacCommentTags') in a tagged block stays a one-word wrap tail, as stated next to OneWord, and planted both are found",
+            "static pin self-test (P2-64): a lone identifier line ('MacBody.', 'MacCommentTags') in a tagged block stays a"
+            + " one-word wrap tail, as stated next to OneWord, and planted both are found",
             "stated=" + MacBool(identifierStated) + " found=[" + string.Join(",", identifierFound.Select(x => MacNumber(x))) + "] expected=[3,4]");
 
         // P2-65: comment blocks are read for stale tag lists too (MacStaleTagComments, wrapped lines joined), so the
@@ -4720,7 +4800,9 @@ static class MirrorDriftLoopChecks
         var staleCommentsPlanted = MacStaleTagComments(staleCommentPlant, MacCommentTags);
         var staleCommentsWanted = new[] { "naming P2-6" + "0 or P2-61", "naming P2-6" + "0, P2-61 or P2-62", "names P2-6" + "0 or P2-61" };
         check(staleCommentsLive.Length == 0 && staleCommentsPlanted.SequenceEqual(staleCommentsWanted, StringComparer.Ordinal),
-            "static pin (P2-65): no comment block spells a stale list of comment tags from P2-60 (the P2-61 and P2-62 blocks read 'P2-60 and later'); planted, a stale list after 'naming', one wrapped across two comment lines and one after 'names' are found, 'and later' and the full list are not",
+            "static pin (P2-65): no comment block spells a stale list of comment tags from P2-60 (the P2-61 and P2-62"
+            + " blocks read 'P2-60 and later'); planted, a stale list after 'naming', one wrapped across two comment lines"
+            + " and one after 'names' are found, 'and later' and the full list are not",
             "stale=[" + string.Join(" ; ", staleCommentsLive) + "] planted=[" + string.Join(" ; ", staleCommentsPlanted) + "]");
 
         // P2-65: a check name's stale tag list is read after 'tagged' (and 'names', 'named', 'tags') as after 'naming'
@@ -4729,7 +4811,8 @@ static class MirrorDriftLoopChecks
         var taggedPlant = "a(\n            \"static pin (w): a block tagged P2-6" + "0 or P2-61 is read\",\n            \"static pin (v): a block tagged P2-6" + "0 and later is read\",\n";
         var taggedPlanted = MacStaleTagNames(taggedPlant, MacCommentTags);
         check(taggedPlanted.SequenceEqual(new[] { "tagged P2-6" + "0 or P2-61" }, StringComparer.Ordinal),
-            "static pin self-test (P2-65): a check name's stale tag list is read after 'tagged' as after 'naming' (MacStaleTagRun); a planted name tagging P2-60 then P2-61 is found, one reading 'and later' is not",
+            "static pin self-test (P2-65): a check name's stale tag list is read after 'tagged' as after 'naming'"
+            + " (MacStaleTagRun); a planted name tagging P2-60 then P2-61 is found, one reading 'and later' is not",
             "planted=[" + string.Join(" ; ", taggedPlanted) + "]");
 
         // P2-65: MacKindsNamed refuses a text that opens two plants or more: the CultureInfo.CurrentCulture property
@@ -4740,7 +4823,9 @@ static class MirrorDriftLoopChecks
         var (overlapNamed, overlapSet, overlapCompound) = (MacKindsNamed(MacEntryCultureSetKinds, overlapText), MacKindsNamed(MacEntryCultureSetKinds, overlapText + "="),
             MacKindsNamed(MacEntryCultureSetKinds, overlapText + "??="));
         check(overlapOpened == 2 && overlapNamed.Length == 0 && overlapSet.Length == 1 && overlapCompound.Length == 1,
-            "static pin self-test (P2-65): MacKindsNamed refuses a text that opens two planted kinds (the CultureInfo.CurrentCulture property alone opens its plain and its '??=' plant: none read), and each full set text reads its one plant",
+            "static pin self-test (P2-65): MacKindsNamed refuses a text that opens two planted kinds (the"
+            + " CultureInfo.CurrentCulture property alone opens its plain and its '??=' plant: none read), and each full"
+            + " set text reads its one plant",
             "opened=" + MacNumber(overlapOpened) + " named=[" + string.Join(" ; ", overlapNamed) + "] set=[" + string.Join(" ; ", overlapSet) + "] compound=[" + string.Join(" ; ", overlapCompound) + "]");
 
         // P2-65: the culture-set pattern header warns that an unsplit culture-set literal in a string (a check name, a
@@ -4752,7 +4837,9 @@ static class MirrorDriftLoopChecks
         var literalOwn = literalPlants.Select(x => System.Text.RegularExpressions.Regex.Matches(x, MacOwnCultureSetPattern).Count).ToArray();
         var literalWide = literalPlants.Select(x => MacEntryCultureSets(x)).ToArray();
         check(literalWarned && literalOwn.SequenceEqual(new[] { 1, 0 }) && literalWide.SequenceEqual(new[] { 1, 0 }),
-            "static pin (P2-65): the culture-set pattern header warns that an unsplit culture-set literal in a string (check name, detail, plant) is counted by the own and wide culture-set pins; planted, a check name holding one reads one set for each, a comment none (stripped)",
+            "static pin (P2-65): the culture-set pattern header warns that an unsplit culture-set literal in a string"
+            + " (check name, detail, plant) is counted by the own and wide culture-set pins; planted, a check name holding"
+            + " one reads one set for each, a comment none (stripped)",
             "warned=" + MacBool(literalWarned) + " own=[" + string.Join(",", literalOwn.Select(x => MacNumber(x))) + "] wide=[" + string.Join(",", literalWide.Select(x => MacNumber(x))) + "]");
 
         // P2-66: a stale list opening at a later tag (P2-61 then P2-62 after 'naming', or every tag but P2-60) is read
@@ -4763,7 +4850,9 @@ static class MirrorDriftLoopChecks
         var laterWanted = new[] { "naming P2-6" + "1 or P2-62", "naming " + string.Join(", ", MacCommentTags[1..^1]) + " or " + MacCommentTags[^1] };
         var (laterComments, laterNames) = (MacStaleTagComments(laterPlant, MacCommentTags), MacStaleTagNames("a(\n            \"static pin (w): a block naming P2-6" + "1 or P2-62 is read\",\n", MacCommentTags));
         check(laterComments.SequenceEqual(laterWanted, StringComparer.Ordinal) && laterNames.SequenceEqual(laterWanted[..1], StringComparer.Ordinal),
-            "static pin self-test (P2-66): a stale tag list opening at a later tag (P2-61 then P2-62 after 'naming', every tag but P2-60) is read by MacStaleTagRun in a comment and in a check name; the full list and an older list (P2-14 then P2-16) are not",
+            "static pin self-test (P2-66): a stale tag list opening at a later tag (P2-61 then P2-62 after 'naming', every"
+            + " tag but P2-60) is read by MacStaleTagRun in a comment and in a check name; the full list and an older list"
+            + " (P2-14 then P2-16) are not",
             "comments=[" + string.Join(" ; ", laterComments) + "] names=[" + string.Join(" ; ", laterNames) + "]");
 
         // P2-66: stated limit, pinned: a verb-free list, or one after another verb, is not read (MacStaleTagRun's
@@ -4773,7 +4862,8 @@ static class MirrorDriftLoopChecks
         var freeFound = MacStaleTagComments(freePlant, MacCommentTags);
         var freeStated = runAbove.Contains("a verb-free list", StringComparison.Ordinal) && runAbove.Contains("another verb", StringComparison.Ordinal);
         check(freeStated && freeFound.Length == 0,
-            "static pin self-test (P2-66): a verb-free tag list and one after another verb ('reads') are not read as stale lists, a limit MacStaleTagRun's comment states; planted, neither is found",
+            "static pin self-test (P2-66): a verb-free tag list and one after another verb ('reads') are not read as stale"
+            + " lists, a limit MacStaleTagRun's comment states; planted, neither is found",
             "stated=" + MacBool(freeStated) + " found=[" + string.Join(" ; ", freeFound) + "]");
 
         // P2-66: the culture-literal warning cites what happened instead of its old parenthesis: the relay353 kind
@@ -4781,17 +4871,20 @@ static class MirrorDriftLoopChecks
         var lookupOld = literalHeader.Contains("a kind-lookup text once was on Windows", StringComparison.Ordinal);
         var lookupCited = literalHeader.Contains("relay353", StringComparison.Ordinal) && literalHeader.Contains("47309113459", StringComparison.Ordinal);
         check(!lookupOld && lookupCited,
-            "static pin (P2-66): the culture-literal warning no longer reads '(a kind-lookup text once was on Windows)' and cites relay353 and run 47309113459 instead",
+            "static pin (P2-66): the culture-literal warning no longer reads '(a kind-lookup text once was on Windows)' and"
+            + " cites relay353 and run 47309113459 instead",
             "old=" + MacBool(lookupOld) + " cited=" + MacBool(lookupCited));
 
-        // P2-66: MacStaleTagComments skips the lines of a multi-line raw string (MacRawStringLines), so a script line
+        // P2-66: MacStaleTagComments skips the lines of a multi-line raw string (MacStringLines), so a script line
         // that looks like a comment opens no comment block; planted, a stale list on such a line is not found and the
         // same list in a real comment after the closer is; no line of the macOS helpers region is read as raw.
         var rawCommentPlant = "const string S = \"\"\"\n    // a script naming P2-6" + "0 or P2-61\n    \"\"\";\n    // a comment naming P2-6" + "0 or P2-61\n";
         var rawFound = MacStaleTagComments(rawCommentPlant, MacCommentTags);
         var (regionRaw, fileRaw) = (MacRawStringLines(helpersRegion).Count(x => x), MacRawStringLines(raw).Count(x => x));
         check(rawFound.SequenceEqual(new[] { "naming P2-6" + "0 or P2-61" }, StringComparer.Ordinal) && helpersRegion.Length > 0 && regionRaw == 0 && fileRaw > 0,
-            "static pin self-test (P2-66): MacStaleTagComments skips raw-string lines that look like comments; planted, a stale list inside a raw string is not found, the same list in a comment after it is, and no macOS helpers line is read as raw",
+            "static pin self-test (P2-66): MacStaleTagComments skips raw-string lines that look like comments; planted, a"
+            + " stale list inside a raw string is not found, the same list in a comment after it is, and no macOS helpers"
+            + " line is read as raw",
             "found=[" + string.Join(" ; ", rawFound) + "] region_raw=" + MacNumber(regionRaw) + " file_raw=" + MacNumber(fileRaw));
 
         // P2-67: MacRawStringLines reads a raw-string opener after another literal on its line, and a verbatim string
@@ -4802,11 +4895,13 @@ static class MirrorDriftLoopChecks
         var openerRaw = MacRawStringLines(openerPlant).Select((x, i) => (Raw: x, Line: i)).Where(x => x.Raw).Select(x => x.Line).ToArray();
         var openerFound = MacStaleTagComments(openerPlant, MacCommentTags);
         check(openerRaw.SequenceEqual(new[] { 1, 2 }) && openerFound.Length == 1,
-            "static pin self-test (P2-67): MacRawStringLines reads a raw-string opener after another literal on its line, and a verbatim string ending in three quotes opens nothing; planted, the script line and closer are raw (lines 1 and 2, 0-based), no line after the verbatim string is",
+            "static pin self-test (P2-67): MacRawStringLines reads a raw-string opener after another literal on its line,"
+            + " and a verbatim string ending in three quotes opens nothing; planted, the script line and closer are raw"
+            + " (lines 1 and 2, 0-based), no line after the verbatim string is",
             "raw_lines=[" + string.Join(",", openerRaw.Select(x => MacNumber(x))) + "] found=[" + string.Join(" ; ", openerFound) + "]");
 
         // P2-67: MacTaggedCommentLines (so MacOneWordTails), MacUntaggedWide and MacStaleTagNames skip the lines of a
-        // multi-line raw string (MacRawStringLines) as MacStaleTagComments does; planted in a raw string, a tagged
+        // multi-line raw string (MacStringLines) as MacStaleTagComments does; planted in a raw string, a tagged
         // block ending in a one-word line, an untagged wide line and a check-name line holding a stale list are not
         // read, and the same lines with the raw string's quote runs cut to two are.
         var readersLines = "    // P2-6" + "1: a tagged script line\n    // alone.\n    x\n    // " + new string('w', 120) + "\n"
@@ -4815,7 +4910,9 @@ static class MirrorDriftLoopChecks
         var readersRead = new[] { readersRaw, readersCode }
             .Select(x => new[] { MacTaggedCommentLines(x).Length, MacOneWordTails(x).Length, MacUntaggedWide(x), MacStaleTagNames(x, MacCommentTags).Length }).ToArray();
         check(readersRead[0].All(x => x == 0) && readersRead[1].SequenceEqual(new[] { 2, 1, 1, 1 }),
-            "static pin self-test (P2-67): MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide and MacStaleTagNames skip raw-string lines (MacRawStringLines); planted in a raw string, a tagged block, its one-word tail, an untagged wide line and a stale check-name list read nothing, outside one they read 2, 1, 1 and 1",
+            "static pin self-test (P2-67): MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide and MacStaleTagNames"
+            + " skip raw-string lines (MacStringLines); planted in a raw string, a tagged block, its one-word tail, an"
+            + " untagged wide line and a stale check-name list read nothing, outside one they read 2, 1, 1 and 1",
             "raw=[" + string.Join(",", readersRead[0].Select(x => MacNumber(x))) + "] code=[" + string.Join(",", readersRead[1].Select(x => MacNumber(x))) + "]");
 
         // P2-67: the comment above MacStaleTagNames states the lists it reads in one sentence (a MacStaleTagRun list
@@ -4823,19 +4920,21 @@ static class MirrorDriftLoopChecks
         var namesAbove = MacCommentText(MacCommentAbove(raw, "static string[] MacStale" + "TagNames("));
         var namesOne = namesAbove.Contains("opening at P2-60 or any later tag", StringComparison.Ordinal) && !namesAbove.Contains("P2-66: and one", StringComparison.Ordinal);
         check(namesOne,
-            "static pin (P2-67): the comment above MacStaleTagNames states the lists it reads (opening at P2-60 or any later tag) in one sentence, with no 'P2-66: and one' fragment",
+            "static pin (P2-67): the comment above MacStaleTagNames states the lists it reads (opening at P2-60 or any"
+            + " later tag) in one sentence, with no 'P2-66: and one' fragment",
             "one_sentence=" + MacBool(namesOne));
 
         // P2-67: the MacStaleTagRun const and MacRawStringLines (signature to closing brace) are wrapped at 125
-        // columns; the count reads -1 when either is not found.
+        // columns; the count reads -1 when either is not found. P2-70: the scan is MacLiteralLines since the split.
         var fileLines = raw.Replace("\r\n", "\n").Split('\n');
         var (runAt, scanAt) = (Array.FindIndex(fileLines, x => x.Contains("const string MacStaleTag" + "Run = ", StringComparison.Ordinal)),
-            Array.FindIndex(fileLines, x => x.Contains("static bool[] MacRawString" + "Lines(", StringComparison.Ordinal)));
+            Array.FindIndex(fileLines, x => x.Contains("static bool[] MacLiteral" + "Lines(", StringComparison.Ordinal)));
         var runEnd = runAt < 0 ? -1 : Array.FindIndex(fileLines, runAt, x => x.TrimEnd().EndsWith(';'));
         var scanEnd = scanAt < 0 ? -1 : Array.FindIndex(fileLines, scanAt, x => x.TrimEnd() == "    }");
         var codeWide = runEnd < 0 || scanEnd < 0 ? -1 : fileLines[runAt..(runEnd + 1)].Concat(fileLines[scanAt..(scanEnd + 1)]).Count(x => x.Length > 125);
         check(codeWide == 0,
-            "static pin (P2-67): the MacStaleTagRun const and MacRawStringLines (signature to closing brace) are wrapped at 125 columns",
+            "static pin (P2-67): the MacStaleTagRun const and the string-line scan MacLiteralLines (signature to closing"
+            + " brace) are wrapped at 125 columns",
             "wide=" + MacNumber(codeWide) + " run_lines=" + MacNumber(runEnd - runAt + 1) + " scan_lines=" + MacNumber(scanEnd - scanAt + 1));
 
         // P2-68: the comment readers skip the lines of a multi-line verbatim string (@"...) as they skip a raw one's;
@@ -4871,7 +4970,8 @@ static class MirrorDriftLoopChecks
             "const string S = \"\";\n" + unlistedLine,
         }.Select(x => string.Join(",", MacUnlistedTags(x, MacCommentTags))).ToArray();
         check(unlistedRead.SequenceEqual(new[] { "", "", "P2-9" + "9" }, StringComparer.Ordinal),
-            "static pin self-test (P2-68): MacUnlistedTags skips multi-line raw and verbatim string lines; planted, a P2-99 script line inside either is not named, the same line after a closed string is",
+            "static pin self-test (P2-68): MacUnlistedTags skips multi-line raw and verbatim string lines; planted, a P2-99"
+            + " script line inside either is not named, the same line after a closed string is",
             "raw=[" + unlistedRead[0] + "] verbatim=[" + unlistedRead[1] + "] code=[" + unlistedRead[2] + "]");
 
         // P2-68: the comment readers (MacWideTaggedComments, MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide,
@@ -4886,19 +4986,22 @@ static class MirrorDriftLoopChecks
         // P2-69: read through MacSpanWidths (self-tested below with a planted 126-column reader line).
         var (readersWide, readerSpans) = MacSpanWidths(fileLines, readerSignatures);
         check(readersWide == 0,
-            "static pin (P2-68): the comment readers MacWideTaggedComments, MacTaggedCommentLines, MacOneWordTails, MacUntaggedWide, MacUnlistedTags, MacStaleTagNames and MacStaleTagComments (signature to closing brace or ';') are wrapped at 125 columns",
+            "static pin (P2-68): the comment readers MacWideTaggedComments, MacTaggedCommentLines, MacOneWordTails,"
+            + " MacUntaggedWide, MacUnlistedTags, MacStaleTagNames and MacStaleTagComments (signature to closing brace or"
+            + " ';') are wrapped at 125 columns",
             "wide=" + MacNumber(readersWide) + " spans=[" + string.Join(",", readerSpans.Select(x => MacNumber(x))) + "]");
 
         // P2-68: the pinned char-helper count (helper_mentions, in the P2-58 one-helper check) carries its bump rule in
         // the comment right above it, as the entry-call count does (P2-61).
         var charAbove = MacCommentAbove(raw, "var (char" + "Helper, charCopies) = ");
         check(charAbove.Contains("bump rule", StringComparison.Ordinal),
-            "static pin (P2-68): the pinned char-helper count (MacCharLiteralEnd mentions) states its bump rule in the comment right above it",
+            "static pin (P2-68): the pinned char-helper count (MacCharLiteralEnd mentions) states its bump rule in the"
+            + " comment right above it",
             "comment_above=[" + charAbove.Replace("\n", "\\n") + "]");
 
         // P2-69: the string-line read every comment reader and MacUnlistedTags take is named for both kinds it reads:
         // MacStringLines (defined once) is called once in each of the five readers holding the read, and the only
-        // verbatim option left in this file's code is the one MacStringLines hands to MacRawStringLines.
+        // verbatim option left in this file's code is the one MacStringLines hands to MacLiteralLines (P2-70).
         var stringReaders = new[]
         {
             "static (int Number, string Line)[] MacTaggedComment" + "Lines(", "static int MacUntagged" + "Wide(",
