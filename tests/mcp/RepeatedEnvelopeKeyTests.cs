@@ -2688,8 +2688,8 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-86: the plants are C# by shape (no compiler runs here; they are text read by Hoisted only): the foreach
             // plant declares a local named _ (its iteration variable, not a discard) and steps its own at local, so its
             // at = end - 1 assigns no iteration variable (pinned below); the while and do plants declare at before the loop.
-            // P10-88: the while and do plants are non-terminating text: their bodies never step at (the for header's at++ is
-            // gone with it), so they would not end if run; they are read by Hoisted, never run.
+            // P10-88: the while and do plants are non-terminating text: their bodies (the for header's at++ is gone with
+            // it) never advance at past a non-quote character, so they would not end if run; Hoisted only reads them.
             var forHeader = "for (var at = 0; " + "at < code.Length; at++)";
             var whileHeader = "var at = 0;\n        while (at < code.Length)";
             var foreachHeader = "var at = -1;\n        foreach (var _ in " + "code)\n        {\n            if (++at >= code.Length) break;";
@@ -2845,7 +2845,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + walkerWording + " (expected True); the two limits stated: " + limitsStated + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
                 + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture) + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
                 + " (expected False); plants whose bare LF in the CRLF copy does not match where they insert text: " + string.Join(", ", mixedWrong) + " (expected none)");
-            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
