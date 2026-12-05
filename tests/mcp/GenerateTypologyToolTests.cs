@@ -1613,6 +1613,7 @@ internal static class GenerateTypologyToolTests
             // (the C# compiler refuses that literal); a double-dollar raw literal is read as any raw literal, its holes
             // as raw text; an unterminated one-line raw literal ends at its line end, and an unterminated multi-line one
             // runs to the end of the text.
+            // P3-77: a raw opener after `$` (single or double dollar) is listed as interpolated raw, a label of its own.
             static string CommentText(string code) => ReadCode(code).Comments;
             static (string Comments, List<string> Openers) ReadCode(string code)
             {
@@ -1649,8 +1650,9 @@ internal static class GenerateTypologyToolTests
                         while (i + run < text.Length && text[i + run] == '"') run++;
                         if (run >= 3 && !verbatim)
                         {
-                            // P3-73: the whole quote run is read and opens a raw literal.
-                            openers.Add("raw at line " + N(text.AsSpan(0, i).Count('\n') + 1));
+                            // P3-73: the whole quote run is read and opens a raw literal (P3-77: interpolated after `$`).
+                            var rawLabel = i > 0 && text[i - 1] == '$' ? "interpolated raw at line " : "raw at line ";
+                            openers.Add(rawLabel + N(text.AsSpan(0, i).Count('\n') + 1));
                             var rawEnd = text.IndexOf('\n', i);
                             if (rawEnd < 0) rawEnd = text.Length;
                             if (text[(i + run)..rawEnd].Trim().Length == 0)
