@@ -1867,10 +1867,12 @@ internal static class DeletedCwdPathTests
     // each line describes built in the method the line names (Built87).
     // P10-89: extended to the P10-87 paragraph (planted in PlaceholderWiring89); HeaderProblem81 also wants that mutant
     // to be the argument the method passes to PlaceholderWiringProblem71 (Passed89).
+    // P10-91: extended to the P10-89 paragraph (planted in PlaceholderWiring91); Passed89 also reads the order of the
+    // build and the call and follows plain reassignments.
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
-        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81", "p83", "p85", "p87" };
+        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81", "p83", "p85", "p87", "p89" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -1943,13 +1945,13 @@ internal static class DeletedCwdPathTests
         string Label(string what) => "P10-71 placeholder wiring: " + what;
         if (SelfSource57(root, Check, Label("PlaceholderWiring71")) is not { } source) return;
         var contract = SelfBody57(source, "Contract47");
-        Check(PlaceholderWiringProblem71(contract) is null, Label("the P10-57..P10-87 placeholder refusals in Contract47 call BoardPlaceholder69"), PlaceholderWiringProblem71(contract) ?? "");
+        Check(PlaceholderWiringProblem71(contract) is null, Label("the P10-57..P10-89 placeholder refusals in Contract47 call BoardPlaceholder69"), PlaceholderWiringProblem71(contract) ?? "");
         var mutant = contract.Replace("!BoardPlaceholder69(p63)", "!p63.Contains(\"run id on the " + "board\", StringComparison.Ordinal)", StringComparison.Ordinal);
         Check(mutant != contract && PlaceholderWiringProblem71(mutant) is not null, Label("a planted exact-phrase refusal for the P10-63 paragraph is refused"), mutant == contract ? "not planted" : "");
         var exactLeft = contract + " p57.Contains(\"run id on the " + "board\", StringComparison.Ordinal)";
         Check(PlaceholderWiringProblem71(exactLeft) is not null, Label("a leftover exact-phrase Contains beside the calls is refused"), "");
-        // P10-73: each refusal sits in the condition of its matching Check call (the one whose label says the paragraph cites
-        // its runs); a copy moved out to a statement, or into another paragraph's Check, is refused.
+        // P10-73: each refusal sits in the condition of its matching Check call (the one whose label says the paragraph
+        // cites its runs); a copy moved out to a statement, or into another paragraph's Check, is refused.
         var unhooked = contract.Replace(" && !BoardPlaceholder69(p63),", ",", StringComparison.Ordinal);
         var statement = unhooked.Replace("var p65 = Paragraph(", "_ = !BoardPlaceholder69(p63);\n        var p65 = Paragraph(", StringComparison.Ordinal);
         Check(unhooked != contract && statement != unhooked && PlaceholderWiringProblem71(statement) is not null,
@@ -2040,7 +2042,8 @@ internal static class DeletedCwdPathTests
     // P10-79: source pins over this file's placeholder wiring (read through SelfSource57 and SelfBody57): the real caller of
     // PlaceholderWiringProblem71 passes the Contract47 body (read at its call site in PlaceholderWiring71, three planted
     // mutants refused), the refusal list covers the P10-77 paragraph, the P10-77 pins sit in PlaceholderWiring77 under their
-    // own label prefix, the raw quote run Q3 is one class-level constant and the header comment reader is the shared Header55.
+    // own label prefix, the raw quote run Q3 is one class-level constant and the header comment reader is the shared
+    // Header55.
     static void PlaceholderWiring79(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-79 placeholder wiring: " + what;
@@ -2095,13 +2098,15 @@ internal static class DeletedCwdPathTests
     // P10-89: extended to the P10-89 line, and the mutant built must be the argument the method passes to
     // PlaceholderWiringProblem71 (Passed89): a method that builds it but passes the Contract47 body, or builds it into an
     // unrelated copy and passes an unchanged one, is refused (planted in PlaceholderWiring89).
+    // P10-91: extended to the P10-91 line; Passed89 reads the order and plain reassignments (planted in
+    // PlaceholderWiring91).
     static string? HeaderProblem81(string source)
     {
         var header = Header55(source, "static string? PlaceholderWiringProblem71(");
         if (header.Length == 0) return "PlaceholderWiringProblem71 header comment not found";
         var marks = System.Text.RegularExpressions.Regex.Matches(header, @"\bP10-(\d+):").ToArray();
         var wrong = new List<string>();
-        foreach (var step in new[] { "75", "77", "79", "81", "83", "85", "87", "89" })
+        foreach (var step in new[] { "75", "77", "79", "81", "83", "85", "87", "89", "91" })
         {
             var mark = marks.FirstOrDefault(m => m.Groups[1].Value == step);
             if (mark is null) { wrong.Add("no P10-" + step + " line"); continue; }
@@ -2148,29 +2153,32 @@ internal static class DeletedCwdPathTests
     // PlaceholderWiringProblem71: a 'var <name> =' statement (read to its first ';' at a line end) holding one of the
     // constructions marks <name> as the mutant, a later such statement naming a marked variable marks its own, and the
     // first argument (as Condition73 reads it) of a 'PlaceholderWiringProblem71(' call must be a marked name. Stated
-    // limit: read as text (a call or statement in a literal counts, plain reassignments are not followed) and the order
-    // of the statements and the call is not read.
+    // limit (order and plain reassignments lifted by P10-91): read as text (a call or statement in a literal counts, plain
+    // reassignments are not followed) and the order of the statements and the call is not read.
+    // P10-91: read in order: an assignment ('var <name> =' or a plain '<name> =', read to its first ';' at a line end)
+    // marks <name> when it holds a construction or its right side names a marked variable, and unmarks it otherwise; a
+    // call sees only the assignments that end before it. A call placed before the build, or after a plain reassignment
+    // that puts back an unchanged copy, is refused, and a build by plain reassignment is followed (planted in
+    // PlaceholderWiring91). Stated limit: still read as text (an assignment or call inside a literal counts), and an
+    // assignment ends at its first ';' at a line end, so a mutant built in a multi-line lambda after such a ';' is cut
+    // there and not followed (fails closed, planted).
     static bool Passed89(string code, string[] built)
     {
-        var statements = System.Text.RegularExpressions.Regex.Matches(code, @"(?<![\w.])var\s+(\w+)\s*=(?!=)(.*?);(?=\n)", System.Text.RegularExpressions.RegexOptions.Singleline)
-            .Select(m => (Name: m.Groups[1].Value, Text: m.Value)).ToArray();
-        var marked = new HashSet<string>(StringComparer.Ordinal);
-        for (var grown = true; grown;)
+        var assignments = System.Text.RegularExpressions.Regex.Matches(code, @"(?<![\w.])(?:var\s+)?(\w+)\s*=(?![=>])(.*?);(?=\n)", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Select(m => (Name: m.Groups[1].Value, Text: m.Value, Right: m.Groups[2].Value, End: m.Index + m.Length)).ToArray();
+        return System.Text.RegularExpressions.Regex.Matches(code, @"(?<![\w.])PlaceholderWiringProblem71\(").Any(call =>
         {
-            grown = false;
-            foreach (var (name, text) in statements)
+            var marked = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var (name, text, right, _) in assignments.Where(assignment => assignment.End <= call.Index))
             {
-                if (marked.Contains(name)) continue;
                 if (built.Any(construction => text.Contains(construction, StringComparison.Ordinal))
-                    || marked.Any(mark => System.Text.RegularExpressions.Regex.IsMatch(text, @"(?<![\w.])" + mark + @"(?!\w)")))
-                {
+                    || marked.Any(mark => System.Text.RegularExpressions.Regex.IsMatch(right, @"(?<![\w.])" + mark + @"(?!\w)")))
                     marked.Add(name);
-                    grown = true;
-                }
+                else
+                    marked.Remove(name);
             }
-        }
-        return System.Text.RegularExpressions.Regex.Matches(code, @"(?<![\w.])PlaceholderWiringProblem71\(")
-            .Any(call => marked.Contains(Condition73(code[(call.Index + call.Length)..]).Trim()));
+            return marked.Contains(Condition73(code[(call.Index + call.Length)..]).Trim());
+        });
     }
 
     // P10-81: null when no local copy of the raw quote run is left (the ScopingSelfTest47..61 'var q3' locals use the
@@ -2410,8 +2418,8 @@ internal static class DeletedCwdPathTests
             Label("a planted SelfSource57 caller NewReader87 left out of the reader list is refused"), ReaderListProblem87(added) ?? "accepted");
         // The P10-85 and P10-87 comment lines (ReaderListProblem85 through the method before Contract47, and the Contract47
         // blocks from P10-85 on) are at most 125 columns.
-        var start = source.IndexOf("    // P10-85: null when every PlaceholderWiring method", StringComparison.Ordinal);
-        var end = source.IndexOf("    // P10-47: the contract wording", StringComparison.Ordinal);
+        var start = source.IndexOf("\n    // P10-85: null when every PlaceholderWiring method", StringComparison.Ordinal);
+        var end = source.IndexOf("\n    // P10-47: the contract wording", StringComparison.Ordinal);
         var tail = contract.IndexOf("// P10-85: the P10-83 paragraph cites", StringComparison.Ordinal);
         var wide = start < 0 || end < start || tail < 0 ? new[] { "P10-85 blocks not found" }
             : (source[start..end] + "\n" + contract[(contract.LastIndexOf('\n', tail) + 1)..]).Split('\n')
@@ -2812,6 +2820,12 @@ internal static class DeletedCwdPathTests
             && !p89.Contains("and the P10-79, P10-81 and P10-83 blocks were 132 columns", StringComparison.Ordinal),
             "P10-91 contract: the P10-89 paragraph names every wrapped Contract47 comment block (the header comment, P10-49 and P10-57 through P10-83), not only P10-57 and P10-79..P10-83",
             section.Length == 0 ? "section not found" : p89.Length == 0 ? "P10-89 paragraph not found" : p89);
+        var p91 = Paragraph("P10-91 (test tidy");
+        Check(p91.Contains("green 47437608183", StringComparison.Ordinal) && p91.Contains("`Passed89` now reads in order", StringComparison.Ordinal) && p91.Contains("`unlisted = contract;`", StringComparison.Ordinal)
+            && p91.Contains("`PlaceholderWiring87` width window", StringComparison.Ordinal) && p91.Contains("125 columns", StringComparison.Ordinal) && p91.Contains("multi-line lambda", StringComparison.Ordinal)
+            && p91.Contains("Stated limit", StringComparison.Ordinal) && p91.Contains("red 47476253445", StringComparison.Ordinal),
+            "P10-91 contract: the P10-91 paragraph states the P10-89 green pin, the ordered Passed89 with plain reassignments, the PlaceholderWiring87 window anchor, the comment widths and the lambda limit, and cites red 47476253445",
+            section.Length == 0 ? "section not found" : p91.Length == 0 ? "P10-91 paragraph not found" : p91);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
