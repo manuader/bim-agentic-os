@@ -842,19 +842,21 @@ internal static class DeletedCwdPathTests
     }
 
     // ---- P10-41: the remaining MCP PathProblem copies and the lock-path verbs under an unsearchable working directory ----
-    // 1. Static pin over all eight MCP PathProblem copies (every host): the one Path.GetFullPath try in each copy is followed
-    //    by a catch filter that takes ArgumentException, NotSupportedException, PathTooLongException, FileNotFoundException and
-    //    UnauthorizedAccessException (the P10-39 SkillLockTool filter); a planted mutant without UnauthorizedAccessException
-    //    must be refused by the same reader.
-    // 2. macOS, measured through a real McpServer tools/call in process (tests/mcp does not run on macOS; this exe compiles the
-    //    same interfaces/mcp sources): the 17 P10-35 cases (one relative path parameter, every other path absolute) under a
-    //    mode-000 working directory and under a mode-000 parent; GetFullPath throws UnauthorizedAccessException there, and the
-    //    response is isError with exactly {"status":"failed","code":"<tool>_path_invalid","detail":"<parameter>"}. Linux is
-    //    covered by tests/mcp (P10-35 Unsearchable), Windows has no Unix permission bits: counted SKIP.
+    // 1. Static pin over all eight MCP PathProblem copies (every host): the one Path.GetFullPath try in each copy is
+    //    followed by a catch filter that takes ArgumentException, NotSupportedException, PathTooLongException,
+    //    FileNotFoundException and UnauthorizedAccessException (the P10-39 SkillLockTool filter); a planted mutant without
+    //    UnauthorizedAccessException must be refused by the same reader.
+    // 2. macOS, measured through a real McpServer tools/call in process (tests/mcp does not run on macOS; this exe compiles
+    //    the same interfaces/mcp sources): the 17 P10-35 cases (one relative path parameter, every other path absolute)
+    //    under a mode-000 working directory and under a mode-000 parent; GetFullPath throws UnauthorizedAccessException
+    //    there, and the response is isError with exactly
+    //    {"status":"failed","code":"<tool>_path_invalid","detail":"<parameter>"}. Linux is covered by tests/mcp (P10-35
+    //    Unsearchable), Windows has no Unix permission bits: counted SKIP.
     // 3. macOS and Linux: jurisdiction-resolve --lock and skills-lock pin/update/unpin with a relative lock under a mode-000
-    //    working directory or parent, through the real CLI entry point; the searchable reference succeeds, the locked line is
-    //    pinned (macOS skills_lock_path_invalid "lock"; Linux as measured), exit 1, empty stderr, the lock bytes unchanged and
-    //    nothing written. Every case runs or is a counted SKIP; on a non-root Linux or macOS runner every case runs.
+    //    working directory or parent, through the real CLI entry point; the searchable reference succeeds, the locked line
+    //    is pinned (macOS skills_lock_path_invalid "lock"; Linux as measured), exit 1, empty stderr, the lock bytes
+    //    unchanged and nothing written. Every case runs or is a counted SKIP; on a non-root Linux or macOS runner every case
+    //    runs.
     static void P10_41(string root, string scratch, string cliDll, Action<bool, string, string> Check, Action<string, string> skip)
     {
         PathProblemFilters41(root, Check);
@@ -905,9 +907,10 @@ internal static class DeletedCwdPathTests
     // string (raw, verbatim, regular) and char defaults are skipped; stated limit: an interpolated string default
     // ($"...") is read as a regular string, so a quote inside one of its holes ends it early.
     // P10-51: the parameter list pattern (after the opening parenthesis, through the closing one), shared with LockVerbs47
-    // (P10-53: renamed from the P10-49 name to its P10-51 name; the interpolated string default limit above applies to both).
-    // P10-79: a verbatim literal opens at @" or @$" (and $@" through the $ read as a plain character), so the @$ order is read
-    // as verbatim (a backslash is text), as Condition73 reads it (PlaceholderSelfTest79). Its closing quote may not be
+    // (P10-53: renamed from the P10-49 name to its P10-51 name; the interpolated string default limit above applies to
+    // both).
+    // P10-79: a verbatim literal opens at @" or @$" (and $@" through the $ read as a plain character), so the @$ order is
+    // read as verbatim (a backslash is text), as Condition73 reads it (PlaceholderSelfTest79). Its closing quote may not be
     // followed by another quote (else a doubled quote could close it by backtracking), so a verbatim literal left unclosed
     // falls back to reading its @ as a plain character and its quote as a regular literal (planted in PlaceholderWiring77).
     const string Parameters51 = @"(?>(?<q>""{3,})[\s\S]*?\k<q>|@\$?""(?:[^""]|"""")*""(?!"")|""(?:[^""\\\n]|\\.)*""|'(?:[^'\\\n]|\\.)*'|[^()""']|\((?<d>)|\)(?<-d>))*(?(d)(?!))\)";
@@ -944,7 +947,8 @@ internal static class DeletedCwdPathTests
             Check(problem is null, "P10-41 static pin: " + tool + ".PathProblem's GetFullPath catch takes UnauthorizedAccessException (with ArgumentException, NotSupportedException, PathTooLongException, FileNotFoundException)", problem ?? "");
         }
         Check(Tools41.Length == 8 && Tools41.Distinct().Count() == 8, "P10-41 static pin: fixture: eight PathProblem copies", string.Join(",", Tools41));
-        // The reader refuses a planted mutant (the SkillLockTool filter without UnauthorizedAccessException) and a missing try.
+        // The reader refuses a planted mutant (the SkillLockTool filter without UnauthorizedAccessException) and a missing
+        // try.
         if (skillLock is not null)
         {
             var mutant = skillLock.Replace(" or UnauthorizedAccessException)", ")", StringComparison.Ordinal);
@@ -952,9 +956,9 @@ internal static class DeletedCwdPathTests
                 "P10-41 static pin: the reader refuses a filter without UnauthorizedAccessException (planted mutant)", FilterProblem41(mutant) ?? "accepted");
             Check(FilterProblem41(skillLock.Replace("try { Path.GetFullPath(path); }", "Path.GetFullPath(path);", StringComparison.Ordinal)) is not null,
                 "P10-41 static pin: the reader refuses a PathProblem without the GetFullPath try (planted mutant)", "");
-            // P10-43 reformat self-test: the same SkillLockTool source with the try and the filter split over lines (a comment
-            // line between them, one type per line, other indentation) is still accepted, and the reformatted filter without
-            // UnauthorizedAccessException, or testing another variable, is still refused.
+            // P10-43 reformat self-test: the same SkillLockTool source with the try and the filter split over lines (a
+            // comment line between them, one type per line, other indentation) is still accepted, and the reformatted filter
+            // without UnauthorizedAccessException, or testing another variable, is still refused.
             const string OneLine = "catch (Exception error) when (error is ArgumentException or NotSupportedException or PathTooLongException or FileNotFoundException or UnauthorizedAccessException)";
             var nl = Environment.NewLine;
             var split = "catch (Exception error)" + nl + "            when (error is ArgumentException" + nl + "                or NotSupportedException" + nl + "                or PathTooLongException"
@@ -1009,7 +1013,8 @@ internal static class DeletedCwdPathTests
 
     // P10-57 self-tests: in a non-raw hole ($"..." or $@"...") C# ends the format clause at its first closing brace, which
     // closes the hole; the closing braces right after it are content and follow the P10-55 rule (}} is an escaped brace, a
-    // lone one is refused). Measured by a compiled probe (EchoFormat57 returns the format it receives) and pinned on BlockEnd45.
+    // lone one is refused). Measured by a compiled probe (EchoFormat57 returns the format it receives) and pinned on
+    // BlockEnd45.
     static void ScopingSelfTest57(Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-57 static pin scanner self-test: " + what;
@@ -1146,21 +1151,21 @@ internal static class DeletedCwdPathTests
     }
 
     // P10-57: the one reader of this file for its self-reading pins (RestoreWiring47, LockVerbsSelfTest51, WiringComments55
-    // and WiringComments57; P10-71 adds PlaceholderWiring71), line endings normalised to \n; null after a failed readability check. P10-59: this CRLF
-    // normalisation is new to RestoreWiring47 and LockVerbsSelfTest51 (they read the raw text before P10-57); their mutant
-    // and planted strings hold no line break and RestoreWiringProblem47 collapses whitespace, so their results do not
-    // depend on the checkout's line endings.
+    // and WiringComments57; P10-71 adds PlaceholderWiring71), line endings normalised to \n; null after a failed readability
+    // check. P10-59: this CRLF normalisation is new to RestoreWiring47 and LockVerbsSelfTest51 (they read the raw text
+    // before P10-57); their mutant and planted strings hold no line break and RestoreWiringProblem47 collapses whitespace,
+    // so their results do not depend on the checkout's line endings.
     static string? SelfSource57(string root, Action<bool, string, string> Check, string label)
     {
         try { return File.ReadAllText(Path.Combine(root, "tests", "cli", "DeletedCwdPathTests.cs")).Replace("\r\n", "\n", StringComparison.Ordinal); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Check(false, label + ": tests/cli/DeletedCwdPathTests.cs is readable", error.Message); return null; }
     }
 
-    // P10-57: the body (from its opening brace through its closing one) of the 'static void <declaration>(' method in source,
-    // or "" when not found or not closed. P10-59: relaxed: any indentation (spaces or tabs), lowercase modifiers before
-    // static, the parameter list read as Parameters51 and the opening brace on the same or a later line (SelfBodySelfTest59).
-    // Stated assumptions kept: the method is static void, block-bodied (not =>), declared at the start of its line (no
-    // attribute on that line), and the first such declaration is taken.
+    // P10-57: the body (from its opening brace through its closing one) of the 'static void <declaration>(' method in
+    // source, or "" when not found or not closed. P10-59: relaxed: any indentation (spaces or tabs), lowercase modifiers
+    // before static, the parameter list read as Parameters51 and the opening brace on the same or a later line
+    // (SelfBodySelfTest59). Stated assumptions kept: the method is static void, block-bodied (not =>), declared at the start
+    // of its line (no attribute on that line), and the first such declaration is taken.
     static string SelfBody57(string source, string declaration)
     {
         var match = System.Text.RegularExpressions.Regex.Match(source, @"(?m)^[ \t]*(?:[a-z]+[ \t]+)*?static\s+void\s+" + System.Text.RegularExpressions.Regex.Escape(declaration)
@@ -1211,9 +1216,9 @@ internal static class DeletedCwdPathTests
         }
     }
 
-    // P10-55: the header comment of a class-level declaration (the run of // lines right above the line "    <declaration>"),
-    // their text joined by spaces, or "" when the declaration is not found. P10-79: shared by WiringComments55 and
-    // PlaceholderWiring77 (the one header comment reader in this file).
+    // P10-55: the header comment of a class-level declaration (the run of // lines right above the line
+    // "    <declaration>"), their text joined by spaces, or "" when the declaration is not found. P10-79: shared by
+    // WiringComments55 and PlaceholderWiring77 (the one header comment reader in this file).
     static string Header55(string source, string declaration)
     {
         var at = source.IndexOf("\n    " + declaration, StringComparison.Ordinal);
@@ -1341,23 +1346,26 @@ internal static class DeletedCwdPathTests
     // P10-47: also C# 11 raw literals (three or more quotes, closed by the same count; $-prefixed raw literals whose holes
     // open with as many braces as dollars) and everything inside interpolation holes, which are scanned as code to their
     // closing brace (so strings, chars, comments and nested interpolated strings there are skipped too). P10-49: a hole's
-    // format clause ({x:...}) is text to the hole's closing brace, and a $$ raw hole must close with as many braces as dollars.
-    // Brace runs in literals (LiteralEnd47): P10-51: of a raw hole's opening or closing run, as many braces as dollars open
-    // or close the hole and the rest are text, fewer than the dollars, so a run reaching twice the dollars is unclosed.
+    // format clause ({x:...}) is text to the hole's closing brace, and a $$ raw hole must close with as many braces as
+    // dollars. Brace runs in literals (LiteralEnd47): P10-51: of a raw hole's opening or closing run, as many braces as
+    // dollars open or close the hole and the rest are text, fewer than the dollars, so a run reaching twice the dollars is
+    // unclosed.
     // P10-53: a raw content closing brace run (not the text rest of a hole's closing run) must be shorter than the dollars
-    // (C# CS9007), else unclosed. P10-55: in non-raw interpolated content a lone closing brace (not }}) is unclosed (CS8086).
+    // (C# CS9007), else unclosed. P10-55: in non-raw interpolated content a lone closing brace (not }}) is unclosed
+    // (CS8086).
     static int BlockEnd45(string source, int open) => open >= 0 && open < source.Length && source[open] == '{' ? CodeEnd47(source, open + 1) : -1;
 
     // P10-47: index of the first '}' at depth 0 from start (comments and literals skipped), or -1. P10-49: in an
     // interpolation hole a ':' outside parentheses, brackets and braces opens the format clause, which is text to the first
     // '}' (C# reads a top-level ':' in a hole as the format clause; a conditional there must be parenthesised).
-    // Literals met here are read by LiteralEnd47, which calls back for each hole (hole: true): P10-51: a raw hole closes with
-    // as many braces as dollars, the rest of the run text, so a run reaching twice the dollars is unclosed (-1); P10-53: a raw
-    // content closing brace run must be shorter than the dollars (CS9007); P10-55: a lone closing brace (not }}) in non-raw
-    // interpolated content is unclosed (CS8086). P10-57: a non-raw hole's format clause ends at its first closing brace (as
-    // C# reads it, measured), so the braces right after it are content under the P10-55 rule. P10-59: the format clause is
-    // read by FormatEnd59 with the literal's kind (verbatim, raw), so a quote or backslash there follows C#. P10-61: the
-    // first ':' of a '::' (global::) opens the format clause too, as C# reads it (measured, ScopingSelfTest61).
+    // Literals met here are read by LiteralEnd47, which calls back for each hole (hole: true): P10-51: a raw hole closes
+    // with as many braces as dollars, the rest of the run text, so a run reaching twice the dollars is unclosed (-1);
+    // P10-53: a raw content closing brace run must be shorter than the dollars (CS9007); P10-55: a lone closing brace (not
+    // }}) in non-raw interpolated content is unclosed (CS8086). P10-57: a non-raw hole's format clause ends at its first
+    // closing brace (as C# reads it, measured), so the braces right after it are content under the P10-55 rule. P10-59: the
+    // format clause is read by FormatEnd59 with the literal's kind (verbatim, raw), so a quote or backslash there follows
+    // C#. P10-61: the first ':' of a '::' (global::) opens the format clause too, as C# reads it (measured,
+    // ScopingSelfTest61).
     static int CodeEnd47(string source, int start, bool hole = false, bool verbatim = false, bool raw = false)
     {
         var depth = 0;
@@ -1453,7 +1461,8 @@ internal static class DeletedCwdPathTests
                 {
                     var run = Run(i, '{');
                     if (run < dollars) { i += run - 1; continue; }
-                    // P10-51: of a brace run at a hole, n (the dollars) open or close it and the rest, fewer than n, are text.
+                    // P10-51: of a brace run at a hole, n (the dollars) open or close it and the rest, fewer than n, are
+                    // text.
                     if (run >= 2 * dollars) return -1;
                     var close = CodeEnd47(source, i + run, hole: true, raw: true);
                     if (close < 0 || Run(close, '}') < dollars || Run(close, '}') >= 2 * dollars) return -1;
@@ -1538,8 +1547,9 @@ internal static class DeletedCwdPathTests
 
     // P10-47: the lock-verb restore aggregation wiring, read from this file. Inside LockVerbsUnsearchable41's body (found by
     // Declaration-style balanced parentheses and BlockEnd45) the one RestoreProblems45 call must pass both calls' restore
-    // problems, ("reference", reference.Restore) and ("locked", result.Restore), into restoreProblem, which the restore check
-    // requires empty, with reference = Call(false) and result = Call(true). Whitespace free. Null when wired, else why.
+    // problems, ("reference", reference.Restore) and ("locked", result.Restore), into restoreProblem, which the restore
+    // check requires empty, with reference = Call(false) and result = Call(true). Whitespace free. Null when wired, else
+    // why.
     // P10-51: the parameter list skips parentheses inside string and char defaults (Parameters51, as Declaration45).
     static readonly System.Text.RegularExpressions.Regex LockVerbs47 = new(@"\bstatic\s+void\s+LockVerbsUnsearchable41\s*\(" + Parameters51 + @"\s*\{", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
@@ -1613,7 +1623,8 @@ internal static class DeletedCwdPathTests
     // word inside a code span, still counts.
     // P10-75: stated limits pinned by PlaceholderSelfTest75: RunNumber73 accepts any number of 8 or more digits after the
     // last green (it is not tied to a run id cited elsewhere, so a made-up 'green 12345678' opens the exemption), and the
-    // last 'green' word may be one inside a code span (a quoted 'green 46860907222' in backticks after a pending green counts).
+    // last 'green' word may be one inside a code span (a quoted 'green 46860907222' in backticks after a pending green
+    // counts).
     static readonly System.Text.RegularExpressions.Regex Placeholder69 = new(@"\brun[\s_-]*ids?\b[^\n]{0,80}?\b(?:board|tasks\.md)\b(?!\s+placeholder)|\b(?:on|see|in)\s+(?:the\s+)?(?:\w+\s+)?(?:board|tasks\.md)\b(?!\s+placeholder)",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant | System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
@@ -1870,10 +1881,11 @@ internal static class DeletedCwdPathTests
     // to be the argument the method passes to PlaceholderWiringProblem71 (Passed89).
     // P10-91: extended to the P10-89 paragraph (planted in PlaceholderWiring91); Passed89 also reads the order of the
     // build and the call and follows plain reassignments.
+    // P10-93: extended to the P10-91 paragraph (planted in PlaceholderWiring93).
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
-        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81", "p83", "p85", "p87", "p89" };
+        var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81", "p83", "p85", "p87", "p89", "p91" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -2101,6 +2113,7 @@ internal static class DeletedCwdPathTests
     // unrelated copy and passes an unchanged one, is refused (planted in PlaceholderWiring89).
     // P10-91: extended to the P10-91 line; Passed89 reads the order and plain reassignments (planted in
     // PlaceholderWiring91).
+    // P10-93: extended to the P10-93 line.
     static string? HeaderProblem81(string source)
     {
         var header = Header55(source, "static string? PlaceholderWiringProblem71(");
@@ -2153,9 +2166,9 @@ internal static class DeletedCwdPathTests
     // P10-89: true when code (a method body without whole-line // comments) passes the mutant Built87 names to
     // PlaceholderWiringProblem71: a 'var <name> =' statement (read to its first ';' at a line end) holding one of the
     // constructions marks <name> as the mutant, a later such statement naming a marked variable marks its own, and the
-    // first argument (as Condition73 reads it) of a 'PlaceholderWiringProblem71(' call must be a marked name. Stated
-    // limit (order and plain reassignments lifted by P10-91): read as text (a call or statement in a literal counts, plain
-    // reassignments are not followed) and the order of the statements and the call is not read.
+    // first argument (as Condition73 reads it) of a 'PlaceholderWiringProblem71(' call must be a marked name. History:
+    // until P10-91 plain reassignments were not followed and the order of the statements and the call was not read; the
+    // text-reading limit stays (stated below).
     // P10-91: read in order: an assignment ('var <name> =' or a plain '<name> =', read to its first ';' at a line end)
     // marks <name> when it holds a construction or its right side names a marked variable, and unmarks it otherwise; a
     // call sees only the assignments that end before it. A call placed before the build, or after a plain reassignment
@@ -2163,6 +2176,9 @@ internal static class DeletedCwdPathTests
     // PlaceholderWiring91). Stated limit: still read as text (an assignment or call inside a literal counts), and an
     // assignment ends at its first ';' at a line end, so a mutant built in a multi-line lambda after such a ';' is cut
     // there and not followed (fails closed, planted).
+    // P10-93: the text-reading limit planted with a string literal holding 'unlisted = contract;' in PlaceholderWiring85
+    // (PlaceholderWiring93): before the real build it is read and then built over (accepted); after the build it unmarks
+    // the mutant (refused, fails closed).
     static bool Passed89(string code, string[] built)
     {
         var assignments = System.Text.RegularExpressions.Regex.Matches(code, @"(?<![\w.])(?:var\s+)?(\w+)\s*=(?![=>])(.*?);(?=\n)", System.Text.RegularExpressions.RegexOptions.Singleline)
@@ -2531,8 +2547,10 @@ internal static class DeletedCwdPathTests
         // The PlaceholderWiring87 width window ends where its 'var end' anchor is first found: the real Contract47 header
         // comment (a line break before it), not that anchor's own literal inside PlaceholderWiring87.
         var w87 = SelfBody57(source, "PlaceholderWiring87");
-        var endAt = w87.IndexOf("var end = source.IndexOf(" + Q, StringComparison.Ordinal);
-        var anchor = endAt < 0 ? "" : w87[(endAt + 26)..Math.Max(endAt + 26, w87.IndexOf(Q, endAt + 26, StringComparison.Ordinal))].Replace("\\n", "\n", StringComparison.Ordinal);
+        var endPrefix = "var end = source.IndexOf(" + Q;
+        var endAt = w87.IndexOf(endPrefix, StringComparison.Ordinal);
+        var anchorAt = endAt + endPrefix.Length;
+        var anchor = endAt < 0 ? "" : w87[anchorAt..Math.Max(anchorAt, w87.IndexOf(Q, anchorAt, StringComparison.Ordinal))].Replace("\\n", "\n", StringComparison.Ordinal);
         var end87 = anchor.Length == 0 ? -1 : source.IndexOf(anchor, StringComparison.Ordinal);
         var at87 = w87.Length == 0 ? -1 : source.IndexOf(w87, StringComparison.Ordinal);
         var decl = end87 < 0 ? -1 : source.IndexOf("\n    static void Contract47(", end87, StringComparison.Ordinal);
@@ -2898,6 +2916,12 @@ internal static class DeletedCwdPathTests
             && p89.Contains("until P10-91", StringComparison.Ordinal),
             "P10-93 contract: the P10-89 paragraph states its order and plain-reassignment limits as history (until P10-91), not as current limits",
             section.Length == 0 ? "section not found" : p89.Length == 0 ? "P10-89 paragraph not found" : p89);
+        var p93 = Paragraph("P10-93 (test tidy");
+        Check(p93.Contains("green 47477929557", StringComparison.Ordinal) && p93.Contains("`PlaceholderWiring93`", StringComparison.Ordinal) && p93.Contains("`endPrefix.Length`", StringComparison.Ordinal)
+            && p93.Contains("`unlisted = contract;`", StringComparison.Ordinal) && p93.Contains("125 columns", StringComparison.Ordinal) && p93.Contains("history", StringComparison.Ordinal)
+            && p93.Contains("`McpUnsearchable41`", StringComparison.Ordinal) && p93.Contains("Stated limit", StringComparison.Ordinal) && p93.Contains("red 47506847791", StringComparison.Ordinal),
+            "P10-93 contract: the P10-93 paragraph states the P10-91 green pin, the wrapped subset, the lifted limits as history, the named window offset, the P10_41 comment widths and the literal assignment limit, and cites red 47506847791",
+            section.Length == 0 ? "section not found" : p93.Length == 0 ? "P10-93 paragraph not found" : p93);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
@@ -2943,8 +2967,8 @@ internal static class DeletedCwdPathTests
                 var parent = Path.Combine(scratch, "p10-41-mcp-" + mode);
                 var cwd = Path.Combine(parent, "cwd");
                 var locked = mode == "cwd" ? cwd : parent;
-                // P10-43: the mode's directories are created inside the try, and the finally restores the owner mode of both,
-                // the working directory and removes them even when a CreateDirectory, chmod or case throws.
+                // P10-43: the mode's directories are created inside the try, and the finally restores the owner mode of
+                // both, the working directory and removes them even when a CreateDirectory, chmod or case throws.
                 var cleanup = "";
                 try
                 {
@@ -3375,8 +3399,8 @@ internal static class DeletedCwdPathTests
             }
             var skillsDigest = string.Join("|", Directory.GetFiles(skills, "*", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal).Select(f => f + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(f)))));
             var macOS = OperatingSystem.IsMacOS();
-            // The scratch directory and any 32-hex-digit name (a temporary lock's Guid) are replaced after serialization, in the
-            // measured line and the expected line alike.
+            // The scratch directory and any 32-hex-digit name (a temporary lock's Guid) are replaced after serialization, in
+            // the measured line and the expected line alike.
             string Normalize(string line) => System.Text.RegularExpressions.Regex.Replace(line.Replace(scratch, "<scratch>", StringComparison.Ordinal), "[0-9a-f]{32}", "<guid>");
             var pathInvalid = JsonSerializer.Serialize(new { status = "failed", code = "skills_lock_path_invalid", detail = "lock" });
             foreach (var mode in modes)
@@ -3425,7 +3449,8 @@ internal static class DeletedCwdPathTests
                         }
                         finally
                         {
-                            // P10-43: each restore step on its own (Restore43), so a throwing chmod still restores the working directory.
+                            // P10-43: each restore step on its own (Restore43), so a throwing chmod still restores the
+                            // working directory.
                             restore = Restore43(locked, original);
                         }
                         return (run.Exit, Normalize(run.Line), run.Error, probe, restore);
@@ -3449,9 +3474,10 @@ internal static class DeletedCwdPathTests
                     }
                     else
                     {
-                        // Linux pin: the exclusive write of the temporary lock (cwd mode) or the directory creation (parent mode) is
-                        // denied. P10-43: the detail is the runtime's UnauthorizedAccessException message, so only the code, the
-                        // subject, the denied path and the "' is denied." suffix are pinned (WriteFailed43), not the full text.
+                        // Linux pin: the exclusive write of the temporary lock (cwd mode) or the directory creation (parent
+                        // mode) is denied. P10-43: the detail is the runtime's UnauthorizedAccessException message, so only
+                        // the code, the subject, the denied path and the "' is denied." suffix are pinned (WriteFailed43),
+                        // not the full text.
                         var denied = Normalize(mode == "cwd" ? Path.Combine(cwd, LockName39 + "." + new string('0', 32) + ".tmp") : cwd);
                         var problem = WriteFailed43(result.Line, denied);
                         Check(result.Exit == 1 && problem is null && result.Error.Length == 0,
