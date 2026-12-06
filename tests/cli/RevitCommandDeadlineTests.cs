@@ -2027,8 +2027,8 @@ internal static class RevitCommandDeadlineTests
         // The comment over AlignmentComma names the call-site start (the position after the call's '('), and its P1-65
         // and P1-66 parts note they are superseded by P1-69 (the read is forward now).
         var alignmentNote = CommentOver(self, "static bool AlignmentComma(");
-        check(alignmentNote.Contains("the position after the call's '('", StringComparison.Ordinal)
-                && System.Text.RegularExpressions.Regex.IsMatch(alignmentNote, @"P1-65: .*\bSuperseded by P1-69\b.*P1-66: .*\bSuperseded by P1-69\b.*P1-69: "),
+        // P1-75: read through P175CallSiteStart and P175Superseded (below), each shown non-vacuous by planted copies.
+        check(P175CallSiteStart(alignmentNote) && P175Superseded(alignmentNote),
             "P1-72 stated: the comment over AlignmentComma names the call-site start and marks its P1-65 and P1-66 parts superseded by P1-69",
             alignmentNote.Length == 0 ? "no comment" : alignmentNote);
 
@@ -2089,6 +2089,96 @@ internal static class RevitCommandDeadlineTests
         // The file header lists P1-68 and P1-72.
         var p172Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-68", "P1-72");
         check(p172Header.Length == 0, "P1-72 stated pins: the file header has the P1-68 and P1-72 lines", p172Header);
+
+        // ---- P1-75: details pin follow-ups ----
+        // The P1-72 AlignmentComma comment pin reads two things apart: the call-site start's wording (its label and its
+        // position, the one after the call's '(') and the 'Superseded by P1-69' notes of its P1-65 and P1-66 parts.
+        // Planted copies each drop one of them: the reading it belongs to fails, the other still holds.
+        static bool P175CallSiteStart(string note) =>
+            note.Contains("the call-site " + "start: the position after the call's '('", StringComparison.Ordinal);
+        static bool P175Superseded(string note) =>
+            System.Text.RegularExpressions.Regex.IsMatch(note, @"P1-65: .*\bSuperseded by P1-69\b.*P1-66: ")
+            && System.Text.RegularExpressions.Regex.IsMatch(note, @"P1-66: .*\bSuperseded by P1-69\b.*P1-69: ");
+        const string P175CallSiteWording = "(the call-site " + "start: the position after the call's '(', or the";
+        var p175NotePlants = new (string Label, string Source, bool CallSite, bool Superseded)[]
+        {
+            ("without the 'call-site start' label",
+                self.Replace(P175CallSiteWording, "(the position after the call's '(', or the", StringComparison.Ordinal), false, true),
+            ("without the call-site start's position",
+                self.Replace(P175CallSiteWording, "(the call-site start, or the", StringComparison.Ordinal), false, true),
+            ("without the P1-65 part's 'Superseded by P1-69' note",
+                self.Replace("separator. Superseded by " + "P1-69 (the", "separator. (the", StringComparison.Ordinal), true, false),
+            ("without the P1-66 part's 'Superseded by P1-69' note",
+                self.Replace("alignment. Superseded by " + "P1-69 too.", "alignment.", StringComparison.Ordinal), true, false),
+        };
+        foreach (var (noteLabel, noteSource, noteCallSite, noteSuperseded) in p175NotePlants)
+        {
+            var plantedNote = CommentOver(noteSource, "static bool AlignmentComma(");
+            check(noteSource != self && P175CallSiteStart(plantedNote) == noteCallSite && P175Superseded(plantedNote) == noteSuperseded
+                    && !(P175CallSiteStart(plantedNote) && P175Superseded(plantedNote)),
+                "P1-75 AlignmentComma comment planted self-test: a copy " + noteLabel + " fails the P1-72 comment pin",
+                noteSource == self ? "copy not planted" : plantedNote);
+        }
+
+        // The P1-72 cost pin assumes no check( call of this file holds an alignment ',' (each would add one pass); its
+        // failure message names that assumption, read from the call's own detail argument.
+        var p175CostCalls = CheckCalls(self).Where(call => call.Text.Length == 3
+            && call.Text[1].StartsWith("\"P1-72 AlignmentComma cost: CheckCalls", StringComparison.Ordinal)).ToList();
+        check(p175CostCalls.Count == 1 && p175CostCalls[0].Text[2].Contains("assumes no alignment ','", StringComparison.Ordinal),
+            "P1-75 stated: the P1-72 CheckCalls cost pin's failure message names its no-alignment-',' assumption",
+            p175CostCalls.Count == 1 ? p175CostCalls[0].Text[2] : N(p175CostCalls.Count) + " cost pin calls, not one");
+
+        // A ref local alias of lineAt, its two halves planted apart: a write through the alias's own name (alias = 0
+        // before each call) is not read, so with no 'ref lineAt' in CheckCalls it is not flagged (stated limit); with
+        // the ref declared elsewhere (beside the cursor's declaration) its 'ref lineAt' is the one reset, with or
+        // without the alias's own write (the write adds none).
+        const string P175CursorDeclaration = "var (lineAt, line) = " + "(0, 1);\n        foreach";
+        var p175AliasRef = self.Replace(P175CursorDeclaration,
+            "var (lineAt, line) = " + "(0, 1);\n        ref var alias = ref lineAt;\n        foreach", StringComparison.Ordinal);
+        var p175AliasWrite = self.Replace(LineCursor, "alias = 0;\n            " + LineCursor, StringComparison.Ordinal);
+        var p175AliasBoth = p175AliasRef.Replace(LineCursor, "alias = 0;\n            " + LineCursor, StringComparison.Ordinal);
+        var p175WriteProblems = LinePassProblems(p175AliasWrite);
+        check(p175AliasWrite != self && p175WriteProblems.Length == 0,
+            "P1-75 check call lines planted self-test: a write through a ref alias's own name alone is not flagged (stated limit)",
+            p175AliasWrite == self ? "copy not planted" : p175WriteProblems);
+        var p175RefProblems = LinePassProblems(p175AliasRef);
+        var p175BothProblems = LinePassProblems(p175AliasBoth);
+        check(p175AliasRef != self && p175AliasBoth != p175AliasRef
+                && p175RefProblems == "the line cursor is assigned again 1 times; " && p175BothProblems == p175RefProblems,
+            "P1-75 check call lines planted self-test: a ref alias declared elsewhere is one reset at its 'ref lineAt', its own write adds none",
+            p175AliasRef == self ? "copy not planted" : p175RefProblems + " | " + p175BothProblems);
+
+        // The file header lists P1-71 and P1-75, in order (P1-70, P1-71, P1-72, P1-73, P1-75); a copy moving the P1-71
+        // entry (its line and the '//      ' lines under it) after the P1-72 entry is flagged.
+        static string P175HeaderOrderProblems(string text, params string[] ids)
+        {
+            var lines = text.ReplaceLineEndings("\n").Split('\n')
+                .TakeWhile(line => line.Length == 0 || line.StartsWith("using ", StringComparison.Ordinal) || line.StartsWith("//", StringComparison.Ordinal)).ToArray();
+            var at = ids.Select(id => Array.FindIndex(lines, line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal))).ToArray();
+            return string.Join("; ", Enumerable.Range(1, ids.Length - 1).Where(k => at[k - 1] < 0 || at[k] <= at[k - 1])
+                .Select(k => "the header's " + ids[k] + " line is not after its " + ids[k - 1] + " line"));
+        }
+        static string P175MoveEntry(string text, string id, string after)
+        {
+            var lines = text.ReplaceLineEndings("\n").Split('\n').ToList();
+            int End(int at) { var end = at + 1; while (end < lines.Count && lines[end].StartsWith("//      ", StringComparison.Ordinal)) end++; return end; }
+            var from = lines.FindIndex(line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+            if (from < 0) return text;
+            var entry = lines.GetRange(from, End(from) - from);
+            lines.RemoveRange(from, entry.Count);
+            var target = lines.FindIndex(line => line.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
+            if (target < 0) return text;
+            lines.InsertRange(End(target), entry);
+            return string.Join("\n", lines);
+        }
+        var p175Order = new[] { "P1-70", "P1-71", "P1-72", "P1-73", "P1-75" };
+        var p175Header = self.Length == 0 ? "not read"
+            : HeaderLineProblems(self, "P1-71", "P1-75") + P175HeaderOrderProblems(self, p175Order);
+        check(p175Header.Length == 0, "P1-75 stated pins: the file header has the P1-71 and P1-75 lines, in order", p175Header);
+        var p175Moved = P175MoveEntry(self, "P1-71", "P1-72");
+        check(p175Moved != self.ReplaceLineEndings("\n") && P175HeaderOrderProblems(p175Moved, p175Order).Length > 0,
+            "P1-75 header planted self-test: the P1-71 entry moved after the P1-72 entry is flagged",
+            p175Moved == self.ReplaceLineEndings("\n") ? "copy not planted" : "no problem flagged");
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
