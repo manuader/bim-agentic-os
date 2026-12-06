@@ -979,6 +979,8 @@ internal static class InternalErrorDelegationTests
             // marker, the planted line is not read. The check reads the old P3-68 line's exact phrase, so a reworded old
             // claim (planted below) is not caught: a stated limit, pinned.
             var keysAt = AnchorInSection(fileLines, "const string KeysAnchor");
+            // P3-78: the keysAt < 0 || sectionEnd < 0 fallback (fileLines) only avoids indexing a missing line; the
+            // self-test's guard is its keysAt > sectionStart term, false when the KeysAnchor line is missing.
             var floorCopy = keysAt < 0 || sectionEnd < 0 ? fileLines : new[]
             {
                 "        // P3-72: sectionStart and WithPlantedLine are defined once, after fileLines (planted)",
@@ -1005,9 +1007,10 @@ internal static class InternalErrorDelegationTests
                 KeysAnchorComment(rewordedKeys).Text);
             selfTests++;
             // P3-74: AtMarkerNote and KeysAnchorComment share one comment-block walk (CommentAbove): CommentWalks counts the
-            // lines of this file that walk up over '//' lines with a while loop, and a planted second walk counts 2.
-            // P3-76: a for-loop walk counts too (planted below). A TakeWhile walk is not counted, a stated limit pinned
-            // below: the downward TakeWhile reads of KeysNote and CountNoteOf would otherwise count as walks.
+            // lines of this file that walk up over '//' lines with a while or for loop (P3-78: the for loop since P3-76),
+            // and a planted second walk counts 2. P3-76: a for-loop walk counts too (planted below). A TakeWhile walk is
+            // not counted, a stated limit pinned below: the downward TakeWhile reads of KeysNote and CountNoteOf would
+            // otherwise count as walks.
             static int CommentWalks(string source) =>
                 System.Text.RegularExpressions.Regex.Matches(source,
                     @"\b(?:while|for)\s*\([^\n]*\.TrimStart\(\)\.StartsWith\(""//""").Count;
@@ -1179,7 +1182,9 @@ internal static class InternalErrorDelegationTests
             selfTests++;
             // P3-76: CountNoteSegment reads one 'P3-NN: ' segment of the note CountNoteOf returns (up to the next
             // 'P3-NN: '), and NamesApart reads the P3-72 segment, so the P3-74 wording check (below the count check)
-            // is not satisfied by its phrase in another segment (self-tests here).
+            // is not satisfied by its phrase in another segment (self-tests here). P3-78: its '1 SplitCallText' refusal
+            // reads the whole note again (self-tested below).
+            // P3-78: P3-76 ran red 47527752917 and green 47529379334 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1191,7 +1196,7 @@ internal static class InternalErrorDelegationTests
             static bool NamesApart(string note) => CountNoteSegment(note, "P3-72") is var segment
                 && segment.Contains("1 never-accepted AtMarker self-test and 2 SectionBounds-count self-tests "
                     + "(a second call, a two-space call)", StringComparison.Ordinal)
-                && !segment.Contains("1 SplitCallText", StringComparison.Ordinal);
+                && !note.Contains("1 SplitCallText", StringComparison.Ordinal);
             const string SegmentSample = "P3-70: plus 4 self-tests: 1241. P3-72: plus 3 self-tests: 1244. "
                 + "P3-74: plus 2 self-tests: 1246.";
             Check(CountNoteSegment(SegmentSample, "P3-72") == "P3-72: plus 3 self-tests: 1244.",
