@@ -3058,3 +3058,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay378
 - 2026-12-06T14:52:55Z lock taken (session_014pxpsZ5c974gbPExDBRTK relay378; was FREE, relay377 released 2026-12-06T14:21:55Z)
+- 2026-12-06T15:49:18Z picked P6-82 (phase 6), P4-66 (phase 4), P10-102 (phase 10) — oldest-touched (relay375 phases 6/4/10); P6-82 over P6-83 (older); disjoint files. Workers spawned in one message with private scratch folders; heartbeat loop in background.
+- 2026-12-06T15:49:18Z workers green: P6-82 6d8d0199 (red 47664145397, green 47665793214 first attempt), P4-66 81855ab5 (red 47663881476, green 47666556361 first attempt), P10-102 ea08b0ad (red 47663708136, green 47665516381 first attempt). Review next.
