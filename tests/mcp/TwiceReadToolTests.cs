@@ -22,7 +22,8 @@ using Bim.Core;
 //      APP_CONTEXT_BASE_DIRECTORY for the calls (restored in a finally; a negative control without it answers
 //      jurisdiction_unknown): both texts byte-equal to the CLI line, isError = (CLI exit 1);
 //   2. one real process of the packaged server <pkg>/mcp/Bim.Mcp.dll (package-first through SkillPackLookup.PackageRoot of
-//      its mcp/ directory) answers the same six calls on one stdin, each response carrying its request id, with the same texts and isError;
+//      its mcp/ directory) answers the same six calls on one stdin, each response carrying its request id, with the same
+//      texts and isError;
 //   3. the skills tree and the lock bytes are unchanged by every phase.
 // Two in-process LoadLocked reads of the success inputs are unequal registries (P5-27 reference identity).
 internal static class TwiceReadToolTests
@@ -201,13 +202,14 @@ internal static class TwiceReadToolTests
         Ambiguity(root, work, dotnet, cliDll, mcpDll, call, check);
     }
 
-    // P5-32: jurisdiction_resolve with the selection arguments (country, municipality) and allow_stub under lock_path, over a
-    // generated package (copied CLI and MCP) whose skills hold a real code pack xx.p532m.pack (Fixture Country / Fixture Town)
-    // and a stub code pack xx.p532t.pack (Fixture Country / Stub Village), both pinned in an outside lock. Every case runs
-    // the packaged CLI once for its line, then the tool twice on the harness's in-process server (base-directory override,
-    // restored) and twice on one real packaged mcp/Bim.Mcp.dll process; each text is byte-equal to the CLI line and to the
-    // literal pin, isError = (CLI exit 1). Then the stub sidecar is truncated and both packs pinned again: the selection
-    // and allow_stub calls are json_invalid whose detail is "$: " followed by the documented System.Text.Json message.
+    // P5-32: jurisdiction_resolve with the selection arguments (country, municipality) and allow_stub under lock_path, over
+    // a generated package (copied CLI and MCP) whose skills hold a real code pack xx.p532m.pack
+    // (Fixture Country / Fixture Town) and a stub code pack xx.p532t.pack (Fixture Country / Stub Village), both pinned in
+    // an outside lock. Every case runs the packaged CLI once for its line, then the tool twice on the harness's in-process
+    // server (base-directory override, restored) and twice on one real packaged mcp/Bim.Mcp.dll process; each text is
+    // byte-equal to the CLI line and to the literal pin, isError = (CLI exit 1). Then the stub sidecar is truncated and
+    // both packs pinned again: the selection and allow_stub calls are json_invalid whose detail is "$: " followed by the
+    // documented System.Text.Json message.
     // P5-50: this header names that concatenation in words, with no literal plus (checked like the P5-48 headers).
     static void Selection(string work, string dotnet, string cliDll, string mcpDll, Func<string, JsonObject> call, Action<bool, string> check)
     {
@@ -305,7 +307,8 @@ internal static class TwiceReadToolTests
         static string Succeeded(string code, string pack, bool stub) =>
             "{\"status\":\"succeeded\",\"code\":\"" + code + "\",\"pack\":\"" + pack + "\",\"version\":\"1.2.3\",\"stub\":" + (stub ? "true" : "false") + "}";
         // Pinned from red run 44841766427 (the MCP jurisdiction_unknown placeholder reported this line; registered codes in
-        // ordinal order). The json_invalid message is the .NET 8 System.Text.Json text first observed in P5-30 run 44731149194.
+        // ordinal order). The json_invalid message is the .NET 8 System.Text.Json text first observed in P5-30 run
+        // 44731149194.
         const string UnknownLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_unknown\",\"subject\":\"fixture country/nowhere else\",\"detail\":\"no registered jurisdiction matches; registered: xx.p532m, xx.p532t\"}";
         const string StubRefusedLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_stub_refused\",\"subject\":\"xx.p532t\",\"detail\":\"jurisdiction xx.p532t is a stub example pack (xx.p532t.pack), not real law; pass allowStub to use it\"}";
         // P5-34: aliased on purpose, not a missing pin. JurisdictionRegistry.Select refuses a stub after either route has
@@ -444,8 +447,8 @@ internal static class TwiceReadToolTests
         {
             // P5-38: the pin compares whole builder bodies: each builder's header line through the line that ends its
             // expression with ';' (lines trimmed, joined by "\n"), read only inside the four-pack section (here Ambiguity,
-            // there section 16 AmbiguityTwiceRead, up to the method's closing brace), so a builder grown by a line differs and
-            // section 14's identical Manifest cannot stand in for section 16's. ShallowPinned is the P5-36 pin (header +
+            // there section 16 AmbiguityTwiceRead, up to the method's closing brace), so a builder grown by a line differs
+            // and section 14's identical Manifest cannot stand in for section 16's. ShallowPinned is the P5-36 pin (header +
             // next line anywhere in the file), kept only to prove the grown Manifest mutant below passed it.
             // P5-40: Span finds the method by brace matching: on the source with comments and string and char literals
             // blanked (line breaks kept), the one `static void <method>(` and the '}' closing the first '{' after it;
@@ -594,8 +597,8 @@ internal static class TwiceReadToolTests
                     && !System.Text.RegularExpressions.Regex.IsMatch(mask, @"\bstatic\s+(string\s+Blank|int\s+Token)\s*\("),
                     "P5-42: Span masks with DeadlineSourceScan.CodeMask and this file declares no Blank or Token lexer | Span " + Short(span));
             }
-            // P5-42: the comment above tests/cli/SkillListTests.cs section 16's RawChild names the six escaped bytes without a
-            // literal plus character.
+            // P5-42: the comment above tests/cli/SkillListTests.cs section 16's RawChild names the six escaped bytes without
+            // a literal plus character.
             {
                 var lines = thereSource.ReplaceLineEndings("\n").Split('\n');
                 var at = Array.FindIndex(lines, line => line.TrimStart().StartsWith("(int Exit", StringComparison.Ordinal) && line.Contains(" RawChild(", StringComparison.Ordinal));
@@ -719,7 +722,8 @@ internal static class TwiceReadToolTests
                     "P5-46: a quote-run walk with '\\x22' planted in tests/cli/SkillListTests.cs outside StripComments is caught | outside: " + string.Join(", ", cliPlantedWalks.Outside));
             }
             // P5-44: tests/cli/SkillListTests.cs section 16's RawChild timeout path reads its buffer through Drain after the
-            // copy's wait (not only an Awaited flag): the helper whose early-return mutant the section's pipe self-test reds.
+            // copy's wait (not only an Awaited flag): the helper whose early-return mutant the section's pipe self-test
+            // reds.
             {
                 var cli = thereSource.ReplaceLineEndings("\n");
                 var rawChild = DeadlineSourceScan.MemberBody(cli, "RawChild(string[] arguments, int timeoutMilliseconds)", raw: true) ?? "";
@@ -840,8 +844,8 @@ internal static class TwiceReadToolTests
             }
             // P5-50: section 16's zero-timeout stderr bound is a named constant with its reason; ChildGone takes its exit
             // reader as an argument so its exception mapping (a Win32Exception read as not gone) is self-tested with planted
-            // readers there; the PipeProbe sightings (and the zero-timeout outcome and stderr size) are printed as one notice
-            // line on each OS; the PipeProbe comment notes the flake history since P5-48 with run ids.
+            // readers there; the PipeProbe sightings (and the zero-timeout outcome and stderr size) are printed as one
+            // notice line on each OS; the PipeProbe comment notes the flake history since P5-48 with run ids.
             {
                 var cli = thereSource.ReplaceLineEndings("\n");
                 var lines = cli.Split('\n');
@@ -915,18 +919,22 @@ internal static class TwiceReadToolTests
                     DeadlineSourceScan.MemberBody(here, "static string CommentRange(string source, ", raw: true) is { Length: > 0 } && FinderProblemsOf(here).Length == 0;
                 var cliSource = thereSource.ReplaceLineEndings("\n");
                 var hereText = hereSource.ReplaceLineEndings("\n");
-                Check(FlakePinned(cliSource),
-                    "P5-52: every run id in the PipeProbe FLAKE HISTORY comment is pinned from tests/mcp (in order, none unpinned) and the comment says so | ids "
+                // P5-66: the P5-52, P5-58 and P5-60 checks report under their own prefixes, like CheckP562 and CheckP564.
+                void CheckP552(bool condition, string name) => check(condition, "P5-52 probe follow-ups: " + name);
+                void CheckP558(bool condition, string name) => check(condition, "P5-58 probe follow-ups: " + name);
+                void CheckP560(bool condition, string name) => check(condition, "P5-60 probe follow-ups: " + name);
+                CheckP552(FlakePinned(cliSource),
+                    "every run id in the PipeProbe FLAKE HISTORY comment is pinned from tests/mcp (in order, none unpinned) and the comment says so | ids "
                     + string.Join(" ", FlakeIdsOf(cliSource)) + " | " + Short(FlakeOf(cliSource)));
-                Check(PlantedPidPinned(cliSource),
-                    "P5-52: SkillListTests.cs passes the named constant PlantedPid to every planted-reader ChildGone self-test (five calls, not the killed child's id) | "
+                CheckP552(PlantedPidPinned(cliSource),
+                    "SkillListTests.cs passes the named constant PlantedPid to every planted-reader ChildGone self-test (five calls, not the killed child's id) | "
                     + string.Join(", ", PlantedArgsOf(cliSource)));
-                Check(RealPathPinned(cliSource),
-                    "P5-52: SkillListTests.cs checks the real-process Win32Exception path on Windows (a listed process whose exit cannot be read, read as not gone) and states it unobservable on Linux and macOS with the reason");
-                Check(OraclePinned(cliSource),
-                    "P5-52: tests/cli/SkillListTests.cs oracle 16 carries a P5-52 sentence | " + Short(OracleOf(cliSource)));
-                Check(FindersPinned(hereText),
-                    "P5-52: the four comment-range finders (HeaderOf, TwoDriftCommentOf, Oracle16Of, SelectionHeaderOf) share the one helper CommentRange, no line walk of their own | not sharing: "
+                CheckP552(RealPathPinned(cliSource),
+                    "SkillListTests.cs checks the real-process Win32Exception path on Windows (a listed process whose exit cannot be read, read as not gone) and states it unobservable on Linux and macOS with the reason");
+                CheckP552(OraclePinned(cliSource),
+                    "tests/cli/SkillListTests.cs oracle 16 carries a P5-52 sentence | " + Short(OracleOf(cliSource)));
+                CheckP552(FindersPinned(hereText),
+                    "the four comment-range finders (HeaderOf, TwoDriftCommentOf, Oracle16Of, SelectionHeaderOf) share the one helper CommentRange, no line walk of their own | not sharing: "
                     + string.Join(", ", FinderProblemsOf(hereText)));
                 // P5-58: section 16's real-process probe comment (from its P5-52 first line to const int IdlePid = 0;). For
                 // id 0 the Win32Exception is .NET's own access-denied (not an OS refusal), the Unix reason is labelled
@@ -970,8 +978,8 @@ internal static class TwiceReadToolTests
                         problems.Add("the Windows candidate scan is not bounded by the named RealScanBound (const, .Take(RealScanBound), named in the comment)");
                     return string.Join("; ", problems);
                 }
-                Check(RealProbeProblems(cliSource).Length == 0,
-                    "P5-58: SkillListTests.cs section 16's real-process probe comment states id 0's Win32Exception as .NET's own access-denied (not an OS refusal), labels the Unix reason REASONED with its runtime source, and the Windows scan is bounded by RealScanBound | "
+                CheckP558(RealProbeProblems(cliSource).Length == 0,
+                    "SkillListTests.cs section 16's real-process probe comment states id 0's Win32Exception as .NET's own access-denied (not an OS refusal), labels the Unix reason REASONED with its runtime source, and the Windows scan is bounded by RealScanBound | "
                     + RealProbeProblems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
                 // P5-58: each P5-52 pin red on its own: one planted copy per pin breaks that pin only; the pin must fail on
                 // it and the other four must still pass (so a red of one is not hidden behind, or caused by, another).
@@ -1010,8 +1018,8 @@ internal static class TwiceReadToolTests
                 foreach (var (label, plantFrom, plantTo) in realPlants)
                 {
                     var planted = cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
-                    Check(planted != cliSource && RealProbeProblems(planted).Length > 0,
-                        "P5-58 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged | " + RealProbeProblems(planted));
+                    CheckP558(planted != cliSource && RealProbeProblems(planted).Length > 0,
+                        "self-test: a planted copy of SkillListTests.cs with " + label + " is flagged | " + RealProbeProblems(planted));
                 }
                 var pinPlants = pinAnchors.Where(anchor => anchor.Gate == "P5-52").Select(anchor => (anchor.Pin,
                     Cli: anchor.InHere ? cliSource : cliSource.Replace(anchor.From, anchor.To, StringComparison.Ordinal),
@@ -1020,8 +1028,8 @@ internal static class TwiceReadToolTests
                 {
                     var changed = plantedCli != cliSource || plantedHere != hereText;
                     var red = pins.Where(other => !other.Pinned(plantedCli, plantedHere)).Select(other => other.Name).ToArray();
-                    Check(changed && red.SequenceEqual(new[] { pin }),
-                        "P5-58 self-test: the P5-52 " + pin + " pin alone fails on its planted copy (changed " + changed.ToString(CultureInfo.InvariantCulture)
+                    CheckP558(changed && red.SequenceEqual(new[] { pin }),
+                        "self-test: the P5-52 " + pin + " pin alone fails on its planted copy (changed " + changed.ToString(CultureInfo.InvariantCulture)
                         + ", failing pins: " + string.Join(", ", red) + ")");
                 }
                 // P5-60: section 16's real-probe follow-ups. The ProcessManager.Windows.cs and ProcessWaitState.Unix.cs
@@ -1057,8 +1065,8 @@ internal static class TwiceReadToolTests
                         count++;
                     return count;
                 }
-                Check(RealProbeP560Problems(cliSource).Length == 0,
-                    "P5-60: SkillListTests.cs section 16's runtime citations name their dotnet/runtime paths and a release tag or the UNVERIFIED label, id 4 is stated and probed on its own, RealScanBound is 64 and oracle 16 has a P5-60 sentence | "
+                CheckP560(RealProbeP560Problems(cliSource).Length == 0,
+                    "SkillListTests.cs section 16's runtime citations name their dotnet/runtime paths and a release tag or the UNVERIFIED label, id 4 is stated and probed on its own, RealScanBound is 64 and oracle 16 has a P5-60 sentence | "
                     + RealProbeP560Problems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
                 const string RuntimeDir = "dotnet/runtime/src/libraries/System.Diagnostics.Process/src/System/Diagnostics/";
                 var p560Plants = new (string Label, bool ByP558, string From, string To)[]
@@ -1072,8 +1080,8 @@ internal static class TwiceReadToolTests
                 };
                 var anchorCounts = pinAnchors.Select(anchor => (Name: anchor.Pin, Count: AnchorCount(anchor.InHere ? hereText : cliSource, anchor.From)))
                     .Concat(p560Plants.Select(plant => (Name: plant.Label, Count: AnchorCount(cliSource, plant.From)))).ToArray();
-                Check(anchorCounts.All(anchor => anchor.Count == 1),
-                    "P5-60: every pinAnchors anchor and every P5-60 plant anchor occurs exactly once in the source it plants | not once: "
+                CheckP560(anchorCounts.All(anchor => anchor.Count == 1),
+                    "every pinAnchors anchor and every P5-60 plant anchor occurs exactly once in the source it plants | not once: "
                     + string.Join(", ", anchorCounts.Where(anchor => anchor.Count != 1).Select(anchor => anchor.Name + " " + anchor.Count.ToString(CultureInfo.InvariantCulture))));
                 var adminProblem = "the id 0 refusal is still called an OS refusal ('refused even for an administrator')";
                 foreach (var (label, byP558, plantFrom, plantTo) in p560Plants)
@@ -1082,8 +1090,8 @@ internal static class TwiceReadToolTests
                     var flagged = byP558
                         ? RealProbeProblems(planted) == adminProblem
                         : RealProbeP560Problems(planted).Length > 0 && RealProbeProblems(planted).Length == 0;
-                    Check(planted != cliSource && flagged,
-                        "P5-60 self-test: a planted copy of SkillListTests.cs with " + label + " is flagged by " + (byP558 ? "RealProbeProblems" : "the P5-60 problems")
+                    CheckP560(planted != cliSource && flagged,
+                        "self-test: a planted copy of SkillListTests.cs with " + label + " is flagged by " + (byP558 ? "RealProbeProblems" : "the P5-60 problems")
                         + " alone | P5-58: " + RealProbeProblems(planted) + " | P5-60: " + RealProbeP560Problems(planted));
                 }
                 // P5-62: section 16's probe follow-ups. The dotnet/runtime release tag matching SDK 8.0.415 was not read
@@ -1129,20 +1137,13 @@ internal static class TwiceReadToolTests
                         problems.Add("the P5-58 realPlants are not built from pinAnchors (Gate P5-58)");
                     if (here.Contains("var realPlants = " + "new (", StringComparison.Ordinal))
                         problems.Add("the P5-58 realPlants are still a list of their own");
-                    var planLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants" };
-                    var otherLists = System.Text.RegularExpressions.Regex
-                        .Matches(PlantRegionOf(here), @"var (\w+) =\s*new \(")
-                        .Select(match => match.Groups[1].Value).Where(name => !planLists.Contains(name)).ToArray();
-                    if (otherLists.Length > 0)
-                        problems.Add("a second plant list is declared under another name (P5-64): "
-                            + string.Join(", ", otherLists));
                     return string.Join("; ", problems);
                 }
                 CheckP562(RealProbeP562Problems(cliSource).Length == 0,
-                    "P5-62: SkillListTests.cs section 16's runtime citations are read at a v8.0.N tag or UNVERIFIED with the unreachable repository stated, the OBSERVED id 4 sentence and run 47370545470 are pinned and stated as observed, id 4's probe and the Windows check are one block and oracle 16 has a P5-62 sentence | "
+                    "SkillListTests.cs section 16's runtime citations are read at a v8.0.N tag or UNVERIFIED with the unreachable repository stated, the OBSERVED id 4 sentence and run 47370545470 are pinned and stated as observed, id 4's probe and the Windows check are one block and oracle 16 has a P5-62 sentence | "
                     + RealProbeP562Problems(cliSource) + " | " + Short(RealProbeCommentOf(cliSource)));
                 CheckP562(HereP562Problems(hereText).Length == 0,
-                    "P5-62: the P5-58 realPlants anchors are pinAnchors rows (one place, under the exactly-once check) | " + HereP562Problems(hereText));
+                    "the P5-58 realPlants anchors are pinAnchors rows (one place, under the exactly-once check) | " + HereP562Problems(hereText));
                 var p562Plants = new (string Label, bool InHere, string From, string To)[]
                 {
                     ("the OBSERVED id 4 run removed", false, "OBSERVED (P5-60, run 47370545470, core-windows)", "OBSERVED (P5-60, core-windows)"),
@@ -1156,7 +1157,7 @@ internal static class TwiceReadToolTests
                 };
                 var p562Counts = p562Plants.Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1).Select(plant => plant.Label).ToArray();
                 CheckP562(p562Counts.Length == 0,
-                    "P5-62: every P5-62 plant anchor occurs exactly once in the source it plants | not once: " + string.Join(", ", p562Counts));
+                    "every P5-62 plant anchor occurs exactly once in the source it plants | not once: " + string.Join(", ", p562Counts));
                 foreach (var (label, inHere, plantFrom, plantTo) in p562Plants)
                 {
                     var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
@@ -1165,7 +1166,7 @@ internal static class TwiceReadToolTests
                     var flagged = (RealProbeP562Problems(plantedCli).Length > 0 || HereP562Problems(plantedHere).Length > 0)
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP562(changed && flagged,
-                        "P5-62 self-test: a planted copy with " + label + " is flagged by the P5-62 problems alone | P5-58: " + RealProbeProblems(plantedCli)
+                        "self-test: a planted copy with " + label + " is flagged by the P5-62 problems alone | P5-58: " + RealProbeProblems(plantedCli)
                         + " | P5-60: " + RealProbeP560Problems(plantedCli) + " | P5-62: " + RealProbeP562Problems(plantedCli) + " " + HereP562Problems(plantedHere));
                 }
                 // P5-64: section 16's probe follow-ups after P5-62. The dotnet/runtime repository was still unreachable from
@@ -1175,9 +1176,11 @@ internal static class TwiceReadToolTests
                 // RealProbeProblems reads the bare file name ProcessWaitState.Unix.cs inside the REASONED sentence's own
                 // span (from its label to the first full stop after it), so the pinAnchors row (Gate P5-58) that removes the
                 // name from that sentence alone is flagged, by that problem alone. The P5-62 checks report under their own
-                // P5-62 prefix (CheckP562) and these under P5-64 (CheckP564): no Check call here names P5-62 or P5-64.
-                // HereP562Problems also reads every 'var <name> = new (' declaration from the P5-58 comment to the P5-46
-                // block: a name other than pins, pinAnchors, p560Plants, p562Plants and p564Plants is a second plant list.
+                // P5-62 prefix (CheckP562) and these under P5-64 (CheckP564): no line from the P5-58 comment to the P5-46
+                // block starts a Check call (P5-66: read on that region, as the messages no longer carry a P5 tag).
+                // HereP564Problems (P5-66: moved there from HereP562Problems) reads every 'var <name> = new (' declaration
+                // from the P5-58 comment to the P5-46 block: a name other than pins, pinAnchors, p560Plants, p562Plants,
+                // p564Plants and p566Plants is a second plant list.
                 // LIMIT (stated): both are declaration-text reads; a list built with new[] { }, kept in a field or returned
                 // by a helper, and a Check call whose condition spans more than one line, are not read. Every comment line
                 // from the P5-58 comment to the P5-46 block is at most 125 columns. Planted copies: each is flagged by its
@@ -1211,13 +1214,19 @@ internal static class TwiceReadToolTests
                         + "check(condition, \"P5-62 probe follow-ups: \" + name);";
                     if (!here.Contains(ownPrefix, StringComparison.Ordinal))
                         problems.Add("the P5-62 checks have no prefix of their own (CheckP562, P5-62 probe follow-ups)");
-                    var inherited = System.Text.RegularExpressions.Regex
-                        .Matches(here, @"(?m)^[ ]*Check\([^\n]*(?:\n[ ]*)?""(P5-6[24](?: self-test)?): ")
-                        .Select(match => match.Groups[1].Value).ToArray();
-                    if (inherited.Length > 0)
-                        problems.Add("Check calls report P5-62 or P5-64 checks under the inherited P5-34 prefix: "
-                            + string.Join(", ", inherited));
                     var region = PlantRegionOf(here);
+                    var inherited = System.Text.RegularExpressions.Regex.Matches(region, @"(?m)^[ ]*Check\([^\n]*")
+                        .Select(match => match.Value.Trim()).ToArray();
+                    if (inherited.Length > 0)
+                        problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
+                            + "P5-34 prefix: " + string.Join(" / ", inherited));
+                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants" };
+                    var otherLists = System.Text.RegularExpressions.Regex
+                        .Matches(region, @"var (\w+) =\s*new \(")
+                        .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
+                    if (otherLists.Length > 0)
+                        problems.Add("a second plant list is declared under another name (P5-64): "
+                            + string.Join(", ", otherLists));
                     if (region.Length == 0)
                         problems.Add("the region from the P5-58 comment to the P5-46 block is not found");
                     var wide = region.Split('\n')
@@ -1263,7 +1272,7 @@ internal static class TwiceReadToolTests
                         "var realPlants = " + "pinAnchors.Where(",
                         "var probe" + "Plants = new (string Label, string From, string To)[] { };\n"
                             + "                var realPlants = " + "pinAnchors.Where(",
-                        (c, h) => HereP562Problems(h)),
+                        (c, h) => HereP564Problems(h)),
                 };
                 var p564Counts = p564Plants
                     .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
@@ -1280,6 +1289,125 @@ internal static class TwiceReadToolTests
                         && problemsOf(cliSource, hereText).Length == 0
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP564(changed && flagged,
+                        "self-test: a planted copy with " + label + " is flagged by its own problems alone (passing on "
+                        + "the real sources) | " + problemsOf(plantedCli, plantedHere)
+                        + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
+                }
+                // P5-66: section 16's probe follow-ups after P5-64. The dotnet/runtime repository was still unreachable from
+                // relay374 (the GitHub API for it and github.com both answered 403 there), so SkillListTests.cs names that
+                // relay, UNREACHABLE AGAIN (P5-66) with relay374, and both labels stay; oracle 16 carries a P5-66 sentence.
+                // HereP564Problems reads the plant-list names from plantLists (the P5-64 name was misspelt) and holds the
+                // P5-64 second-plant-list problem itself; HereP562Problems keeps the P5-62 problems only. The P5-52, P5-58
+                // and P5-60 checks report under their own prefixes (CheckP552, CheckP558, CheckP560): no line from the
+                // P5-52 comment to the P5-46 block starts a Check call, and no CheckP5NN message starts with a P5 tag
+                // again (the doubled 'P5-62 probe follow-ups: P5-62:' text is one tag). Every comment line of this file is
+                // at most 125 columns (the P5-64 rule held only from the P5-58 comment to the P5-46 block). LIMIT (stated):
+                // the P5-48 and P5-50 checks above keep the inherited P5-34 prefix. Planted copies: each is flagged by its
+                // P5-66 problems (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                void CheckP566(bool condition, string name) => check(condition, "P5-66 probe follow-ups: " + name);
+                static string LocalBodyOf(string here, string declaration)
+                {
+                    var bodyAt = here.IndexOf(declaration, StringComparison.Ordinal);
+                    var bodyEnd = bodyAt < 0 ? -1 : here.IndexOf("\n                }\n", bodyAt, StringComparison.Ordinal);
+                    return bodyAt < 0 || bodyEnd < 0 ? "" : here[bodyAt..bodyEnd];
+                }
+                static string RealProbeP566Problems(string cliText)
+                {
+                    var comment = RealProbeCommentOf(cliText);
+                    var problems = new List<string>();
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(comment, @"read at release tag v8\.0\.\d+")
+                        && !comment.Contains("UNREACHABLE AGAIN (P5-66): relay374 ", StringComparison.Ordinal))
+                        problems.Add("the runtime citations are neither read at release tag v8.0.N nor stated unreachable "
+                            + "again by the relay that tried (UNREACHABLE AGAIN (P5-66): relay374)");
+                    if (!OracleOf(cliText).Contains("P5-66: ", StringComparison.Ordinal))
+                        problems.Add("oracle 16 has no P5-66 sentence");
+                    return string.Join("; ", problems);
+                }
+                static string HereP566Problems(string here)
+                {
+                    var problems = new List<string>();
+                    var p564Body = LocalBodyOf(here, "static string HereP564" + "Problems(string here)");
+                    var p562Body = LocalBodyOf(here, "static string HereP562" + "Problems(string here)");
+                    if (!p564Body.Contains("var plantLists = " + "new[] {", StringComparison.Ordinal))
+                        problems.Add("HereP564Problems does not read the plant-list names from plantLists");
+                    var secondList = "a second plant " + "list";
+                    if (p562Body.Contains(secondList, StringComparison.Ordinal) || !p564Body.Contains(secondList, StringComparison.Ordinal))
+                        problems.Add("the P5-64 second-plant-list problem is not in HereP564Problems alone");
+                    foreach (var gate in new[] { "52", "58", "60" })
+                        if (!here.Contains("void CheckP5" + gate + "(bool condition, string name) => check(condition, \"P5-" + gate
+                            + " probe follow-ups: \" + name);", StringComparison.Ordinal))
+                            problems.Add("the P5-" + gate + " checks have no prefix of their own (CheckP5" + gate + ")");
+                    var followUpAt = here.IndexOf("// P5-52: section 16's probe " + "follow-ups.", StringComparison.Ordinal);
+                    var followUpEnd = followUpAt < 0 ? -1
+                        : here.IndexOf("// P5-46: the QuoteRunWalks " + "comment lists", followUpAt, StringComparison.Ordinal);
+                    var followUps = followUpAt < 0 || followUpEnd < 0 ? "" : here[followUpAt..followUpEnd];
+                    if (followUps.Length == 0)
+                        problems.Add("the region from the P5-52 comment to the P5-46 block is not found");
+                    var inherited = System.Text.RegularExpressions.Regex.Matches(followUps, @"(?m)^[ ]*Check\([^\n]*")
+                        .Select(match => match.Value.Trim()).ToArray();
+                    if (inherited.Length > 0)
+                        problems.Add("Check calls from the P5-52 comment to the P5-46 block report under the inherited P5-34 "
+                            + "prefix: " + string.Join(" / ", inherited));
+                    var doubled = System.Text.RegularExpressions.Regex
+                        .Matches(here, @"(?m)^[ ]*(CheckP5\d\d)\([^\n""]*(?:\n[ ]*)?""(P5-\d\d)")
+                        .Select(match => match.Groups[1].Value + " " + match.Groups[2].Value).ToArray();
+                    if (doubled.Length > 0)
+                        problems.Add("CheckP5NN messages that start with a P5 tag again: " + string.Join(", ", doubled));
+                    var wide = here.Split('\n')
+                        .Where(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Length > 125)
+                        .Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+                    if (wide.Length > 0)
+                        problems.Add("comment lines of this file wider than 125 columns: " + string.Join(", ", wide));
+                    return string.Join("; ", problems);
+                }
+                CheckP566(RealProbeP566Problems(cliSource).Length == 0,
+                    "SkillListTests.cs section 16's runtime citations are read at a v8.0.N tag or stated unreachable "
+                    + "again by relay374, and oracle 16 has a P5-66 sentence | " + RealProbeP566Problems(cliSource)
+                    + " | " + Short(RealProbeCommentOf(cliSource)));
+                CheckP566(HereP566Problems(hereText).Length == 0,
+                    "HereP564Problems reads plantLists and alone holds the second-plant-list problem, the P5-52, P5-58 "
+                    + "and P5-60 checks report under their own prefixes, no CheckP5NN message repeats a P5 tag and every "
+                    + "comment line of this file is at most 125 columns | " + HereP566Problems(hereText));
+                var p566Plants =
+                    new (string Label, bool InHere, string From, string To, Func<string, string, string> Problems)[]
+                {
+                    ("the relay374 UNREACHABLE AGAIN sentence removed", false,
+                        "UNREACHABLE AGAIN (P5-66): relay374 ", "P5-66: a relay ", (c, h) => RealProbeP566Problems(c)),
+                    ("oracle 16 without a P5-66 sentence", false,
+                        "//      P5-66: ", "//      P5-6z: ", (c, h) => RealProbeP566Problems(c)),
+                    ("the misspelt plant-list name restored", true,
+                        "var plantLists = " + "new[] {", "var plan" + "Lists = new[] {", (c, h) => HereP566Problems(h)),
+                    ("the second-plant-list problem back in HereP562Problems", true,
+                        "problems.Add(\"the P5-58 realPlants are still a list of their own\");",
+                        "problems.Add(\"the P5-58 realPlants are still a list of their own\"); // a second plant " + "list",
+                        (c, h) => HereP566Problems(h)),
+                    ("a P5-52 check reporting under the inherited P5-34 prefix", true,
+                        "CheckP552(" + "FlakePinned(cliSource),", "Check(" + "FlakePinned(cliSource),",
+                        (c, h) => HereP566Problems(h)),
+                    ("the doubled P5-62 tag restored", true,
+                        "CheckP562(" + "RealProbeP562Problems(cliSource).Length == 0,\n                    \"",
+                        "CheckP562(" + "RealProbeP562Problems(cliSource).Length == 0,\n                    \"P5-62: ",
+                        (c, h) => HereP566Problems(h)),
+                    ("a wide comment line outside the P5-58..P5-64 region", true,
+                        "// P5-42: the comment above tests/cli/" + "SkillListTests.cs",
+                        "// P5-42: the comment above tests/cli/" + "SkillListTests.cs " + new string('w', 125),
+                        (c, h) => HereP566Problems(h)),
+                };
+                var p566Counts = p566Plants
+                    .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
+                    .Select(plant => plant.Label).ToArray();
+                CheckP566(p566Counts.Length == 0,
+                    "every P5-66 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", p566Counts));
+                foreach (var (label, inHere, plantFrom, plantTo, problemsOf) in p566Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = problemsOf(plantedCli, plantedHere).Length > 0
+                        && problemsOf(cliSource, hereText).Length == 0
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    CheckP566(changed && flagged,
                         "self-test: a planted copy with " + label + " is flagged by its own problems alone (passing on "
                         + "the real sources) | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
@@ -1545,12 +1673,14 @@ internal static class TwiceReadToolTests
             return arguments;
         }
 
-        // Derived from JurisdictionRegistry.SelectAny (claims ordered by code, then pack, ordinal; normalised metadata subject).
+        // Derived from JurisdictionRegistry.SelectAny (claims ordered by code, then pack, ordinal; normalised metadata
+        // subject).
         const string AmbiguousByMetadataLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_ambiguous\",\"subject\":\"fixture country/fixture town\",\"detail\":\"matches xx.p534ma (xx.p534ma.pack), xx.p534mb (xx.p534mb.pack)\"}";
         const string AmbiguousByCodeLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_ambiguous\",\"subject\":\"xx.p534md\",\"detail\":\"claimed by xx.p534md.one, xx.p534md.two\"}";
         const string AmbiguousDuplicateByMetadataLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_ambiguous\",\"subject\":\"fixture country/twin town\",\"detail\":\"matches xx.p534md (xx.p534md.one), xx.p534md (xx.p534md.two)\"}";
         const string OverlapCodeSuccessLine = "{\"status\":\"succeeded\",\"code\":\"xx.p534ma\",\"pack\":\"xx.p534ma.pack\",\"version\":\"1.2.3\",\"stub\":false}";
-        // P5-36 controls for the drifted-lock phases: --code xx.p534mb succeeds and an unclaimed code is jurisdiction_unknown.
+        // P5-36 controls for the drifted-lock phases: --code xx.p534mb succeeds and an unclaimed code
+        // is jurisdiction_unknown.
         const string OtherOverlapCodeSuccessLine = "{\"status\":\"succeeded\",\"code\":\"xx.p534mb\",\"pack\":\"xx.p534mb.pack\",\"version\":\"1.2.3\",\"stub\":false}";
         const string UnclaimedCode = "xx.p536m-unclaimed";
         // P5-38: a code that is not a jurisdiction code (two labels after the country) is jurisdiction_invalid on the valid
@@ -1601,7 +1731,8 @@ internal static class TwiceReadToolTests
 
         // P5-36: two drifted packs. xx.p534mb.pack's sidecar note is edited after pinning too; the refusal is the first lock
         // issue in (pack id, code, detail) order (xx.p534ma.pack, the line above) with the further-issues suffix
-        // (a plus sign, then "1 more lock issue(s)", in parentheses) appended to its detail (JurisdictionRegistry.LockRefused).
+        // (a plus sign, then "1 more lock issue(s)", in parentheses) appended to its detail
+        // (JurisdictionRegistry.LockRefused).
         // The text carries the plus sign as the JSON escape \u002B (System.Text.Json's default encoder; observed by the
         // P5-36 probe runs 45316035463 and 45318167428). P5-48: this comment names the sign without the character.
         File.WriteAllText(Path.Combine(skills, PackB, "jurisdiction.json"), Sidecar(CodeB, PackB, "Fixture Town", "edited after pinning"), new UTF8Encoding(false));
