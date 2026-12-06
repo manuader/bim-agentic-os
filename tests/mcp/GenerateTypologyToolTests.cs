@@ -1986,6 +1986,40 @@ internal static class GenerateTypologyToolTests
             Check(paragraph.Contains(followUpSentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-77 relay370 CI red 47568360707, green 47570194297", StringComparison.Ordinal),
                 "P3-79 docs/contracts P3-34 paragraph: the raw-label self-test count, the verbatim triple-quote plants, the P3-66 label wording, the throw pin read to the method's end, the kept first-failure stop, the P3-77 runs | " + Short(paragraph));
+            // P3-81: the P3-79 follow-up self-tests are pinned at FollowUpSelfTestCount entries (upkeep rule: one added to
+            // or removed from followUpSelfTests updates this constant and the contract's count in the same change);
+            // MethodBody's comment states its slice assumptions, each pinned by a plant (an inner line of only four blanks
+            // and a closing brace ends the slice early; a declaration indented otherwise, or with code after it on its
+            // line, gives an empty body); the P3-75 comment above ReadCode names the label a double-dollar raw opener is
+            // listed with (wording pinned).
+            const int FollowUpSelfTestCount = 5;
+            const string InnerBraceSample = "class C\n{\n    public static int M()\n    {\n        var r = \"\"\"\n    }\n    \"\"\";\n        return 1;\n    }\n}\n";
+            const string WellFormedSample = "class C\n{\n    public static int M()\n    {\n        return 1;\n    }\n}\n";
+            var methodBodySelfTests = new (string Name, bool Passed)[]
+            {
+                ("well-formed member body read to its closing brace", MethodBody(WellFormedSample, "public static int M()") == "public static int M()\n    {\n        return 1;\n    }"),
+                ("inner line of only four blanks and a brace ends the slice", MethodBody(InnerBraceSample, "public static int M()") == "public static int M()\n    {\n        var r = \"\"\"\n    }"),
+                ("declaration with code on its line not found", MethodBody("class C\n{\n    public static int M() {\n        return 1;\n    }\n}\n", "public static int M()") == ""),
+                ("declaration indented eight blanks not found", MethodBody("class C\n{\n    class D\n    {\n        public static int M()\n        {\n        }\n    }\n}\n", "public static int M()") == ""),
+            };
+            var failedMethodBodySelfTests = methodBodySelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            var methodBodyComment = CommentAbove(source, "static string MethodBody(string code, string declaration)");
+            var methodBodyWording = methodBodyComment.Contains("P3-81: MethodBody assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, is not found and the body is empty) and that no inner line of the method holds only `    }`: such a line (an inner line of a raw literal, say) ends the slice there (both pinned by plants below); braces are not counted.", StringComparison.Ordinal);
+            var readCodeComment = CommentAbove(source, "static string CommentText(string code) => ReadCode(code).Comments;");
+            var doubleDollarWording = readCodeComment.Contains("a double-dollar raw literal is skipped as any raw literal is, its holes read as raw text, and listed as " + interpolatedRawLabel + " (P3-77);", StringComparison.Ordinal)
+                && !readCodeComment.Contains("a double-dollar raw literal is read as any raw literal,", StringComparison.Ordinal);
+            Check(failedMethodBodySelfTests.Count == 0 && followUpSelfTests.Length == FollowUpSelfTestCount && methodBodyWording && doubleDollarWording
+                && ReadCode(source).Openers.Count == 0,
+                "P3-81 tests/mcp/GenerateTypologyToolTests.cs source: P3-79 follow-up self-tests pinned at " + N(FollowUpSelfTestCount) + ", MethodBody's assumptions stated and planted ("
+                + N(methodBodySelfTests.Length) + " self-tests), the P3-75 double-dollar wording names the " + interpolatedRawLabel + " label | failed self-tests ["
+                + string.Join(" ; ", failedMethodBodySelfTests) + "], follow-up self-tests " + N(followUpSelfTests.Length) + ", MethodBody wording " + methodBodyWording
+                + ", double-dollar wording " + doubleDollarWording);
+            // P3-81: the contract states the follow-up count, MethodBody's assumptions and the reworded P3-75 comment, and
+            // cites the P3-79 runs.
+            var p381Sentence = "P3-81: the P3-79 follow-up self-tests number " + N(FollowUpSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); `MethodBody` assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, gives an empty body) and that no inner line of the method holds only `    }` (such a line ends the slice there; braces are not counted), as its comment states (each assumption pinned by a plant, self-tested); the P3-75 comment above `ReadCode` says a `$$\"\"\"` literal is skipped as any raw literal is and listed with the interpolated raw label (wording pinned); P3-79 relay376 CI red 47635778084, green 47636884995";
+            Check(paragraph.Contains(p381Sentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-79 relay376 CI red 47635778084, green 47636884995", StringComparison.Ordinal),
+                "P3-81 docs/contracts P3-34 paragraph: the P3-79 follow-up count, MethodBody's assumptions, the P3-75 double-dollar wording, the P3-79 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -2004,7 +2038,8 @@ internal static class GenerateTypologyToolTests
             // P3-75: 58 → 60 (the P3-75 source and contract checks).
             // P3-77: 60 → 62 (the P3-77 source and contract checks).
             // P3-79: 62 → 64 (the P3-79 source and contract checks).
-            const int SectionNineChecks = 64;
+            // P3-81: 64 → 66 (the P3-81 source and contract checks).
+            const int SectionNineChecks = 66;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
