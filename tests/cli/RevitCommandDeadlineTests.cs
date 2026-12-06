@@ -1978,6 +1978,96 @@ internal static class RevitCommandDeadlineTests
         var p169Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-69");
         check(p169Header.Length == 0, "P1-69 stated pins: the file header has a '//   P1-69: ' line", p169Header);
 
+        // ---- P1-72: details pin follow-ups ----
+        // The header's P1-66 entry (its '//   P1-66: ' line and the '//      ' lines under it) marks its nested-quote
+        // limit as lifted by P1-69; a planted copy restoring the old limit sentence without the note reds.
+        string P172HeaderEntry(string text, string id)
+        {
+            var lines = text.ReplaceLineEndings("\n").Split('\n');
+            var at = Array.FindIndex(lines, line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+            if (at < 0) return "";
+            var end = at + 1;
+            while (end < lines.Length && lines[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
+            return string.Join(" ", lines[at..end].Select(line => line.TrimStart('/').Trim()));
+        }
+        string P166LimitProblem(string text) => P172HeaderEntry(text, "P1-66").Contains("lifted by " + "P1-69", StringComparison.Ordinal)
+            ? "" : "the header's P1-66 entry does not mark its nested-quote limit as lifted by P1-69";
+        const string P166LiftedLine = "//      nested literal holding a quote of its own was still reported (a stated limit then; " + "lifted by P1-69, it splits).";
+        const string P166OldLine = "//      nested literal holding a quote of its own is still reported (stated limit, " + "self-tested).";
+        var p166Old = self.Replace(P166LiftedLine, P166OldLine, StringComparison.Ordinal);
+        var p166Problem = self.Length == 0 ? "not read" : P166LimitProblem(self);
+        check(p166Problem.Length == 0, "P1-72 stated: the header's P1-66 entry marks its nested-quote limit as lifted by P1-69",
+            p166Problem + " | " + P172HeaderEntry(self, "P1-66"));
+        check(p166Old != self && P166LimitProblem(p166Old).Length > 0,
+            "P1-72 header planted self-test: the P1-66 entry restoring the old limit sentence without the note is flagged",
+            p166Old == self ? "copy not planted" : "no problem flagged");
+
+        // The comment over AlignmentComma names the call-site start (the position after the call's '('), and its P1-65
+        // and P1-66 parts note they are superseded by P1-69 (the read is forward now).
+        var alignmentNote = CommentOver(self, "static bool AlignmentComma(");
+        check(alignmentNote.Contains("the position after the call's '('", StringComparison.Ordinal)
+                && System.Text.RegularExpressions.Regex.IsMatch(alignmentNote, @"P1-65: .*\bSuperseded by P1-69\b.*P1-66: .*\bSuperseded by P1-69\b.*P1-69: "),
+            "P1-72 stated: the comment over AlignmentComma names the call-site start and marks its P1-65 and P1-66 parts superseded by P1-69",
+            alignmentNote.Length == 0 ? "no comment" : alignmentNote);
+
+        // AlignmentComma's cost: one CodeMask pass per ',' at a call's bracket depth 0, besides CheckCalls' own two
+        // passes (CommentsBlanked, CodeMask). No check( call of this file holds an alignment ',', so CheckCalls on it
+        // costs 2 plus its separators (two per three-argument call); a sample with one alignment costs one more.
+        int P172Passes(Action call) { var before = DeadlineSourceScan.MaskPasses; call(); return DeadlineSourceScan.MaskPasses - before; }
+        var selfCalls = new List<(string[] Text, string[] Mask, int Line)>();
+        var selfPasses = P172Passes(() => selfCalls = CheckCalls(self));
+        var selfSeparators = selfCalls.Sum(call => Math.Max(call.Text.Length - 1, 0));
+        check(self.Length > 0 && selfPasses == 2 + selfSeparators,
+            "P1-72 AlignmentComma cost: CheckCalls on this file costs 2 mask passes plus one CodeMask per separator ','",
+            N(selfPasses) + " passes, " + N(selfSeparators) + " separators, " + N(selfCalls.Count) + " calls");
+        var samplePasses = P172Passes(() => CheckCalls("check(a, $\"{x,5}\", d);\n"));
+        check(samplePasses == 5, "P1-72 AlignmentComma cost self-test: a call with one alignment ',' costs 2 + 2 separators + 1 alignment = 5 passes",
+            N(samplePasses) + " passes");
+
+        // OutsideLocalFunctions removes only static local functions whose return type holds no '(': a CommentOver call
+        // in a non-static or a tuple-returning static local function stays FormatClauseCaller's own (fail closed, a
+        // second read is flagged); the 'intentional' read moved alone into a non-static local function is still read as
+        // FormatClauseCaller's own (stated limit, not flagged). A static local function holding one is a control.
+        const string IntentionalRead = "var above = CommentOver(scan, " + "GlobalProbe, whole: true);";
+        string StrayBefore(string local) => self.Replace(IntentionalRead, local + "\n        " + IntentionalRead, StringComparison.Ordinal);
+        var localPlants = new (string Label, string Source, bool Flagged)[]
+        {
+            ("a CommentOver call in a non-static local function is flagged (fail closed)",
+                StrayBefore("string Stray(string text) => CommentOver(" + "text, \"x\");"), true),
+            ("a CommentOver call in a tuple-returning static local function is flagged (fail closed)",
+                StrayBefore("static (string, int) Stray(string text) => (CommentOver(" + "text, \"x\"), 0);"), true),
+            ("a CommentOver call in a static local function is not flagged (control)",
+                StrayBefore("static string Stray(string text) => CommentOver(" + "text, \"x\");"), false),
+            ("the 'intentional' read moved into a non-static local function is not flagged (stated limit)",
+                self.Replace(IntentionalRead, "string Above(string text) => CommentOver(" + "text, GlobalProbe, whole: true);\n        var above = Above(scan);", StringComparison.Ordinal), false),
+        };
+        foreach (var (localLabel, localSource, localFlagged) in localPlants)
+            check(localSource != self && CommentReaderProblems(localSource).Contains("FormatClauseCaller", StringComparison.Ordinal) == localFlagged,
+                "P1-72 comment reader planted self-test: " + localLabel,
+                localSource == self ? "copy not planted" : CommentReaderProblems(localSource));
+
+        // A lineAt write in a lambda is a reset where it is written, and a ref local alias of lineAt is a reset at its
+        // 'ref lineAt' (the alias's own writes are not read); a lambda only reading lineAt is no reset (control).
+        var cursorWrites = new (string Label, string Source, bool Flagged)[]
+        {
+            ("a lambda assigning lineAt before each call is flagged",
+                self.Replace(LineCursor, "Action reset = () => lineAt = 0;\n            reset();\n            " + LineCursor, StringComparison.Ordinal), true),
+            ("a lambda decrementing lineAt before each call is flagged",
+                self.Replace(LineCursor, "Action back = () => lineAt--;\n            back();\n            " + LineCursor, StringComparison.Ordinal), true),
+            ("a ref local alias of lineAt written before each call is flagged",
+                self.Replace(LineCursor, "ref var alias = ref lineAt;\n            alias = 0;\n            " + LineCursor, StringComparison.Ordinal), true),
+            ("a lambda only reading lineAt is not flagged (control)",
+                self.Replace(LineCursor, "Func<int> peek = () => lineAt;\n            " + LineCursor, StringComparison.Ordinal), false),
+        };
+        foreach (var (writeLabel, writeSource, writeFlagged) in cursorWrites)
+            check(writeSource != self && (LinePassProblems(writeSource).Length > 0) == writeFlagged,
+                "P1-72 check call lines planted self-test: " + writeLabel,
+                writeSource == self ? "copy not planted" : LinePassProblems(writeSource));
+
+        // The file header lists P1-68 and P1-72.
+        var p172Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-68", "P1-72");
+        check(p172Header.Length == 0, "P1-72 stated pins: the file header has the P1-68 and P1-72 lines", p172Header);
+
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
         // tests/generative, tests/mirror-journal, tests/packaging, and tests/cli itself: section 16 of SkillListTests.cs
