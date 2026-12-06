@@ -3050,7 +3050,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join("/", movedCounts.Select(locationCount => locationCount.ToString(CultureInfo.InvariantCulture))) + " (expected not 1/1/1); a chained plant ("
                 + (chainIndex < 0 ? "none" : plantNames[chainIndex] + " on " + (chainBase < 0 ? "the walker" : plantNames[chainBase]))
                 + ") with a no-line-end note reads like its plant: " + chainedOk + " (expected True, inserting: " + chainedInserts + ")");
-            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
