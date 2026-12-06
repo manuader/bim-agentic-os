@@ -2838,7 +2838,7 @@ internal static class RepeatedEnvelopeKeyTests
             var crlfBareLf = bareLf.IsMatch(crlfWalker);
             var mixedWrong = MixedWrong(plantNames, crlfPlants, lfPlants);
             var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf
-                && lfPlants.Count(plant => !PlantInserts(plant)) == 2 && mixedWrong.Count == 0;
+                && NonInsertingCounted(plantNames, lfPlants, crlfPlants) && mixedWrong.Count == 0;
             selfTest.Add((p1090Ok ? "ok" : "FAIL") + " P10-90 the p1080Ok declaration spaced: " + p1080Spaced + " (expected True); the walker-step wording of the P10-88 plant comment: "
                 + walkerWording + " (expected True); the two limits stated: " + limitsStated + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
                 + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture) + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
@@ -2893,7 +2893,7 @@ internal static class RepeatedEnvelopeKeyTests
             var positionalReversedWrong = reversedNames.Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex]).Count();
             var reversedTogetherWrong = MixedWrong(reversedNames, reversedCrlf, reversedLf);
             var insertsFromTexts = Phrase("var plantInserts = " + "new[]") == 0 && Phrase("var mixedWrong = " + "MixedWrong(plantNames, crlfPlants, lfPlants);") == 1
-                && lfPlants.Count(plant => !PlantInserts(plant)) == 2;
+                && NonInsertingCounted(plantNames, lfPlants, crlfPlants);
             var p1092Ok = weakDrift == 0 && sharedDrift == ownPlants.Length && sharedWired && anchoredWired && insertsFromTexts && reversedTogetherWrong.Count == 0 && positionalReversedWrong > 0;
             selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: " + weakDrift.ToString(CultureInfo.InvariantCulture)
                 + " (expected 0), OneDerivation catches: " + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of " + ownPlants.Length.ToString(CultureInfo.InvariantCulture)
@@ -2930,15 +2930,17 @@ internal static class RepeatedEnvelopeKeyTests
             var renamedNames = plantNames
                 .Select((name, renamedIndex) => renamedIndex == 0 ? name + " renamed" : name).ToArray();
             var renamedWrong = MixedWrong(renamedNames, crlfPlants, lfPlants);
-            // P10-98: the expected non-inserting names are derived from the plant texts: a plant whose CRLF copy holds
-            // no bare LF (no line end inserted), read at the index of its name; a new non-inserting plant needs no edit.
+            // P10-98: the expected non-inserting names are derived from the plant texts: a plant whose CRLF copy is its
+            // LF copy with each LF made CRLF (no line end inserted; P10-100), read at the index of its name; a new
+            // non-inserting plant needs no edit.
             string[] NonInserting(string[] names, string[] lf) => names
                 .Where((_, insertIndex) => !PlantInserts(lf[insertIndex])).ToArray();
-            string[] ExpectedNonInserting(string[] names, string[] crlf) => names
-                .Where((_, expectIndex) => !bareLf.IsMatch(crlf[expectIndex])).ToArray();
+            string[] ExpectedNonInserting(string[] names, string[] lf, string[] crlf) => names
+                .Where((_, expectIndex) => lf[expectIndex].Replace("\n", "\r\n", StringComparison.Ordinal) == crlf[expectIndex])
+                .ToArray();
             bool InsertsDerived(string[] names, string[] lf, string[] expected) => Phrase("name != \"in " + "loop\"") == 0
                 && expected.Length > 0 && NonInserting(names, lf).SequenceEqual(expected);
-            var expectedNonInserting = ExpectedNonInserting(plantNames, crlfPlants);
+            var expectedNonInserting = ExpectedNonInserting(plantNames, lfPlants, crlfPlants);
             var nonInserting = NonInserting(plantNames, lfPlants);
             var insertsDerived = InsertsDerived(plantNames, lfPlants, expectedNonInserting);
             var p1094Ok = keyedBounded && !keyedMovedPasses && anchorOk && renamedWrong.Count == 0 && insertsDerived;
@@ -2953,8 +2955,9 @@ internal static class RepeatedEnvelopeKeyTests
                 + ", expected " + string.Join(", ", expectedNonInserting) + ")");
             // P10-96: the P10-92 comment, self-test text and Check summary say the plant names are read at the index of
             // their plants (reversed together), and no longer that plant inserts follow the names; pinned on this file's
-            // text (each pin's own text split). InsertsDerived compares the non-inserting plant names exactly (in loop,
-            // twice). Planted: the names of in loop and while in swapped still count two non-inserting plants and fail it.
+            // text (each pin's own text split). InsertsDerived compares the non-inserting plant names exactly (the names
+            // derived from the plant texts). Planted: the first non-inserting plant's name swapped with the first inserting
+            // one's still counts as many non-inserting plants and fails it.
             // P10-96: stated: PlantInserts reads line ends: a plant inserting text holds more line ends than the LF
             // walker, so a plant inserting text with no line end reads as non-inserting. That is the reading MixedWrong
             // needs: only an inserted line end puts a bare LF in a CRLF copy. Planted: a note with no line end inserted
@@ -3013,43 +3016,58 @@ internal static class RepeatedEnvelopeKeyTests
             var summaryTo = "\"; P10-94: PlantComment " + "bounded";
             int[] ReversedAt(string reversedSource) => new[]
             {
-                Occurrences(Segment(reversedSource, "// P10-92: which plants " + "insert text", "bool OneDerivation" + "(string[]"), reversedKey),
-                Occurrences(Segment(reversedSource, "selfTest.Add((p" + "1092Ok", "// P10-94: PlantComment " + "is bounded"), reversedKey),
+                Occurrences(Segment(reversedSource, "// P10-92: which plants " + "insert text",
+                    "bool OneDerivation" + "(string[]"),
+                    reversedKey),
+                Occurrences(Segment(reversedSource, "selfTest.Add((p" + "1092Ok", "// P10-94: PlantComment " + "is bounded"),
+                    reversedKey),
                 Occurrences(Segment(reversedSource, summaryFrom, summaryTo), reversedKey),
             };
             var locationCounts = ReversedAt(ownSource);
             var summaryPart = Segment(ownSource, summaryFrom, summaryTo);
-            var movedReversed = ownSource.Replace(summaryPart, summaryPart.Replace(reversedKey, "names turned with their plants", StringComparison.Ordinal), StringComparison.Ordinal)
+            var movedReversed = ownSource.Replace(summaryPart,
+                    summaryPart.Replace(reversedKey, "names turned with their plants", StringComparison.Ordinal),
+                    StringComparison.Ordinal)
                 + "\n// " + reversedKey + "\n";
             var movedCounts = ReversedAt(movedReversed);
             var perLocationOk = locationCounts.All(locationCount => locationCount == 1) && summaryPart.Length > 0
                 && Occurrences(movedReversed, reversedKey) == 3 && !movedCounts.All(locationCount => locationCount == 1);
             var chainIndex = Array.FindIndex(plantBase, chainFrom => chainFrom >= 0);
             var chainBase = chainIndex < 0 ? -1 : plantBase[chainIndex];
-            var chainedLf = chainIndex < 0 ? "" : lfPlants[chainIndex].Replace("return spans;", noEndNote + "return spans;", StringComparison.Ordinal);
-            var chainedCrlf = chainIndex < 0 ? "" : crlfPlants[chainIndex].Replace("return spans;", noEndNote + "return spans;", StringComparison.Ordinal);
+            var chainedLf = chainIndex < 0 ? ""
+                : lfPlants[chainIndex].Replace("return spans;", noEndNote + "return spans;", StringComparison.Ordinal);
+            var chainedCrlf = chainIndex < 0 ? ""
+                : crlfPlants[chainIndex].Replace("return spans;", noEndNote + "return spans;", StringComparison.Ordinal);
             var chainedInserts = chainIndex >= 0 && PlantInserts(chainedLf);
-            var chainedOk = chainIndex >= 0 && chainBase >= 0 && chainedLf != lfPlants[chainIndex] && chainedCrlf != crlfPlants[chainIndex]
-                && Occurrences(chainedLf, "\n") == Occurrences(lfPlants[chainIndex], "\n") && chainedInserts == PlantInserts(lfPlants[chainIndex])
+            var chainedOk = chainIndex >= 0 && chainBase >= 0 && chainedLf != lfPlants[chainIndex]
+                && chainedCrlf != crlfPlants[chainIndex]
+                && Occurrences(chainedLf, "\n") == Occurrences(lfPlants[chainIndex], "\n")
+                && chainedInserts == PlantInserts(lfPlants[chainIndex])
                 && bareLf.Matches(chainedCrlf).Count == bareLf.Matches(crlfPlants[chainIndex]).Count
                 && MixedWrong(new[] { "chained no line end" }, new[] { chainedCrlf }, new[] { chainedLf }).Count == 0
                 && Hoisted(chainedLf) == plantExpected[chainIndex] && Hoisted(chainedCrlf) == plantExpected[chainIndex];
             var grownNames = plantNames.Append("no line end").ToArray();
             var grownLf = lfPlants.Append(lfNoEnd).ToArray();
             var grownCrlf = crlfPlants.Append(crlfNoEnd).ToArray();
-            var grownExpected = ExpectedNonInserting(grownNames, grownCrlf);
+            var grownExpected = ExpectedNonInserting(grownNames, grownLf, grownCrlf);
             var grownOk = grownExpected.Length == expectedNonInserting.Length + 1 && grownExpected.Last() == "no line end"
                 && InsertsDerived(grownNames, grownLf, grownExpected);
             var p1098Ok = oldNamesGone && literalGone && derivedOnce && swapUnfixed && perLocationOk && chainedOk && grownOk;
             selfTest.Add((p1098Ok ? "ok" : "FAIL") + " P10-98 the old P10-92 variable names gone: " + oldNamesGone
                 + " (expected True), the literal non-inserting list gone: " + literalGone + " (expected True), InsertsDerived"
                 + " on the real names once: " + derivedOnce + " (expected True), a new non-inserting plant with no list edit: "
-                + string.Join(", ", grownExpected) + " passes: " + grownOk + " (expected True), the swap plant on no fixed index: " + swapUnfixed
+                + string.Join(", ", grownExpected) + " passes: " + grownOk
+                + " (expected True), the swap plant on no fixed index: "
+                + swapUnfixed
                 + " (expected True); the reversed wording per location (comment, self-test, summary): "
-                + string.Join("/", locationCounts.Select(locationCount => locationCount.ToString(CultureInfo.InvariantCulture))) + " (expected 1/1/1), moved from the summary: "
-                + string.Join("/", movedCounts.Select(locationCount => locationCount.ToString(CultureInfo.InvariantCulture))) + " (expected not 1/1/1); a chained plant ("
-                + (chainIndex < 0 ? "none" : plantNames[chainIndex] + " on " + (chainBase < 0 ? "the walker" : plantNames[chainBase]))
-                + ") with a no-line-end note reads like its plant: " + chainedOk + " (expected True, inserting: " + chainedInserts + ")");
+                + string.Join("/", locationCounts.Select(locationCount => locationCount.ToString(CultureInfo.InvariantCulture)))
+                + " (expected 1/1/1), moved from the summary: "
+                + string.Join("/", movedCounts.Select(locationCount => locationCount.ToString(CultureInfo.InvariantCulture)))
+                + " (expected not 1/1/1); a chained plant ("
+                + (chainIndex < 0 ? "none" : plantNames[chainIndex] + " on "
+                    + (chainBase < 0 ? "the walker" : plantNames[chainBase]))
+                + ") with a no-line-end note reads like its plant: " + chainedOk + " (expected True, inserting: "
+                + chainedInserts + ")");
             // P10-100: the non-inserting count of P10-90 and P10-92 is derived from the plant texts: NonInsertingCounted
             // holds the LF plants PlantInserts reads non-inserting equal in number to ExpectedNonInserting's names, so a
             // new non-inserting plant needs no count edit (planted: the real plant lists grown by the no-line-end plant).
@@ -3060,8 +3078,8 @@ internal static class RepeatedEnvelopeKeyTests
             // with the real names, so a call through an alias is not counted (a variable holding the names, say).
             // P10-100: the P10-98 and P10-100 lines are at most 130 columns (pinned on this file's text).
             bool NonInsertingCounted(string[] names, string[] lf, string[] crlf)
-                => ExpectedNonInserting(names, crlf).Length > 0
-                    && lf.Count(countedPlant => !PlantInserts(countedPlant)) == ExpectedNonInserting(names, crlf).Length;
+                => ExpectedNonInserting(names, lf, crlf).Length > 0
+                    && lf.Count(countedPlant => !PlantInserts(countedPlant)) == ExpectedNonInserting(names, lf, crlf).Length;
             var literalCountGone = Phrase("Count(plant => !PlantInserts(plant)) == " + "2") == 0;
             var countedWired = Phrase("NonInsertingCounted(plant" + "Names, lfPlants, crlfPlants)") == 2;
             var grownCounted = NonInsertingCounted(grownNames, grownLf, grownCrlf)
@@ -3076,7 +3094,7 @@ internal static class RepeatedEnvelopeKeyTests
                     : loneCopy.Replace("return spans;", "\rreturn spans;", StringComparison.Ordinal))
                 .ToArray();
             var loneMixedWrong = MixedWrong(plantNames, loneCrlf, lfPlants);
-            var loneExpected = ExpectedNonInserting(plantNames, loneCrlf);
+            var loneExpected = ExpectedNonInserting(plantNames, lfPlants, loneCrlf);
             var loneCaught = loneAt >= 0 && loneCrlf[loneAt] != crlfPlants[loneAt] && loneMixedWrong.Count == 0
                 && !loneExpected.Contains(plantNames[loneAt]) && !NonInserting(plantNames, lfPlants).SequenceEqual(loneExpected);
             var p1096Comment = Segment(ownSource, "// P10-96: the P10-92 " + "comment", "// P10-96: stated: " + "PlantInserts");
