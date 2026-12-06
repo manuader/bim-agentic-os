@@ -189,6 +189,9 @@
 # P4-65: the header lists P4-64 and its paragraph; $p463StringOpsOf matches TokenKind names case-insensitively; -in and
 # -contains lists and -Property filters are not read and a hashtable Kind compared with a TokenKind name counts (stated
 # limits, planted); $p463CommentOf's parameters are Parsed and Mutate (AST-pinned); the P4-63 try has no wide line.
+# P4-66: the header lists P4-65 and its paragraph; the P4-65 self-tests have their own try (a throw planted first in it is a
+# P4-65 failure); member and filter property names and a single string right of -in are read like -eq, a numeric TokenKind
+# string is not read (planted); the P4-58 try's wide code lines are a pinned exception list ($p462WideOf -List).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -5353,7 +5356,8 @@ try {
             # try's wide lines instead ('<id> [<offsets>]', offsets from the try's first line, joined by '; ').
             # P4-67: with -Count it gives each try's count of own wide lines instead ('<id> <n>', '+' between the tries
             # of one id, 'none' for an id without a try): a line of a nested P4-labelled try counts for that try only.
-            $p462WideOf = { param([string]$Text, [string[]]$Ids = @('P4-58', 'P4-62', 'P4-63'), [switch]$List,
+            # P4-67: the default ids take the P4-65 try too.
+            $p462WideOf = { param([string]$Text, [string[]]$Ids = @('P4-58', 'P4-62', 'P4-63', 'P4-65'), [switch]$List,
                 [switch]$Count)
                 $parsed = Get-P451Parse $Text
                 $lines = $Text -split '\r?\n'
@@ -5395,7 +5399,7 @@ try {
             $p462WidePattern = '^wide (True|False) comment lines {0}$'
             $p462WideWant = $p462WidePattern -f 0
             $p462WideOk = $p462Wide -cmatch $p462WideWant
-            $p462WideMsg = "P4-62/P4-64: wide P4-58, P4-62 and P4-63 try lines hold no comment: $p462Wide"
+            $p462WideMsg = "P4-62/P4-64/P4-67: wide P4-58, P4-62, P4-63 and P4-65 try lines hold no comment: $p462Wide"
             Assert $p462WideOk "$p462WideMsg (want $p462WideWant)"
             $p462WideAt = if ($p462Try58.Count -eq 1) { $p462Try58[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p462WideText = $p451Script.Text.Insert($p462WideAt, "`n            # " + ('w' * $p449Width))
@@ -5439,22 +5443,44 @@ try {
             # P4-65: TokenKind names match case-insensitively, like -eq; a Kind that is no TokenKind (a hashtable Kind)
             # compared with a string naming a TokenKind value ('Variable') counts too (a stated false positive, planted).
             # P4-66: member and filter property names match case-insensitively too ($t.kind is $t.Kind; planted).
+            # P4-67: a numeric string naming a defined TokenKind value ('1', Variable) is read as that name, and an array
+            # list (a comma list, @(...) or (...)) on either side is read when an item names a TokenKind value (planted).
             $p463StringOpsOf = { param($Ast)
                 $sections = @(Get-P451Sections $Ast)
                 if ($sections.Count -ne 1) { return "sections $($sections.Count)" }
                 $kindType = [Management.Automation.Language.TokenKind]
                 $members = @('Kind', 'InvocationOperator', 'Operator', 'TokenKind')
                 $kindNames = [Enum]::GetNames($kindType)
-                $namesKind = { param($e)
-                    $e -is [Management.Automation.Language.StringConstantExpressionAst] -and $kindNames -contains [string]$e.Value
+                $numberKind = { param([string]$Value)
+                    $number = 0
+                    [int]::TryParse($Value, [ref]$number) -and [Enum]::IsDefined($kindType, $number)
                 }
+                $namesKind = { param($e)
+                    $e -is [Management.Automation.Language.StringConstantExpressionAst] -and (
+                        $kindNames -contains [string]$e.Value -or (& $numberKind ([string]$e.Value)))
+                }
+                $itemsOf = { param($e)
+                    $pipes = @()
+                    if ($e -is [Management.Automation.Language.ArrayExpressionAst]) { $pipes = @($e.SubExpression.Statements) }
+                    if ($e -is [Management.Automation.Language.ParenExpressionAst]) { $pipes = @($e.Pipeline) }
+                    $exprs = @($e)
+                    foreach ($pipe in $pipes) {
+                        $one = $pipe -is [Management.Automation.Language.PipelineAst] -and $pipe.PipelineElements.Count -eq 1
+                        $command = if ($one) { $pipe.PipelineElements[0] } else { $null }
+                        if ($command -is [Management.Automation.Language.CommandExpressionAst]) { $exprs += $command.Expression }
+                    }
+                    foreach ($expr in $exprs) {
+                        if ($expr -is [Management.Automation.Language.ArrayLiteralAst]) { $expr.Elements } else { $expr }
+                    }
+                }
+                $namesSide = { param($e) @(& $itemsOf $e | Where-Object { & $namesKind $_ }).Count -gt 0 }
                 $isMember = { param($e)
                     $e -is [Management.Automation.Language.MemberExpressionAst] -and $members -contains $e.Member.Extent.Text
                 }
                 $isString = { param($n)
                     $n -is [Management.Automation.Language.BinaryExpressionAst] -and (
-                        ((& $isMember $n.Left) -and (& $namesKind $n.Right)) -or
-                        ((& $isMember $n.Right) -and (& $namesKind $n.Left)))
+                        ((& $isMember $n.Left) -and (& $namesSide $n.Right)) -or
+                        ((& $isMember $n.Right) -and (& $namesSide $n.Left)))
                 }
                 $isFilter = { param($n)
                     $n -is [Management.Automation.Language.CommandAst] -and
@@ -5462,7 +5488,7 @@ try {
                         $n.CommandElements.Count -ge 4 -and
                         $n.CommandElements[1] -is [Management.Automation.Language.StringConstantExpressionAst] -and
                         $members -contains $n.CommandElements[1].Value -and
-                        @($n.CommandElements | Select-Object -Skip 2 | Where-Object { & $namesKind $_ }).Count -gt 0
+                        @($n.CommandElements | Select-Object -Skip 2 | Where-Object { & $namesSide $_ }).Count -gt 0
                 }
                 $binary = @($sections[0].FindAll($isString, $true)).Count
                 $filters = @($sections[0].FindAll($isFilter, $true)).Count
@@ -5673,6 +5699,8 @@ try {
             Assert $p466FormsOk "P4-66 self-test: TokenKind string-form readings: '$p466FormsGot' (want '$p466FormsWant')"
             # P4-66: the P4-58 try lines wider than $p449Width are code lines kept wide, a pinned exception list (offsets
             # from the try's first line, read by $p462WideOf -List); the P4-62, P4-63 and P4-65 tries have none.
+            # P4-67: the list is offset-bound: a line added or removed in the P4-58 try above a wide line shifts its
+            # offset, so such an edit updates this list with it.
             $p466Wide58 = @(4, 8, 9, 10, 13, 25, 34, 51, 55, 56, 60, 64, 71, 80, 81, 82, 93, 95, 99, 106, 111, 113, 115,
                 118, 121, 131, 134, 174, 179, 182, 186, 190, 192, 193, 198, 199, 201, 204, 205, 208, 209, 213, 220, 221,
                 225, 226, 229, 231, 232, 234, 235, 236) -join ','
