@@ -1199,6 +1199,7 @@ internal static class InternalErrorDelegationTests
             // is not satisfied by its phrase in another segment (self-tests here). P3-78: its '1 SplitCallText' refusal
             // reads the whole note again (self-tested below).
             // P3-78: P3-76 ran red 47527752917 and green 47529379334 (the CI runs of its red and green commits).
+            // P3-80: P3-78 ran red 47600724134 and green 47602187569 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1400,7 +1401,8 @@ internal static class InternalErrorDelegationTests
             // P3-76: plus 1 split-literal and 1 line-break SectionBounds-count, 1 for-loop and 1 TakeWhile walk, 1
             // section-start-floor and 1 reworded-claim KeysAnchor, and 2 count-note segment self-tests: 1254.
             // P3-78: plus 1 foreach and 1 multi-line for walk, 1 stale while-loop wording, 1 later-segment split-call and
-            // 1 second-P3-72-tag count-note self-tests: 1259.
+            // 1 second-P3-72-tag count-note self-tests: 1259. P3-80: plus 2 runs-note, 1 floor-copy comment, 1 stale
+            // segment comment, 1 later-segment SplitCallText limit and 2 mid-note second-tag self-tests: 1266.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1545,8 +1547,9 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the self-test count note (from [" + CountStartAnchor + "] to [" + CountEndAnchor + "], inside the P3-29 section) ends [self-tests: "
                     + selfTests.ToString(CultureInfo.InvariantCulture) + ".]",
                 (countProblem.Length > 0 ? countProblem + "; " : "") + countNote[Math.Max(0, countNote.Length - 300)..]);
-            // P3-74: the count note names the two SectionBounds-count self-tests apart from the AtMarker one. P3-76: read in
-            // the note's P3-72 segment (NamesApart, through CountNoteSegment on CountNoteOf's note).
+            // P3-74: the count note names the two SectionBounds-count self-tests apart from the AtMarker one. P3-76: its
+            // phrase is read in the note's P3-72 segment (NamesApart, through CountNoteSegment on CountNoteOf's note).
+            // P3-80: its '1 SplitCallText' refusal reads the whole note (named limit WholeNoteSplitCallText).
             Check(NamesApart(countNote),
                 "P3-29 seam hygiene: the count note names [2 SectionBounds-count self-tests] apart from [1 never-accepted AtMarker self-test]",
                 countNote[Math.Max(0, countNote.Length - 300)..]);
