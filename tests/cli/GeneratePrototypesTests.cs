@@ -138,6 +138,10 @@ using Bim.Generative;
 //      three sentence-removal loops plant through one helper; Stop().Match and StopRegex.Match are not seen (planted);
 //      the last header entry and an entry already before its target are moved (planted); the once-check reds on a
 //      planted file copy; P7-80's runs are cited.
+//      P7-84: P7-82's runs are cited; the last-entry move plant takes whichever header entry is last; the
+//      SentenceRemovedCopy and StatementCount call sites are counted in section 16 only (their counts stated to move
+//      with each new caller); a block read through a variable named otherwise (text.Contains) is not seen (planted);
+//      the P7-80 doubled-block self-test counts through StatementCount over a planted copy.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4489,6 +4493,13 @@ internal static class GeneratePrototypesTests
     //       property read without () pass the bullet-stop pin (not seen, planted); moving the last header entry takes
     //       its continuation lines up to the class declaration and an entry already before its target is left in place
     //       (planted); the once-check (StatementCount) counts 2 on a planted file copy; P7-80's runs are cited.
+    //   P7-84:
+    //   au. P7-82's runs are cited (red 47641470012, the build-failure run 47640276118, green 47643787475); the
+    //       last-entry move plant takes whichever header entry is last (P7-84 now; a later entry needs no edit); the
+    //       SentenceRemovedCopy and StatementCount call sites are counted in section 16 only, their counts stated to
+    //       move with each new caller; a block read through p784wText.Contains is not seen and one through
+    //       p784wBlock.Contains is (planted); the P7-80 doubled-block self-test counts through StatementCount over a
+    //       planted file copy.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -6131,6 +6142,12 @@ internal static class GeneratePrototypesTests
                 "P7-82 EntryMovedBefore self-test: the P7-76 header entry, already before P7-78, leaves the lines unchanged (0 lines moved)",
                 p782bProblem + ", lines moved " + p782bLength.ToString(CultureInfo.InvariantCulture));
         }
+        // P7-84: P7-82 ran red 47641470012 (after the build-failure run 47640276118) and green 47643787475 (24 new
+        // P7-82 checks red). Counted through the helpers: the SentenceRemovedCopy and StatementCount call sites are
+        // counted in section 16 only; their expected counts move together with each new caller; a block read through a
+        // variable not ending in block, note or intro (text.Contains) is not seen (planted below, beside a seen one);
+        // the P7-80 doubled-block self-test counts through StatementCount over a planted copy. Planted above:
+        // the last-entry move plant takes whichever header entry is last.
         static (string Section, int BlockReads) BlockReadSection(string code)
         {
             var section = System.Text.RegularExpressions.Regex.Match(code,
