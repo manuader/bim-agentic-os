@@ -1129,7 +1129,7 @@ internal static class TwiceReadToolTests
                         problems.Add("the P5-58 realPlants are not built from pinAnchors (Gate P5-58)");
                     if (here.Contains("var realPlants = " + "new (", StringComparison.Ordinal))
                         problems.Add("the P5-58 realPlants are still a list of their own");
-                    var planLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants" };
+                    var planLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(PlantRegionOf(here), @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !planLists.Contains(name)).ToArray();
@@ -1280,6 +1280,125 @@ internal static class TwiceReadToolTests
                         && problemsOf(cliSource, hereText).Length == 0
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP564(changed && flagged,
+                        "self-test: a planted copy with " + label + " is flagged by its own problems alone (passing on "
+                        + "the real sources) | " + problemsOf(plantedCli, plantedHere)
+                        + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
+                }
+                // P5-66: section 16's probe follow-ups after P5-64. The dotnet/runtime repository was still unreachable from
+                // relay374 (the GitHub API for it and github.com both answered 403 there), so SkillListTests.cs names that
+                // relay, UNREACHABLE AGAIN (P5-66) with relay374, and both labels stay; oracle 16 carries a P5-66 sentence.
+                // HereP564Problems reads the plant-list names from plantLists (the P5-64 name was misspelt) and holds the
+                // P5-64 second-plant-list problem itself; HereP562Problems keeps the P5-62 problems only. The P5-52, P5-58
+                // and P5-60 checks report under their own prefixes (CheckP552, CheckP558, CheckP560): no line from the
+                // P5-52 comment to the P5-46 block starts a Check call, and no CheckP5NN message starts with a P5 tag
+                // again (the doubled 'P5-62 probe follow-ups: P5-62:' text is one tag). Every comment line of this file is
+                // at most 125 columns (the P5-64 rule held only from the P5-58 comment to the P5-46 block). LIMIT (stated):
+                // the P5-48 and P5-50 checks above keep the inherited P5-34 prefix. Planted copies: each is flagged by its
+                // P5-66 problems (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                void CheckP566(bool condition, string name) => check(condition, "P5-66 probe follow-ups: " + name);
+                static string LocalBodyOf(string here, string declaration)
+                {
+                    var bodyAt = here.IndexOf(declaration, StringComparison.Ordinal);
+                    var bodyEnd = bodyAt < 0 ? -1 : here.IndexOf("\n                }\n", bodyAt, StringComparison.Ordinal);
+                    return bodyAt < 0 || bodyEnd < 0 ? "" : here[bodyAt..bodyEnd];
+                }
+                static string RealProbeP566Problems(string cliText)
+                {
+                    var comment = RealProbeCommentOf(cliText);
+                    var problems = new List<string>();
+                    if (!System.Text.RegularExpressions.Regex.IsMatch(comment, @"read at release tag v8\.0\.\d+")
+                        && !comment.Contains("UNREACHABLE AGAIN (P5-66): relay374 ", StringComparison.Ordinal))
+                        problems.Add("the runtime citations are neither read at release tag v8.0.N nor stated unreachable "
+                            + "again by the relay that tried (UNREACHABLE AGAIN (P5-66): relay374)");
+                    if (!OracleOf(cliText).Contains("P5-66: ", StringComparison.Ordinal))
+                        problems.Add("oracle 16 has no P5-66 sentence");
+                    return string.Join("; ", problems);
+                }
+                static string HereP566Problems(string here)
+                {
+                    var problems = new List<string>();
+                    var p564Body = LocalBodyOf(here, "static string HereP564" + "Problems(string here)");
+                    var p562Body = LocalBodyOf(here, "static string HereP562" + "Problems(string here)");
+                    if (!p564Body.Contains("var plantLists = " + "new[] {", StringComparison.Ordinal))
+                        problems.Add("HereP564Problems does not read the plant-list names from plantLists");
+                    var secondList = "a second plant " + "list";
+                    if (p562Body.Contains(secondList, StringComparison.Ordinal) || !p564Body.Contains(secondList, StringComparison.Ordinal))
+                        problems.Add("the P5-64 second-plant-list problem is not in HereP564Problems alone");
+                    foreach (var gate in new[] { "52", "58", "60" })
+                        if (!here.Contains("void CheckP5" + gate + "(bool condition, string name) => check(condition, \"P5-" + gate
+                            + " probe follow-ups: \" + name);", StringComparison.Ordinal))
+                            problems.Add("the P5-" + gate + " checks have no prefix of their own (CheckP5" + gate + ")");
+                    var followUpAt = here.IndexOf("// P5-52: section 16's probe " + "follow-ups.", StringComparison.Ordinal);
+                    var followUpEnd = followUpAt < 0 ? -1
+                        : here.IndexOf("// P5-46: the QuoteRunWalks " + "comment lists", followUpAt, StringComparison.Ordinal);
+                    var followUps = followUpAt < 0 || followUpEnd < 0 ? "" : here[followUpAt..followUpEnd];
+                    if (followUps.Length == 0)
+                        problems.Add("the region from the P5-52 comment to the P5-46 block is not found");
+                    var inherited = System.Text.RegularExpressions.Regex.Matches(followUps, @"(?m)^[ ]*Check\([^\n]*")
+                        .Select(match => match.Value.Trim()).ToArray();
+                    if (inherited.Length > 0)
+                        problems.Add("Check calls from the P5-52 comment to the P5-46 block report under the inherited P5-34 "
+                            + "prefix: " + string.Join(" / ", inherited));
+                    var doubled = System.Text.RegularExpressions.Regex
+                        .Matches(here, @"(?m)^[ ]*(CheckP5\d\d)\([^\n""]*(?:\n[ ]*)?""(P5-\d\d)")
+                        .Select(match => match.Groups[1].Value + " " + match.Groups[2].Value).ToArray();
+                    if (doubled.Length > 0)
+                        problems.Add("CheckP5NN messages that start with a P5 tag again: " + string.Join(", ", doubled));
+                    var wide = here.Split('\n')
+                        .Where(line => line.TrimStart().StartsWith("//", StringComparison.Ordinal) && line.Length > 125)
+                        .Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+                    if (wide.Length > 0)
+                        problems.Add("comment lines of this file wider than 125 columns: " + string.Join(", ", wide));
+                    return string.Join("; ", problems);
+                }
+                CheckP566(RealProbeP566Problems(cliSource).Length == 0,
+                    "SkillListTests.cs section 16's runtime citations are read at a v8.0.N tag or stated unreachable "
+                    + "again by relay374, and oracle 16 has a P5-66 sentence | " + RealProbeP566Problems(cliSource)
+                    + " | " + Short(RealProbeCommentOf(cliSource)));
+                CheckP566(HereP566Problems(hereText).Length == 0,
+                    "HereP564Problems reads plantLists and alone holds the second-plant-list problem, the P5-52, P5-58 "
+                    + "and P5-60 checks report under their own prefixes, no CheckP5NN message repeats a P5 tag and every "
+                    + "comment line of this file is at most 125 columns | " + HereP566Problems(hereText));
+                var p566Plants =
+                    new (string Label, bool InHere, string From, string To, Func<string, string, string> Problems)[]
+                {
+                    ("the relay374 UNREACHABLE AGAIN sentence removed", false,
+                        "UNREACHABLE AGAIN (P5-66): relay374 ", "P5-66: a relay ", (c, h) => RealProbeP566Problems(c)),
+                    ("oracle 16 without a P5-66 sentence", false,
+                        "//      P5-66: ", "//      P5-6z: ", (c, h) => RealProbeP566Problems(c)),
+                    ("the misspelt plant-list name restored", true,
+                        "var plantLists = " + "new[] {", "var plan" + "Lists = new[] {", (c, h) => HereP566Problems(h)),
+                    ("the second-plant-list problem back in HereP562Problems", true,
+                        "problems.Add(\"the P5-58 realPlants are still a list of their own\");",
+                        "problems.Add(\"the P5-58 realPlants are still a list of their own\"); // a second plant " + "list",
+                        (c, h) => HereP566Problems(h)),
+                    ("a P5-52 check reporting under the inherited P5-34 prefix", true,
+                        "CheckP552(" + "FlakePinned(cliSource),", "Check(" + "FlakePinned(cliSource),",
+                        (c, h) => HereP566Problems(h)),
+                    ("the doubled P5-62 tag restored", true,
+                        "CheckP562(" + "RealProbeP562Problems(cliSource).Length == 0,\n                    \"",
+                        "CheckP562(" + "RealProbeP562Problems(cliSource).Length == 0,\n                    \"P5-62: ",
+                        (c, h) => HereP566Problems(h)),
+                    ("a wide comment line outside the P5-58..P5-64 region", true,
+                        "// P5-42: the comment above tests/cli/" + "SkillListTests.cs",
+                        "// P5-42: the comment above tests/cli/" + "SkillListTests.cs " + new string('w', 125),
+                        (c, h) => HereP566Problems(h)),
+                };
+                var p566Counts = p566Plants
+                    .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
+                    .Select(plant => plant.Label).ToArray();
+                CheckP566(p566Counts.Length == 0,
+                    "every P5-66 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", p566Counts));
+                foreach (var (label, inHere, plantFrom, plantTo, problemsOf) in p566Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = problemsOf(plantedCli, plantedHere).Length > 0
+                        && problemsOf(cliSource, hereText).Length == 0
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    CheckP566(changed && flagged,
                         "self-test: a planted copy with " + label + " is flagged by its own problems alone (passing on "
                         + "the real sources) | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
