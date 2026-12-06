@@ -3076,3 +3076,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay380
 - 2026-12-06T18:53:10Z lock taken (session_014pxpsKkwYzoZp6w514yK relay380; was FREE, relay379 released 2026-12-06T18:31:01Z)
+- 2026-12-06T18:53:50Z picked P5-68 (phase 5), P2-73 (phase 2), P10-103 (phase 10) — oldest-touched (relay377 phases 5/2/10); P5-68 over P5-69 (older); disjoint files (tests/cli/SkillListTests.cs s16 + tests/mcp/TwiceReadToolTests.cs P5-48..66; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Workers spawned in one message; heartbeat loop in background.
