@@ -103,6 +103,10 @@ using Bim.Core;
 //      planted AliasWalkPasses = 9 under the old comment reds); a using alias with a generic or tuple target is no
 //      directive (stated limit kept, planted, not followed); the P1-67 bound check reads AliasWalkPasses once, from the
 //      source (DeclaredAliasWalkPasses); the file header lists P1-64 and P1-70.
+//   P1-71: the cannot-build clause's parentheses are matched per sentence (a sentence end closes every open group; an
+//      unclosed '(' and a stray ')' pair up only inside one sentence, planted); the bare '//' or '*' block split,
+//      directlyAbove's trailing-comment reading, FormatColon's verbatim and nested raw limit and the control wording
+//      are FormatClauseCaller checks, sub-checks of the tail entry (FormatClauseSelfTests 11, CallChainSelfTests 12).
 //   P1-72: the P1-66 header entry marks its nested-quote limit lifted by P1-69 (pinned, a restored old sentence reds);
 //      AlignmentComma's comment names the call-site start (the position after the call's '(') and its cost is pinned
 //      (CheckCalls on this file: 2 mask passes plus one CodeMask per ',' at a call's bracket depth 0); a non-static or
@@ -112,6 +116,10 @@ using Bim.Core;
 //      the single bound read is SingleBoundReadProblems (the old passesDeclared.Success read planted red); the comment
 //      over AliasWalkPasses reads each number in its phrase (ThreeHopAliases counted, a stray '1' planted red); this
 //      header's P1-67 bound is pinned to the constant (HeaderBoundProblems); a consistent rewrite passes (control).
+//   P1-75: the P1-72 AlignmentComma comment pin reads the call-site start and each 'Superseded by P1-69' note apart
+//      (P175CallSiteStart, P175Superseded; planted copies without either fail); the CheckCalls cost pin's message names
+//      its no-alignment-',' assumption (pinned); a write through a ref local alias's own name is not read (planted, not
+//      flagged) and a 'ref lineAt' declared elsewhere is the one reset; the header lists P1-71 in order (pinned).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -1263,6 +1271,8 @@ internal static class RevitCommandDeadlineTests
     // P1-72: the reading is textual over the member: a write of lineAt inside a lambda is a reset where it is written,
     // and a ref local alias (ref var a = ref lineAt;) is a reset at its 'ref lineAt' (the alias's own writes are not
     // read); a lambda only reading lineAt is no reset (all planted).
+    // P1-75: the two halves planted apart: a write through the alias's own name (alias = 0) with no 'ref lineAt' in the
+    // member is not flagged (stated limit), and a ref declared elsewhere in it is one reset, its own write adding none.
     const string CheckCallsSignature = "static List<(string[] Text, string[] Mask, int Line)> CheckCalls(";
     static string LinePassProblems(string source)
     {
@@ -2041,7 +2051,8 @@ internal static class RevitCommandDeadlineTests
         var selfSeparators = selfCalls.Sum(call => Math.Max(call.Text.Length - 1, 0));
         check(self.Length > 0 && selfPasses == 2 + selfSeparators,
             "P1-72 AlignmentComma cost: CheckCalls on this file costs 2 mask passes plus one CodeMask per separator ','",
-            N(selfPasses) + " passes, " + N(selfSeparators) + " separators, " + N(selfCalls.Count) + " calls");
+            N(selfPasses) + " passes, " + N(selfSeparators) + " separators, " + N(selfCalls.Count) + " calls"
+                + " (assumes no alignment ',' in this file's check( calls: each would add one pass)");
         var samplePasses = P172Passes(() => CheckCalls("check(a, $\"{x,5}\", d);\n"));
         check(samplePasses == 5, "P1-72 AlignmentComma cost self-test: a call with one alignment ',' costs 2 + 2 separators + 1 alignment = 5 passes",
             N(samplePasses) + " passes");
@@ -2173,7 +2184,8 @@ internal static class RevitCommandDeadlineTests
         }
         var p175Order = new[] { "P1-70", "P1-71", "P1-72", "P1-73", "P1-75" };
         var p175Header = self.Length == 0 ? "not read"
-            : HeaderLineProblems(self, "P1-71", "P1-75") + P175HeaderOrderProblems(self, p175Order);
+            : string.Join("; ", new[] { HeaderLineProblems(self, "P1-71", "P1-75"), P175HeaderOrderProblems(self, p175Order) }
+                .Where(problem => problem.Length > 0));
         check(p175Header.Length == 0, "P1-75 stated pins: the file header has the P1-71 and P1-75 lines, in order", p175Header);
         var p175Moved = P175MoveEntry(self, "P1-71", "P1-72");
         check(p175Moved != self.ReplaceLineEndings("\n") && P175HeaderOrderProblems(p175Moved, p175Order).Length > 0,
