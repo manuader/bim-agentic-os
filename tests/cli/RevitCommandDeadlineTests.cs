@@ -108,6 +108,10 @@ using Bim.Core;
 //      (CheckCalls on this file: 2 mask passes plus one CodeMask per ',' at a call's bracket depth 0); a non-static or
 //      tuple-returning local function of FormatClauseCaller stays counted as its own code (fail closed, planted); a
 //      lineAt write in a lambda or through a ref local alias is a reset (planted red); the file header lists P1-68.
+//   P1-73: the P1-70 generic and tuple alias plants have followed controls (their target made System.Type, flagged);
+//      the single bound read is SingleBoundReadProblems (the old passesDeclared.Success read planted red); the comment
+//      over AliasWalkPasses reads each number in its phrase (ThreeHopAliases counted, a stray '1' planted red); this
+//      header's P1-67 bound is pinned to the constant (HeaderBoundProblems); a consistent rewrite passes (control).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2966,22 +2970,56 @@ internal static class RevitCommandDeadlineTests
             out var passes) ? passes : 0;
     }
     // P1-70: "" when the comment over AliasWalkPasses (CommentOver) states the declared bound k: 'Why k:', 'k leaves room
-    // for a chain of k - 1', 'A chain of k or more' and 'exactly k passes', and no number other than those, the n + 1
-    // and ThreeHopAliases' 4 names (5 passes); a P1-NN tag is not read as a number.
+    // for a chain of k - 1', 'A chain of k or more' and 'exactly k passes', and no number other than those; a P1-NN tag
+    // is not read as a number.
+    // P1-73: each number is read in its phrase only: the phrases above, 'n + 1 passes' and ThreeHopAliases' names and
+    // passes counted from that constant (ThreeHopNames, '(ThreeHopAliases) has h names (h + 1 passes)') are required
+    // and taken out, and any number left is stray, so no number is allowed on its own (a stray '1' reds, planted).
     static string AliasBoundCommentProblems(string source)
     {
         var passes = DeclaredAliasWalkPasses(source);
         var comment = CommentOver(source, "const int AliasWalkPasses");
         if (passes == 0 || comment.Length == 0)
             return passes == 0 ? "no const int AliasWalkPasses" : "no comment over AliasWalkPasses";
-        var missing = new[] { "Why " + N(passes) + ":", N(passes) + " leaves room for a chain of " + N(passes - 1),
-                "A chain of " + N(passes) + " or more", "exactly " + N(passes) + " passes" }
-            .Where(phrase => !comment.Contains(phrase, StringComparison.Ordinal)).Select(phrase => "no '" + phrase + "'");
-        var allowed = new long[] { 1, 4, 5, passes - 1, passes };
-        var stray = System.Text.RegularExpressions.Regex.Matches(comment, @"(?<![\w-])\d{1,9}\b")
-            .Select(number => long.Parse(number.Value, CultureInfo.InvariantCulture))
-            .Where(number => !allowed.Contains(number)).Select(number => "stray number " + N(number));
+        var hop = ThreeHopNames;
+        var required = new[] { "Why " + N(passes) + ":", N(passes) + " leaves room for a chain of " + N(passes - 1),
+            "A chain of " + N(passes) + " or more", "exactly " + N(passes) + " passes", "n + 1 passes",
+            "(ThreeHopAliases) has " + N(hop) + " names (" + N(hop + 1) + " passes)" };
+        var missing = required.Where(phrase => !comment.Contains(phrase, StringComparison.Ordinal))
+            .Select(phrase => "no '" + phrase + "'");
+        var rest = required.Aggregate(comment, (text, phrase) => text.Replace(phrase, " ", StringComparison.Ordinal));
+        var stray = System.Text.RegularExpressions.Regex.Matches(rest, @"(?<![\w-])\d{1,9}\b")
+            .Select(number => "stray number " + N(long.Parse(number.Value, CultureInfo.InvariantCulture)));
         return string.Join("; ", missing.Concat(stray));
+    }
+    // P1-73: ThreeHopAliases' Type names, counted from the constant.
+    static int ThreeHopNames =>
+        System.Text.RegularExpressions.Regex.Matches(ThreeHopAliases, @"\bstatic\s+readonly\s+Type\s+\w+").Count;
+    // P1-73: "" when the P1-67 bound check reads AliasWalkPasses once: its 'var walkPasses =' (StripCode) calls
+    // DeclaredAliasWalkPasses and names no AliasWalkPasses constant (the P1-70 static check, planted with the old read).
+    static string SingleBoundReadProblems(string source)
+    {
+        var read = System.Text.RegularExpressions.Regex.Match(StripCode(source.ReplaceLineEndings("\n")),
+            @"\bvar\s+walkPasses\s*=([^;]*);");
+        return read.Success && read.Groups[1].Value.Contains("DeclaredAliasWalkPasses(", StringComparison.Ordinal)
+            && !System.Text.RegularExpressions.Regex.IsMatch(read.Groups[1].Value, @"\bAliasWalkPasses\b")
+            ? "" : read.Success ? read.Value.Trim() : "no var walkPasses";
+    }
+    // P1-73: "" when the file header's P1-67 entry (its '//   P1-67: ' line and the deeper-indented lines under it)
+    // states the declared AliasWalkPasses k as 'AliasWalkPasses (k; a chain of k - 1 Type names settles, k are named
+    // unsettled'.
+    static string HeaderBoundProblems(string source)
+    {
+        var passes = DeclaredAliasWalkPasses(source);
+        var lines = source.ReplaceLineEndings("\n").Split('\n');
+        var at = Array.FindIndex(lines, line => line.StartsWith("//   P1-67: ", StringComparison.Ordinal));
+        if (passes == 0 || at < 0) return passes == 0 ? "no const int AliasWalkPasses" : "no '//   P1-67: ' header line";
+        var entry = string.Join(" ", lines.Skip(at).Take(1)
+            .Concat(lines.Skip(at + 1).TakeWhile(line => line.StartsWith("//      ", StringComparison.Ordinal)))
+            .Select(line => line.TrimStart('/').Trim()));
+        var phrase = "AliasWalkPasses (" + N(passes) + "; a chain of " + N(passes - 1) + " Type names settles, "
+            + N(passes) + " are named unsettled";
+        return entry.Contains(phrase, StringComparison.Ordinal) ? "" : "the header's P1-67 entry does not state '" + phrase + "'";
     }
 
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
@@ -3678,6 +3716,9 @@ internal static class RevitCommandDeadlineTests
         // AliasWalk's bound is the small fixed AliasWalkPasses: a planted non-settling pass is named after exactly that
         // many passes; a chain of AliasWalkPasses - 1 Type names settles inside it (flagged for its reflection), one of
         // AliasWalkPasses names is named unsettled (fail closed, stated); ReflectionNearSummary passes it (static).
+        // P1-73: the bound check compares the source-read value with itself (the walk runs walkPasses passes and is
+        // counted against walkPasses); that ReflectionNearSummary uses the AliasWalkPasses constant is pinned by the
+        // separate static check below, and the source literal is that constant's declaration.
         var walkPasses = DeclaredAliasWalkPasses(lf);
         var nonSettlingCalls = 0;
         var nonSettling = AliasWalk(() => { nonSettlingCalls++; return true; }, walkPasses);
@@ -3727,11 +3768,10 @@ internal static class RevitCommandDeadlineTests
             "P1-70 bound comment mutation self-test: AliasWalkPasses one more under the old comment is flagged",
             "no problem flagged");
         // The P1-67 bound check reads AliasWalkPasses once: from the source (DeclaredAliasWalkPasses), not the constant too.
-        var walkRead = System.Text.RegularExpressions.Regex.Match(StripCode(lf), @"\bvar\s+walkPasses\s*=([^;]*);");
-        check(walkRead.Success && walkRead.Groups[1].Value.Contains("DeclaredAliasWalkPasses(", StringComparison.Ordinal)
-                && !System.Text.RegularExpressions.Regex.IsMatch(walkRead.Groups[1].Value, @"\bAliasWalkPasses\b"),
+        var walkRead = SingleBoundReadProblems(lf);
+        check(walkRead.Length == 0,
             "P1-70 static: the P1-67 bound check reads AliasWalkPasses once, from the source (DeclaredAliasWalkPasses)",
-            walkRead.Success ? walkRead.Value.Trim() : "no var walkPasses");
+            walkRead);
         // A using alias with a generic or tuple target is no directive (TypeUsingAlias reads a dotted name only): stated
         // limit kept, planted; a field typed by it is not followed.
         var usingLimit = CommentOver(self, "static readonly System.Text.RegularExpressions.Regex TypeUsingAlias");
@@ -3760,6 +3800,99 @@ internal static class RevitCommandDeadlineTests
             var unrelated = EscapeDirectProblems(cliProgram, self + extra);
             check(unrelated.Length == 0, "P1-70 reflection alias self-test: " + label, unrelated);
         }
+
+        // ---- P1-73: reflection alias follow-ups ----
+        // The file header lists P1-73.
+        var p173Header = self.Length == 0 ? "not read" : HeaderLineProblems(self, "P1-73");
+        check(p173Header.Length == 0, "P1-73 stated pins: the file header has the P1-73 line", p173Header);
+        // The P1-70 generic and tuple field plants are not vacuous: the same plants with their directive's target made
+        // System.Type, and the plain control (using RT = System.Type; with T.GetMethod), are followed and flagged.
+        foreach (var (label, extra) in new[]
+        {
+            ("control, a field typed RT (using RT = System.Type;) read by T.GetMethod",
+                "\nusing RT = System.Type;\nstatic class G { static readonly RT T = typeof(CliInputsSummary); "
+                + "static object? M() => T.GetMethod(\"Escape\"); }\n"),
+            ("control, the generic plant's field with its target made System.Type (using L = System.Type;)",
+                "\nusing L = System.Type;\nstatic class G { static readonly L T = "
+                + "[typeof(CliInputsSummary)]; static object? M() => T[0].GetMethod(\"Escape\"); }\n"),
+            ("control, the tuple plant's field with its target made System.Type (using P = System.Type;)",
+                "\nusing P = System.Type;\nstatic class G { static readonly P T = (typeof(CliInputsSummary), 0); "
+                + "static object? M() => T.Item1.GetMethod(\"Escape\"); }\n"),
+        })
+            check(EscapeDirectProblems(cliProgram, self + extra).Length > 0,
+                "P1-73 reflection alias followed self-test: " + label + " is flagged", "no problem flagged");
+        // The P1-67 bound check reads AliasWalkPasses once (SingleBoundReadProblems): the live read passes, and a
+        // planted copy restoring the old passesDeclared.Success ? AliasWalkPasses : 0 read is flagged.
+        const string SingleBoundRead = "var walkPasses = DeclaredAliasWalkPasses(lf);";
+        var singleRead = SingleBoundReadProblems(lf);
+        check(singleRead.Length == 0, "P1-73 static: SingleBoundReadProblems passes the live P1-67 bound read", singleRead);
+        var readAt = lf.IndexOf(SingleBoundRead, StringComparison.Ordinal);
+        var plantedRead = readAt < 0 ? lf : lf[..readAt]
+            + @"var passesDeclared = System.Text.RegularExpressions.Regex.Match("
+            + @"StripCode(lf), @""\bconst\s+int\s+AliasWalkPasses\s*=\s*(\d+)\s*;"");"
+            + "\n        var walkPasses = passesDeclared.Success ? AliasWalkPasses : 0;" + lf[(readAt + SingleBoundRead.Length)..];
+        check(plantedRead != lf && SingleBoundReadProblems(plantedRead).Length > 0,
+            "P1-73 single bound read mutation self-test: the old passesDeclared.Success read restored is flagged",
+            "no problem flagged");
+        // The P1-67 bound check compares the source-read value with itself; the comment over it says so, and that the
+        // constant's use is pinned by the separate static check.
+        var selfCompare = CommentOver(self, SingleBoundRead);
+        check(selfCompare.Contains("compares the source-read value with itself", StringComparison.Ordinal)
+                && selfCompare.Contains("pinned by the separate static check", StringComparison.Ordinal),
+            "P1-73 stated: the comment over the P1-67 bound check states its self-compare and the static pin",
+            selfCompare.Length == 0 ? "no comment" : selfCompare);
+        // AliasBoundCommentProblems reads each number in its phrase only: ThreeHopAliases' names and passes are counted
+        // from that constant and the n + 1 is a phrase too, so a stray '1' or a miscounted ThreeHopAliases phrase reds.
+        var hopNames = ThreeHopNames;
+        var hopPhrase = "(ThreeHopAliases) has " + N(hopNames) + " names (" + N(hopNames + 1) + " passes)";
+        check(hopNames == 4 && lf.Contains(hopPhrase, StringComparison.Ordinal),
+            "P1-73 stated: the comment over AliasWalkPasses counts ThreeHopAliases' names and passes from the constant",
+            N(hopNames) + " names counted");
+        foreach (var (commentLabel, plantedComment) in new[]
+        {
+            ("a stray '1' planted over AliasWalkPasses", lf.Replace("\n    const int AliasWalkPasses",
+                "\n    // a lone Type name is a chain of 1.\n    const int AliasWalkPasses", StringComparison.Ordinal)),
+            ("ThreeHopAliases miscounted by one", lf.Replace(hopPhrase, "(ThreeHopAliases) has " + N(hopNames + 1)
+                + " names (" + N(hopNames + 2) + " passes)", StringComparison.Ordinal)),
+        })
+            check(plantedComment != lf && AliasBoundCommentProblems(plantedComment).Length > 0,
+                "P1-73 bound comment mutation self-test: " + commentLabel + " is flagged", "no problem flagged");
+        // The header's P1-67 entry states the declared bound (HeaderBoundProblems): the live header passes, and the
+        // P1-70 plant (one pass more under the old comments) is flagged there too.
+        var headerBound = HeaderBoundProblems(lf);
+        check(headerBound.Length == 0, "P1-73 stated: the header's P1-67 entry states the declared AliasWalkPasses",
+            headerBound);
+        check(plantedBound != lf && HeaderBoundProblems(plantedBound).Length > 0,
+            "P1-73 header bound mutation self-test: AliasWalkPasses one more under the old header is flagged",
+            "no problem flagged");
+        // Control: the bound rewritten consistently (one more in the declaration, the comment over it and the header)
+        // passes both pins.
+        var nextPasses = walkPasses + 1;
+        var rewritten = lf;
+        var unreplaced = new List<string>();
+        foreach (var (boundFrom, boundTo) in new[]
+        {
+            ("const int AliasWalkPasses = " + N(walkPasses) + ";", "const int AliasWalkPasses = " + N(nextPasses) + ";"),
+            ("Why " + N(walkPasses) + ":", "Why " + N(nextPasses) + ":"),
+            (N(walkPasses) + " leaves room for a chain of " + N(walkPasses - 1),
+                N(nextPasses) + " leaves room for a chain of " + N(nextPasses - 1)),
+            ("A chain of " + N(walkPasses) + " or", "A chain of " + N(nextPasses) + " or"),
+            ("exactly " + N(walkPasses) + " passes", "exactly " + N(nextPasses) + " passes"),
+            ("AliasWalkPasses (" + N(walkPasses) + "; a chain of " + N(walkPasses - 1) + " Type names settles, "
+                + N(walkPasses) + " are", "AliasWalkPasses (" + N(nextPasses) + "; a chain of " + N(nextPasses - 1)
+                + " Type names settles, " + N(nextPasses) + " are"),
+        })
+        {
+            if (rewritten.IndexOf(boundFrom, StringComparison.Ordinal) < 0
+                || rewritten.IndexOf(boundFrom, StringComparison.Ordinal) != rewritten.LastIndexOf(boundFrom, StringComparison.Ordinal))
+                unreplaced.Add("'" + boundFrom + "' not found once");
+            rewritten = rewritten.Replace(boundFrom, boundTo, StringComparison.Ordinal);
+        }
+        var rewrittenProblems = string.Join("; ", unreplaced.Append(AliasBoundCommentProblems(rewritten))
+            .Append(HeaderBoundProblems(rewritten)).Where(problem => problem.Length > 0));
+        check(DeclaredAliasWalkPasses(rewritten) == nextPasses && rewrittenProblems.Length == 0,
+            "P1-73 bound comment self-test: the bound rewritten consistently to one more everywhere is not flagged",
+            rewrittenProblems);
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
         const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
