@@ -4123,9 +4123,9 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-63 add their
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-64 add their
             # lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63') "P4-36..P4-64: this script's header lists P4-31..P4-63: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63)"
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64') "P4-36..P4-65: this script's header lists P4-31..P4-64: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -5489,6 +5489,49 @@ try {
             $p464Run63Want = 'tries 1 throws 1 P4-63 1; ran 1 failures 1 label 1 own added 0; label P4-63 self-test threw: '
             $p464Run63Ok = $p464Run63Got -ceq $p464Run63Want
             Assert $p464Run63Ok "P4-64 self-test: a throw planted first in the one P4-63 try: '$p464Run63Got' (want '$p464Run63Want')"
+            # P4-65 self-test: $p463StringOpsOf matches TokenKind names case-insensitively, like -eq ('comment' counts 1);
+            # -in/-contains lists and -Property filters are not read (stated limits: 0); a Kind that is no TokenKind, here
+            # a hashtable Kind, compared with a string naming a TokenKind value counts 1 (a stated false positive).
+            $p465Forms = [ordered]@{
+                'lowercase' = '$t.Kind -eq ''comment'''
+                'in list' = '$t.Kind -in @(''Comment'')'
+                'contains list' = '@(''Comment'') -contains $t.Kind'
+                'property filter' = '$x = $tokens | Where-Object -Property Kind -eq ''Comment'''
+                'hashtable kind named like a token' = '$h = @{ Kind = ''x'' }; $h.Kind -eq ''Variable'''
+            }
+            $p465FormsGot = @(foreach ($p465Form in $p465Forms.Keys) {
+                $p465Form + '=' + (& $p463StringOpsOf (& $p464SectionOf $p465Forms[$p465Form]))
+            }) -join '|'
+            $p465FormsWant = 'lowercase=string forms 1|in list=string forms 0|contains list=string forms 0'
+            $p465FormsWant += '|property filter=string forms 0|hashtable kind named like a token=string forms 1'
+            $p465FormsOk = $p465FormsGot -ceq $p465FormsWant
+            Assert $p465FormsOk "P4-65 self-test: TokenKind string-form limits: '$p465FormsGot' (want '$p465FormsWant')"
+            # P4-65: $p463CommentOf's parameters are Parsed and Mutate (the old name Replace is gone; AST-pinned).
+            $p465IsCommentOf = { param($n)
+                $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                    $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                    $n.Left.VariablePath.UserPath -ceq 'p463CommentOf'
+            }
+            $p465CommentOf = @($p457Ast.FindAll($p465IsCommentOf, $true))
+            $p465Params = @($p465CommentOf | ForEach-Object {
+                $_.Right.Expression.ScriptBlock.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }
+            })
+            $p465Old = $p465Params -contains 'Replace'
+            $p465ParamsGot = "assigned $($p465CommentOf.Count) params $($p465Params -join ',') Replace $p465Old"
+            $p465ParamsWant = 'assigned 1 params Parsed,Mutate Replace False'
+            $p465ParamsOk = $p465ParamsGot -ceq $p465ParamsWant
+            Assert $p465ParamsOk "P4-65: `$p463CommentOf parameter names: '$p465ParamsGot' (want '$p465ParamsWant')"
+            # P4-65: no line of the P4-63 try is wider than $p449Width (its wide code lines are wrapped); a planted wide code
+            # line in it reads wide True.
+            $p465Narrow = & $p462WideOf $p451Script.Text @('P4-63')
+            $p465Try63 = @(& $p457TriesOf $p457Ast 'P4-63')
+            $p465WideAt = if ($p465Try63.Count -eq 1) { $p465Try63[0].Body.Extent.StartOffset + 1 } else { 0 }
+            $p465WideLine = "`n            `$p465W = '" + ('w' * $p449Width) + "'"
+            $p465Planted = & $p462WideOf $p451Script.Text.Insert($p465WideAt, $p465WideLine) @('P4-63')
+            $p465WidthGot = "$p465Narrow | $p465Planted"
+            $p465WidthWant = 'wide False comment lines 0 | wide True comment lines 0'
+            $p465WidthOk = $p465WidthGot -ceq $p465WidthWant
+            Assert $p465WidthOk "P4-65: P4-63 try lines at most `$p449Width wide: '$p465WidthGot' (want '$p465WidthWant')"
         } catch { $failures.Add("P4-63 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
