@@ -1520,8 +1520,15 @@ internal static class PdfType3GlyphListTests
             // p6-39 contract wording (P6-43 pin) (the contract's P6-39 sentences); the no doubled blank line pin checks
             // no sentence, so it is p6-53 layout, not a wording pin. Stated: a label built at run time (the p6-55
             // anchored wording self-test, a self-test, not a wording pin) is not read.
-            static string[] LabelHeads(string text) => System.Text.RegularExpressions.Regex.Matches(text,
-                    "\"(p6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
+            // P6-82: the audit also reads a head split across literals joined by + (on one line or across lines: the
+            // joins are dropped before reading) and a head starting with an uppercase P6- (read, then off convention);
+            // a head right after an escaped quote is a needle inside a literal, not a label, and is not read (planted
+            // self-test: an uppercase head, a joined head and a head joined across lines, appended to a copy of this
+            // file). A head holding "label" is a label pin, a class of its own pinned in its own list: p6-78 label pin
+            // and p6-80 label audit, renamed by P6-82 from wording-pin labels (they check labels, not a sentence).
+            static string[] LabelHeads(string text) => System.Text.RegularExpressions.Regex.Matches(
+                    System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", ""),
+                    "(?<!\\\\)\"([pP]6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
                 .Select(m => m.Groups[1].Value).ToArray();
             static string[] OffConvention(IEnumerable<string> heads) => heads.Where(head =>
             {
@@ -1585,6 +1592,11 @@ internal static class PdfType3GlyphListTests
             // project (and called once), so each planted block is legal C# as statements. The raw-only plants
             // (a quote after the brace) read correctly only as raw strings: read as "" then a string to the line end,
             // the brace on the next line would be code and move the body end (planted above, p6-80 raw-only).
+            // P6-82: PlantTwin is located by its own indent (the static line's indent, matched again before the return
+            // line), not by a hard-coded indent, so it is found on the reindented copy too (pinned); a planted block
+            // that matches PlantTwin only once each line's indent is dropped is named an indentation mismatch in the
+            // failure message, any other a content mismatch (planted self-test: the anchor line indented 2 more spaces
+            // gives 8 indentation mismatches; a PlantTwin copy with one brace changed gives 1 content mismatch).
             static int PlantTwin()
             {
                 /* a planted
@@ -1613,13 +1625,10 @@ internal static class PdfType3GlyphListTests
                 """;
                 return 0;
             }
-            static string TwinOf(string text)
-            {
-                var twinFrom = text.IndexOf("\n            static int PlantTwin()\n", StringComparison.Ordinal);
-                var twinTo = twinFrom < 0 ? -1 : text.IndexOf("\n                return 0;\n", twinFrom, StringComparison.Ordinal);
-                return twinTo < 0 ? "" : text[twinFrom..(twinTo + 1)];
-            }
+            static string TwinOf(string text) => System.Text.RegularExpressions.Regex.Match(text,
+                @"\n([ \t]*)static int PlantTwin\(\)\n[\s\S]*?\n(?=\1[ \t]+return 0;\n)").Value;
             var plantTwin = TwinOf(selfSource);
+            static string Dedent(string text) => string.Join("\n", text.Split('\n').Select(row => row.TrimStart(' ', '\t')));
             static string[] TwinMisses(string text, string twin, IEnumerable<string> plants)
             {
                 var anchor = System.Text.RegularExpressions.Regex.Match(text,
@@ -1631,7 +1640,8 @@ internal static class PdfType3GlyphListTests
                         : planted.Substring(anchor.Index, planted.Length - text.Length);
                     var shown = brace.Replace("\n", "\\n", StringComparison.Ordinal);
                     return block.Length > 0 && twin.Contains("\n" + block, StringComparison.Ordinal) ? ""
-                        : "content: " + shown;
+                        : block.Length > 0 && Dedent(twin).Contains("\n" + Dedent(block), StringComparison.Ordinal)
+                            ? "indentation (the anchor line's indent is not PlantTwin's): " + shown : "content: " + shown;
                 }).Where(miss => miss.Length > 0).ToArray();
             }
             var notInTwin = TwinMisses(selfSource, plantTwin, bracePlants);
