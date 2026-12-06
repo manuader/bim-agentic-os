@@ -75,6 +75,8 @@
 # targets (an -OutVariable-only name is a stated limit) and are pinned sorted; the guard's failure names its given list.
 # P7-81: the paragraph cites P7-79 runs; the child-scope copies' SKIP branch runs on a planted script without the run;
 # if/foreach assignments in the run and a mixed [int]$variable:x target are planted; the stale name example is fixed.
+# P7-83: the paragraph cites P7-81 runs and names the exactly-3-copies pin; the P7-75 assert has its own fixed text; a
+# dot-sourced-only run and a foreach over an assignment are planted; the $p777CopyCase comment names the result objects.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1261,7 +1263,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -2568,7 +2570,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'F4C595BFDCCC1A50C4938BC8CE5B3358270C2AAC3FAE3866284D71809812D222'; $p751ParagraphLength = 17413
+                    $p751ParagraphSha = '5FC475299620E1AA6A3A5B44BC29AC3C42315AF27BF6E3E1752D70F96A2C6E6E'; $p751ParagraphLength = 18433
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2913,7 +2915,7 @@ try {
                         # same SKIP branch is self-tested below on a planted script without the run.
                         $p781Copies = Get-P781ChildScopeCopies $p743Own
                         $p777Scope = $p781Copies.Scope
-                        Assert ($null -eq $p781Copies.Failure) "$($p781Copies.Failure)"
+                        Assert ($null -eq $p781Copies.Failure) "P7-75: the limit run of this script fails the child-scope check: $($p781Copies.Failure)"
                         # P7-77 self-test: planted copies of this script whose limit run is dot-sourced (. { }) or wrapped in an
                         # extra block inside the & scriptblock read child 0 (the second is the stated fixed-depth limit);
                         # the unchanged & copy, made the same way, reads child 1.
@@ -2923,8 +2925,9 @@ try {
                         $p781CopyCount = @($p781Copies.Copies).Count
                         $p781CopyOk = $null -ne $p781Copies.Skip -or $p781CopyCount -eq 3
                         Assert $p781CopyOk "P7-81: the child-scope copies read $p781CopyCount (want 3)"
-                        # P7-79: this loop's variable is $p777CopyCase and the planted target of the right-side using: loop
-                        # above is $p777Other, so no name is shared by the two P7-77 loops and the copy.
+                        # P7-79: this loop goes over the helper's result objects (Get-P781ChildScopeCopies' Copies, one
+                        # Label/Got/Want object per planted copy); its variable is $p777CopyCase, while the right-side using:
+                        # loop above uses $p777Case and the planted target $p777Other, so the loops share no name.
                         foreach ($p777CopyCase in $p781Copies.Copies) {
                             $p777CopySay = "P7-77 self-test: a planted copy with $($p777CopyCase.Label)"
                             $p777CopySay += " reads '$($p777CopyCase.Got)'"
@@ -3001,6 +3004,62 @@ try {
                             'reads ''writes 0 child 0'' (want ''writes 1 child 1'')|0'
                         $p781NoneSay = "P7-81 self-test: the copies on a planted script without the run read '$p781NoneGot'"
                         Assert ($p781NoneGot -ceq $p781NoneWant) "$p781NoneSay (want '$p781NoneWant')"
+                        # P7-83 self-test: a planted dot-sourced-only run (. { }, its one drive write in no & block) reads
+                        # 'writes 1 child 0', so no run is found: the same SKIP line names that reading, with the P7-75 failure
+                        # and no planted copies.
+                        $p783Dot = Get-P781ChildScopeCopies '. { $variable:p768Drive = 3 }'
+                        $p783DotGot = "$($p783Dot.Skip)|$($p783Dot.Failure)|$(@($p783Dot.Copies).Count)"
+                        $p783DotWant = 'SKIP P7-77 child-scope copies: the limit run was not found (writes 1 child 0)|' +
+                            'P7-75: the limit run executes in a child scope (& { }): ' +
+                            'reads ''writes 1 child 0'' (want ''writes 1 child 1'')|0'
+                        $p783DotSay = "P7-83 self-test: the copies on a planted dot-sourced-only run read '$p783DotGot'"
+                        Assert ($p783DotGot -ceq $p783DotWant) "$p783DotSay (want '$p783DotWant')"
+                        # P7-83 self-test: an assignment used as a foreach iterable (foreach ($i in ($x = 1))) writes the run's
+                        # scope but is no direct statement of the run (it sits in the foreach's condition), so
+                        # Get-P777RunNames does not read it (a stated limit, direct statements only); the run reads child 1.
+                        $p783Each = '& { foreach ($i in ($p783In = 1)) { }; $variable:p768Drive = 3 }'
+                        $p783EachScope = Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($p783Each, [ref]$null, [ref]$null))
+                        $p783EachGot = "$($p783EachScope.Summary)|$(@(Get-P777RunNames $p783EachScope.Run) -join ',')"
+                        $p783EachSay = "P7-83 self-test: a planted run with an assignment as a foreach iterable reads '$p783EachGot'"
+                        Assert ($p783EachGot -ceq 'writes 1 child 1|p768Drive') "$p783EachSay (want 'writes 1 child 1|p768Drive')"
+                        # P7-83: the P7-75 assert on this script's text carries its own fixed text before the helper's failure
+                        # text. $p783FixedOf reads, on an AST, the Assert calls whose condition is ($null -eq $p781Copies.Failure)
+                        # and the static text of the one message before its first nested expression: '<count>|<text>'.
+                        $p783FixedOf = {
+                            param($Ast)
+                            $asserts = @($Ast.FindAll({ param($n) $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Assert' -and $n.CommandElements.Count -eq 3 -and $n.CommandElements[1].Extent.Text -ceq '($null -eq $p781Copies.Failure)' }, $true))
+                            $fixed = ''
+                            if ($asserts.Count -eq 1 -and $asserts[0].CommandElements[2] -is [Management.Automation.Language.ExpandableStringExpressionAst]) {
+                                $message = $asserts[0].CommandElements[2]
+                                $nested = @($message.NestedExpressions)
+                                $fixed = $message.Value
+                                if ($nested.Count -gt 0) { $fixed = $message.Extent.Text.Substring(1, $nested[0].Extent.StartOffset - $message.Extent.StartOffset - 1) }
+                            }
+                            "$($asserts.Count)|$fixed"
+                        }
+                        $p783FixedWant = '1|P7-75: the limit run of this script fails the child-scope check: '
+                        $p783FixedGot = & $p783FixedOf $p743Ast
+                        Assert ($p783FixedGot -ceq $p783FixedWant) "P7-83: the P7-75 assert on this script reads '$p783FixedGot' (want '$p783FixedWant')"
+                        # P7-83 self-test: a planted assert with only the helper's failure text reads no fixed text.
+                        $p783Bare = 'Assert ($null -eq $p781Copies.Failure) "$($p781Copies.Failure)"'
+                        $p783BareGot = & $p783FixedOf ([Management.Automation.Language.Parser]::ParseInput($p783Bare, [ref]$null, [ref]$null))
+                        Assert ($p783BareGot -ceq '1|') "P7-83 self-test: a planted assert without fixed text reads '$p783BareGot' (want '1|')"
+                        # P7-83: the comment right above the copy loop says it goes over the helper's result objects. It is read
+                        # from this script's comment tokens on the lines right above the one foreach over $p777CopyCase (tokens,
+                        # not a second leading-'#' line reader, which the P4-49 one-reader pin would count).
+                        $p783Tokens = $null
+                        [void][Management.Automation.Language.Parser]::ParseInput($p743Own, [ref]$p783Tokens, [ref]$null)
+                        $p783LoopAt = @($p743Ast.FindAll({ param($n) $n -is [Management.Automation.Language.ForEachStatementAst] -and $n.Variable.VariablePath.UserPath -ceq 'p777CopyCase' }, $true))
+                        $p783Comment = ''
+                        if ($p783LoopAt.Count -eq 1) {
+                            $p783ByLine = @{}
+                            foreach ($p783Token in @($p783Tokens | Where-Object { $_.Kind -eq [Management.Automation.Language.TokenKind]::Comment })) { $p783ByLine[$p783Token.Extent.StartLineNumber] = $p783Token.Text }
+                            $p783Above = [Collections.Generic.List[string]]::new()
+                            for ($p783At = $p783LoopAt[0].Extent.StartLineNumber - 1; $p783ByLine.ContainsKey($p783At); $p783At--) { $p783Above.Insert(0, $p783ByLine[$p783At].TrimStart('#').Trim()) }
+                            $p783Comment = $p783Above -join ' '
+                        }
+                        $p783CommentWant = 'this loop goes over the helper''s result objects'
+                        Assert ($p783LoopAt.Count -eq 1 -and $p783Comment.Contains($p783CommentWant)) "P7-83: the comment above the copy loop (loops found $($p783LoopAt.Count)) reads '$p783Comment' (want it to hold '$p783CommentWant')"
                         # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope (since
                         # P7-75 because it runs in a child scope, not by removing them).
                         # P7-75: the none-left read is one scriptblock, also run on a planted leftover below.
