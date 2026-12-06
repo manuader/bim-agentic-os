@@ -203,13 +203,13 @@ internal static class TwiceReadToolTests
     }
 
     // P5-32: jurisdiction_resolve with the selection arguments (country, municipality) and allow_stub under lock_path, over
-    // a generated package (copied CLI and MCP) whose skills hold a real code pack xx.p532m.pack (Fixture Country / Fixture
-    // Town) and a stub code pack xx.p532t.pack (Fixture Country / Stub Village), both pinned in an outside lock. Every case
-    // runs the packaged CLI once for its line, then the tool twice on the harness's in-process server (base-directory
-    // override, restored) and twice on one real packaged mcp/Bim.Mcp.dll process; each text is byte-equal to the CLI line
-    // and to the literal pin, isError = (CLI exit 1). Then the stub sidecar is truncated and both packs pinned again: the
-    // selection and allow_stub calls are json_invalid whose detail is "$: " followed by the documented System.Text.Json
-    // message.
+    // a generated package (copied CLI and MCP) whose skills hold a real code pack xx.p532m.pack
+    // (Fixture Country / Fixture Town) and a stub code pack xx.p532t.pack (Fixture Country / Stub Village), both pinned in
+    // an outside lock. Every case runs the packaged CLI once for its line, then the tool twice on the harness's in-process
+    // server (base-directory override, restored) and twice on one real packaged mcp/Bim.Mcp.dll process; each text is
+    // byte-equal to the CLI line and to the literal pin, isError = (CLI exit 1). Then the stub sidecar is truncated and
+    // both packs pinned again: the selection and allow_stub calls are json_invalid whose detail is "$: " followed by the
+    // documented System.Text.Json message.
     // P5-50: this header names that concatenation in words, with no literal plus (checked like the P5-48 headers).
     static void Selection(string work, string dotnet, string cliDll, string mcpDll, Func<string, JsonObject> call, Action<bool, string> check)
     {
@@ -1679,8 +1679,8 @@ internal static class TwiceReadToolTests
         const string AmbiguousByCodeLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_ambiguous\",\"subject\":\"xx.p534md\",\"detail\":\"claimed by xx.p534md.one, xx.p534md.two\"}";
         const string AmbiguousDuplicateByMetadataLine = "{\"status\":\"failed\",\"code\":\"jurisdiction_ambiguous\",\"subject\":\"fixture country/twin town\",\"detail\":\"matches xx.p534md (xx.p534md.one), xx.p534md (xx.p534md.two)\"}";
         const string OverlapCodeSuccessLine = "{\"status\":\"succeeded\",\"code\":\"xx.p534ma\",\"pack\":\"xx.p534ma.pack\",\"version\":\"1.2.3\",\"stub\":false}";
-        // P5-36 controls for the drifted-lock phases: --code xx.p534mb succeeds and an unclaimed code is
-        // jurisdiction_unknown.
+        // P5-36 controls for the drifted-lock phases: --code xx.p534mb succeeds and an unclaimed code
+        // is jurisdiction_unknown.
         const string OtherOverlapCodeSuccessLine = "{\"status\":\"succeeded\",\"code\":\"xx.p534mb\",\"pack\":\"xx.p534mb.pack\",\"version\":\"1.2.3\",\"stub\":false}";
         const string UnclaimedCode = "xx.p536m-unclaimed";
         // P5-38: a code that is not a jurisdiction code (two labels after the country) is jurisdiction_invalid on the valid
