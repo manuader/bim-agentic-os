@@ -1761,7 +1761,8 @@ internal static class GenerateTypologyToolTests
             // self-tested). The CommentText limits stated above are self-tested as read: a comment marker inside a string
             // in an interpolation hole is read, and a hole whose strings hold no marker adds nothing; a raw string literal
             // is skipped by its quote runs (P3-73, P3-75), so a marker on an inner line of a multi-line raw literal is
-            // not read, nor one inside a one-line raw literal. The header
+            // not read, nor one inside a one-line raw literal; a raw opener after `$` is listed as interpolated raw
+            // (P3-77), the label ReadCode gives it (checked against that label since P3-79). The header
             // comment above StdioStderrRun names the P3-50 block header by its current reading and records P3-66; the
             // historical P3-50 wording that named one header form only is refused in every comment (self-tested).
             // P3-69: the nested-parenthesis limit's example, shared with the contract check below.
@@ -1859,7 +1860,7 @@ internal static class GenerateTypologyToolTests
             const string RawRunSentence = "P3-73: a raw opener's whole quote run is read (three or more quotes, not after `@`): a one-line raw literal ends at the first run of as many quotes on its line, so a four-quote literal holding three quotes is one literal and a comment marker inside it is not read; an opener followed only by blanks to its line end opens a multi-line raw literal, closed by the first later run at least as long (a shorter run inside it, such as three quotes in a four-quote literal, is text, not an opener), its inner lines read as the P3-75 sentence states; planted one-line (`\"\"\" \"\"\"` included), own-line opener and four-quote copies open exactly the raw literals they hold (all self-tested)";
             Check(paragraph.Contains(RawRunSentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-71 relay352 CI red 47285046559, green 47286671094", StringComparison.Ordinal),
-                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the inner lines left to P3-75, the P3-71 runs | " + Short(paragraph));
+                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the inner-line reading pointed to the P3-75 sentence, the P3-71 runs | " + Short(paragraph));
             // P3-75: the stale raw-literal wordings of the P3-64, P3-66 and P3-71 comments (raw literals not followed, the
             // closing three quotes read as an opener, the inner lines read as code) are gone from every comment of this
             // file and from the contract (a planted copy of the source restoring the P3-64, the P3-66 (P3-77, below) or
@@ -1919,10 +1920,20 @@ internal static class GenerateTypologyToolTests
             };
             var failedRawLabelSelfTests = rawLabelSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
             var testProgram = File.ReadAllText(Path.Combine(root, "tests", "mcp", "Program.cs"));
-            var sectionNineOnly = source[Math.Max(0, source.LastIndexOf("public static int SectionNineOnly()", StringComparison.Ordinal))..];
-            var firstFailureStop = testProgram.Contains("void Check(bool condition,string name) { if(!condition) throw new Exception(name);", StringComparison.Ordinal)
-                && sectionNineOnly.StartsWith("public static int SectionNineOnly()", StringComparison.Ordinal)
-                && sectionNineOnly.Contains("if (!condition) throw new Exception(name);", StringComparison.Ordinal);
+            // P3-79: the throw pin reads SectionNineOnly only up to its closing brace (the first line holding only `    }`
+            // after its declaration line), so a copy of the throw planted after the method does not satisfy it.
+            static string MethodBody(string code, string declaration)
+            {
+                var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
+                var start = text.IndexOf("\n    " + declaration + "\n", StringComparison.Ordinal);
+                if (start < 0) return "";
+                var end = text.IndexOf("\n    }\n", start, StringComparison.Ordinal);
+                return end < 0 ? "" : text[(start + 5)..(end + 6)];
+            }
+            static bool ThrowsAtFirstFailure(string program, string code) =>
+                program.Contains("void Check(bool condition,string name) { if(!condition) throw new Exception(name);", StringComparison.Ordinal)
+                && MethodBody(code, "public static int SectionNineOnly()").Contains("if (!condition) throw new Exception(name);", StringComparison.Ordinal);
+            var firstFailureStop = ThrowsAtFirstFailure(testProgram, source);
             Check(failedRawLabelSelfTests.Count == 0 && ReadCode(source).Openers.Count == 0 && firstFailureStop,
                 "P3-77 tests/mcp/GenerateTypologyToolTests.cs source: interpolated raw label, a multi-line double-dollar hole comment not read, the P3-66 stale phrase planted and refused by StaleRaw, the first-failure stop pinned ("
                 + N(rawLabelSelfTests.Length) + " self-tests) | failed self-tests [" + string.Join(" ; ", failedRawLabelSelfTests) + "], first-failure stop " + firstFailureStop);
@@ -1936,6 +1947,45 @@ internal static class GenerateTypologyToolTests
                 && paragraph.Contains("P3-75 relay364 CI red 47496497007, green 47498220171", StringComparison.Ordinal),
                 "P3-77 docs/contracts P3-34 paragraph: the interpolated raw label, the hole comment, the P3-66 plant, one inner-line sentence, the first-failure stop, the P3-75 runs | inner-line sentences "
                 + N(innerLineSentences) + " | " + Short(paragraph));
+            // P3-79: the P3-77 raw-label self-tests are pinned at RawLabelSelfTestCount entries (upkeep rule: one added to or
+            // removed from rawLabelSelfTests updates this constant and the contract's count in the same change); a planted
+            // `@$"""` or `$@"""` opener is read as a verbatim interpolated string (listed once as interpolated, its doubled
+            // quotes read as escapes, the code after it read), not as a raw literal; the P3-66 comment block names the
+            // interpolated raw label as ReadCode gives it; the first-failure throw pin reads SectionNineOnly only up to its
+            // closing brace; no check name says the inner lines are left to P3-75 (the P3-73 contract check's name).
+            // Stated, not reworked: section 9 still stops at its first failing check (the P3-77 pins kept).
+            const int RawLabelSelfTestCount = 5;
+            const string NineThrow = "if (!condition) throw new Exception(name);";
+            var plantedLine = "interpolated at line " + N(source.Replace("\r\n", "\n", StringComparison.Ordinal).Count(c => c == '\n') + 2);
+            var sectionNineBody = MethodBody(source, "public static int SectionNineOnly()");
+            var followUpSelfTests = new (string Name, bool Passed)[]
+            {
+                ("planted at-dollar triple quote read as verbatim interpolated", ReadCode(source + "\n    var planted = @$\"\"\"x\"\"\";\n").Openers.SequenceEqual(new[] { plantedLine })
+                    && CommentText("var r = @$\"\"\"x\"\"\"; // kept") == "kept"),
+                ("planted dollar-at triple quote read as verbatim interpolated", ReadCode(source + "\n    var planted = $@\"\"\"x\"\"\";\n").Openers.SequenceEqual(new[] { plantedLine })
+                    && CommentText("var r = $@\"\"\"x\"\"\"; // kept") == "kept"),
+                ("at triple quote no opener", ReadCode("var r = @\"\"\"x\"\"\"; // kept").Openers.Count == 0),
+                ("SectionNineOnly body ends at its closing brace", sectionNineBody.StartsWith("public static int SectionNineOnly()", StringComparison.Ordinal)
+                    && sectionNineBody.EndsWith("\n    }", StringComparison.Ordinal) && sectionNineBody.Contains(NineThrow, StringComparison.Ordinal)
+                    && !sectionNineBody.Contains("class StartupHook", StringComparison.Ordinal)),
+                ("throw planted after the method refused", !ThrowsAtFirstFailure(testProgram, source.Replace(NineThrow, "if (!condition) return;", StringComparison.Ordinal) + "\n    // " + NineThrow + "\n")),
+            };
+            var failedFollowUpSelfTests = followUpSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            var p366Block = CommentAbove(source, "const string NestedParenthesisSample = \"" + NestedParenthesisSample + "\";");
+            var interpolatedRawLabel = ReadCode("var r = $\"\"\"x\"\"\";").Openers.Single().Replace(" at line 1", "", StringComparison.Ordinal);
+            var labelWording = p366Block.Contains("listed as " + interpolatedRawLabel + " (P3-77)", StringComparison.Ordinal);
+            var staleCheckNames = names.Where(n => n.Contains("left to P3-75", StringComparison.Ordinal)).ToList();
+            Check(failedFollowUpSelfTests.Count == 0 && rawLabelSelfTests.Length == RawLabelSelfTestCount && labelWording && staleCheckNames.Count == 0
+                && firstFailureStop && ReadCode(source).Openers.Count == 0,
+                "P3-79 tests/mcp/GenerateTypologyToolTests.cs source: raw-label self-tests pinned at " + N(RawLabelSelfTestCount) + ", planted @$ and $@ triple quotes read as verbatim, the P3-66 comment names the "
+                + interpolatedRawLabel + " label, the throw pin read to the method's end, the P3-73 check renamed (" + N(followUpSelfTests.Length) + " self-tests) | failed self-tests ["
+                + string.Join(" ; ", failedFollowUpSelfTests) + "], raw-label self-tests " + N(rawLabelSelfTests.Length) + ", label wording " + labelWording + ", stale names ["
+                + string.Join(" ; ", staleCheckNames) + "]");
+            // P3-79: the contract states the follow-ups and the kept first-failure stop, and cites the P3-77 runs.
+            var followUpSentence = "P3-79: the P3-77 raw-label self-tests number " + N(RawLabelSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); a planted `@$\"\"\"` or `$@\"\"\"` opener is read as a verbatim interpolated string, not a raw literal: listed once as interpolated (not interpolated raw), its doubled quotes read as escapes and the code after it read (self-tested); the P3-66 comment names the interpolated raw label as the reader gives it (checked against that label); the first-failure throw pin reads `SectionNineOnly` only up to its closing brace, so a copy of the throw planted after the method does not satisfy it (self-tested); collecting every failing check and throwing once is not done: section 9 still stops at its first failing check, as the P3-77 sentence states (pinned); P3-77 relay370 CI red 47568360707, green 47570194297";
+            Check(paragraph.Contains(followUpSentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-77 relay370 CI red 47568360707, green 47570194297", StringComparison.Ordinal),
+                "P3-79 docs/contracts P3-34 paragraph: the raw-label self-test count, the verbatim triple-quote plants, the P3-66 label wording, the throw pin read to the method's end, the kept first-failure stop, the P3-77 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -1953,7 +2003,8 @@ internal static class GenerateTypologyToolTests
             // P3-73: 56 → 58 (the P3-73 source and contract checks).
             // P3-75: 58 → 60 (the P3-75 source and contract checks).
             // P3-77: 60 → 62 (the P3-77 source and contract checks).
-            const int SectionNineChecks = 62;
+            // P3-79: 62 → 64 (the P3-79 source and contract checks).
+            const int SectionNineChecks = 64;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
