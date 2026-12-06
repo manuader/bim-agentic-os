@@ -5962,7 +5962,7 @@ internal static class GeneratePrototypesTests
             var (_, _, block, problem) = CommentAbove(lines, codeLine);
             return (problem.Length == 0 && block.Contains(statement, StringComparison.Ordinal), problem);
         }
-        static (string Problem, string Sentence, string Rest, string[] Planted, string PlantedBlock, string PlantedProblem)
+        static (string Problem, string Sentence, string Remaining, string[] Planted, string PlantedBlock, string PlantedProblem)
             SentenceRemovedCopy(string[] lines, string codeLine, string statement, bool statementOnly)
         {
             var (from, at, block, problem) = CommentAbove(lines, codeLine);
