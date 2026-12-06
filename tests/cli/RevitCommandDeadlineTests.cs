@@ -86,11 +86,14 @@ using Bim.Core;
 //   P1-66: CheckCalls counts its call lines in one pass (one cursor, LinePassProblems, planted per-call recounts red);
 //      FormatClauseCaller reads the 'intentional' comment through exactly one CommentOver call (a planted second call
 //      reds); a hole ending a nested literal before its alignment ({"x".Length,5}) splits into three arguments, and a
-//      nested literal holding a quote of its own is still reported (stated limit, self-tested).
+//      nested literal holding a quote of its own was still reported (a stated limit then; lifted by P1-69, it splits).
 //   P1-67: a using alias of a using alias of Type (using RT2 = RT;, either order, several links) is followed
 //      (TypeUsingAliases); the alias walk's bound is the fixed AliasWalkPasses (8; a chain of 7 Type names settles, 8 are
 //      named unsettled, fail closed); StaleAliasReworded's breadth and TypeUsingAlias's file-wide reading (namespace
 //      scope ignored) are stated beside them, planted; the file header lists P1-63.
+//   P1-68: FormatClauseCaller's follow-ups (the stray ')' clause walk bounded to its comment block, the quoted ':' in
+//      the hole, the P1-58 statement in the comment block directly above FormatClauseSelfTests) are checks there and
+//      sub-checks of the tail entry, not entries (FormatClauseSelfTests 11, CallChainSelfTests 12); no CommentOver call.
 //   P1-69: AlignmentComma reads the argument before a ',' forward with the scanner's literal bounds (a CodeMask probe:
 //      a nested literal holding an escaped or doubled quote, a raw nested literal, a char literal of a quote and
 //      {"x",5} split into three arguments; the P1-66 nearest-quote limit is lifted); LinePassProblems' fixed cursor
@@ -100,6 +103,11 @@ using Bim.Core;
 //      planted AliasWalkPasses = 9 under the old comment reds); a using alias with a generic or tuple target is no
 //      directive (stated limit kept, planted, not followed); the P1-67 bound check reads AliasWalkPasses once, from the
 //      source (DeclaredAliasWalkPasses); the file header lists P1-64 and P1-70.
+//   P1-72: the P1-66 header entry marks its nested-quote limit lifted by P1-69 (pinned, a restored old sentence reds);
+//      AlignmentComma's comment names the call-site start (the position after the call's '(') and its cost is pinned
+//      (CheckCalls on this file: 2 mask passes plus one CodeMask per ',' at a call's bracket depth 0); a non-static or
+//      tuple-returning local function of FormatClauseCaller stays counted as its own code (fail closed, planted); a
+//      lineAt write in a lambda or through a ref local alias is a reset (planted red); the file header lists P1-68.
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -1219,18 +1227,22 @@ internal static class RevitCommandDeadlineTests
 
     // P1-65: true when the ',' at comma (bracket depth 0 of the call) is an interpolation alignment: read back over the
     // code at bracket depth 0, the first comment or literal character (blanked in mask, not a space in text) is the
-    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator.
+    // hole's opening '{'. A literal ending before the ',' (its '"') makes it a separator. Superseded by P1-69 (the
+    // argument is read forward now).
     // P1-66: a literal whose closing '"' is followed by code other than whitespace ("x".Length) is read back over to its
-    // opening '"' and the walk goes on before it, so {"x".Length,5} reads as an alignment.
+    // opening '"' and the walk goes on before it, so {"x".Length,5} reads as an alignment. Superseded by P1-69 too.
     // P1-69: the argument before the ',' is read forward with the scanner's own literal bounds instead of back: the
     // probe text[from..comma] + " :" is masked by DeadlineSourceScan.CodeMask, and the ',' is an alignment when the
     // probe's ':' is masked (a format colon at hole depth 0: the ',' sits in an interpolation hole), a separator when
     // it is code. So a nested literal holding an escaped or doubled quote, a raw nested literal, a char literal of a
     // quote and a hole whose nested literal ends right at the ',' ({"x",5}) read as the compiler reads them
     // (self-tested; the P1-66 nearest-quote limit is lifted). One CodeMask pass per ',' at the call's bracket depth 0.
-    // from is a code position outside any literal (the call's '(' or a separator ',' + 1), and text has its comments
-    // blanked, so the probe starts as the full scan does; a ',' at hole depth 0 is at the call's depth 0 too (a hole's
-    // braces are literal, its brackets code), so no other ',' reaches here from a hole.
+    // from is a code position outside any literal (the call-site start: the position after the call's '(', or the
+    // position after a separator ','), and text has its comments blanked, so the probe starts as the full scan does; a
+    // ',' at hole depth 0 is at the call's depth 0 too (a hole's braces are literal, its brackets code), so no other ','
+    // reaches here from a hole.
+    // P1-72: the cost is pinned: CheckCalls on this file is 2 mask passes plus one per separator ',' (no alignment ','
+    // in its check( calls), each probe over the argument's own text only (from the last separator), not the file.
     static bool AlignmentComma(string text, int comma, int from)
     {
         var probe = DeadlineSourceScan.CodeMask(text[from..comma] + " :");
@@ -1244,6 +1256,9 @@ internal static class RevitCommandDeadlineTests
     // and fails closed (planted); a reset is any other write of lineAt: an assignment or compound assignment, a postfix
     // or prefix decrement, a ref or out argument, and a tuple deconstruction holding lineAt ((lineAt, line) = (0, 1),
     // either position), all but the one declaration var (lineAt, line) = ... (planted tuple resets red).
+    // P1-72: the reading is textual over the member: a write of lineAt inside a lambda is a reset where it is written,
+    // and a ref local alias (ref var a = ref lineAt;) is a reset at its 'ref lineAt' (the alias's own writes are not
+    // read); a lambda only reading lineAt is no reset (all planted).
     const string CheckCallsSignature = "static List<(string[] Text, string[] Mask, int Line)> CheckCalls(";
     static string LinePassProblems(string source)
     {
@@ -1339,6 +1354,9 @@ internal static class RevitCommandDeadlineTests
     // 'static' declaration after a statement boundary ('{', '}' or ';') whose return type holds no '(', '=', ';' or
     // brace; a non-static local function or one returning a tuple is not removed, so its calls count as the member's
     // own (fail closed).
+    // P1-72: kept as a stated limit, planted: a second CommentOver call in a non-static or tuple-returning local
+    // function is flagged (fail closed), but the 'intentional' read moved alone into a non-static one is still read as
+    // the member's own (not flagged).
     static string OutsideLocalFunctions(string member)
     {
         var open = member.IndexOf('{');
