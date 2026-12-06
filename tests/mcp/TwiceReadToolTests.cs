@@ -1543,7 +1543,7 @@ internal static class TwiceReadToolTests
                     ("the P5-66 limit on the P5-48 and P5-50 prefixes stated again", true,
                         "                void CheckP566(" + "bool condition",
                         "                // LIMIT (stated): the P5-48 and P5-50 checks above keep the inherited P5-34 " + "prefix.\n"
-                            + "                void CheckP566(bool condition",
+                            + "                void CheckP566(" + "bool condition",
                         (c, h) => HereP568Problems(h)),
                     ("the HereP564Problems check name saying no Check call names P5-62 or P5-64 again", true,
                         "own P5-62 prefix, no line from the P5-58 " + "comment",
