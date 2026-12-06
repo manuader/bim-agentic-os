@@ -3023,3 +3023,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay374
 - 2026-12-06T04:52:54Z lock taken (session_014pxpsTk8sdFX8aRcwsMkgV relay374; was FREE, relay373 released 2026-12-06T04:46:13Z)
+- 2026-12-06T04:53:30Z picked P5-66 (phase 5), P2-71 (phase 2), P10-99 (phase 10) — oldest-touched (relay371 phases 5/2/10); P5-66 over P5-67 (older); P10-99 over P10-100 (older); disjoint files (tests/cli/SkillListTests.cs section 16 + tests/mcp/TwiceReadToolTests.cs P5-48..P5-64 parts; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Workers spawned.
+- 2026-12-06T06:06:42Z workers green: P5-66 2ea9862f (red 47610736432, green 47613765103 after one failed attempt — reflow split a pinned phrase; dotnet/runtime UNREACHABLE AGAIN relay374), P2-71 3f1a88ae (red 47610820883, green 47612587565 first attempt), P10-99 cfa734fc (red 47610674089, green 47612353196 first attempt). Review next.
