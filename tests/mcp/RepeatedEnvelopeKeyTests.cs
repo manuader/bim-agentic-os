@@ -3118,6 +3118,33 @@ internal static class RepeatedEnvelopeKeyTests
                 + aliasStated + " (expected True); P10-98/P10-100 lines (found: " + (wideSegment.Length > 0)
                 + ") over 130 columns: "
                 + wideLines.ToString(CultureInfo.InvariantCulture) + " (expected 0)");
+            // P10-102: the P10-90 plant comment names no fixed plants: where the CRLF plants hold a bare LF is said by the
+            // plants ExpectedNonInserting derives from the plant texts, and the old fixed-name phrase is pinned absent.
+            // P10-102: NonInsertingCounted evaluates ExpectedNonInserting once (one call in its body, pinned on this file's
+            // text); loopBuilt is one of the one-line search keys of keysOneLine (pinned); the two P10-92 lines P10-100 widened
+            // (insertsFromTexts and p1092Ok) are at most 130 columns, read from the first of them to the P10-92 self-test
+            // line; the lone-CR plant's "return spans;" anchor occurs exactly once in its plant, so the one Replace there
+            // plants exactly one lone CR.
+            var p90Comment = Segment(ownSource, "// P10-90: stated: Plants " + "inserts LF", "var p1080Spaced = " + "Phrase(");
+            var staleGone = p90Comment.Length > 0 && Occurrences(p90Comment, "in loop and " + "twice") == 0
+                && Occurrences(p90Comment, "ExpectedNonInserting " + "derives") == 1;
+            var countedBody = Segment(ownSource, "bool NonInserting" + "Counted(string[]", "var literalCount" + "Gone = ");
+            var countedCalls = Occurrences(countedBody, "ExpectedNonInserting" + "(");
+            var loopBuiltKey = Phrase("loopEnd, " + "loopBuilt, forHeader") == 1;
+            var narrowSegment = Segment(ownSource, "\n            var insertsFrom" + "Texts = ", "selfTest.Add((p" + "1092Ok");
+            var narrowWide = narrowSegment.Split('\n').Count(narrowLine => narrowLine.TrimEnd('\r').Length > 130);
+            var loneAnchors = loneAt < 0 ? 0 : Occurrences(crlfPlants[loneAt], "return spans;");
+            var loneCrs = loneAt < 0 ? 0 : loneCrlf[loneAt].Count(loneChar => loneChar == '\r')
+                - crlfPlants[loneAt].Count(loneChar => loneChar == '\r');
+            var p10102Ok = staleGone && countedBody.Length > 0 && countedCalls == 1 && loopBuiltKey && keysOneLine
+                && narrowSegment.Length > 0 && narrowWide == 0 && loneAnchors == 1 && loneCrs == 1;
+            selfTest.Add((p10102Ok ? "ok" : "FAIL") + " P10-102 the P10-90 comment free of fixed plant names: " + staleGone
+                + " (expected True); ExpectedNonInserting calls in NonInsertingCounted: "
+                + countedCalls.ToString(CultureInfo.InvariantCulture) + " (expected 1); loopBuilt a one-line key: "
+                + loopBuiltKey + " (expected True); P10-92 insertsFromTexts/p1092Ok lines (found: " + (narrowSegment.Length > 0)
+                + ") over 130 columns: " + narrowWide.ToString(CultureInfo.InvariantCulture) + " (expected 0); the lone-CR"
+                + " plant's anchor: " + loneAnchors.ToString(CultureInfo.InvariantCulture) + " time(s) (expected 1), lone CRs"
+                + " planted: " + loneCrs.ToString(CultureInfo.InvariantCulture) + " (expected 1)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
@@ -3144,7 +3171,7 @@ internal static class RepeatedEnvelopeKeyTests
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok && p1092Ok
-                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok,
+                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
