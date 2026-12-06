@@ -1,5 +1,5 @@
-# Status (2026-12-06T06:38:43Z, relay374)
-- LOCK FREE (relay374 released). main = a2cc436d (integration CI 47616558441 green, 9/9 first attempt).
-- Relay374 merged 3 tasks: P5-66, P2-71, P10-99 (all test-only; review approved all three, 0 blockers; P2-71/P10-99 first attempt, P5-66 one failed attempt). Progress 648/668 (97 %).
-- Phases: P1 ~96 % (72/75) · P2 ~97 % (70/72) · P3 ~98 % (78/80) · P4 ~98 % (64/65) · P5 ~97 % (66/68) · P6 ~98 % (80/82) · P7 ~98 % (81/83) · P8 ~89 % (🔒 Blender) · P9 ~89 % (ADR0011) · P10 ~98 % (99/101).
-- Owner: ADR0010/ADR0011, one -Catalogue run, N21 run 3. Next: P6-81/P6-82, P4-65, P10-100 (oldest-touched, relay372).
+# Status (2026-12-06T09:04:08Z, relay375)
+- LOCK FREE (relay375 released). main = cd11c6bf (integration CI 47628563841 green, 9/9 first attempt).
+- Relay375 merged 3 tasks: P6-81, P4-65, P10-100 (all test-only; review approved P6-81/P4-65, one P10-100 blocker closed with test; all first green attempt). Progress 651/671 (97 %).
+- Phases: P1 ~96 % (72/75) · P2 ~97 % (70/72) · P3 ~98 % (78/80) · P4 ~98 % (65/66) · P5 ~97 % (66/68) · P6 ~98 % (81/83) · P7 ~98 % (81/83) · P8 ~89 % (🔒 Blender) · P9 ~89 % (ADR0011) · P10 ~98 % (100/102).
+- Owner: ADR0010/ADR0011, one -Catalogue run, N21 run 3. Next: P3-79/P3-80, P7-82/P7-83, one of P1-73/P1-74/P1-75 (oldest-touched, relay373).
