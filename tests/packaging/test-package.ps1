@@ -173,6 +173,10 @@
 # 'p458LabelOf' finders (-eq and a name held in a variable are planted limits); an unrelated throw planted mid-try, before
 # the statement holding the first & $p458LabelOf ($p462MidAt), fails the cause pin; wide P4-58 try lines hold no comment
 # ($p462WideOf; a planted wide comment line counts 1).
+# P4-63: the header lists P4-62 and its paragraph; the P4-62 self-tests have their own try (a throw planted first in it
+# is a P4-62 failure); $p462MidAt picks the first & $p458LabelOf by start offset (a planted trap's call is found first);
+# InvocationOperator is compared in the TokenKind enum form in the P4 section (a planted string form counts 1); the
+# $p462WideOf comment names the $p436Own assert (a wide code line outside the P4-58 try) and the wrapped case (pinned).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4869,7 +4873,8 @@ try {
                 return $arg.Extent.Text.Substring(1, $first - $arg.Extent.StartOffset - 1)
             }
             $p457Label = @{}
-            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56', 'P4-58')) {
+            # P4-64: the P4-62 and P4-63 catch labels are derived here too (P4-63 derived the P4-62 one in its own try).
+            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63')) {
                 $p457Label[$p457Id] = & $p458LabelOf $p457Ast $p457Id
                 $p457Ok = $p457Label[$p457Id].StartsWith($p457Id + ' ', [StringComparison]::Ordinal) -and $p457Label[$p457Id].EndsWith(' self-test threw: ', [StringComparison]::Ordinal)
                 $p457Id + ' ' + $p457Ok
@@ -5202,17 +5207,23 @@ try {
             # P4-62: the P4-61 lines wider than $p449Width are code lines of the P4-58 try, a stated exception (like the
             # section's other code lines they stay wide; its comment lines are wrapped): no line of the P4-58 try wider than
             # $p449Width holds a comment token ($p462WideOf); a planted copy with a wide comment line in that try counts 1.
+            # P4-64: the P4-62 and P4-63 tries are read too (default ids; $Ids narrows them) and comment tokens are found
+            # by the TokenKind enum form.
             # P4-63: the $p436Own assert of the P4-36 try (outside the P4-58 try, not read here) is a wide code line too:
             # its want lists every P4 id and stays one line. The pins read wide either way ($p462WidePattern): when
             # every wide code line is wrapped, wide reads False and they still hold.
-            $p462WideOf = { param([string]$Text)
+            $p462WideOf = { param([string]$Text, [string[]]$Ids = @('P4-58', 'P4-62', 'P4-63'))
                 $parsed = Get-P451Parse $Text
-                $tries = @(& $p457TriesOf $parsed.Ast 'P4-58')
-                if ($tries.Count -ne 1) { return "tries $($tries.Count)" }
                 $lines = $Text -split '\r?\n'
-                $first = $tries[0].Extent.StartLineNumber; $last = $tries[0].Extent.EndLineNumber
-                $wide = @($first..$last | Where-Object { $lines[$_ - 1].Length -gt $p449Width })
-                $notes = @($parsed.Tokens | Where-Object Kind -eq 'Comment' | ForEach-Object { $_.Extent.StartLineNumber })
+                $read = [Collections.Generic.List[int]]::new()
+                foreach ($id in $Ids) {
+                    $tries = @(& $p457TriesOf $parsed.Ast $id)
+                    if ($tries.Count -ne 1) { return "tries $($tries.Count)" }
+                    foreach ($l in $tries[0].Extent.StartLineNumber..$tries[0].Extent.EndLineNumber) { $read.Add($l) }
+                }
+                $wide = @($read | Where-Object { $lines[$_ - 1].Length -gt $p449Width })
+                $comment = [Management.Automation.Language.TokenKind]::Comment
+                $notes = @($parsed.Tokens | Where-Object { $_.Kind -eq $comment } | ForEach-Object { $_.Extent.StartLineNumber })
                 $commented = @($wide | Where-Object { $notes -contains $_ })
                 "wide $($wide.Count -gt $commented.Count) comment lines $($commented.Count)"
             }
@@ -5220,7 +5231,7 @@ try {
             $p462WidePattern = '^wide (True|False) comment lines {0}$'
             $p462WideWant = $p462WidePattern -f 0
             $p462WideOk = $p462Wide -cmatch $p462WideWant
-            Assert $p462WideOk "P4-62: wide P4-58 try lines hold no comment: $p462Wide (want $p462WideWant)"
+            Assert $p462WideOk "P4-62/P4-64: wide P4-58, P4-62 and P4-63 try lines hold no comment: $p462Wide (want $p462WideWant)"
             $p462WideAt = if ($p462Try58.Count -eq 1) { $p462Try58[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p462WideText = $p451Script.Text.Insert($p462WideAt, "`n            # " + ('w' * $p449Width))
             $p462WidePlanted = & $p462WideOf $p462WideText
@@ -5230,11 +5241,11 @@ try {
         } catch { $failures.Add("P4-62 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-63: the P4-62 follow-ups. They use $p457Ast, $p457Run, $p457Label, $p458LabelOf (P4-56 try), $p462MidAt (P4-58
         # try), $p462WideOf and $p462WidePattern (P4-62 try) in the same script scope; when one of those tries threw first
-        # they are missing and this try fails under its own label.
+        # they are missing and this try fails under its own label. P4-64: the P4-62 and P4-63 labels come from the P4-56
+        # label loop.
         try {
             # P4-63 self-test: the P4-62 checks have their own try, labelled like the P4-54..P4-58 ones: a throw planted
             # first in it maps to P4-62 and its catch adds one failure starting with the derived P4-62 label.
-            $p457Label['P4-62'] = & $p458LabelOf $p457Ast 'P4-62'
             $p463Run62 = & $p457Run 'P4-62' 'P4-63 planted throw'
             $p463Run62Want = 'tries 1 throws 1 P4-62 1; ran 1 failures 1 label 1 own added 0'
             $p463Run62Ok = $p463Run62 -ceq $p463Run62Want
@@ -5318,10 +5329,10 @@ try {
             Assert $p463PlantedOk "P4-63 self-test: a planted string-form comparison: $p463Planted (want string forms 1)"
             # P4-63: the comment above the one $p462WideOf assignment names the $p436Own assert (a wide code line outside the
             # P4-58 try) and says what the wide pin reads when every wide code line is wrapped; a mutant without them fails
-            # (each phrase sits on one comment line, so the mutant's text replace reaches it).
+            # (P4-64: the mutant replaces them in the joined comment, so a phrase split across two comment lines is pinned).
             $p463OwnPhrase = 'the $p436Own assert'
             $p463WrapPhrase = 'every wide code line is wrapped'
-            $p463CommentOf = { param($Parsed)
+            $p463CommentOf = { param($Parsed, [hashtable]$Replace = @{})
                 $isWideOf = { param($n)
                     $n -is [Management.Automation.Language.AssignmentStatementAst] -and
                         $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
@@ -5339,6 +5350,7 @@ try {
                     $above.Insert(0, $comments[$l].Substring(1).Trim())
                 }
                 $comment = $above -join ' '
+                foreach ($old in $Replace.Keys) { $comment = $comment.Replace($old, $Replace[$old]) }
                 "assigned 1 own $($comment.Contains($p463OwnPhrase)) wrapped $($comment.Contains($p463WrapPhrase))"
             }
             $p463Comment = & $p463CommentOf (Get-P451Parse $p451Script.Text)
