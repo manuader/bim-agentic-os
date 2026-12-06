@@ -792,3 +792,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay377 (2026-12-06T14:21:55Z)
 - No new owner action. P5-67, P2-72, P10-101 merged (test-only, CI 47657580101 green). Still pending from before: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3; Phase 8 remainder is 🔒 Blender.
+
+## Relay378 (2026-12-06T16:21:58Z)
+- No new owner action. P6-82, P4-66, P10-102 merged (test-only, CI 47669877754 green). Still pending from before: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3; Phase 8 remainder is 🔒 Blender.
