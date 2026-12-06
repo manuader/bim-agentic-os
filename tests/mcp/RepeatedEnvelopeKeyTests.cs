@@ -2792,7 +2792,7 @@ internal static class RepeatedEnvelopeKeyTests
             var lfPlants = Plants(lfWalker);
             var crlfPlants = Plants(crlfWalker);
             var plantsOneDerivation = OneDerivation(ownPlants);
-            var keysOneLine = new[] { hoistedLine, loopEnd, forHeader, "return spans;" }.All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
+            var keysOneLine = new[] { hoistedLine, loopEnd, loopBuilt, forHeader, "return spans;" }.All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
             var lineEndWrong = new List<string>();
             for (var plantIndex = 0; plantIndex < plantNames.Length; plantIndex++)
             {
@@ -2829,7 +2829,8 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-90: stated: Plants inserts LF text (the headers, loops and notes it plants hold \n, whatever the walker's
             // line ends), so a plant of the CRLF copy that inserts text holds mixed line ends: a bare LF beside the copy's
             // CRLF; Hoisted reads both copies alike (pinned above). Planted: the CRLF copy holds no bare LF, its plants hold
-            // one exactly where they insert text (every plant but in loop and twice), and the LF copy's plants hold no CR.
+            // one exactly where they insert text (each plant but the ones ExpectedNonInserting derives from the plant texts),
+            // and the LF copy's plants hold no CR.
             var p1080Spaced = Phrase("var p1080Ok =" + "naive") == 0 && Phrase("var p1080Ok = " + "naive") == 1;
             var walkerWording = WalkerWording(ownSource);
             var limitsStated = Phrase("duplication stays pinned by " + "plantsOneDerivation") == 1 && Phrase("holds mixed " + "line ends") == 1;
@@ -2892,9 +2893,11 @@ internal static class RepeatedEnvelopeKeyTests
             var positionalInserts = lfPlants.Select(PlantInserts).ToArray();
             var positionalReversedWrong = reversedNames.Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex]).Count();
             var reversedTogetherWrong = MixedWrong(reversedNames, reversedCrlf, reversedLf);
-            var insertsFromTexts = Phrase("var plantInserts = " + "new[]") == 0 && Phrase("var mixedWrong = " + "MixedWrong(plantNames, crlfPlants, lfPlants);") == 1
+            var insertsFromTexts = Phrase("var plantInserts = " + "new[]") == 0
+                && Phrase("var mixedWrong = " + "MixedWrong(plantNames, crlfPlants, lfPlants);") == 1
                 && NonInsertingCounted(plantNames, lfPlants, crlfPlants);
-            var p1092Ok = weakDrift == 0 && sharedDrift == ownPlants.Length && sharedWired && anchoredWired && insertsFromTexts && reversedTogetherWrong.Count == 0 && positionalReversedWrong > 0;
+            var p1092Ok = weakDrift == 0 && sharedDrift == ownPlants.Length && sharedWired && anchoredWired && insertsFromTexts
+                && reversedTogetherWrong.Count == 0 && positionalReversedWrong > 0;
             selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: " + weakDrift.ToString(CultureInfo.InvariantCulture)
                 + " (expected 0), OneDerivation catches: " + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of " + ownPlants.Length.ToString(CultureInfo.InvariantCulture)
                 + "; plantsOneDerivation and the drift plant share OneDerivation: " + sharedWired + " (expected True); the walker-step wording counted in the P10-88 plant comment only: "
@@ -3081,8 +3084,10 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-100: the P10-98 and P10-100 lines are at most 130 columns, read from the first P10-98 line (the P10-94
             // expected-names comment) to the P10-80 line (pinned on this file's text; no line read when either is missing).
             bool NonInsertingCounted(string[] names, string[] lf, string[] crlf)
-                => ExpectedNonInserting(names, lf, crlf).Length > 0
-                    && lf.Count(countedPlant => !PlantInserts(countedPlant)) == ExpectedNonInserting(names, lf, crlf).Length;
+            {
+                var countedExpected = ExpectedNonInserting(names, lf, crlf).Length;
+                return countedExpected > 0 && lf.Count(countedPlant => !PlantInserts(countedPlant)) == countedExpected;
+            }
             var literalCountGone = Phrase("Count(plant => !PlantInserts(plant)) == " + "2") == 0;
             var countedWired = Phrase("NonInsertingCounted(plant" + "Names, lfPlants, crlfPlants)") == 2;
             var grownCounted = NonInsertingCounted(grownNames, grownLf, grownCrlf)
@@ -3206,7 +3211,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " names once, the swap plant on no fixed index, a chained no-line-end plant"
                 + "; P10-100: the non-inserting count derived (grown plant lists planted), ExpectedNonInserting read"
                 + " on its own (lone-CR drift planted), the P10-96 comment free of fixed plant names, the alias limit"
-                + " stated, P10-98/P10-100 lines at most 130 columns | "
+                + " stated, P10-98/P10-100 lines at most 130 columns"
+                + "; P10-102: the P10-90 comment free of fixed plant names, ExpectedNonInserting evaluated once in"
+                + " NonInsertingCounted, loopBuilt a one-line key, the P10-92 insertsFromTexts/p1092Ok lines wrapped,"
+                + " the lone-CR anchor once in its plant | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
