@@ -73,6 +73,8 @@
 # none-left names come from the run; a right-side $using: read is not counted; the call-site guard is self-tested.
 # P7-79: the paragraph cites P7-77 runs; nested & and inner dot-block runs are planted; run names read typed and multiple
 # targets (an -OutVariable-only name is a stated limit) and are pinned sorted; the guard's failure names its given list.
+# P7-81: the paragraph cites P7-79 runs; the child-scope copies' SKIP branch runs on a planted script without the run;
+# if/foreach assignments in the run and a mixed [int]$variable:x target are planted; the stale name example is fixed.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1251,7 +1253,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1468,6 +1470,37 @@ try {
             if ($statement -is [Management.Automation.Language.AssignmentStatementAst]) { Get-P765Targets $statement }
         }
         @($names | Sort-Object -Unique)
+    }
+    # P7-81: the P7-75 child-scope check and the P7-77 planted copies as one function on a script text, so the SKIP branch
+    # also runs on a planted script (self-tested on a script without the limit run). Scope = Get-P777ChildScope of the
+    # text; Failure = the P7-75 failure text, $null when it reads 'writes 1 child 1'; Skip = the named SKIP line when no
+    # run is found (no block to copy, and the P7-75 check fails), else $null; Copies = one Label/Got/Want object per
+    # planted copy of the text (the unchanged & run, a dot-sourced run, a run in an extra block), none on a skip.
+    function Get-P781ChildScopeCopies([string]$Own) {
+        $scope = Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($Own, [ref]$null, [ref]$null))
+        $failure = $null
+        if ($scope.Summary -cne 'writes 1 child 1') {
+            $failure = "P7-75: the limit run executes in a child scope (& { }): reads '$($scope.Summary)'" +
+                " (want 'writes 1 child 1')"
+        }
+        $skip = $null
+        $copies = @()
+        if ($null -ne $scope.Run) {
+            $block = $scope.Run.Parent.Extent.Text
+            $call = $scope.Run.Parent.Parent.Extent
+            $copies = @(foreach ($case in @(
+                        @('the unchanged & run', "& $block", 'writes 1 child 1'),
+                        @('a dot-sourced run', ". $block", 'writes 1 child 0'),
+                        @('a run in an extra block', "& { if (`$true) $block }", 'writes 1 child 0'))) {
+                    $copy = $Own.Substring(0, $call.StartOffset) + $case[1] + $Own.Substring($call.EndOffset)
+                    $copyAst = [Management.Automation.Language.Parser]::ParseInput($copy, [ref]$null, [ref]$null)
+                    $got = (Get-P777ChildScope $copyAst).Summary
+                    [pscustomobject]@{ Label = $case[0]; Got = $got; Want = $case[2] }
+                })
+        } else {
+            $skip = "SKIP P7-77 child-scope copies: the limit run was not found ($($scope.Summary))"
+        }
+        [pscustomobject]@{ Scope = $scope; Failure = $failure; Skip = $skip; Copies = $copies }
     }
     # P7-61: the planted-run gate as one line: calls = Invoke-P753Finally command calls; gated = those inside the else clause
     # of an if whose one clause tests !$p757RunPlanted; runs = assignments to $p757RunPlanted whose right side is
@@ -2527,7 +2560,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'B6A9F2ED1FE0B765F9294E00B58009597B44B06274B5EF2C3CAD240CE1570395'; $p751ParagraphLength = 16355
+                    $p751ParagraphSha = 'F4C595BFDCCC1A50C4938BC8CE5B3358270C2AAC3FAE3866284D71809812D222'; $p751ParagraphLength = 17413
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2868,27 +2901,26 @@ try {
                         # P7-75: the limit run is a child scope: this script's one $variable: drive write of the run is a direct
                         # statement of a scriptblock invoked with & (found on the AST), so its variables end with that scope.
                         # P7-77: the check is Get-P777ChildScope, which also returns the run for the names below.
-                        $p777Scope = Get-P777ChildScope $p743Ast
-                        Assert ($p777Scope.Summary -ceq 'writes 1 child 1') "P7-75: the limit run executes in a child scope (& { }): reads '$($p777Scope.Summary)' (want 'writes 1 child 1')"
+                        # P7-81: the check and the planted copies are Get-P781ChildScopeCopies on this script's text, so the
+                        # same SKIP branch is self-tested below on a planted script without the run.
+                        $p781Copies = Get-P781ChildScopeCopies $p743Own
+                        $p777Scope = $p781Copies.Scope
+                        Assert ($null -eq $p781Copies.Failure) "$($p781Copies.Failure)"
                         # P7-77 self-test: planted copies of this script whose limit run is dot-sourced (. { }) or wrapped in an
                         # extra block inside the & scriptblock read child 0 (the second is the stated fixed-depth limit);
                         # the unchanged & copy, made the same way, reads child 1.
-                        if ($null -ne $p777Scope.Run) {
-                            $p777Block = $p777Scope.Run.Parent.Extent.Text
-                            $p777Call = $p777Scope.Run.Parent.Parent.Extent
-                            # P7-79: this loop's variable is $p777CopyCase and the planted target of the right-side
-                            # using: loop above is $p777Other, so no name is shared by the two P7-77 loops and the copy.
-                            foreach ($p777CopyCase in @(
-                                    @('the unchanged & run', "& $p777Block", 'writes 1 child 1'),
-                                    @('a dot-sourced run', ". $p777Block", 'writes 1 child 0'),
-                                    @('a run in an extra block', "& { if (`$true) $p777Block }", 'writes 1 child 0'))) {
-                                $p777Copy = $p743Own.Substring(0, $p777Call.StartOffset) + $p777CopyCase[1] + $p743Own.Substring($p777Call.EndOffset)
-                                $p777CopyGot = (Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($p777Copy, [ref]$null, [ref]$null))).Summary
-                                Assert ($p777CopyGot -ceq $p777CopyCase[2]) "P7-77 self-test: a planted copy with $($p777CopyCase[0]) reads '$p777CopyGot' (want '$($p777CopyCase[2])')"
-                            }
-                        } else {
-                            # P7-79: the skip is named: with no run found there is no block to copy; the P7-75 check fails.
-                            Write-Host "SKIP P7-77 child-scope copies: the limit run was not found ($($p777Scope.Summary))"
+                        # P7-79: the skip is named: with no run found there is no block to copy; the P7-75 check fails.
+                        if ($null -ne $p781Copies.Skip) { Write-Host $p781Copies.Skip }
+                        # P7-81: three copies when the run is found, so copies that vanish fail here instead of passing unread.
+                        $p781CopyCount = @($p781Copies.Copies).Count
+                        $p781CopyOk = $null -ne $p781Copies.Skip -or $p781CopyCount -eq 3
+                        Assert $p781CopyOk "P7-81: the child-scope copies read $p781CopyCount (want 3)"
+                        # P7-79: this loop's variable is $p777CopyCase and the planted target of the right-side using: loop
+                        # above is $p777Other, so no name is shared by the two P7-77 loops and the copy.
+                        foreach ($p777CopyCase in $p781Copies.Copies) {
+                            $p777CopySay = "P7-77 self-test: a planted copy with $($p777CopyCase.Label)"
+                            $p777CopySay += " reads '$($p777CopyCase.Got)'"
+                            Assert ($p777CopyCase.Got -ceq $p777CopyCase.Want) "$p777CopySay (want '$($p777CopyCase.Want)')"
                         }
                         # P7-79 self-test: planted runs nested in another & block and holding a dot block. A run nested
                         # in another & block is still a child scope and reads child 1 (its names are read). A drive write
@@ -2923,6 +2955,44 @@ try {
                         $p779PlantRun = (Get-P777ChildScope ([Management.Automation.Language.Parser]::ParseInput($p779Plant, [ref]$null, [ref]$null))).Run
                         $p779PlantNames = @(Get-P777RunNames $p779PlantRun) -join ','
                         Assert ($p779PlantNames -ceq 'a,b,c,p768Drive') "P7-79 self-test: Get-P777RunNames on a typed, a multiple and an -OutVariable-only plant reads '$p779PlantNames' (want 'a,b,c,p768Drive')"
+                        # P7-81 self-test: an assignment inside an if or a foreach statement directly in the run is not read
+                        # as a name: the if and the foreach are the run's direct statements, their bodies are nested blocks
+                        # (direct statements only, a stated limit; the foreach variable is no assignment either), while the
+                        # run still reads child 1.
+                        foreach ($p781Case in @(
+                                @('an if statement',
+                                    '& { if ($true) { $p781If = 1 }; $variable:p768Drive = 3 }', 'writes 1 child 1|p768Drive'),
+                                @('a foreach statement',
+                                    '& { foreach ($i in 1) { $p781Each = 2 }; $variable:p768Drive = 3 }',
+                                    'writes 1 child 1|p768Drive'))) {
+                            $p781Ast = [Management.Automation.Language.Parser]::ParseInput($p781Case[1], [ref]$null, [ref]$null)
+                            $p781Scope = Get-P777ChildScope $p781Ast
+                            $p781Got = "$($p781Scope.Summary)|$(@(Get-P777RunNames $p781Scope.Run) -join ',')"
+                            $p781Say = "P7-81 self-test: an assignment in $($p781Case[0]) of a planted run reads '$p781Got'"
+                            Assert ($p781Got -ceq $p781Case[2]) "$p781Say (want '$($p781Case[2])')"
+                        }
+                        # P7-81 self-test: a mixed target, typed and drive-qualified ([int]$variable:x =), is read through the one
+                        # shared Get-P765Targets: Get-P777RunNames reads it as the plain name x, and Get-P761PlantedGate counts
+                        # the same form on the run flag as an assignment to it (of all) that is not the run (fails closed).
+                        $p781Mixed = '& { [int]$variable:p781Mixed = 1; $variable:p768Drive = 3 }'
+                        $p781MixedAst = [Management.Automation.Language.Parser]::ParseInput($p781Mixed, [ref]$null, [ref]$null)
+                        $p781MixedRun = (Get-P777ChildScope $p781MixedAst).Run
+                        $p781MixedFlag = $p761Decide + $p765Gate + '[bool]$variable:p757RunPlanted = $true'
+                        $p781FlagAst = [Management.Automation.Language.Parser]::ParseInput($p781MixedFlag, [ref]$null, [ref]$null)
+                        $p781MixedGot = "$(@(Get-P777RunNames $p781MixedRun) -join ',')|$(Get-P761PlantedGate $p781FlagAst)"
+                        $p781MixedWant = 'p768Drive,p781Mixed|calls 1 gated 1 runs 1 of 2 skips 1 of 1'
+                        $p781MixedSay = "P7-81 self-test: a mixed [int]`$variable:x target reads '$p781MixedGot'"
+                        Assert ($p781MixedGot -ceq $p781MixedWant) "$p781MixedSay (want '$p781MixedWant')"
+                        # P7-81 self-test: the SKIP branch runs on a planted script without the limit run (a child-scope run
+                        # with no $variable: drive write): Get-P781ChildScopeCopies gives the named SKIP line, the P7-75
+                        # failure and no planted copies.
+                        $p781None = Get-P781ChildScopeCopies '& { $p781Only = 1 }'
+                        $p781NoneGot = "$($p781None.Skip)|$($p781None.Failure)|$(@($p781None.Copies).Count)"
+                        $p781NoneWant = 'SKIP P7-77 child-scope copies: the limit run was not found (writes 0 child 0)|' +
+                            'P7-75: the limit run executes in a child scope (& { }): ' +
+                            'reads ''writes 0 child 0'' (want ''writes 1 child 1'')|0'
+                        $p781NoneSay = "P7-81 self-test: the copies on a planted script without the run read '$p781NoneGot'"
+                        Assert ($p781NoneGot -ceq $p781NoneWant) "$p781NoneSay (want '$p781NoneWant')"
                         # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope (since
                         # P7-75 because it runs in a child scope, not by removing them).
                         # P7-75: the none-left read is one scriptblock, also run on a planted leftover below.
