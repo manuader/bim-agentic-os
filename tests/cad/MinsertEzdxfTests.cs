@@ -2674,19 +2674,87 @@ internal static class MinsertEzdxfTests
             var sourceLines = source.Split('\n');
             var p677At = Array.FindIndex(sourceLines,
                 l => l.TrimStart().StartsWith("c(p677Missed.Count == 0", StringComparison.Ordinal));
-            var p679At = Array.FindIndex(sourceLines,
-                l => l.Contains("// P6-79 (P6-77 pins " + "only)", StringComparison.Ordinal));
-            var wideP677 = p677At < 0 || p679At < p677At ? -1 : sourceLines[p677At..p679At]
-                .Count(l => l.Length > 125 && !l.TrimStart().StartsWith("\"justified: ", StringComparison.Ordinal));
+            var p677End = P677End(sourceLines, p677At);
+            var wideP677 = p677At < 0 || p677End < p677At ? -1 : sourceLines[p677At..(p677End + 1)]
+                .Count(l => l.Length > 125);
             string[] p681Prose = { "P6-81: no escape " + "rule: ", "P6-81: two-string " + "label: " };
             var p681ProseAbsent = p681Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            var keptRemoved = Occurs(CodeLines(source), "var p675" + "Kept") == 0;
+            var keptRemoved = NameUses(source, "p675" + "Kept") == 0;
             c(bodyPlain && wideP677 == 0 && p681ProseAbsent.Count == 0 && keptRemoved,
                 "justified: generator: P6-81 the missed-exit statement names why no escape rule or join was added (no backslash in the guard body), the P6-79 label form is stated, the P6-77 lines are wrapped, and the repeated P6-75 plant flag is removed",
                 "P6-81 guard body without backslash " + bodyPlain + "; P6-77 lines over 125 columns "
                 + wideP677.ToString(CultureInfo.InvariantCulture) + "; comments missing "
                 + string.Join(" | ", p681ProseAbsent)
                 + "; P6-79 join-plant flag removed " + keptRemoved);
+            // P6-83 (P6-60..P6-81 pins only): width segment: every line from the P6-71 code-lines rule comment to the end
+            // of this method's try block (the P6-71..P6-83 checks) is 125 columns at most with no exemption, so the
+            // "justified:" success labels of P6-71..P6-81 are literals joined with + (one label at run time, like the
+            // P6-79 label) and the P6-81 width count of the P6-77 check no longer exempts a "justified:" line (planted
+            // wide line counted).
+            // P6-83: listed exception: the BodyWords pattern line (P6-67, extended by P6-69..P6-75, above the segment)
+            // stays one line over 125 columns so the regex reads whole; it is the one listed exception, pinned as the
+            // line after the BodyWords header, over 125 columns, holding the whole Regex.Matches call.
+            // P6-83: end anchor: the P6-81 width count ends the P6-77 check at its own last code line (the one closing
+            // the P6-77 prose list), found from the P6-77 check start (P677End), not at the first P6-79 pins-only
+            // comment, so a copy of that comment planted inside the P6-77 check does not shorten the count (planted).
+            // P6-83: name reading: the P6-81 removal pin of the P6-75 kept flag counts every whole-word use of its name
+            // in code lines (NameUses), not only its declaration, so a planted use without a declaration fails it.
+            static int NameUses(string text, string name) =>
+                System.Text.RegularExpressions.Regex.Matches(CodeLines(text), "\\b" + name + "\\b").Count;
+            static int P677End(string[] lines, int from) => from < 0 ? -1 : Array.FindIndex(lines, from,
+                l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                    && l.TrimEnd().EndsWith("p677ProseAbsent" + "));", StringComparison.Ordinal));
+            static int Wide(IEnumerable<string> lines) => lines.Count(l => l.Length > 125);
+            var segStart = Array.FindIndex(sourceLines,
+                l => l.Contains("// P6-71: code-lines " + "rule:", StringComparison.Ordinal));
+            var segEnd = segStart < 0 ? -1 : Array.FindIndex(sourceLines, segStart,
+                l => l.Trim() == "catch (Exception " + "error)");
+            var segment = segStart < 0 || segEnd < segStart ? Array.Empty<string>() : sourceLines[segStart..segEnd];
+            var wideSegment = segment.Length == 0 ? -1 : Wide(segment);
+            var widePlanted = Wide(segment.Append("            \"justified: " + new string('x', 120) + "\","))
+                == wideSegment + 1;
+            var exemptionGone = Occurs(CodeLines(source), ".StartsWith(\"\\\"justified" + ": \"") == 0;
+            var bodyWordsAt = Array.FindIndex(sourceLines,
+                l => l.Trim() == "static int BodyWords(string body, string " + "word) =>");
+            var patternLine = bodyWordsAt < 0 || bodyWordsAt + 1 >= sourceLines.Length ? "" : sourceLines[bodyWordsAt + 1];
+            var exceptionListed = patternLine.Length > 125 && bodyWordsAt < segStart
+                && patternLine.TrimStart().StartsWith("System.Text.RegularExpressions.Regex.Matches(body, ",
+                    StringComparison.Ordinal)
+                && patternLine.TrimEnd().EndsWith("\\\\b\").Count;", StringComparison.Ordinal);
+            var p679Comment = "            // P6-79 (P6-77 pins " + "only)";
+            var wideLine = "            var w = \"" + new string('w', 120) + "\";";
+            var anchorPlant = p677At < 0 ? Array.Empty<string>() : sourceLines.Take(p677At + 1).Append(p679Comment)
+                .Append(wideLine).Concat(sourceLines.Skip(p677At + 1)).ToArray();
+            var plantEnd = P677End(anchorPlant, p677At);
+            var oldPlantEnd = Array.FindIndex(anchorPlant, l => l.Contains(p679Comment.Trim(), StringComparison.Ordinal));
+            var endHeld = p677End > p677At && plantEnd == p677End + 2 && oldPlantEnd == p677At + 1
+                && Wide(anchorPlant[p677At..(plantEnd + 1)]) == wideP677 + 1 && Wide(anchorPlant[p677At..oldPlantEnd]) == 0;
+            var keptName = "p675" + "Kept";
+            var nameRead = NameUses(source, keptName) == 0
+                && NameUses(source + "\n            var x = " + keptName + " && true;\n", keptName) == 1
+                && NameUses(source + "\n            x = y || " + keptName + ";\n", keptName) == 1
+                && NameUses(source + "\n            // " + keptName + "\n", keptName) == 0
+                && NameUses(source + "\n            var " + keptName + "2 = 1;\n", keptName) == 0;
+            string[] p683Prose =
+            {
+                "P6-83 (P6-60..P6-81 pins only): width " + "segment: ", "P6-83: listed " + "exception: ",
+                "P6-83: end " + "anchor: ", "P6-83: name " + "reading: ",
+            };
+            var p683ProseAbsent = p683Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(wideSegment == 0 && widePlanted && exemptionGone && exceptionListed && endHeld && nameRead
+                && p683ProseAbsent.Count == 0,
+                "justified: generator: P6-83 the P6-71..P6-83 lines are within 125 columns with labels wrapped, the"
+                + " BodyWords pattern is the listed exception, the P6-77 count ends at its check, and any kept-flag use"
+                + " is read",
+                "P6-83 lines over 125 columns " + wideSegment.ToString(CultureInfo.InvariantCulture) + " (lines "
+                + string.Join(",", segment.Select((l, i) => (l, i)).Where(x => x.l.Length > 125)
+                    .Select(x => (segStart + x.i + 1).ToString(CultureInfo.InvariantCulture)))
+                + ") planted " + widePlanted + "; exemption gone " + exemptionGone + "; exception listed "
+                + exceptionListed + "; end anchor held " + endHeld + " (end "
+                + p677End.ToString(CultureInfo.InvariantCulture)
+                + " planted " + plantEnd.ToString(CultureInfo.InvariantCulture) + " old "
+                + oldPlantEnd.ToString(CultureInfo.InvariantCulture) + "); name read " + nameRead + "; comments missing "
+                + string.Join(" | ", p683ProseAbsent));
         }
         catch (Exception error)
         {
