@@ -184,6 +184,9 @@
 # TokenKind enum form; $p463StringOpsOf counts every TokenKind string comparison (a Kind, InvocationOperator, Operator or
 # TokenKind member on either side, Where-Object filters; planted); the $p462WideOf comment mutant replaces its phrases in
 # the joined comment (a phrase split across two comment lines is pinned).
+# P4-65: the header lists P4-64 and its paragraph; $p463StringOpsOf matches TokenKind names case-insensitively; -in and
+# -contains lists and -Property filters are not read and a hashtable Kind compared with a TokenKind name counts (stated
+# limits, planted); $p463CommentOf's parameters are Parsed and Mutate (AST-pinned); the P4-63 try has no wide line.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -5314,7 +5317,8 @@ try {
             $p462WidePattern = '^wide (True|False) comment lines {0}$'
             $p462WideWant = $p462WidePattern -f 0
             $p462WideOk = $p462Wide -cmatch $p462WideWant
-            Assert $p462WideOk "P4-62/P4-64: wide P4-58, P4-62 and P4-63 try lines hold no comment: $p462Wide (want $p462WideWant)"
+            $p462WideMsg = "P4-62/P4-64: wide P4-58, P4-62 and P4-63 try lines hold no comment: $p462Wide"
+            Assert $p462WideOk "$p462WideMsg (want $p462WideWant)"
             $p462WideAt = if ($p462Try58.Count -eq 1) { $p462Try58[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p462WideText = $p451Script.Text.Insert($p462WideAt, "`n            # " + ('w' * $p449Width))
             $p462WidePlanted = & $p462WideOf $p462WideText
@@ -5356,6 +5360,7 @@ try {
             # Kind such as 'runtimeTargets') is not one; -in/-contains lists and -Property filters are not read (a limit).
             # P4-65: TokenKind names match case-insensitively, like -eq; a Kind that is no TokenKind (a hashtable Kind)
             # compared with a string naming a TokenKind value ('Variable') counts too (a stated false positive, planted).
+            # P4-66: member and filter property names match case-insensitively too ($t.kind is $t.Kind; planted).
             $p463StringOpsOf = { param($Ast)
                 $sections = @(Get-P451Sections $Ast)
                 if ($sections.Count -ne 1) { return "sections $($sections.Count)" }
@@ -5366,7 +5371,7 @@ try {
                     $e -is [Management.Automation.Language.StringConstantExpressionAst] -and $kindNames -contains [string]$e.Value
                 }
                 $isMember = { param($e)
-                    $e -is [Management.Automation.Language.MemberExpressionAst] -and $members -ccontains $e.Member.Extent.Text
+                    $e -is [Management.Automation.Language.MemberExpressionAst] -and $members -contains $e.Member.Extent.Text
                 }
                 $isString = { param($n)
                     $n -is [Management.Automation.Language.BinaryExpressionAst] -and (
@@ -5378,7 +5383,7 @@ try {
                         @('Where-Object', 'where', '?') -ccontains $n.GetCommandName() -and
                         $n.CommandElements.Count -ge 4 -and
                         $n.CommandElements[1] -is [Management.Automation.Language.StringConstantExpressionAst] -and
-                        $members -ccontains $n.CommandElements[1].Value -and
+                        $members -contains $n.CommandElements[1].Value -and
                         @($n.CommandElements | Select-Object -Skip 2 | Where-Object { & $namesKind $_ }).Count -gt 0
                 }
                 $binary = @($sections[0].FindAll($isString, $true)).Count
@@ -5511,6 +5516,12 @@ try {
             $p464Run63Ok = $p464Run63Got -ceq $p464Run63Want
             $p464Run63Msg = "P4-64 self-test: a throw planted first in the one P4-63 try: '$p464Run63Got'"
             Assert $p464Run63Ok "$p464Run63Msg (want '$p464Run63Want')"
+        } catch { $failures.Add("P4-63 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-66: the P4-65 self-tests have their own try (a throw in them is a P4-65 failure, not a P4-63 one; its label is
+        # derived in the P4-56 label loop). They use $p457Ast, $p457Run, $p457Label, $p457TriesOf (P4-56 try), $p462WideOf
+        # (P4-62 try), $p463StringOpsOf and $p464SectionOf (P4-63 try) in the same script scope; when one of those tries
+        # threw first they are missing and this try fails under its own label.
+        try {
             # P4-65 self-test: $p463StringOpsOf matches TokenKind names case-insensitively, like -eq ('comment' counts 1);
             # -in/-contains lists and -Property filters are not read (stated limits: 0); a Kind that is no TokenKind, here
             # a hashtable Kind, compared with a string naming a TokenKind value counts 1 (a stated false positive).
@@ -5555,7 +5566,7 @@ try {
             $p465WidthOk = $p465WidthGot -ceq $p465WidthWant
             Assert $p465WidthOk "P4-65: P4-63 try lines at most `$p449Width wide: '$p465WidthGot' (want '$p465WidthWant')"
             # P4-66 self-test: a throw planted first in the one P4-65 try maps to P4-65 and its catch adds one failure
-            # starting with the P4-65 label (derived in the P4-56 label loop), not a P4-63 one.
+            # starting with the P4-65 label (derived in the P4-56 label loop), not a P4-63 one (this try).
             $p466Label65 = $p457Label['P4-65']
             $p466Run65 = & $p457Run 'P4-65' 'P4-66 planted throw'
             $p466Run65Got = "$p466Run65; label $p466Label65"
@@ -5596,7 +5607,7 @@ try {
             $p466Planted = & $p462WideOf $p451Script.Text.Insert($p466WideAt, $p466WideLine) @('P4-65') -List
             $p466PlantedOk = $p466Planted -ceq 'P4-65 [1]'
             Assert $p466PlantedOk "P4-66 self-test: a wide line planted in the P4-65 try: '$p466Planted' (want 'P4-65 [1]')"
-        } catch { $failures.Add("P4-63 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        } catch { $failures.Add("P4-65 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
