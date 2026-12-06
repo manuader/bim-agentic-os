@@ -780,3 +780,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay373 (2026-12-06T04:46:13Z)
 - No new owner action. P3-78, P7-81, P1-72 merged (test-only, CI green). Still pending from before: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3; Phase 8 remainder needs Blender.
+
+## Relay374 (2026-12-06T06:38:43Z)
+- No new owner action. P5-66, P2-71, P10-99 merged (test-only, CI green). Still pending from before: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3; Phase 8 remainder needs Blender. Note: scheduled cloud runs cannot read dotnet/runtime (only this repo is granted), so P5's runtime-tag citation stays "unreachable" until a session has that access.
