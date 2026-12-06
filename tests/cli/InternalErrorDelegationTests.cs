@@ -992,13 +992,27 @@ internal static class InternalErrorDelegationTests
                     + "section's start marker (the walk stops at the start marker line)",
                 KeysAnchorComment(floorCopy).Text);
             selfTests++;
-            // P3-78: the comment above the floor copy names its fallback's guard (checked here).
-            var floorCopyAt = AnchorInSection(fileLines, "var floorCopy =");
-            var floorCopyComment = floorCopyAt < 0 ? "" : CommentAbove(fileLines, floorCopyAt, sectionStart);
+            // P3-78: the comment above the floor copy names its fallback's guard (checked here). P3-80: FloorCopyComment
+            // reads that comment, and the check fails on a copy of this file without the guard's text in its comment
+            // lines (self-test here).
+            static string FloorCopyComment(string[] lines)
+            {
+                var at = AnchorInSection(lines, "var floorCopy =");
+                return at < 0 ? "" : CommentAbove(lines, at, SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start);
+            }
+            var floorCopyComment = FloorCopyComment(fileLines);
             Check(floorCopyComment.Contains("keysAt > sectionStart", StringComparison.Ordinal),
                 "P3-29 seam hygiene: the comment above the floor copy's [keysAt < 0] fallback names [keysAt > sectionStart] "
                     + "as its guard",
                 floorCopyComment);
+            var noGuardText = fileLines.Where(l => !(l.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                && l.Contains("keysAt > sectionStart", StringComparison.Ordinal))).ToArray();
+            Check(noGuardText.Length < fileLines.Length && floorCopyComment.Contains("keysAt > sectionStart", StringComparison.Ordinal)
+                    && !FloorCopyComment(noGuardText).Contains("keysAt > sectionStart", StringComparison.Ordinal),
+                "P3-29 seam hygiene self-test: the floor-copy comment check fails on a copy of this file without "
+                    + "[keysAt > sectionStart] in its comment lines",
+                FloorCopyComment(noGuardText));
+            selfTests++;
             var rewordedKeys = AboveAnchor(fileLines, "const string KeysAnchor",
                 "// P3-68: sectionStart is defined here and shared, so WithPlantedLine plants KeysNote lines");
             Check(keysComment.Ok && rewordedKeys.Length == fileLines.Length + 1 && KeysAnchorComment(rewordedKeys).Ok,
@@ -1228,11 +1242,77 @@ internal static class InternalErrorDelegationTests
                     + "second [P3-72: ] tag (planted at the note's end on a copy of this file)",
                 CountNoteSegment(twoTagNote, "P3-72"));
             selfTests++;
+            // P3-80: a second 'P3-72: ' tag planted mid-note: CountNoteSegment reads the first tag, so a tag planted above
+            // the P3-68 line shadows the note's own P3-72 segment (the wording check fails) and one planted above the
+            // P3-76 line leaves the reading unchanged (self-tests here).
+            foreach (var (tagAnchor, tagShadows) in new[] { ("// P3-68: plus 1 AtMarker stale-note", true), ("// P3-76: plus 1 split-literal", false) })
+            {
+                var midTagNote = CountNoteOf(AboveAnchor(fileLines, tagAnchor, "// P3-72: a planted mid-note tag: 9999.")).Text;
+                var midTagReading = CountNoteSegment(midTagNote, "P3-72");
+                Check(AnchorInSection(fileLines, tagAnchor) > sectionStart && sectionStart >= 0
+                        && midTagNote.Contains("P3-72: a planted mid-note tag: 9999. " + tagAnchor[3..], StringComparison.Ordinal)
+                        && midTagReading == (tagShadows ? "P3-72: a planted mid-note tag: 9999." : CountNoteSegment(countNote, "P3-72"))
+                        && NamesApart(midTagNote) == !tagShadows,
+                    "P3-29 seam hygiene self-test: CountNoteSegment on a count note with a second [P3-72: ] tag planted above ["
+                        + tagAnchor + "] reads " + (tagShadows ? "the planted tag (the first one; the wording check fails)" : "the note's own P3-72 segment"),
+                    midTagReading);
+                selfTests++;
+            }
+            // P3-80: named limit WholeNoteSplitCallText: NamesApart's '1 SplitCallText' refusal reads the whole note, so
+            // an honest later segment citing a SplitCallText self-test is refused too (planted, pinned here); narrowing it
+            // would undo the P3-78 whole-note self-test above.
+            var honestSplit = countNote + " P3-82: plus 1 SplitCallText self-test (a third split literal): 1267.";
+            Check(countProblem.Length == 0 && NamesApart(countNote) && !NamesApart(honestSplit),
+                "P3-29 seam hygiene self-test: named limit WholeNoteSplitCallText: the count-note wording check refuses an "
+                    + "honest later segment citing [1 SplitCallText] (the stated limit)",
+                honestSplit[Math.Max(0, honestSplit.Length - 120)..]);
+            selfTests++;
+            // P3-80: the comment above the NamesApart check says its phrase is read in the P3-72 segment and its
+            // '1 SplitCallText' refusal in the whole note (NamesApartComment, checked here, with a stale-line self-test).
+            const string NamesApartCall = "Check(NamesApart(countNote),";
+            static (bool Ok, string Text) NamesApartComment(string[] lines)
+            {
+                var at = AnchorInSection(lines, NamesApartCall);
+                var text = at < 0 ? "" : CommentAbove(lines, at, SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start);
+                return (text.Contains("P3-80: its '1 SplitCallText' refusal reads the whole note", StringComparison.Ordinal)
+                    && !text.Contains("P3-76: read in the note's P3-72 segment", StringComparison.Ordinal), text);
+            }
+            var namesApartComment = NamesApartComment(fileLines);
+            Check(namesApartComment.Ok,
+                "P3-29 seam hygiene: the comment above [" + NamesApartCall + "] says [P3-80: its '1 SplitCallText' refusal "
+                    + "reads the whole note] and no longer [P3-76: read in the note's P3-72 segment]",
+                namesApartComment.Text);
+            var staleSegmentComment = AboveAnchor(fileLines, NamesApartCall, "// P3-76: read in the note's P3-72 segment (NamesApart).");
+            Check(staleSegmentComment.Length == fileLines.Length + 1 && !NamesApartComment(staleSegmentComment).Ok,
+                "P3-29 seam hygiene self-test: the NamesApart comment check fails on a copy of this file with the old P3-76 "
+                    + "[read in the note's P3-72 segment] line planted above [" + NamesApartCall + "]",
+                NamesApartComment(staleSegmentComment).Text);
+            selfTests++;
+            // P3-80: RunsCited is the runs-note check (the note's line inside the section, after its start marker); it
+            // fails on a copy of this file without the note's line (self-tests here, one per runs note).
             const string RunsNote = "// P3-78: P3-76 ran red 47527752917 and green 47529379334";
-            Check(sectionStart >= 0 && AnchorInSection(fileLines, RunsNote) > sectionStart,
+            const string RunsNote78 = "// P3-80: P3-78 ran red 47600724134 and green 47602187569";
+            static bool RunsCited(string[] lines, string note)
+            {
+                var start = SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start;
+                return start >= 0 && AnchorInSection(lines, note) > start;
+            }
+            Check(RunsCited(fileLines, RunsNote),
                 "P3-29 seam hygiene: the P3-29 notes cite P3-76's red run 47527752917 and green run 47529379334 (["
                     + RunsNote + "])",
                 AnchorInSection(fileLines, RunsNote).ToString(CultureInfo.InvariantCulture));
+            Check(RunsCited(fileLines, RunsNote78),
+                "P3-29 seam hygiene: the P3-29 notes cite P3-78's red run 47600724134 and green run 47602187569 (["
+                    + RunsNote78 + "])",
+                AnchorInSection(fileLines, RunsNote78).ToString(CultureInfo.InvariantCulture));
+            foreach (var citedNote in new[] { RunsNote, RunsNote78 })
+            {
+                var uncited = fileLines.Where(l => !AtMarker(l, citedNote)).ToArray();
+                Check(uncited.Length == fileLines.Length - 1 && !RunsCited(uncited, citedNote),
+                    "P3-29 seam hygiene self-test: the runs-note check fails on a copy of this file without its [" + citedNote + "] line",
+                    (fileLines.Length - uncited.Length).ToString(CultureInfo.InvariantCulture) + " lines removed");
+                selfTests++;
+            }
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -1448,7 +1528,7 @@ internal static class InternalErrorDelegationTests
                 selfTests++;
             }
             Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
-                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 && selfTests == 1259,
+                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 && selfTests == 1266,
                 "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
