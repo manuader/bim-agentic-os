@@ -1610,9 +1610,9 @@ internal static class GenerateTypologyToolTests
             // an opener.
             // P3-75: the inner lines of a multi-line raw literal are skipped with it, from the opener's line end to that
             // closing run, so a comment marker on them is not read. A closing run not alone on its line still closes it
-            // (the C# compiler refuses that literal); a double-dollar raw literal is read as any raw literal, its holes
-            // as raw text; an unterminated one-line raw literal ends at its line end, and an unterminated multi-line one
-            // runs to the end of the text.
+            // (the C# compiler refuses that literal); a double-dollar raw literal is skipped as any raw literal is, its
+            // holes read as raw text, and listed as interpolated raw (P3-77); an unterminated one-line raw literal ends at
+            // its line end, and an unterminated multi-line one runs to the end of the text.
             // P3-77: a raw opener after `$` (single or double dollar) is listed as interpolated raw, a label of its own.
             static string CommentText(string code) => ReadCode(code).Comments;
             static (string Comments, List<string> Openers) ReadCode(string code)
@@ -1922,6 +1922,10 @@ internal static class GenerateTypologyToolTests
             var testProgram = File.ReadAllText(Path.Combine(root, "tests", "mcp", "Program.cs"));
             // P3-79: the throw pin reads SectionNineOnly only up to its closing brace (the first line holding only `    }`
             // after its declaration line), so a copy of the throw planted after the method does not satisfy it.
+            // P3-81: MethodBody assumes a class member indented 4 spaces with its declaration alone on its line (a
+            // declaration indented otherwise, or followed by code on its line, is not found and the body is empty) and
+            // that no inner line of the method holds only a closing brace indented 4 spaces: such a line (an inner line
+            // of a raw literal, say) ends the slice there (both pinned by plants below); braces are not counted.
             static string MethodBody(string code, string declaration)
             {
                 var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -2004,7 +2008,7 @@ internal static class GenerateTypologyToolTests
             };
             var failedMethodBodySelfTests = methodBodySelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
             var methodBodyComment = CommentAbove(source, "static string MethodBody(string code, string declaration)");
-            var methodBodyWording = methodBodyComment.Contains("P3-81: MethodBody assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, is not found and the body is empty) and that no inner line of the method holds only `    }`: such a line (an inner line of a raw literal, say) ends the slice there (both pinned by plants below); braces are not counted.", StringComparison.Ordinal);
+            var methodBodyWording = methodBodyComment.Contains("P3-81: MethodBody assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, is not found and the body is empty) and that no inner line of the method holds only a closing brace indented 4 spaces: such a line (an inner line of a raw literal, say) ends the slice there (both pinned by plants below); braces are not counted.", StringComparison.Ordinal);
             var readCodeComment = CommentAbove(source, "static string CommentText(string code) => ReadCode(code).Comments;");
             var doubleDollarWording = readCodeComment.Contains("a double-dollar raw literal is skipped as any raw literal is, its holes read as raw text, and listed as " + interpolatedRawLabel + " (P3-77);", StringComparison.Ordinal)
                 && !readCodeComment.Contains("a double-dollar raw literal is read as any raw literal,", StringComparison.Ordinal);
