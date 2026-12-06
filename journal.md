@@ -3067,3 +3067,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay379
 - 2026-12-06T16:53:02Z lock taken (session_014pxpsPsynwGyGiqBg84YE7 relay379; was FREE, relay378 released 2026-12-06T16:21:58Z)
+- 2026-12-06T16:53:21Z picked P3-80 (phase 3), P7-83 (phase 7), P1-74 (phase 1) — oldest-touched (relay376 phases 3/7/1); P3-80 over P3-81, P7-83 over P7-84, P1-74 over P1-75/P1-76 (older); disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/packaging/test-package.ps1 P7 blocks + docs/contracts P7 paragraph; tests/cli/DeadlineSourceScan.cs + RevitCommandDeadlineTests.cs FormatClause parts). Workers spawned in one message; heartbeat loop in background.
