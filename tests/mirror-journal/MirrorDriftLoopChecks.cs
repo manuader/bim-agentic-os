@@ -3524,7 +3524,7 @@ static class MirrorDriftLoopChecks
     // that opens a comment line in the macOS helpers region is listed (MacUnlistedTags reads none missing).
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
-        "P2-68", "P2-69", "P2-70" };
+        "P2-68", "P2-69", "P2-70", "P2-71" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -3715,9 +3715,9 @@ static class MirrorDriftLoopChecks
     // P2-70: the lines past 125 columns in the check names tagged P2-60 and later: a name's opener line (its text
     // opening with '"static pin' or '"static pin self-test', then the tag in parentheses) and the '+ "' lines right
     // after it, where a wrapped name goes on; the detail argument after a name and older names are not read.
-    static int MacWideNames(string[] lines)
+    static int MacWideNames(string[] lines, string tags = MacLaterNameTags)
     {
-        const string opener = @"^\s*""static pin(?: self-test)? \(P2-(?:[6-9]\d|[1-9]\d{2,})\b";
+        var opener = @"^\s*""static pin(?: self-test)? \(" + tags + @"\b";
         var wide = 0;
         for (var i = 0; i < lines.Length; i++)
         {
@@ -3728,6 +3728,10 @@ static class MirrorDriftLoopChecks
         }
         return wide;
     }
+
+    // P2-71: the tag ranges MacWideNames reads: the names it pins (P2-60 and later) and the older P2-50 to P2-59 ones.
+    const string MacLaterNameTags = @"P2-(?:[6-9]\d|[1-9]\d{2,})";
+    const string MacOlderNameTags = @"P2-5\d";
 
     // P2-66: which lines of text (CRLF read as LF) lie inside a multi-line raw string: the lines after its opener's
     // line up to its closer's line, read as inside too; a one-line raw string opens nothing. P2-67: found by a literal
@@ -5041,6 +5045,7 @@ static class MirrorDriftLoopChecks
         // read: planted, a stale list on a hole line reads 1, as in a call's arguments. The same string's text line
         // after a hole stays inside (its P2-99 tag is not named, the P2-98 line after the string is), and a hole of a
         // multi-line raw interpolated string stays inside, a stated limit (planted: all three lines inside).
+        // P2-71: a raw interpolated string's hole line is read as code too (planted: lines 1 and 3 inside).
         var holeLine = "            \"static pin (w): a block naming P2-6" + "0 or P2-61 is read\")";
         var holeRead = new[] { "var s = $@\"{(\n" + holeLine + "}\";\n", "var s = F((\n" + holeLine + ");\n" }
             .Select(x => MacStaleTagNames(x, MacCommentTags).Length).ToArray();
@@ -5054,11 +5059,11 @@ static class MirrorDriftLoopChecks
         var holeAbove = MacCommentText(MacCommentAbove(raw, "static string[] MacStale" + "TagNames("));
         var holeStated = holeAbove.Contains("hole line is read as code", StringComparison.Ordinal)
             && !holeAbove.Contains("read as inside, so a check name", StringComparison.Ordinal);
-        check(holeStated && holeRead.SequenceEqual(new[] { 1, 1 }) && holeLines.SequenceEqual(new[] { "2,3", "1,2,3" })
+        check(holeStated && holeRead.SequenceEqual(new[] { 1, 1 }) && holeLines.SequenceEqual(new[] { "2,3", "1,3" })
             && holeTags.SequenceEqual(new[] { "P2-9" + "8" }),
             "static pin self-test (P2-70): a line opening in an interpolation hole of a multi-line verbatim string is"
             + " read as code (stated above MacStaleTagNames); planted, a stale list there reads 1 as in a call, the"
-            + " string's text line after the hole stays inside, and a raw interpolated string's hole stays inside",
+            + " string's text line after the hole stays inside, and a raw interpolated string's hole is code (P2-71)",
             "stated=" + MacBool(holeStated) + " read=[" + string.Join(",", holeRead.Select(x => MacNumber(x)))
             + "] inside=[" + holeLines[0] + "] raw_inside=[" + holeLines[1] + "] tags=[" + string.Join(",", holeTags) + "]");
 
@@ -5161,6 +5166,83 @@ static class MirrorDriftLoopChecks
             + " planted, a wide opener and a wide wrapped line are read, a detail, an older name and 125 columns are not",
             "wide=" + MacNumber(namesWide) + " planted=" + MacNumber(namePlantWide) + " lengths=["
             + string.Join(",", nameLengths.Select(x => MacNumber(x))) + "]");
+
+        // P2-71: MacStaleTagNames reads a check name joined across its '+ "' continuation lines (each line's text from
+        // its first to its last quote), so a stale list wrapped onto a continuation line is found; planted, a list
+        // opening on a name's first line and ending on the next is read, a detail after the name is not.
+        var joinPlant = "a(\n            \"static pin (w): a block naming P2-6" + "0\"\n"
+            + "            + \" or P2-61 is read\",\n            \"d\" + \" naming P2-6" + "0 or P2-62\");\n";
+        var joinFound = MacStaleTagNames(joinPlant, MacCommentTags);
+        var joinAbove = MacCommentText(MacCommentAbove(raw, "static string[] MacStale" + "TagNames("));
+        var joinStated = joinAbove.Contains("joined across its '+ \"' continuation lines", StringComparison.Ordinal);
+        check(joinStated && joinFound.SequenceEqual(new[] { "naming P2-6" + "0 or P2-61" }, StringComparer.Ordinal),
+            "static pin self-test (P2-71): MacStaleTagNames reads a check name joined across its '+ \"' continuation"
+            + " lines; planted, a stale list wrapped onto a continuation line is found, a detail after the name is not",
+            "stated=" + MacBool(joinStated) + " found=[" + string.Join(" ; ", joinFound) + "]");
+
+        // P2-71: a string nested inside a verbatim string's hole and a line opening at a hole's closing brace, read as
+        // stated above MacLiteralLines; planted, the nested string's text line is read as code (its P2-99 tag is named,
+        // a stated limit), a line opening at the closing brace is inside, one indented before that brace is code.
+        var nestedPlant = "var s = $@\"{F(@\"\n    // P2-9" + "9: nested\n    \")}\n    \";\n";
+        var closerPlants = new[]
+        {
+            "var s = $@\"{F(\n    a)\n}\n    // P2-9" + "9: text\n    \";\n",
+            "var s = $@\"{F(\n    a)\n    }\n    // P2-9" + "9: text\n    \";\n",
+        };
+        var nestedLines = new[] { nestedPlant }.Concat(closerPlants)
+            .Select(x => string.Join(",", MacStringLines(x).Select((inside, i) => (Inside: inside, Line: i))
+                .Where(y => y.Inside).Select(y => MacNumber(y.Line)))).ToArray();
+        var nestedTags = new[] { nestedPlant }.Concat(closerPlants)
+            .Select(x => string.Join(",", MacUnlistedTags(x, MacCommentTags))).ToArray();
+        var literalAbove = MacCommentText(MacCommentAbove(raw, "static bool[] MacLiteral" + "Lines("));
+        var nestedStated = literalAbove.Contains("a nested string's text line in a hole is read as code",
+                StringComparison.Ordinal)
+            && literalAbove.Contains("a line opening at a hole's closing '}' is read as inside", StringComparison.Ordinal);
+        check(nestedStated && nestedLines.SequenceEqual(new[] { "3", "2,3,4", "3,4" }, StringComparer.Ordinal)
+            && nestedTags.SequenceEqual(new[] { "P2-9" + "9", "", "" }, StringComparer.Ordinal),
+            "static pin self-test (P2-71): a string nested in a verbatim hole is read as code (stated limit, its tag"
+            + " named); a line opening at a hole's closing brace is inside, one indented before it is code",
+            "stated=" + MacBool(nestedStated) + " inside=[" + string.Join("] [", nestedLines) + "] tags=["
+            + string.Join("] [", nestedTags) + "]");
+
+        // P2-71: a multi-line raw interpolated string's hole lines are read as code (MacRawHoles) by MacLiteralInto's
+        // dollar-count rules; planted, a '$' string's hole line is code, a '$$' string's lone '{' is text (its three
+        // lines inside), its '{{' and '{{{' runs open holes (the extra brace is text), so their hole lines are code;
+        // the raw-only read takes the holes too.
+        var rawHolePlants = new[] { "{(\n    a)}", "{(\n    a)}", "{{(\n    a)}}", "{{{(\n    a)}}}" }
+            .Select((x, i) => "var r = " + (i == 0 ? "$" : "$$") + "\"\"\"\n    " + x + "\n    \"\"\";\n").ToArray();
+        var rawHoleLines = rawHolePlants.Select(x => MacStringLines(x)).Append(MacRawStringLines(rawHolePlants[0]))
+            .Select(x => string.Join(",", x.Select((inside, i) => (Inside: inside, Line: i)).Where(y => y.Inside)
+                .Select(y => MacNumber(y.Line)))).ToArray();
+        check(rawHoleLines.SequenceEqual(new[] { "1,3", "1,2,3", "1,3", "1,3", "1,3" }, StringComparer.Ordinal),
+            "static pin self-test (P2-71): a multi-line raw interpolated string's hole lines are read as code by"
+            + " MacLiteralInto's dollar-count rules; planted, '$' and '$$' holes are code, a '$$' lone brace is text",
+            "inside=[" + string.Join("] [", rawHoleLines) + "]");
+
+        // P2-71: the P2-50 to P2-59 check names past 125 columns are a stated limit (stated beside MacWideNames), not
+        // wrapped: their wide lines (MacWideNames over MacOlderNameTags) are pinned at 33. Bump rule: the count only
+        // falls (a P2-5x name wrapped lowers it; lower the pin with it). Self-tested: the P2-59 plant above reads 1.
+        var olderWide = MacWideNames(fileLines, MacOlderNameTags);
+        var olderPlanted = MacWideNames(namePlant, MacOlderNameTags);
+        var wideAbove = MacCommentText(MacCommentAbove(raw, "static int MacWide" + "Names("));
+        var fiftiesStated = wideAbove.Contains("the P2-50 to P2-59 names past 125 columns are a stated limit",
+            StringComparison.Ordinal);
+        check(fiftiesStated && olderWide == 33 && olderPlanted == 1,
+            "static pin (P2-71): the P2-50 to P2-59 check names past 125 columns are a stated limit, not wrapped (33"
+            + " wide lines read by MacWideNames, the count only falls); a planted P2-59 wide name is read",
+            "stated=" + MacBool(fiftiesStated) + " older=" + MacNumber(olderWide) + " planted=" + MacNumber(olderPlanted));
+
+        // P2-71: MacWideNames' opener scope, stated beside it: an opener is a line whose text opens with the name's
+        // quote, so a name held in a const is not read; planted, a 126-column P2-61 name opening its line reads 1 and
+        // the same name held in a const reads 0.
+        var constName = "\"static pin (P2-6" + "1): " + new string('w', 91) + "\",";
+        var constPlants = new[] { "            " + constName, "    const string N = " + constName };
+        var constRead = constPlants.Select(x => MacWideNames(new[] { x })).ToArray();
+        var constStated = wideAbove.Contains("a name held in a const is not read", StringComparison.Ordinal);
+        check(constStated && constPlants[0].Length == 126 && constRead.SequenceEqual(new[] { 1, 0 }),
+            "static pin self-test (P2-71): MacWideNames reads a name at an opener line only (stated beside it);"
+            + " planted, a 126-column name opening its line is read, the same name held in a const is not",
+            "stated=" + MacBool(constStated) + " read=[" + string.Join(",", constRead.Select(x => MacNumber(x))) + "]");
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
