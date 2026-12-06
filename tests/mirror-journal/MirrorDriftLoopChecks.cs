@@ -3643,7 +3643,8 @@ static class MirrorDriftLoopChecks
     // joined across its '+ "' continuation lines (the lines right after its opener whose text opens with '+ "'),
     // each line's string literals read as written, the code between them dropped (P2-72, planted), concatenated as
     // C# joins the parts, so a stale list wrapped onto a continuation line is found (planted); a detail argument
-    // after the name is not read.
+    // after the name is not read. P2-73: stated limit, planted: a '"' char literal or a verbatim '""' escape on a name
+    // line is read by quote pairs, not as C# reads it, so a list such a quote breaks can be read as stale.
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags)
     {
         static string Quoted(string line) => string.Concat(System.Text.RegularExpressions.Regex
@@ -3737,6 +3738,7 @@ static class MirrorDriftLoopChecks
     // the P2-50 to P2-59 names past 125 columns are a stated limit, not wrapped (pinned, the count only falls).
     // Stated, planted: an opener is a line whose text opens with the name's quote, so
     // a name held in a const is not read, nor one returned by a member (MacScanName) or after other code on its line.
+    // P2-73: held names are read by MacWideHeldNames (a const, or a member returning the name).
     static int MacWideNames(string[] lines, string tags = MacLaterNameTags)
     {
         var opener = @"^\s*""static pin(?: self-test)? \(" + tags + @"\b";
@@ -3759,6 +3761,8 @@ static class MirrorDriftLoopChecks
     // an expression-bodied member: Read counts the holder lines whose first literal opens with '"static pin' or
     // '"static pin self-test', then a tag of tags in parentheses; Wide counts their lines past 125 columns, the holder
     // line and the '+ "' lines right after it (planted). A name built elsewhere (a call's argument) is not read.
+    // P2-73: stated breadth, planted: a holder line opens with 'const string' or 'static string' and a member's
+    // parameter list closes on it, so an access-modified const or a multi-line parameter list is not read.
     static (int Wide, int Read) MacWideHeldNames(string[] lines, string tags)
     {
         var holder = @"^\s*(?:const string \w+ = |static string \w+\([^)]*\) => )""static pin(?: self-test)? \("
@@ -5413,13 +5417,14 @@ static class MirrorDriftLoopChecks
 
         // P2-73: MacStaleTagNames pairs a name line's quotes by its literal regex, so a char literal holding a quote or
         // a verbatim string's doubled-quote escape is read by quote pairs, not as C# reads it (a stated limit above
-        // it). Planted: a quote char after the first line's literal and a verbatim continuation quoting the second tag
-        // each read a stale list, though the C# value of each name holds none (the quote breaks the list).
+        // it). Planted: a quote char after the first line's literal, and a verbatim string after it on that line
+        // quoting the second tag, each read a stale list, though the C# value of each name holds none (the quote
+        // breaks the list).
         var quotePlants = new[]
         {
             "a(\n            \"static pin (w): a block naming P2-6" + "0\" + '\"'\n            + \" or P2-61 is read\",\n"
                 + "            \"d\");\n",
-            "a(\n            \"static pin (w): a block naming P2-6" + "0\"\n            + @\" or \"\"P2-61\"\" is read\",\n"
+            "a(\n            \"static pin (w): a block naming P2-6" + "0\" + @\" or \"\"P2-61\"\" is read\",\n"
                 + "            \"d\");\n",
         };
         var quoteFound = quotePlants.Select(x => string.Join(" ; ", MacStaleTagNames(x, MacCommentTags))).ToArray();
