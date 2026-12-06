@@ -418,6 +418,17 @@ internal static class StdoutFailureToolTests
     //      closed). The P5-61 b message text is pinned (a planted copy without PlantCause is flagged), not a count of
     //      PlantCause calls; P5-63 a counts the wide end-marker line by a closed read of the ranges, independent of
     //      the P5-61 c list.
+    //      P5-67: the next two widest section-d lines outside the ranges are wrapped (the P5-55 plant-guard condition
+    //      and the P5-54 verify.ps1 message, 222 and 218 columns), so that count is now 166 (pinned). This supersedes
+    //      the P5-65 comment rule for quoted keys: one key read, JobKey, serves JobNames, and a quoted key is read to
+    //      its closing quote (the next same quote; YAML escapes are not read, stated), so a ' #' inside it is no
+    //      comment and a key holding a space is listed (planted self-test; the P5-65 read, the mutant, misses both).
+    //      BlocksHolding reads the key as JobNames does (JobBlock with keyRead), so a plant under a quoted or
+    //      commented core key is held by core's block (self-test; the as-written JobBlock, the mutant, misses it);
+    //      Reach's JobBlock still reads the key as written, so both still red the reach as core (fails closed). The
+    //      P5-65 c pin reads the P5-61 b message with whitespace collapsed: a reflowed copy still matches, the
+    //      PlantLabel copy is still flagged (the exact read, the mutant, misses the reflowed copy). The P5-67 checks
+    //      sit inside the P5-65 named range (it ends at the P5-55 e check), so they are width-pinned.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -589,11 +600,15 @@ internal static class StdoutFailureToolTests
             // P5-49: whitespace-only lines are blank (YAML), so one inside a run: | block scalar never ends the job block.
             // P5-53: skipHashLines false is the self-test mutant: a non-blank line not starting with three spaces whose first
             // non-blank character is # ends the block (P5-54 wording).
-            static string JobBlock(string workflow, string job, bool skipHashLines = true)
+            // P5-67: keyRead true finds the job's line by the JobNames key read (JobKey), for BlocksHolding; Reach
+            // keeps the as-written read (false), so a quoted or commented core key still reds it (fails closed).
+            static string JobBlock(string workflow, string job, bool skipHashLines = true, bool keyRead = false)
             {
                 var lines = workflow.Split('\n');
-                var start = Array.IndexOf(lines, "  " + job + ":");
-                if (start < 0 || Array.LastIndexOf(lines, "  " + job + ":") != start) return "";
+                var starts = Enumerable.Range(0, lines.Length)
+                    .Where(index => keyRead ? JobKey(lines[index]) == job : lines[index] == "  " + job + ":").ToArray();
+                if (starts.Length != 1) return "";
+                var start = starts[0];
                 var end = Array.FindIndex(lines, start + 1, line => line.Trim().Length > 0 && !line.StartsWith("   ", StringComparison.Ordinal)
                     && !(skipHashLines && line.TrimStart().StartsWith('#')));
                 return string.Join("\n", lines[start..(end < 0 ? lines.Length : end)]) + "\n";
@@ -801,7 +816,8 @@ internal static class StdoutFailureToolTests
                 var plantedVerify = Plant(ci, jobBlock, jobBlock + line);
                 Check(plantedVerify.Length > 0 && Reach(plantedVerify).Length == 0 && Reach(plantedVerify, skipCommentLines: false) == job,
                     "P5-54: verify.ps1 count self-test: a comment line naming verify.ps1 planted in the " + job + " block keeps the reach (the raw"
-                    + " read, the mutant, reds it as " + job + ") | " + PlantLabel(job + " comment", plantedVerify) + ", wrong: " + Reach(plantedVerify) + " / mutant: " + Reach(plantedVerify, skipCommentLines: false));
+                    + " read, the mutant, reds it as " + job + ") | " + PlantLabel(job + " comment", plantedVerify)
+                    + ", wrong: " + Reach(plantedVerify) + " / mutant: " + Reach(plantedVerify, skipCommentLines: false));
             }
 
             // P5-54 b: the os: matrix and section 9 Contains checks read non-comment lines: a comment no longer stands in.
@@ -822,7 +838,9 @@ internal static class StdoutFailureToolTests
                 var moved = Plant(ci, from, "\n  " + from[1..]);
                 var movedAll = Plant(ci, from, from.Replace("\n", "\n  ", StringComparison.Ordinal));
                 var plantedMoved = Plant(moved, from, to);
-                Check(moved.Length > 0 && ChangedLines(ci, moved) == 1 && ChangedLines(ci, movedAll) == (from.EndsWith('\n') ? 2 : 1) && plantedMoved.Length == 0 && PlantLabel(label, plantedMoved) == label + " not planted"
+                Check(moved.Length > 0 && ChangedLines(ci, moved) == 1
+                    && ChangedLines(ci, movedAll) == (from.EndsWith('\n') ? 2 : 1)
+                    && plantedMoved.Length == 0 && PlantLabel(label, plantedMoved) == label + " not planted"
                     && Plant(ci, from, from).Length == 0,
                     "P5-55: plant guard self-test: with the " + label + " anchor's indentation moved two spaces the plant fails as '"
                     + label + " not planted', and a plant that leaves ci.yml unchanged fails too | moved: " + PlantLabel(label, plantedMoved)
@@ -1029,18 +1047,36 @@ internal static class StdoutFailureToolTests
             // Stated (the P5-51 d limit, P5-61 b): JobNames reads no one-line (flow) job and stops at a tab-indented line.
             // P5-65: a trailing comment (from the first " #") is stripped and a quoted key ('...' or "...") unquoted;
             // asWritten true is the self-test mutant, the P5-63 read of the key as written.
-            static string[] JobNames(string workflow, bool asWritten = false) => workflow.Split('\n')
+            // P5-67: JobKey is the key read of one line ("" when it holds no '  <job>:' key). A key quoted at its start
+            // ('...' or "...") is read to its next same quote (YAML escapes are not read, stated), so a ' #' or a space
+            // inside it is part of the key; the quote is followed by ':' and, optionally, whitespace and a comment.
+            // quoteAware false is the self-test mutant, the P5-65 read (a comment stripped from the first ' #').
+            static string JobKey(string line, bool asWritten = false, bool quoteAware = true)
+            {
+                var quote = line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) ? line[2] : ' ';
+                if (!asWritten && quoteAware && (quote == '"' || quote == '\''))
+                {
+                    var close = line.IndexOf(quote, 3);
+                    var after = close < 0 || close + 1 >= line.Length || line[close + 1] != ':' ? null : line[(close + 2)..];
+                    var rest = after?.TrimStart() ?? "";
+                    return after is not null && (rest.Length == 0 || (rest.StartsWith('#') && rest.Length < after.Length))
+                        ? line[3..close] : "";
+                }
+                var cut = asWritten || line.IndexOf(" #", StringComparison.Ordinal) < 0 ? line
+                    : line[..line.IndexOf(" #", StringComparison.Ordinal)].TrimEnd();
+                if (!(cut.Length > 3 && cut.StartsWith("  ", StringComparison.Ordinal) && cut[2] != ' '
+                    && cut.EndsWith(':') && cut.IndexOf(' ', 2) < 0)) return "";
+                var key = cut[2..^1];
+                return !asWritten && key.Length >= 2 && (key[0] == '"' || key[0] == '\'') && key[^1] == key[0]
+                    ? key[1..^1] : key;
+            }
+            static string[] JobNames(string workflow, bool asWritten = false, bool quoteAware = true) => workflow.Split('\n')
                 .SkipWhile(line => line != "jobs:").Skip(1)
                 .TakeWhile(line => line.Length == 0 || line.StartsWith(' ') || line.StartsWith('#'))
-                .Select(line => asWritten || line.IndexOf(" #", StringComparison.Ordinal) < 0 ? line
-                    : line[..line.IndexOf(" #", StringComparison.Ordinal)].TrimEnd())
-                .Where(line => line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) && line[2] != ' '
-                    && line.EndsWith(':') && line.IndexOf(' ', 2) < 0)
-                .Select(line => line[2..^1])
-                .Select(key => !asWritten && key.Length >= 2 && (key[0] == '"' || key[0] == '\'') && key[^1] == key[0]
-                    ? key[1..^1] : key).ToArray();
-            static string BlocksHolding(string workflow, string planted) => string.Join(",",
-                JobNames(workflow).Where(job => JobBlock(workflow, job).Split('\n').Contains(planted)));
+                .Select(line => JobKey(line, asWritten, quoteAware)).Where(key => key.Length > 0).ToArray();
+            // P5-67: keyRead false is the self-test mutant, the P5-65 read (JobBlock reads the key as written).
+            static string BlocksHolding(string workflow, string planted, bool keyRead = true) => string.Join(",",
+                JobNames(workflow).Where(job => JobBlock(workflow, job, keyRead: keyRead).Split('\n').Contains(planted)));
             var plantedJobs = JobNames(plantedComment);
             var plantedUnderCore = Plant(ci, "\n  core:\n", "\n  core:\n" + P551CommentLine + "\n");
             var holding = BlocksHolding(plantedComment, P551CommentLine);
@@ -1277,7 +1313,12 @@ internal static class StdoutFailureToolTests
             });
             var plantedMessage = Plant(here, "+ PlantCause(\"flow job\", plantedFlowJob, \"comment line\", plantedComment)",
                 "+ PlantLabel(\"flow job\", plantedFlowJob)");
-            int P561Pins(string text) => Count(text, p561Message);
+            // P5-67: the pin reads both texts with whitespace collapsed (runs of spaces, tabs and line breaks as one
+            // space), so a reflowed copy still matches; exact true, the self-test mutant, is the P5-65 exact read.
+            static string Collapsed(string text) => string.Join(" ", text.Split(new[] { ' ', '\t', '\n' },
+                StringSplitOptions.RemoveEmptyEntries));
+            int P561Pins(string text, bool exact = false) =>
+                exact ? Count(text, p561Message) : Count(Collapsed(text), Collapsed(p561Message));
             Check(P561Pins(here) == 1 && plantedMessage.Length > 0 && P561Pins(plantedMessage) == 0,
                 "P5-65: the P5-61 b message text is pinned (its PlantCause call; a planted copy naming the flow job"
                 + " through PlantLabel is flagged) | pinned "
@@ -1319,9 +1360,11 @@ internal static class StdoutFailureToolTests
             const string QuotedKeys = "jobs:\n  \"hash #job\":\n  'spaced job':\n  \"spaced # both\": # c\n  'tight':#x\n"
                 + "  plain-job: # x\n";
             var quotedRead = string.Join(",", JobNames(QuotedKeys));
-            Check(quotedRead == "hash #job,spaced job,spaced # both,plain-job",
+            var quotedMutant = string.Join(",", JobNames(QuotedKeys, quoteAware: false));
+            Check(quotedRead == "hash #job,spaced job,spaced # both,plain-job" && quotedMutant == "plain-job",
                 "P5-67: JobNames quoted-key self-test: a ' #' inside a quoted key is no comment and a quoted key holding a"
-                + " space is listed; a '#' right after the ':' is no comment | " + quotedRead);
+                + " space is listed; a '#' right after the ':' is no comment (the P5-65 read, the mutant, lists only the"
+                + " plain key) | " + quotedRead + " / mutant: " + quotedMutant);
 
             // P5-67 c: BlocksHolding (P5-59 a) finds a plant under a quoted or commented core key: its JobBlock reads
             // the key as JobNames does. Reach's JobBlock still reads the key as written (P5-63 b, fails closed).
@@ -1329,10 +1372,14 @@ internal static class StdoutFailureToolTests
             var underCommented = Plant(ci, "\n  core:\n", "\n  core: # x\n" + P551CommentLine + "\n");
             var heldQuoted = BlocksHolding(underQuoted, P551CommentLine);
             var heldCommented = BlocksHolding(underCommented, P551CommentLine);
-            Check(heldQuoted == "core" && heldCommented == "core"
+            var heldMutant = BlocksHolding(underQuoted, P551CommentLine, keyRead: false)
+                + BlocksHolding(underCommented, P551CommentLine, keyRead: false);
+            Check(heldQuoted == "core" && heldCommented == "core" && heldMutant.Length == 0
+                && JobNames(ci).All(job => JobBlock(ci, job, keyRead: true) == JobBlock(ci, job))
                 && Reach(underQuoted) == "core" && Reach(underCommented) == "core",
                 "P5-67: BlocksHolding self-test: the P5-51 comment line planted under a quoted or commented core key is"
-                + " held by core's block; Reach still reds both as core (fails closed) | "
+                + " held by core's block (the as-written JobBlock, the mutant, misses both; ci.yml's blocks read alike);"
+                + " Reach still reds both as core (fails closed) | mutant: " + heldMutant + " / "
                 + PlantCause("under quoted core", underQuoted, "ci.yml", ci) + ": " + heldQuoted + " / "
                 + PlantCause("under commented core", underCommented, "ci.yml", ci) + ": " + heldCommented);
 
@@ -1341,14 +1388,18 @@ internal static class StdoutFailureToolTests
             var reflowed = Plant(here, p561Message, p561Message
                 .Replace("\n                + \" / tab: \"", " + \" / tab: \"", StringComparison.Ordinal)
                 .Replace("                + PlantCause(", "                    + PlantCause(", StringComparison.Ordinal));
-            Check(reflowed.Length > 0 && P561Pins(reflowed) == 1 && P561Pins(plantedMessage) == 0,
-                "P5-67: the P5-61 b message pin reads whitespace collapsed: a reflowed copy still matches, the PlantLabel"
-                + " copy is flagged | " + PlantLabel("reflowed message", reflowed) + ": "
+            Check(reflowed.Length > 0 && P561Pins(reflowed) == 1 && P561Pins(plantedMessage) == 0
+                && P561Pins(reflowed, exact: true) == 0,
+                "P5-67: the P5-61 b message pin reads whitespace collapsed: a reflowed copy still matches (the exact read,"
+                + " the mutant, misses it), the PlantLabel copy is flagged | " + PlantLabel("reflowed message", reflowed)
+                + ": "
                 + P561Pins(reflowed).ToString(CultureInfo.InvariantCulture) + " / PlantLabel copy: "
                 + P561Pins(plantedMessage).ToString(CultureInfo.InvariantCulture));
 
-            // P5-67 e: the P5-41 header states these rules.
-            Check(p541.Contains("P5-67: the next two widest section-d lines outside the ranges are wrapped",
+            // P5-67 e: the P5-41 header states these rules; the P5-67 checks sit inside the P5-65 named range.
+            var p567Range = CommentRange(hereLines, "// P5-67 a: the widest", "// P5-55" + " e: the P5-41 header");
+            Check(p567Range.Start > namedRead[1].Range.Start && p567Range.End == namedRead[1].Range.End
+                && p541.Contains("P5-67: the next two widest section-d lines outside the ranges are wrapped",
                     StringComparison.Ordinal)
                 && p541.Contains("a quoted key is read to its closing quote", StringComparison.Ordinal)
                 && p541.Contains("BlocksHolding reads the key as JobNames does", StringComparison.Ordinal)
