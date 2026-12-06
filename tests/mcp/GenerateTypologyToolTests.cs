@@ -1761,7 +1761,8 @@ internal static class GenerateTypologyToolTests
             // self-tested). The CommentText limits stated above are self-tested as read: a comment marker inside a string
             // in an interpolation hole is read, and a hole whose strings hold no marker adds nothing; a raw string literal
             // is skipped by its quote runs (P3-73, P3-75), so a marker on an inner line of a multi-line raw literal is
-            // not read, nor one inside a one-line raw literal. The header
+            // not read, nor one inside a one-line raw literal; a raw opener after `$` is listed as interpolated raw
+            // (P3-77), the label ReadCode gives it (checked against that label since P3-79). The header
             // comment above StdioStderrRun names the P3-50 block header by its current reading and records P3-66; the
             // historical P3-50 wording that named one header form only is refused in every comment (self-tested).
             // P3-69: the nested-parenthesis limit's example, shared with the contract check below.
@@ -1859,7 +1860,7 @@ internal static class GenerateTypologyToolTests
             const string RawRunSentence = "P3-73: a raw opener's whole quote run is read (three or more quotes, not after `@`): a one-line raw literal ends at the first run of as many quotes on its line, so a four-quote literal holding three quotes is one literal and a comment marker inside it is not read; an opener followed only by blanks to its line end opens a multi-line raw literal, closed by the first later run at least as long (a shorter run inside it, such as three quotes in a four-quote literal, is text, not an opener), its inner lines read as the P3-75 sentence states; planted one-line (`\"\"\" \"\"\"` included), own-line opener and four-quote copies open exactly the raw literals they hold (all self-tested)";
             Check(paragraph.Contains(RawRunSentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-71 relay352 CI red 47285046559, green 47286671094", StringComparison.Ordinal),
-                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the inner lines left to P3-75, the P3-71 runs | " + Short(paragraph));
+                "P3-73 docs/contracts P3-34 paragraph: the raw quote-run reading, the pinned plants, the inner-line reading pointed to the P3-75 sentence, the P3-71 runs | " + Short(paragraph));
             // P3-75: the stale raw-literal wordings of the P3-64, P3-66 and P3-71 comments (raw literals not followed, the
             // closing three quotes read as an opener, the inner lines read as code) are gone from every comment of this
             // file and from the contract (a planted copy of the source restoring the P3-64, the P3-66 (P3-77, below) or
