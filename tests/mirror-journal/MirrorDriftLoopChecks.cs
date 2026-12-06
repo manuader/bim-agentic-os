@@ -3356,8 +3356,10 @@ static class MirrorDriftLoopChecks
         }
     }
 
-    // P2-54: the name of the check MacCodeChecked gives a scanned file.
-    static string MacScanName(string file) => "static pin (P2-54): MacCode reads " + file + " (no malformed raw interpolated string)";
+    // P2-54: the name of the check MacCodeChecked gives a scanned file. P2-72: wrapped at 125 columns, its width
+    // read by MacWideHeldNames (pinned).
+    static string MacScanName(string file) => "static pin (P2-54): MacCode reads " + file
+        + " (no malformed raw interpolated string)";
 
     // P2-55: the other mirror-journal files' de-DE counts ("file=N"), each file read through MacCodeChecked (its own
     // named scan check, all of them read); null when any is malformed, so the caller skips only the de-DE pin over them.
@@ -3639,12 +3641,13 @@ static class MirrorDriftLoopChecks
     // closes the string, a doubled one opens the line with two quotes). P2-70: such a hole line is read as code
     // (MacStringLines), so a check name there is read (planted). P2-71: a check name is read
     // joined across its '+ "' continuation lines (the lines right after its opener whose text opens with '+ "'),
-    // each line's text from its first to its last quote, concatenated as C# joins the parts, so a stale list wrapped
-    // onto a continuation line is found (planted); a detail argument after the name is not read.
+    // each line's string literals read as written, the code between them dropped (P2-72, planted), concatenated as
+    // C# joins the parts, so a stale list wrapped onto a continuation line is found (planted); a detail argument
+    // after the name is not read.
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags)
     {
-        static string Quoted(string line) => line.LastIndexOf('"') > line.IndexOf('"')
-            ? line[(line.IndexOf('"') + 1)..line.LastIndexOf('"')] : "";
+        static string Quoted(string line) => string.Concat(System.Text.RegularExpressions.Regex
+            .Matches(line, @"""((?:[^""\\]|\\.)*)""").Select(x => x.Groups[1].Value));
         var listed = tags.ToArray();
         var lines = text.Replace("\r\n", "\n").Split('\n');
         var inRaw = MacStringLines(text);
@@ -3852,8 +3855,10 @@ static class MirrorDriftLoopChecks
     }
 
     // P2-71: the holes of the raw interpolated string whose prefix is s[from..quote] and which ends before end, read
-    // by MacLiteralInto's dollar-count rules: a brace run shorter than its '$' count is text, a longer one opens a
-    // hole after its last brace (the extra braces text); each From just past that run, To at the hole's closing '}'.
+    // by MacLiteralInto's dollar-count rules: a brace run shorter than its '$' count is text. P2-72: a run equal to or
+    // longer than its '$' count opens a hole after its last brace (the extra braces text); each From just past that
+    // run, To at the hole's closing '}'. Stated, planted: a run of twice its '$' count or more is refused, since
+    // MacLiteralInto throws on it before this read, so MacLiteralLines reads the string as running to the end of text.
     static List<(int From, int To)> MacRawHoles(string s, int from, int quote, int end)
     {
         var dollars = s[from..quote].Count(x => x == '$');
@@ -3932,9 +3937,16 @@ static class MirrorDriftLoopChecks
     // quote on the left of '!=' ('\'' != c). Stated limit: a pattern ('is not') or a switch is not found.
     static int MacCharCopies(string code) => System.Text.RegularExpressions.Regex.Matches(code, @"!=\s*'\\''\s*(?:&&|\|\||\))|'\\''\s*!=").Count;
 
-    const string MacOwnGermanName = "static pin (P2-50, P2-56: this file's own part, run even when another scanned file is malformed): this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture only in UnderCulture (twice) and the P2-49 self-test's reset (P2-59: CultureInfo.CurrentCulture sets, read by the narrower MacOwnCultureSetPattern)";
-    const string MacEntryGermanName = "static pin (P2-57, P2-58, P2-59): Program.cs, left out of the de-DE file list, builds no de-DE culture and sets no current culture (its de-DE count and its CurrentCulture, CurrentUICulture and default-thread culture sets, any receiver, pinned at zero)";
-    const string MacOtherGermanName = "static pin (P2-50): out of the macOS UnderCulture scope, as listed: MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one de-DE swap of their own";
+    const string MacOwnGermanName = "static pin (P2-50, P2-56: this file's own part, run even when another scanned file is"
+        + " malformed): this file builds no de-DE culture (its de-DE is the fake's PowerShell) and sets the current culture"
+        + " only in UnderCulture (twice) and the P2-49 self-test's reset (P2-59: CultureInfo.CurrentCulture sets, read by"
+        + " the narrower MacOwnCultureSetPattern)";
+    const string MacEntryGermanName = "static pin (P2-57, P2-58, P2-59): Program.cs, left out of the de-DE file list, builds"
+        + " no de-DE culture and sets no current culture (its de-DE count and its CurrentCulture, CurrentUICulture and"
+        + " default-thread culture sets, any receiver, pinned at zero)";
+    const string MacOtherGermanName = "static pin (P2-50): out of the macOS UnderCulture scope, as listed:"
+        + " MirrorDriftAdoptChecks, MirrorDriftChecks, MirrorDriftResolveChecks and MirrorDriftSelectChecks each keep one"
+        + " de-DE swap of their own";
 
     // P2-56: the bare return statements in a body ('return', white space allowed, then ';'); P2-59: a return
     // inside a comment (line, doc or block, one in an interpolation hole too) is not counted (comments stripped).
@@ -4523,7 +4535,11 @@ static class MirrorDriftLoopChecks
         var kindCounts = MacEntryCultureSetKinds.Select(x => MacEntryCultureSets(x)).ToArray();
         var notCounts = MacEntryCultureNotSets.Select(x => MacEntryCultureSets(x)).ToArray();
         var kindReds = MacEntryCultureSetKinds.Select(x => MacGermanChecks(null, (0, MacEntryCultureSets(x)), 0, 3, 2)).ToArray();
-        const string kindsName = "static pin self-test (P2-59): Program.cs' culture-set count reads one CurrentCulture, CurrentUICulture, DefaultThreadCurrentCulture, DefaultThreadCurrentUICulture, Thread.CurrentThread.CurrentCulture and Thread.CurrentThread.CurrentUICulture set each and a CultureInfo.CurrentCulture '??=' set (P2-60) (each planted alone reds the Program.cs part), and no '==' comparison, read or '=>' property";
+        const string kindsName = "static pin self-test (P2-59): Program.cs' culture-set count reads one CurrentCulture,"
+            + " CurrentUICulture, DefaultThreadCurrentCulture, DefaultThreadCurrentUICulture,"
+            + " Thread.CurrentThread.CurrentCulture and Thread.CurrentThread.CurrentUICulture set each and a"
+            + " CultureInfo.CurrentCulture '??=' set (P2-60) (each planted alone reds the Program.cs part), and no '=='"
+            + " comparison, read or '=>' property";
         check(kindCounts.All(x => x == 1) && notCounts.All(x => x == 0) && kindReds.All(x => x.Count == 2 && !x[1].Ok && x[1].Detail == "program_de_de=0 program_culture_sets=1"),
             kindsName,
             "kinds=[" + string.Join(",", kindCounts.Select(x => MacNumber(x))) + "] not_sets=[" + string.Join(",", notCounts.Select(x => MacNumber(x))) + "] reds=[" + string.Join(",", kindReds.Select(x => MacBool(x.Count == 2 && !x[1].Ok))) + "]");
@@ -5112,9 +5128,9 @@ static class MirrorDriftLoopChecks
         // an interpolation hole. P2-70: such a hole line is read as code (MacStringLines reads a hole of a multi-line
         // interpolated verbatim string apart from its text, stated above MacStaleTagNames), so a check name there is
         // read: planted, a stale list on a hole line reads 1, as in a call's arguments. The same string's text line
-        // after a hole stays inside (its P2-99 tag is not named, the P2-98 line after the string is), and a hole of a
-        // multi-line raw interpolated string stays inside, a stated limit (planted: all three lines inside).
-        // P2-71: a raw interpolated string's hole line is read as code too (planted: lines 1 and 3 inside).
+        // after a hole stays inside (its P2-99 tag is not named, the P2-98 line after the string is), and a hole line
+        // of a multi-line raw interpolated string is read as code too (P2-71, MacRawHoles; planted: lines 1 and 3
+        // inside), no longer a stated limit.
         var holeLine = "            \"static pin (w): a block naming P2-6" + "0 or P2-61 is read\")";
         var holeRead = new[] { "var s = $@\"{(\n" + holeLine + "}\";\n", "var s = F((\n" + holeLine + ");\n" }
             .Select(x => MacStaleTagNames(x, MacCommentTags).Length).ToArray();
@@ -5236,8 +5252,8 @@ static class MirrorDriftLoopChecks
             "wide=" + MacNumber(namesWide) + " planted=" + MacNumber(namePlantWide) + " lengths=["
             + string.Join(",", nameLengths.Select(x => MacNumber(x))) + "]");
 
-        // P2-71: MacStaleTagNames reads a check name joined across its '+ "' continuation lines (each line's text from
-        // its first to its last quote), so a stale list wrapped onto a continuation line is found; planted, a list
+        // P2-71: MacStaleTagNames reads a check name joined across its '+ "' continuation lines (each line's string
+        // literals, P2-72), so a stale list wrapped onto a continuation line is found; planted, a list
         // opening on a name's first line and ending on the next is read, a detail after the name is not.
         var joinPlant = "a(\n            \"static pin (w): a block naming P2-6" + "0\"\n"
             + "            + \" or P2-61 is read\",\n            \"d\" + \" naming P2-6" + "0 or P2-62\");\n";
