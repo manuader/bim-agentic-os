@@ -2792,7 +2792,8 @@ internal static class RepeatedEnvelopeKeyTests
             var lfPlants = Plants(lfWalker);
             var crlfPlants = Plants(crlfWalker);
             var plantsOneDerivation = OneDerivation(ownPlants);
-            var keysOneLine = new[] { hoistedLine, loopEnd, loopBuilt, forHeader, "return spans;" }.All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
+            var keysOneLine = new[] { hoistedLine, loopEnd, loopBuilt, forHeader, "return spans;" }
+                .All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
             var lineEndWrong = new List<string>();
             for (var plantIndex = 0; plantIndex < plantNames.Length; plantIndex++)
             {
@@ -2857,7 +2858,8 @@ internal static class RepeatedEnvelopeKeyTests
             // held. P10-94 reads it from the plant texts (PlantInserts), so no plant name decides it.
             bool OneDerivation(string[] plants) => Plants(spansWalker).SequenceEqual(plants);
             int DriftCaught(Func<string[], bool> oneDerivation) => ownPlants
-                .Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]).ToArray())
+                .Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther
+                    : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]).ToArray())
                 .Count(drifted => !oneDerivation(drifted));
             static bool PlantAnchor(string line)
                 => line.TrimStart().StartsWith("// P10-88: the while and do " + "plants are", StringComparison.Ordinal);
@@ -2872,37 +2874,50 @@ internal static class RepeatedEnvelopeKeyTests
                         && !line.TrimStart().StartsWith("// P10-", StringComparison.Ordinal));
                 return string.Join("\n", following.Prepend(commentLines[commentStart]));
             }
-            int Occurrences(string source, string text) => System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(text)).Count;
-            bool WalkerWording(string source) => Occurrences(PlantComment(source), "never advance at past a " + "non-quote character") == 1 && Occurrences(source, "never step " + "at") == 0;
+            int Occurrences(string source, string text)
+                => System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(text)).Count;
+            bool WalkerWording(string source)
+                => Occurrences(PlantComment(source), "never advance at past a " + "non-quote character") == 1
+                && Occurrences(source, "never step " + "at") == 0;
             bool PlantInserts(string lfPlant) => Occurrences(lfPlant, "\n") > Occurrences(lfWalker, "\n");
             List<string> MixedWrong(string[] names, string[] crlf, string[] lf) => names
                 .Where((_, mixedIndex) => bareLf.IsMatch(crlf[mixedIndex]) != PlantInserts(lf[mixedIndex])
                     || lf[mixedIndex].IndexOf('\r', StringComparison.Ordinal) >= 0).ToList();
             var weakDrift = DriftCaught(_ => true);
             var sharedDrift = DriftCaught(OneDerivation);
-            var sharedWired = Phrase("var plantsOneDerivation = " + "OneDerivation(ownPlants);") == 1 && Phrase("var driftCaught = " + "DriftCaught(OneDerivation);") == 1
+            var sharedWired = Phrase("var plantsOneDerivation = " + "OneDerivation(ownPlants);") == 1
+                && Phrase("var driftCaught = " + "DriftCaught(OneDerivation);") == 1
                 && Phrase("Plants(spansWalker)" + ".SequenceEqual(") == 1 && Phrase("var real" + "Plants") == 0;
             var plantComment = PlantComment(ownSource);
             var wordingKey = "never advance at past a " + "non-quote character";
-            var movedWording = ownSource.Replace(plantComment, plantComment.Replace(wordingKey, "never move at", StringComparison.Ordinal), StringComparison.Ordinal) + "\n// " + wordingKey + "\n";
+            var movedWording = ownSource.Replace(plantComment,
+                    plantComment.Replace(wordingKey, "never move at", StringComparison.Ordinal), StringComparison.Ordinal)
+                + "\n// " + wordingKey + "\n";
             var movedFileWide = Occurrences(movedWording, wordingKey);
-            var anchoredWired = Phrase("var walkerWording = " + "WalkerWording(ownSource);") == 1 && plantComment.Length > 0 && WalkerWording(ownSource) && !WalkerWording(movedWording) && movedFileWide == 1;
+            var anchoredWired = Phrase("var walkerWording = " + "WalkerWording(ownSource);") == 1 && plantComment.Length > 0
+                && WalkerWording(ownSource) && !WalkerWording(movedWording) && movedFileWide == 1;
             var reversedNames = Enumerable.Reverse(plantNames).ToArray();
             var reversedCrlf = Enumerable.Reverse(crlfPlants).ToArray();
             var reversedLf = Enumerable.Reverse(lfPlants).ToArray();
             var positionalInserts = lfPlants.Select(PlantInserts).ToArray();
-            var positionalReversedWrong = reversedNames.Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex]).Count();
+            var positionalReversedWrong = reversedNames
+                .Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex])
+                .Count();
             var reversedTogetherWrong = MixedWrong(reversedNames, reversedCrlf, reversedLf);
             var insertsFromTexts = Phrase("var plantInserts = " + "new[]") == 0
                 && Phrase("var mixedWrong = " + "MixedWrong(plantNames, crlfPlants, lfPlants);") == 1
                 && NonInsertingCounted(plantNames, lfPlants, crlfPlants);
             var p1092Ok = weakDrift == 0 && sharedDrift == ownPlants.Length && sharedWired && anchoredWired && insertsFromTexts
                 && reversedTogetherWrong.Count == 0 && positionalReversedWrong > 0;
-            selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: " + weakDrift.ToString(CultureInfo.InvariantCulture)
-                + " (expected 0), OneDerivation catches: " + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of " + ownPlants.Length.ToString(CultureInfo.InvariantCulture)
-                + "; plantsOneDerivation and the drift plant share OneDerivation: " + sharedWired + " (expected True); the walker-step wording counted in the P10-88 plant comment only: "
-                + anchoredWired + " (expected True; that comment found: " + (plantComment.Length > 0) + ", the wording moved elsewhere found file-wide " + movedFileWide.ToString(CultureInfo.InvariantCulture)
-                + " time(s), passes: " + WalkerWording(movedWording) + ", expected False);"
+            selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: "
+                + weakDrift.ToString(CultureInfo.InvariantCulture) + " (expected 0), OneDerivation catches: "
+                + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of "
+                + ownPlants.Length.ToString(CultureInfo.InvariantCulture) + "; plantsOneDerivation and the drift plant share"
+                + " OneDerivation: " + sharedWired + " (expected True); the"
+                + " walker-step wording counted in the P10-88 plant comment only: " + anchoredWired + " (expected True; that"
+                + " comment found: " + (plantComment.Length > 0) + ", the wording moved elsewhere found file-wide "
+                + movedFileWide.ToString(CultureInfo.InvariantCulture) + " time(s), passes: " + WalkerWording(movedWording)
+                + ", expected False);"
                 + " plant inserts read from the plant texts: " + insertsFromTexts
                 + " (expected True); the plant names reversed with their plants wrong: "
                 + string.Join(", ", reversedTogetherWrong) + " (expected none), by position: "
@@ -3134,7 +3149,7 @@ internal static class RepeatedEnvelopeKeyTests
             var staleGone = p90Comment.Length > 0 && Occurrences(p90Comment, "in loop and " + "twice") == 0
                 && Occurrences(p90Comment, "ExpectedNonInserting " + "derives") == 1;
             var countedBody = Segment(ownSource, "bool NonInserting" + "Counted(string[]", "var literalCount" + "Gone = ");
-            var countedCalls = Occurrences(countedBody, "ExpectedNonInserting" + "(");
+            var countedCalls = CountedCalls(ownSource);
             var loopBuiltKey = Phrase("loopEnd, " + "loopBuilt, forHeader") == 1;
             var narrowSegment = Segment(ownSource, "\n            var insertsFrom" + "Texts = ", "selfTest.Add((p" + "1092Ok");
             var narrowWide = narrowSegment.Split('\n').Count(narrowLine => narrowLine.TrimEnd('\r').Length > 130);
@@ -3150,6 +3165,77 @@ internal static class RepeatedEnvelopeKeyTests
                 + ") over 130 columns: " + narrowWide.ToString(CultureInfo.InvariantCulture) + " (expected 0); the lone-CR"
                 + " plant's anchor: " + loneAnchors.ToString(CultureInfo.InvariantCulture) + " time(s) (expected 1), lone CRs"
                 + " planted: " + loneCrs.ToString(CultureInfo.InvariantCulture) + " (expected 1)");
+            // P10-104: the P10-92 block (from its first comment to the P10-94 PlantComment comment) and the keysOneLine
+            // statement are at most 130 columns (pinned on this file's text; no line read when an end is missing).
+            // P10-104: the single-call pin of P10-102 reads NonInsertingCounted's body through CountedCalls. Planted: a
+            // second ExpectedNonInserting call in that body counts two calls and fails it. Stated: the pin is textual,
+            // so a call through a delegate or alias (a local holding the method group) is not counted; planted, that
+            // body counts one call.
+            // P10-104: the comments keyed P10-88..P10-100 name no fixed plant: StaleNames reads their comment runs for
+            // each plant name holding a space and each one-word name in double quotes (a bare one-word name is an
+            // ordinary word there and is not read). Planted: a multi-word name and a quoted one in a P10-96 comment
+            // are found; a bare one-word name there is not (the limit pinned).
+            int CountedCalls(string countedSource) => Occurrences(Segment(countedSource,
+                "bool NonInserting" + "Counted(string[]", "var literalCount" + "Gone = "), "ExpectedNonInserting" + "(");
+            List<string> StaleNames(string staleSource)
+            {
+                var staleFound = new List<string>();
+                var staleRun = false;
+                foreach (var staleLine in staleSource.Split('\n'))
+                {
+                    var staleText = staleLine.TrimStart().TrimEnd('\r');
+                    if (!staleText.StartsWith("//", StringComparison.Ordinal))
+                    {
+                        staleRun = false;
+                        continue;
+                    }
+                    var staleKey = System.Text.RegularExpressions.Regex.Match(staleText, @"^// P10-(\d+):");
+                    if (staleKey.Success)
+                        staleRun = System.Text.RegularExpressions.Regex.IsMatch(staleKey.Groups[1].Value, "^(88|9[0-9]|100)$");
+                    if (!staleRun) continue;
+                    staleFound.AddRange(plantNames.Where(staleName => staleName.Contains(' ', StringComparison.Ordinal)
+                        ? staleText.Contains(staleName, StringComparison.Ordinal)
+                        : staleText.Contains("\"" + staleName + "\"", StringComparison.Ordinal)));
+                }
+                return staleFound;
+            }
+            var block92 = Segment(ownSource, "\n            // P10-92: the one-" + "derivation comparison",
+                "// P10-94: PlantComment " + "is bounded");
+            var wide92 = block92.Split('\n').Count(block92Line => block92Line.TrimEnd('\r').Length > 130);
+            var keysStatement = Segment(ownSource, "\n            var keysOne" + "Line = ", "var lineEnd" + "Wrong = ");
+            var wideKeys = keysStatement.Split('\n').Count(keysLine => keysLine.TrimEnd('\r').Length > 130);
+            var countedReturn = "return countedExpected > 0 " + "&& ";
+            var returnAnchors = Occurrences(ownSource, countedReturn);
+            var twoCallSource = ownSource.Replace(countedReturn,
+                countedReturn + "ExpectedNonInserting(names, lf, crlf).Length > 0 && ", StringComparison.Ordinal);
+            var aliasSource = ownSource.Replace(countedReturn, "Func<string[], string[], string[], string[]> expectAlias = "
+                + "ExpectedNonInserting;\n                " + countedReturn + "expectAlias(names, lf, crlf).Length > 0 && ",
+                StringComparison.Ordinal);
+            var twoCalls = CountedCalls(twoCallSource);
+            var aliasCalls = CountedCalls(aliasSource);
+            var aliasLimit = Phrase("through a delegate " + "or alias") == 1;
+            var realStale = StaleNames(ownSource);
+            var multiName = plantNames.First(multiPlant => multiPlant.Contains(' ', StringComparison.Ordinal));
+            var oneName = plantNames.First(onePlant => !onePlant.Contains(' ', StringComparison.Ordinal));
+            var staleAnchor = "// P10-96: stated: " + "PlantInserts reads line";
+            var staleAnchors = Occurrences(ownSource, staleAnchor);
+            var stalePlanted = StaleNames(ownSource.Replace(staleAnchor,
+                staleAnchor + " (the " + multiName + " and \"" + oneName + "\" plants)", StringComparison.Ordinal));
+            var bareStale = StaleNames(ownSource.Replace(staleAnchor, staleAnchor + " (" + oneName + " read)",
+                StringComparison.Ordinal));
+            var p10104Ok = block92.Length > 0 && wide92 == 0 && keysStatement.Length > 0 && wideKeys == 0
+                && returnAnchors == 1 && countedCalls == 1 && twoCalls == 2 && aliasCalls == 1 && aliasLimit
+                && realStale.Count == 0 && staleAnchors == 1 && stalePlanted.SequenceEqual(new[] { multiName, oneName })
+                && bareStale.Count == 0;
+            selfTest.Add((p10104Ok ? "ok" : "FAIL") + " P10-104 P10-92 block lines (found: " + (block92.Length > 0)
+                + ") over 130 columns: " + wide92.ToString(CultureInfo.InvariantCulture) + " (expected 0), keysOneLine"
+                + " lines (found: " + (keysStatement.Length > 0) + ") over 130 columns: "
+                + wideKeys.ToString(CultureInfo.InvariantCulture) + " (expected 0); NonInsertingCounted calls with a"
+                + " second call planted: " + twoCalls.ToString(CultureInfo.InvariantCulture) + " (expected 2), through"
+                + " an alias: " + aliasCalls.ToString(CultureInfo.InvariantCulture) + " (expected 1, the limit stated: "
+                + aliasLimit + "); fixed plant names in the P10-88..P10-100 comments: " + string.Join(", ", realStale)
+                + " (expected none), planted: " + string.Join(", ", stalePlanted) + " (expected " + multiName + ", "
+                + oneName + "), a bare one-word name: " + string.Join(", ", bareStale) + " (expected none)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
@@ -3176,7 +3262,7 @@ internal static class RepeatedEnvelopeKeyTests
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok && p1092Ok
-                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok,
+                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -3214,7 +3300,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " stated, P10-98/P10-100 lines at most 130 columns"
                 + "; P10-102: the P10-90 comment free of fixed plant names, ExpectedNonInserting evaluated once in"
                 + " NonInsertingCounted, loopBuilt a one-line key, the P10-92 insertsFromTexts/p1092Ok lines wrapped,"
-                + " the lone-CR anchor once in its plant | "
+                + " the lone-CR anchor once in its plant"
+                + "; P10-104: the P10-92 block and keysOneLine at most 130 columns, a second ExpectedNonInserting call"
+                + " planted in NonInsertingCounted (the alias limit stated and planted), no fixed plant name in the"
+                + " P10-88..P10-100 comments (stale names planted) | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
