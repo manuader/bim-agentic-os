@@ -3637,13 +3637,28 @@ static class MirrorDriftLoopChecks
     // string lines are skipped too; wrapped at 125 columns (pinned). P2-69: both read through MacStringLines. A
     // check-name line lies in a verbatim string's span only inside an interpolation hole (a lone quote opening a line
     // closes the string, a doubled one opens the line with two quotes). P2-70: such a hole line is read as code
-    // (MacStringLines), so a check name there is read (planted).
+    // (MacStringLines), so a check name there is read (planted). P2-71: a check name is read
+    // joined across its '+ "' continuation lines (the lines right after its opener whose text opens with '+ "'),
+    // each line's text from its first to its last quote, concatenated as C# joins the parts, so a stale list wrapped
+    // onto a continuation line is found (planted); a detail argument after the name is not read.
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags)
     {
+        static string Quoted(string line) => line.LastIndexOf('"') > line.IndexOf('"')
+            ? line[(line.IndexOf('"') + 1)..line.LastIndexOf('"')] : "";
         var listed = tags.ToArray();
+        var lines = text.Replace("\r\n", "\n").Split('\n');
         var inRaw = MacStringLines(text);
-        return text.Replace("\r\n", "\n").Split('\n')
-            .Where((x, i) => !inRaw[i] && x.TrimStart().StartsWith("\"static pin", StringComparison.Ordinal))
+        var names = new List<string>();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            if (inRaw[i] || !lines[i].TrimStart().StartsWith("\"static pin", StringComparison.Ordinal)) continue;
+            var name = Quoted(lines[i]);
+            for (var end = i + 1; end < lines.Length && !inRaw[end]
+                && lines[end].TrimStart().StartsWith("+ \"", StringComparison.Ordinal); end++)
+                name += Quoted(lines[end]);
+            names.Add(name);
+        }
+        return names
             .SelectMany(x => System.Text.RegularExpressions.Regex.Matches(x, MacStaleTagRun).Select(run => run.Value))
             .Where(run => !System.Text.RegularExpressions.Regex.Matches(run, @"P2-\d+").Select(tag => tag.Value)
                 .SequenceEqual(listed, StringComparer.Ordinal))
@@ -3715,6 +3730,10 @@ static class MirrorDriftLoopChecks
     // P2-70: the lines past 125 columns in the check names tagged P2-60 and later: a name's opener line (its text
     // opening with '"static pin' or '"static pin self-test', then the tag in parentheses) and the '+ "' lines right
     // after it, where a wrapped name goes on; the detail argument after a name and older names are not read.
+    // P2-71: tags picks the range (MacOlderNameTags reads P2-50 to P2-59, a count pin):
+    // the P2-50 to P2-59 names past 125 columns are a stated limit, not wrapped (pinned, the count only falls).
+    // Stated, planted: an opener is a line whose text opens with the name's quote, so
+    // a name held in a const is not read, nor one returned by a member (MacScanName) or after other code on its line.
     static int MacWideNames(string[] lines, string tags = MacLaterNameTags)
     {
         var opener = @"^\s*""static pin(?: self-test)? \(" + tags + @"\b";
@@ -3743,9 +3762,13 @@ static class MirrorDriftLoopChecks
     // readers and MacUnlistedTags read them; without it (the P2-66 and P2-67 pins) raw strings alone are. P2-70: the
     // scan is MacLiteralLines, its option required and read through two named reads (MacRawStringLines without it,
     // MacStringLines with it); a line opening in an interpolation hole of a multi-line verbatim string
-    // (MacVerbatimHoles) is read as code, its text lines as inside. Stated limit, planted: a hole of a multi-line raw
-    // interpolated string keeps its lines inside. Stated: a string inside a verbatim string's hole is not read apart
-    // (its lines are code, as the P2-67 statement reads a raw string in a hole).
+    // (MacVerbatimHoles) is read as code, its text lines as inside. P2-71: a hole of a multi-line raw interpolated
+    // string is read so too (MacRawHoles, by MacLiteralInto's dollar-count rules; planted), no longer a stated limit.
+    // Stated: a string inside a verbatim string's hole is not read apart (its lines are code, as the P2-67 statement
+    // reads a raw string in a hole). P2-71, stated limit, planted:
+    // a nested string's text line in a hole is read as code (a tag opening it is read). Stated, planted:
+    // a line opening at a hole's closing '}' is read as inside (the hole ends at that brace, exclusive),
+    // one whose white space before that brace opens it as code; neither opens a comment, its text opening with '}'.
     static bool[] MacLiteralLines(string text, bool verbatim)
     {
         var s = text.Replace("\r\n", "\n");
@@ -3778,6 +3801,8 @@ static class MirrorDriftLoopChecks
                 MacLiteralInto(s, ref i, new StringBuilder(), blank: true);
                 if (verbatim && s[from..quote].Contains('@') && s[from..quote].Contains('$'))
                     holes = MacVerbatimHoles(s, quote, i);
+                else if (raw && !s[from..quote].Contains('@') && s[from..quote].Contains('$'))
+                    holes = MacRawHoles(s, from, quote, i);
             }
             catch (FormatException) { i = s.Length; }
             for (var line = lineAt[from] + 1; raw && line <= lineAt[Math.Max(from, i - 1)]; line++)
@@ -3802,6 +3827,30 @@ static class MirrorDriftLoopChecks
             MacCodeInto(s, ref j, new StringBuilder(), hole: true);
             holes.Add((from, j));
             j++;
+        }
+        return holes;
+    }
+
+    // P2-71: the holes of the raw interpolated string whose prefix is s[from..quote] and which ends before end, read
+    // by MacLiteralInto's dollar-count rules: a brace run shorter than its '$' count is text, a longer one opens a
+    // hole after its last brace (the extra braces text); each From just past that run, To at the hole's closing '}'.
+    static List<(int From, int To)> MacRawHoles(string s, int from, int quote, int end)
+    {
+        var dollars = s[from..quote].Count(x => x == '$');
+        var j = quote;
+        while (j < s.Length && s[j] == '"') j++;
+        var holes = new List<(int From, int To)>();
+        while (j < end)
+        {
+            if (s[j] != '{') { j++; continue; }
+            var run = 0;
+            while (j + run < s.Length && s[j + run] == '{') run++;
+            j += run;
+            if (run < dollars) continue;
+            var hole = j;
+            MacCodeInto(s, ref j, new StringBuilder(), hole: true);
+            holes.Add((hole, j));
+            j += dollars;
         }
         return holes;
     }
