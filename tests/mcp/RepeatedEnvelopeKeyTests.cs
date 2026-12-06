@@ -3076,7 +3076,8 @@ internal static class RepeatedEnvelopeKeyTests
             // from its LF plant by a lone CR (no bare LF, so MixedWrong passes it) is left out of the expected names.
             // P10-100: stated: the single-evaluation pin of P10-98 (derivedOnce) is textual: it counts the call spelled
             // with the real names, so a call through an alias is not counted (a variable holding the names, say).
-            // P10-100: the P10-98 and P10-100 lines are at most 130 columns (pinned on this file's text).
+            // P10-100: the P10-98 and P10-100 lines are at most 130 columns, read from the first P10-98 line (the P10-94
+            // expected-names comment) to the P10-80 line (pinned on this file's text; no line read when either is missing).
             bool NonInsertingCounted(string[] names, string[] lf, string[] crlf)
                 => ExpectedNonInserting(names, lf, crlf).Length > 0
                     && lf.Count(countedPlant => !PlantInserts(countedPlant)) == ExpectedNonInserting(names, lf, crlf).Length;
@@ -3101,7 +3102,7 @@ internal static class RepeatedEnvelopeKeyTests
             var fixedNamesGone = p1096Comment.Length > 0 && Occurrences(p1096Comment, "in loop, " + "twice") == 0
                 && Occurrences(p1096Comment, "in loop and " + "while in") == 0;
             var aliasStated = Phrase("a call through an alias " + "is not counted") == 1;
-            var wideSegment = Segment(ownSource, "// P10-98: the P10-92 " + "variables are named", "var p1080Ok = " + "naive");
+            var wideSegment = Segment(ownSource, "// P10-98: the expected " + "non-inserting names", "var p1080Ok = " + "naive");
             var wideLines = wideSegment.Split('\n').Count(wideLine => wideLine.TrimEnd('\r').Length > 130);
             var p10100Ok = literalCountGone && countedWired && grownCounted && expectedOwn && loneCaught && fixedNamesGone
                 && aliasStated && wideSegment.Length > 0 && wideLines == 0;
