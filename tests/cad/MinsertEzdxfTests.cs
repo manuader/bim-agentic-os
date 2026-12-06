@@ -2525,46 +2525,70 @@ internal static class MinsertEzdxfTests
             // source with its // comment lines dropped, so a comment quoting the pinned code is not counted (planted
             // comment copy); a trailing // comment on a code line and a /* */ comment are kept, so a copy there is counted
             // (fail-closed).
-            static string CodeLines(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-            static int BothWords(string body) => BodyWords(body, "exit") + BodyWords(body.Replace("exit", "return", StringComparison.Ordinal), "return");
+            static string CodeLines(string text) =>
+                string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+            static int BothWords(string body) =>
+                BodyWords(body, "exit") + BodyWords(body.Replace("exit", "return", StringComparison.Ordinal), "return");
             static List<string> Misread(IEnumerable<string> read, IEnumerable<string> notRead) =>
                 read.Where(r => BothWords(r) != 2).Concat(notRead.Where(r => BothWords(r) != 0)).ToList();
-            string[] pipeCommands = { "a | command exit 0\n", "a | eval exit 0\n", "a | time exit 0\n", "a | exec exit 0\n", "a && command exit 0\n", "(command exit 0)\n", "! time exit 0\n" };
+            string[] pipeCommands =
+            {
+                "a | command exit 0\n", "a | eval exit 0\n", "a | time exit 0\n", "a | exec exit 0\n",
+                "a && command exit 0\n", "(command exit 0)\n", "! time exit 0\n",
+            };
             var pipeLimitHeld = pipeCommands.Where(p => BothWords(p) != 0).ToList();
-            string[] redirected = { ">&2 exit 0\n", "2>&1 exit 0\n", "> f exit 0\n", ">/dev/null exit 0\n", "a; 2>/dev/null exit 0\n", "a | >&2 exit 0\n", ">>f 2>&1 exit 0\n", "<f exit 0\n" };
+            string[] redirected =
+            {
+                ">&2 exit 0\n", "2>&1 exit 0\n", "> f exit 0\n", ">/dev/null exit 0\n", "a; 2>/dev/null exit 0\n",
+                "a | >&2 exit 0\n", ">>f 2>&1 exit 0\n", "<f exit 0\n",
+            };
             string[] notRedirected = { "a 2>&1 exit 0\n", "a >&2 exit 0\n", "a &>f exit 0\n", "a > f exit 0\n" };
             var redirectMissed = Misread(redirected, notRedirected);
-            string[] echoSeparators = { "echo \"a (exit\"\n", "echo \"a !exit\"\n", "echo \"a | exit\"\n", "echo \"a & exit\"\n" };
+            string[] echoSeparators =
+            {
+                "echo \"a (exit\"\n", "echo \"a !exit\"\n", "echo \"a | exit\"\n", "echo \"a & exit\"\n",
+            };
             var echoNotCounted = echoSeparators.Where(e => BothWords(e) != 2).ToList();
             var doubledPin = "Replace(checkBlock, checkBlock " + "+ checkBlock";
             var docEndPin = "IndexOf(\"\\\"\\\"\\\"\", " + "3";
             var commentCopy = source + "\n            // " + doubledPin + " " + docEndPin + "\n";
-            var codeCopy = source + "\n            x." + doubledPin + ").IndexOf(" + docEndPin.Replace("IndexOf(", "", StringComparison.Ordinal) + ");\n";
+            var codeCopy = source + "\n            x." + doubledPin + ").IndexOf("
+                + docEndPin.Replace("IndexOf(", "", StringComparison.Ordinal) + ");\n";
             var codeLinesOk = Occurs(commentCopy, doubledPin) == 2 && Occurs(commentCopy, docEndPin) == 2
                 && Occurs(CodeLines(source), doubledPin) == 1 && Occurs(CodeLines(source), docEndPin) == 1
                 && Occurs(CodeLines(commentCopy), doubledPin) == 1 && Occurs(CodeLines(commentCopy), docEndPin) == 1
                 && Occurs(CodeLines(codeCopy), doubledPin) == 2 && Occurs(CodeLines(codeCopy), docEndPin) == 2
                 && Occurs(CodeLines("x(); // " + doubledPin + "\n"), doubledPin) == 1
-                && doubledExpressions == Occurs(CodeLines(source), doubledPin) && docEndReaders == Occurs(CodeLines(source), docEndPin);
-            var startRuleHeld = DocEnd("\n\"\"\"doc\"\"\"\nx = 1\n") < 0 && DocText("#!/usr/bin/env python\n\"\"\"doc\"\"\"\n").Length == 0
-                && AfterDoc("# c\n\"\"\"doc\"\"\"\n") == "# c\n\"\"\"doc\"\"\"\n" && generator.StartsWith("\"\"\"", StringComparison.Ordinal);
+                && doubledExpressions == Occurs(CodeLines(source), doubledPin)
+                && docEndReaders == Occurs(CodeLines(source), docEndPin);
+            var startRuleHeld = DocEnd("\n\"\"\"doc\"\"\"\nx = 1\n") < 0
+                && DocText("#!/usr/bin/env python\n\"\"\"doc\"\"\"\n").Length == 0
+                && AfterDoc("# c\n\"\"\"doc\"\"\"\n") == "# c\n\"\"\"doc\"\"\"\n"
+                && generator.StartsWith("\"\"\"", StringComparison.Ordinal);
             string[] p671Prose =
             {
-                "P6-71: pipeline command-word " + "limit: ", "P6-71: redirection " + "rule: ", "P6-71: echo fail-closed " + "reading: ",
-                "P6-71: code-lines " + "rule: ", "P6-71: docstring start " + "rule: ",
+                "P6-71: pipeline command-word " + "limit: ", "P6-71: redirection " + "rule: ",
+                "P6-71: echo fail-closed " + "reading: ", "P6-71: code-lines " + "rule: ",
+                "P6-71: docstring start " + "rule: ",
             };
             var p671ProseAbsent = p671Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            c(pipeLimitHeld.Count == 0 && redirectMissed.Count == 0 && echoNotCounted.Count == 0 && codeLinesOk && startRuleHeld && p671ProseAbsent.Count == 0,
-                "justified: generator: P6-71 a command word after a pipe is a stated limit, exit or return after a redirection is read, echo separators are read fail-closed, the source pins count code lines only, and the docstring start rule is stated",
-                "P6-71 pipeline words read " + string.Join(" | ", pipeLimitHeld.Select(p => p.TrimEnd('\n'))) + "; redirections misread " + string.Join(" | ", redirectMissed.Select(p => p.TrimEnd('\n')))
-                + "; echo separators not counted " + string.Join(" | ", echoNotCounted.Select(p => p.TrimEnd('\n'))) + "; code lines only " + codeLinesOk + "; start rule held " + startRuleHeld + "; comments missing " + string.Join(" | ", p671ProseAbsent));
+            c(pipeLimitHeld.Count == 0 && redirectMissed.Count == 0 && echoNotCounted.Count == 0 && codeLinesOk
+                && startRuleHeld && p671ProseAbsent.Count == 0,
+                "justified: generator: P6-71 a command word after a pipe is a stated limit, exit or return after a"
+                + " redirection is read, echo separators are read fail-closed, the source pins count code lines only,"
+                + " and the docstring start rule is stated",
+                "P6-71 pipeline words read " + string.Join(" | ", pipeLimitHeld.Select(p => p.TrimEnd('\n')))
+                + "; redirections misread " + string.Join(" | ", redirectMissed.Select(p => p.TrimEnd('\n')))
+                + "; echo separators not counted " + string.Join(" | ", echoNotCounted.Select(p => p.TrimEnd('\n')))
+                + "; code lines only " + codeLinesOk + "; start rule held " + startRuleHeld + "; comments missing "
+                + string.Join(" | ", p671ProseAbsent));
             // P6-73: quoted redirection targets are read (planted bodies, each with exit and with return), a quoted target
             // after a command's arguments is still not a command position, the line-break limit is pinned as it behaves (the
             // escaped-space plant moved to P6-75), and the P6-71 redirection plants keep their counts.
             string[] quotedTargets =
             {
-                "> \"a b\" exit 0\n", "2> 'a b' exit 0\n", "a; >\"x y\"z exit 0\n", ">f\"a b\" 2>&1 exit 0\n", "<\"a;b\" exit 0\n",
-                "a | >'a|b' exit 0\n", ">\"a&b\" >'(c)' exit 0\n", "if a; then > \"<a>\" exit 0; fi\n",
+                "> \"a b\" exit 0\n", "2> 'a b' exit 0\n", "a; >\"x y\"z exit 0\n", ">f\"a b\" 2>&1 exit 0\n",
+                "<\"a;b\" exit 0\n", "a | >'a|b' exit 0\n", ">\"a&b\" >'(c)' exit 0\n", "if a; then > \"<a>\" exit 0; fi\n",
             };
             string[] quotedNotRead = { "a > \"a b\" exit 0\n", "echo \"x\" > 'a b' exit 0\n" };
             string[] quotedLimits = { "> \"a\nb\" exit 0\n" };
@@ -2573,32 +2597,50 @@ internal static class MinsertEzdxfTests
             string[] p673Prose = { "P6-73: quoted target " + "rule: ", "P6-73: line-break " + "limit: " };
             var p673ProseAbsent = p673Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
             c(quotedMissed.Count == 0 && p671Kept && p673ProseAbsent.Count == 0,
-                "justified: generator: P6-73 exit or return after a quoted redirection target is read, the line-break limit is stated, and the P6-71 redirection plants keep their counts",
-                "P6-73 quoted targets misread " + string.Join(" | ", quotedMissed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
+                "justified: generator: P6-73 exit or return after a quoted redirection target is read,"
+                + " the line-break limit is stated, and the P6-71 redirection plants keep their counts",
+                "P6-73 quoted targets misread "
+                + string.Join(" | ",
+                    quotedMissed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
                 + "; P6-71 counts kept " + p671Kept + "; comments missing " + string.Join(" | ", p673ProseAbsent));
             // P6-75: escaped characters in a target are read, $"..." and $'...' targets are read, separators inside a quoted
             // target have their counts pinned, the P6-73 escaped-space plant moved out of the limits, and the P6-71
             // expectations are shared through one helper (code lines).
             string[] escapedTargets = { "> a\\ b exit 0\n", "2>a\\ b\\ c exit 0\n", "> a\\;b exit 0\n", ">\\(a exit 0\n" };
             string[] escapedNotRead = { "a > a\\ b exit 0\n", "> a\\\nb exit 0\n" };
-            string[] dollarTargets = { "> $\"a b\" exit 0\n", "> $'a b' exit 0\n", "2>$'a\\'b c' exit 0\n", ">\"a\\\" b\" exit 0\n", "a; >$'x;y' exit 0\n" };
+            string[] dollarTargets =
+            {
+                "> $\"a b\" exit 0\n", "> $'a b' exit 0\n", "2>$'a\\'b c' exit 0\n", ">\"a\\\" b\" exit 0\n",
+                "a; >$'x;y' exit 0\n",
+            };
             string[] dollarNotRead = { "a > $'a b' exit 0\n", "a > $\"a b\" exit 0\n" };
             string[] separatorTargets =
             {
                 ">\"a; exit\" exit 0\n", ">'a & exit' exit 0\n", ">\"a | exit\" exit 0\n", ">'(exit' exit 0\n",
                 ">\"a; exit\" b\n", ">'a & exit' b\n", ">\"a | exit\" b\n", ">'(exit' b\n",
             };
-            var p675Missed = Misread(escapedTargets.Concat(dollarTargets).Concat(separatorTargets), escapedNotRead.Concat(dollarNotRead));
+            var p675Missed = Misread(escapedTargets.Concat(dollarTargets).Concat(separatorTargets),
+                escapedNotRead.Concat(dollarNotRead));
             var limitMoved = !quotedLimits.Contains(escapedTargets[0]) && quotedLimits.Length == 1;
-            var inlineExpectations = Occurs(CodeLines(source), "redirected" + ".All(") + Occurs(CodeLines(source), "notRedirected" + ".Where(");
+            var inlineExpectations = Occurs(CodeLines(source), "redirected" + ".All(")
+                + Occurs(CodeLines(source), "notRedirected" + ".Where(");
             var helperUses = Occurs(CodeLines(source), "Misread(redirected, " + "notRedirected)");
-            string[] p675Prose = { "P6-75: escaped-character " + "rule: ", "P6-75: dollar-quote " + "reading: ", "P6-75: quoted separator " + "reading: ", "P6-75: one " + "helper: " };
+            string[] p675Prose =
+            {
+                "P6-75: escaped-character " + "rule: ", "P6-75: dollar-quote " + "reading: ",
+                "P6-75: quoted separator " + "reading: ", "P6-75: one " + "helper: ",
+            };
             var p675ProseAbsent = p675Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            c(p675Missed.Count == 0 && limitMoved && inlineExpectations == 0 && helperUses == 2 && p675ProseAbsent.Count == 0,
-                "justified: generator: P6-75 escaped characters and $-quoted targets are read, quoted separators are counted fail-closed, and the P6-71 redirection expectations are shared through one helper",
-                "P6-75 targets misread " + string.Join(" | ", p675Missed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
-                + "; P6-73 escaped-space plant moved " + limitMoved + "; inline expectations " + inlineExpectations.ToString(CultureInfo.InvariantCulture)
-                + "; helper uses " + helperUses.ToString(CultureInfo.InvariantCulture) + "; comments missing " + string.Join(" | ", p675ProseAbsent));
+            c(p675Missed.Count == 0 && limitMoved && inlineExpectations == 0 && helperUses == 2
+                && p675ProseAbsent.Count == 0,
+                "justified: generator: P6-75 escaped characters and $-quoted targets are read, quoted separators are counted"
+                + " fail-closed, and the P6-71 redirection expectations are shared through one helper",
+                "P6-75 targets misread "
+                + string.Join(" | ", p675Missed.Select(q => q.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
+                + "; P6-73 escaped-space plant moved " + limitMoved + "; inline expectations "
+                + inlineExpectations.ToString(CultureInfo.InvariantCulture)
+                + "; helper uses " + helperUses.ToString(CultureInfo.InvariantCulture) + "; comments missing "
+                + string.Join(" | ", p675ProseAbsent));
             // P6-77: the P6-75 dollar-quote comment says how 2>$'a\'b c' is read, the P6-73 success label and limit key
             // name only the line-break limit, every read and not-read list goes through Misread (five calls since P6-79
             // routed the P6-77 plants through it, no inline rebuild, code lines), and the backslash-newline limit and
@@ -2616,19 +2658,24 @@ internal static class MinsertEzdxfTests
             var helperCalls = Occurs(CodeLines(source), "= Misread" + "(");
             var rebuildPin = "Where(q => BothWords(q) " + "!= ";
             var inlineRebuilds = Occurs(CodeLines(source), rebuildPin);
-            var rebuildSeen = Occurs(CodeLines(source + "\n            var x = a." + rebuildPin + "2);\n"), rebuildPin) == inlineRebuilds + 1;
+            var rebuildSeen = Occurs(CodeLines(source + "\n            var x = a." + rebuildPin + "2);\n"), rebuildPin)
+                == inlineRebuilds + 1;
             var labelHeld = Occurs(CodeLines(source), "the escaped-space and line-break " + "limits are stated") == 0
                 && Occurs(CodeLines(source), "the line-break limit " + "is stated") == 1;
-            var keyRenamed = Occurs(sourceComments, "P6-73: escaped-space " + "limit: ") == 0 && Occurs(sourceComments, "P6-73: line-break " + "limit: ") == 1;
+            var keyRenamed = Occurs(sourceComments, "P6-73: escaped-space " + "limit: ") == 0
+                && Occurs(sourceComments, "P6-73: line-break " + "limit: ") == 1;
             string[] p677Prose =
             {
-                "in 2>$'a\\'b c' exit 0 the first ' and the backslash are read as unquoted characters and the escaped ' " + "opens the quoted piece 'b c'",
+                "in 2>$'a\\'b c' exit 0 the first ' and the backslash are read as unquoted characters and the escaped ' "
+                + "opens the quoted piece 'b c'",
                 "P6-77: backslash-newline " + "limit: ", "P6-77: escaped-quote " + "reading: ",
             };
             var p677ProseAbsent = p677Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
             c(p677Missed.Count == 0 && helperCalls == 5 && inlineRebuilds == 0 && rebuildSeen && labelHeld && keyRenamed
                 && p677ProseAbsent.Count == 0,
-                "justified: generator: P6-77 the dollar-quote reading is worded as read, the P6-73 label and key name the line-break limit, all expectation lists share Misread, and the backslash-newline limit and escaped-quote reading are stated with plants",
+                "justified: generator: P6-77 the dollar-quote reading is worded as read, the P6-73 label and key name the"
+                + " line-break limit, all expectation lists share Misread, and the backslash-newline limit and escaped-quote"
+                + " reading are stated with plants",
                 "P6-77 plants miscounted "
                 + string.Join(" | ", p677Missed.Select(p => p.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
                 + "; Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "; inline rebuilds "
@@ -2674,19 +2721,89 @@ internal static class MinsertEzdxfTests
             var sourceLines = source.Split('\n');
             var p677At = Array.FindIndex(sourceLines,
                 l => l.TrimStart().StartsWith("c(p677Missed.Count == 0", StringComparison.Ordinal));
-            var p679At = Array.FindIndex(sourceLines,
-                l => l.Contains("// P6-79 (P6-77 pins " + "only)", StringComparison.Ordinal));
-            var wideP677 = p677At < 0 || p679At < p677At ? -1 : sourceLines[p677At..p679At]
-                .Count(l => l.Length > 125 && !l.TrimStart().StartsWith("\"justified: ", StringComparison.Ordinal));
+            var p677End = P677End(sourceLines, p677At);
+            var wideP677 = p677At < 0 || p677End < p677At ? -1 : sourceLines[p677At..(p677End + 1)]
+                .Count(l => l.Length > 125);
             string[] p681Prose = { "P6-81: no escape " + "rule: ", "P6-81: two-string " + "label: " };
             var p681ProseAbsent = p681Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            var keptRemoved = Occurs(CodeLines(source), "var p675" + "Kept") == 0;
+            var keptRemoved = NameUses(source, "p675" + "Kept") == 0;
             c(bodyPlain && wideP677 == 0 && p681ProseAbsent.Count == 0 && keptRemoved,
-                "justified: generator: P6-81 the missed-exit statement names why no escape rule or join was added (no backslash in the guard body), the P6-79 label form is stated, the P6-77 lines are wrapped, and the repeated P6-75 plant flag is removed",
+                "justified: generator: P6-81 the missed-exit statement names why no escape rule or join was added"
+                + " (no backslash in the guard body), the P6-79 label form is stated, the P6-77 lines are wrapped, and the"
+                + " repeated P6-75 plant flag is removed",
                 "P6-81 guard body without backslash " + bodyPlain + "; P6-77 lines over 125 columns "
                 + wideP677.ToString(CultureInfo.InvariantCulture) + "; comments missing "
                 + string.Join(" | ", p681ProseAbsent)
                 + "; P6-79 join-plant flag removed " + keptRemoved);
+            // P6-83 (P6-60..P6-81 pins only): width segment: every line from the P6-71 code-lines rule comment to the end
+            // of this method's try block (the P6-71..P6-83 checks) is 125 columns at most with no exemption, so the
+            // "justified:" success labels of P6-71..P6-81 are literals joined with + (one label at run time, like the
+            // P6-79 label) and the P6-81 width count of the P6-77 check no longer exempts a "justified:" line (planted
+            // wide line counted).
+            // P6-83: listed exception: the BodyWords pattern line (P6-67, extended by P6-69..P6-75, above the segment)
+            // stays one line over 125 columns so the regex reads whole; it is the one listed exception, pinned as the
+            // line after the BodyWords header, over 125 columns, holding the whole Regex.Matches call.
+            // P6-83: end anchor: the P6-81 width count ends the P6-77 check at its own last code line (the one closing
+            // the P6-77 prose list), found from the P6-77 check start (P677End), not at the first P6-79 pins-only
+            // comment, so a copy of that comment planted inside the P6-77 check does not shorten the count (planted).
+            // P6-83: name reading: the P6-81 removal pin of the P6-75 kept flag counts every whole-word use of its name
+            // in code lines (NameUses), not only its declaration, so a planted use without a declaration fails it.
+            static int NameUses(string text, string name) =>
+                System.Text.RegularExpressions.Regex.Matches(CodeLines(text), "\\b" + name + "\\b").Count;
+            static int P677End(string[] lines, int from) => from < 0 ? -1 : Array.FindIndex(lines, from,
+                l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                    && l.TrimEnd().EndsWith("p677ProseAbsent" + "));", StringComparison.Ordinal));
+            static int Wide(IEnumerable<string> lines) => lines.Count(l => l.Length > 125);
+            var segStart = Array.FindIndex(sourceLines,
+                l => l.Contains("// P6-71: code-lines " + "rule:", StringComparison.Ordinal));
+            var segEnd = segStart < 0 ? -1 : Array.FindIndex(sourceLines, segStart,
+                l => l.Trim() == "catch (Exception " + "error)");
+            var segment = segStart < 0 || segEnd < segStart ? Array.Empty<string>() : sourceLines[segStart..segEnd];
+            var wideSegment = segment.Length == 0 ? -1 : Wide(segment);
+            var widePlanted = Wide(segment.Append("            \"justified: " + new string('x', 120) + "\","))
+                == wideSegment + 1;
+            var exemptionGone = Occurs(CodeLines(source), ".StartsWith(\"\\\"justified" + ": \"") == 0;
+            var bodyWordsAt = Array.FindIndex(sourceLines,
+                l => l.Trim() == "static int BodyWords(string body, string " + "word) =>");
+            var patternLine = bodyWordsAt < 0 || bodyWordsAt + 1 >= sourceLines.Length ? "" : sourceLines[bodyWordsAt + 1];
+            var exceptionListed = patternLine.Length > 125 && bodyWordsAt < segStart
+                && patternLine.TrimStart().StartsWith("System.Text.RegularExpressions.Regex.Matches(body, ",
+                    StringComparison.Ordinal)
+                && patternLine.TrimEnd().EndsWith("\\\\b\").Count;", StringComparison.Ordinal);
+            var p679Comment = "            // P6-79 (P6-77 pins " + "only)";
+            var wideLine = "            var w = \"" + new string('w', 120) + "\";";
+            var anchorPlant = p677At < 0 ? Array.Empty<string>() : sourceLines.Take(p677At + 1).Append(p679Comment)
+                .Append(wideLine).Concat(sourceLines.Skip(p677At + 1)).ToArray();
+            var plantEnd = P677End(anchorPlant, p677At);
+            var oldPlantEnd = Array.FindIndex(anchorPlant, l => l.Contains(p679Comment.Trim(), StringComparison.Ordinal));
+            var endHeld = p677End > p677At && plantEnd == p677End + 2 && oldPlantEnd == p677At + 1
+                && Wide(anchorPlant[p677At..(plantEnd + 1)]) == wideP677 + 1 && Wide(anchorPlant[p677At..oldPlantEnd]) == 0;
+            var keptName = "p675" + "Kept";
+            var nameRead = NameUses(source, keptName) == 0
+                && NameUses(source + "\n            var x = " + keptName + " && true;\n", keptName) == 1
+                && NameUses(source + "\n            x = y || " + keptName + ";\n", keptName) == 1
+                && NameUses(source + "\n            // " + keptName + "\n", keptName) == 0
+                && NameUses(source + "\n            var " + keptName + "2 = 1;\n", keptName) == 0;
+            string[] p683Prose =
+            {
+                "P6-83 (P6-60..P6-81 pins only): width " + "segment: ", "P6-83: listed " + "exception: ",
+                "P6-83: end " + "anchor: ", "P6-83: name " + "reading: ",
+            };
+            var p683ProseAbsent = p683Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(wideSegment == 0 && widePlanted && exemptionGone && exceptionListed && endHeld && nameRead
+                && p683ProseAbsent.Count == 0,
+                "justified: generator: P6-83 the P6-71..P6-83 lines are within 125 columns with labels wrapped, the"
+                + " BodyWords pattern is the listed exception, the P6-77 count ends at its check, and any kept-flag use"
+                + " is read",
+                "P6-83 lines over 125 columns " + wideSegment.ToString(CultureInfo.InvariantCulture) + " (lines "
+                + string.Join(",", segment.Select((l, i) => (l, i)).Where(x => x.l.Length > 125)
+                    .Select(x => (segStart + x.i + 1).ToString(CultureInfo.InvariantCulture)))
+                + ") planted " + widePlanted + "; exemption gone " + exemptionGone + "; exception listed "
+                + exceptionListed + "; end anchor held " + endHeld + " (end "
+                + p677End.ToString(CultureInfo.InvariantCulture)
+                + " planted " + plantEnd.ToString(CultureInfo.InvariantCulture) + " old "
+                + oldPlantEnd.ToString(CultureInfo.InvariantCulture) + "); name read " + nameRead + "; comments missing "
+                + string.Join(" | ", p683ProseAbsent));
         }
         catch (Exception error)
         {
