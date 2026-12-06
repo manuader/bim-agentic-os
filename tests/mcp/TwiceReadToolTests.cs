@@ -765,6 +765,10 @@ internal static class TwiceReadToolTests
                     && header.Contains("P5-44: ", StringComparison.Ordinal) && header.Contains("P5-46: ", StringComparison.Ordinal),
                     "P5-46: the Ambiguity header in tests/mcp/TwiceReadToolTests.cs carries a P5-44 and a P5-46 sentence | " + Short(header));
             }
+            // P5-68: the P5-48 and P5-50 checks report under their own prefixes, declared here for the whole block (the
+            // later P5-48 PipeProbe and CliWalks checks included); their messages carry no P5 tag of their own.
+            void CheckP548(bool condition, string name) => check(condition, "P5-48 probe follow-ups: " + name);
+            void CheckP550(bool condition, string name) => check(condition, "P5-50 probe follow-ups: " + name);
             // P5-48: the Ambiguity header and the P5-36 comment above the two-drift TwoDriftLine pin name the plus sign
             // without the character itself (checked like P5-38: no literal plus); a copy of this file with a plus sign
             // planted in either comment fails the same rule (self-test).
@@ -806,15 +810,15 @@ internal static class TwiceReadToolTests
                 static bool NoPlus(string comment) => comment.Length > 0 && !comment.Contains('+');
                 var header = HeaderOf(hereSource);
                 var twoDrift = TwoDriftCommentOf(hereSource);
-                Check(NoPlus(header) && header.Contains("P5-48: ", StringComparison.Ordinal) && header.Contains("plus sign", StringComparison.Ordinal),
-                    "P5-48: the Ambiguity header in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus and carries a P5-48 sentence | " + Short(header));
-                Check(NoPlus(twoDrift) && twoDrift.Contains("u002B", StringComparison.Ordinal) && twoDrift.Contains("further-issues suffix", StringComparison.Ordinal),
-                    "P5-48: the P5-36 two-drift comment above TwoDriftLine in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus | " + Short(twoDrift));
+                CheckP548(header.Contains("plus sign", StringComparison.Ordinal) && NoPlus(header) && header.Contains("P5-48: ", StringComparison.Ordinal),
+                    "the Ambiguity header in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus and carries a P5-48 sentence | " + Short(header));
+                CheckP548(NoPlus(twoDrift) && twoDrift.Contains("u002B", StringComparison.Ordinal) && twoDrift.Contains("further-issues suffix", StringComparison.Ordinal),
+                    "the P5-36 two-drift comment above TwoDriftLine in tests/mcp/TwiceReadToolTests.cs names the plus sign with no literal plus | " + Short(twoDrift));
                 var plantedHeader = hereSource.ReplaceLineEndings("\n").Replace("    // P5-34: jurisdiction_resolve under lock_path", "    // P5-34: jurisdiction_resolve (" + "+" + ") under lock_path", StringComparison.Ordinal);
                 var plantedTwoDrift = hereSource.ReplaceLineEndings("\n").Replace("// P5-36: two drifted packs.", "// P5-36: two drifted packs. (" + "+" + ")", StringComparison.Ordinal);
-                Check(plantedHeader != hereSource.ReplaceLineEndings("\n") && !NoPlus(HeaderOf(plantedHeader))
+                CheckP548(plantedHeader != hereSource.ReplaceLineEndings("\n") && !NoPlus(HeaderOf(plantedHeader))
                     && plantedTwoDrift != hereSource.ReplaceLineEndings("\n") && !NoPlus(TwoDriftCommentOf(plantedTwoDrift)),
-                    "P5-48 self-test: a plus sign planted in the Ambiguity header or in the P5-36 two-drift comment fails the no-literal-plus rule");
+                    "self-test: a plus sign planted in the Ambiguity header or in the P5-36 two-drift comment fails the no-literal-plus rule");
                 // P5-50: the same no-literal-plus rule on tests/cli/SkillListTests.cs oracle 16 (its file-header paragraph,
                 // from the "//  16. P5-34" line up to the "//  17. P5-35" line), which also gains a P5-48 and a P5-50
                 // sentence, and on this file's P5-32 header (the comment lines above Selection); a plus sign planted in
@@ -830,17 +834,17 @@ internal static class TwiceReadToolTests
                 }
                 var oracle16 = Oracle16Of(thereSource);
                 var selectionHeader = SelectionHeaderOf(hereSource);
-                Check(NoPlus(oracle16) && oracle16.Contains("P5-48: ", StringComparison.Ordinal) && oracle16.Contains("P5-50: ", StringComparison.Ordinal)
-                    && oracle16.Contains("plus sign", StringComparison.Ordinal) && oracle16.Contains("u002B", StringComparison.Ordinal),
-                    "P5-50: tests/cli/SkillListTests.cs oracle 16 names the plus sign with no literal plus and carries a P5-48 and a P5-50 sentence | " + Short(oracle16));
-                Check(NoPlus(selectionHeader) && selectionHeader.StartsWith("    // P5-32: jurisdiction_resolve with the selection arguments", StringComparison.Ordinal)
+                CheckP550(oracle16.Contains("plus sign", StringComparison.Ordinal) && NoPlus(oracle16) && oracle16.Contains("P5-48: ", StringComparison.Ordinal)
+                    && oracle16.Contains("P5-50: ", StringComparison.Ordinal) && oracle16.Contains("u002B", StringComparison.Ordinal),
+                    "tests/cli/SkillListTests.cs oracle 16 names the plus sign with no literal plus and carries a P5-48 and a P5-50 sentence | " + Short(oracle16));
+                CheckP550(NoPlus(selectionHeader) && selectionHeader.StartsWith("    // P5-32: jurisdiction_resolve with the selection arguments", StringComparison.Ordinal)
                     && selectionHeader.Contains("System.Text.Json message", StringComparison.Ordinal),
-                    "P5-50: the P5-32 Selection header in tests/mcp/TwiceReadToolTests.cs has no literal plus | " + Short(selectionHeader));
+                    "the P5-32 Selection header in tests/mcp/TwiceReadToolTests.cs has no literal plus | " + Short(selectionHeader));
                 var plantedOracle16 = thereSource.ReplaceLineEndings("\n").Replace("//  16. P5-34 ambiguous,", "//  16. P5-34 (" + "+" + ") ambiguous,", StringComparison.Ordinal);
                 var plantedSelection = hereSource.ReplaceLineEndings("\n").Replace("    // P5-32: jurisdiction_resolve with the selection arguments", "    // P5-32: jurisdiction_resolve (" + "+" + ") with the selection arguments", StringComparison.Ordinal);
-                Check(plantedOracle16 != thereSource.ReplaceLineEndings("\n") && Oracle16Of(plantedOracle16).Length > 0 && !NoPlus(Oracle16Of(plantedOracle16))
+                CheckP550(plantedOracle16 != thereSource.ReplaceLineEndings("\n") && Oracle16Of(plantedOracle16).Length > 0 && !NoPlus(Oracle16Of(plantedOracle16))
                     && plantedSelection != hereSource.ReplaceLineEndings("\n") && SelectionHeaderOf(plantedSelection).Length > 0 && !NoPlus(SelectionHeaderOf(plantedSelection)),
-                    "P5-50 self-test: a plus sign planted in tests/cli/SkillListTests.cs oracle 16 or in the P5-32 Selection header fails the no-literal-plus rule");
+                    "self-test: a plus sign planted in tests/cli/SkillListTests.cs oracle 16 or in the P5-32 Selection header fails the no-literal-plus rule");
             }
             // P5-50: section 16's zero-timeout stderr bound is a named constant with its reason; ChildGone takes its exit
             // reader as an argument so its exception mapping (a Win32Exception read as not gone) is self-tested with planted
@@ -853,20 +857,20 @@ internal static class TwiceReadToolTests
                 var reasonFirst = boundAt;
                 while (reasonFirst > 0 && lines[reasonFirst - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) reasonFirst--;
                 var reason = boundAt < 0 ? "" : string.Join("\n", lines[reasonFirst..boundAt]);
-                Check(boundAt >= 0 && reason.Contains("StderrBoundChars", StringComparison.Ordinal) && reason.Contains("REASON (stated, P5-50)", StringComparison.Ordinal)
+                CheckP550(boundAt >= 0 && reason.Contains("StderrBoundChars", StringComparison.Ordinal) && reason.Contains("REASON (stated, P5-50)", StringComparison.Ordinal)
                     && cli.Contains("killed.ErrChars <= StderrBoundChars", StringComparison.Ordinal) && !cli.Contains("ErrChars <= 4096", StringComparison.Ordinal),
-                    "P5-50: SkillListTests.cs section 16's zero-timeout stderr bound is the named constant StderrBoundChars (4096) with its stated reason, used by the check | " + Short(reason));
+                    "SkillListTests.cs section 16's zero-timeout stderr bound is the named constant StderrBoundChars (4096) with its stated reason, used by the check | " + Short(reason));
                 var childGone = DeadlineSourceScan.MemberBody(cli, "ChildGone(int pid, Func<int, bool> hasExited, out string seen)", raw: true) ?? "";
-                Check(childGone.Contains("Win32Exception", StringComparison.Ordinal) && !childGone.Contains("Process.GetProcessById", StringComparison.Ordinal)
+                CheckP550(childGone.Contains("Win32Exception", StringComparison.Ordinal) && !childGone.Contains("Process.GetProcessById", StringComparison.Ordinal)
                     && cli.Contains("\"P5-50: ChildGone reads a Win32Exception from the exit reader as not gone", StringComparison.Ordinal)
                     && cli.Contains("\"P5-50: ChildGone on this test's own live process id is not gone", StringComparison.Ordinal),
-                    "P5-50: SkillListTests.cs ChildGone takes its exit reader as an argument and its Win32Exception-as-not-gone mapping is self-tested (planted readers and the own live process) | ChildGone " + Short(childGone));
-                Check(cli.Contains("Console.WriteLine(\"::" + "notice::skill-list P5-50 section 16 probe records on \"", StringComparison.Ordinal)
+                    "SkillListTests.cs ChildGone takes its exit reader as an argument and its Win32Exception-as-not-gone mapping is self-tested (planted readers and the own live process) | ChildGone " + Short(childGone));
+                CheckP550(cli.Contains("Console.WriteLine(\"::" + "notice::skill-list P5-50 section 16 probe records on \"", StringComparison.Ordinal)
                     && cli.Contains("drainedReal.Sightings", StringComparison.Ordinal) && cli.Contains("drainedEarly.Sightings", StringComparison.Ordinal),
-                    "P5-50: SkillListTests.cs section 16 prints the PipeProbe sightings (Drain and mutant) as one notice line on each OS");
+                    "SkillListTests.cs section 16 prints the PipeProbe sightings (Drain and mutant) as one notice line on each OS");
                 var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
-                Check(probe.Contains("FLAKE HISTORY (P5-50)", StringComparison.Ordinal) && probe.Contains("46587357811", StringComparison.Ordinal),
-                    "P5-50: the PipeProbe comment notes the flake history since P5-48 (no rerun needed) with run ids | PipeProbe " + Short(probe));
+                CheckP550(probe.Contains("FLAKE HISTORY (P5-50)", StringComparison.Ordinal) && probe.Contains("46587357811", StringComparison.Ordinal),
+                    "the PipeProbe comment notes the flake history since P5-48 (no rerun needed) with run ids | PipeProbe " + Short(probe));
             }
             // P5-52: section 16's probe follow-ups. Every run id of the PipeProbe FLAKE HISTORY comment is pinned here, in
             // order, and the comment says so; the planted-reader ChildGone self-tests pass the named constant PlantedPid
@@ -905,7 +909,7 @@ internal static class TwiceReadToolTests
                 {
                     var oracleAt = cli.IndexOf("\n//  16. P5-34 ", StringComparison.Ordinal);
                     var oracleEnd = oracleAt < 0 ? -1 : cli.IndexOf("\n//  17. P5-35 ", oracleAt, StringComparison.Ordinal);
-                    return oracleAt < 0 || oracleEnd < 0 ? "" : cli[oracleAt..oracleEnd];
+                    return oracleAt < 0 || oracleEnd < 0 ? "" : Words(cli[oracleAt..oracleEnd]); // P5-68: whitespace collapsed
                 }
                 static bool OraclePinned(string cli) =>
                     OracleOf(cli) is var oracle && oracle.Contains("P5-52: ", StringComparison.Ordinal) && oracle.Contains("PlantedPid", StringComparison.Ordinal);
@@ -940,12 +944,8 @@ internal static class TwiceReadToolTests
                 // id 0 the Win32Exception is .NET's own access-denied (not an OS refusal), the Unix reason is labelled
                 // reasoned and cites the runtime source, and the Windows candidate scan is bounded by the named
                 // RealScanBound.
-                static string RealProbeCommentOf(string cliText)
-                {
-                    var commentAt = cliText.IndexOf("// P5-52: the real-process Win32Exception path.", StringComparison.Ordinal);
-                    var commentEnd = commentAt < 0 ? -1 : cliText.IndexOf("const int IdlePid = 0;", commentAt, StringComparison.Ordinal);
-                    return commentAt < 0 || commentEnd < 0 ? "" : cliText[commentAt..commentEnd];
-                }
+                // P5-68: read with whitespace collapsed (Words over RealProbeRawOf, both in the P5-68 part below).
+                static string RealProbeCommentOf(string cliText) => Words(RealProbeRawOf(cliText));
                 // P5-64: the REASONED sentence's own span, from its label to the first full stop after it (the file
                 // name's own dots are not followed by a space or a line end).
                 static string ReasonedSentenceOf(string comment)
@@ -1180,11 +1180,12 @@ internal static class TwiceReadToolTests
                 // block starts a Check call (P5-66: read on that region, as the messages no longer carry a P5 tag).
                 // HereP564Problems (P5-66: moved there from HereP562Problems) reads every 'var <name> = new (' declaration
                 // from the P5-58 comment to the P5-46 block: a name other than pins, pinAnchors, p560Plants, p562Plants,
-                // p564Plants and p566Plants is a second plant list.
+                // p564Plants, p566Plants and p568Plants is a second plant list.
                 // LIMIT (stated): both are declaration-text reads; a list built with new[] { }, kept in a field or returned
-                // by a helper, and a Check call whose condition spans more than one line, are not read. Every comment line
-                // from the P5-58 comment to the P5-46 block is at most 125 columns. Planted copies: each is flagged by its
-                // own problems (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                // by a helper is not read. P5-68: a Check call is read at the line that starts it, whatever lines its
+                // condition spans; one that does not start its line (after other code there) is not read. Every comment
+                // line from the P5-58 comment to the P5-46 block is at most 125 columns. Planted copies: each is flagged
+                // by its own problems (which pass on the real sources), the P5-58 and P5-60 problems still passing.
                 void CheckP564(bool condition, string name) => check(condition, "P5-64 probe follow-ups: " + name);
                 static string PlantRegionOf(string here)
                 {
@@ -1241,8 +1242,8 @@ internal static class TwiceReadToolTests
                     + "again by relay368, and oracle 16 has a P5-64 sentence | " + RealProbeP564Problems(cliSource)
                     + " | " + Short(RealProbeCommentOf(cliSource)));
                 CheckP564(HereP564Problems(hereText).Length == 0,
-                    "the P5-62 checks report under their own P5-62 prefix, no Check call names P5-62 or P5-64, and every "
-                    + "comment line from the P5-58 comment to the P5-46 block is at most 125 columns | "
+                    "the P5-62 checks report under their own P5-62 prefix, no line from the P5-58 comment to the P5-46 block starts a Check call, "
+                    + "no second plant list is declared there and every comment line there is at most 125 columns | "
                     + HereP564Problems(hereText));
                 var reasonedProblem = "the REASONED (P5-58) sentence itself does not name its runtime source "
                     + "ProcessWaitState.Unix.cs";
@@ -1301,15 +1302,15 @@ internal static class TwiceReadToolTests
                 // and P5-60 checks report under their own prefixes (CheckP552, CheckP558, CheckP560): no line from the
                 // P5-52 comment to the P5-46 block starts a Check call, and no CheckP5NN message starts with a P5 tag
                 // again (the doubled 'P5-62 probe follow-ups: P5-62:' text is one tag). Every comment line of this file is
-                // at most 125 columns (the P5-64 rule held only from the P5-58 comment to the P5-46 block). LIMIT (stated):
-                // the P5-48 and P5-50 checks above keep the inherited P5-34 prefix. Planted copies: each is flagged by its
-                // P5-66 problems (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                // at most 125 columns (the P5-64 rule held only from the P5-58 comment to the P5-46 block). P5-68: the
+                // P5-48 and P5-50 checks report under CheckP548 and CheckP550 now, so no prefix limit is left. Planted
+                // copies: each is flagged by its P5-66 problems (which pass on the real sources), the P5-58 and P5-60
+                // problems still passing.
                 void CheckP566(bool condition, string name) => check(condition, "P5-66 probe follow-ups: " + name);
+                // P5-68: by brace depth (DeadlineSourceScan.MemberBody), not up to the first 16-space closing brace.
                 static string LocalBodyOf(string here, string declaration)
                 {
-                    var bodyAt = here.IndexOf(declaration, StringComparison.Ordinal);
-                    var bodyEnd = bodyAt < 0 ? -1 : here.IndexOf("\n                }\n", bodyAt, StringComparison.Ordinal);
-                    return bodyAt < 0 || bodyEnd < 0 ? "" : here[bodyAt..bodyEnd];
+                    return DeadlineSourceScan.MemberBody(here, declaration, raw: true) ?? "";
                 }
                 static string RealProbeP566Problems(string cliText)
                 {
@@ -1326,8 +1327,9 @@ internal static class TwiceReadToolTests
                 static string HereP566Problems(string here)
                 {
                     var problems = new List<string>();
-                    var p564Body = LocalBodyOf(here, "static string HereP564" + "Problems(string here)");
-                    var p562Body = LocalBodyOf(here, "static string HereP562" + "Problems(string here)");
+                    // P5-68: both bodies are read with their comments blanked, so only code can hold the problem text.
+                    var p564Body = DeadlineSourceScan.CommentsBlanked(LocalBodyOf(here, "static string HereP564" + "Problems(string here)"));
+                    var p562Body = DeadlineSourceScan.CommentsBlanked(LocalBodyOf(here, "static string HereP562" + "Problems(string here)"));
                     if (!p564Body.Contains("var plantLists = " + "new[] {", StringComparison.Ordinal))
                         problems.Add("HereP564Problems does not read the plant-list names from plantLists");
                     var secondList = "a second plant " + "list";
@@ -1486,7 +1488,7 @@ internal static class TwiceReadToolTests
                     var limit = StdoutFailureToolTests.CommentWords(here, "// P5-64: section 16's probe follow-ups after P5-62.", "void CheckP564(bool");
                     if (!limit.Contains("a Check call is read at the line " + "that starts it", StringComparison.Ordinal)
                         || limit.Contains("spans more than one " + "line", StringComparison.Ordinal))
-                        problems.Add("the P5-64 LIMIT does not say a Check call is read at the line that starts it, or still says a "
+                        problems.Add("the P5-64 LIMIT does not say that a Check call is read at its first line, or still says a "
                             + "multi-line one is not read");
                     var localBody = DeadlineSourceScan.MemberBody(here, "static string LocalBodyOf(string here, string declaration)", raw: true) ?? "";
                     if (!localBody.Contains("DeadlineSourceScan.MemberBody(here, declaration, raw: true)", StringComparison.Ordinal)
@@ -1616,16 +1618,16 @@ internal static class TwiceReadToolTests
             {
                 var cli = thereSource.ReplaceLineEndings("\n");
                 var probe = DeadlineSourceScan.MemberBody(cli, "PipeProbe(Func<Task, MemoryStream, int, (byte[] Out, bool Copied)> drain)", raw: true) ?? "";
-                Check(probe.Length > 0 && !probe.Contains("Thread.Yield(", StringComparison.Ordinal) && probe.Contains("drainer.Join(1)", StringComparison.Ordinal)
+                CheckP548(probe.Length > 0 && !probe.Contains("Thread.Yield(", StringComparison.Ordinal) && probe.Contains("drainer.Join(1)", StringComparison.Ordinal)
                     && probe.Contains("drainer.Join(SettleMilliseconds)", StringComparison.Ordinal) && probe.Contains("RISK (stated, P5-48)", StringComparison.Ordinal),
-                    "P5-48: SkillListTests.cs PipeProbe waits in bounded Join steps (no busy Thread.Yield loop), settles a WaitSleepJoin sighting before calling it blocked and states its residual risk | PipeProbe "
+                    "SkillListTests.cs PipeProbe waits in bounded Join steps (no busy Thread.Yield loop), settles a WaitSleepJoin sighting before calling it blocked and states its residual risk | PipeProbe "
                     + Short(probe));
                 var stableName = "\"P5-48: the zero-timeout case ends in one of its two outcomes with that outcome's exit code\",";
                 var exitLine = "\"P5-48: the zero-timeout case's exit code, recorded: \" + ";
                 var goneLine = "\"P5-48: after the zero-timeout case the child process is gone and its stderr was read to the end and is bounded";
-                Check(cli.Contains(stableName, StringComparison.Ordinal) && cli.Contains(exitLine, StringComparison.Ordinal) && cli.Contains(goneLine, StringComparison.Ordinal)
+                CheckP548(cli.Contains(stableName, StringComparison.Ordinal) && cli.Contains(exitLine, StringComparison.Ordinal) && cli.Contains(goneLine, StringComparison.Ordinal)
                     && cli.Contains("\"P5-46: the zero-timeout case's \" + outcome,", StringComparison.Ordinal),
-                    "P5-48: SkillListTests.cs names the zero-timeout verdict with one literal (stable across runs), records the outcome and the exit code in separate passing lines and checks the killed child is gone with its stderr bounded");
+                    "SkillListTests.cs names the zero-timeout verdict with one literal (stable across runs), records the outcome and the exit code in separate passing lines and checks the killed child is gone with its stderr bounded");
             }
             // P5-48: the comment above CliWalks states the Walks.Length > 0 coupling to StripComments and why it is kept.
             {
@@ -1634,9 +1636,9 @@ internal static class TwiceReadToolTests
                 var first = at;
                 while (first > 0 && lines[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal)) first--;
                 var comment = at < 0 ? "" : string.Join("\n", lines[first..at]);
-                Check(comment.Contains("P5-48: COUPLING (stated, kept)", StringComparison.Ordinal) && comment.Contains("Walks.Length > 0", StringComparison.Ordinal)
+                CheckP548(comment.Contains("Walks.Length > 0", StringComparison.Ordinal) && comment.Contains("P5-48: COUPLING (stated, kept)", StringComparison.Ordinal)
                     && comment.Contains("StripComments", StringComparison.Ordinal),
-                    "P5-48: the CliWalks comment states its Walks.Length > 0 coupling to StripComments and why it is kept (not relaxed to >= 0) | " + Short(comment));
+                    "the CliWalks comment states its Walks.Length > 0 coupling to StripComments and why it is kept (not relaxed to >= 0) | " + Short(comment));
             }
             // P5-38 mutant self-test: a copy of tests/cli/SkillListTests.cs whose section-16 builder grew by one line (the
             // terminating ';' moved to an added `+ "..."` line) must fail the pin, for the Sidecar and for the Manifest.
