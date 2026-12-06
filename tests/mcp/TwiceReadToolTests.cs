@@ -1220,7 +1220,7 @@ internal static class TwiceReadToolTests
                     if (inherited.Length > 0)
                         problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
                             + "P5-34 prefix: " + string.Join(" / ", inherited));
-                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants" };
+                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(region, @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
@@ -1379,7 +1379,8 @@ internal static class TwiceReadToolTests
                         "var plantLists = " + "new[] {", "var plan" + "Lists = new[] {", (c, h) => HereP566Problems(h)),
                     ("the second-plant-list problem back in HereP562Problems", true,
                         "problems.Add(\"the P5-58 realPlants are still a list of their own\");",
-                        "problems.Add(\"the P5-58 realPlants are still a list of their own\"); // a second plant " + "list",
+                        "problems.Add(\"the P5-58 realPlants are still a list of their own\");\n                    "
+                            + "problems.Add(\"a second plant " + "list is declared under another name (P5-64)\");",
                         (c, h) => HereP566Problems(h)),
                     ("a P5-52 check reporting under the inherited P5-34 prefix", true,
                         "CheckP552(" + "FlakePinned(cliSource),", "Check(" + "FlakePinned(cliSource),",
@@ -1408,6 +1409,176 @@ internal static class TwiceReadToolTests
                         && problemsOf(cliSource, hereText).Length == 0
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP566(changed && flagged,
+                        "self-test: a planted copy with " + label + " is flagged by its own problems alone (passing on "
+                        + "the real sources) | " + problemsOf(plantedCli, plantedHere)
+                        + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
+                }
+                // P5-68: section 16's probe follow-ups after P5-66. The P5-48 and P5-50 checks report under their own
+                // prefixes (CheckP548, CheckP550, declared above the P5-48 block): no line of this file starts a message
+                // literal with a P5-48 or P5-50 tag, 6 lines start a CheckP548 call and 7 a CheckP550 call, and the P5-66
+                // limit about them is gone. The HereP564Problems check name states the region rule, and the P5-64 LIMIT
+                // now reads Check calls by their first line. RealProbeCommentOf and OracleOf read their text with
+                // whitespace collapsed (Words, through StdoutFailureToolTests.CommentWords), so a reflowed copy still
+                // matches (self-test below). LIMIT (stated): the other comment readers of this gate (CommentRange and its
+                // finders, FlakeOf, PlantRegionOf, the P5-64 LIMIT read) match raw lines, not collapsed words.
+                // LocalBodyOf reads a body by brace depth (DeadlineSourceScan.MemberBody), so a nested block closing at
+                // 16 spaces no longer ends it (planted), and HereP566Problems reads the two bodies with comments blanked,
+                // so the P5-66 second-plant-list plant is a code line and a comment naming it is not read (planted).
+                // The UNREACHABLE AGAIN attempts (P5-64, P5-66) are one dated line each in SkillListTests.cs (relay,
+                // date, what answered), each followed by the next label; oracle 16 carries a P5-68 sentence. Planted
+                // copies: each is flagged by its P5-68 problems (which pass on the real sources), the P5-58 and P5-60
+                // problems still passing.
+                void CheckP568(bool condition, string name) => check(condition, "P5-68 probe follow-ups: " + name);
+                static string Words(string text) =>
+                    StdoutFailureToolTests.CommentWords("\u0001\n" + text + "\n\u0002", "\u0001", "\u0002").TrimStart('\u0001').TrimStart();
+                static string RealProbeRawOf(string cliText)
+                {
+                    var commentAt = cliText.IndexOf("// P5-52: the real-process Win32Exception path.", StringComparison.Ordinal);
+                    var commentEnd = commentAt < 0 ? -1 : cliText.IndexOf("const int IdlePid = 0;", commentAt, StringComparison.Ordinal);
+                    return commentAt < 0 || commentEnd < 0 ? "" : cliText[commentAt..commentEnd];
+                }
+                static string RealProbeP568Problems(string cliText)
+                {
+                    var problems = new List<string>();
+                    var lines = RealProbeRawOf(cliText).Split('\n');
+                    var dated = new System.Text.RegularExpressions.Regex(@"^[ ]*// UNREACHABLE AGAIN \(P5-\d\d\): relay\d+ on \d{4}-\d{2}-\d{2}: [^\n]*\.$");
+                    var labelled = new System.Text.RegularExpressions.Regex(@"^[ ]*// [A-Z][A-Z0-9 ]* \(");
+                    var attempts = Enumerable.Range(0, lines.Length)
+                        .Where(index => lines[index].Contains("UNREACHABLE AGAIN (", StringComparison.Ordinal)).ToArray();
+                    var split = attempts.Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
+                        .Select(index => lines[index].Trim()).ToArray();
+                    if (split.Length > 0)
+                        problems.Add("UNREACHABLE AGAIN attempts that are not one dated line followed by the next label: "
+                            + string.Join(" / ", split));
+                    foreach (var attempt in new[] { "(P5-64): relay368 on ", "(P5-66): relay374 on " })
+                        if (!attempts.Any(index => lines[index].Contains("UNREACHABLE AGAIN " + attempt, StringComparison.Ordinal)))
+                            problems.Add("no dated UNREACHABLE AGAIN " + attempt.TrimEnd() + " line");
+                    if (!OracleOf(cliText).Contains("P5-68: ", StringComparison.Ordinal))
+                        problems.Add("oracle 16 has no P5-68 sentence");
+                    return string.Join("; ", problems);
+                }
+                static string HereP568Problems(string here)
+                {
+                    var problems = new List<string>();
+                    var code = DeadlineSourceScan.CommentsBlanked(here);
+                    foreach (var gate in new[] { "48", "50" })
+                        if (!here.Contains("void CheckP5" + gate + "(bool condition, string name) => check(condition, \"P5-" + gate
+                            + " probe follow-ups: \" + name);", StringComparison.Ordinal))
+                            problems.Add("the P5-" + gate + " checks have no prefix of their own (CheckP5" + gate + ")");
+                    var tagged = System.Text.RegularExpressions.Regex.Matches(code, @"(?m)^[ ]*""P5-(?:48|50)(?::| self-test)[^\n]{0,60}")
+                        .Select(match => match.Value.Trim()).ToArray();
+                    if (tagged.Length > 0)
+                        problems.Add("message lines that start with a P5-48 or P5-50 tag: " + string.Join(" / ", tagged));
+                    var calls = new[] { "48", "50" }.Select(gate => System.Text.RegularExpressions.Regex
+                        .Matches(code, @"(?m)^[ ]*CheckP5" + gate + @"\(").Count).ToArray();
+                    if (calls[0] != 6 || calls[1] != 7)
+                        problems.Add("lines starting a CheckP548 or CheckP550 call: 6 and 7 expected, "
+                            + calls[0].ToString(CultureInfo.InvariantCulture) + " and " + calls[1].ToString(CultureInfo.InvariantCulture) + " found");
+                    if (Words(here).Contains("the P5-48 and P5-50 checks above keep the inherited P5-34 " + "prefix", StringComparison.Ordinal))
+                        problems.Add("the P5-66 limit (the P5-48 and P5-50 checks keep the inherited P5-34 prefix) is still stated");
+                    var callAt = here.IndexOf("CheckP564(" + "HereP564Problems(hereText).Length == 0,", StringComparison.Ordinal);
+                    var callEnd = callAt < 0 ? -1 : here.IndexOf("+ HereP564" + "Problems(hereText));", callAt, StringComparison.Ordinal);
+                    var call = callAt < 0 || callEnd < 0 ? "" : here[callAt..callEnd];
+                    if (!call.Contains("block starts a " + "Check call", StringComparison.Ordinal) || !call.Contains("second plant " + "list", StringComparison.Ordinal)
+                        || call.Contains("no Check call " + "names", StringComparison.Ordinal))
+                        problems.Add("the HereP564Problems check name does not state its region rule (no line there starts a Check call, "
+                            + "no second plant list) or still says no Check call names P5-62 or P5-64");
+                    var limit = StdoutFailureToolTests.CommentWords(here, "// P5-64: section 16's probe follow-ups after P5-62.", "void CheckP564(bool");
+                    if (!limit.Contains("a Check call is read at the line " + "that starts it", StringComparison.Ordinal)
+                        || limit.Contains("spans more than one " + "line", StringComparison.Ordinal))
+                        problems.Add("the P5-64 LIMIT does not say a Check call is read at the line that starts it, or still says a "
+                            + "multi-line one is not read");
+                    var localBody = DeadlineSourceScan.MemberBody(here, "static string LocalBodyOf(string here, string declaration)", raw: true) ?? "";
+                    if (!localBody.Contains("DeadlineSourceScan.MemberBody(here, declaration, raw: true)", StringComparison.Ordinal)
+                        || localBody.Contains("IndexOf(", StringComparison.Ordinal))
+                        problems.Add("LocalBodyOf does not read the body by brace depth (DeadlineSourceScan.MemberBody)");
+                    return string.Join("; ", problems);
+                }
+                CheckP568(HereP568Problems(hereText).Length == 0,
+                    "the P5-48 and P5-50 checks report under CheckP548 and CheckP550 (no message line starts with their tag) and the "
+                    + "P5-66 limit is gone, the HereP564Problems check name states its region rule, the P5-64 LIMIT reads Check "
+                    + "calls by their first line and LocalBodyOf reads by brace depth | " + HereP568Problems(hereText));
+                CheckP568(RealProbeP568Problems(cliSource).Length == 0,
+                    "SkillListTests.cs section 16's UNREACHABLE AGAIN attempts (P5-64 relay368, P5-66 relay374) are one dated line "
+                    + "each, followed by the next label, and oracle 16 has a P5-68 sentence | " + RealProbeP568Problems(cliSource));
+                var p568Reflows = new[]
+                {
+                    (From: "UNREACHABLE (P5-62): the dotnet/runtime " + "repository", To: "UNREACHABLE (P5-62): the dotnet/runtime\n        // repository"),
+                    (From: "HasExited was readable " + "for id 4 under", To: "HasExited was readable\n        // for id 4 under"),
+                    (From: "\n//      P5-66: relay374 " + "tried", To: " P5-66:\n//      relay374 tried"),
+                };
+                var p568Reflowed = p568Reflows.Aggregate(cliSource, (text, reflow) => text.Replace(reflow.From, reflow.To, StringComparison.Ordinal));
+                var p568ReflowProblems = string.Join(" | ", new[]
+                {
+                    RealProbeProblems(p568Reflowed), RealProbeP560Problems(p568Reflowed), RealProbeP562Problems(p568Reflowed),
+                    RealProbeP564Problems(p568Reflowed), RealProbeP566Problems(p568Reflowed), RealProbeP568Problems(p568Reflowed),
+                    OraclePinned(p568Reflowed) ? "" : "oracle 16 not pinned",
+                }.Where(problem => problem.Length > 0));
+                CheckP568(p568Reflows.All(reflow => AnchorCount(cliSource, reflow.From) == 1) && p568ReflowProblems.Length == 0,
+                    "self-test: a copy of SkillListTests.cs with the P5-62 UNREACHABLE phrase, the OBSERVED id 4 phrase and the "
+                    + "oracle 16 P5-66 tag reflowed over two lines still passes the comment pins (whitespace collapsed) | "
+                    + p568ReflowProblems);
+                var p568NestedAnchor = "                    var ownPrefix = \"void CheckP562(";
+                var p568Nested = hereText.Replace(p568NestedAnchor, "                    {\n                }\n" + p568NestedAnchor, StringComparison.Ordinal);
+                CheckP568(AnchorCount(hereText, p568NestedAnchor) == 1 && p568Nested != hereText && HereP566Problems(p568Nested).Length == 0,
+                    "self-test: a nested block closing at 16 spaces planted in HereP564Problems does not end the body LocalBodyOf "
+                    + "reads (brace depth) | " + HereP566Problems(p568Nested));
+                var p568SecondAnchor = "problems.Add(\"the P5-58 realPlants are still a list of their own\");";
+                var p568Commented = hereText.Replace(p568SecondAnchor, p568SecondAnchor + " // a second plant " + "list", StringComparison.Ordinal);
+                CheckP568(AnchorCount(hereText, p568SecondAnchor) == 1 && p568Commented != hereText && HereP566Problems(p568Commented).Length == 0,
+                    "self-test: a comment naming a second plant list in HereP562Problems is not read as that problem (comments "
+                    + "blanked; the P5-66 plant is a code line) | " + HereP566Problems(p568Commented));
+                var p568Plants =
+                    new (string Label, bool InHere, string From, string To, Func<string, string, string> Problems)[]
+                {
+                    ("a P5-48 check back under the inherited P5-34 prefix", true,
+                        "CheckP548(" + "comment.Contains(\"Walks.Length > 0\"", "Check(" + "comment.Contains(\"Walks.Length > 0\"",
+                        (c, h) => HereP568Problems(h)),
+                    ("a P5-50 message tagged again", true,
+                        "\n                    \"the PipeProbe comment notes " + "the flake history",
+                        "\n                    \"P5-" + "50: the PipeProbe comment notes the flake history",
+                        (c, h) => HereP568Problems(h)),
+                    ("the P5-66 limit on the P5-48 and P5-50 prefixes stated again", true,
+                        "                void CheckP566(" + "bool condition",
+                        "                // LIMIT (stated): the P5-48 and P5-50 checks above keep the inherited P5-34 " + "prefix.\n"
+                            + "                void CheckP566(bool condition",
+                        (c, h) => HereP568Problems(h)),
+                    ("the HereP564Problems check name saying no Check call names P5-62 or P5-64 again", true,
+                        "own P5-62 prefix, no line from the P5-58 " + "comment",
+                        "own P5-62 prefix, no Check call " + "names P5-62 or P5-64, no line from the P5-58 comment",
+                        (c, h) => HereP568Problems(h)),
+                    ("the P5-64 LIMIT saying a multi-line Check call is not read again", true,
+                        "a Check call is read at the line " + "that starts it",
+                        "a Check call whose condition spans more than one " + "line is not read",
+                        (c, h) => HereP568Problems(h)),
+                    ("LocalBodyOf back to a text search", true,
+                        "return DeadlineSourceScan.MemberBody(here, " + "declaration, raw: true) ?? \"\";",
+                        "return here[here.IndexOf(declaration, StringComparison.Ordinal)..];",
+                        (c, h) => HereP568Problems(h)),
+                    ("the relay374 attempt over two lines", false,
+                        "UNREACHABLE AGAIN (P5-66): relay374 on 2026-12-06: ",
+                        "UNREACHABLE AGAIN (P5-66): relay374 on 2026-12-06:\n        // ",
+                        (c, h) => RealProbeP568Problems(c)),
+                    ("the relay368 attempt undated", false,
+                        "relay368 on 2026-12-05: ", "relay368 tried: ", (c, h) => RealProbeP568Problems(c)),
+                    ("oracle 16 without a P5-68 sentence", false,
+                        "//      P5-68: ", "//      P5-6v: ", (c, h) => RealProbeP568Problems(c)),
+                };
+                var p568Counts = p568Plants
+                    .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
+                    .Select(plant => plant.Label).ToArray();
+                CheckP568(p568Counts.Length == 0,
+                    "every P5-68 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", p568Counts));
+                foreach (var (label, inHere, plantFrom, plantTo, problemsOf) in p568Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = problemsOf(plantedCli, plantedHere).Length > 0
+                        && problemsOf(cliSource, hereText).Length == 0
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    CheckP568(changed && flagged,
                         "self-test: a planted copy with " + label + " is flagged by its own problems alone (passing on "
                         + "the real sources) | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
