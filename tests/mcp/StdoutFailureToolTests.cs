@@ -426,9 +426,10 @@ internal static class StdoutFailureToolTests
     //      BlocksHolding reads the key as JobNames does (JobBlock with keyRead), so a plant under a quoted or
     //      commented core key is held by core's block (self-test; the as-written JobBlock, the mutant, misses it);
     //      Reach's JobBlock still reads the key as written, so both still red the reach as core (fails closed). The
-    //      P5-65 c pin reads the P5-61 b message with whitespace collapsed: a reflowed copy still matches, the
-    //      PlantLabel copy is still flagged (the exact read, the mutant, misses the reflowed copy). The P5-67 checks
-    //      sit inside the P5-65 named range (it ends at the P5-55 e check), so they are width-pinned.
+    //      P5-65 c pin reads the P5-61 b message with whitespace collapsed (through CommentWords, the one collapse
+    //      of this file, over the whole text): a reflowed copy still matches, the PlantLabel copy is still flagged
+    //      (the exact read, the mutant, misses the reflowed copy). The P5-67 checks sit inside the P5-65 named range
+    //      (it ends at the P5-55 e check), so they are width-pinned.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -1313,10 +1314,12 @@ internal static class StdoutFailureToolTests
             });
             var plantedMessage = Plant(here, "+ PlantCause(\"flow job\", plantedFlowJob, \"comment line\", plantedComment)",
                 "+ PlantLabel(\"flow job\", plantedFlowJob)");
-            // P5-67: the pin reads both texts with whitespace collapsed (runs of spaces, tabs and line breaks as one
-            // space), so a reflowed copy still matches; exact true, the self-test mutant, is the P5-65 exact read.
-            static string Collapsed(string text) => string.Join(" ", text.Split(new[] { ' ', '\t', '\n' },
-                StringSplitOptions.RemoveEmptyEntries));
+            // P5-67: the pin reads both texts with whitespace collapsed (each line trimmed, runs of spaces and line
+            // breaks as one space) through CommentWords, the one collapse of this file (P5-45 a), over the whole text
+            // between two sentinel lines (a line's leading '/' is dropped too, alike on both texts); so a reflowed
+            // copy still matches. exact true, the self-test mutant, is the P5-65 exact read.
+            static string Collapsed(string text) =>
+                CommentWords("\u0001\n" + text + "\n\u0002", "\u0001", "\u0002").TrimStart('\u0001').TrimStart();
             int P561Pins(string text, bool exact = false) =>
                 exact ? Count(text, p561Message) : Count(Collapsed(text), Collapsed(p561Message));
             Check(P561Pins(here) == 1 && plantedMessage.Length > 0 && P561Pins(plantedMessage) == 0,
