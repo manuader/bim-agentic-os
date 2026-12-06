@@ -1118,7 +1118,8 @@ internal static class StdoutFailureToolTests
             // pinned: a new wide line outside the ranges, or a wrapped one, changes it. P5-61 pinned 173 (not wrapped);
             // P5-63 wrapped the two widest (the P5-45 reach check message, 327, and the P5-47 extra-job one, 283): 171.
             // P5-65 wrapped the next three (the P5-53 shell-comment and per-block messages, 234 and 228, and the P5-51
-            // comment-line one, 223): 168.
+            // comment-line one, 223): 168. P5-67 wrapped the next two (the P5-55 plant-guard condition, 222, and the
+            // P5-54 verify.ps1 message, 218): 166.
             var hereLines = here.Split('\n');
             var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
             var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
@@ -1127,9 +1128,9 @@ internal static class StdoutFailureToolTests
                 .Where(entry => entry.Length > 125
                     && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
                 .ToArray();
-            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 168,
-                "P5-61/P5-63/P5-65: section d's lines over 125 columns outside the four P5-59 c ranges number 168 (pinned;"
-                + " 173 before the P5-63 wrapping, 171 before the P5-65 one) | ranges "
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 166,
+                "P5-61/P5-63/P5-65/P5-67: section d's lines over 125 columns outside the four P5-59 c ranges number 166"
+                + " (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the P5-67 one) | ranges "
                 + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
                     + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
                 + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
@@ -1276,12 +1277,13 @@ internal static class StdoutFailureToolTests
             });
             var plantedMessage = Plant(here, "+ PlantCause(\"flow job\", plantedFlowJob, \"comment line\", plantedComment)",
                 "+ PlantLabel(\"flow job\", plantedFlowJob)");
-            Check(Count(here, p561Message) == 1 && plantedMessage.Length > 0 && Count(plantedMessage, p561Message) == 0,
+            int P561Pins(string text) => Count(text, p561Message);
+            Check(P561Pins(here) == 1 && plantedMessage.Length > 0 && P561Pins(plantedMessage) == 0,
                 "P5-65: the P5-61 b message text is pinned (its PlantCause call; a planted copy naming the flow job"
                 + " through PlantLabel is flagged) | pinned "
-                + Count(here, p561Message).ToString(CultureInfo.InvariantCulture) + " / "
+                + P561Pins(here).ToString(CultureInfo.InvariantCulture) + " / "
                 + PlantLabel("PlantLabel message", plantedMessage) + ": "
-                + Count(plantedMessage, p561Message).ToString(CultureInfo.InvariantCulture));
+                + P561Pins(plantedMessage).ToString(CultureInfo.InvariantCulture));
 
             // P5-65 d: JobNames unquotes a key ('...' or "...") and strips a trailing comment (a '#' after a space);
             // a '#' with no space before it is no comment, so '  hash-job:#x' ends with no ':' and is not listed.
@@ -1304,6 +1306,55 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("The P5-61 b message text is pinned", StringComparison.Ordinal),
                 "P5-65: the P5-41 header states the wrapping and new count, the named P5-63/P5-65 ranges, the"
                 + " PlantCause bases, the JobNames unquoting and the P5-61 b message pin | " + Short(p541));
+
+            // P5-67 a: the widest section-d lines left outside the ranges are under 218 columns (the P5-55 plant-guard
+            // condition, 222, and the P5-54 verify.ps1 message, 218, are wrapped; P5-61 c pins the count, 166).
+            var widestOutside = wideOutside.Length == 0 ? 0 : wideOutside.Max(entry => entry.Length);
+            Check(widestOutside > 125 && widestOutside < 218,
+                "P5-67: the widest section-d line outside the four P5-59 c ranges is under 218 columns (the 222- and"
+                + " 218-column lines are wrapped) | widest " + widestOutside.ToString(CultureInfo.InvariantCulture));
+
+            // P5-67 b: JobNames reads a quoted key to its closing quote: a ' #' inside the quotes is no comment and a
+            // space inside them is part of the key; a trailing comment after the key is stripped as before.
+            const string QuotedKeys = "jobs:\n  \"hash #job\":\n  'spaced job':\n  \"spaced # both\": # c\n  'tight':#x\n"
+                + "  plain-job: # x\n";
+            var quotedRead = string.Join(",", JobNames(QuotedKeys));
+            Check(quotedRead == "hash #job,spaced job,spaced # both,plain-job",
+                "P5-67: JobNames quoted-key self-test: a ' #' inside a quoted key is no comment and a quoted key holding a"
+                + " space is listed; a '#' right after the ':' is no comment | " + quotedRead);
+
+            // P5-67 c: BlocksHolding (P5-59 a) finds a plant under a quoted or commented core key: its JobBlock reads
+            // the key as JobNames does. Reach's JobBlock still reads the key as written (P5-63 b, fails closed).
+            var underQuoted = Plant(ci, "\n  core:\n", "\n  \"core\":\n" + P551CommentLine + "\n");
+            var underCommented = Plant(ci, "\n  core:\n", "\n  core: # x\n" + P551CommentLine + "\n");
+            var heldQuoted = BlocksHolding(underQuoted, P551CommentLine);
+            var heldCommented = BlocksHolding(underCommented, P551CommentLine);
+            Check(heldQuoted == "core" && heldCommented == "core"
+                && Reach(underQuoted) == "core" && Reach(underCommented) == "core",
+                "P5-67: BlocksHolding self-test: the P5-51 comment line planted under a quoted or commented core key is"
+                + " held by core's block; Reach still reds both as core (fails closed) | "
+                + PlantCause("under quoted core", underQuoted, "ci.yml", ci) + ": " + heldQuoted + " / "
+                + PlantCause("under commented core", underCommented, "ci.yml", ci) + ": " + heldCommented);
+
+            // P5-67 d: the P5-65 c pin reads the P5-61 b message with whitespace collapsed: a reflowed copy (a line
+            // joined, a line re-indented) still matches; the PlantLabel copy is still flagged.
+            var reflowed = Plant(here, p561Message, p561Message
+                .Replace("\n                + \" / tab: \"", " + \" / tab: \"", StringComparison.Ordinal)
+                .Replace("                + PlantCause(", "                    + PlantCause(", StringComparison.Ordinal));
+            Check(reflowed.Length > 0 && P561Pins(reflowed) == 1 && P561Pins(plantedMessage) == 0,
+                "P5-67: the P5-61 b message pin reads whitespace collapsed: a reflowed copy still matches, the PlantLabel"
+                + " copy is flagged | " + PlantLabel("reflowed message", reflowed) + ": "
+                + P561Pins(reflowed).ToString(CultureInfo.InvariantCulture) + " / PlantLabel copy: "
+                + P561Pins(plantedMessage).ToString(CultureInfo.InvariantCulture));
+
+            // P5-67 e: the P5-41 header states these rules.
+            Check(p541.Contains("P5-67: the next two widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("a quoted key is read to its closing quote", StringComparison.Ordinal)
+                && p541.Contains("BlocksHolding reads the key as JobNames does", StringComparison.Ordinal)
+                && p541.Contains("whitespace collapsed", StringComparison.Ordinal),
+                "P5-67: the P5-41 header states the wrapping and new count, the quoted-key read, the key-read"
+                + " BlocksHolding and the whitespace-collapsed message pin | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
