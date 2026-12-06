@@ -2570,7 +2570,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'F4C595BFDCCC1A50C4938BC8CE5B3358270C2AAC3FAE3866284D71809812D222'; $p751ParagraphLength = 17413
+                    $p751ParagraphSha = '5FC475299620E1AA6A3A5B44BC29AC3C42315AF27BF6E3E1752D70F96A2C6E6E'; $p751ParagraphLength = 18433
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2915,7 +2915,7 @@ try {
                         # same SKIP branch is self-tested below on a planted script without the run.
                         $p781Copies = Get-P781ChildScopeCopies $p743Own
                         $p777Scope = $p781Copies.Scope
-                        Assert ($null -eq $p781Copies.Failure) "$($p781Copies.Failure)"
+                        Assert ($null -eq $p781Copies.Failure) "P7-75: the limit run of this script fails the child-scope check: $($p781Copies.Failure)"
                         # P7-77 self-test: planted copies of this script whose limit run is dot-sourced (. { }) or wrapped in an
                         # extra block inside the & scriptblock read child 0 (the second is the stated fixed-depth limit);
                         # the unchanged & copy, made the same way, reads child 1.
@@ -2925,8 +2925,9 @@ try {
                         $p781CopyCount = @($p781Copies.Copies).Count
                         $p781CopyOk = $null -ne $p781Copies.Skip -or $p781CopyCount -eq 3
                         Assert $p781CopyOk "P7-81: the child-scope copies read $p781CopyCount (want 3)"
-                        # P7-79: this loop's variable is $p777CopyCase and the planted target of the right-side using: loop
-                        # above is $p777Other, so no name is shared by the two P7-77 loops and the copy.
+                        # P7-79: this loop goes over the helper's result objects (Get-P781ChildScopeCopies' Copies, one
+                        # Label/Got/Want object per planted copy); its variable is $p777CopyCase, while the right-side using:
+                        # loop above uses $p777Case and the planted target $p777Other, so the loops share no name.
                         foreach ($p777CopyCase in $p781Copies.Copies) {
                             $p777CopySay = "P7-77 self-test: a planted copy with $($p777CopyCase.Label)"
                             $p777CopySay += " reads '$($p777CopyCase.Got)'"
@@ -3043,13 +3044,18 @@ try {
                         $p783Bare = 'Assert ($null -eq $p781Copies.Failure) "$($p781Copies.Failure)"'
                         $p783BareGot = & $p783FixedOf ([Management.Automation.Language.Parser]::ParseInput($p783Bare, [ref]$null, [ref]$null))
                         Assert ($p783BareGot -ceq '1|') "P7-83 self-test: a planted assert without fixed text reads '$p783BareGot' (want '1|')"
-                        # P7-83: the comment right above the copy loop says it goes over the helper's result objects.
-                        $p783Lines = @($p743Own -split "`r?`n")
-                        $p783LoopAt = @(for ($p783At = 0; $p783At -lt $p783Lines.Count; $p783At++) { if ($p783Lines[$p783At].Trim() -ceq 'foreach ($p777CopyCase in $p781Copies.Copies) {') { $p783At } })
+                        # P7-83: the comment right above the copy loop says it goes over the helper's result objects. It is read
+                        # from this script's comment tokens on the lines right above the one foreach over $p777CopyCase (tokens,
+                        # not a second leading-'#' line reader, which the P4-49 one-reader pin would count).
+                        $p783Tokens = $null
+                        [void][Management.Automation.Language.Parser]::ParseInput($p743Own, [ref]$p783Tokens, [ref]$null)
+                        $p783LoopAt = @($p743Ast.FindAll({ param($n) $n -is [Management.Automation.Language.ForEachStatementAst] -and $n.Variable.VariablePath.UserPath -ceq 'p777CopyCase' }, $true))
                         $p783Comment = ''
                         if ($p783LoopAt.Count -eq 1) {
-                            $p783Above = @(for ($p783At = $p783LoopAt[0] - 1; $p783At -ge 0 -and $p783Lines[$p783At].Trim().StartsWith('#'); $p783At--) { $p783Lines[$p783At].Trim().TrimStart('#').Trim() })
-                            [array]::Reverse($p783Above)
+                            $p783ByLine = @{}
+                            foreach ($p783Token in @($p783Tokens | Where-Object { $_.Kind -eq [Management.Automation.Language.TokenKind]::Comment })) { $p783ByLine[$p783Token.Extent.StartLineNumber] = $p783Token.Text }
+                            $p783Above = [Collections.Generic.List[string]]::new()
+                            for ($p783At = $p783LoopAt[0].Extent.StartLineNumber - 1; $p783ByLine.ContainsKey($p783At); $p783At--) { $p783Above.Insert(0, $p783ByLine[$p783At].TrimStart('#').Trim()) }
                             $p783Comment = $p783Above -join ' '
                         }
                         $p783CommentWant = 'this loop goes over the helper''s result objects'
