@@ -3083,10 +3083,10 @@ internal static class RepeatedEnvelopeKeyTests
             var fixedNamesGone = p1096Comment.Length > 0 && Occurrences(p1096Comment, "in loop, " + "twice") == 0
                 && Occurrences(p1096Comment, "in loop and " + "while in") == 0;
             var aliasStated = Phrase("a call through an alias " + "is not counted") == 1;
-            var wideLines = Segment(ownSource, "// P10-98: the P10-92 " + "variables are named", "var p1080Ok = " + "naive")
-                .Split('\n').Count(wideLine => wideLine.TrimEnd('\r').Length > 130);
+            var wideSegment = Segment(ownSource, "// P10-98: the P10-92 " + "variables are named", "var p1080Ok = " + "naive");
+            var wideLines = wideSegment.Split('\n').Count(wideLine => wideLine.TrimEnd('\r').Length > 130);
             var p10100Ok = literalCountGone && countedWired && grownCounted && expectedOwn && loneCaught && fixedNamesGone
-                && aliasStated && wideLines == 0;
+                && aliasStated && wideSegment.Length > 0 && wideLines == 0;
             selfTest.Add((p10100Ok ? "ok" : "FAIL") + " P10-100 the literal non-inserting count gone: " + literalCountGone
                 + " (expected True), NonInsertingCounted in P10-90 and P10-92: " + countedWired + " (expected True), on the"
                 + " plant lists grown by a non-inserting plant: " + grownCounted + " (expected True); ExpectedNonInserting"
@@ -3094,9 +3094,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " CR (MixedWrong wrong: " + string.Join(", ", loneMixedWrong) + ", expected none) left out of the expected"
                 + " names: " + loneCaught + " (expected True; expected " + string.Join(", ", loneExpected) + "); the P10-96"
                 + " comment names no fixed plants: " + fixedNamesGone + " (expected True); the alias limit stated: "
-                + aliasStated + " (expected True); P10-98/P10-100 lines over 130 columns: "
+                + aliasStated + " (expected True); P10-98/P10-100 lines (found: " + (wideSegment.Length > 0)
+                + ") over 130 columns: "
                 + wideLines.ToString(CultureInfo.InvariantCulture) + " (expected 0)");
-            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
