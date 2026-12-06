@@ -5373,14 +5373,15 @@ static class MirrorDriftLoopChecks
         // P2-72: MacStaleTagNames reads each line's string literals and drops the code between them (stated above
         // it): planted, a continuation line holding two literals around a variable joins them, so the list running
         // across both literals is read whole.
-        var spanPlant = "a(\n            \"static pin (w): a block naming P2-6" + "0\"\n            + \" or P2-6" + "1\" + x"
-            + " + \" or P2-62 is read\",\n            \"d\");\n";
-        var spanFound = MacStaleTagNames(spanPlant, MacCommentTags);
-        var spanStated = joinAbove.Contains("the code between them dropped", StringComparison.Ordinal);
-        check(spanStated && spanFound.SequenceEqual(new[] { "naming P2-6" + "0 or P2-61 or P2-62" }, StringComparer.Ordinal),
+        var literalPlant = "a(\n            \"static pin (w): a block naming P2-6" + "0\"\n"
+            + "            + \" or P2-6" + "1\" + x + \" or P2-62 is read\",\n            \"d\");\n";
+        var literalFound = MacStaleTagNames(literalPlant, MacCommentTags);
+        var literalStated = joinAbove.Contains("the code between them dropped", StringComparison.Ordinal);
+        check(literalStated
+            && literalFound.SequenceEqual(new[] { "naming P2-6" + "0 or P2-61 or P2-62" }, StringComparer.Ordinal),
             "static pin self-test (P2-72): MacStaleTagNames joins a line's string literals with the code between them"
             + " dropped; planted, a list running across two literals around a variable is read whole",
-            "stated=" + MacBool(spanStated) + " found=[" + string.Join(" ; ", spanFound) + "]");
+            "stated=" + MacBool(literalStated) + " found=[" + string.Join(" ; ", literalFound) + "]");
 
         // P2-72: the history comment above the P2-70 hole self-test is one block with no separate P2-71 sentence: the
         // raw interpolated hole reading is stated once, as code, and no stated-limit wording for it is left.
