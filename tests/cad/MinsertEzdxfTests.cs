@@ -2651,6 +2651,30 @@ internal static class MinsertEzdxfTests
                 + oldReading.ToString(CultureInfo.InvariantCulture) + "; plants through Misread " + plantsThroughHelper
                 + " (Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "); P6-75 join plant kept "
                 + p675Kept);
+            // P6-81 (P6-60..P6-79 pins only): the missed-exit statement names why no escape rule and no join were added
+            // (the guard body holds no backslash, pinned on the step and on a planted body), the P6-79 label's two-string
+            // form is stated, the P6-77 condition and failure message lines are wrapped to 125 columns at most, and the
+            // P6-79 join-plant flag, which repeated the P6-75 plant, is removed.
+            var guardFlat = Dedent(stepText);
+            var guardAt = guardFlat.IndexOf(GuardDef, StringComparison.Ordinal);
+            var guardEnd = guardAt < 0 ? -1 : guardFlat.IndexOf(GuardExit, guardAt, StringComparison.Ordinal);
+            var guardBody = guardAt < 0 || guardEnd < 0 ? "" : guardFlat[guardAt..(guardEnd + GuardExit.Length)];
+            static bool NoBackslash(string text) => text.Length > 0 && !text.Contains('\\', StringComparison.Ordinal);
+            var plantedBody = guardBody.Replace("\nexit 1", "\nexit \\\n1", StringComparison.Ordinal);
+            var bodyPlain = NoBackslash(guardBody) && !NoBackslash(plantedBody) && !NoBackslash("");
+            var sourceLines = source.Split('\n');
+            var p677At = Array.FindIndex(sourceLines, l => l.TrimStart().StartsWith("c(p677Missed.Count == 0", StringComparison.Ordinal));
+            var p679At = Array.FindIndex(sourceLines, l => l.Contains("// P6-79 (P6-77 pins " + "only)", StringComparison.Ordinal));
+            var wideP677 = p677At < 0 || p679At < p677At ? -1 : sourceLines[p677At..p679At]
+                .Count(l => l.Length > 125 && !l.TrimStart().StartsWith("\"justified: ", StringComparison.Ordinal));
+            string[] p681Prose = { "P6-81: no escape " + "rule: ", "P6-81: two-string " + "label: " };
+            var p681ProseAbsent = p681Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            var keptRemoved = Occurs(CodeLines(source), "var p675" + "Kept") == 0;
+            c(bodyPlain && wideP677 == 0 && p681ProseAbsent.Count == 0 && keptRemoved,
+                "justified: generator: P6-81 the missed-exit statement names why no escape rule or join was added (no backslash in the guard body), the P6-79 label form is stated, the P6-77 lines are wrapped, and the repeated P6-75 plant flag is removed",
+                "P6-81 guard body without backslash " + bodyPlain + "; P6-77 lines over 125 columns "
+                + wideP677.ToString(CultureInfo.InvariantCulture) + "; comments missing " + string.Join(" | ", p681ProseAbsent)
+                + "; P6-79 join-plant flag removed " + keptRemoved);
         }
         catch (Exception error)
         {
