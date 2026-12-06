@@ -979,6 +979,8 @@ internal static class InternalErrorDelegationTests
             // marker, the planted line is not read. The check reads the old P3-68 line's exact phrase, so a reworded old
             // claim (planted below) is not caught: a stated limit, pinned.
             var keysAt = AnchorInSection(fileLines, "const string KeysAnchor");
+            // P3-78: the keysAt < 0 || sectionEnd < 0 fallback (fileLines) only avoids indexing a missing line; the
+            // self-test's guard is its keysAt > sectionStart term, false when the KeysAnchor line is missing.
             var floorCopy = keysAt < 0 || sectionEnd < 0 ? fileLines : new[]
             {
                 "        // P3-72: sectionStart and WithPlantedLine are defined once, after fileLines (planted)",
@@ -990,6 +992,13 @@ internal static class InternalErrorDelegationTests
                     + "section's start marker (the walk stops at the start marker line)",
                 KeysAnchorComment(floorCopy).Text);
             selfTests++;
+            // P3-78: the comment above the floor copy names its fallback's guard (checked here).
+            var floorCopyAt = AnchorInSection(fileLines, "var floorCopy =");
+            var floorCopyComment = floorCopyAt < 0 ? "" : CommentAbove(fileLines, floorCopyAt, sectionStart);
+            Check(floorCopyComment.Contains("keysAt > sectionStart", StringComparison.Ordinal),
+                "P3-29 seam hygiene: the comment above the floor copy's [keysAt < 0] fallback names [keysAt > sectionStart] "
+                    + "as its guard",
+                floorCopyComment);
             var rewordedKeys = AboveAnchor(fileLines, "const string KeysAnchor",
                 "// P3-68: sectionStart is defined here and shared, so WithPlantedLine plants KeysNote lines");
             Check(keysComment.Ok && rewordedKeys.Length == fileLines.Length + 1 && KeysAnchorComment(rewordedKeys).Ok,
@@ -998,9 +1007,10 @@ internal static class InternalErrorDelegationTests
                 KeysAnchorComment(rewordedKeys).Text);
             selfTests++;
             // P3-74: AtMarkerNote and KeysAnchorComment share one comment-block walk (CommentAbove): CommentWalks counts the
-            // lines of this file that walk up over '//' lines with a while loop, and a planted second walk counts 2.
-            // P3-76: a for-loop walk counts too (planted below). A TakeWhile walk is not counted, a stated limit pinned
-            // below: the downward TakeWhile reads of KeysNote and CountNoteOf would otherwise count as walks.
+            // lines of this file that walk up over '//' lines with a while or for loop (P3-78: the for loop since P3-76),
+            // and a planted second walk counts 2. P3-76: a for-loop walk counts too (planted below). A TakeWhile walk is
+            // not counted, a stated limit pinned below: the downward TakeWhile reads of KeysNote and CountNoteOf would
+            // otherwise count as walks.
             static int CommentWalks(string source) =>
                 System.Text.RegularExpressions.Regex.Matches(source,
                     @"\b(?:while|for)\s*\([^\n]*\.TrimStart\(\)\.StartsWith\(""//""").Count;
@@ -1025,6 +1035,45 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene self-test: a TakeWhile comment-block walk planted in the section is not counted "
                     + "(the stated limit, 1 walk counted)",
                 CommentWalks(takeWhileWalk).ToString(CultureInfo.InvariantCulture));
+            selfTests++;
+            // P3-78: a foreach walk (its '//' test in the loop body) and a for walk whose header is written across lines
+            // are not counted either: CommentWalks reads one line from the loop keyword to the '//' test. Stated limits,
+            // pinned below (1 walk counted each).
+            var foreachWalk = string.Join("\n", WithPlantedLine("foreach (" + "var l in lines.Take(at).Reverse())\n"
+                + "            if (!l.TrimStart()" + ".StartsWith(\"//\", StringComparison.Ordinal)) break;"));
+            Check(CommentWalks(foreachWalk) == 1,
+                "P3-29 seam hygiene self-test: a foreach comment-block walk planted in the section is not counted "
+                    + "(the stated limit, 1 walk counted)",
+                CommentWalks(foreachWalk).ToString(CultureInfo.InvariantCulture));
+            selfTests++;
+            var multiLineFor = string.Join("\n", WithPlantedLine("for (" + "var f = at;\n"
+                + "                f > 0 && lines[f - 1].TrimStart()" + ".StartsWith(\"//\", StringComparison.Ordinal);\n                f--) { }"));
+            Check(CommentWalks(multiLineFor) == 1,
+                "P3-29 seam hygiene self-test: a for-loop comment-block walk whose header is written across lines, planted in "
+                    + "the section, is not counted (the stated limit, 1 walk counted)",
+                CommentWalks(multiLineFor).ToString(CultureInfo.InvariantCulture));
+            selfTests++;
+            // P3-78: the comment above CommentWalks names both loops it counts, not only the while loop (checked here,
+            // with a self-test on a copy carrying the old P3-74 wording).
+            const string CommentWalksDeclaration = "static int CommentWalks(string source)";
+            static (bool Ok, string Text) WalksComment(string[] lines)
+            {
+                var at = AnchorInSection(lines, CommentWalksDeclaration);
+                var text = at < 0 ? "" : CommentAbove(lines, at, SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start);
+                return (text.Contains("with a while or for loop", StringComparison.Ordinal)
+                    && !text.Contains("with a while loop", StringComparison.Ordinal), text);
+            }
+            var walksComment = WalksComment(fileLines);
+            Check(walksComment.Ok,
+                "P3-29 seam hygiene: the comment above [" + CommentWalksDeclaration + "] says [with a while or for loop] "
+                    + "and no longer [with a while loop]",
+                walksComment.Text);
+            var staleWalks = AboveAnchor(fileLines, CommentWalksDeclaration,
+                "// P3-74: CommentWalks counts the lines that walk up over '//' lines with a while loop.");
+            Check(staleWalks.Length == fileLines.Length + 1 && !WalksComment(staleWalks).Ok,
+                "P3-29 seam hygiene self-test: the CommentWalks comment check fails on a copy of this file with the old P3-74 "
+                    + "[with a while loop] line planted above [" + CommentWalksDeclaration + "]",
+                WalksComment(staleWalks).Text);
             selfTests++;
             static (string Text, string Problem) KeysNote(string[] lines)
             {
@@ -1133,7 +1182,9 @@ internal static class InternalErrorDelegationTests
             selfTests++;
             // P3-76: CountNoteSegment reads one 'P3-NN: ' segment of the note CountNoteOf returns (up to the next
             // 'P3-NN: '), and NamesApart reads the P3-72 segment, so the P3-74 wording check (below the count check)
-            // is not satisfied by its phrase in another segment (self-tests here).
+            // is not satisfied by its phrase in another segment (self-tests here). P3-78: its '1 SplitCallText' refusal
+            // reads the whole note again (self-tested below).
+            // P3-78: P3-76 ran red 47527752917 and green 47529379334 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1145,7 +1196,7 @@ internal static class InternalErrorDelegationTests
             static bool NamesApart(string note) => CountNoteSegment(note, "P3-72") is var segment
                 && segment.Contains("1 never-accepted AtMarker self-test and 2 SectionBounds-count self-tests "
                     + "(a second call, a two-space call)", StringComparison.Ordinal)
-                && !segment.Contains("1 SplitCallText", StringComparison.Ordinal);
+                && !note.Contains("1 SplitCallText", StringComparison.Ordinal);
             const string SegmentSample = "P3-70: plus 4 self-tests: 1241. P3-72: plus 3 self-tests: 1244. "
                 + "P3-74: plus 2 self-tests: 1246.";
             Check(CountNoteSegment(SegmentSample, "P3-72") == "P3-72: plus 3 self-tests: 1244.",
@@ -1160,6 +1211,28 @@ internal static class InternalErrorDelegationTests
                     + "P3-74 segment, not the P3-72 one",
                 CountNoteSegment(movedPhrase, "P3-72"));
             selfTests++;
+            // P3-78: NamesApart refuses '1 SplitCallText' anywhere in the whole note, not only in its P3-72 segment, and
+            // CountNoteSegment reads the first 'P3-72: ' segment of a note holding a second one (self-tests here).
+            var laterSplit = countNote + " P3-78: plus 1 SplitCallText self-test: 1.";
+            Check(countProblem.Length == 0 && !NamesApart(laterSplit),
+                "P3-29 seam hygiene self-test: the count-note wording check fails on a note holding [1 SplitCallText] after "
+                    + "its P3-72 segment (the whole note is read)",
+                laterSplit[Math.Max(0, laterSplit.Length - 120)..]);
+            selfTests++;
+            var twoTagCopy = AboveAnchor(fileLines, CountEndAnchor, "// P3-72: a planted second tag: 9999.");
+            var twoTagNote = CountNoteOf(twoTagCopy).Text;
+            Check(CountNoteSegment(countNote, "P3-72").Length > 0
+                    && twoTagNote.EndsWith("P3-72: a planted second tag: 9999.", StringComparison.Ordinal)
+                    && CountNoteSegment(twoTagNote, "P3-72") == CountNoteSegment(countNote, "P3-72") && NamesApart(twoTagNote),
+                "P3-29 seam hygiene self-test: CountNoteSegment reads the first [P3-72: ] segment of a count note holding a "
+                    + "second [P3-72: ] tag (planted at the note's end on a copy of this file)",
+                CountNoteSegment(twoTagNote, "P3-72"));
+            selfTests++;
+            const string RunsNote = "// P3-78: P3-76 ran red 47527752917 and green 47529379334";
+            Check(sectionStart >= 0 && AnchorInSection(fileLines, RunsNote) > sectionStart,
+                "P3-29 seam hygiene: the P3-29 notes cite P3-76's red run 47527752917 and green run 47529379334 (["
+                    + RunsNote + "])",
+                AnchorInSection(fileLines, RunsNote).ToString(CultureInfo.InvariantCulture));
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -1246,6 +1319,8 @@ internal static class InternalErrorDelegationTests
             // two-space call): 1244. P3-74: plus 1 KeysAnchor old-line and 1 second-walk self-tests: 1246.
             // P3-76: plus 1 split-literal and 1 line-break SectionBounds-count, 1 for-loop and 1 TakeWhile walk, 1
             // section-start-floor and 1 reworded-claim KeysAnchor, and 2 count-note segment self-tests: 1254.
+            // P3-78: plus 1 foreach and 1 multi-line for walk, 1 stale while-loop wording, 1 later-segment split-call and
+            // 1 second-P3-72-tag count-note self-tests: 1259.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1373,7 +1448,7 @@ internal static class InternalErrorDelegationTests
                 selfTests++;
             }
             Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
-                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 && selfTests == 1254,
+                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 && selfTests == 1259,
                 "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
