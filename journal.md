@@ -3086,3 +3086,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay381
 - 2026-12-06T20:53:04Z lock taken (session_014pxpsUJACdZfJenyubd3cM relay381; was FREE, relay380 released 2026-12-06T20:33:00Z)
 - 2026-12-06T22:01:19Z picked P6-83 (phase 6), P4-67 (phase 4), P10-104 (phase 10) — oldest-touched (relay378 phases 6/4/10); P6-83 over P6-84 (older); disjoint files. Workers green: P6-83 c124a8f0 (red 47700734914, green 47703176757 first attempt), P4-67 c0bfade8 (red 47701215654, green 47704130320 first attempt), P10-104 ec2a75a3 (red 47700723770, green 47702534233 first attempt). Review next.
+- 2026-12-06T22:04:02Z review (independent, read-only, all three branches): all approve, 0 blockers; trial merge onto c03b53bc clean (no shared file); nits → P6-85, P4-68, P10-106. Integration head 7397b29b (relay381-integration, docs included) pushed; waiting CI.
