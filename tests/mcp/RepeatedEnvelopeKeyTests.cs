@@ -3050,7 +3050,53 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join("/", movedCounts.Select(locationCount => locationCount.ToString(CultureInfo.InvariantCulture))) + " (expected not 1/1/1); a chained plant ("
                 + (chainIndex < 0 ? "none" : plantNames[chainIndex] + " on " + (chainBase < 0 ? "the walker" : plantNames[chainBase]))
                 + ") with a no-line-end note reads like its plant: " + chainedOk + " (expected True, inserting: " + chainedInserts + ")");
-            var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
+            // P10-100: the non-inserting count of P10-90 and P10-92 is derived from the plant texts: NonInsertingCounted
+            // holds the LF plants PlantInserts reads non-inserting equal in number to ExpectedNonInserting's names, so a
+            // new non-inserting plant needs no count edit (planted: the real plant lists grown by the no-line-end plant).
+            // P10-100: ExpectedNonInserting reads the plant texts on its own, not with MixedWrong's bare-LF test: a plant
+            // inserts no line end when its CRLF copy is its LF copy with each LF made CRLF. Planted: a CRLF copy drifted
+            // from its LF plant by a lone CR (no bare LF, so MixedWrong passes it) is left out of the expected names.
+            // P10-100: stated: the single-evaluation pin of P10-98 (derivedOnce) is textual: it counts the call spelled
+            // with the real names, so a call through an alias is not counted (a variable holding the names, say).
+            // P10-100: the P10-98 and P10-100 lines are at most 130 columns (pinned on this file's text).
+            bool NonInsertingCounted(string[] names, string[] lf, string[] crlf)
+                => ExpectedNonInserting(names, crlf).Length > 0
+                    && lf.Count(countedPlant => !PlantInserts(countedPlant)) == ExpectedNonInserting(names, crlf).Length;
+            var literalCountGone = Phrase("Count(plant => !PlantInserts(plant)) == " + "2") == 0;
+            var countedWired = Phrase("NonInsertingCounted(plant" + "Names, lfPlants, crlfPlants)") == 2;
+            var grownCounted = NonInsertingCounted(grownNames, grownLf, grownCrlf)
+                && grownLf.Count(grownPlant => !PlantInserts(grownPlant))
+                    == lfPlants.Count(realPlant => !PlantInserts(realPlant)) + 1;
+            var expectedBody = Segment(ownSource, "string[] Expected" + "NonInserting(", "bool Inserts" + "Derived(");
+            var expectedOwn = expectedBody.Length > 0 && !expectedBody.Contains("bareLf", StringComparison.Ordinal)
+                && !expectedBody.Contains("PlantInserts", StringComparison.Ordinal);
+            var loneAt = Array.FindIndex(lfPlants, lonePlant => !PlantInserts(lonePlant));
+            var loneCrlf = crlfPlants
+                .Select((loneCopy, loneIndex) => loneIndex != loneAt ? loneCopy
+                    : loneCopy.Replace("return spans;", "\rreturn spans;", StringComparison.Ordinal))
+                .ToArray();
+            var loneMixedWrong = MixedWrong(plantNames, loneCrlf, lfPlants);
+            var loneExpected = ExpectedNonInserting(plantNames, loneCrlf);
+            var loneCaught = loneAt >= 0 && loneCrlf[loneAt] != crlfPlants[loneAt] && loneMixedWrong.Count == 0
+                && !loneExpected.Contains(plantNames[loneAt]) && !NonInserting(plantNames, lfPlants).SequenceEqual(loneExpected);
+            var p1096Comment = Segment(ownSource, "// P10-96: the P10-92 " + "comment", "// P10-96: stated: " + "PlantInserts");
+            var fixedNamesGone = p1096Comment.Length > 0 && Occurrences(p1096Comment, "in loop, " + "twice") == 0
+                && Occurrences(p1096Comment, "in loop and " + "while in") == 0;
+            var aliasStated = Phrase("a call through an alias " + "is not counted") == 1;
+            var wideLines = Segment(ownSource, "// P10-98: the P10-92 " + "variables are named", "var p1080Ok = " + "naive")
+                .Split('\n').Count(wideLine => wideLine.TrimEnd('\r').Length > 130);
+            var p10100Ok = literalCountGone && countedWired && grownCounted && expectedOwn && loneCaught && fixedNamesGone
+                && aliasStated && wideLines == 0;
+            selfTest.Add((p10100Ok ? "ok" : "FAIL") + " P10-100 the literal non-inserting count gone: " + literalCountGone
+                + " (expected True), NonInsertingCounted in P10-90 and P10-92: " + countedWired + " (expected True), on the"
+                + " plant lists grown by a non-inserting plant: " + grownCounted + " (expected True); ExpectedNonInserting"
+                + " reads no bare-LF test or PlantInserts: " + expectedOwn + " (expected True), a CRLF copy drifted by a lone"
+                + " CR (MixedWrong wrong: " + string.Join(", ", loneMixedWrong) + ", expected none) left out of the expected"
+                + " names: " + loneCaught + " (expected True; expected " + string.Join(", ", loneExpected) + "); the P10-96"
+                + " comment names no fixed plants: " + fixedNamesGone + " (expected True); the alias limit stated: "
+                + aliasStated + " (expected True); P10-98/P10-100 lines over 130 columns: "
+                + wideLines.ToString(CultureInfo.InvariantCulture) + " (expected 0)");
+            var p1080Ok =naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
                 + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
@@ -3076,7 +3122,7 @@ internal static class RepeatedEnvelopeKeyTests
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok && p1092Ok
-                    && p1094Ok && p1096Ok && p1098Ok,
+                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -3108,7 +3154,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " names planted), PlantInserts' line-end reading stated (a no-line-end insert planted)"
                 + "; P10-98: the P10-92 variables renamed, the non-inserting names derived from the plant texts (a new plant"
                 + " planted), the reversed-plant wording pinned per location (moved copy planted), InsertsDerived on the real"
-                + " names once, the swap plant on no fixed index, a chained no-line-end plant | "
+                + " names once, the swap plant on no fixed index, a chained no-line-end plant"
+                + "; P10-100: the non-inserting count derived (grown plant lists planted), ExpectedNonInserting read"
+                + " on its own (lone-CR drift planted), the P10-96 comment free of fixed plant names, the alias limit"
+                + " stated, P10-98/P10-100 lines at most 130 columns | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
