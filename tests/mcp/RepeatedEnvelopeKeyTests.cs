@@ -2970,11 +2970,13 @@ internal static class RepeatedEnvelopeKeyTests
             var swapFrom = Array.FindIndex(lfPlants, swapPlant => !PlantInserts(swapPlant));
             var swapTo = Array.FindIndex(lfPlants, PlantInserts);
             var swappedNames = plantNames
-                .Select((name, swapIndex) => swapIndex == swapFrom ? plantNames[swapTo] : swapIndex == swapTo ? plantNames[swapFrom] : name)
+                .Select((name, swapIndex) => swapIndex == swapFrom ? plantNames[swapTo]
+                    : swapIndex == swapTo ? plantNames[swapFrom] : name)
                 .ToArray();
             var swappedNonInserting = NonInserting(swappedNames, lfPlants);
             var swappedPasses = InsertsDerived(swappedNames, lfPlants, expectedNonInserting);
-            var exactOk = insertsDerived && swapFrom >= 0 && swapTo >= 0 && swappedNonInserting.Length == expectedNonInserting.Length && !swappedPasses;
+            var exactOk = insertsDerived && swapFrom >= 0 && swapTo >= 0
+                && swappedNonInserting.Length == expectedNonInserting.Length && !swappedPasses;
             var noEndNote = "/* a note, no line " + "end */ ";
             var lfNoEnd = lfWalker.Replace(hoistedLine, noEndNote + hoistedLine, StringComparison.Ordinal);
             var crlfNoEnd = crlfWalker.Replace(hoistedLine, noEndNote + hoistedLine, StringComparison.Ordinal);
