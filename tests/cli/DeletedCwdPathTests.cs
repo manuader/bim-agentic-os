@@ -890,6 +890,7 @@ internal static class DeletedCwdPathTests
         PlaceholderWiring95(root, Check);
         PlaceholderWiring97(root, Check);
         PlaceholderWiring99(root, Check);
+        PlaceholderWiring101(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1168,14 +1169,9 @@ internal static class DeletedCwdPathTests
     // source, or "" when not found or not closed. P10-59: relaxed: any indentation (spaces or tabs), lowercase modifiers
     // before static, the parameter list read as Parameters51 and the opening brace on the same or a later line
     // (SelfBodySelfTest59). Stated assumptions kept: the method is static void, block-bodied (not =>), declared at the start
-    // of its line (no attribute on that line), and the first such declaration is taken.
-    static string SelfBody57(string source, string declaration)
-    {
-        var match = System.Text.RegularExpressions.Regex.Match(source, @"(?m)^[ \t]*(?:[a-z]+[ \t]+)*?static\s+void\s+" + System.Text.RegularExpressions.Regex.Escape(declaration)
-            + @"\s*\(" + Parameters51 + @"\s*\{", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        var close = match.Success ? BlockEnd45(source, match.Index + match.Length - 1) : -1;
-        return close < 0 ? "" : source[(match.Index + match.Length - 1)..(close + 1)];
-    }
+    // of its line (no attribute on that line), and the first such declaration is taken. P10-101: a void-only wrapper of
+    // SelfBody99, the one body reader (pinned by Readers101 in PlaceholderWiring101).
+    static string SelfBody57(string source, string declaration) => SelfBody99(source, declaration, "void");
 
     // P10-57: the self-reading pins share SelfSource57: each of their bodies calls it and none reads a file itself, and this
     // file's path is built once (in SelfSource57). RevitCommandDeadlineTests.cs reads this file on its own (other owner).
@@ -1190,13 +1186,14 @@ internal static class DeletedCwdPathTests
             "PlaceholderWiring71", "PlaceholderWiring77", "PlaceholderWiring79",
             "PlaceholderWiring81", "PlaceholderWiring83", "PlaceholderWiring85", "PlaceholderWiring87",
             "PlaceholderWiring89", "PlaceholderWiring91", "PlaceholderWiring93",
-            "PlaceholderWiring95", "PlaceholderWiring97", "PlaceholderWiring99" };
+            "PlaceholderWiring95", "PlaceholderWiring97", "PlaceholderWiring99", "PlaceholderWiring101" };
         var own = readers.Where(reader => SelfBody57(source, reader) is var body && (body.Length == 0 || !body.Contains("SelfSource57(root, Check", StringComparison.Ordinal)
             || body.Contains("File.Read" + "AllText(", StringComparison.Ordinal))).ToArray();
         Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57, "
             + "PlaceholderWiring71, PlaceholderWiring77, PlaceholderWiring79, PlaceholderWiring81, PlaceholderWiring83, "
             + "PlaceholderWiring85, PlaceholderWiring87, PlaceholderWiring89, PlaceholderWiring91, PlaceholderWiring93 and "
-            + "PlaceholderWiring95, PlaceholderWiring97 and PlaceholderWiring99 read this file through SelfSource57 only"),
+            + "PlaceholderWiring95, PlaceholderWiring97, PlaceholderWiring99 and PlaceholderWiring101 read this file "
+            + "through SelfSource57 only"),
             string.Join(", ", own));
         var path = "\"tests\", \"cli\", \"Deleted" + "CwdPathTests.cs\"";
         var built = System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(path)).Count;
@@ -1903,11 +1900,12 @@ internal static class DeletedCwdPathTests
     // P10-95: extended to the P10-93 paragraph (planted in PlaceholderWiring95).
     // P10-97: extended to the P10-95 paragraph (planted in PlaceholderWiring97).
     // P10-99: extended to the P10-97 paragraph (planted in PlaceholderWiring99).
+    // P10-101: extended to the P10-99 paragraph (planted in PlaceholderWiring101).
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
-            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97" };
+            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -2177,7 +2175,9 @@ internal static class DeletedCwdPathTests
 
     // P10-99: the PlaceholderWiringProblem71 header steps HeaderProblem81 reads (a line per step); each step from P10-83 on
     // has one refused misnamed header plant, so PlaceholderWiring97 counts those plants from this list.
-    static readonly string[] HeaderSteps99 = { "75", "77", "79", "81", "83", "85", "87", "89", "91", "93", "95", "97", "99" };
+    // P10-101: extended to the P10-101 line.
+    static readonly string[] HeaderSteps99 =
+        { "75", "77", "79", "81", "83", "85", "87", "89", "91", "93", "95", "97", "99", "101" };
 
     // P10-87: the code that builds the mutant a PlaceholderWiringProblem71 header line describes right before a
     // '(planted in <method>': a Contract47 body without the P10-NN refusal for 'extended to the P10-NN paragraph', the
@@ -2839,15 +2839,29 @@ internal static class DeletedCwdPathTests
             Label("PlaceholderWiring97 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
 
+    // P10-101: the return type SelfBody99 reads, as a regex: name characters (letters, digits, '_', '.', '?', '[' and
+    // ']'), generic argument lists (balanced angle brackets) and tuples (balanced parentheses), spaces allowed inside
+    // those two, on one line; so string[], string?, bool, void, (string Name, int Count) and Dictionary<string, int> are
+    // read (the P10-99 pattern took no space or parenthesis, so it read neither of the last two). Stated limit: a
+    // pointer or function pointer return type is not read.
+    const string ReturnType101 = @"(?:[\w.?\[\]]|<(?>[^<>\n]|<(?<g>)|>(?<-g>))*(?(g)(?!))>"
+        + @"|\((?>[^()\n]|\((?<t>)|\)(?<-t>))*(?(t)(?!))\))+";
+
     // P10-99: SelfBody57 for a static method of any return type (string[], string?, bool, void and so on): the body from
     // its opening brace through its closing one (read by BlockEnd45), or "" when not found or not closed. Stated
     // assumptions as SelfBody57's otherwise: block-bodied, declared at the start of its line, the first such declaration
-    // is taken (an expression-bodied overload before it is skipped).
-    static string SelfBody99(string source, string declaration)
+    // is taken (an expression-bodied overload before it is skipped). P10-101: any return type is read as ReturnType101
+    // (a tuple and a generic with a space are planted in PlaceholderWiring101), and this is the one body reader:
+    // SelfBody57 is its void-only wrapper (Readers101).
+    static string SelfBody99(string source, string declaration) => SelfBody99(source, declaration, ReturnType101);
+
+    // P10-101: the one body reader, shared by SelfBody57 (returnType "void") and SelfBody99 (ReturnType101): returnType
+    // is a regex for the return type, read between 'static' and the method name.
+    static string SelfBody99(string source, string declaration, string returnType)
     {
-        var match = System.Text.RegularExpressions.Regex.Match(source, @"(?m)^[ \t]*(?:[a-z]+[ \t]+)*?static\s+[\w.?<>\[\],]+\s+"
-            + System.Text.RegularExpressions.Regex.Escape(declaration) + @"\s*\(" + Parameters51 + @"\s*\{",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var match = System.Text.RegularExpressions.Regex.Match(source, @"(?m)^[ \t]*(?:[a-z]+[ \t]+)*?static\s+(?:"
+            + returnType + @")\s+" + System.Text.RegularExpressions.Regex.Escape(declaration) + @"\s*\(" + Parameters51
+            + @"\s*\{", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         var close = match.Success ? BlockEnd45(source, match.Index + match.Length - 1) : -1;
         return close < 0 ? "" : source[(match.Index + match.Length - 1)..(close + 1)];
     }
@@ -2855,24 +2869,52 @@ internal static class DeletedCwdPathTests
     // P10-99: the window code names left in a method body's code (its lines without whole-line // comments): the names
     // the PlaceholderWiring87 width window and its PlaceholderWiring91 anchor check used (endPrefix, endAt, anchorAt,
     // end87) and a 125-column width test; empty when none is left.
+    // P10-101: also the window shapes under any names (a window rebuilt as stop and text is planted in
+    // PlaceholderWiring101): a source anchor (source.IndexOf or source.LastIndexOf), a source range slice (source[a..b])
+    // and a '.Length > 125' width test on any name (it replaces the fixed 'line.Length > 125'). Stated scope: a window
+    // cut from another variable than source is found by its width test only.
     static string[] WindowCode99(string body)
     {
-        var code = string.Join("\n", body.Split('\n').Where(text => !text.TrimStart().StartsWith("//", StringComparison.Ordinal)));
-        return new[] { "endPrefix", "endAt", "anchorAt", "end87", "line.Length > 125" }
+        var code = string.Join("\n", body.Split('\n')
+            .Where(text => !text.TrimStart().StartsWith("//", StringComparison.Ordinal)));
+        var names = new[] { "endPrefix", "endAt", "anchorAt", "end87" }
             .Where(name => System.Text.RegularExpressions.Regex.IsMatch(code,
-                @"(?<![\w.])" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?!\w)")).ToArray();
+                @"(?<![\w.])" + System.Text.RegularExpressions.Regex.Escape(name) + @"(?!\w)"));
+        var shapes = new (string Name, string Pattern)[]
+        {
+            ("a source anchor", @"(?<![\w.])source\.(?:Last)?IndexOf\("),
+            ("a source slice", @"(?<![\w.])source\[[^\]\n]*\.\."),
+            ("a 125-column width test", @"\.Length\s*>\s*125(?!\d)"),
+        };
+        return names.Concat(shapes.Where(shape => System.Text.RegularExpressions.Regex.IsMatch(code, shape.Pattern))
+            .Select(shape => shape.Name)).ToArray();
     }
 
     // P10-99: null when the PlaceholderWiring91 body states its removed checks in one comment block (one 'removed' and
     // one 'reads every P10_41 comment line'), else the counts (P10-97 left two adjacent blocks, each saying both).
+    // P10-101: read in comment runs (consecutive whole-line // comment lines, their text joined by spaces), not over the
+    // whole body, so an identifier or literal holding 'removed' is not counted (planted in PlaceholderWiring101): one
+    // run says either phrase, and it says each of them once.
     static string? Removed99(string w91)
     {
-        int Count(string what) => System.Text.RegularExpressions.Regex.Matches(w91, System.Text.RegularExpressions.Regex.Escape(what)).Count;
-        var removed = Count("removed");
-        var reads = Count("reads every P10_41 comment line");
-        return w91.Length == 0 ? "PlaceholderWiring91 body not found" : removed == 1 && reads == 1 ? null
-            : "removed: " + removed.ToString(CultureInfo.InvariantCulture) + ", reads every P10_41 comment line: "
-                + reads.ToString(CultureInfo.InvariantCulture);
+        if (w91.Length == 0) return "PlaceholderWiring91 body not found";
+        var runs = new List<string>();
+        var run = new List<string>();
+        foreach (var line in w91.Split('\n').Append(""))
+        {
+            var text = line.TrimStart();
+            if (text.StartsWith("//", StringComparison.Ordinal)) { run.Add(text[2..].Trim()); continue; }
+            if (run.Count > 0) runs.Add(string.Join(" ", run));
+            run.Clear();
+        }
+        int Count(string text, string what) => System.Text.RegularExpressions.Regex.Matches(text,
+            System.Text.RegularExpressions.Regex.Escape(what)).Count;
+        const string Reads = "reads every P10_41 comment line";
+        var saying = runs.Where(text => Count(text, "removed") + Count(text, Reads) > 0).ToArray();
+        return saying.Length == 1 && Count(saying[0], "removed") == 1 && Count(saying[0], Reads) == 1 ? null
+            : "comment runs saying either: " + saying.Length.ToString(CultureInfo.InvariantCulture) + "; removed: "
+                + saying.Sum(text => Count(text, "removed")).ToString(CultureInfo.InvariantCulture) + ", " + Reads + ": "
+                + saying.Sum(text => Count(text, Reads)).ToString(CultureInfo.InvariantCulture);
     }
 
     // P10-99: source pins over this file's placeholder wiring (read through SelfSource57, SelfBody57 and SelfBody99): the
@@ -2906,12 +2948,14 @@ internal static class DeletedCwdPathTests
         Check(w91.Length > 0 && WindowCode99(w91).Length == 0,
             Label("no window code is left in PlaceholderWiring91 (WindowCode99)"),
             w91.Length == 0 ? "PlaceholderWiring91 body not found" : string.Join(", ", WindowCode99(w91)));
-        var window = InBody("PlaceholderWiring91", "        var endAt = w85.IndexOf(" + Q + "x" + Q + ", StringComparison.Ordinal);");
+        var window = InBody("PlaceholderWiring91",
+            "        var endAt = w85.IndexOf(" + Q + "x" + Q + ", StringComparison.Ordinal);");
         var commented = InBody("PlaceholderWiring91", "        // endAt, anchorAt and end87 were the window names.");
-        Check(window != source && WindowCode99(SelfBody57(window, "PlaceholderWiring91")).Contains("endAt", StringComparer.Ordinal)
+        var codeNames = WindowCode99(SelfBody57(window, "PlaceholderWiring91"));
+        Check(window != source && codeNames.Contains("endAt", StringComparer.Ordinal)
             && commented != source && WindowCode99(SelfBody57(commented, "PlaceholderWiring91")).Length == 0,
             Label("a planted endAt in PlaceholderWiring91 is found by WindowCode99 (one in a comment is not)"),
-            window == source || commented == source ? "not planted" : string.Join(", ", WindowCode99(SelfBody57(window, "PlaceholderWiring91"))));
+            window == source || commented == source ? "not planted" : string.Join(", ", codeNames));
         // PlaceholderWiring97 reads the Window95 body through SelfBody99, not as plain text to the next closing brace.
         var w97 = SelfBody57(source, "PlaceholderWiring97");
         Check(w97.Contains("SelfBody99(source, " + Q + "Window95" + Q + ")", StringComparison.Ordinal)
@@ -2921,24 +2965,161 @@ internal static class DeletedCwdPathTests
         var w95 = SelfBody99(source, "Window95");
         var looped = w95.Length == 0 ? source
             : source.Replace(w95, "{\n        _ = source.LastIndexOf('x', 0);" + w95[1..], StringComparison.Ordinal);
+        // P10-101: the end of a non-void body is read through a planted Nested101 method with nested braces (and braces
+        // in a string and a char literal), read whole, and Orphans95 is read up to the blank line after it (P10-99
+        // compared it with its literal last line).
+        var nested = "{\n        if (source.Length > 0) { return new[] { " + Q + "}" + Q + " }; }\n"
+            + "        return new[] { '{'.ToString() };\n    }";
+        var withNested = source + "\n    static string[] Nested101(string source)\n    " + nested + "\n";
+        var o95 = SelfBody99(source, "Orphans95");
+        var o95At = o95.Length == 0 ? -1 : source.IndexOf(o95, StringComparison.Ordinal);
         Check(w95.StartsWith("{", StringComparison.Ordinal) && w95.Contains("Header55(source, ", StringComparison.Ordinal)
-            && SelfBody99(source, "PlaceholderWiring97") == w97 && SelfBody99(source, "Orphans95").EndsWith("return found.ToArray();\n    }", StringComparison.Ordinal)
+            && SelfBody99(source, "PlaceholderWiring97") == w97 && SelfBody99(withNested, "Nested101") == nested
+            && o95At >= 0 && source[(o95At + o95.Length)..].StartsWith("\n\n    ", StringComparison.Ordinal)
             && looped != source && SelfBody99(looped, "Window95").Contains("LastIndexOf(", StringComparison.Ordinal),
-            Label("SelfBody99 reads non-void bodies (Window95, Orphans95) and void ones as SelfBody57; a planted loop is read"),
+            Label("SelfBody99 reads non-void bodies (Window95, Orphans95) and void ones as SelfBody57; a planted loop "
+                + "is read"),
             w95.Length == 0 ? "Window95 body not found" : looped == source ? "not planted" : "");
         // The PlaceholderWiring97 misnamed-plant count comes from HeaderSteps99 (the steps from P10-83 on), not a literal.
-        Check(!w97.Contains("compared == " + "8", StringComparison.Ordinal) && w97.Contains("HeaderSteps99", StringComparison.Ordinal),
+        Check(!w97.Contains("compared == " + "8", StringComparison.Ordinal)
+            && w97.Contains("HeaderSteps99", StringComparison.Ordinal),
             Label("the PlaceholderWiring97 misnamed-plant count is derived from HeaderSteps99, not a hand-raised literal"),
             w97.Length == 0 ? "PlaceholderWiring97 body not found" : "");
         // The two adjacent PlaceholderWiring91 removal comment blocks are merged into one (Removed99, planted).
         Check(Removed99(w91) is null, Label("the PlaceholderWiring91 removal comments are one block"), Removed99(w91) ?? "");
-        var split = InBody("PlaceholderWiring91", "        // The width pin was removed by P10-95: Wide95 reads every P10_41 comment line.");
+        var split = InBody("PlaceholderWiring91",
+            "        // The width pin was removed by P10-95: Wide95 reads every P10_41 comment line.");
         Check(split != source && Removed99(SelfBody57(split, "PlaceholderWiring91")) is not null,
             Label("a planted second removal comment block in PlaceholderWiring91 is refused"),
             split == source ? "not planted" : "accepted");
         var p41 = SelfBody57(source, "P10_41");
         Check(p41.Contains("PlaceholderWiring99(root, Check);", StringComparison.Ordinal),
             Label("PlaceholderWiring99 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
+    }
+
+    // P10-101: null when this file holds one body reader (one BlockEnd45 read of a declaration match, in the SelfBody99
+    // overload that takes the return type) and SelfBody57 is its void-only wrapper, else what is wrong (P10-99 left two
+    // copies of that reader, SelfBody57 and SelfBody99).
+    static string? Readers101(string source)
+    {
+        var read = System.Text.RegularExpressions.Regex.Escape("BlockEnd45(source, match.Index" + " + match.Length - 1)");
+        var copies = System.Text.RegularExpressions.Regex.Matches(source, read).Count;
+        var in99 = System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "SelfBody99"), read).Count;
+        var wrapper = source.Contains("\n    static string SelfBody57(string source, string declaration) => "
+            + "SelfBody99(source, declaration, " + Q + "void" + Q + ");\n", StringComparison.Ordinal);
+        return copies == 1 && in99 == 1 && wrapper ? null
+            : "body reads: " + copies.ToString(CultureInfo.InvariantCulture) + " in the file, "
+                + in99.ToString(CultureInfo.InvariantCulture) + " in SelfBody99"
+                + (wrapper ? "" : "; SelfBody57 is not the void-only wrapper of SelfBody99");
+    }
+
+    // P10-101: the lengths of the lines (code and comments) over 125 columns in what P10-99 and P10-101 added, each read
+    // from the first line of its header comment through its end: HeaderSteps99, ReturnType101, SelfBody99 (both
+    // overloads), WindowCode99, Removed99, PlaceholderWiring99, Readers101, Wide101 and PlaceholderWiring101, plus the
+    // Contract47 lines from its P10-99 comment to the end of its body; or the members not found. Stated reach: other
+    // code lines of the file are not read (Wide95 reads the P10_41 comment lines only).
+    static string[] Wide101(string source)
+    {
+        var lines = new List<string>();
+        var missing = new List<string>();
+        var members = new (string Declaration, string Name)[]
+        {
+            ("static readonly string[] HeaderSteps99", ""), ("const string ReturnType101", ""),
+            ("static string SelfBody99(", "SelfBody99"), ("static string[] WindowCode99(", "WindowCode99"),
+            ("static string? Removed99(", "Removed99"), ("static void PlaceholderWiring99(", "PlaceholderWiring99"),
+            ("static string? Readers101(", "Readers101"), ("static string[] Wide101(", "Wide101"),
+            ("static void PlaceholderWiring101(", "PlaceholderWiring101"),
+        };
+        foreach (var (declaration, name) in members)
+        {
+            _ = Header55(source, declaration, out var at);
+            var body = name.Length == 0 || at < 0 ? "" : SelfBody99(source, name);
+            var bodyAt = body.Length == 0 ? -1 : source.IndexOf(body, at, StringComparison.Ordinal);
+            var semicolon = at < 0 ? -1 : source.IndexOf(";\n", at + 1, StringComparison.Ordinal);
+            var end = name.Length == 0 ? (semicolon < 0 ? -1 : semicolon + 1) : bodyAt < 0 ? -1 : bodyAt + body.Length;
+            if (at < 0 || end < 0) missing.Add(declaration);
+            else lines.AddRange(source[at..end].Split('\n'));
+        }
+        var contract = SelfBody57(source, "Contract47").Split('\n');
+        var from = Array.FindIndex(contract,
+            line => line.TrimStart().StartsWith("// P10-99: the P10-97 paragraph cites", StringComparison.Ordinal));
+        if (from < 0) missing.Add("the Contract47 P10-99 comment");
+        else lines.AddRange(contract[from..]);
+        return missing.Count > 0 ? new[] { "not found: " + string.Join(", ", missing) }
+            : lines.Where(line => line.Length > 125)
+                .Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+    }
+
+    // P10-101: source pins over this file's placeholder wiring (read through SelfSource57, SelfBody57 and SelfBody99): the
+    // refusal list covers the P10-99 paragraph, one body reader is left (Readers101: SelfBody57 is the void-only wrapper
+    // of SelfBody99), SelfBody99 reads a tuple and a generic return type with a space, Removed99 reads comment runs,
+    // WindowCode99 finds a window rebuilt under new names, the PlaceholderWiring99 end check reads a nested-brace plant,
+    // and the P10-99 and P10-101 lines are at most 125 columns (Wide101); each with a planted mutant.
+    static void PlaceholderWiring101(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-101 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring101")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        var unlisted = contract.Replace(" && !BoardPlaceholder69(p99),", ",", StringComparison.Ordinal);
+        Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,
+            Label("PlaceholderWiringProblem71 covers the P10-99 paragraph: a Contract47 body without it is refused"),
+            unlisted == contract ? "not planted" : "accepted");
+        var misnamed = source.Replace("extended to the P10-99 paragraph (planted in PlaceholderWiring" + "101)",
+            "extended to the P10-99 paragraph (planted in PlaceholderWiring" + "99)", StringComparison.Ordinal);
+        Check(misnamed != source && HeaderProblem81(misnamed) != HeaderProblem81(source),
+            Label("the header P10-101 line is covered: naming PlaceholderWiring99 for the P10-99 coverage plant is refused"),
+            misnamed == source ? "not planted" : "accepted");
+        string InBody(string name, string text) => SelfBody57(source, name) is { Length: > 0 } body
+            ? source.Replace(body, "{\n" + text + body[1..], StringComparison.Ordinal) : source;
+        // One body reader: SelfBody57 is the void-only wrapper of SelfBody99 (P10-99 left two copies); a copy is refused.
+        Check(Readers101(source) is null,
+            Label("one body reader is left: SelfBody57 is the void-only wrapper of SelfBody99"), Readers101(source) ?? "");
+        var copy = source + "\n    static int Copy101(string source, System.Text.RegularExpressions.Match match) => "
+            + "BlockEnd45(source, match.Index" + " + match.Length - 1);\n";
+        Check(Readers101(copy) is not null, Label("a planted second body reader is refused"), "accepted");
+        // SelfBody99 reads any return type: a tuple and a generic with a space (planted); SelfBody57 reads void only.
+        var tuple = "{\n        return (" + Q + "a" + Q + ", 1);\n    }";
+        var generic = "{\n        return new Dictionary<string, int>();\n    }";
+        var typed = source + "\n    static (string Name, int Count) Tuple101(string source)\n    " + tuple
+            + "\n    static Dictionary<string, int> Generic101(string source)\n    " + generic + "\n";
+        Check(SelfBody99(typed, "Tuple101") == tuple && SelfBody99(typed, "Generic101") == generic
+            && SelfBody57(typed, "Tuple101").Length == 0 && SelfBody57(typed, "Generic101").Length == 0,
+            Label("SelfBody99 reads a planted tuple and generic-with-space return type; SelfBody57 reads void only"),
+            "tuple: '" + SelfBody99(typed, "Tuple101") + "', generic: '" + SelfBody99(typed, "Generic101") + "'");
+        // Removed99 reads comment runs: an identifier holding 'removed' is not counted, a second comment run is.
+        var named = InBody("PlaceholderWiring91", "        var removedChecks = 0;");
+        var again = InBody("PlaceholderWiring91", "        // The window was removed again.");
+        Check(named != source && Removed99(SelfBody57(named, "PlaceholderWiring91")) is null
+            && again != source && Removed99(SelfBody57(again, "PlaceholderWiring91")) is not null,
+            Label("Removed99 reads comment runs: a planted removedChecks identifier is not counted, a second run is"),
+            named == source || again == source ? "not planted" : Removed99(SelfBody57(named, "PlaceholderWiring91")) ?? "");
+        // WindowCode99 finds a window rebuilt under new names: a source anchor, a source slice and a width test.
+        var renamed = InBody("PlaceholderWiring91",
+            "        var stop = source.IndexOf(" + Q + "x" + Q + ", StringComparison.Ordinal);\n"
+            + "        foreach (var text in source[..stop].Split('\\n')) _ = text.Length > 125;");
+        var shapes = WindowCode99(SelfBody57(renamed, "PlaceholderWiring91"));
+        var expected = new[] { "a source anchor", "a source slice", "a 125-column width test" };
+        Check(renamed != source && shapes.SequenceEqual(expected, StringComparer.Ordinal),
+            Label("a window rebuilt under new names in PlaceholderWiring91 is found by WindowCode99"),
+            renamed == source ? "not planted" : string.Join(", ", shapes));
+        // The PlaceholderWiring99 end check of a non-void body reads a nested-brace plant, not the Orphans95 last line.
+        var w99 = SelfBody57(source, "PlaceholderWiring99");
+        Check(w99.Contains("Nested101", StringComparison.Ordinal)
+            && !w99.Contains(".EndsWith(" + Q + "return found", StringComparison.Ordinal),
+            Label("the PlaceholderWiring99 end check reads a nested-brace plant, not the Orphans95 last line"),
+            w99.Length == 0 ? "PlaceholderWiring99 body not found" : "");
+        // What P10-99 and P10-101 added is at most 125 columns (Wide101); a planted 126-column code line is found.
+        Check(Wide101(source).Length == 0, Label("the P10-99 and P10-101 lines are at most 125 columns (Wide101)"),
+            string.Join(", ", Wide101(source)));
+        var wide = InBody("PlaceholderWiring99", "        _ = " + Q + new string('x', 111) + Q + ";");
+        var fits = InBody("PlaceholderWiring99", "        _ = " + Q + new string('x', 110) + Q + ";");
+        Check(wide != source && Wide101(wide).Contains("126", StringComparer.Ordinal)
+            && Wide101(fits).SequenceEqual(Wide101(source), StringComparer.Ordinal),
+            Label("a planted 126-column code line in PlaceholderWiring99 is found by Wide101 (a 125-column one is not)"),
+            wide == source ? "not planted" : string.Join(", ", Wide101(wide)));
+        var p41 = SelfBody57(source, "P10_41");
+        Check(p41.Contains("PlaceholderWiring101(root, Check);", StringComparison.Ordinal),
+            Label("PlaceholderWiring101 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
 
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites
@@ -2981,11 +3162,13 @@ internal static class DeletedCwdPathTests
         // P10-57; P10-59 adds P10-59; P10-61 adds P10-61; P10-63 adds P10-63; P10-65 adds P10-65; P10-67 adds P10-67; P10-69
         // adds P10-69; P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79;
         // P10-81 adds P10-81; P10-83 adds P10-83; P10-85 adds P10-85; P10-87 adds P10-87; P10-89 adds P10-89; P10-91 adds
-        // P10-91; P10-93 adds P10-93; P10-95 adds P10-95; P10-97 adds P10-97; P10-99 adds P10-99).
+        // P10-91; P10-93 adds P10-93; P10-95 adds P10-95; P10-97 adds P10-97; P10-99 adds P10-99;
+        // P10-101 adds P10-101).
         Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, "
             + "P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, "
-            + "P10-81, P10-83, P10-85, P10-87, P10-89, P10-91, P10-93, P10-95, P10-97, P10-99)", StringComparison.Ordinal),
-            "P10-99 contract: the section heading lists P10-47 through P10-99",
+            + "P10-81, P10-83, P10-85, P10-87, P10-89, P10-91, P10-93, P10-95, P10-97, P10-99, P10-101)",
+            StringComparison.Ordinal),
+            "P10-101 contract: the section heading lists P10-47 through P10-101",
             section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
@@ -3283,9 +3466,27 @@ internal static class DeletedCwdPathTests
             && p99.Contains("`HeaderSteps99`", StringComparison.Ordinal)
             && p99.Contains("`Removed99`", StringComparison.Ordinal)
             && p99.Contains("red 47610674089", StringComparison.Ordinal),
-            "P10-99 contract: the P10-99 paragraph states the P10-97 green pin, the dropped offset check (WindowCode99), the "
-                + "SelfBody99 Window95 read, the HeaderSteps99 count and the merged comments, and cites red 47610674089",
+            "P10-99 contract: the P10-99 paragraph states the P10-97 green pin, the dropped offset check (WindowCode99), "
+                + "the SelfBody99 Window95 read, the HeaderSteps99 count and the merged comments, and cites red 47610674089",
             section.Length == 0 ? "section not found" : p99.Length == 0 ? "P10-99 paragraph not found" : p99);
+        // P10-101: the P10-99 paragraph cites its green run (no board placeholder in any case or wording;
+        // PlaceholderWiringProblem71 covers it).
+        Check(p99.Contains("green 47612353196", StringComparison.Ordinal) && !BoardPlaceholder69(p99),
+            "P10-101 contract: the P10-99 paragraph cites green 47612353196, not the board placeholder (any case or "
+                + "wording)",
+            section.Length == 0 ? "section not found" : p99.Length == 0 ? "P10-99 paragraph not found" : p99);
+        var p101 = Paragraph("P10-101 (test tidy");
+        Check(p101.Contains("green 47612353196", StringComparison.Ordinal)
+            && p101.Contains("`Readers101`", StringComparison.Ordinal)
+            && p101.Contains("`ReturnType101`", StringComparison.Ordinal)
+            && p101.Contains("`Removed99`", StringComparison.Ordinal)
+            && p101.Contains("`WindowCode99`", StringComparison.Ordinal)
+            && p101.Contains("`Orphans95`", StringComparison.Ordinal)
+            && p101.Contains("`Wide101`", StringComparison.Ordinal)
+            && p101.Contains("red 47652345304", StringComparison.Ordinal),
+            "P10-101 contract: the P10-101 paragraph states the P10-99 green pin, the one body reader, the return types, "
+                + "the comment-run Removed99, the renamed window, the nested-brace end check and Wide101, and cites its red",
+            section.Length == 0 ? "section not found" : p101.Length == 0 ? "P10-101 paragraph not found" : p101);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
