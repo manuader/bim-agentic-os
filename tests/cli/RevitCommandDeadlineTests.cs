@@ -3324,6 +3324,9 @@ internal static class RevitCommandDeadlineTests
     // P1-71: per-sentence parentheses, the bare '//' or '*' block split, the trailing-comment reading of directlyAbove,
     // FormatColon's verbatim and nested raw limit and the control wording are checks here and sub-checks of the tail
     // entry, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
+    // P1-74: SentenceEnd's abbreviation reading, the block-split controls, directlyAbove's line reading, the
+    // EchoFormat55 message and FormatColon's four-quote raw and verbatim ':' plants are checks here and sub-checks
+    // of the tail entry, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
     static void FormatClauseCaller(string scan, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
@@ -3340,6 +3343,8 @@ internal static class RevitCommandDeadlineTests
         }
         // P1-64: a '.' followed by whitespace or the end ends a sentence; comment lines are joined by a space, so a '.' at
         // a line end is one too.
+        // P1-74 stated limit: an abbreviation's '.' ('e.g. ') or a task id's ('P1-58. ') followed by whitespace is a
+        // sentence end too, so a label before it is not read (fail closed: flagged, planted with controls).
         static bool SentenceEnd(string comments, int k) => comments[k] == '.' && (k + 1 == comments.Length || char.IsWhiteSpace(comments[k + 1]));
         // P1-68: the comment text of each line of text (CommentChars, its markers '//', '/*', '*/' and a block line's
         // leading '*' dropped, trimmed); "" on a line without comment text (code, blank, or a bare marker). A comment
@@ -3417,6 +3422,9 @@ internal static class RevitCommandDeadlineTests
         // (CommentLines) is the last one before the FormatClauseSelfTests declaration, only code lines (the Alias55 const
         // and the EchoFormat55 class today) between them; a copy moved into, or planted first in, the CallChainSelfTests
         // body fails (planted). The pointer stays read by CommentOver, '//' lines only (stated, P1-64 plant unchanged).
+        // P1-74: intended: lines are read, not comment kinds: comment text on the line right after the block (a
+        // comment-only line or a trailing comment there) continues the block; on a later line, past a code or blank
+        // line, it is a block of its own and flagged (fail closed; planted in both positions).
         static string TailPointerProblems(string source)
         {
             var text = source.ReplaceLineEndings("\n");
@@ -3612,10 +3620,10 @@ internal static class RevitCommandDeadlineTests
         // literalLimit, and a four-quote nested raw literal (""""a:b"""") is planted and pinned in literalLimit.
         var scanComments = CommentChars(text);
         var scanLines = text.Split('\n');
-        var verbatimLine = scanLines.FirstOrDefault(line => line.TrimStart().StartsWith("var verbatim = ", StringComparison.Ordinal)) ?? "";
+        var verbatimLine = scanLines.FirstOrDefault(line => line.TrimStart().StartsWith("var verbatim = \"var t = $$\"", StringComparison.Ordinal)) ?? "";
         var verbatimAt = verbatimLine.IndexOf('@', StringComparison.Ordinal);
         var verbatimEnd = verbatimLine.IndexOf(".Length", StringComparison.Ordinal);
-        var fourQuoteLine = scanLines.FirstOrDefault(line => line.TrimStart().StartsWith("var fourQuote = ", StringComparison.Ordinal)) ?? "";
+        var fourQuoteLine = scanLines.FirstOrDefault(line => line.TrimStart().StartsWith("var fourQuote = \"var t = $$\"", StringComparison.Ordinal)) ?? "";
         var limitStart = text.IndexOf("var literalLimit = ", StringComparison.Ordinal);
         var limitEnd = limitStart < 0 ? -1 : DeadlineSourceScan.CodeMask(text).IndexOf(';', limitStart);
         var limitStatement = limitEnd < 0 ? "" : text[limitStart..limitEnd];

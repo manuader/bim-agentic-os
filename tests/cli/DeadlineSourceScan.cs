@@ -724,12 +724,17 @@ internal static class DeadlineSourceScan
         // '}' at depth 0) or ends first. Limit: it reads one hole.
         // P1-68: a regular string literal ("..", a backslash escaping the next character) or a char literal ('..') inside
         // the hole's code is skipped whole, so a ':' or a bracket in it is literal text (planted copies below). Stated
-        // limit: a verbatim, raw or interpolated literal inside the hole is not skipped (the planted sources hold none).
+        // limit: a verbatim, raw or interpolated literal inside the hole is not skipped (planted below since P1-71).
         // P1-71: that limit, planted and pinned as measured (reader inputs, not compiled; sub-checks of the tail entry):
-        // a verbatim literal ending in a backslash (@"x\") is read as a regular one, its '\' escaping its closing quote,
-        // so the walk runs on into the format clause and FormatColon gives -1 (no colon: TailSynthetic reads no tail);
-        // a nested raw literal ("""a:b""") is read as three regular ones ("", "a:b", ""), so its ':' is skipped by that
-        // coincidence and the format colon is found.
+        // a verbatim literal ending in a backslash (@"x:\") is read as a regular one, its '\' escaping its closing
+        // quote, so the walk runs on into the format clause and FormatColon gives -1 (no colon: TailSynthetic reads
+        // no tail); a nested raw literal ("""a:b""") is read as three regular ones ("", "a:b", ""), so its ':' is
+        // skipped by that coincidence and the format colon is found.
+        // P1-74: a four-quote nested raw literal (""""a:b"""") is read as two empty regular literals ("" and "") and
+        // then code, so its ':' is taken as the format colon (an even quote run pairs up empty; pinned as measured).
+        // The verbatim plant holds a ':' inside its literal: it is read inside the misread literal, not as the colon,
+        // and the copy without the format quote reads no colon either (the misread literal runs on past the hole's
+        // closing '}}'). Skipping verbatim, raw and interpolated literals in the hole stays a stated limit.
         static int FormatColon(string source)
         {
             var dollar = source.IndexOf('$', StringComparison.Ordinal);
@@ -778,16 +783,20 @@ internal static class DeadlineSourceScan
         };
         var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)))
             && earlierColons.All(planted => FormatColon(planted) == planted.IndexOf(":a\"b", StringComparison.Ordinal));
-        // P1-71: FormatColon's stated limit (verbatim and nested raw literals in the hole), pinned as measured.
-        var verbatim = "var t = $$" + Q3 + "{{@\"x\\\".Length:a\"b}}" + Q3 + ";\nB();\n";
+        // P1-71: FormatColon's stated limit (verbatim and nested raw literals in the hole), pinned as measured;
+        // P1-74: the verbatim plant holds a ':' and a four-quote nested raw plant joins them.
+        var verbatim = "var t = $$" + Q3 + "{{@\"x:\\\".Length:a\"b}}" + Q3 + ";\nB();\n";
         var nestedRaw = "var t = $$" + Q3 + "{{" + Q3 + "a:b" + Q3 + ".Length:a\"b}}" + Q3 + ";\nB();\n";
-        var literalLimit = FormatColon(verbatim) == -1 && verbatim.Contains(":a\"b", StringComparison.Ordinal)
-            && FormatColon(nestedRaw) == nestedRaw.IndexOf(":a\"b", StringComparison.Ordinal);
+        var fourQuote = "var t = $$" + Q3 + "{{" + Q4 + "a:b" + Q4 + ".Length:a\"b}}" + Q3 + ";\nB();\n";
+        var literalLimit = FormatColon(verbatim) == -1
+            && FormatColon(verbatim.Replace("a\"b", "ab", StringComparison.Ordinal)) == -1
+            && FormatColon(nestedRaw) == nestedRaw.IndexOf(":a\"b", StringComparison.Ordinal)
+            && FormatColon(fourQuote) == fourQuote.IndexOf("a:b", StringComparison.Ordinal) + 1;
         results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
             tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
                 && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null && earlierRead && literalLimit
                 ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar) + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "', earlier ':' copies read from the format colon " + earlierRead
-                + ", verbatim and nested raw limit as measured " + literalLimit));
+                + ", verbatim, nested raw and four-quote raw limit as measured " + literalLimit));
         return results;
     }
 
