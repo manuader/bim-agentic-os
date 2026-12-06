@@ -134,6 +134,10 @@ using Bim.Generative;
 //      P7-80: the P7-78 above-blank-line sentence reds removed alone; StopRegex() plants in the not-found and last
 //      branches red the bullet-stop pin, one called with arguments is not seen (pinned); the order plants move an entry
 //      with its continuation lines; each statement occurs once in its block; the authoritative removal plant is stated.
+//      P7-82: the per-statement checks and the shared-clause self-test read through one helper (StatementRead); the
+//      three sentence-removal loops plant through one helper; Stop().Match and StopRegex.Match are not seen (planted);
+//      the last header entry and an entry already before its target are moved (planted); the once-check reds on a
+//      planted file copy; P7-80's runs are cited.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4479,6 +4483,12 @@ internal static class GeneratePrototypesTests
     //       pinned); copies moving the P7-78 header entry before P7-76 and ar. before aq. with their continuation lines
     //       fail EntryOrder (planted); each statement occurs once in its block (a doubled one counts 2); the shared-clause
     //       self-test's Contains reading and the authoritative removal plant are stated; both lists name P7-80.
+    //   P7-82:
+    //   at. the per-statement checks and the shared-clause self-test read through StatementRead; the P7-76, P7-78 and
+    //       P7-80 sentence-removal loops plant through SentenceRemovedCopy; Stop().Match and a [GeneratedRegex]
+    //       property read without () pass the bullet-stop pin (not seen, planted); moving the last header entry takes
+    //       its continuation lines up to the class declaration and an entry already before its target is left in place
+    //       (planted); the once-check (StatementCount) counts 2 on a planted file copy; P7-80's runs are cited.
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5549,8 +5559,8 @@ internal static class GeneratePrototypesTests
         };
         foreach (var (p774Name, p774Line, statement) in p774Statements)
         {
-            var (p774From, p774At, p774Block, p774Problem) = CommentAbove(testLines, p774Line);
-            Check(p774Problem.Length == 0 && p774Block.Contains(statement, StringComparison.Ordinal),
+            var (p774From, p774At, _, p774Problem) = CommentAbove(testLines, p774Line);
+            Check(StatementRead(testLines, p774Line, statement).Read,
                 "P7-73 " + p774Name + " states: " + statement, p774Problem);
             if (p774Problem.Length > 0) continue;
             var p774Planted = new[] { "// " + statement }.Concat(testLines[..p774From])
@@ -5559,13 +5569,13 @@ internal static class GeneratePrototypesTests
                 .Select(l => l[2..].Trim()));
             var (_, _, p774PlantedBlock, p774PlantedProblem) = CommentAbove(p774Planted, p774Line);
             Check(p774AllComments.Contains(statement, StringComparison.Ordinal) && p774PlantedProblem.Length == 0
-                && !p774PlantedBlock.Contains(statement, StringComparison.Ordinal),
+                && !StatementRead(p774Planted, p774Line, statement).Read,
                 "P7-74 block-scope self-test: " + p774Name + " with the statement removed fails though the header keeps it (" + statement + ")",
                 "all comments keep it " + p774AllComments.Contains(statement, StringComparison.Ordinal) + ", block [" + p774PlantedBlock + "] "
                 + p774PlantedProblem);
         }
-        var (_, _, p774OwnBlock, p774OwnProblem) = CommentAbove(testLines, CommentAboveLine);
-        Check(p774OwnProblem.Length == 0 && p774OwnBlock.Contains("a blank line or a code line ends a block", StringComparison.Ordinal),
+        var (p774OwnRead, p774OwnProblem) = StatementRead(testLines, CommentAboveLine, "a blank line or a code line ends a block");
+        Check(p774OwnRead,
             "P7-74 the note above CommentAbove states: a blank line or a code line ends a block", p774OwnProblem);
         Check(testLines.Any(l => l.StartsWith("//      P7-74:", StringComparison.Ordinal))
             && testLines.Any(l => l.StartsWith("    //   P7-74:", StringComparison.Ordinal)),
@@ -5582,6 +5592,7 @@ internal static class GeneratePrototypesTests
             // so an identifier merely containing it (noRegexStop) is not counted; other inline searches are not seen.
             // P7-78: a [GeneratedRegex] helper call counts too: a call with no arguments of a name ending in Regex
             // (StopRegex().Match, planted); such a helper called with arguments or named otherwise is not seen.
+            // P7-82: a [GeneratedRegex] property read without () (StopRegex.Match) is not seen either (planted).
             var inline = System.Text.RegularExpressions.Regex.IsMatch(body.Value, @"\bRegex\b|\b\w+Regex\s*\(\s*\)");
             return (body.Success && !inline && calls == 1 && lastOnly == 1, "found " + body.Success + ", inline Regex " + inline
                 + ", BulletStop calls " + calls.ToString(CultureInfo.InvariantCulture) + ", in the last branch " + lastOnly.ToString(CultureInfo.InvariantCulture));
@@ -5624,7 +5635,7 @@ internal static class GeneratePrototypesTests
         var p776fAt = Array.FindIndex(testLines, l => l.TrimStart().StartsWith(BulletStopLine, StringComparison.Ordinal));
         var (p776fFrom, _, p776fNote, _) = CommentAbove(testLines, BulletStopLine);
         const string P776Statement = "a - inside the text-match limit's own text cuts its span early";
-        Check(p776fAt >= 0 && p776fFrom < p776fAt && p776fNote.Contains(P776Statement, StringComparison.Ordinal),
+        Check(p776fAt >= 0 && p776fFrom < p776fAt && StatementRead(testLines, BulletStopLine, P776Statement).Read,
             "P7-76 CommentAbove self-tests find the BulletStop code line and its note", "line " + p776fAt.ToString(CultureInfo.InvariantCulture));
         if (p776fAt >= 0 && p776fFrom < p776fAt)
         {
@@ -5640,8 +5651,8 @@ internal static class GeneratePrototypesTests
                 ("the statement below a blank line inside its note, next to the code line", p776fBelow, "", true),
             })
             {
-                var (_, _, p776fBlock, p776fProblem) = CommentAbove(p776fLines, BulletStopLine);
-                var p776fIsRead = p776fProblem.Length == 0 && p776fBlock.Contains(P776Statement, StringComparison.Ordinal);
+                var (_, _, _, p776fProblem) = CommentAbove(p776fLines, BulletStopLine);
+                var p776fIsRead = StatementRead(p776fLines, BulletStopLine, P776Statement).Read;
                 Check(p776fProblem == p776fWant && p776fIsRead == p776fRead, "P7-76 CommentAbove self-test: " + p776fLabel + " gives "
                     + (p776fWant.Length == 0 ? "no problem" : "(" + p776fWant + ")") + ", the statement " + (p776fRead ? "read" : "not read"),
                     "problem [" + p776fProblem + "], read " + p776fIsRead);
@@ -5649,8 +5660,8 @@ internal static class GeneratePrototypesTests
         }
         const string P776BlankLimit = "a statement moved above a blank line inside its note (away from its code line) is no longer read";
         const string P776AkChoice = "the (ak) statements are read from the width note above testLines, not from the P7-67 (ak) intro comment";
-        var (_, _, p776kNote, p776kProblem) = CommentAbove(testLines, CommentAboveLine);
-        Check(p776kProblem.Length == 0 && p776kNote.Contains(P776BlankLimit, StringComparison.Ordinal),
+        var (_, _, _, p776kProblem) = CommentAbove(testLines, CommentAboveLine);
+        Check(StatementRead(testLines, CommentAboveLine, P776BlankLimit).Read,
             "P7-76 the note above CommentAbove states its limit: " + P776BlankLimit, p776kProblem);
         // P7-76: each block-scoped statement check also fails on a planted copy that removes only the statement's sentence
         // (its clause, ClauseAround) and keeps the rest of the block: the block's other statements outside that sentence
@@ -5663,33 +5674,29 @@ internal static class GeneratePrototypesTests
         }).ToArray();
         foreach (var (p776sName, p776sLine, p776sStatement) in p776sStatements)
         {
-            var (p776sFrom, p776sAt, p776sBlock, p776sProblem) = CommentAbove(testLines, p776sLine);
-            var p776sIndex = p776sBlock.IndexOf(p776sStatement, StringComparison.Ordinal);
-            if (p776sProblem.Length > 0 || p776sIndex < 0)
+            var (p776sProblem, p776sSentence, p776sRest, p776sCopy, p776sPlantedBlock, p776sPlantedProblem)
+                = SentenceRemovedCopy(testLines, p776sLine, p776sStatement, statementOnly: false);
+            if (p776sProblem.Length > 0)
             {
                 Check(false, "P7-76 sentence-removal self-test: " + p776sName + " holds (" + p776sStatement + ")", p776sProblem);
                 continue;
             }
-            var p776sSentence = ClauseAround(p776sBlock, p776sIndex, p776sIndex + p776sStatement.Length);
-            var p776sRest = p776sBlock.Replace(p776sSentence, " ", StringComparison.Ordinal).Trim();
-            var p776sPlanted = new[] { "// " + p776sStatement }.Concat(testLines[..p776sFrom]).Append("        // " + p776sRest)
-                .Concat(testLines[p776sAt..]).ToArray();
-            var (_, _, p776sPlantedBlock, p776sPlantedProblem) = CommentAbove(p776sPlanted, p776sLine);
+            var p776sBlock = CommentAbove(testLines, p776sLine).Block;
             var p776sOthers = p776sStatements.Where(s => s.Item2 == p776sLine && !p776sSentence.Contains(s.Item3, StringComparison.Ordinal))
                 .Select(s => s.Item3).ToList();
-            var p776sKept = p776sOthers.Count > 0 && p776sOthers.All(o => p776sPlantedBlock.Contains(o, StringComparison.Ordinal));
-            Check(p776sPlantedProblem.Length == 0 && p776sPlantedBlock == p776sRest && !p776sPlantedBlock.Contains(p776sStatement, StringComparison.Ordinal)
+            var p776sKept = p776sOthers.Count > 0 && p776sOthers.All(o => StatementRead(p776sCopy, p776sLine, o).Read);
+            Check(p776sPlantedProblem.Length == 0 && p776sPlantedBlock == p776sRest && !StatementRead(p776sCopy, p776sLine, p776sStatement).Read
                 && p776sKept && p776sSentence.Length < p776sBlock.Length,
                 "P7-76 sentence-removal self-test: " + p776sName + " with only the sentence of (" + p776sStatement + ") removed fails, the rest still read",
                 "sentence [" + p776sSentence + "], block [" + p776sPlantedBlock + "] " + p776sPlantedProblem + ", others kept " + p776sKept);
         }
         // P7-76: the (ak) block choice is stated in the note above CommentAbove, and the P7-67 (ak) intro comment (above
         // readingsBody) holds neither (ak) statement, which is why the width note above testLines is the block read.
-        Check(p776kProblem.Length == 0 && p776kNote.Contains(P776AkChoice, StringComparison.Ordinal),
+        Check(StatementRead(testLines, CommentAboveLine, P776AkChoice).Read,
             "P7-76 the note above CommentAbove states the (ak) block choice: " + P776AkChoice, p776kProblem);
-        var (_, _, p776kIntro, p776kIntroProblem) = CommentAbove(testLines, "var readingsBody = ");
-        var p776kHeld = p774Statements.Where(s => s.Item2 == TestLinesLine && p776kIntro.Contains(s.Item3, StringComparison.Ordinal)).Count();
-        Check(p776kIntroProblem.Length == 0 && p776kIntro.Contains("P7-67 (ak)", StringComparison.Ordinal) && p776kHeld == 0,
+        var (p776kIntroRead, p776kIntroProblem) = StatementRead(testLines, "var readingsBody = ", "P7-67 (ak)");
+        var p776kHeld = p774Statements.Where(s => s.Item2 == TestLinesLine && StatementRead(testLines, "var readingsBody = ", s.Item3).Read).Count();
+        Check(p776kIntroRead && p776kHeld == 0,
             "P7-76 the P7-67 (ak) intro comment above readingsBody holds neither (ak) statement",
             p776kIntroProblem + " held " + p776kHeld.ToString(CultureInfo.InvariantCulture));
         // P7-76: the header list and the section 16 list keep their entries in order (P7-74 after P7-73 and P7-76 after
@@ -5747,20 +5754,15 @@ internal static class GeneratePrototypesTests
         var p778sShared = 0;
         foreach (var (p778sName, p778sLine, p778sStatement) in p778sStatements)
         {
-            var (p778sFrom, p778sAt, p778sBlock, p778sProblem) = CommentAbove(testLines, p778sLine);
-            var p778sIndex = p778sBlock.IndexOf(p778sStatement, StringComparison.Ordinal);
-            if (p778sProblem.Length > 0 || p778sIndex < 0) continue;
-            var p778sSentence = ClauseAround(p778sBlock, p778sIndex, p778sIndex + p778sStatement.Length);
+            var (p778sProblem, p778sSentence, _, p778sCopy, p778sPlantedBlock, p778sPlantedProblem)
+                = SentenceRemovedCopy(testLines, p778sLine, p778sStatement, statementOnly: true);
+            if (p778sProblem.Length > 0) continue;
             var p778sSharers = p778sStatements.Where(s => s.Item2 == p778sLine && s.Item3 != p778sStatement
                 && p778sSentence.Contains(s.Item3, StringComparison.Ordinal)).Select(s => s.Item3).ToList();
             if (p778sSharers.Count == 0) continue;
             p778sShared++;
-            var p778sRest = StatementRemoved(p778sBlock, p778sStatement);
-            var p778sPlanted = new[] { "// " + p778sStatement }.Concat(testLines[..p778sFrom]).Append("        // " + p778sRest)
-                .Concat(testLines[p778sAt..]).ToArray();
-            var (_, _, p778sPlantedBlock, p778sPlantedProblem) = CommentAbove(p778sPlanted, p778sLine);
-            var p778sKept = p778sSharers.All(o => p778sPlantedBlock.Contains(o, StringComparison.Ordinal));
-            Check(p778sPlantedProblem.Length == 0 && !p778sPlantedBlock.Contains(p778sStatement, StringComparison.Ordinal) && p778sKept,
+            var p778sKept = p778sSharers.All(o => StatementRead(p778sCopy, p778sLine, o).Read);
+            Check(p778sPlantedProblem.Length == 0 && !StatementRead(p778sCopy, p778sLine, p778sStatement).Read && p778sKept,
                 "P7-78 shared-clause self-test: " + p778sName + " with only (" + p778sStatement + ") removed fails, the statement sharing its clause ("
                 + string.Join(", ", p778sSharers) + ") still read",
                 "block [" + p778sPlantedBlock + "] " + p778sPlantedProblem + ", sharer kept " + p778sKept);
@@ -5768,7 +5770,7 @@ internal static class GeneratePrototypesTests
         Check(p778sShared >= 2, "P7-78 the blank-line limit and the block end are found sharing one clause (both removal plants run)",
             "shared statements " + p778sShared.ToString(CultureInfo.InvariantCulture));
         // P7-78: the note above CommentAbove says which reading P7-76 pinned: a statement above the blank line is not read.
-        Check(p776kProblem.Length == 0 && p776kNote.Contains(P778AboveReading, StringComparison.Ordinal),
+        Check(StatementRead(testLines, CommentAboveLine, P778AboveReading).Read,
             "P7-78 the note above CommentAbove states: " + P778AboveReading, p776kProblem);
         // P7-78: both lists gain the P7-78 entry (and ar.) in order; a copy with the P7-76 header entry moved before P7-74,
         // or aq. moved before ap., fails EntryOrder naming the moved entry (planted).
@@ -5829,9 +5831,9 @@ internal static class GeneratePrototypesTests
         // P7-80: the order plants move an entry with its continuation lines (EntryMovedBefore: the entry line and the lines
         // after it, as one run, put before another entry). Which removal plant is authoritative:
         // the P7-78 one-statement plant is authoritative for a clause holding two statements;
-        // the P7-76 whole-clause plant is authoritative for every other statement. Stated, not reworked:
+        // the P7-76 whole-clause plant is authoritative for every other statement. Historical since P7-82:
         // the shared-clause self-test reads the planted block with Contains, not each statement's own Check;
-        // it is the same block read (CommentAbove) and test (Contains) as those checks, not a call of them. Pinned below:
+        // P7-82 reworked it, both now call StatementRead (CommentAbove, then Contains). Pinned below:
         // each statement occurs once in its block, so StatementRemoved's replace takes out that statement alone.
         static (string[] Lines, int Length) EntryMovedBefore(string[] lines, string moved, string before,
             Func<string, bool> continues)
@@ -5878,23 +5880,18 @@ internal static class GeneratePrototypesTests
         // block's other statements still read; the P7-78 above-blank-line statement is among them.
         foreach (var (p780sName, p780sLine, p780sStatement) in p780sStatements)
         {
-            var (p780sFrom, p780sAt, p780sBlock, p780sProblem) = CommentAbove(testLines, p780sLine);
-            var p780sIndex = p780sBlock.IndexOf(p780sStatement, StringComparison.Ordinal);
-            Check(p780sProblem.Length == 0 && p780sIndex >= 0, "P7-80 " + p780sName + " states: " + p780sStatement,
+            var (p780sProblem, p780sSentence, p780sRest, p780sCopy, p780sPlantedBlock, p780sPlantedProblem)
+                = SentenceRemovedCopy(testLines, p780sLine, p780sStatement, statementOnly: false);
+            Check(StatementRead(testLines, p780sLine, p780sStatement).Read, "P7-80 " + p780sName + " states: " + p780sStatement,
                 p780sProblem);
-            if (p780sProblem.Length > 0 || p780sIndex < 0) continue;
-            var p780sSentence = ClauseAround(p780sBlock, p780sIndex, p780sIndex + p780sStatement.Length);
-            var p780sRest = p780sBlock.Replace(p780sSentence, " ", StringComparison.Ordinal).Trim();
-            var p780sPlanted = new[] { "// " + p780sStatement }.Concat(testLines[..p780sFrom])
-                .Append("        // " + p780sRest).Concat(testLines[p780sAt..]).ToArray();
-            var (_, _, p780sPlantedBlock, p780sPlantedProblem) = CommentAbove(p780sPlanted, p780sLine);
+            if (p780sProblem.Length > 0) continue;
             var p780sOthers = p780sAll
                 .Where(s => s.Item2 == p780sLine && !p780sSentence.Contains(s.Item3, StringComparison.Ordinal))
                 .Select(s => s.Item3).ToList();
             var p780sKept = p780sOthers.Count > 0
-                && p780sOthers.All(o => p780sPlantedBlock.Contains(o, StringComparison.Ordinal));
+                && p780sOthers.All(o => StatementRead(p780sCopy, p780sLine, o).Read);
             Check(p780sPlantedProblem.Length == 0 && p780sPlantedBlock == p780sRest
-                && !p780sPlantedBlock.Contains(p780sStatement, StringComparison.Ordinal) && p780sKept,
+                && !StatementRead(p780sCopy, p780sLine, p780sStatement).Read && p780sKept,
                 "P7-80 sentence-removal self-test: " + p780sName + " with only the sentence of (" + p780sStatement
                 + ") removed fails", "sentence [" + p780sSentence + "], block [" + p780sPlantedBlock + "] "
                 + p780sPlantedProblem + ", others kept " + p780sKept);
@@ -5903,8 +5900,7 @@ internal static class GeneratePrototypesTests
         // (checked for every block-scoped statement); a block with a statement doubled counts 2 (planted), so it reds.
         foreach (var (p780cName, p780cLine, p780cStatement) in p780sAll)
         {
-            var (_, _, p780cBlock, p780cProblem) = CommentAbove(testLines, p780cLine);
-            var p780cCount = Occurrences(p780cBlock, p780cStatement);
+            var (p780cCount, p780cProblem) = StatementCount(testLines, p780cLine, p780cStatement);
             Check(p780cProblem.Length == 0 && p780cCount == 1, "P7-80 " + p780cName + " holds (" + p780cStatement + ") once",
                 p780cProblem + " count " + p780cCount.ToString(CultureInfo.InvariantCulture));
         }
@@ -5955,6 +5951,171 @@ internal static class GeneratePrototypesTests
                 "P7-80 entry-order self-test: " + p780oName + " fails, naming the moved entry",
                 p780oProblem + ", lines moved " + p780oLength.ToString(CultureInfo.InvariantCulture)
                 + ", whole " + p780oWhole);
+        }
+        // P7-82: one per-statement read (StatementRead: CommentAbove, then Contains), one sentence-removal plant
+        // (SentenceRemovedCopy) and one once-count (StatementCount). P7-80 ran red 47568520114 and green 47570447423
+        // (cli-inputs red on its new note, once and list-order checks). Read through them:
+        // the per-statement checks and the shared-clause self-test read each statement through StatementRead;
+        // the P7-76, P7-78 and P7-80 sentence-removal loops plant through SentenceRemovedCopy;
+        // the once-check counts through StatementCount, on the file and on a planted copy with a doubled statement.
+        // Planted below: the last header entry moves with its continuation lines up to the class declaration,
+        // which stays in place; EntryMovedBefore leaves the lines unchanged when the moved entry is already before
+        // its target.
+        static (bool Read, string Problem) StatementRead(string[] lines, string codeLine, string statement)
+        {
+            var (_, _, block, problem) = CommentAbove(lines, codeLine);
+            return (problem.Length == 0 && block.Contains(statement, StringComparison.Ordinal), problem);
+        }
+        static (string Problem, string Sentence, string Remaining, string[] Planted, string PlantedBlock, string PlantedProblem)
+            SentenceRemovedCopy(string[] lines, string codeLine, string statement, bool statementOnly)
+        {
+            var (from, at, block, problem) = CommentAbove(lines, codeLine);
+            var index = block.IndexOf(statement, StringComparison.Ordinal);
+            if (problem.Length > 0 || index < 0) return (problem.Length > 0 ? problem : "statement not in its block", "", "", lines, "", "");
+            var sentence = ClauseAround(block, index, index + statement.Length);
+            var rest = statementOnly ? StatementRemoved(block, statement) : block.Replace(sentence, " ", StringComparison.Ordinal).Trim();
+            var planted = new[] { "// " + statement }.Concat(lines[..from]).Append("        // " + rest).Concat(lines[at..]).ToArray();
+            var (_, _, plantedBlock, plantedProblem) = CommentAbove(planted, codeLine);
+            return ("", sentence, rest, planted, plantedBlock, plantedProblem);
+        }
+        static (int Count, string Problem) StatementCount(string[] lines, string codeLine, string statement)
+        {
+            var (_, _, block, problem) = CommentAbove(lines, codeLine);
+            return (Occurrences(block, statement), problem);
+        }
+        const string P782ReadLine = "static (bool Read, string Problem) StatementRead(";
+        const string P782Runs = "P7-80 ran red 47568520114 and green 47570447423";
+        const string P782Reads = "the per-statement checks and the shared-clause self-test read each statement through StatementRead";
+        const string P782Removal = "the P7-76, P7-78 and P7-80 sentence-removal loops plant through SentenceRemovedCopy";
+        const string P782Once = "the once-check counts through StatementCount, on the file and on a planted copy with a doubled statement";
+        const string P782Last = "the last header entry moves with its continuation lines up to the class declaration, which stays in place";
+        const string P782Before = "EntryMovedBefore leaves the lines unchanged when the moved entry is already before its target";
+        const string P782Property = "a [GeneratedRegex] property read without () (StopRegex.Match) is not seen either";
+        const string P782Note = "the note above StatementRead";
+        var p782sStatements = new (string, string, string)[]
+        {
+            (P782Note, P782ReadLine, P782Runs),
+            (P782Note, P782ReadLine, P782Reads),
+            (P782Note, P782ReadLine, P782Removal),
+            (P782Note, P782ReadLine, P782Once),
+            (P782Note, P782ReadLine, P782Last),
+            (P782Note, P782ReadLine, P782Before),
+            (P780Above, EntryMovedLine, "Historical since P7-82"),
+            (P780Above, EntryMovedLine, "P7-82 reworked it, both now call StatementRead (CommentAbove, then Contains)"),
+            ("the note in BulletStopPin", InlineLine, P782Property),
+        };
+        var p782sAll = p780sAll.Concat(p782sStatements).Distinct().ToArray();
+        // P7-82: each statement is read from its block, a copy removing only its sentence fails (the block's other
+        // statements still read), and each occurs once in its block.
+        foreach (var (p782sName, p782sLine, p782sStatement) in p782sStatements)
+        {
+            var (p782sProblem, p782sSentence, p782sRest, p782sCopy, p782sCopyBlock, p782sCopyProblem)
+                = SentenceRemovedCopy(testLines, p782sLine, p782sStatement, statementOnly: false);
+            Check(StatementRead(testLines, p782sLine, p782sStatement).Read, "P7-82 " + p782sName + " states: " + p782sStatement,
+                p782sProblem);
+            var (p782sCount, _) = StatementCount(testLines, p782sLine, p782sStatement);
+            Check(p782sCount == 1, "P7-82 " + p782sName + " holds (" + p782sStatement + ") once",
+                "count " + p782sCount.ToString(CultureInfo.InvariantCulture));
+            if (p782sProblem.Length > 0) continue;
+            var p782sOthers = p782sAll
+                .Where(s => s.Item2 == p782sLine && !p782sSentence.Contains(s.Item3, StringComparison.Ordinal))
+                .Select(s => s.Item3).ToList();
+            var p782sKept = p782sOthers.Count > 0 && p782sOthers.All(o => StatementRead(p782sCopy, p782sLine, o).Read);
+            Check(p782sCopyProblem.Length == 0 && p782sCopyBlock == p782sRest
+                && !StatementRead(p782sCopy, p782sLine, p782sStatement).Read && p782sKept,
+                "P7-82 sentence-removal self-test: " + p782sName + " with only the sentence of (" + p782sStatement
+                + ") removed fails", "sentence [" + p782sSentence + "], block [" + p782sCopyBlock + "] "
+                + p782sCopyProblem + ", others kept " + p782sKept);
+        }
+        // P7-82: the source pins (section 16's code, comments and strings blanked): every per-statement read of a
+        // CommentAbove block goes through StatementRead, which the shared-clause self-test calls; the sentence-removal
+        // loops plant through SentenceRemovedCopy (none builds its copy by hand); the once-checks count through
+        // StatementCount.
+        {
+            var p782pSection = System.Text.RegularExpressions.Regex.Match(tests,
+                @"static\s*\(\s*int\s+From\s*,\s*int\s+At\s*,\s*string\s+Block\s*,\s*string\s+Problem\s*\)\s*CommentAbove\s*\(.*?const\s+string\s+ThirteenCall\b",
+                System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+            var p782pShared = System.Text.RegularExpressions.Regex.Match(p782pSection,
+                @"foreach\s*\(\s*var\s*\(\s*p778sName\b.*?p778sShared\s*>=\s*2", System.Text.RegularExpressions.RegexOptions.Singleline).Value;
+            var p782pBlockReads = Count(p782pSection, @"(?i)\b\w*(?:block|note|intro)\s*\.\s*Contains\s*\(");
+            var p782pSharedReads = Count(p782pShared, @"\bStatementRead\s*\(");
+            Check(p782pSection.Length > 0 && p782pShared.Length > 0 && p782pBlockReads == 1 && p782pSharedReads > 0,
+                "P7-82 the per-statement CommentAbove+Contains checks go through one helper (StatementRead) and the shared-clause self-test calls it",
+                "block reads with Contains " + p782pBlockReads.ToString(CultureInfo.InvariantCulture) + " (1 is StatementRead's), shared-clause calls "
+                + p782pSharedReads.ToString(CultureInfo.InvariantCulture));
+            var p782pRemovals = Count(tests, @"\bSentenceRemovedCopy\s*\(");
+            var p782pByHand = Count(tests, @"\bp7(?:76|78|80)sPlanted\s*=");
+            Check(p782pRemovals == 5 && p782pByHand == 0,
+                "P7-82 the P7-76, P7-78 and P7-80 sentence-removal loops (and P7-82's) plant through one helper (SentenceRemovedCopy)",
+                "helper named " + p782pRemovals.ToString(CultureInfo.InvariantCulture) + " times (definition and four loops), copies built by hand "
+                + p782pByHand.ToString(CultureInfo.InvariantCulture));
+            var p782pCounts = Count(tests, @"\bStatementCount\s*\(");
+            Check(p782pCounts == 4, "P7-82 the once-checks (P7-80's, P7-82's and the planted copy's) count through one helper (StatementCount)",
+                "helper named " + p782pCounts.ToString(CultureInfo.InvariantCulture) + " times (definition and three calls)");
+        }
+        // P7-82: the once-check over a planted file copy: a line doubling P776BlankLimit inside the note above CommentAbove
+        // makes StatementCount count 2 there, so the once-check reds.
+        {
+            var (_, p782dAt, _, p782dProblem) = CommentAbove(testLines, CommentAboveLine);
+            var p782dCopy = testLines[..p782dAt].Append("        // " + P776BlankLimit + ".").Concat(testLines[p782dAt..]).ToArray();
+            var (p782dCount, p782dCopyProblem) = StatementCount(p782dCopy, CommentAboveLine, P776BlankLimit);
+            Check(p782dProblem.Length == 0 && p782dCopyProblem.Length == 0 && p782dCount == 2,
+                "P7-82 single-occurrence self-test: the once-check over a planted file copy with a statement doubled counts 2 (the check reds)",
+                p782dProblem + p782dCopyProblem + " count " + p782dCount.ToString(CultureInfo.InvariantCulture));
+        }
+        // P7-82: a Stop().Match helper named otherwise and a [GeneratedRegex] property read without () are not seen by the
+        // bullet-stop pin (they pass it, inline Regex False), as the note in BulletStopPin states.
+        foreach (var (p782gLabel, p782gEdit) in new (string, (string Pattern, string Replacement))[]
+        {
+            ("a helper named otherwise (Stop().Match) in the next-anchor branch", (NextAnchorStop, "? Stop().Match(note[at..]).Index")),
+            ("a [GeneratedRegex] property read without () (StopRegex.Match) in the next-anchor branch",
+                (NextAnchorStop, "? StopRegex.Match(note[at..]).Index")),
+        })
+        {
+            var p782gCode = Mutate(tests, p782gEdit);
+            var (p782gOk, p782gDetail) = p782gCode is null ? (false, "plant not applied") : BulletStopPin(p782gCode);
+            Check(p782gCode is not null && p782gOk && p782gDetail.Contains("inline Regex False", StringComparison.Ordinal),
+                "P7-82 bullet-stop pin self-test: " + p782gLabel + " is not seen and passes the pin (inline Regex False)", p782gDetail);
+        }
+        // P7-82: both lists gain the P7-82 entry (and at.) in order.
+        var p782oLists = new (string Name, string[] Starts)[]
+        {
+            ("the header list", p780oLists[0].Starts.Append("//      P7-82:").ToArray()),
+            ("the section 16 list", p780oLists[1].Starts.Append("    //   P7-82:").Append("    //   at. ").ToArray()),
+        };
+        foreach (var (p782oName, p782oStarts) in p782oLists)
+        {
+            var p782oProblem = EntryOrder(testLines, p782oStarts);
+            Check(p782oProblem.Length == 0, "P7-82 " + p782oName + " names its entries in order ("
+                + string.Join(", ", p782oStarts.Select(s => s.Trim())) + ")", p782oProblem);
+        }
+        // P7-82: moving the last header entry (P7-82, before P7-80): its continuation lines run up to the class
+        // declaration, which is not one and stays in place; EntryOrder names the moved entry.
+        {
+            var p782lClass = Array.FindIndex(testLines, l => l.StartsWith("internal static class GeneratePrototypesTests", StringComparison.Ordinal));
+            var p782lFrom = Array.FindIndex(testLines, l => l.StartsWith("//      P7-82:", StringComparison.Ordinal));
+            var p782lLast = p782lClass < 0 ? -1
+                : Array.FindLastIndex(testLines, p782lClass, l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^//      P7-\d+:"));
+            var (p782lCopy, p782lLength) = EntryMovedBefore(testLines, "//      P7-82:", "//      P7-80:", p780oHeaderGoesOn);
+            var p782lTo = Array.FindIndex(p782lCopy, l => l.StartsWith("//      P7-82:", StringComparison.Ordinal));
+            var p782lRun = p782lFrom >= 0 && p782lClass > p782lFrom ? p782lClass - p782lFrom : -1;
+            var p782lProblem = EntryOrder(p782lCopy, p782oLists[0].Starts);
+            var p782lWhole = p782lFrom >= 0 && p782lFrom == p782lLast && p782lRun >= 2 && p782lLength == p782lRun && p782lTo >= 0
+                && p782lCopy.Length == testLines.Length && p782lCopy[p782lClass] == testLines[p782lClass]
+                && p782lCopy[p782lTo..(p782lTo + p782lLength)].SequenceEqual(testLines[p782lFrom..p782lClass]);
+            Check(p782lWhole && p782lProblem == "(//      P7-82:) is not after the entry before it",
+                "P7-82 entry-order self-test: the last header entry (P7-82) moved before P7-80 takes its continuation lines up to the class declaration, which stays in place, and fails naming the moved entry",
+                p782lProblem + ", lines moved " + p782lLength.ToString(CultureInfo.InvariantCulture) + " of " + p782lRun.ToString(CultureInfo.InvariantCulture)
+                + ", last entry " + (p782lFrom == p782lLast) + ", whole " + p782lWhole);
+        }
+        // P7-82: EntryMovedBefore with the moved entry already before its target (P7-76 before P7-78) leaves the lines
+        // unchanged (the same array, 0 lines moved), so EntryOrder still passes.
+        {
+            var (p782bCopy, p782bLength) = EntryMovedBefore(testLines, "//      P7-76:", "//      P7-78:", p780oHeaderGoesOn);
+            var p782bProblem = EntryOrder(p782bCopy, p780oLists[0].Starts);
+            Check(p782bLength == 0 && ReferenceEquals(p782bCopy, testLines) && p782bProblem.Length == 0,
+                "P7-82 EntryMovedBefore self-test: the P7-76 header entry, already before P7-78, leaves the lines unchanged (0 lines moved)",
+                p782bProblem + ", lines moved " + p782bLength.ToString(CultureInfo.InvariantCulture));
         }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
