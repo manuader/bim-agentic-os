@@ -1460,14 +1460,14 @@ internal static class PdfType3GlyphListTests
             var bodyLines = BodyOf(selfSource);
             static string ShowLines((int Open, int Close, int First) at) => "first lastLineStrip on line "
                 + I(at.First + 1) + ", StripLines body lines " + I(at.Open + 1) + ".." + I(at.Close + 1);
-            foreach (var brace in new[]
+            var bracePlants = new[]
             {
                 "// a planted brace: }", "// a planted brace: {", "var plantedBrace = \"}\";",
                 "var plantedBrace = \"{\";", "var plantedBrace = '}';", "var plantedBrace = '{';",
-                "/* a planted\nbrace: }\n*/", "/* a planted\nbrace: {\n*/", "var plantedBrace = @\"\n}\n\";",
-                "var plantedBrace = @\"\n{\n\";", "var plantedBrace = \"\"\"\n}\n\"\"\";",
-                "var plantedBrace = \"\"\"\n{\n\"\"\";",
-            })
+                "/* a planted\nbrace: }\n*/", "/* a planted\nbrace: {\n*/", "_ = @\"\n}\n\";", "_ = @\"\n{\n\";",
+                "_ = \"\"\"\n}\n\"\"\";", "_ = \"\"\"\n{\n\"\"\";", "_ = \"\"\"\n}\"\n\"\"\";", "_ = \"\"\"\n{\"\n\"\"\";",
+            };
+            foreach (var brace in bracePlants)
             {
                 var braceCopy = PlantAbove(selfSource, "var kept = new string[lines.Length];", brace);
                 var braceLines = BodyOf(braceCopy);
@@ -1475,7 +1475,8 @@ internal static class PdfType3GlyphListTests
                 C(braceCopy is not null && bodyLines.Open >= 0
                     && braceLines == (bodyLines.Open, bodyLines.Close + shift, bodyLines.First + shift)
                     && FirstStripInBody(braceLines),
-                    (shift > 1 ? "p6-78" : "p6-76") + " brace-in-text self-test: "
+                    (brace.Contains("\"\n\"\"\"", StringComparison.Ordinal) ? "p6-80 raw-only" : shift > 1 ? "p6-78" : "p6-76")
+                    + " brace-in-text self-test: "
                     + brace.Replace("\n", "\\n", StringComparison.Ordinal) + " planted in the StripLines body does"
                     + " not move the body end, and the first lastLineStrip stays inside it",
                     (braceCopy is null ? "plant not applied, " : "") + "file " + ShowLines(bodyLines) + "; planted "
@@ -1511,6 +1512,106 @@ internal static class PdfType3GlyphListTests
             C(selfLineStrips == 1,
                 "p6-78 single StripLines pass: the body locator strips this file once (StripBodyLines takes the"
                 + " stripped lines)", "StripLines passes over this file x" + I(selfLineStrips));
+            // P6-80 wording-pin label audit: every label in this file whose head (its text up to the first ": ", in one
+            // literal) starts with a task and holds "wording" is listed in file order and pinned below, and each follows
+            // the P6-78 convention: the head names the task whose sentence it checks, and "(P6-N pin)" names the task
+            // that added the pin when it is another. Renamed by P6-80: p6-51 wording (P6-53 pin) (the entry label's
+            // zero-count sentence is P6-51's), p6-33 wording (P6-53 pin) (the SwallowGuard comment is P6-33's) and
+            // p6-39 contract wording (P6-43 pin) (the contract's P6-39 sentences); the no doubled blank line pin checks
+            // no sentence, so it is p6-53 layout, not a wording pin. Stated: a label built at run time (the p6-55
+            // anchored wording self-test, a self-test, not a wording pin) or a head split across literals is not read.
+            var labelHeads = System.Text.RegularExpressions.Regex.Matches(selfSource,
+                    "\"(p6-[0-9]+ [^\":\\n]*wording[^\":\\n]*): ")
+                .Select(m => m.Groups[1].Value).ToList();
+            var badHeads = labelHeads.Where(head =>
+            {
+                var shape = System.Text.RegularExpressions.Regex.Match(head,
+                    @"^p6-([0-9]+) [^()]*wording[^()]*?(?: \(P6-([0-9]+) pin\))?$");
+                return !shape.Success || (shape.Groups[2].Success && shape.Groups[2].Value == shape.Groups[1].Value);
+            }).ToList();
+            const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
+                + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-78 wording-pin label;"
+                + " p6-72 ReplaceFirst wording; p6-80 wording-pin label audit; p6-39 contract wording (P6-43 pin)";
+            C(string.Join("; ", labelHeads) == wantHeads && badHeads.Count == 0,
+                "p6-80 wording-pin label audit: every wording-pin label head in this file is listed and follows the"
+                + " P6-78 convention (the sentence's task, then the pin's task in parentheses when it is another)",
+                "heads '" + string.Join("; ", labelHeads) + "', want '" + wantHeads + "'; off convention: '"
+                + string.Join("; ", badHeads) + "'");
+            // P6-80 LinesOf bypass guard: the StripLines call sites in this file's code (comments and literals
+            // stripped) are pinned by their first argument, in file order: the definition (string source), CommentAbove
+            // (source), the p6-61 sample (sample) and LinesOf (text). A direct StripLines(selfSource, ...) call outside
+            // LinesOf adds a selfSource site (planted self-test, above the bodyLines line). Stated: a call through a
+            // method group or a delegate is not a call site here.
+            static string StripLinesSites(string text) => string.Join(",", System.Text.RegularExpressions.Regex.Matches(
+                    CodePins.StripCommentsAndLiterals(text), @"(?<![\w.])StripLines\(\s*([A-Za-z_][\w]*)")
+                .Select(m => m.Groups[1].Value));
+            var bypassCopy = PlantAbove(selfSource, "var bodyLines = BodyOf(selfSource);",
+                "var bypassLines = StripLines(selfSource, out _);");
+            var (selfSites, bypassSites) = (StripLinesSites(selfSource),
+                bypassCopy is null ? "plant not applied" : StripLinesSites(bypassCopy));
+            C(selfSites == "string,source,sample,text" && bypassSites == "string,source,sample,text,selfSource",
+                "p6-80 LinesOf bypass guard: this file's StripLines call sites are the definition, CommentAbove, the p6-61"
+                + " sample and LinesOf, and a direct StripLines(selfSource, ...) call planted outside LinesOf is caught",
+                "file " + selfSites + "; planted " + bypassSites);
+            // P6-80 absolute reindent columns: the StripLines open and close lines sit at 12 spaces and the first
+            // lastLineStrip line at 20 in this file, and at 8, 8 and 16 on the reindented copy (pinned, not only the
+            // 4-space difference).
+            C(Indents(selfRows, bodyLines) == "12/12/20" && Indents(reindentedRows, reindentedLines) == "8/8/16",
+                "p6-80 absolute reindent columns: the StripLines open, close and first lines are at 12/12/20 in this"
+                + " file and 8/8/16 on the reindented copy",
+                "file " + Indents(selfRows, bodyLines) + ", reindented " + Indents(reindentedRows, reindentedLines));
+            // P6-80 legal multi-line plants: PlantAbove gives every line of a plant the anchor line's indent, so the
+            // raw-string content and closing quotes of a raw plant share the indent (legal C#), and each multi-line
+            // brace plant, as planted, is a block of lines of PlantTwin below: a local function compiled with the test
+            // project (and called once), so each planted block is legal C# as statements. The raw-only plants
+            // (a quote after the brace) read correctly only as raw strings: read as "" then a string to the line end,
+            // the brace on the next line would be code and move the body end (planted above, p6-80 raw-only).
+            static int PlantTwin()
+            {
+                /* a planted
+                brace: }
+                */
+                /* a planted
+                brace: {
+                */
+                _ = @"
+                }
+                ";
+                _ = @"
+                {
+                ";
+                _ = """
+                }
+                """;
+                _ = """
+                {
+                """;
+                _ = """
+                }"
+                """;
+                _ = """
+                {"
+                """;
+                return 0;
+            }
+            var twinFrom = selfSource.IndexOf("\n            static int PlantTwin()\n", StringComparison.Ordinal);
+            var twinTo = twinFrom < 0 ? -1 : selfSource.IndexOf("\n                return 0;\n", twinFrom, StringComparison.Ordinal);
+            var plantTwin = twinTo < 0 ? "" : selfSource[twinFrom..(twinTo + 1)];
+            var plantAnchor = System.Text.RegularExpressions.Regex.Match(selfSource,
+                @"(?m)^[ \t]*var kept = new string\[lines\.Length\];");
+            var notInTwin = bracePlants.Where(brace => brace.Contains('\n')).Where(brace =>
+            {
+                var planted = PlantAbove(selfSource, "var kept = new string[lines.Length];", brace);
+                var block = planted is null || !plantAnchor.Success ? ""
+                    : planted.Substring(plantAnchor.Index, planted.Length - selfSource.Length);
+                return block.Length == 0 || !plantTwin.Contains("\n" + block, StringComparison.Ordinal);
+            }).Select(brace => brace.Replace("\n", "\\n", StringComparison.Ordinal)).ToList();
+            C(PlantTwin() == 0 && plantTwin.Length > 0 && bracePlants.Count(brace => brace.Contains('\n')) == 8
+                && notInTwin.Count == 0,
+                "p6-80 legal multi-line plants: each of the 8 multi-line brace plants, as planted (every line at the"
+                + " anchor's indent), is a block of PlantTwin, compiled with the test project",
+                (plantTwin.Length == 0 ? "no PlantTwin found, " : "") + "not in PlantTwin as planted: "
+                + string.Join(" | ", notInTwin));
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
