@@ -2255,6 +2255,11 @@ internal static class MinsertEzdxfTests
             // joins > a\ then a line break, then b exit 0 into the target ab and runs exit 0, and reads >"a\" b\" c"
             // exit 0 as the one target a" b" c and runs exit 0 (the $'...' form likewise), so a guard body holding
             // either form exits 0 at run time while the pin counts no exit or return there.
+            // P6-81: no escape rule: neither an escape rule for "..." and $'...' (it would need the pattern to tell $'...'
+            // apart from '...', where a backslash escapes nothing) nor a backslash-newline join is added, because the
+            // guard body BodyWords reads holds no backslash at all (pinned on the step, a planted body with one refused),
+            // so neither missed form can occur there while the body has none, and either change would turn the P6-75
+            // and P6-77 not-read plants above into read ones.
             static int BodyWords(string body, string word) =>
                 System.Text.RegularExpressions.Regex.Matches(body, "(?m)(?:^|[;|({!`]|&(?!>)|\\b(?:then|do|else|elif|if|while|until)\\b)[ \\t]*(?:\\d*(?:>>|>&|<&|>\\||<>|>|<)[ \\t]*(?:\"[^\"\\n]*\"|'[^'\\n]*'|\\\\[^\\n]|[^ \\t\\n;&|()<>])+[ \\t]+)*" + word + "\\b").Count;
             var flatStep = Dedent(stepText);
@@ -2621,15 +2626,21 @@ internal static class MinsertEzdxfTests
                 "P6-77: backslash-newline " + "limit: ", "P6-77: escaped-quote " + "reading: ",
             };
             var p677ProseAbsent = p677Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            c(p677Missed.Count == 0 && helperCalls == 5 && inlineRebuilds == 0 && rebuildSeen && labelHeld && keyRenamed && p677ProseAbsent.Count == 0,
+            c(p677Missed.Count == 0 && helperCalls == 5 && inlineRebuilds == 0 && rebuildSeen && labelHeld && keyRenamed
+                && p677ProseAbsent.Count == 0,
                 "justified: generator: P6-77 the dollar-quote reading is worded as read, the P6-73 label and key name the line-break limit, all expectation lists share Misread, and the backslash-newline limit and escaped-quote reading are stated with plants",
-                "P6-77 plants miscounted " + string.Join(" | ", p677Missed.Select(p => p.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
-                + "; Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "; inline rebuilds " + inlineRebuilds.ToString(CultureInfo.InvariantCulture) + " seen " + rebuildSeen
-                + "; label held " + labelHeld + "; key renamed " + keyRenamed + "; comments missing " + string.Join(" | ", p677ProseAbsent));
+                "P6-77 plants miscounted "
+                + string.Join(" | ", p677Missed.Select(p => p.TrimEnd('\n').Replace("\n", "\\n", StringComparison.Ordinal)))
+                + "; Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "; inline rebuilds "
+                + inlineRebuilds.ToString(CultureInfo.InvariantCulture) + " seen " + rebuildSeen
+                + "; label held " + labelHeld + "; key renamed " + keyRenamed + "; comments missing "
+                + string.Join(" | ", p677ProseAbsent));
             // P6-79 (P6-77 pins only): the escaped-quote comment says how >"a\"b" exit 0 is read, the two count-0 groups
             // stay missed with the real-shell exit they let through stated (no escape rule, no join, so the P6-75
             // > a\<newline>b exit 0 expectation is kept), the P6-77 plants go through Misread (five calls) instead of
             // a (body, count) list, and the P6-77 summary names five calls.
+            // P6-81: two-string label: the P6-79 success label below is two literals joined with + (one label at run
+            // time), kept that way so its lines stay within 125 columns like the wrapped P6-77 lines.
             var p679Read = ">\"a\\\"b\" exit 0 is read as the quoted piece \"a\\\" then b then an " + "unquoted \"";
             var p679Joined = "a real shell joins > a\\ then a line break, then b exit 0 into the target ab and "
                 + "runs exit 0";
@@ -2643,14 +2654,39 @@ internal static class MinsertEzdxfTests
                 + Occurs(sourceComments, "Misread (four " + "calls");
             var plantsThroughHelper = Occurs(CodeLines(source), "Misread(p677Read, " + "p677NotRead)") == 1
                 && Occurs(CodeLines(source), "(string Body, int " + "Count)") == 0 && helperCalls == 5;
-            var p675Kept = escapedNotRead.Contains("> a\\\nb exit 0\n") && BothWords("> a\\\nb exit 0\n") == 0;
-            c(p679ProseAbsent.Count == 0 && oldReading == 0 && plantsThroughHelper && p675Kept,
+            c(p679ProseAbsent.Count == 0 && oldReading == 0 && plantsThroughHelper,
                 "justified: generator: P6-79 the escaped-quote reading is worded as read, the missed groups name the"
                 + " real-shell exit, and the P6-77 plants go through Misread",
                 "P6-79 comments missing " + string.Join(" | ", p679ProseAbsent) + "; old wording "
                 + oldReading.ToString(CultureInfo.InvariantCulture) + "; plants through Misread " + plantsThroughHelper
-                + " (Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + "); P6-75 join plant kept "
-                + p675Kept);
+                + " (Misread calls " + helperCalls.ToString(CultureInfo.InvariantCulture) + ")");
+            // P6-81 (P6-60..P6-79 pins only): the missed-exit statement names why no escape rule and no join were added
+            // (the guard body holds no backslash, pinned on the step and on a planted body), the P6-79 label's two-string
+            // form is stated, the P6-77 condition and failure message lines are wrapped to 125 columns at most, and the
+            // P6-79 join-plant flag, which repeated the P6-75 plant, is removed.
+            var guardFlat = Dedent(stepText);
+            var guardAt = guardFlat.IndexOf(GuardDef, StringComparison.Ordinal);
+            var guardEnd = guardAt < 0 ? -1 : guardFlat.IndexOf(GuardExit, guardAt, StringComparison.Ordinal);
+            var guardBody = guardAt < 0 || guardEnd < 0 ? "" : guardFlat[guardAt..(guardEnd + GuardExit.Length)];
+            static bool NoBackslash(string text) => text.Length > 0 && !text.Contains('\\', StringComparison.Ordinal);
+            var plantedBody = guardBody.Replace("\nexit 1", "\nexit \\\n1", StringComparison.Ordinal);
+            var bodyPlain = NoBackslash(guardBody) && !NoBackslash(plantedBody) && !NoBackslash("");
+            var sourceLines = source.Split('\n');
+            var p677At = Array.FindIndex(sourceLines,
+                l => l.TrimStart().StartsWith("c(p677Missed.Count == 0", StringComparison.Ordinal));
+            var p679At = Array.FindIndex(sourceLines,
+                l => l.Contains("// P6-79 (P6-77 pins " + "only)", StringComparison.Ordinal));
+            var wideP677 = p677At < 0 || p679At < p677At ? -1 : sourceLines[p677At..p679At]
+                .Count(l => l.Length > 125 && !l.TrimStart().StartsWith("\"justified: ", StringComparison.Ordinal));
+            string[] p681Prose = { "P6-81: no escape " + "rule: ", "P6-81: two-string " + "label: " };
+            var p681ProseAbsent = p681Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            var keptRemoved = Occurs(CodeLines(source), "var p675" + "Kept") == 0;
+            c(bodyPlain && wideP677 == 0 && p681ProseAbsent.Count == 0 && keptRemoved,
+                "justified: generator: P6-81 the missed-exit statement names why no escape rule or join was added (no backslash in the guard body), the P6-79 label form is stated, the P6-77 lines are wrapped, and the repeated P6-75 plant flag is removed",
+                "P6-81 guard body without backslash " + bodyPlain + "; P6-77 lines over 125 columns "
+                + wideP677.ToString(CultureInfo.InvariantCulture) + "; comments missing "
+                + string.Join(" | ", p681ProseAbsent)
+                + "; P6-79 join-plant flag removed " + keptRemoved);
         }
         catch (Exception error)
         {
