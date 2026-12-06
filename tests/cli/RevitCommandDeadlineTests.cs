@@ -2142,9 +2142,10 @@ internal static class RevitCommandDeadlineTests
         // A ref local alias of lineAt, its two halves planted apart: a write through the alias's own name (alias = 0
         // before each call) is not read, so with no 'ref lineAt' in CheckCalls it is not flagged (stated limit); with
         // the ref declared elsewhere (beside the cursor's declaration) its 'ref lineAt' is the one reset, with or
-        // without the alias's own write (the write adds none).
+        // without the alias's own write (the write adds none). Planted on the LF text (the anchor spans a line end).
         const string P175CursorDeclaration = "var (lineAt, line) = " + "(0, 1);\n        foreach";
-        var p175AliasRef = self.Replace(P175CursorDeclaration,
+        var p175Lf = self.ReplaceLineEndings("\n");
+        var p175AliasRef = p175Lf.Replace(P175CursorDeclaration,
             "var (lineAt, line) = " + "(0, 1);\n        ref var alias = ref lineAt;\n        foreach", StringComparison.Ordinal);
         var p175AliasWrite = self.Replace(LineCursor, "alias = 0;\n            " + LineCursor, StringComparison.Ordinal);
         var p175AliasBoth = p175AliasRef.Replace(LineCursor, "alias = 0;\n            " + LineCursor, StringComparison.Ordinal);
@@ -2154,10 +2155,10 @@ internal static class RevitCommandDeadlineTests
             p175AliasWrite == self ? "copy not planted" : p175WriteProblems);
         var p175RefProblems = LinePassProblems(p175AliasRef);
         var p175BothProblems = LinePassProblems(p175AliasBoth);
-        check(p175AliasRef != self && p175AliasBoth != p175AliasRef
+        check(p175AliasRef != p175Lf && p175AliasBoth != p175AliasRef
                 && p175RefProblems == "the line cursor is assigned again 1 times; " && p175BothProblems == p175RefProblems,
             "P1-75 check call lines planted self-test: a ref alias declared elsewhere is one reset at its 'ref lineAt', its own write adds none",
-            p175AliasRef == self ? "copy not planted" : p175RefProblems + " | " + p175BothProblems);
+            p175AliasRef == p175Lf ? "copy not planted" : p175RefProblems + " | " + p175BothProblems);
 
         // The file header lists P1-71 and P1-75, in order (P1-70, P1-71, P1-72, P1-73, P1-75); a copy moving the P1-71
         // entry (its line and the '//      ' lines under it) after the P1-72 entry is flagged.
