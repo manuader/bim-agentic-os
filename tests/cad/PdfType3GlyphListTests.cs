@@ -1044,9 +1044,9 @@ internal static class PdfType3GlyphListTests
             var selfSource = File.ReadAllText(Path.Combine(cadTestsDir, "PdfType3GlyphListTests.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
             var guardComment = CommentAbove(selfSource, guardSignature, out var guardWhy);
             C(entryLabel.Contains("zero-count", StringComparison.Ordinal) && entryLabel.Contains("substring", StringComparison.Ordinal),
-                "p6-53 wording: the p6-41 entry label states that zero-count pins are counted as substrings", entryLabel);
+                "p6-51 wording (P6-53 pin): the p6-41 entry label states that zero-count pins are counted as substrings", entryLabel);
             C(guardComment is not null && guardComment.Contains("CodePins.StripCommentsAndLiterals", StringComparison.Ordinal),
-                "p6-53 wording: the comment above SwallowGuard names CodePins.StripCommentsAndLiterals", guardComment?.Trim() ?? guardWhy);
+                "p6-33 wording (P6-53 pin): the comment above SwallowGuard names CodePins.StripCommentsAndLiterals", guardComment?.Trim() ?? guardWhy);
             // P6-55 anchored self-tests: the signature text repeated in a later string literal (where LastIndexOf lands) or
             // in a comment still finds the comment above the code definition; a signature only in a comment or a literal,
             // or one with code between it and the blank line above, gives null. P6-57: each case also pins the branch
@@ -1264,8 +1264,8 @@ internal static class PdfType3GlyphListTests
             {
                 var line = System.Text.RegularExpressions.Regex.Match(text,
                     @"(?m)^([ \t]*)" + System.Text.RegularExpressions.Regex.Escape(anchor));
-                return line.Success
-                    ? text[..line.Index] + line.Groups[1].Value + put + "\n" + text[line.Index..] : null;
+                return line.Success ? text[..line.Index] + line.Groups[1].Value
+                    + put.Replace("\n", "\n" + line.Groups[1].Value, StringComparison.Ordinal) + "\n" + text[line.Index..] : null;
             }
             static string? ReplaceFirst(string text, string find, string put)
             {
@@ -1642,7 +1642,7 @@ internal static class PdfType3GlyphListTests
                     "stripped " + I(branchTally[0]) + " chars (" + (branchComment is null ? "null" : "a comment") + ", " + gotBranchWhy + ")");
             }
             C(!selfSource.Contains("\n\n\n", StringComparison.Ordinal),
-                "p6-53 wording: PdfType3GlyphListTests.cs has no doubled blank line", "at " + I(selfSource.IndexOf("\n\n\n", StringComparison.Ordinal)));
+                "p6-53 layout: PdfType3GlyphListTests.cs has no doubled blank line", "at " + I(selfSource.IndexOf("\n\n\n", StringComparison.Ordinal)));
             // P6-39 self-tests: the builder call replaced by one with other options while the original stays in a // or a
             // /* */ comment. On the raw text the original line is still there once (the P6-37 hole); the stripped code
             // check names it as missing.
@@ -1695,7 +1695,7 @@ internal static class PdfType3GlyphListTests
             var wordingProblems = string.Join("; ", wording.Where(w => !p639.Contains(w, StringComparison.Ordinal)).Select(w => "missing '" + w + "'")
                 .Concat(p639.Contains("Create(", StringComparison.Ordinal) ? new[] { "still names Create(" } : Array.Empty<string>()));
             C(p639.Length > 0 && wordingProblems.Length == 0,
-                "p6-43 contract wording: the cad-brief P6-39 sentences name FromDxf/FromPdf, the builder's one input hash, the PDF reader-option pin reason and the DXF reader-option pin",
+                "p6-39 contract wording (P6-43 pin): the cad-brief P6-39 sentences name FromDxf/FromPdf, the builder's one input hash, the PDF reader-option pin reason and the DXF reader-option pin",
                 p639.Length == 0 ? "no ' P6-39: ' group in the P6-35 paragraph of " + contractPath : wordingProblems);
             // P6-41 factories against the hand-built document (members and serializer as CadCommand wrote them before
             // P6-39) for every scale branch: DXF insunits / metres-per-unit (tests/cad/fixtures/minsert-ocs.dxf has
