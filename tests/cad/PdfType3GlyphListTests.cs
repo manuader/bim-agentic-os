@@ -1408,7 +1408,7 @@ internal static class PdfType3GlyphListTests
                 "\"p6-70 wording" + ": ", "// P6-78: wording-pin labels name the task whose " + "sentence they check",
             }.Select(needle => I(Occurrences(selfSource, needle))).ToList();
             C(string.Join(",", labelCounts) == "1,1,0,0,1",
-                "p6-78 wording-pin label: the p6-74 and p6-70 wording labels name the P6-76 and P6-72 pins, and the"
+                "p6-78 label pin: the p6-74 and p6-70 wording labels name the P6-76 and P6-72 pins, and the"
                 + " label convention is stated", "x" + string.Join(",", labelCounts) + ", want 1,1,0,0,1");
             // P6-72 ReplaceFirst wording: the comment above the plant constants says the copy of lastLineStrip in
             // its literal is below the definition in StripLines, and the first raw occurrence is the definition's.
@@ -1512,31 +1512,57 @@ internal static class PdfType3GlyphListTests
             C(selfLineStrips == 1,
                 "p6-78 single StripLines pass: the body locator strips this file once (StripBodyLines takes the"
                 + " stripped lines)", "StripLines passes over this file x" + I(selfLineStrips));
-            // P6-80 wording-pin label audit: every label in this file whose head (its text up to the first ": ", in one
-            // literal) starts with a task and holds "wording" is listed in file order and pinned below, and each follows
+            // P6-80 wording-pin label audit: every label in this file whose head (its text up to the first ": ") starts
+            // with a task and holds "wording" is listed in file order and pinned below, and each follows
             // the P6-78 convention: the head names the task whose sentence it checks, and "(P6-N pin)" names the task
             // that added the pin when it is another. Renamed by P6-80: p6-51 wording (P6-53 pin) (the entry label's
             // zero-count sentence is P6-51's), p6-33 wording (P6-53 pin) (the SwallowGuard comment is P6-33's) and
             // p6-39 contract wording (P6-43 pin) (the contract's P6-39 sentences); the no doubled blank line pin checks
             // no sentence, so it is p6-53 layout, not a wording pin. Stated: a label built at run time (the p6-55
-            // anchored wording self-test, a self-test, not a wording pin) or a head split across literals is not read.
-            var labelHeads = System.Text.RegularExpressions.Regex.Matches(selfSource,
-                    "\"(p6-[0-9]+ [^\":\\n]*wording[^\":\\n]*): ")
-                .Select(m => m.Groups[1].Value).ToList();
-            var badHeads = labelHeads.Where(head =>
+            // anchored wording self-test, a self-test, not a wording pin) is not read.
+            // P6-82: the audit also reads a head split across literals joined by + (on one line or across lines: the
+            // joins are dropped before reading) and a head starting with an uppercase P6- (read, then off convention);
+            // a head right after an escaped quote is a needle inside a literal, not a label, and is not read (planted
+            // self-test: an uppercase head, a joined head and a head joined across lines, appended to a copy of this
+            // file). A head holding "label" is a label pin, a class of its own pinned in its own list: p6-78 label pin
+            // and p6-80 label audit, renamed by P6-82 from wording-pin labels (they check labels, not a sentence).
+            static string[] LabelHeads(string text) => System.Text.RegularExpressions.Regex.Matches(
+                    System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", ""),
+                    "(?<!\\\\)\"([pP]6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
+                .Select(m => m.Groups[1].Value).ToArray();
+            static string[] OffConvention(IEnumerable<string> heads) => heads.Where(head =>
             {
                 var shape = System.Text.RegularExpressions.Regex.Match(head,
-                    @"^p6-([0-9]+) [^()]*wording[^()]*?(?: \(P6-([0-9]+) pin\))?$");
+                    @"^p6-([0-9]+) [^()]*(?:wording|label)[^()]*?(?: \(P6-([0-9]+) pin\))?$");
                 return !shape.Success || (shape.Groups[2].Success && shape.Groups[2].Value == shape.Groups[1].Value);
-            }).ToList();
+            }).ToArray();
+            var labelHeads = LabelHeads(selfSource);
+            var badHeads = OffConvention(labelHeads);
+            var (wordingHeads, labelPinHeads) = (labelHeads.Where(head => !head.Contains("label", StringComparison.Ordinal)),
+                labelHeads.Where(head => head.Contains("label", StringComparison.Ordinal)));
             const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
-                + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-78 wording-pin label;"
-                + " p6-72 ReplaceFirst wording; p6-80 wording-pin label audit; p6-39 contract wording (P6-43 pin)";
-            C(string.Join("; ", labelHeads) == wantHeads && badHeads.Count == 0,
-                "p6-80 wording-pin label audit: every wording-pin label head in this file is listed and follows the"
-                + " P6-78 convention (the sentence's task, then the pin's task in parentheses when it is another)",
-                "heads '" + string.Join("; ", labelHeads) + "', want '" + wantHeads + "'; off convention: '"
+                + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-72 ReplaceFirst wording;"
+                + " p6-80 wording (P6-82 pin); p6-39 contract wording (P6-43 pin)";
+            const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach";
+            C(string.Join("; ", wordingHeads) == wantHeads && string.Join("; ", labelPinHeads) == wantLabelHeads
+                && badHeads.Length == 0,
+                "p6-80 label audit: every wording-pin head and every label-pin head in this file is listed by class and"
+                + " follows the P6-78 convention (the sentence's task, then the pin's task in parentheses when it is"
+                + " another)",
+                "wording heads '" + string.Join("; ", wordingHeads) + "', want '" + wantHeads + "'; label heads '"
+                + string.Join("; ", labelPinHeads) + "', want '" + wantLabelHeads + "'; off convention: '"
                 + string.Join("; ", badHeads) + "'");
+            var reachPlants = "\n_ = \"P6-90 wording (P6-92 pin): an uppercase head\";\n_ = \"p6-90 wor\" + \"ding: a joined"
+                + " head\";\n_ = \"p6-91 label\"\n    + \" pin: a head joined across lines\";\n";
+            var reachHeads = LabelHeads(selfSource + reachPlants);
+            var wantReach = labelHeads.Concat(new[] { "P6-90 wording (P6-92 pin)", "p6-90 wording", "p6-91 label pin" });
+            C(string.Join("; ", reachHeads) == string.Join("; ", wantReach)
+                && string.Join("; ", OffConvention(reachHeads)) == "P6-90 wording (P6-92 pin)",
+                "p6-82 label audit reach: an uppercase head, a head joined by + and a head joined across lines, appended"
+                + " to a copy of this file, are read (the uppercase one off convention), and the escaped-quote plant text"
+                + " is not",
+                "read '" + string.Join("; ", reachHeads.Skip(labelHeads.Length)) + "' after this file's "
+                + I(labelHeads.Length) + " heads; off convention '" + string.Join("; ", OffConvention(reachHeads)) + "'");
             // P6-80 LinesOf bypass guard: the StripLines call sites in this file's code (comments and literals
             // stripped) are pinned by their first argument, in file order: the definition (string source), CommentAbove
             // (source), the p6-61 sample (sample) and LinesOf (text). A direct StripLines(selfSource, ...) call outside
@@ -1566,6 +1592,11 @@ internal static class PdfType3GlyphListTests
             // project (and called once), so each planted block is legal C# as statements. The raw-only plants
             // (a quote after the brace) read correctly only as raw strings: read as "" then a string to the line end,
             // the brace on the next line would be code and move the body end (planted above, p6-80 raw-only).
+            // P6-82: PlantTwin is located by its own indent (the static line's indent, matched again before the return
+            // line), not by a hard-coded indent, so it is found on the reindented copy too (pinned); a planted block
+            // that matches PlantTwin only once each line's indent is dropped is named an indentation mismatch in the
+            // failure message, any other a content mismatch (planted self-test: the anchor line indented 2 more spaces
+            // gives 8 indentation mismatches; a PlantTwin copy with one brace changed gives 1 content mismatch).
             static int PlantTwin()
             {
                 /* a planted
@@ -1594,24 +1625,86 @@ internal static class PdfType3GlyphListTests
                 """;
                 return 0;
             }
-            var twinFrom = selfSource.IndexOf("\n            static int PlantTwin()\n", StringComparison.Ordinal);
-            var twinTo = twinFrom < 0 ? -1 : selfSource.IndexOf("\n                return 0;\n", twinFrom, StringComparison.Ordinal);
-            var plantTwin = twinTo < 0 ? "" : selfSource[twinFrom..(twinTo + 1)];
-            var plantAnchor = System.Text.RegularExpressions.Regex.Match(selfSource,
-                @"(?m)^[ \t]*var kept = new string\[lines\.Length\];");
-            var notInTwin = bracePlants.Where(brace => brace.Contains('\n')).Where(brace =>
+            static string TwinOf(string text) => System.Text.RegularExpressions.Regex.Match(text,
+                @"\n([ \t]*)static int PlantTwin\(\)\n[\s\S]*?\n(?=\1[ \t]+return 0;\n)").Value;
+            var plantTwin = TwinOf(selfSource);
+            static string Dedent(string text) => string.Join("\n", text.Split('\n').Select(row => row.TrimStart(' ', '\t')));
+            static string[] TwinMisses(string text, string twin, IEnumerable<string> plants)
             {
-                var planted = PlantAbove(selfSource, "var kept = new string[lines.Length];", brace);
-                var block = planted is null || !plantAnchor.Success ? ""
-                    : planted.Substring(plantAnchor.Index, planted.Length - selfSource.Length);
-                return block.Length == 0 || !plantTwin.Contains("\n" + block, StringComparison.Ordinal);
-            }).Select(brace => brace.Replace("\n", "\\n", StringComparison.Ordinal)).ToList();
+                var anchor = System.Text.RegularExpressions.Regex.Match(text,
+                    @"(?m)^[ \t]*var kept = new string\[lines\.Length\];");
+                return plants.Where(brace => brace.Contains('\n')).Select(brace =>
+                {
+                    var planted = PlantAbove(text, "var kept = new string[lines.Length];", brace);
+                    var block = planted is null || !anchor.Success ? ""
+                        : planted.Substring(anchor.Index, planted.Length - text.Length);
+                    var shown = brace.Replace("\n", "\\n", StringComparison.Ordinal);
+                    return block.Length > 0 && twin.Contains("\n" + block, StringComparison.Ordinal) ? ""
+                        : block.Length > 0 && Dedent(twin).Contains("\n" + Dedent(block), StringComparison.Ordinal)
+                            ? "indentation (the anchor line's indent is not PlantTwin's): " + shown : "content: " + shown;
+                }).Where(miss => miss.Length > 0).ToArray();
+            }
+            var notInTwin = TwinMisses(selfSource, plantTwin, bracePlants);
             C(PlantTwin() == 0 && plantTwin.Length > 0 && bracePlants.Count(brace => brace.Contains('\n')) == 8
-                && notInTwin.Count == 0,
+                && notInTwin.Length == 0,
                 "p6-80 legal multi-line plants: each of the 8 multi-line brace plants, as planted (every line at the"
                 + " anchor's indent), is a block of PlantTwin, compiled with the test project",
                 (plantTwin.Length == 0 ? "no PlantTwin found, " : "") + "not in PlantTwin as planted: "
                 + string.Join(" | ", notInTwin));
+            var indentCopy = new System.Text.RegularExpressions.Regex(
+                    @"(?m)^([ \t]*)(var kept = new string\[lines\.Length\];)").Replace(selfSource, "$1  $2", 1);
+            var indentMisses = TwinMisses(indentCopy, TwinOf(indentCopy), bracePlants);
+            var contentMisses = TwinMisses(selfSource, plantTwin.Replace("brace: }", "brace: ]", StringComparison.Ordinal),
+                bracePlants);
+            C(indentCopy != selfSource && indentMisses.Length == 8
+                && indentMisses.All(miss => miss.StartsWith("indentation", StringComparison.Ordinal))
+                && contentMisses.Length == 1
+                && contentMisses[0].StartsWith("content: /* a planted", StringComparison.Ordinal),
+                "p6-82 PlantTwin indent cause: with the anchor line indented 2 more spaces each of the 8 multi-line"
+                + " plants is named an indentation mismatch, and a PlantTwin copy with one brace changed gives one content"
+                + " mismatch",
+                "indented anchor: " + string.Join(" | ", indentMisses) + "; changed copy: "
+                + string.Join(" | ", contentMisses));
+            var reindentedTwin = TwinOf(reindented);
+            C(plantTwin.Length > 0 && reindentedTwin != plantTwin
+                && reindentedTwin == System.Text.RegularExpressions.Regex.Replace(plantTwin, "(?m)^ {1,4}", "")
+                && Occurrences(selfSource, "IndexOf(\"\\n" + "            static int PlantTwin()") == 0,
+                "p6-82 PlantTwin locator: PlantTwin is found by its own indent (no hard-coded indent), in this file and on"
+                + " the reindented copy (4 spaces less on every line)",
+                "file " + I(plantTwin.Length) + " chars, reindented " + I(reindentedTwin.Length) + " chars, hard-coded x"
+                + I(Occurrences(selfSource, "IndexOf(\"\\n" + "            static int PlantTwin()")));
+            // P6-82: the four P6-80 comments (label audit, LinesOf bypass guard, absolute reindent columns, legal
+            // multi-line plants) are found above their first code lines and their sentences are pinned (with the P6-82
+            // additions to the label audit and PlantTwin comments).
+            var p680Notes = new[]
+            {
+                "static string[] LabelHeads(", "static string StripLinesSites(", "C(Indents(selfRows, bodyLines) == ",
+                "static int PlantTwin()",
+            }.Select(noteHead =>
+            {
+                var (noteFrom, noteAt) = CommentLinesAbove(selfSource, noteHead);
+                return noteFrom < 0 ? ""
+                    : CodePins.Squeeze(selfSource[noteFrom..noteAt].Replace("//", " ", StringComparison.Ordinal));
+            }).ToArray();
+            var p680Missing = new[]
+            {
+                (0, "follows the P6-78 convention: the head names the task whose sentence it checks"),
+                (0, "so it is p6-53 layout, not a wording pin"), (0, "a label built at run time"),
+                (0, "the joins are dropped before reading"), (0, "a head right after an escaped quote is a needle"),
+                (0, "a label pin, a class of its own pinned in its own list"),
+                (1, "pinned by their first argument, in file order"), (1, "adds a selfSource site (planted self-test"),
+                (1, "a call through a method group or a delegate is not a call site here"),
+                (2, "sit at 12 spaces and the first lastLineStrip line at 20"), (2, "not only the 4-space difference"),
+                (3, "PlantAbove gives every line of a plant the anchor line's indent"),
+                (3, "a local function compiled with the test project"), (3, "read correctly only as raw strings"),
+                (3, "is located by its own indent"), (3, "is named an indentation mismatch in the failure message"),
+            }.Where(pin => !p680Notes[pin.Item1].Contains(CodePins.Squeeze(pin.Item2), StringComparison.Ordinal))
+                .Select(pin => I(pin.Item1) + ": " + pin.Item2).ToArray();
+            C(p680Notes.All(note => note.Length > 0) && p680Missing.Length == 0,
+                "p6-80 wording (P6-82 pin): the P6-80 label audit, LinesOf bypass guard, absolute reindent columns and"
+                + " legal multi-line plant comments state their rules and limits",
+                "comments found " + string.Join(",", p680Notes.Select(note => I(note.Length))) + " chars; missing '"
+                + string.Join("'; '", p680Missing) + "'");
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
