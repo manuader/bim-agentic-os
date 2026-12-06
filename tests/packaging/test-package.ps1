@@ -179,6 +179,11 @@
 # is a P4-62 failure); $p462MidAt picks the first & $p458LabelOf by start offset (a planted trap's call is found first);
 # InvocationOperator is compared in the TokenKind enum form in the P4 section (a planted string form counts 1); the
 # $p462WideOf comment names the $p436Own assert (a wide code line outside the P4-58 try) and the wrapped case (pinned).
+# P4-64: the header lists P4-63 and its paragraph; the P4-63 try's catch label is derived in the P4-56 label loop (a throw
+# planted first in it is a P4-63 failure); $p462WideOf reads the P4-58, P4-62 and P4-63 tries and finds comments by the
+# TokenKind enum form; $p463StringOpsOf counts every TokenKind string comparison (a Kind, InvocationOperator, Operator or
+# TokenKind member on either side, Where-Object filters; planted); the $p462WideOf comment mutant replaces its phrases in
+# the joined comment (a phrase split across two comment lines is pinned).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4123,9 +4128,9 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-63 add their
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-64 add their
             # lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63') "P4-36..P4-64: this script's header lists P4-31..P4-63: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63)"
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64') "P4-36..P4-65: this script's header lists P4-31..P4-64: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -5341,23 +5346,28 @@ try {
             # (either side) with a string constant naming a TokenKind value, or a Where-Object filter on such a property
             # name with such a string ('Where-Object Kind -eq ''Comment'''). A string naming no TokenKind value (a hashtable
             # Kind such as 'runtimeTargets') is not one; -in/-contains lists and -Property filters are not read (a limit).
+            # P4-65: TokenKind names match case-insensitively, like -eq; a Kind that is no TokenKind (a hashtable Kind)
+            # compared with a string naming a TokenKind value ('Variable') counts too (a stated false positive, planted).
             $p463StringOpsOf = { param($Ast)
                 $sections = @(Get-P451Sections $Ast)
                 if ($sections.Count -ne 1) { return "sections $($sections.Count)" }
                 $kindType = [Management.Automation.Language.TokenKind]
                 $members = @('Kind', 'InvocationOperator', 'Operator', 'TokenKind')
+                $kindNames = [Enum]::GetNames($kindType)
                 $namesKind = { param($e)
-                    $e -is [Management.Automation.Language.StringConstantExpressionAst] -and [Enum]::IsDefined($kindType, [string]$e.Value)
+                    $e -is [Management.Automation.Language.StringConstantExpressionAst] -and $kindNames -contains [string]$e.Value
                 }
                 $isMember = { param($e)
                     $e -is [Management.Automation.Language.MemberExpressionAst] -and $members -ccontains $e.Member.Extent.Text
                 }
                 $isString = { param($n)
                     $n -is [Management.Automation.Language.BinaryExpressionAst] -and (
-                        ((& $isMember $n.Left) -and (& $namesKind $n.Right)) -or ((& $isMember $n.Right) -and (& $namesKind $n.Left)))
+                        ((& $isMember $n.Left) -and (& $namesKind $n.Right)) -or
+                        ((& $isMember $n.Right) -and (& $namesKind $n.Left)))
                 }
                 $isFilter = { param($n)
-                    $n -is [Management.Automation.Language.CommandAst] -and @('Where-Object', 'where', '?') -ccontains $n.GetCommandName() -and
+                    $n -is [Management.Automation.Language.CommandAst] -and
+                        @('Where-Object', 'where', '?') -ccontains $n.GetCommandName() -and
                         $n.CommandElements.Count -ge 4 -and
                         $n.CommandElements[1] -is [Management.Automation.Language.StringConstantExpressionAst] -and
                         $members -ccontains $n.CommandElements[1].Value -and
@@ -5402,7 +5412,7 @@ try {
             # (P4-64: the mutant replaces them in the joined comment, so a phrase split across two comment lines is pinned).
             $p463OwnPhrase = 'the $p436Own assert'
             $p463WrapPhrase = 'every wide code line is wrapped'
-            $p463CommentOf = { param($Parsed, [hashtable]$Replace = @{})
+            $p463CommentOf = { param($Parsed, [hashtable]$Mutate = @{})
                 $isWideOf = { param($n)
                     $n -is [Management.Automation.Language.AssignmentStatementAst] -and
                         $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
@@ -5420,7 +5430,7 @@ try {
                     $above.Insert(0, $comments[$l].Substring(1).Trim())
                 }
                 $comment = $above -join ' '
-                foreach ($old in $Replace.Keys) { $comment = $comment.Replace($old, $Replace[$old]) }
+                foreach ($old in $Mutate.Keys) { $comment = $comment.Replace($old, $Mutate[$old]) }
                 "assigned 1 own $($comment.Contains($p463OwnPhrase)) wrapped $($comment.Contains($p463WrapPhrase))"
             }
             $p463Comment = & $p463CommentOf (Get-P451Parse $p451Script.Text)
@@ -5428,7 +5438,8 @@ try {
             $p463CommentOk = $p463Comment -ceq $p463CommentWant
             Assert $p463CommentOk "P4-63: the `$p462WideOf comment names its phrases: $p463Comment (want $p463CommentWant)"
             # P4-64: the mutant replaces the phrases in the joined comment ($p463CommentOf's second argument: old text to
-            # new text), so a phrase split across two comment lines is still pinned (planted below).
+            # new text), so a phrase split across two comment lines is still pinned (planted below). P4-65: that parameter
+            # is named Mutate (it was Replace; the parameter names are pinned below).
             $p464Mutate = @{}
             $p464Mutate[$p463OwnPhrase] = 'the P4-36 assert'
             $p464Mutate[$p463WrapPhrase] = 'all lines are narrow'
@@ -5455,7 +5466,8 @@ try {
                 }
             }
             $p464SplitParsed = Get-P451Parse $p464Split
-            $p464SplitRaw = $p464Split.Replace($p463OwnPhrase, 'the P4-36 assert').Replace($p463WrapPhrase, 'all lines are narrow')
+            $p464SplitRaw = $p464Split.Replace($p463OwnPhrase, 'the P4-36 assert')
+            $p464SplitRaw = $p464SplitRaw.Replace($p463WrapPhrase, 'all lines are narrow')
             $p464SplitGot = @(
                 (& $p463CommentOf $p464SplitParsed),
                 (& $p463CommentOf (Get-P451Parse $p464SplitRaw)),
@@ -5480,7 +5492,8 @@ try {
             $p464WidePlanted = & $p462WideOf $p464WideText
             $p464WideWant = $p462WidePattern -f 1
             $p464WideOk = $p464WidePlanted -cmatch $p464WideWant
-            Assert $p464WideOk "P4-64 self-test: a wide comment line planted in the P4-62 try: $p464WidePlanted (want $p464WideWant)"
+            $p464WideMsg = "P4-64 self-test: a wide comment line planted in the P4-62 try: $p464WidePlanted"
+            Assert $p464WideOk "$p464WideMsg (want $p464WideWant)"
             # P4-64 self-test: the P4-63 catch label is derived in the P4-56 label loop like the others; a throw planted
             # first in the one P4-63 try maps to P4-63 and its catch adds one failure starting with that label.
             $p464Label63 = $p457Label['P4-63']
@@ -5488,7 +5501,51 @@ try {
             $p464Run63Got = "$p464Run63; label $p464Label63"
             $p464Run63Want = 'tries 1 throws 1 P4-63 1; ran 1 failures 1 label 1 own added 0; label P4-63 self-test threw: '
             $p464Run63Ok = $p464Run63Got -ceq $p464Run63Want
-            Assert $p464Run63Ok "P4-64 self-test: a throw planted first in the one P4-63 try: '$p464Run63Got' (want '$p464Run63Want')"
+            $p464Run63Msg = "P4-64 self-test: a throw planted first in the one P4-63 try: '$p464Run63Got'"
+            Assert $p464Run63Ok "$p464Run63Msg (want '$p464Run63Want')"
+            # P4-65 self-test: $p463StringOpsOf matches TokenKind names case-insensitively, like -eq ('comment' counts 1);
+            # -in/-contains lists and -Property filters are not read (stated limits: 0); a Kind that is no TokenKind, here
+            # a hashtable Kind, compared with a string naming a TokenKind value counts 1 (a stated false positive).
+            $p465Forms = [ordered]@{
+                'lowercase' = '$t.Kind -eq ''comment'''
+                'in list' = '$t.Kind -in @(''Comment'')'
+                'contains list' = '@(''Comment'') -contains $t.Kind'
+                'property filter' = '$x = $tokens | Where-Object -Property Kind -eq ''Comment'''
+                'hashtable kind named like a token' = '$h = @{ Kind = ''x'' }; $h.Kind -eq ''Variable'''
+            }
+            $p465FormsGot = @(foreach ($p465Form in $p465Forms.Keys) {
+                $p465Form + '=' + (& $p463StringOpsOf (& $p464SectionOf $p465Forms[$p465Form]))
+            }) -join '|'
+            $p465FormsWant = 'lowercase=string forms 1|in list=string forms 0|contains list=string forms 0'
+            $p465FormsWant += '|property filter=string forms 0|hashtable kind named like a token=string forms 1'
+            $p465FormsOk = $p465FormsGot -ceq $p465FormsWant
+            Assert $p465FormsOk "P4-65 self-test: TokenKind string-form limits: '$p465FormsGot' (want '$p465FormsWant')"
+            # P4-65: $p463CommentOf's parameters are Parsed and Mutate (the old name Replace is gone; AST-pinned).
+            $p465IsCommentOf = { param($n)
+                $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                    $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                    $n.Left.VariablePath.UserPath -ceq 'p463CommentOf'
+            }
+            $p465CommentOf = @($p457Ast.FindAll($p465IsCommentOf, $true))
+            $p465Params = @($p465CommentOf | ForEach-Object {
+                $_.Right.Expression.ScriptBlock.ParamBlock.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }
+            })
+            $p465Old = $p465Params -contains 'Replace'
+            $p465ParamsGot = "assigned $($p465CommentOf.Count) params $($p465Params -join ',') Replace $p465Old"
+            $p465ParamsWant = 'assigned 1 params Parsed,Mutate Replace False'
+            $p465ParamsOk = $p465ParamsGot -ceq $p465ParamsWant
+            Assert $p465ParamsOk "P4-65: `$p463CommentOf parameter names: '$p465ParamsGot' (want '$p465ParamsWant')"
+            # P4-65: no line of the P4-63 try is wider than $p449Width (its wide code lines are wrapped); a planted wide code
+            # line in it reads wide True.
+            $p465Narrow = & $p462WideOf $p451Script.Text @('P4-63')
+            $p465Try63 = @(& $p457TriesOf $p457Ast 'P4-63')
+            $p465WideAt = if ($p465Try63.Count -eq 1) { $p465Try63[0].Body.Extent.StartOffset + 1 } else { 0 }
+            $p465WideLine = "`n            `$p465W = '" + ('w' * $p449Width) + "'"
+            $p465Planted = & $p462WideOf $p451Script.Text.Insert($p465WideAt, $p465WideLine) @('P4-63')
+            $p465WidthGot = "$p465Narrow | $p465Planted"
+            $p465WidthWant = 'wide False comment lines 0 | wide True comment lines 0'
+            $p465WidthOk = $p465WidthGot -ceq $p465WidthWant
+            Assert $p465WidthOk "P4-65: P4-63 try lines at most `$p449Width wide: '$p465WidthGot' (want '$p465WidthWant')"
         } catch { $failures.Add("P4-63 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
