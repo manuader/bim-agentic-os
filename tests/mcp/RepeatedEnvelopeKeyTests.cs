@@ -2792,7 +2792,8 @@ internal static class RepeatedEnvelopeKeyTests
             var lfPlants = Plants(lfWalker);
             var crlfPlants = Plants(crlfWalker);
             var plantsOneDerivation = OneDerivation(ownPlants);
-            var keysOneLine = new[] { hoistedLine, loopEnd, loopBuilt, forHeader, "return spans;" }.All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
+            var keysOneLine = new[] { hoistedLine, loopEnd, loopBuilt, forHeader, "return spans;" }
+                .All(key => key.IndexOf('\n', StringComparison.Ordinal) < 0 && key.IndexOf('\r', StringComparison.Ordinal) < 0);
             var lineEndWrong = new List<string>();
             for (var plantIndex = 0; plantIndex < plantNames.Length; plantIndex++)
             {
@@ -2857,7 +2858,8 @@ internal static class RepeatedEnvelopeKeyTests
             // held. P10-94 reads it from the plant texts (PlantInserts), so no plant name decides it.
             bool OneDerivation(string[] plants) => Plants(spansWalker).SequenceEqual(plants);
             int DriftCaught(Func<string[], bool> oneDerivation) => ownPlants
-                .Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]).ToArray())
+                .Select((_, driftIndex) => ownPlants.Select((driftOther, driftAt) => driftAt != driftIndex ? driftOther
+                    : plantBase[driftIndex] < 0 ? spansWalker : ownPlants[plantBase[driftIndex]]).ToArray())
                 .Count(drifted => !oneDerivation(drifted));
             static bool PlantAnchor(string line)
                 => line.TrimStart().StartsWith("// P10-88: the while and do " + "plants are", StringComparison.Ordinal);
@@ -2872,37 +2874,50 @@ internal static class RepeatedEnvelopeKeyTests
                         && !line.TrimStart().StartsWith("// P10-", StringComparison.Ordinal));
                 return string.Join("\n", following.Prepend(commentLines[commentStart]));
             }
-            int Occurrences(string source, string text) => System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(text)).Count;
-            bool WalkerWording(string source) => Occurrences(PlantComment(source), "never advance at past a " + "non-quote character") == 1 && Occurrences(source, "never step " + "at") == 0;
+            int Occurrences(string source, string text)
+                => System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(text)).Count;
+            bool WalkerWording(string source)
+                => Occurrences(PlantComment(source), "never advance at past a " + "non-quote character") == 1
+                && Occurrences(source, "never step " + "at") == 0;
             bool PlantInserts(string lfPlant) => Occurrences(lfPlant, "\n") > Occurrences(lfWalker, "\n");
             List<string> MixedWrong(string[] names, string[] crlf, string[] lf) => names
                 .Where((_, mixedIndex) => bareLf.IsMatch(crlf[mixedIndex]) != PlantInserts(lf[mixedIndex])
                     || lf[mixedIndex].IndexOf('\r', StringComparison.Ordinal) >= 0).ToList();
             var weakDrift = DriftCaught(_ => true);
             var sharedDrift = DriftCaught(OneDerivation);
-            var sharedWired = Phrase("var plantsOneDerivation = " + "OneDerivation(ownPlants);") == 1 && Phrase("var driftCaught = " + "DriftCaught(OneDerivation);") == 1
+            var sharedWired = Phrase("var plantsOneDerivation = " + "OneDerivation(ownPlants);") == 1
+                && Phrase("var driftCaught = " + "DriftCaught(OneDerivation);") == 1
                 && Phrase("Plants(spansWalker)" + ".SequenceEqual(") == 1 && Phrase("var real" + "Plants") == 0;
             var plantComment = PlantComment(ownSource);
             var wordingKey = "never advance at past a " + "non-quote character";
-            var movedWording = ownSource.Replace(plantComment, plantComment.Replace(wordingKey, "never move at", StringComparison.Ordinal), StringComparison.Ordinal) + "\n// " + wordingKey + "\n";
+            var movedWording = ownSource.Replace(plantComment,
+                    plantComment.Replace(wordingKey, "never move at", StringComparison.Ordinal), StringComparison.Ordinal)
+                + "\n// " + wordingKey + "\n";
             var movedFileWide = Occurrences(movedWording, wordingKey);
-            var anchoredWired = Phrase("var walkerWording = " + "WalkerWording(ownSource);") == 1 && plantComment.Length > 0 && WalkerWording(ownSource) && !WalkerWording(movedWording) && movedFileWide == 1;
+            var anchoredWired = Phrase("var walkerWording = " + "WalkerWording(ownSource);") == 1 && plantComment.Length > 0
+                && WalkerWording(ownSource) && !WalkerWording(movedWording) && movedFileWide == 1;
             var reversedNames = Enumerable.Reverse(plantNames).ToArray();
             var reversedCrlf = Enumerable.Reverse(crlfPlants).ToArray();
             var reversedLf = Enumerable.Reverse(lfPlants).ToArray();
             var positionalInserts = lfPlants.Select(PlantInserts).ToArray();
-            var positionalReversedWrong = reversedNames.Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex]).Count();
+            var positionalReversedWrong = reversedNames
+                .Where((_, reversedIndex) => bareLf.IsMatch(reversedCrlf[reversedIndex]) != positionalInserts[reversedIndex])
+                .Count();
             var reversedTogetherWrong = MixedWrong(reversedNames, reversedCrlf, reversedLf);
             var insertsFromTexts = Phrase("var plantInserts = " + "new[]") == 0
                 && Phrase("var mixedWrong = " + "MixedWrong(plantNames, crlfPlants, lfPlants);") == 1
                 && NonInsertingCounted(plantNames, lfPlants, crlfPlants);
             var p1092Ok = weakDrift == 0 && sharedDrift == ownPlants.Length && sharedWired && anchoredWired && insertsFromTexts
                 && reversedTogetherWrong.Count == 0 && positionalReversedWrong > 0;
-            selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: " + weakDrift.ToString(CultureInfo.InvariantCulture)
-                + " (expected 0), OneDerivation catches: " + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of " + ownPlants.Length.ToString(CultureInfo.InvariantCulture)
-                + "; plantsOneDerivation and the drift plant share OneDerivation: " + sharedWired + " (expected True); the walker-step wording counted in the P10-88 plant comment only: "
-                + anchoredWired + " (expected True; that comment found: " + (plantComment.Length > 0) + ", the wording moved elsewhere found file-wide " + movedFileWide.ToString(CultureInfo.InvariantCulture)
-                + " time(s), passes: " + WalkerWording(movedWording) + ", expected False);"
+            selfTest.Add((p1092Ok ? "ok" : "FAIL") + " P10-92 drifted plant lists an always-true comparison catches: "
+                + weakDrift.ToString(CultureInfo.InvariantCulture) + " (expected 0), OneDerivation catches: "
+                + sharedDrift.ToString(CultureInfo.InvariantCulture) + " of "
+                + ownPlants.Length.ToString(CultureInfo.InvariantCulture) + "; plantsOneDerivation and the drift plant share"
+                + " OneDerivation: " + sharedWired + " (expected True); the"
+                + " walker-step wording counted in the P10-88 plant comment only: " + anchoredWired + " (expected True; that"
+                + " comment found: " + (plantComment.Length > 0) + ", the wording moved elsewhere found file-wide "
+                + movedFileWide.ToString(CultureInfo.InvariantCulture) + " time(s), passes: " + WalkerWording(movedWording)
+                + ", expected False);"
                 + " plant inserts read from the plant texts: " + insertsFromTexts
                 + " (expected True); the plant names reversed with their plants wrong: "
                 + string.Join(", ", reversedTogetherWrong) + " (expected none), by position: "
