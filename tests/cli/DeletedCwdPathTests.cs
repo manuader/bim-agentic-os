@@ -1910,7 +1910,7 @@ internal static class DeletedCwdPathTests
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
-            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101" };
+            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -2862,6 +2862,9 @@ internal static class DeletedCwdPathTests
     // SelfBody57 is its void-only wrapper (Readers101). P10-103: lowercase modifiers after static (static async
     // Task<int>) and a generic method name (Name<T>, balanced angle brackets) are read, for SelfBody57 too (planted in
     // PlaceholderWiring103); stated limit: a where clause after the parameter list is not read (planted, not found).
+    // P10-105: a lowercase return type after static (static int, static unsafe string) is read as the return type: the
+    // modifier group is lazy and backtracks, so it does not keep the type (planted in PlaceholderWiring105, pinned;
+    // SelfBody57 reads neither), and a where clause on the next line is not read either (planted, read as empty).
     static string SelfBody99(string source, string declaration) => SelfBody99(source, declaration, ReturnType101);
 
     // P10-101: the one body reader, shared by SelfBody57 (returnType "void") and SelfBody99 (ReturnType101): returnType
@@ -3016,11 +3019,17 @@ internal static class DeletedCwdPathTests
     // P10-103: a body read is BlockEnd45(<text>, <m>.Index + <m>.Length - 1) under any names and spacing, line breaks
     // included (a renamed and a reformatted copy are planted in PlaceholderWiring103); the FilterProblem41 read is not
     // counted (it reads PathProblem in the MCP tool files for brace scoping and cuts no body).
+    // P10-105: the FilterProblem41 read is excluded by its exact text, once, so a body read copied into FilterProblem41
+    // and a copy of that exact text elsewhere are counted (planted in PlaceholderWiring105). Stated limit: a cut whose
+    // open brace index is kept in a variable first (an IndexOf('{') cut, or the RestoreWiringProblem47 open) is not read
+    // (planted, not found).
     static string? Readers101(string source)
     {
         const string read = @"BlockEnd45\(\s*\w+\s*,\s*(\w+)\.Index\s*\+\s*\1\.Length\s*-\s*1\s*\)";
-        var copies = System.Text.RegularExpressions.Regex.Matches(source, read).Count
-            - System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "FilterProblem41"), read).Count;
+        const string Filter = "BlockEnd45(source, declaration.Index" + " + declaration.Length - 1)";
+        var excluded = System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "FilterProblem41"), read)
+            .Any(m => m.Value == Filter) ? 1 : 0;
+        var copies = System.Text.RegularExpressions.Regex.Matches(source, read).Count - excluded;
         var in99 = System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "SelfBody99"), read).Count;
         var wrapper = source.Contains("\n    static string SelfBody57(string source, string declaration) => "
             + "SelfBody99(source, declaration, " + Q + "void" + Q + ");\n", StringComparison.Ordinal);
@@ -3031,33 +3040,18 @@ internal static class DeletedCwdPathTests
     }
 
     // P10-101: the lengths of the lines (code and comments) over 125 columns in what P10-99 and P10-101 added, each read
-    // from the first line of its header comment through its end: HeaderSteps99, ReturnType101, SelfBody99 (both
-    // overloads), WindowCode99, Removed99, PlaceholderWiring99, Readers101, Wide101 and PlaceholderWiring101, plus the
-    // Contract47 lines from its P10-99 comment to the end of its body; or the members not found. Stated reach: other
-    // code lines of the file are not read (Wide95 reads the P10_41 comment lines only). P10-103: stated: the member list
-    // is hand-kept: a member added later is read only once listed here (planted in PlaceholderWiring103).
+    // from the first line of its header comment through its end, plus the Contract47 lines from its P10-99 comment to
+    // the end of its body; or what is not found. Stated reach: other code lines of the file are not read (Wide95 reads
+    // the P10_41 comment lines only). P10-103 stated the member list as hand-kept, so a later member went unread.
+    // P10-105: the members are derived through Tagged105 (each member whose header starts with a P10-NN line, NN of 99
+    // or more), so PlaceholderWiring103 and every later tagged member are read (planted in PlaceholderWiring105); stated
+    // reach: a member whose header starts with an earlier tag is not read (planted, not found).
     static string[] Wide101(string source)
     {
-        var lines = new List<string>();
+        var tagged = Tagged105(source);
+        var lines = tagged.SelectMany(member => member.Lines).ToList();
         var missing = new List<string>();
-        var members = new (string Declaration, string Name)[]
-        {
-            ("static readonly string[] HeaderSteps99", ""), ("const string ReturnType101", ""),
-            ("static string SelfBody99(", "SelfBody99"), ("static string[] WindowCode99(", "WindowCode99"),
-            ("static string? Removed99(", "Removed99"), ("static void PlaceholderWiring99(", "PlaceholderWiring99"),
-            ("static string? Readers101(", "Readers101"), ("static string[] Wide101(", "Wide101"),
-            ("static void PlaceholderWiring101(", "PlaceholderWiring101"),
-        };
-        foreach (var (declaration, name) in members)
-        {
-            _ = Header55(source, declaration, out var at);
-            var body = name.Length == 0 || at < 0 ? "" : SelfBody99(source, name);
-            var bodyAt = body.Length == 0 ? -1 : source.IndexOf(body, at, StringComparison.Ordinal);
-            var semicolon = at < 0 ? -1 : source.IndexOf(";\n", at + 1, StringComparison.Ordinal);
-            var end = name.Length == 0 ? (semicolon < 0 ? -1 : semicolon + 1) : bodyAt < 0 ? -1 : bodyAt + body.Length;
-            if (at < 0 || end < 0) missing.Add(declaration);
-            else lines.AddRange(source[at..end].Split('\n'));
-        }
+        if (tagged.Length == 0) missing.Add("a member tagged P10-99 or later");
         var contract = SelfBody57(source, "Contract47").Split('\n');
         var from = Array.FindIndex(contract,
             line => line.TrimStart().StartsWith("// P10-99: the P10-97 paragraph cites", StringComparison.Ordinal));
@@ -3211,14 +3205,8 @@ internal static class DeletedCwdPathTests
             && spacedRun != source && Removed99(SelfBody57(spacedRun, "PlaceholderWiring91")) is not null,
             Label("Removed99 collapses doubled spaces: a planted doubled-space phrase reads, a second such run is refused"),
             spaced == w91 || spacedRun == source ? "not planted" : Removed99(spaced) ?? "second run accepted");
-        // The Wide101 member list is hand-kept (stated in its header): a 126-column line here is not read (planted).
-        var kept = Header55(source, "static string[] Wide101(");
-        var unread = InBody("PlaceholderWiring103", "        _ = " + Q + new string('x', 111) + Q + ";");
-        Check(unread != source && Wide101(unread).SequenceEqual(Wide101(source), StringComparer.Ordinal)
-            && kept.Contains("the member list is hand-kept: a member added later is read only once listed",
-                StringComparison.Ordinal),
-            Label("stated: the Wide101 member list is hand-kept (a planted 126-column PlaceholderWiring103 line is unread)"),
-            unread == source ? "not planted" : string.Join(", ", Wide101(unread)));
+        // P10-105: the hand-kept Wide101 member list check is gone: Wide101 derives its members through Tagged105, so
+        // a 126-column line planted here is read (pinned in PlaceholderWiring105).
         var p41 = SelfBody57(source, "P10_41");
         Check(p41.Contains("PlaceholderWiring103(root, Check);", StringComparison.Ordinal),
             Label("PlaceholderWiring103 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
@@ -3734,7 +3722,7 @@ internal static class DeletedCwdPathTests
             && p105.Contains("exact text", StringComparison.Ordinal) && p105.Contains("`IndexOf`", StringComparison.Ordinal)
             && p105.Contains("lowercase return type", StringComparison.Ordinal)
             && p105.Contains("where clause on the next line", StringComparison.Ordinal)
-            && p105.Contains("red ", StringComparison.Ordinal),
+            && p105.Contains("red 47726081988", StringComparison.Ordinal),
             "P10-105 contract: the P10-105 paragraph states the P10-103 green pin, the derived Wide101 members, the "
                 + "exact-text FilterProblem41 exclusion, the IndexOf cut, the lowercase return type and the next-line "
                 + "where clause, and cites its red",
