@@ -1673,6 +1673,11 @@ internal static class TwiceReadToolTests
                 CheckP570(RealProbeP570Problems(cliSource).Length == 0,
                     "SkillListTests.cs section 16's P5-62 UNREACHABLE paragraph is one dated line, the dated UNREACHABLE lines "
                     + "ascend by date and oracle 16 has a P5-70 sentence | " + RealProbeP570Problems(cliSource));
+                var p570Unread = CheckMessagesOf(hereText, @"CheckP5\d\d").Where(call => call.Message.Length == 0)
+                    .Select(call => call.Name).ToArray();
+                CheckP570(p570Unread.Length == 0 && CheckMessagesOf(hereText, @"CheckP5\d\d").Length > 0,
+                    "CheckMessagesOf reads a message argument for every CheckP5NN call of this file | unread: "
+                    + string.Join(", ", p570Unread));
                 var p570ConditionAnchor = "CheckP552(" + "FlakePinned(cliSource),";
                 var p570Condition = hereText.Replace(p570ConditionAnchor,
                     "CheckP552(\"P5-" + "52: a tag\".Length > 0 && FlakePinned(cliSource),", StringComparison.Ordinal);
