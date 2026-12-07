@@ -79,6 +79,8 @@
 # dot-sourced-only run and a foreach over an assignment are planted; the $p777CopyCase comment names the result objects.
 # P7-85: the paragraph cites P7-83 runs and states the P4-49 reader pin reach; the paragraph-name guard assert has its
 # own fixed text; a reformatted P7-75 condition, a blank line above the copy loop and a phrase-less copy are planted.
+# P7-87: the paragraph cites P7-85 runs; the reformatted-condition plant has an exact-form positive control; the
+# copy-loop phrase count reads the comment above the loop only (a comment quoting the phrase elsewhere is planted).
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1280,7 +1282,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83,P7-85'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83,P7-85,P7-87'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -2587,7 +2589,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '864C1149A7AA80637899E5AB504ECB5136CE3448F667070143568DC34B0C262A'; $p751ParagraphLength = 19674
+                    $p751ParagraphSha = 'B5F6FB5A1EBDA45F15FBD7BD1A39D6AEBFCA53EA31161A681FA21842D3532504'; $p751ParagraphLength = 20151
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -3071,6 +3073,7 @@ try {
                         # the foreach statements over $p777CopyCase, Comment = the comment tokens of the lines right above
                         # the one loop (joined; a blank line ends them), Ok = one loop whose comment holds $Want, LineStart
                         # = the offset of the loop's line.
+                        # P7-87: CommentStart = the offset of the first of those comment tokens (-1 when there is none).
                         $p785CommentOf = {
                             param([string]$Text, [string]$Want)
                             $tokens = $null
@@ -3078,15 +3081,17 @@ try {
                             $loops = @($ast.FindAll({ param($n) $n -is [Management.Automation.Language.ForEachStatementAst] -and $n.Variable.VariablePath.UserPath -ceq 'p777CopyCase' }, $true))
                             $comment = ''
                             $lineStart = -1
+                            $commentStart = -1
                             if ($loops.Count -eq 1) {
                                 $byLine = @{}
-                                foreach ($token in @($tokens | Where-Object { $_.Kind -eq [Management.Automation.Language.TokenKind]::Comment })) { $byLine[$token.Extent.StartLineNumber] = $token.Text }
+                                foreach ($token in @($tokens | Where-Object { $_.Kind -eq [Management.Automation.Language.TokenKind]::Comment })) { $byLine[$token.Extent.StartLineNumber] = $token }
                                 $above = [Collections.Generic.List[string]]::new()
-                                for ($at = $loops[0].Extent.StartLineNumber - 1; $byLine.ContainsKey($at); $at--) { $above.Insert(0, $byLine[$at].TrimStart('#').Trim()) }
+                                for ($at = $loops[0].Extent.StartLineNumber - 1; $byLine.ContainsKey($at); $at--) { $above.Insert(0, $byLine[$at].Text.TrimStart('#').Trim()) }
                                 $comment = $above -join ' '
+                                if ($above.Count -gt 0) { $commentStart = $byLine[$at + 1].Extent.StartOffset }
                                 $lineStart = $loops[0].Extent.StartOffset - ($loops[0].Extent.StartColumnNumber - 1)
                             }
-                            [pscustomobject]@{ Loops = $loops.Count; Comment = $comment; Ok = ($loops.Count -eq 1 -and $comment.Contains($Want)); LineStart = $lineStart }
+                            [pscustomobject]@{ Loops = $loops.Count; Comment = $comment; Ok = ($loops.Count -eq 1 -and $comment.Contains($Want)); LineStart = $lineStart; CommentStart = $commentStart }
                         }
                         $p783Read = & $p785CommentOf $p743Own $p783CommentWant
                         Assert $p783Read.Ok "P7-83: the comment above the copy loop (loops found $($p783Read.Loops)) reads '$($p783Read.Comment)' (want it to hold '$p783CommentWant')"
@@ -3099,10 +3104,28 @@ try {
                         Assert ($p785BlankGot -ceq '1||False') "P7-85 self-test: a planted copy with a blank line above the copy loop reads '$p785BlankGot' (want '1||False')"
                         # P7-85 self-test: a planted copy whose comment lost the phrase (its one occurrence in this script
                         # replaced) fails the check: '<occurrences>|<loops>|<ok>' reads '1|1|False'.
-                        $p785PhraseCount = [regex]::Matches($p743Own, [regex]::Escape($p783CommentWant)).Count
-                        $p785NoPhrase = & $p785CommentOf $p743Own.Replace($p783CommentWant, 'this loop reads the planted copies') $p783CommentWant
-                        $p785NoPhraseGot = "$p785PhraseCount|$($p785NoPhrase.Loops)|$($p785NoPhrase.Ok)"
+                        # P7-87: that reading is one scriptblock on a script text, so it also runs on a planted copy, and it
+                        # reads only the copy-loop comment (from CommentStart to the loop's line): <occurrences> counts the
+                        # phrase there and the copy replaces it there only, so a quote of the phrase elsewhere is not read.
+                        # No comment above the loop reads '0|<loops>|False'.
+                        $p787NoPhraseOf = {
+                            param([string]$Text)
+                            $at = & $p785CommentOf $Text $p783CommentWant
+                            if ($at.CommentStart -lt 0) { return "0|$($at.Loops)|False" }
+                            $span = $Text.Substring($at.CommentStart, $at.LineStart - $at.CommentStart)
+                            $count = [regex]::Matches($span, [regex]::Escape($p783CommentWant)).Count
+                            $planted = $Text.Remove($at.CommentStart, $span.Length).Insert($at.CommentStart, $span.Replace($p783CommentWant, 'this loop reads the planted copies'))
+                            $read = & $p785CommentOf $planted $p783CommentWant
+                            "$count|$($read.Loops)|$($read.Ok)"
+                        }
+                        $p785NoPhraseGot = & $p787NoPhraseOf $p743Own
                         Assert ($p785NoPhraseGot -ceq '1|1|False') "P7-85 self-test: a planted copy without the copy-loop comment phrase reads '$p785NoPhraseGot' (want '1|1|False')"
+                        # P7-87 self-test: a planted copy of this script with one more comment quoting the phrase (on a
+                        # new first line, far from the copy loop) holds it twice, and still reads '1|1|False'.
+                        $p787Quoted = $p743Own.Insert(0, "# $p783CommentWant`n")
+                        $p787QuotedCount = [regex]::Matches($p787Quoted, [regex]::Escape($p783CommentWant)).Count
+                        $p787QuotedGot = "$p787QuotedCount/$(& $p787NoPhraseOf $p787Quoted)"
+                        Assert ($p787QuotedGot -ceq '2/1|1|False') "P7-87 self-test: a planted copy quoting the copy-loop comment phrase in another comment reads '$p787QuotedGot' (want '2/1|1|False')"
                         # P7-85: the P7-77 paragraph-name guard assert carries its own fixed text before the guard's failure
                         # text, read by $p783FixedOf with that assert's condition and pinned like the P7-75 assert.
                         $p785GuardWant = '1|P7-77: the paragraph-name guard of the contract paragraph fails: '
@@ -3114,6 +3137,11 @@ try {
                         $p785Spaced = 'Assert ( $null -eq $p781Copies.Failure ) "P7-75: fixed: $($p781Copies.Failure)"'
                         $p785SpacedGot = & $p783FixedOf ([Management.Automation.Language.Parser]::ParseInput($p785Spaced, [ref]$null, [ref]$null))
                         Assert ($p785SpacedGot -ceq '0|') "P7-85 self-test: a planted assert with a reformatted condition reads '$p785SpacedGot' (want '0|')"
+                        # P7-87 self-test: the positive control of that plant: the same planted assert with its condition put
+                        # back in the exact form reads one assert and its fixed text, '1|P7-75: fixed: '.
+                        $p787Exact = $p785Spaced.Replace('( $null -eq $p781Copies.Failure )', '($null -eq $p781Copies.Failure)')
+                        $p787ExactGot = & $p783FixedOf ([Management.Automation.Language.Parser]::ParseInput($p787Exact, [ref]$null, [ref]$null))
+                        Assert ($p787ExactGot -ceq '1|P7-75: fixed: ') "P7-87 self-test: the planted assert in the exact condition form reads '$p787ExactGot' (want '1|P7-75: fixed: ')"
                         # P7-70 self-test: the limit run leaves none of its variables behind in this script's scope (since
                         # P7-75 because it runs in a child scope, not by removing them).
                         # P7-75: the none-left read is one scriptblock, also run on a planted leftover below.
