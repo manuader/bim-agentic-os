@@ -3294,8 +3294,15 @@ internal static class RepeatedEnvelopeKeyTests
                 && StatementLines(ownSource, foundAnchor).Count > 0);
             var wideStatements = WideStatements(ownSource);
             var wideAnchor86 = statementAnchors[4];
-            var widePlanted = WideStatements(ownSource.Replace(wideAnchor86,
-                wideAnchor86 + "\n" + new string(' ', 16) + "+ " + new string('w', 113), StringComparison.Ordinal));
+            var widePlantLine = new string(' ', 16) + "+ " + new string('w', 113);
+            string AfterFirstLine(string firstSource, string firstAnchor, string firstPlant)
+            {
+                var firstAt = firstSource.IndexOf(firstAnchor, StringComparison.Ordinal);
+                var firstEnd = firstAt < 0 ? -1 : firstSource.IndexOf('\n', firstAt);
+                return firstEnd < 0 ? firstSource : firstSource.Insert(firstEnd + 1, firstPlant + "\n");
+            }
+            var wideSource86 = ownSource.Replace(wideAnchor86, wideAnchor86 + "\n" + widePlantLine, StringComparison.Ordinal);
+            var widePlanted = WideStatements(wideSource86);
             var wideMoved = widePlanted.Select((plantedWide, wideIndex) => plantedWide - wideStatements[wideIndex]).ToArray();
             var multiPlanted = " (the " + multiName + " plant)";
             var pastAnchor = "// P10-104: the comments keyed " + "P10-88..P10-100";
@@ -3317,6 +3324,81 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join(", ", pastStale) + " (expected " + multiName + "), in a colon-less P10-96 comment (planted): "
                 + string.Join(", ", colonStale) + " (expected " + multiName + "); the alias reading through CountedCalls: "
                 + aliasCalls.ToString(CultureInfo.InvariantCulture) + " (expected 1, stays pinned)");
+            // P10-108: the P10-106 width plant is a true 131-column line: AfterFirstLine inserts it as a line of its own
+            // after the whole first line of the P10-86 statement (not inside that line after its anchor), and the widest
+            // line read there is then the planted one, 131 columns; a 130-column line planted the same way moves no count.
+            // P10-108: the P10-80..P10-90 blocks (from the first P10-80 comment to the first P10-92 comment) hold no line
+            // over 130 columns; planted: a 131-column line there is counted. The P10-70, P10-72, P10-76 and P10-78
+            // self-test statements keep their lines over 130 columns as listed exceptions, each statement's count pinned
+            // (exceptionWide), so a new wide line there fails (planted: one more in the P10-72 floor statement).
+            // P10-108: stated: StatementLines ends a statement at its first line ending in ");", so a middle line ending
+            // that way (a lambda block's own statement, say) ends the read early and the lines after it are not read.
+            // Planted and pinned: a middle line ending in ");" before a 131-column line reads two lines, none wide.
+            // P10-108: StaleNames reads a key "// P10-" with digits then any non-digit or the line end, so keys written
+            // "// P10-NN-" or "// P10-NN." are read as well (planted in a P10-96 comment of each form).
+            var plantedLines86 = StatementLines(wideSource86, wideAnchor86);
+            var plantedWidth = plantedLines86.Count == 0 ? 0 : plantedLines86.Max(plantedLine => plantedLine.Length);
+            var plantedGrown = plantedLines86.Count == StatementLines(ownSource, wideAnchor86).Count + 1;
+            var narrowMoved = WideStatements(AfterFirstLine(ownSource, wideAnchor86, widePlantLine[..^1]))
+                .Select((plantNarrow, narrowIndex) => plantNarrow - wideStatements[narrowIndex]).ToArray();
+            var regionFrom = "\n            // P10-80: the naive-end " + "walker on this file";
+            var regionTo = "\n            // P10-92: the one-" + "derivation comparison";
+            int RegionWide(string regionSource) => Segment(regionSource, regionFrom, regionTo).Split('\n')
+                .Count(regionLine => regionLine.TrimEnd('\r').Length > 130);
+            var regionFound = Occurrences(ownSource, regionFrom) == 1 && Occurrences(ownSource, regionTo) == 1
+                && Segment(ownSource, regionFrom, regionTo).Length > 0;
+            var regionWide = RegionWide(ownSource);
+            var regionPlanted = RegionWide(AfterFirstLine(ownSource, "var p1084Ok = " + "loopPlants", widePlantLine));
+            var exceptionAnchors = new[]
+            {
+                "selfTest.Add((hole" + "Ok ?", "selfTest.Add((guard" + "ScopeOk ?", "selfTest.Add((floor" + "Ok ?",
+                "selfTest.Add((pieces" + "Ok ?", "selfTest.Add((p" + "iecesFloorOk && walkerOk ?",
+                "selfTest.Add((unterminated" + "Ok ?", "selfTest.Add((independent" + "Ok ?", "selfTest.Add((body" + "Ok ?",
+                "selfTest.Add((loops" + "Ok ?",
+            };
+            var exceptionWide = new[] { 6, 9, 2, 3, 6, 2, 6, 2, 2 };
+            int[] WideExceptions(string exceptionSource) => exceptionAnchors
+                .Select(exceptionAnchor => StatementLines(exceptionSource, exceptionAnchor)
+                    .Count(exceptionLine => exceptionLine.Length > 130))
+                .ToArray();
+            var exceptionsFound = exceptionAnchors.All(exceptionAnchor => Occurrences(ownSource, exceptionAnchor) == 1);
+            var exceptionCounts = WideExceptions(ownSource);
+            var exceptionMoved = WideExceptions(AfterFirstLine(ownSource, exceptionAnchors[2], widePlantLine))
+                .Select((movedWide, movedIndex) => movedWide - exceptionCounts[movedIndex]).ToArray();
+            var endLine = new string(' ', 16) + "+ Note(() => { Log(1);";
+            var endSource = AfterFirstLine(AfterFirstLine(ownSource, wideAnchor86, widePlantLine), wideAnchor86, endLine);
+            var endRead = StatementLines(endSource, wideAnchor86);
+            var endWide = endRead.Count(endReadLine => endReadLine.Length > 130);
+            var endStated = Phrase("ends the read early and the lines " + "after it are not read") == 1;
+            var keyFormStale = new[] { "// P10-96-", "// P10-96." }
+                .Select(keyForm => StaleNames(ownSource.Replace(colonAnchor, keyForm + " (planted)" + multiPlanted
+                    + "\n            " + colonAnchor, StringComparison.Ordinal)))
+                .ToArray();
+            var keyFormsRead = keyFormStale.All(keyFound => keyFound.SequenceEqual(new[] { multiName }));
+            var p10108Ok = widePlantLine.Length == 131 && plantedWidth == 131 && plantedGrown
+                && narrowMoved.All(narrowCount => narrowCount == 0) && regionFound && regionWide == 0
+                && regionPlanted == regionWide + 1 && exceptionsFound && exceptionCounts.SequenceEqual(exceptionWide)
+                && exceptionMoved.SequenceEqual(new[] { 0, 0, 1, 0, 0, 0, 0, 0, 0 }) && endRead.Count == 2
+                && endRead[^1] == endLine && endWide == 0 && endStated && keyFormsRead && realStale.Count == 0;
+            selfTest.Add((p10108Ok ? "ok" : "FAIL") + " P10-108 the planted P10-86 line: "
+                + widePlantLine.Length.ToString(CultureInfo.InvariantCulture) + " columns, the widest line read with it: "
+                + plantedWidth.ToString(CultureInfo.InvariantCulture) + " (expected 131), one line added: " + plantedGrown
+                + " (expected True), moved by a 130-column line: "
+                + string.Join("/", narrowMoved.Select(narrowCount => narrowCount.ToString(CultureInfo.InvariantCulture)))
+                + " (expected 0 each); P10-80..P10-90 lines (found: " + regionFound + ") over 130 columns: "
+                + regionWide.ToString(CultureInfo.InvariantCulture) + " (expected 0), planted: "
+                + regionPlanted.ToString(CultureInfo.InvariantCulture) + " (expected one more); P10-70/P10-72/P10-76/P10-78"
+                + " self-test lines over 130 columns (found: " + exceptionsFound + "): "
+                + string.Join("/", exceptionCounts.Select(countedWide => countedWide.ToString(CultureInfo.InvariantCulture)))
+                + " (expected "
+                + string.Join("/", exceptionWide.Select(listedWide => listedWide.ToString(CultureInfo.InvariantCulture)))
+                + "), moved by a planted P10-72 line: "
+                + string.Join("/", exceptionMoved.Select(movedCount => movedCount.ToString(CultureInfo.InvariantCulture)))
+                + " (expected 0/0/1/0/0/0/0/0/0); a middle line ending in \");\" ends the read at line "
+                + endRead.Count.ToString(CultureInfo.InvariantCulture) + " (expected 2) with "
+                + endWide.ToString(CultureInfo.InvariantCulture) + " wide (expected 0, stated: " + endStated + ");"
+                + " keys written P10-NN- and P10-NN. read: " + string.Join(" | ", keyFormStale.Select(keyFound
+                    => string.Join(", ", keyFound))) + " (expected " + multiName + " each)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: "
                 + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
@@ -3363,7 +3445,8 @@ internal static class RepeatedEnvelopeKeyTests
                     && piecesFloorOk && walkerOk
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok
                     && p1090Ok && p1092Ok
-                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok,
+                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok
+                    && p10108Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the "
                 + "precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr "
                 + "listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its "
@@ -3434,7 +3517,11 @@ internal static class RepeatedEnvelopeKeyTests
                 + " P10-88..P10-100 comments (stale names planted)"
                 + "; P10-106: the P10-74, P10-80 and P10-82..P10-90 self-test statements and the Check statement at"
                 + " most 130 columns (a wide line planted), StaleNames on keys past P10-100 and colon-less keys (planted),"
-                + " the planted alias reading kept pinned | "
+                + " the planted alias reading kept pinned"
+                + "; P10-108: the P10-106 width plant a true 131-column line (a 130-column one moves nothing), the"
+                + " P10-80..P10-90 lines at most 130 columns, the P10-70/P10-72/P10-76/P10-78 wide self-test lines pinned"
+                + " exceptions, StatementLines' end at a middle line ending in \");\" stated and planted, keys written"
+                + " P10-NN- and P10-NN. read by StaleNames (planted) | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
