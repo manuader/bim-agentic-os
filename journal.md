@@ -3147,3 +3147,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay388
 - 2026-12-07T10:52:52Z lock taken (session_014pxpsT4iYrSAhrtHno1Pce relay388; was FREE, relay387 released 2026-12-07T10:30:59Z)
+- 2026-12-07T10:53:28Z picked P3-83 (phase 3), P7-86 (phase 7), P1-77 (phase 1) — oldest-touched (relay385 phases 3/7/1); P3-83 over P3-84, P7-86 over P7-87 (older; P7-86 avoids test-package.ps1), P1-77 over P1-78/P1-79 (older); disjoint files (tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph; tests/cli/GeneratePrototypesTests.cs header/sections 14-16; tests/cli/DeadlineSourceScan.cs FormatColon/FormatClauseSelfTests + RevitCommandDeadlineTests.cs FormatClauseCaller). Heartbeat loop started first.
