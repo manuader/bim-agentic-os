@@ -2025,7 +2025,7 @@ internal static class GenerateTypologyToolTests
                 + ", double-dollar wording " + doubleDollarWording);
             // P3-81: the contract states the follow-up count, MethodBody's assumptions and the reworded P3-75 comment, and
             // cites the P3-79 runs.
-            var p381Sentence = "P3-81: the P3-79 follow-up self-tests number " + N(FollowUpSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); `MethodBody` assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, gives an empty body) and that no inner line of the method holds only `    }` (such a line ends the slice there; braces are not counted), as its comment states (each assumption pinned by a plant, self-tested); the P3-75 comment above `ReadCode` says a `$$\"\"\"` literal is skipped as any raw literal is and listed with the interpolated raw label (wording pinned); P3-79 relay376 CI red 47635778084, green 47636884995";
+            var p381Sentence = "P3-81: the P3-79 follow-up self-tests number " + N(FollowUpSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); `MethodBody` assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, gives an empty body) and that no inner line of the method holds only a closing brace indented 4 spaces (such a line ends the slice there; braces are not counted), as its comment states (each assumption pinned by a plant, self-tested); the P3-75 comment above `ReadCode` says a `$$\"\"\"` literal is skipped as any raw literal is and listed with the interpolated raw label (wording pinned); P3-79 relay376 CI red 47635778084, green 47636884995";
             Check(paragraph.Contains(p381Sentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-79 relay376 CI red 47635778084, green 47636884995", StringComparison.Ordinal),
                 "P3-81 docs/contracts P3-34 paragraph: the P3-79 follow-up count, MethodBody's assumptions, the P3-75 double-dollar wording, the P3-79 runs | " + Short(paragraph));
@@ -2042,7 +2042,7 @@ internal static class GenerateTypologyToolTests
             const string ReadCodeDeclaration = "static string CommentText(string code) => ReadCode(code).Comments;";
             const string OldDoubleDollarPhrase = "a double-dollar raw literal is read as any raw literal, its holes read as raw text;";
             static string CountPin(string array, int entries, int pinned) =>
-                entries == pinned || array.Length >= 0 ? "" : array + " has " + N(entries) + " entries, pinned at " + N(pinned);
+                entries == pinned ? "" : array + " has " + N(entries) + " entries, pinned at " + N(pinned);
             static string CommentCopy(string comment, string declaration) => CommentAbove("class C\n{\n    // " + comment + "\n    " + declaration + "\n}\n", declaration);
             var countPinProblems = new[]
             {
@@ -2091,7 +2091,8 @@ internal static class GenerateTypologyToolTests
             // P3-77: 60 → 62 (the P3-77 source and contract checks).
             // P3-79: 62 → 64 (the P3-79 source and contract checks).
             // P3-81: 64 → 66 (the P3-81 source and contract checks).
-            const int SectionNineChecks = 66;
+            // P3-83: 66 → 68 (the P3-83 source and contract checks).
+            const int SectionNineChecks = 68;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
