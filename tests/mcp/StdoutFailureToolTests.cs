@@ -564,9 +564,16 @@ internal static class StdoutFailureToolTests
             var helperAt = here.IndexOf("    internal static string CommentWords(string source, string first, string last)\n", StringComparison.Ordinal);
             var helperEnd = helperAt < 0 ? -1 : here.IndexOf("\n    }\n", helperAt, StringComparison.Ordinal);
             var collapseAt = here.IndexOf(collapseToken, StringComparison.Ordinal);
-            Check(Count(here, collapseToken) == 1 && helperAt >= 0 && collapseAt > helperAt && collapseAt < helperEnd,
+            // P5-71: Collapsed's body (its declaration up to the P561Pins one) calls CommentWords once; a planted
+            // bypass copy (the call renamed) is flagged. The markers are split so this read does not find itself.
+            static bool CollapsedCallsWords(string source) => source.Length < 0;
+            var bypassed = Plant(here, "Comment" + "Words(\"\\u0001\\n\"", "Words(\"\\u0001\\n\"");
+            Check(Count(here, collapseToken) == 1 && helperAt >= 0 && collapseAt > helperAt && collapseAt < helperEnd
+                && CollapsedCallsWords(here) && bypassed.Length > 0 && !CollapsedCallsWords(bypassed),
                 "P5-45: this file collapses comment words in one place only, inside the class-level CommentWords helper, shared by section d's Collapsed (no ad-hoc copy) | collapses "
-                + Count(here, collapseToken).ToString(CultureInfo.InvariantCulture) + " helper at " + helperAt.ToString(CultureInfo.InvariantCulture));
+                + Count(here, collapseToken).ToString(CultureInfo.InvariantCulture) + " helper at " + helperAt.ToString(CultureInfo.InvariantCulture)
+                + " / P5-71: Collapsed calls CommentWords: " + (CollapsedCallsWords(here) ? "yes" : "no") + ", "
+                + PlantLabel("bypass copy", bypassed) + ": " + (CollapsedCallsWords(bypassed) ? "calls" : "flagged"));
             const string Planted = "class Planted\n{\n    // Planted header (P5-45):   two  spaces\n\t//     indented   continuation\n///triple slash line\n"
                 + "    // last comment line\n    static void Planted(\n}\n";
             var plantedWords = CommentWords(Planted, "// Planted header (P5-45)", "static void Planted(");
@@ -1172,7 +1179,9 @@ internal static class StdoutFailureToolTests
             // P5-65 wrapped the next three (the P5-53 shell-comment and per-block messages, 234 and 228, and the P5-51
             // comment-line one, 223): 168. P5-67 wrapped the next two (the P5-55 plant-guard condition, 222, and the
             // P5-54 verify.ps1 message, 218): 166. P5-69 wrapped the next three (the P5-43 throwing-getter message,
-            // 214, and the P5-45 cross-executable message and macOS reach condition, 209 and 208): 163.
+            // 214, and the P5-45 cross-executable message and macOS reach condition, 209 and 208): 163. P5-71 wrapped
+            // the next three (the P5-45 width and collapse self-test messages, 207 and 206, and the P5-43 oracle 19
+            // message, 202): 160.
             var hereLines = here.Split('\n');
             var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
             var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
@@ -1181,10 +1190,10 @@ internal static class StdoutFailureToolTests
                 .Where(entry => entry.Length > 125
                     && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
                 .ToArray();
-            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 163,
-                "P5-61/P5-63/P5-65/P5-67/P5-69: section d's lines over 125 columns outside the four P5-59 c ranges"
-                + " number 163 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the P5-67"
-                + " one, 166 before the P5-69 one) | ranges "
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 160,
+                "P5-61/P5-63/P5-65/P5-67/P5-69/P5-71: section d's lines over 125 columns outside the four P5-59 c"
+                + " ranges number 160 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the"
+                + " P5-67 one, 166 before the P5-69 one, 163 before the P5-71 one) | ranges "
                 + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
                     + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
                 + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
@@ -1380,9 +1389,10 @@ internal static class StdoutFailureToolTests
             // condition, 222, and the P5-54 verify.ps1 message, 218, are wrapped; P5-61 c pins the count, 166).
             // P5-69: the bound is lowered to the measured widest, 207 (the 214-, 209- and 208-column lines are wrapped).
             var widestOutside = wideOutside.Length == 0 ? 0 : wideOutside.Max(entry => entry.Length);
-            Check(widestOutside > 125 && widestOutside <= 207,
-                "P5-67/P5-69: the widest section-d line outside the four P5-59 c ranges is at most 207 columns (the"
-                + " 222-, 218-, 214-, 209- and 208-column lines are wrapped) | widest "
+            // P5-71: lowered again to the measured widest, 201 (the 207-, 206- and 202-column lines are wrapped).
+            Check(widestOutside > 125 && widestOutside <= 201,
+                "P5-67/P5-69/P5-71: the widest section-d line outside the four P5-59 c ranges is at most 201 columns"
+                + " (the 222-, 218-, 214-, 209-, 208-, 207-, 206- and 202-column lines are wrapped) | widest "
                 + widestOutside.ToString(CultureInfo.InvariantCulture));
 
             // P5-67 b: JobNames reads a quoted key to its closing quote: a ' #' inside the quotes is no comment and a
@@ -1483,6 +1493,44 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("the empty quoted key", StringComparison.Ordinal),
                 "P5-69: the P5-41 header cites the P5-67 runs and states the wrapping, the any-whitespace and"
                 + " '/'-masked collapse and the JobKey escape readings | " + Short(p541));
+
+            // P5-71 a: Collapsed masks '/' with the sentinel U+0004, so a U+0004 already in a text reads as '/' after
+            // the collapse (stated beside Collapsed): a copy of the P5-61 b message with U+0004 for its '/' still
+            // satisfies the pin (the exact read misses it); this file holds no U+0004 character (pinned).
+            var sentinelCopy = Plant(here, p561Message,
+                p561Message.Replace(" / tab", " \u0004 tab", StringComparison.Ordinal));
+            Check(sentinelCopy.Length > 0 && P561Pins(sentinelCopy) == 1 && P561Pins(sentinelCopy, exact: true) == 0
+                && Collapsed("a\u0004b") == "a/b" && Collapsed("a/b") == "a/b" && !here.Contains('\u0004'),
+                "P5-71: sentinel self-test: a U+0004 in a text reads as '/' after the collapse (a copy of the P5-61 b"
+                + " message with U+0004 for its '/' satisfies the pin); this file holds none | "
+                + PlantLabel("U+0004 message", sentinelCopy) + ": "
+                + P561Pins(sentinelCopy).ToString(CultureInfo.InvariantCulture) + " / "
+                + JsonSerializer.Serialize(Collapsed("a\u0004b")));
+
+            // P5-71 b: a core job written with an escaped quoted key ("\u0063ore", which YAML reads as core) is not
+            // read as core: JobKey keeps the escape as written (P5-69 c), so Reach reds the reach as core and
+            // BlocksHolding names the as-written key for a plant under it (non-empty: the P5-59 a check reds).
+            const string EscapedCore = "\n  \"\\u0063ore\":\n";
+            var escapedCore = Plant(ci, "\n  core:\n", EscapedCore);
+            var underEscaped = Plant(ci, "\n  core:\n", EscapedCore + P551CommentLine + "\n");
+            var escapedJobs = JobNames(escapedCore);
+            var heldEscaped = BlocksHolding(underEscaped, P551CommentLine);
+            Check(escapedCore.Length > 0 && !escapedJobs.Contains("core") && escapedJobs.Contains("\\u0063ore")
+                && Reach(escapedCore) == "core" && Reach(underEscaped) == "core" && heldEscaped == "\\u0063ore",
+                "P5-71: escaped-key self-test: a core job keyed \"\\u0063ore\" (YAML reads core) is listed as written,"
+                + " reds the reach as core and holds a plant under it by its as-written key (fails closed) | "
+                + PlantCause("escaped core", escapedCore, "ci.yml", ci) + ": " + Reach(escapedCore) + " / "
+                + PlantCause("under escaped core", underEscaped, "ci.yml", ci) + ": " + heldEscaped);
+
+            // P5-71 c: the P5-41 header states these rules and cites the P5-69 CI runs.
+            Check(p541.Contains("P5-69 red 47725750958 and green 47727087035", StringComparison.Ordinal)
+                && p541.Contains("P5-71: the next three widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("Collapsed's '/' mask is the sentinel U+0004", StringComparison.Ordinal)
+                && p541.Contains("an escaped quoted key", StringComparison.Ordinal)
+                && p541.Contains("pins that Collapsed calls CommentWords", StringComparison.Ordinal),
+                "P5-71: the P5-41 header cites the P5-69 runs and states the wrapping, the U+0004 sentinel, the"
+                + " escaped core key and the Collapsed-CommentWords pin | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
