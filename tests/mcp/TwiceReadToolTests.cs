@@ -1301,7 +1301,8 @@ internal static class TwiceReadToolTests
                 // P5-64 second-plant-list problem itself; HereP562Problems keeps the P5-62 problems only. The P5-52, P5-58
                 // and P5-60 checks report under their own prefixes (CheckP552, CheckP558, CheckP560): no line from the
                 // P5-52 comment to the P5-46 block starts a Check call, and no CheckP5NN message starts with a P5 tag
-                // again (the doubled 'P5-62 probe follow-ups: P5-62:' text is one tag). Every comment line of this file is
+                // again (the doubled 'P5-62 probe follow-ups: P5-62:' text is one tag; P5-70: the message argument is read
+                // alone, through CheckMessagesOf). Every comment line of this file is
                 // at most 125 columns (the P5-64 rule held only from the P5-58 comment to the P5-46 block). P5-68: the
                 // P5-48 and P5-50 checks report under CheckP548 and CheckP550 now, so no prefix limit is left. Planted
                 // copies: each is flagged by its P5-66 problems (which pass on the real sources), the P5-58 and P5-60
@@ -1350,9 +1351,10 @@ internal static class TwiceReadToolTests
                     if (inherited.Length > 0)
                         problems.Add("Check calls from the P5-52 comment to the P5-46 block report under the inherited P5-34 "
                             + "prefix: " + string.Join(" / ", inherited));
-                    var doubled = System.Text.RegularExpressions.Regex
-                        .Matches(here, @"(?m)^[ ]*(CheckP5\d\d)\([^\n""]*(?:\n[ ]*)?""(P5-\d\d)")
-                        .Select(match => match.Groups[1].Value + " " + match.Groups[2].Value).ToArray();
+                    // P5-70: the message argument only (CheckMessagesOf), so a condition's own P5 tag string is not read.
+                    var doubled = CheckMessagesOf(here, @"CheckP5\d\d")
+                        .Select(call => (call.Name, Tag: System.Text.RegularExpressions.Regex.Match(call.Message, @"^[@$]*""(P5-\d\d)")))
+                        .Where(call => call.Tag.Success).Select(call => call.Name + " " + call.Tag.Groups[1].Value).ToArray();
                     if (doubled.Length > 0)
                         problems.Add("CheckP5NN messages that start with a P5 tag again: " + string.Join(", ", doubled));
                     var wide = here.Split('\n')
@@ -1417,7 +1419,7 @@ internal static class TwiceReadToolTests
                 }
                 // P5-68: section 16's probe follow-ups after P5-66. The P5-48 and P5-50 checks report under their own
                 // prefixes (CheckP548, CheckP550, declared above the P5-48 block): no line of this file starts a message
-                // literal with a P5-48 or P5-50 tag, 6 lines start a CheckP548 call and 7 a CheckP550 call, and the P5-66
+                // literal with a P5-48 or P5-50 tag, CheckP548 and CheckP550 calls match a name list (P5-70), and the P5-66
                 // limit about them is gone. The HereP564Problems check name states the region rule, and the P5-64 LIMIT
                 // now reads Check calls by their first line. RealProbeCommentOf and OracleOf read their text with
                 // whitespace collapsed (Words, through StdoutFailureToolTests.CommentWords), so a reflowed copy still
@@ -1431,8 +1433,9 @@ internal static class TwiceReadToolTests
                 // copies: each is flagged by its P5-68 problems (which pass on the real sources), the P5-58 and P5-60
                 // problems still passing.
                 void CheckP568(bool condition, string name) => check(condition, "P5-68 probe follow-ups: " + name);
+                // P5-70: comment markers off each line, then the shared collapse (no sentinel lines).
                 static string Words(string text) =>
-                    StdoutFailureToolTests.CommentWords("\u0001\n" + text + "\n\u0002", "\u0001", "\u0002").TrimStart('\u0001').TrimStart();
+                    DeadlineSourceScan.Collapsed(string.Join(" ", text.Split('\n').Select(line => line.Trim().TrimStart('/'))));
                 static string RealProbeRawOf(string cliText)
                 {
                     var commentAt = cliText.IndexOf("// P5-52: the real-process Win32Exception path.", StringComparison.Ordinal);
@@ -1471,11 +1474,28 @@ internal static class TwiceReadToolTests
                         .Select(match => match.Value.Trim()).ToArray();
                     if (tagged.Length > 0)
                         problems.Add("message lines that start with a P5-48 or P5-50 tag: " + string.Join(" / ", tagged));
-                    var calls = new[] { "48", "50" }.Select(gate => System.Text.RegularExpressions.Regex
-                        .Matches(code, @"(?m)^[ ]*CheckP5" + gate + @"\(").Count).ToArray();
-                    if (calls[0] != 6 || calls[1] != 7)
-                        problems.Add("lines starting a CheckP548 or CheckP550 call: 6 and 7 expected, "
-                            + calls[0].ToString(CultureInfo.InvariantCulture) + " and " + calls[1].ToString(CultureInfo.InvariantCulture) + " found");
+                    // P5-70: the calls by a name list (each message's start, in source order), read through CheckMessagesOf.
+                    var nameList = new[]
+                    {
+                        (Gate: "48", Names: new[] { "the Ambiguity header", "the P5-36 two-drift comment", "self-test: a plus sign planted in the Ambiguity",
+                            "SkillListTests.cs PipeProbe waits", "SkillListTests.cs names the zero-timeout verdict", "the CliWalks comment states" }),
+                        (Gate: "50", Names: new[] { "tests/cli/SkillListTests.cs oracle 16 names", "the P5-32 Selection header",
+                            "self-test: a plus sign planted in tests/cli/SkillListTests.cs", "SkillListTests.cs section 16's zero-timeout stderr bound",
+                            "SkillListTests.cs ChildGone takes its exit reader", "SkillListTests.cs section 16 prints the PipeProbe sightings",
+                            "the PipeProbe comment notes" }),
+                    };
+                    foreach (var (gate, names) in nameList)
+                    {
+                        var messages = CheckMessagesOf(here, "CheckP5" + gate).Select(call => call.Message).ToArray();
+                        if (messages.Length != names.Length || !messages.Zip(names).All(pair => pair.First.StartsWith("\"" + pair.Second, StringComparison.Ordinal)))
+                            problems.Add("the CheckP5" + gate + " calls do not read, in source order, as the name list ("
+                                + names.Length.ToString(CultureInfo.InvariantCulture) + " names): "
+                                + string.Join(" / ", messages.Select(message => message[..Math.Min(48, message.Length)])));
+                        var ownTag = messages.Where(message => message.StartsWith("\"P5-" + gate, StringComparison.Ordinal)).ToArray();
+                        if (ownTag.Length > 0)
+                            problems.Add("CheckP5" + gate + " messages that start with their own P5 tag (the message argument, on any "
+                                + "line): " + string.Join(" / ", ownTag.Select(message => message[..Math.Min(48, message.Length)])));
+                    }
                     if (Words(here).Contains("the P5-48 and P5-50 checks above keep the inherited P5-34 " + "prefix", StringComparison.Ordinal))
                         problems.Add("the P5-66 limit (the P5-48 and P5-50 checks keep the inherited P5-34 prefix) is still stated");
                     var callAt = here.IndexOf("CheckP564(" + "HereP564Problems(hereText).Length == 0,", StringComparison.Ordinal);
@@ -1697,7 +1717,7 @@ internal static class TwiceReadToolTests
                         "finders, FlakeOf, " + "PlantRegionOf, the P5-64", "finders, PlantRegionOf, the P5-64",
                         (c, h) => HereP570Problems(h), "the P5-68 LIMIT"),
                     ("Words back to the CommentWords sentinel read", true,
-                        "=> DeadlineSourceScan." + "Collapsed(string.Join(", "=> StdoutFailureToolTests.CommentWords(string.Join(",
+                        "DeadlineSourceScan." + "Collapsed(string.Join(", "StdoutFailureToolTests.CommentWords(string.Join(",
                         (c, h) => HereP570Problems(h), "Words does not collapse"),
                     ("the P5-62 line split over two lines", false,
                         "relay362 on 2026-12-05: 403; " + "tag unread.", "relay362 on 2026-12-05: 403;\n        // tag unread.",

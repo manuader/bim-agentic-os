@@ -142,6 +142,8 @@ using Bim.Core;
 //      tests/mcp probe checks report under their own P5-52, P5-58 and P5-60 prefixes and the P5-62 ones carry one tag.
 //      P5-68: the relay368 and relay374 UNREACHABLE AGAIN attempts are one dated line each (pinned from tests/mcp),
 //      and tests/mcp reads the real-probe comment and this paragraph with whitespace collapsed (a reflow still matches).
+//      P5-70: the P5-62 UNREACHABLE paragraph is one dated line too (relay362), and the dated UNREACHABLE lines ascend
+//      by date, the same day allowed (both pinned from tests/mcp).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1663,9 +1665,7 @@ internal static class SkillListTests
         // release tag was read for either (the P5-58 and P5-60 sessions could not open dotnet/runtime), so both readings
         // are recalled, not checked; the tag to check them against is the 8.0 runtime that the CI's setup-dotnet 8.0.x
         // installs (global.json: SDK 8.0.415, latestPatch).
-        // UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable from the P5-62 cloud relay (its GitHub
-        // access covers this repository only, with no network access to other repositories), so no release tag v8.0.N
-        // matching SDK 8.0.415 was read and the label above stays; a relay that reads them there replaces it.
+        // UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable from relay362 on 2026-12-05: 403; tag unread.
         // UNREACHABLE AGAIN (P5-64): relay368 on 2026-12-05: github.com/dotnet/runtime and its API gave 403; tag unread.
         // UNREACHABLE AGAIN (P5-66): relay374 on 2026-12-06: its API access not enabled, github.com 403; tag unread.
         // ID 4 (stated, P5-60): the scan above never reaches id 4 on Windows, because id 0 is tried first and .NET's own
