@@ -1221,7 +1221,7 @@ internal static class TwiceReadToolTests
                     if (inherited.Length > 0)
                         problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
                             + "P5-34 prefix: " + string.Join(" / ", inherited));
-                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants", "p570Plants" };
+                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants", "p570Plants", "p572Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(region, @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
@@ -1743,6 +1743,179 @@ internal static class TwiceReadToolTests
                         && problemsOf(cliSource, hereText).Length == 0
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP570(changed && flagged,
+                        "self-test: a planted copy with " + label + " is flagged by its own problem (" + expect + "), passing on "
+                        + "the real sources | " + problemsOf(plantedCli, plantedHere)
+                        + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
+                }
+                // P5-72: section 16's probe follow-ups after P5-70. CheckMessagesOf maps each call's top-level arguments
+                // onto (condition, name) through DeadlineSourceScan.MapArguments, so a named message is read wherever it
+                // stands and a call that does not map (a third argument) leaves its message unread, which is flagged
+                // (planted). It skips a declaration after 'void' and any whitespace (two spaces, a line break; planted),
+                // and a CheckP5NN delegate field is no call (no parenthesis after its name; planted). HereP568Problems
+                // reads each message with its [@$] openers off, as the P5-66 rule does, so an interpolated own tag is
+                // flagged (planted). NAME LIST (stated, P5-72): the CheckP548 and CheckP550 name list is hand-kept in
+                // HereP568Problems, not read from each gate's own section (the CheckP548 calls lie in more than one
+                // block); a message moved between the two gates breaks the list (planted). RealProbeP570Problems reads
+                // the dated UNREACHABLE lines as a (gate, relay, date) list ascending by date, gate and relay, every
+                // UNREACHABLE label line dated, with no hand-kept count and no relay of its own (planted: another relay,
+                // two attempts fewer and a fourth attempt pass; a gate out of order and an undated attempt are flagged).
+                // RAW LINES (stated, P5-72): RealProbeP570Problems keeps raw lines, as its one-dated-line rule is a line
+                // rule, so it stays out of the P5-68 reflow self-test; that reflowed copy is flagged by it (self-test).
+                // Code lines from the P5-70 comment to the P5-46 block are at most 140 columns. The P5-62 rule that a
+                // relay reading the runtime tag replaces the label now lives in SkillListTests.cs's CITATIONS paragraph
+                // (pinned), and oracle 16 carries a P5-72 sentence. Planted copies: each is flagged by the P5-72 problem
+                // it names (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                void CheckP572(bool condition, string name) => check(condition, "P5-72 probe follow-ups: " + name);
+                static string HereP572Problems(string here)
+                {
+                    var problems = new List<string>();
+                    var readerBody = DeadlineSourceScan.CommentsBlanked(LocalBodyOf(here,
+                        "static (string Name, string Message)[] CheckMessages" + "Of(string here, string name)"));
+                    if (!readerBody.Contains("DeadlineSourceScan.Map" + "Arguments(", StringComparison.Ordinal))
+                        problems.Add("CheckMessagesOf does not map the arguments through DeadlineSourceScan.MapArguments");
+                    if (!readerBody.Contains("(?<!\\bvoid\\s+)", StringComparison.Ordinal))
+                        problems.Add("CheckMessagesOf skips a declaration only after 'void' and one space");
+                    var unread = CheckMessagesOf(here, @"CheckP5\d\d").Where(call => call.Message.Length == 0)
+                        .Select(call => call.Name).ToArray();
+                    if (unread.Length > 0)
+                        problems.Add("CheckP5NN calls whose message is not read (no two arguments mapping onto condition and "
+                            + "name): " + string.Join(", ", unread));
+                    var p568Body = DeadlineSourceScan.CommentsBlanked(
+                        LocalBodyOf(here, "static string HereP568" + "Problems(string here)"));
+                    if (!p568Body.Contains("call.Message.TrimStart('@', " + "'$')", StringComparison.Ordinal))
+                        problems.Add("HereP568Problems does not take the [@$] openers off a message before its name-list and "
+                            + "own-tag reads");
+                    var p570Body = DeadlineSourceScan.CommentsBlanked(
+                        LocalBodyOf(here, "static string RealProbeP570" + "Problems(string cliText)"));
+                    if (p570Body.Length == 0 || p570Body.Contains("relay3" + "62", StringComparison.Ordinal)
+                        || p570Body.Contains("< " + "3", StringComparison.Ordinal))
+                        problems.Add("RealProbeP570Problems still keeps a hand-kept minimum or reads relay362 by name");
+                    var words = Words(here);
+                    if (!words.Contains("NAME LIST (stated, " + "P5-72): the CheckP548 and CheckP550 name list is hand-kept",
+                        StringComparison.Ordinal))
+                        problems.Add("the hand-kept CheckP548 and CheckP550 name list is not stated (NAME LIST (stated, P5-72))");
+                    if (!words.Contains("RAW LINES (stated, " + "P5-72): RealProbeP570Problems keeps raw lines", StringComparison.Ordinal))
+                        problems.Add("the raw-line reading of RealProbeP570Problems is not stated (RAW LINES (stated, P5-72))");
+                    var regionAt = here.IndexOf("// P5-70: section 16's probe " + "follow-ups after P5-68.", StringComparison.Ordinal);
+                    var regionEnd = regionAt < 0 ? -1
+                        : here.IndexOf("// P5-46: the QuoteRunWalks " + "comment lists", regionAt, StringComparison.Ordinal);
+                    var wide = (regionAt < 0 || regionEnd < 0 ? "" : here[regionAt..regionEnd]).Split('\n')
+                        .Where(line => line.Length > 140).Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+                    if (regionAt < 0 || regionEnd < 0 || wide.Length > 0)
+                        problems.Add("code lines from the P5-70 comment to the P5-46 block wider than 140 columns (or the region "
+                            + "not found): " + string.Join(", ", wide));
+                    return string.Join("; ", problems);
+                }
+                static string RealProbeP572Problems(string cliText)
+                {
+                    var problems = new List<string>();
+                    if (!RealProbeCommentOf(cliText).Contains("A relay that reads that tag replaces this label with 'read at "
+                        + "release tag v8.0.N' (P5-72", StringComparison.Ordinal))
+                        problems.Add("the P5-62 label rule (a relay that reads the tag replaces the label) is not said in the "
+                            + "CITATIONS paragraph");
+                    if (!OracleOf(cliText).Contains("P5-72: ", StringComparison.Ordinal))
+                        problems.Add("oracle 16 has no P5-72 sentence");
+                    return string.Join("; ", problems);
+                }
+                CheckP572(HereP572Problems(hereText).Length == 0,
+                    "CheckMessagesOf maps arguments through MapArguments and skips a declaration after 'void' and any "
+                    + "whitespace, every CheckP5NN message is read, HereP568Problems takes the [@$] openers off, "
+                    + "RealProbeP570Problems keeps no count or relay of its own, the name list and the raw-line reading are "
+                    + "stated and the P5-70 code lines are at most 140 columns | " + HereP572Problems(hereText));
+                CheckP572(RealProbeP572Problems(cliSource).Length == 0,
+                    "SkillListTests.cs section 16's CITATIONS paragraph says the P5-62 label rule and oracle 16 has a P5-72 "
+                    + "sentence | " + RealProbeP572Problems(cliSource));
+                var p572DeclarationAnchor = "                void CheckP572(" + "bool condition, string name)";
+                var p572Shaped = hereText.Replace(p572DeclarationAnchor,
+                    "                CheckP572(name: \"a named message\", condition: true);\n"
+                    + "                CheckP572(true, \"a message\", \"a third argument\");\n" + p572DeclarationAnchor,
+                    StringComparison.Ordinal);
+                var p572ShapedMessages = CheckMessagesOf(p572Shaped, "CheckP572").Select(call => call.Message).ToArray();
+                CheckP572(AnchorCount(hereText, p572DeclarationAnchor) == 1 && p572ShapedMessages.Contains("\"a named message\"")
+                    && HereP572Problems(p572Shaped).Contains("not read", StringComparison.Ordinal),
+                    "self-test: a named-argument CheckP572 call planted is read by its name argument and a third-argument "
+                    + "one is flagged unread | " + string.Join(" / ", p572ShapedMessages) + " | " + HereP572Problems(p572Shaped));
+                var p572Declared = new[]
+                {
+                    hereText.Replace(p572DeclarationAnchor, "                void  CheckP572(" + "bool condition, string name)",
+                        StringComparison.Ordinal),
+                    hereText.Replace(p572DeclarationAnchor,
+                        "                Action<bool, string> CheckP572 = (condition, name) => check(condition, name);\n"
+                        + "                void\n                    CheckP572(" + "bool condition, string name)",
+                        StringComparison.Ordinal),
+                };
+                var p572Calls = CheckMessagesOf(hereText, @"CheckP5\d\d");
+                CheckP572(p572Declared.All(copy => copy != hereText && CheckMessagesOf(copy, @"CheckP5\d\d").SequenceEqual(p572Calls)),
+                    "self-test: a two-space CheckP572 declaration and a CheckP572 delegate field above a declaration split "
+                    + "after 'void' leave the CheckP5NN calls read unchanged | " + string.Join(" / ", p572Declared
+                        .Select(copy => CheckMessagesOf(copy, "CheckP572").Length.ToString(CultureInfo.InvariantCulture))));
+                var p572Passing = new[]
+                {
+                    cliSource.Replace("relay362 on " + "2026-12-05", "relay361 on 2026-12-05", StringComparison.Ordinal),
+                    string.Join("\n", cliSource.Split('\n')
+                        .Where(line => !line.Contains("// UNREACHABLE " + "AGAIN (", StringComparison.Ordinal))),
+                    cliSource.Replace("github.com 403; " + "tag unread.\n", "github.com 403; tag unread.\n"
+                        + "        // UNREACHABLE AGAIN (P5-72): relay392 on 2026-12-07: a planted fourth attempt; tag unread.\n",
+                        StringComparison.Ordinal),
+                };
+                var p572PassingProblems = string.Join(" | ", p572Passing.Select(copy => RealProbeP570Problems(copy))
+                    .Where(problem => problem.Length > 0));
+                CheckP572(p572Passing.All(copy => copy != cliSource) && p572PassingProblems.Length == 0
+                    && cliSource.Split('\n').Count(line => line.Contains("// UNREACHABLE " + "AGAIN (", StringComparison.Ordinal)) == 2,
+                    "self-test: copies with another relay on the P5-62 line, without the two AGAIN attempts or with a fourth "
+                    + "dated attempt pass the (gate, relay, date) list read | " + p572PassingProblems);
+                CheckP572(RealProbeP570Problems(p568Reflowed).Contains("is not one dated line", StringComparison.Ordinal),
+                    "self-test: the P5-68 reflowed copy (the P5-62 line over two lines) is flagged by RealProbeP570Problems, "
+                    + "which keeps raw lines (stated) | " + RealProbeP570Problems(p568Reflowed));
+                var p572Plants =
+                    new (string Label, bool InHere, string From, string To, Func<string, string, string> Problems, string Expect)[]
+                {
+                    ("an interpolated P5-48 own tag", true,
+                        "\n                    \"the CliWalks comment " + "states its",
+                        "\n                    $\"P5-" + "48: the CliWalks comment states its",
+                        (c, h) => HereP568Problems(h), "start with their own P5 tag"),
+                    ("a CheckP550 message moved to CheckP548", true,
+                        "CheckP550(" + "probe.Contains(\"FLAKE HISTORY (P5-50)\"",
+                        "CheckP548(" + "probe.Contains(\"FLAKE HISTORY (P5-50)\"",
+                        (c, h) => HereP568Problems(h), "as the name list"),
+                    ("the one-space 'void ' skip back", true, "(?<!\\bvoid\\s+)", "",
+                        (c, h) => HereP572Problems(h), "after 'void' and one space"),
+                    ("CheckMessagesOf without MapArguments", true, "DeadlineSourceScan.Map" + "Arguments(", "DeadlineSourceScan.Mapped(",
+                        (c, h) => HereP572Problems(h), "through DeadlineSourceScan.MapArguments"),
+                    ("the [@$] openers kept", true, "call.Message.TrimStart('@', " + "'$')", "call.Message",
+                        (c, h) => HereP572Problems(h), "openers"),
+                    ("a hand-kept minimum back", true, "if (attempts.Length == 0 " + "||", "if (attempts.Length < 3 ||",
+                        (c, h) => HereP572Problems(h), "hand-kept minimum"),
+                    ("the name list unstated", true, "NAME LIST (stated, " + "P5-72)", "NAME LIST (P5-7x)",
+                        (c, h) => HereP572Problems(h), "NAME LIST"),
+                    ("the raw-line reading unstated", true, "RAW LINES (stated, " + "P5-72)", "RAW LINES (P5-7x)",
+                        (c, h) => HereP572Problems(h), "RAW LINES"),
+                    ("a wide P5-70 code line", true, "CheckP570(" + "p570Counts.Length == 0,",
+                        "CheckP570(p570Counts.Length == 0" + new string(' ', 130) + ",", (c, h) => HereP572Problems(h), "wider than 140"),
+                    ("a gate out of order", false, "UNREACHABLE AGAIN (P5-66): " + "relay374", "UNREACHABLE AGAIN (P5-63): relay374",
+                        (c, h) => RealProbeP570Problems(c), "do not ascend"),
+                    ("an undated attempt", false, "relay368 on 2026-12-05: " + "github.com", "relay368 tried: github.com",
+                        (c, h) => RealProbeP570Problems(c), "is not one dated line"),
+                    ("the label rule unsaid", false, "A relay that reads that tag " + "replaces this label", "A relay replaces this label",
+                        (c, h) => RealProbeP572Problems(c), "label rule"),
+                    ("oracle 16 without a P5-72 sentence", false, "//      P5-72: ", "//      P5-7t: ",
+                        (c, h) => RealProbeP572Problems(c), "no P5-72 sentence"),
+                };
+                var p572Counts = p572Plants
+                    .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
+                    .Select(plant => plant.Label).ToArray();
+                CheckP572(p572Counts.Length == 0,
+                    "every P5-72 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", p572Counts));
+                foreach (var (label, inHere, plantFrom, plantTo, problemsOf, expect) in p572Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = problemsOf(plantedCli, plantedHere).Contains(expect, StringComparison.Ordinal)
+                        && problemsOf(cliSource, hereText).Length == 0
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    CheckP572(changed && flagged,
                         "self-test: a planted copy with " + label + " is flagged by its own problem (" + expect + "), passing on "
                         + "the real sources | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
