@@ -1235,6 +1235,7 @@ internal static class InternalErrorDelegationTests
             // P3-78: P3-76 ran red 47527752917 and green 47529379334 (the CI runs of its red and green commits).
             // P3-80: P3-78 ran red 47600724134 and green 47602187569 (the CI runs of its red and green commits).
             // P3-82: P3-80 ran red 47676102001 and green 47677726328 (the CI runs of its red and green commits).
+            // P3-84: P3-82 ran red 47752841365 and green 47755136381 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1380,6 +1381,7 @@ internal static class InternalErrorDelegationTests
             }
             // P3-82: the P3-80 runs note reworded with a wrong run id fails RunsCited (caught), and so does an honest
             // note whose cited text does not start its line (named limit RunsLineStart, pinned); self-tests here.
+            // P3-84: so does a line-start copy of the P3-80 runs line changing only its red run id (self-test here).
             var runs80At = AnchorInSection(fileLines, RunsNote80);
             foreach (var (reworded, why) in new[]
             {
@@ -1420,7 +1422,9 @@ internal static class InternalErrorDelegationTests
                     + "[(the note's line inside the section, after its start marker)] line planted above [const string RunsNote =]",
                 RunsNotesComment(staleRunsComment).Text);
             selfTests++;
-            // P3-84: FloorCopyNote and RunsNotesComment read exact phrases (self-tests here, one per check).
+            // P3-84: FloorCopyNote and RunsNotesComment read exact phrases: each refuses its old P3-80 line only as worded
+            // above, so the same stale claim reworded is not caught (named limit ExactStalePhrase; self-tests here, one per
+            // check, each pinned as read Ok).
             foreach (var (phraseAnchor, staleRewording, phraseRead) in new (string, string, Func<string[], (bool Ok, string Text)>)[]
             {
                 ("static string FloorCopyComment(string[] lines)",
@@ -1557,6 +1561,7 @@ internal static class InternalErrorDelegationTests
             // 1 second-P3-72-tag count-note self-tests: 1259. P3-80: plus 2 runs-note, 1 floor-copy comment, 1 stale
             // segment comment, 1 later-segment SplitCallText limit and 2 mid-note second-tag self-tests: 1266.
             // P3-82: plus 1 runs-note, 2 reworded runs-note, 2 stale-comment and 1 same-line second-tag self-tests: 1272.
+            // P3-84: plus 1 runs-note, 1 id-only runs-note, 2 reworded stale-line and 1 unlisted-limit self-tests: 1277.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
