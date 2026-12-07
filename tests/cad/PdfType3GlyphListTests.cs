@@ -1597,13 +1597,23 @@ internal static class PdfType3GlyphListTests
                 + Added(LabelHeads, ternaryPlant) + Added(LabelHeads, variablePlant) + "'");
             var classPlant = "_ = \"p6-92 entry label wor\" + \"ding: a wording head holding label\";";
             var classHead = Added(LabelHeads, classPlant);
+            static string Misclassed(string wording, string labels) => string.Join("; ",
+                wording.Split("; ").Where(LabelPin).Concat(labels.Split("; ").Where(head => !LabelPin(head))));
             C(classHead == "p6-92 entry label wording" && !LabelPin(classHead)
                 && OffConvention(new[] { classHead }).Length == 0
-                && labelPinHeads.All(LabelPin) && LabelPin("p6-91 label pin") && !LabelPin("p6-91 wording"),
+                && Misclassed(wantHeads, wantLabelHeads) == "" && LabelPin("p6-91 label pin") && !LabelPin("p6-91 wording"),
                 "p6-84 label class rule: a head is a label pin when its second word is label, so a planted wording head"
                 + " holding label later on stays a wording pin",
-                "planted head '" + classHead + "' label pin " + LabelPin(classHead) + "; this file's label heads '"
-                + string.Join("; ", labelPinHeads.Where(head => !LabelPin(head))) + "' not label pins");
+                "planted head '" + classHead + "' label pin " + LabelPin(classHead) + "; pinned heads LabelPin misclasses '"
+                + Misclassed(wantHeads, wantLabelHeads) + "'");
+            const string misclassPlant = "p6-93 label wording";
+            var (wordingMiss, labelMiss) = (Misclassed(wantHeads + "; " + misclassPlant, wantLabelHeads),
+                Misclassed(wantHeads, wantLabelHeads + "; p6-93 wording label"));
+            C(LabelPin(misclassPlant) && wordingMiss == misclassPlant && labelMiss == "p6-93 wording label",
+                "p6-86 label class check: LabelPin runs against the heads the two lists pin, and a planted wording head"
+                + " whose second word is label (misclassed by LabelPin) is named, as is a planted label head read as"
+                + " wording",
+                "planted wording head gives '" + wordingMiss + "', planted label head gives '" + labelMiss + "'");
             var (verbatimJoin, verbatimClose) = ("_ = @\"p6-93 wor\"\" + \"\"ding: one verbatim literal\";",
                 "_ = @\"a \"\"\" + \"p6-94 wording: after a verbatim quote\";");
             var verbatimDrops = System.Text.RegularExpressions.Regex.Matches(verbatimJoin, "\"\\s*\\+\\s*\"").Count;
@@ -1622,6 +1632,14 @@ internal static class PdfType3GlyphListTests
                 + " without the backslashes is",
                 "escaped '" + Added(LabelHeads, escapedPlant) + Added(RunTimeHeads, escapedPlant) + "'; unescaped '"
                 + Added(LabelHeads, unescapedPlant) + "'");
+            var (spacelessPlant, messagePlant) = ("_ = p684Task + \"label pin: no space after the join\";",
+                "_ = got + \" the wording differs: \" + want;");
+            C(Added(RunTimeHeads, spacelessPlant) == "" && Added(LabelHeads, spacelessPlant) == ""
+                && Added(RunTimeHeads, messagePlant) == "the wording differs" && Added(LabelHeads, messagePlant) == "",
+                "p6-86 label audit run-time limits: a planted run-time label with no space after the + is not read, and a"
+                + " planted failure message (a variable, + and a literal holding wording before a colon) is read as a head",
+                "no space '" + Added(RunTimeHeads, spacelessPlant) + "'; message '" + Added(RunTimeHeads, messagePlant)
+                + "'");
             // P6-80 LinesOf bypass guard: the StripLines call sites in this file's code (comments and literals
             // stripped) are pinned by their first argument, in file order: the definition (string source), CommentAbove
             // (source), the p6-61 sample (sample) and LinesOf (text). A direct StripLines(selfSource, ...) call outside
@@ -1785,6 +1803,54 @@ internal static class PdfType3GlyphListTests
                 + " legal multi-line plant comments state their rules and limits",
                 "comments found " + string.Join(",", p680Notes.Select(note => I(note.Length))) + " chars; missing '"
                 + string.Join("'; '", p680Missing) + "'");
+            // P6-86: the P6-84 comments (the label audit paragraph, the plants note, the shift note in TwinMisses, the
+            // inside indent cause and the width pin) are found above their first code lines and their sentences are
+            // pinned, as are the P6-86 comments (the label class check, the run-time limits and the width segment).
+            static string[] NotesAbove(string text, string[] heads) => heads.Select(noteHead =>
+            {
+                var (noteFrom, noteAt) = CommentLinesAbove(text, noteHead);
+                return noteFrom < 0 ? ""
+                    : CodePins.Squeeze(text[noteFrom..noteAt].Replace("//", " ", StringComparison.Ordinal));
+            }).ToArray();
+            static string Unpinned(string[] notes, (int, string)[] pins) => string.Join("'; '", pins
+                .Where(pin => !notes[pin.Item1].Contains(CodePins.Squeeze(pin.Item2), StringComparison.Ordinal))
+                .Select(pin => I(pin.Item1) + ": " + pin.Item2));
+            var p684Notes = NotesAbove(selfSource, new[]
+            {
+                "static string[] LabelHeads(", "string Added(Func<string, string[]> reader", "var firstRow = Dedent(twin)",
+                "var insideTwin = new", "static string WideLines(",
+            });
+            var p684Missing = Unpinned(p684Notes, new[]
+            {
+                (0, "the class rule is the word after the task"), (0, "A label built at run time (a ternary or variable"),
+                (0, "its task is only known at run time, so the P6-78 convention is not checked"),
+                (0, "it also drops the"), (0, "left there stops the head, so nothing is read (right: one literal"),
+                (0, "A head right after an escaped quote is not read (planted"),
+                (1, "each appended alone to a copy of this file (escaped here, so this file's text is not read)"),
+                (2, "one shift on every line is the anchor line's indent; more than one is inside the block"),
+                (3, "matches that plant only once indents are dropped"), (3, "and the other 7 plants still match"),
+                (4, "no line is over 125 columns or holds a tab"), (4, "a 126-column comment line above the plantTwin line"),
+            });
+            C(p684Notes.All(note => note.Length > 0) && p684Missing.Length == 0,
+                "p6-84 wording (P6-86 pin): the P6-84 label audit, plants, shift, inside indent cause and width pin"
+                + " comments state their rules and limits",
+                "comments found " + string.Join(",", p684Notes.Select(note => I(note.Length))) + " chars; missing '"
+                + p684Missing + "'");
+            var p686Notes = NotesAbove(selfSource,
+                new[] { "static string Misclassed(", "var (spacelessPlant, messagePlant) = ", "static string WideLines(" });
+            var p686Missing = Unpinned(p686Notes, new[]
+            {
+                (0, "LabelPin is run against the heads wantHeads and wantLabelHeads pin"),
+                (0, "was filtered by LabelPin itself and could not fail"), (0, "is misclassed by LabelPin (planted"),
+                (1, "only a literal that starts with a space after the +"),
+                (1, "cannot tell a label from a failure message"),
+                (1, "is read as a run-time head (planted"),
+                (2, "on through the P6-63 run-time block (its lines wrapped) to the P6-65 comment"),
+            });
+            C(p686Notes.All(note => note.Length > 0) && p686Missing.Length == 0,
+                "p6-86 wording: the P6-86 label class check, run-time limits and width segment comments state their"
+                + " readings", "comments found " + string.Join(",", p686Notes.Select(note => I(note.Length)))
+                + " chars; missing '" + p686Missing + "'");
             // P6-84 width pin: from the bracePlants line (the P6-80 raw-only label is in its loop) through the P6-80,
             // P6-82 and P6-84 blocks to the P6-63 run-time comment below, no line is over 125 columns or holds a tab
             // (planted self-test: a 126-column comment line above the plantTwin line is caught).
@@ -1793,7 +1859,7 @@ internal static class PdfType3GlyphListTests
                 var rows = text.Split('\n');
                 var from = Array.FindIndex(rows, row => row.TrimStart().StartsWith("var bracePlants" + " = new[]",
                     StringComparison.Ordinal));
-                var to = Array.FindIndex(rows, row => row.TrimStart().StartsWith("// P6-63 run-time" + " linear pin",
+                var to = Array.FindIndex(rows, row => row.TrimStart().StartsWith("// P6-65: the same" + " bound on",
                     StringComparison.Ordinal));
                 return from < 0 || to <= from ? "segment not found" : string.Join(",", Enumerable.Range(from, to - from)
                     .Where(k => rows[k].Length > 125 || rows[k].Contains('\t'))
@@ -1802,8 +1868,8 @@ internal static class PdfType3GlyphListTests
             var wideCopy = PlantAbove(selfSource, "var plantTwin = TwinOf(selfSource);", "// " + new string('w', 111));
             var wideRow = wideCopy is null ? "" : WideLines(wideCopy);
             C(WideLines(selfSource) == "" && wideRow.EndsWith(":126", StringComparison.Ordinal) && !wideRow.Contains(','),
-                "p6-84 width pin: the P6-80..P6-84 blocks (from the bracePlants line to the P6-63 run-time comment) are"
-                + " at most 125 columns, and a planted 126-column line is caught",
+                "p6-84 width pin: the P6-80..P6-86 blocks and the P6-63 run-time block (from the bracePlants line to the"
+                + " P6-65 comment, P6-86) are at most 125 columns, and a planted 126-column line is caught",
                 "wide lines '" + WideLines(selfSource) + "'; planted '" + wideRow + "'");
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
