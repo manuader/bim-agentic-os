@@ -198,6 +198,10 @@
 # wider than the width are pinned as one count per try ($p462WideOf -Count; a nested P4-labelled try counts for itself); a
 # numeric TokenKind string and -in/-contains array lists are read (negative plants); the comment above the P4-58 wide-line
 # list says offset-bound (pinned).
+# P4-68: the header lists P4-67 and its paragraph; the P4-67 self-tests have their own try (a throw planted first in it is
+# a P4-67 failure); -Property filters and lists held in a variable (one level) are read; a hashtable Kind compared with a
+# list or a numeric string counts (planted); -Count reads a same-id try nested in another (planted); the default-ids
+# assert prints its want.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -5401,9 +5405,9 @@ try {
             # try's wide lines instead ('<id> [<offsets>]', offsets from the try's first line, joined by '; ').
             # P4-67: with -Count it gives each try's count of own wide lines instead ('<id> <n>', '+' between the tries
             # of one id, 'none' for an id without a try): a line of a nested P4-labelled try counts for that try only.
-            # P4-67: the default ids take the P4-65 try too.
-            $p462WideOf = { param([string]$Text, [string[]]$Ids = @('P4-58', 'P4-62', 'P4-63', 'P4-65'), [switch]$List,
-                [switch]$Count)
+            # P4-67: the default ids take the P4-65 try too. P4-69: and the P4-67 and P4-68 tries.
+            $p462WideOf = { param([string]$Text,
+                [string[]]$Ids = @('P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67', 'P4-68'), [switch]$List, [switch]$Count)
                 $parsed = Get-P451Parse $Text
                 $lines = $Text -split '\r?\n'
                 $read = [Collections.Generic.List[int]]::new()
@@ -5444,7 +5448,7 @@ try {
             $p462WidePattern = '^wide (True|False) comment lines {0}$'
             $p462WideWant = $p462WidePattern -f 0
             $p462WideOk = $p462Wide -cmatch $p462WideWant
-            $p462WideMsg = "P4-62/P4-64/P4-67: wide P4-58, P4-62, P4-63 and P4-65 try lines hold no comment: $p462Wide"
+            $p462WideMsg = "P4-62/P4-64/P4-67/P4-69: wide default-id try lines hold no comment: $p462Wide"
             Assert $p462WideOk "$p462WideMsg (want $p462WideWant)"
             $p462WideAt = if ($p462Try58.Count -eq 1) { $p462Try58[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p462WideText = $p451Script.Text.Insert($p462WideAt, "`n            # " + ('w' * $p449Width))
@@ -5507,6 +5511,9 @@ try {
                     $e -is [Management.Automation.Language.StringConstantExpressionAst] -and (
                         $kindNames -contains [string]$e.Value -or (& $numberKind ([string]$e.Value)))
                 }
+                # P4-69: $heldBy is flow-blind: it reads every assignment of the name anywhere in the P4 section, whatever
+                # its order or scope (a reused name, an assignment in another scope or a later one counts: stated false
+                # positives, planted).
                 $heldBy = { param($e)
                     $name = $e.VariablePath.UserPath
                     $isHeld = { param($n)
@@ -5546,6 +5553,9 @@ try {
                         ((& $isMember $n.Left) -and (& $namesSide $n.Right)) -or
                         ((& $isMember $n.Right) -and (& $namesSide $n.Left)))
                 }
+                # P4-69: with no -Property parameter the first element is the property (the Elements[0] fallback): a
+                # named parameter first (Where-Object -CaseSensitive Kind ...) is taken as the property, so that filter
+                # is not read (a stated limit, planted).
                 $propertyOf = { param($Elements)
                     for ($i = 0; $i -lt $Elements.Count; $i++) {
                         $p = $Elements[$i]
@@ -5566,7 +5576,16 @@ try {
                     if (!$where) { return $false }
                     $elements = @($n.CommandElements | Select-Object -Skip 1)
                     $property = & $propertyOf $elements
-                    $others = @($elements | Where-Object { ![object]::ReferenceEquals($_, $property) })
+                    # P4-69: a parameter's colon argument (-Value:'Comment') is read as an other element; the one of
+                    # -Property: is the property.
+                    $others = @($elements | Where-Object {
+                        $holds = $_ -is [Management.Automation.Language.CommandParameterAst] -and
+                            [object]::ReferenceEquals($_.Argument, $property)
+                        ![object]::ReferenceEquals($_, $property) -and !$holds
+                    } | ForEach-Object {
+                        $colon = $_ -is [Management.Automation.Language.CommandParameterAst] -and $null -ne $_.Argument
+                        if ($colon) { $_.Argument } else { $_ }
+                    })
                     $property -is [Management.Automation.Language.StringConstantExpressionAst] -and
                         $members -contains $property.Value -and
                         @($others | Where-Object { & $namesSide $_ }).Count -gt 0
@@ -5802,12 +5821,12 @@ try {
         # derived in the P4-56 label loop). They use $p457Ast, $p457Run, $p457Label, $p457TriesOf (P4-56 try), $p462WideOf
         # (P4-62 try), $p463StringOpsOf, $p464SectionOf (P4-63 try), $p466Wide58, $p466WideAt and $p466WideLine (P4-65
         # try) in the same script scope; when one of those tries threw first they are missing and this try fails under its
-        # own label. The P4-68 self-tests sit here too.
+        # own label. P4-69: the P4-68 self-tests have their own try (below).
         try {
             # P4-67 self-test: $p462WideOf reads the P4-65 try by default: the same planted line is listed without passing
             # ids (the P4-58 offsets hold: the plant comes after that try).
             $p467Default = & $p462WideOf $p451Script.Text.Insert($p466WideAt, $p466WideLine) -List
-            $p467DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 [1]"
+            $p467DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 [1]; P4-67 []; P4-68 []"
             $p467DefaultOk = $p467Default -ceq $p467DefaultWant
             $p467DefaultMsg = "P4-67 self-test: default ids read a wide line planted in the P4-65 try: '$p467Default'"
             Assert $p467DefaultOk "$p467DefaultMsg (want '$p467DefaultWant')"
@@ -5879,6 +5898,12 @@ try {
             $p467BoundWant = 'assigned 1 offset-bound True | assigned 1 offset-bound False'
             $p467BoundOk = $p467BoundGot -ceq $p467BoundWant
             Assert $p467BoundOk "P4-67: the `$p466Wide58 comment says offset-bound: '$p467BoundGot' (want '$p467BoundWant')"
+        } catch { $failures.Add("P4-67 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-69: the P4-68 self-tests have their own try (a throw in them is a P4-68 failure, not a P4-67 one; its label is
+        # derived in the P4-56 label loop). They use the helpers the P4-67 try uses, in the same script scope; when one of
+        # those tries threw first they are missing and this try fails under its own label. The P4-69 self-tests sit here
+        # too.
+        try {
             # P4-68 self-test: a throw planted first in the one P4-67 try maps to P4-67 and its catch adds one failure
             # starting with the P4-67 label (derived in the P4-56 label loop), not a P4-65 one.
             $p468Label67 = $p457Label['P4-67']
@@ -6025,7 +6050,7 @@ try {
             $p469SharedGot = & $p462WideOf $p469Shared @('P4-0') -Count
             $p469SharedOk = $p469SharedGot -ceq 'P4-0 0+2'
             Assert $p469SharedOk "P4-69 self-test: -Count with a shared outer/inner line: '$p469SharedGot' (want 'P4-0 0+2')"
-        } catch { $failures.Add("P4-67 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        } catch { $failures.Add("P4-68 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
