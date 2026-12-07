@@ -1913,7 +1913,7 @@ internal static class DeletedCwdPathTests
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
-            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103" };
+            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -3054,8 +3054,20 @@ internal static class DeletedCwdPathTests
     // '{' (any start argument after it), each as that assignment (from its name through its ';') and the read. Read as
     // text: the nearest earlier assignment of that name anywhere in the text is taken, in any member; a name assigned
     // anything else (planted: 0) is not a cut.
-    static (string Assignment, string Read)[] Cuts107(string source) =>
-        source.Length < 0 ? new[] { ("", "") } : Array.Empty<(string Assignment, string Read)>();
+    static (string Assignment, string Read)[] Cuts107(string source)
+    {
+        var cuts = new List<(string Assignment, string Read)>();
+        foreach (var read in System.Text.RegularExpressions.Regex.Matches(source,
+            @"BlockEnd45\(\s*\w+\s*,\s*([A-Za-z_]\w*)\s*\)").ToArray())
+        {
+            var assigned = System.Text.RegularExpressions.Regex.Matches(source[..read.Index],
+                @"(?<![\w.])(?:var\s+|int\s+)?" + read.Groups[1].Value + @"\s*=(?![=>])([^;]*);").LastOrDefault();
+            if (assigned is not null && System.Text.RegularExpressions.Regex.IsMatch(assigned.Groups[1].Value,
+                @"^\s*([\w\[\]]+)\.Index\s*\+\s*\1\.Length\s*-\s*1\s*$|^\s*\w+\.IndexOf\(\s*(?:'\{'|""\{"")"))
+                cuts.Add((assigned.Value, read.Value));
+        }
+        return cuts.ToArray();
+    }
 
     // P10-101: the lengths of the lines (code and comments) over 125 columns in what P10-99 and P10-101 added, each read
     // from the first line of its header comment through its end, plus the Contract47 lines from its P10-99 comment to
@@ -3234,6 +3246,9 @@ internal static class DeletedCwdPathTests
     // P10-99 and later steps added), each as its name (the first 'Name(' or 'Name =' on its declaration line) and its
     // lines, from that first header line through the line before the blank line that precedes the next class-level
     // line (or the class end). Wide101 reads them, so a member added later is read once its header is tagged.
+    // P10-107: stated limit: the lines are read as text, so a blank line followed by a line at 4-space indent inside a
+    // multi-line verbatim or raw literal ends the member there (planted in PlaceholderWiring107, pinned: the lines after
+    // it are not read); a field initializer calling a method is named by its field, not the call (planted, pinned).
     static (string Name, string[] Lines)[] Tagged105(string source)
     {
         var all = source.Split('\n');
@@ -3342,7 +3357,12 @@ internal static class DeletedCwdPathTests
     // P10-107: null when the members Tagged105 finds are exactly TaggedMembers107 (the same names in the same order),
     // else what is found. PlaceholderWiring105 requires it, so a member tagged P10-99 or later and not listed, or a
     // listed member no longer tagged, is refused (both planted in PlaceholderWiring107).
-    static string? TaggedProblem107(string source) => source.Length < 0 ? "" : null;
+    static string? TaggedProblem107(string source)
+    {
+        var names = Tagged105(source).Select(member => member.Name).ToArray();
+        return names.SequenceEqual(TaggedMembers107, StringComparer.Ordinal) ? null
+            : "tagged members: " + string.Join(", ", names) + "; expected: " + string.Join(", ", TaggedMembers107);
+    }
 
     // P10-107: source pins over this file's placeholder wiring (read through SelfSource57, SelfBody57 and SelfBody99): the
     // refusal list covers the P10-105 paragraph, Tagged105's text reading of a blank line inside a verbatim literal is
@@ -3824,11 +3844,12 @@ internal static class DeletedCwdPathTests
         Check(p107.Contains("green 47729151533", StringComparison.Ordinal)
             && p107.Contains("`Tagged105`", StringComparison.Ordinal) && p107.Contains("verbatim", StringComparison.Ordinal)
             && p107.Contains("field initializer", StringComparison.Ordinal)
-            && p107.Contains("`Readers101`", StringComparison.Ordinal) && p107.Contains("`Cuts107`", StringComparison.Ordinal)
+            && p107.Contains("`Readers101`", StringComparison.Ordinal)
+            && p107.Contains("`Cuts107`", StringComparison.Ordinal)
             && p107.Contains("`IndexOf`", StringComparison.Ordinal)
             && p107.Contains("`RestoreWiringProblem47`", StringComparison.Ordinal)
             && p107.Contains("`TaggedMembers107`", StringComparison.Ordinal)
-            && p107.Contains("red RED107", StringComparison.Ordinal),
+            && p107.Contains("red 47768296260", StringComparison.Ordinal),
             "P10-107 contract: the P10-107 paragraph states the P10-105 green pin, the Tagged105 verbatim and field "
                 + "initializer readings, the variable-open cuts Readers101 counts and the exact tagged member list, and "
                 + "cites its red",
