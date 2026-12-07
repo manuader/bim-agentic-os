@@ -3139,3 +3139,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay387
 - 2026-12-07T08:53:04Z take lock (session_014pxpsUMTebgAMqdUbibvfV)
 - 2026-12-07T08:53:33Z picked P6-85 (phase 6), P4-69 (phase 4), P10-108 (phase 10) — oldest-touched (relay384 phases 6/4/10); P6-85 over P6-86 (older); disjoint files (tests/cad/MinsertEzdxfTests.cs P6-60..P6-83 pins; tests/packaging/test-package.ps1 P4-31..P4-68 section + P4 header; tests/mcp/RepeatedEnvelopeKeyTests.cs P10-40..P10-106 blocks). Heartbeat loop started first.
+- 2026-12-07T09:56:38Z workers green: P6-85 2c694a1e (red 47785121420, green 47787416706 first attempt), P4-69 d1d7e301 (red 47785200746, green 47788514888 first attempt), P10-108 34db6ede (red 47785655109, green 47788752043 first attempt). Review next.
