@@ -1518,18 +1518,30 @@ internal static class PdfType3GlyphListTests
             // that added the pin when it is another. Renamed by P6-80: p6-51 wording (P6-53 pin) (the entry label's
             // zero-count sentence is P6-51's), p6-33 wording (P6-53 pin) (the SwallowGuard comment is P6-33's) and
             // p6-39 contract wording (P6-43 pin) (the contract's P6-39 sentences); the no doubled blank line pin checks
-            // no sentence, so it is p6-53 layout, not a wording pin. Stated: a label built at run time (the p6-55
-            // anchored wording self-test, a self-test, not a wording pin) is not read.
+            // no sentence, so it is p6-53 layout, not a wording pin. Stated until P6-84: a label built at run time (the
+            // p6-55 anchored wording self-test, a self-test, not a wording pin) was not read; P6-84 reads it (below).
             // P6-82: the audit also reads a head split across literals joined by + (on one line or across lines: the
             // joins are dropped before reading) and a head starting with an uppercase P6- (read, then off convention);
             // a head right after an escaped quote is a needle inside a literal, not a label, and is not read (planted
             // self-test: an uppercase head, a joined head and a head joined across lines, appended to a copy of this
             // file). A head holding "label" is a label pin, a class of its own pinned in its own list: p6-78 label pin
             // and p6-80 label audit, renamed by P6-82 from wording-pin labels (they check labels, not a sentence).
-            static string[] LabelHeads(string text) => System.Text.RegularExpressions.Regex.Matches(
-                    System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", ""),
+            // P6-84: the class rule is the word after the task: a head whose second word is label is a label pin
+            // (LabelPin), any other a wording pin, so a wording head holding label later on (p6-92 entry label
+            // wording, planted) stays a wording pin. A label built at run time (a ternary or variable prefix, then +
+            // and a literal " ... : ") is read by RunTimeHeads into its own list (the literal's text after its
+            // leading space; its task is only known at run time, so the P6-78 convention is not checked), pinned:
+            // the p6-55 anchored wording self-test (planted: a ternary and a variable prefix). Joined drops the joins
+            // for both readers; it also drops the "" + "" inside one verbatim literal, and the "" left there stops
+            // the head, so nothing is read (right: one literal, not a join); a """ that closes a verbatim literal
+            // before a + join leaves "" and the head after it is read (planted). A head right after an escaped
+            // quote is not read (planted; the same text without the backslash is read).
+            static string[] LabelHeads(string text) => System.Text.RegularExpressions.Regex.Matches(Joined(text),
                     "(?<!\\\\)\"([pP]6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
                 .Select(m => m.Groups[1].Value).ToArray();
+            static string Joined(string text) => System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", "");
+            static string[] RunTimeHeads(string text) => System.Array.Empty<string>();
+            static bool LabelPin(string head) => head.Contains("label", StringComparison.Ordinal);
             static string[] OffConvention(IEnumerable<string> heads) => heads.Where(head =>
             {
                 var shape = System.Text.RegularExpressions.Regex.Match(head,
@@ -1538,12 +1550,13 @@ internal static class PdfType3GlyphListTests
             }).ToArray();
             var labelHeads = LabelHeads(selfSource);
             var badHeads = OffConvention(labelHeads);
-            var (wordingHeads, labelPinHeads) = (labelHeads.Where(head => !head.Contains("label", StringComparison.Ordinal)),
-                labelHeads.Where(head => head.Contains("label", StringComparison.Ordinal)));
+            var (wordingHeads, labelPinHeads) = (labelHeads.Where(head => !LabelPin(head)), labelHeads.Where(LabelPin));
             const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
                 + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-72 ReplaceFirst wording;"
                 + " p6-80 wording (P6-82 pin); p6-39 contract wording (P6-43 pin)";
-            const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach";
+            const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach;"
+                + " p6-84 label audit run-time heads; p6-84 label class rule; p6-84 label audit verbatim join;"
+                + " p6-84 label audit escaped quote";
             C(string.Join("; ", wordingHeads) == wantHeads && string.Join("; ", labelPinHeads) == wantLabelHeads
                 && badHeads.Length == 0,
                 "p6-80 label audit: every wording-pin head and every label-pin head in this file is listed by class and"
@@ -1563,6 +1576,49 @@ internal static class PdfType3GlyphListTests
                 + " is not",
                 "read '" + string.Join("; ", reachHeads.Skip(labelHeads.Length)) + "' after this file's "
                 + I(labelHeads.Length) + " heads; off convention '" + string.Join("; ", OffConvention(reachHeads)) + "'");
+            // P6-84 plants, each appended alone to a copy of this file (escaped here, so this file's text is not read):
+            // what each reader adds after this file's heads.
+            string Added(Func<string, string[]> reader, string plant)
+                => string.Join("; ", reader(selfSource + "\n" + plant + "\n").Skip(reader(selfSource).Length));
+            var runTimeHeads = RunTimeHeads(selfSource);
+            var (ternaryPlant, variablePlant) = ("_ = (p684 ? \"p6-90\" : \"p6-91\") + \" anchored wording: a ternary\";",
+                "_ = p684Task + \" label pin: a variable prefix\";");
+            C(string.Join("; ", runTimeHeads) == "anchored wording self-test"
+                && Added(RunTimeHeads, ternaryPlant) == "anchored wording"
+                && Added(RunTimeHeads, variablePlant) == "label pin"
+                && Added(LabelHeads, ternaryPlant) + Added(LabelHeads, variablePlant) == "",
+                "p6-84 label audit run-time heads: this file's run-time-built label (the p6-55 anchored wording self-test)"
+                + " is read in its own list, and a planted ternary prefix and variable prefix are read there too",
+                "file '" + string.Join("; ", runTimeHeads) + "'; ternary '" + Added(RunTimeHeads, ternaryPlant)
+                + "', variable '" + Added(RunTimeHeads, variablePlant) + "'; literal-head reader '"
+                + Added(LabelHeads, ternaryPlant) + Added(LabelHeads, variablePlant) + "'");
+            var classPlant = "_ = \"p6-92 entry label wor\" + \"ding: a wording head holding label\";";
+            var classHead = Added(LabelHeads, classPlant);
+            C(classHead == "p6-92 entry label wording" && !LabelPin(classHead)
+                && OffConvention(new[] { classHead }).Length == 0
+                && labelPinHeads.All(LabelPin) && LabelPin("p6-91 label pin") && !LabelPin("p6-91 wording"),
+                "p6-84 label class rule: a head is a label pin when its second word is label, so a planted wording head"
+                + " holding label later on stays a wording pin",
+                "planted head '" + classHead + "' label pin " + LabelPin(classHead) + "; this file's label heads '"
+                + string.Join("; ", labelPinHeads.Where(head => !LabelPin(head))) + "' not label pins");
+            var (verbatimJoin, verbatimClose) = ("_ = @\"p6-93 wor\"\" + \"\"ding: one verbatim literal\";",
+                "_ = @\"a \"\"\" + \"p6-94 wording: after a verbatim quote\";");
+            var verbatimDrops = System.Text.RegularExpressions.Regex.Matches(verbatimJoin, "\"\\s*\\+\\s*\"").Count;
+            C(verbatimDrops == 1 && Joined(verbatimJoin) == "_ = @\"p6-93 wor\"\"ding: one verbatim literal\";"
+                && Added(LabelHeads, verbatimJoin) == "" && Added(LabelHeads, verbatimClose) == "p6-94 wording",
+                "p6-84 label audit verbatim join: the join regex drops a \"\" + \"\" inside one verbatim literal and the"
+                + " \"\" left stops the head (not read), and a head joined after a verbatim literal's closing \"\"\""
+                + " is read",
+                "joins x" + I(verbatimDrops) + " -> '" + Joined(verbatimJoin) + "', read '" + Added(LabelHeads, verbatimJoin)
+                + "'; after the closing quote '" + Added(LabelHeads, verbatimClose) + "'");
+            var escapedPlant = "_ = \"a needle: \\\"p6-95 wording: after an escaped quote\\\"\";";
+            var unescapedPlant = escapedPlant.Replace("\\\"", "\"", StringComparison.Ordinal);
+            C(Added(LabelHeads, escapedPlant) == "" && Added(RunTimeHeads, escapedPlant) == ""
+                && Added(LabelHeads, unescapedPlant) == "p6-95 wording",
+                "p6-84 label audit escaped quote: a head right after an escaped quote is not read, and the same text"
+                + " without the backslashes is",
+                "escaped '" + Added(LabelHeads, escapedPlant) + Added(RunTimeHeads, escapedPlant) + "'; unescaped '"
+                + Added(LabelHeads, unescapedPlant) + "'");
             // P6-80 LinesOf bypass guard: the StripLines call sites in this file's code (comments and literals
             // stripped) are pinned by their first argument, in file order: the definition (string source), CommentAbove
             // (source), the p6-61 sample (sample) and LinesOf (text). A direct StripLines(selfSource, ...) call outside
@@ -1665,6 +1721,19 @@ internal static class PdfType3GlyphListTests
                 + " mismatch",
                 "indented anchor: " + string.Join(" | ", indentMisses) + "; changed copy: "
                 + string.Join(" | ", contentMisses));
+            // P6-84 inside indent cause: a PlantTwin copy whose raw-string content line } (the first """ plant) sits 2
+            // spaces deeper (the anchor and every other line as before) matches that plant only once indents are
+            // dropped; TwinMisses names it an indentation mismatch inside the block (its lines are not all off by
+            // one shift), not the anchor line's indent (pinned), and the other 7 plants still match.
+            var insideTwin = new System.Text.RegularExpressions.Regex("(\"\"\"\\n[ \\t]*)(}\\n)")
+                .Replace(plantTwin, "$1  $2", 1);
+            var insideMisses = TwinMisses(selfSource, insideTwin, bracePlants);
+            C(insideTwin != plantTwin && insideMisses.Length == 1
+                && insideMisses[0] == "indentation (inside the block, not the anchor line's indent): "
+                    + "_ = \"\"\"\\n}\\n\"\"\";",
+                "p6-84 inside indent cause: a PlantTwin copy with one raw-string content line 2 spaces deeper gives one"
+                + " indentation mismatch inside the block (not the anchor line's indent) for the } raw plant",
+                (insideTwin == plantTwin ? "copy unchanged, " : "") + "misses: " + string.Join(" | ", insideMisses));
             var reindentedTwin = TwinOf(reindented);
             C(plantTwin.Length > 0 && reindentedTwin != plantTwin
                 && reindentedTwin == System.Text.RegularExpressions.Regex.Replace(plantTwin, "(?m)^ {1,4}", "")
@@ -1705,6 +1774,26 @@ internal static class PdfType3GlyphListTests
                 + " legal multi-line plant comments state their rules and limits",
                 "comments found " + string.Join(",", p680Notes.Select(note => I(note.Length))) + " chars; missing '"
                 + string.Join("'; '", p680Missing) + "'");
+            // P6-84 width pin: from the bracePlants line (the P6-80 raw-only label is in its loop) through the P6-80,
+            // P6-82 and P6-84 blocks to the P6-63 run-time comment below, no line is over 125 columns or holds a tab
+            // (planted self-test: a 126-column comment line above the plantTwin line is caught).
+            static string WideLines(string text)
+            {
+                var rows = text.Split('\n');
+                var from = Array.FindIndex(rows, row => row.TrimStart().StartsWith("var bracePlants" + " = new[]",
+                    StringComparison.Ordinal));
+                var to = Array.FindIndex(rows, row => row.TrimStart().StartsWith("// P6-63 run-time" + " linear pin",
+                    StringComparison.Ordinal));
+                return from < 0 || to <= from ? "segment not found" : string.Join(",", Enumerable.Range(from, to - from)
+                    .Where(k => rows[k].Length > 125 || rows[k].Contains('\t'))
+                    .Select(k => I(k + 1) + ":" + I(rows[k].Length)));
+            }
+            var wideCopy = PlantAbove(selfSource, "var plantTwin = TwinOf(selfSource);", "// " + new string('w', 111));
+            var wideRow = wideCopy is null ? "" : WideLines(wideCopy);
+            C(WideLines(selfSource) == "" && wideRow.EndsWith(":126", StringComparison.Ordinal) && !wideRow.Contains(','),
+                "p6-84 width pin: the P6-80..P6-84 blocks (from the bracePlants line to the P6-63 run-time comment) are"
+                + " at most 125 columns, and a planted 126-column line is caught",
+                "wide lines '" + WideLines(selfSource) + "'; planted '" + wideRow + "'");
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
