@@ -993,8 +993,10 @@ internal static class InternalErrorDelegationTests
                 KeysAnchorComment(floorCopy).Text);
             selfTests++;
             // P3-78: the comment above the floor copy names its fallback's guard (checked here). P3-80: FloorCopyComment
-            // reads that comment, and the check fails on a copy of this file without the guard's text in its comment
-            // lines (self-test here).
+            // reads that comment. P3-82: the check fails on a copy of this file with only the comment line above the
+            // floor copy reworded (the other comment lines naming keysAt > sectionStart, this one included, kept;
+            // self-test here). FloorCopyComment and RunsCited are static and read planted copies, so each recomputes the
+            // section start with SectionBounds on the lines it is given instead of reusing sectionStart (fileLines').
             static string FloorCopyComment(string[] lines)
             {
                 var at = AnchorInSection(lines, "var floorCopy =");
@@ -1232,6 +1234,7 @@ internal static class InternalErrorDelegationTests
             // reads the whole note again (self-tested below).
             // P3-78: P3-76 ran red 47527752917 and green 47529379334 (the CI runs of its red and green commits).
             // P3-80: P3-78 ran red 47600724134 and green 47602187569 (the CI runs of its red and green commits).
+            // P3-82: P3-80 ran red 47676102001 and green 47677726328 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1337,8 +1340,11 @@ internal static class InternalErrorDelegationTests
                     + "[read in the note's P3-72 segment] line planted above [" + NamesApartCall + "]",
                 NamesApartComment(staleSegmentComment).Text);
             selfTests++;
-            // P3-80: RunsCited is the runs-note check (the note's line inside the section, after its start marker); it
-            // fails on a copy of this file without the note's line (self-tests here, one per runs note).
+            // P3-80: RunsCited is the runs-note check; it fails on a copy of this file without the note's line (self-tests
+            // here, one per runs note). P3-82: it reads a line starting with the note, inside the section after its start
+            // marker, so a note reworded with a wrong run id fails it, and so does an honest note citing the runs
+            // mid-line (named limit RunsLineStart; self-tests below). RunsCited recomputes the section start (see the
+            // comment above FloorCopyComment).
             const string RunsNote = "// P3-78: P3-76 ran red 47527752917 and green 47529379334";
             const string RunsNote78 = "// P3-80: P3-78 ran red 47600724134 and green 47602187569";
             const string RunsNote80 = "// P3-82: P3-80 ran red 47676102001 and green 47677726328";
@@ -1496,6 +1502,7 @@ internal static class InternalErrorDelegationTests
             // P3-78: plus 1 foreach and 1 multi-line for walk, 1 stale while-loop wording, 1 later-segment split-call and
             // 1 second-P3-72-tag count-note self-tests: 1259. P3-80: plus 2 runs-note, 1 floor-copy comment, 1 stale
             // segment comment, 1 later-segment SplitCallText limit and 2 mid-note second-tag self-tests: 1266.
+            // P3-82: plus 1 runs-note, 2 reworded runs-note, 2 stale-comment and 1 same-line second-tag self-tests: 1272.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
