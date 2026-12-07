@@ -6051,7 +6051,8 @@ static class MirrorDriftLoopChecks
             .Where(x => block(x.Item1).Contains(x.Item2, StringComparison.Ordinal)).Select(x => x.Item2).ToArray();
         var flippedLeft = Flipped(x => x == "held" ? heldAbove : x == "join" ? joinAbove : literalsAbove);
         var flippedLf = raw.Replace("\r\n", "\n");
-        string PlantAbove(string signature, string comment) => raw;
+        string PlantAbove(string signature, string comment) => flippedLf.Insert(
+            flippedLf.LastIndexOf('\n', Math.Max(0, flippedLf.IndexOf(signature, StringComparison.Ordinal))) + 1, comment);
         var flippedHeld = "static (int Wide, int Read) MacWideHeld" + "Names(";
         var flippedJoin = "static string[] MacStale" + "TagNames(";
         var flippedLiterals = "static string MacName" + "Literals(";
