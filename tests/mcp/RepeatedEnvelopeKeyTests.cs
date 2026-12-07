@@ -3236,6 +3236,65 @@ internal static class RepeatedEnvelopeKeyTests
                 + aliasLimit + "); fixed plant names in the P10-88..P10-100 comments: " + string.Join(", ", realStale)
                 + " (expected none), planted: " + string.Join(", ", stalePlanted) + " (expected " + multiName + ", "
                 + oneName + "), a bare one-word name: " + string.Join(", ", bareStale) + " (expected none)");
+            // P10-106: the P10-74, P10-80 and P10-82..P10-90 self-test statements and the Check statement with its summary
+            // are at most 130 columns: StatementLines reads a statement from the line holding its anchor to the first line
+            // ending in ");" (each anchor once in this file's text; a missing one reads no line and fails). Planted: a
+            // 131-column line in the P10-86 statement is counted there and nowhere else.
+            // P10-106: StaleNames reads the comment runs keyed P10-88 or any later key (past P10-100 too), and a key is
+            // "// P10-" with digits then a colon, a space or a paren, so a key with no colon is read. Planted: a multi-word
+            // plant name in the P10-104 comment (past P10-100) and in a colon-less P10-96 comment are found.
+            // P10-106: the CountedCalls delegate/alias blind spot is not read: the planted P10-104 alias reading (one
+            // call counted) and its stated limit stay pinned here.
+            List<string> StatementLines(string statementSource, string statementAnchor)
+            {
+                var statementLines = new List<string>();
+                var statementAt = statementSource.IndexOf(statementAnchor, StringComparison.Ordinal);
+                if (statementAt < 0) return statementLines;
+                var statementStart = statementSource.LastIndexOf('\n', statementAt) + 1;
+                foreach (var statementLine in statementSource[statementStart..].Split('\n'))
+                {
+                    statementLines.Add(statementLine.TrimEnd('\r'));
+                    if (statementLines[^1].EndsWith(");", StringComparison.Ordinal)) break;
+                }
+                return statementLines;
+            }
+            var statementAnchors = new[]
+            {
+                "selfTest.Add((derivedOk && " + "prefixOk ?", "selfTest.Add((p" + "1080Ok ?", "selfTest.Add((p" + "1082Ok ?",
+                "selfTest.Add((p" + "1084Ok ?", "selfTest.Add((p" + "1086Ok ?", "selfTest.Add((p" + "1088Ok ?",
+                "selfTest.Add((p" + "1090Ok ?", "Check(missingOk && " + "plantedOk &&",
+            };
+            var statementNames = new[] { "P10-74", "P10-80", "P10-82", "P10-84", "P10-86", "P10-88", "P10-90", "Check" };
+            int[] WideStatements(string wideSource) => statementAnchors
+                .Select(wideAnchor => StatementLines(wideSource, wideAnchor).Count(wideLine => wideLine.Length > 130))
+                .ToArray();
+            var statementsFound = statementAnchors.All(foundAnchor => Occurrences(ownSource, foundAnchor) == 1
+                && StatementLines(ownSource, foundAnchor).Count > 0);
+            var wideStatements = WideStatements(ownSource);
+            var wideAnchor86 = statementAnchors[4];
+            var widePlanted = WideStatements(ownSource.Replace(wideAnchor86,
+                wideAnchor86 + "\n" + new string(' ', 16) + "+ " + new string('w', 113), StringComparison.Ordinal));
+            var wideMoved = widePlanted.Select((plantedWide, wideIndex) => plantedWide - wideStatements[wideIndex]).ToArray();
+            var multiPlanted = " (the " + multiName + " plant)";
+            var pastAnchor = "// P10-104: the comments keyed " + "P10-88..P10-100";
+            var pastStale = StaleNames(ownSource.Replace(pastAnchor, pastAnchor + multiPlanted, StringComparison.Ordinal));
+            var colonAnchor = "var p1080Ok = " + "naive";
+            var colonStale = StaleNames(ownSource.Replace(colonAnchor, "// P10-96 (planted)" + multiPlanted + "\n            "
+                + colonAnchor, StringComparison.Ordinal));
+            var stalePlants = Occurrences(ownSource, pastAnchor) == 1 && Occurrences(ownSource, colonAnchor) == 1;
+            var p10106Ok = statementsFound && wideStatements.All(wideCount => wideCount == 0)
+                && wideMoved.SequenceEqual(new[] { 0, 0, 0, 0, 1, 0, 0, 0 }) && realStale.Count == 0 && stalePlants
+                && pastStale.SequenceEqual(new[] { multiName }) && colonStale.SequenceEqual(new[] { multiName })
+                && aliasCalls == 1 && aliasLimit;
+            selfTest.Add((p10106Ok ? "ok" : "FAIL") + " P10-106 statements found once: " + statementsFound + " (expected True),"
+                + " lines over 130 columns (" + string.Join("/", statementNames) + "): "
+                + string.Join("/", wideStatements.Select(wideCount => wideCount.ToString(CultureInfo.InvariantCulture)))
+                + " (expected 0 each), moved by a planted 131-column P10-86 line: "
+                + string.Join("/", wideMoved.Select(movedCount => movedCount.ToString(CultureInfo.InvariantCulture)))
+                + " (expected 0/0/0/0/1/0/0/0); fixed plant names past P10-100 (planted in the P10-104 comment): "
+                + string.Join(", ", pastStale) + " (expected " + multiName + "), in a colon-less P10-96 comment (planted): "
+                + string.Join(", ", colonStale) + " (expected " + multiName + "); the alias reading through CountedCalls: "
+                + aliasCalls.ToString(CultureInfo.InvariantCulture) + " (expected 1, stays pinned)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
                 + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
@@ -3262,7 +3321,7 @@ internal static class RepeatedEnvelopeKeyTests
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok && p1092Ok
-                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok,
+                    && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
                 + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
                 + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
@@ -3303,7 +3362,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " the lone-CR anchor once in its plant"
                 + "; P10-104: the P10-92 block and keysOneLine at most 130 columns, a second ExpectedNonInserting call"
                 + " planted in NonInsertingCounted (the alias limit stated and planted), no fixed plant name in the"
-                + " P10-88..P10-100 comments (stale names planted) | "
+                + " P10-88..P10-100 comments (stale names planted)"
+                + "; P10-106: the P10-74, P10-80 and P10-82..P10-90 self-test statements and the Check statement at"
+                + " most 130 columns (a wide line planted), StaleNames on keys past P10-100 and colon-less keys (planted),"
+                + " the planted alias reading kept pinned | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
