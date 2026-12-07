@@ -142,6 +142,9 @@ using Bim.Generative;
 //      SentenceRemovedCopy and StatementCount call sites are counted in section 16 only (their counts stated to move
 //      with each new caller); a block read through a variable named otherwise (text.Contains) is not seen (planted);
 //      the P7-80 doubled-block self-test counts through StatementCount over a planted copy.
+//      P7-86: P7-84's runs are cited; a block read through a plural name (blocks.Contains) is not seen (planted); the
+//      last-entry plant also runs EntryOrder over the full header list built from the planted copy; BlockReadSection's
+//      span (CommentAbove..ThirteenCall, not all of section 16) and the outside-zero pin are stated.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4500,6 +4503,13 @@ internal static class GeneratePrototypesTests
     //       move with each new caller; a block read through p784wText.Contains is not seen and one through
     //       p784wBlock.Contains is (planted); the P7-80 doubled-block self-test counts through StatementCount over a
     //       planted file copy.
+    //   P7-86:
+    //   av. P7-84's runs are cited (red 47713266052, green 47715539891); a block read through a plural name
+    //       (blocks.Contains, notes.Contains) is not seen (planted); the generic last-entry plant also runs EntryOrder
+    //       over the full header list built from the planted copy, its entries ordered by number, which flags the moved
+    //       entry; the note above BlockReadSection states it spans CommentAbove..ThirteenCall, not all of section 16, and
+    //       names the outside-zero pin (section 16 code on both sides of the span, pinned); SentenceRemovedCopy and
+    //       StatementCount have 6 call sites each in section 16 (P7-86's loop added).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -6060,18 +6070,18 @@ internal static class GeneratePrototypesTests
             var p782pRemovals = Count(p782pSection, RemovalCall) - Count(p782pSection, @"\bSentenceRemovedCopy\s*\(\s*string\s*\[");
             var p782pRemovalsOutside = Count(tests, RemovalCall) - Count(p782pSection, RemovalCall);
             var p782pByHand = Count(tests, @"\bp7(?:76|78|80)sPlanted\s*=");
-            Check(p782pRemovals == 5 && p782pRemovalsOutside == 0 && p782pByHand == 0,
+            Check(p782pRemovals == 6 && p782pRemovalsOutside == 0 && p782pByHand == 0,
                 "P7-82 the P7-76, P7-78 and P7-80 sentence-removal loops (and P7-82's) plant through one helper (SentenceRemovedCopy)",
-                "call sites in section 16 " + p782pRemovals.ToString(CultureInfo.InvariantCulture) + " (the P7-76, P7-78, P7-80, P7-82 and P7-84 loops), "
+                "call sites in section 16 " + p782pRemovals.ToString(CultureInfo.InvariantCulture) + " (the P7-76, P7-78, P7-80, P7-82, P7-84 and P7-86 loops), "
                 + "mentions outside it " + p782pRemovalsOutside.ToString(CultureInfo.InvariantCulture) + ", copies built by hand "
                 + p782pByHand.ToString(CultureInfo.InvariantCulture));
             const string CountCall = @"\bStatementCount\s*\(";
             var p782pCounts = Count(p782pSection, CountCall) - Count(p782pSection, @"\bStatementCount\s*\(\s*string\s*\[");
             var p782pCountsOutside = Count(tests, CountCall) - Count(p782pSection, CountCall);
-            Check(p782pCounts == 5 && p782pCountsOutside == 0,
+            Check(p782pCounts == 6 && p782pCountsOutside == 0,
                 "P7-82 the once-checks (P7-80's, P7-82's and the planted copy's) count through one helper (StatementCount)",
                 "call sites in section 16 " + p782pCounts.ToString(CultureInfo.InvariantCulture) + " (P7-80's loop and planted copy, P7-82's loop "
-                + "and planted copy, P7-84's loop), mentions outside it " + p782pCountsOutside.ToString(CultureInfo.InvariantCulture));
+                + "and planted copy, P7-84's and P7-86's loops), mentions outside it " + p782pCountsOutside.ToString(CultureInfo.InvariantCulture));
         }
         // P7-82: the once-check over a planted file copy: a line doubling P776BlankLimit inside the note above CommentAbove
         // makes StatementCount count 2 there, so the once-check reds.
@@ -6134,7 +6144,8 @@ internal static class GeneratePrototypesTests
                 + ", whole " + p782lWhole);
             // P7-86: EntryOrder also runs over the full header list built from the planted copy (its P7-NN entries
             // ordered by number), which flags the moved entry; the same list built from the file itself passes.
-            static string[] HeaderList(string[] lines) => lines.Where(HeaderEntry).Select(EntryStart).ToArray();
+            static string[] HeaderList(string[] lines) => lines.Where(HeaderEntry).Select(EntryStart)
+                .OrderBy(s => int.Parse(s[(s.IndexOf("P7-", StringComparison.Ordinal) + 3)..^1], CultureInfo.InvariantCulture)).ToArray();
             var p786hFull = HeaderList(p782lCopy);
             var p786hProblem = EntryOrder(p782lCopy, p786hFull);
             var p786hFile = EntryOrder(testLines, HeaderList(testLines));
@@ -6158,7 +6169,12 @@ internal static class GeneratePrototypesTests
         // counted in section 16 only; their expected counts move together with each new caller; a block read through a
         // variable not ending in block, note or intro (text.Contains) is not seen (planted below, beside a seen one);
         // the P7-80 doubled-block self-test counts through StatementCount over a planted copy. Planted above:
-        // the last-entry move plant takes whichever header entry is last.
+        // the last-entry move plant takes whichever header entry is last. P7-86: P7-84 ran red 47713266052 and green
+        // 47715539891. BlockReadSection spans CommentAbove..ThirteenCall, not all of section 16; section 16's code before
+        // CommentAbove and from ThirteenCall on is outside it, where the outside-zero pin (mentions outside it 0) counts
+        // its calls; a block read through a plural name (blocks.Contains, notes.Contains) is not seen (planted below).
+        // Planted above: the last-entry plant also runs EntryOrder over the full header list built from the planted
+        // copy, its entries ordered by number.
         static (string Section, int BlockReads) BlockReadSection(string code)
         {
             var section = System.Text.RegularExpressions.Regex.Match(code,
