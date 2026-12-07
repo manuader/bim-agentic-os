@@ -2677,10 +2677,14 @@ internal static class RepeatedEnvelopeKeyTests
             var plantedTwiceHoisted = Hoisted(plantedTwice);
             var (plantedOneGate, plantedGateCount) = OneFloorGate(plantedGates);
             var p1082Ok = plantsDerived && !plantedInLoopHoisted && !plantedTwiceHoisted && !plantedOneGate;
-            selfTest.Add((p1082Ok ? "ok" : "FAIL") + " P10-82 planted copies for the P10-80 pins (derived from the real text: " + plantsDerived
-                + "): a LiteralSpans body building the end delegate inside its loop passes the hoisted pin: " + plantedInLoopHoisted
-                + " (expected False), built before and inside its loop: " + plantedTwiceHoisted + " (expected False); a second floor gate line: "
-                + plantedGateCount.ToString(CultureInfo.InvariantCulture) + " floor gates, passes the one-gate condition the real file uses: " + plantedOneGate + " (expected False)");
+            selfTest.Add((p1082Ok ? "ok" : "FAIL") + " P10-82 planted copies for the P10-80 pins (derived from the real text: "
+                + plantsDerived
+                + "): a LiteralSpans body building the end delegate inside its loop passes the hoisted pin: "
+                + plantedInLoopHoisted
+                + " (expected False), built before and inside its loop: " + plantedTwiceHoisted
+                + " (expected False); a second floor gate line: "
+                + plantedGateCount.ToString(CultureInfo.InvariantCulture)
+                + " floor gates, passes the one-gate condition the real file uses: " + plantedOneGate + " (expected False)");
             // P10-84: the hoisted pin reads the first loop of the body whatever its form (for, foreach, while, do), not only
             // for (. Planted from the real body with its for header swapped: a while loop building the delegate inside
             // fails, and so does a foreach loop; the same while loop with the delegate built before it passes (recognised,
@@ -2709,10 +2713,14 @@ internal static class RepeatedEnvelopeKeyTests
             var whileHoistedOk = Hoisted(whileHoisted);
             var whileThenForHoisted = Hoisted(whileThenFor);
             var p1084Ok = loopPlantsDerived && oneFloorGate && !plantedOneGate && !whileInLoopHoisted && !foreachInLoopHoisted && whileHoistedOk && !whileThenForHoisted;
-            selfTest.Add((p1084Ok ? "ok" : "FAIL") + " P10-84 one floor-gate condition for the real file (" + oneFloorGate + ", expected True) and the planted second gate ("
-                + plantedOneGate + ", expected False); the hoisted pin on non-for loop forms (derived from the real text: " + loopPlantsDerived
-                + "): a while loop building the delegate inside: " + whileInLoopHoisted + " (expected False), a foreach loop building it inside: " + foreachInLoopHoisted
-                + " (expected False), a while loop with it built before: " + whileHoistedOk + " (expected True), a while loop building it inside then a later for loop: "
+            selfTest.Add((p1084Ok ? "ok" : "FAIL") + " P10-84 one floor-gate condition for the real file (" + oneFloorGate
+                + ", expected True) and the planted second gate ("
+                + plantedOneGate + ", expected False); the hoisted pin on non-for loop forms (derived from the real text: "
+                + loopPlantsDerived
+                + "): a while loop building the delegate inside: " + whileInLoopHoisted
+                + " (expected False), a foreach loop building it inside: " + foreachInLoopHoisted
+                + " (expected False), a while loop with it built before: " + whileHoistedOk
+                + " (expected True), a while loop building it inside then a later for loop: "
                 + whileThenForHoisted + " (expected False)");
             // P10-86: the do form, planted from the real body: a do { } while (...); loop building the delegate inside fails
             // the hoisted pin and the same loop with it built before passes. A loop keyword in a comment or a string literal
@@ -2740,11 +2748,17 @@ internal static class RepeatedEnvelopeKeyTests
             var realFirstHoisted = Hoisted(realFirst);
             var p1086Ok = p1086Derived && !doInLoopHoisted && doHoistedOk && commentFirstHoisted && stringFirstHoisted && !realFirstHoisted && !iterationAssigned
                 && oneFloorGate && floorGates == 1 && !plantedOneGate && plantedGateCount == 2;
-            selfTest.Add((p1086Ok ? "ok" : "FAIL") + " P10-86 the hoisted pin on the do form and outside comments and literals (derived from the real text: " + p1086Derived
-                + "): a do loop building the delegate inside: " + doInLoopHoisted + " (expected False), a do loop with it built before: " + doHoistedOk
-                + " (expected True); a loop keyword in a comment before the hoisted line: " + commentFirstHoisted + " (expected True), in a string literal: " + stringFirstHoisted
-                + " (expected True), a real for loop there: " + realFirstHoisted + " (expected False); the foreach plant assigns its iteration variable: " + iterationAssigned
-                + " (expected False); the floor-gate condition's own count: " + floorGates.ToString(CultureInfo.InvariantCulture) + " (expected 1), planted: "
+            selfTest.Add((p1086Ok ? "ok" : "FAIL")
+                + " P10-86 the hoisted pin on the do form and outside comments and literals (derived from the real text: "
+                + p1086Derived
+                + "): a do loop building the delegate inside: " + doInLoopHoisted
+                + " (expected False), a do loop with it built before: " + doHoistedOk
+                + " (expected True); a loop keyword in a comment before the hoisted line: " + commentFirstHoisted
+                + " (expected True), in a string literal: " + stringFirstHoisted
+                + " (expected True), a real for loop there: " + realFirstHoisted
+                + " (expected False); the foreach plant assigns its iteration variable: " + iterationAssigned
+                + " (expected False); the floor-gate condition's own count: " + floorGates.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1), planted: "
                 + plantedGateCount.ToString(CultureInfo.InvariantCulture) + " (expected 2)");
             // P10-88: the delegate text itself in a string literal before the hoisted line is not a build: Hoisted counts the
             // one build outside literals and passes (planted; the plant holds the text twice). A loop keyword inside an
@@ -2815,10 +2829,14 @@ internal static class RepeatedEnvelopeKeyTests
             var delegateLiteralHoisted = Hoisted(delegateLiteralFirst);
             var holeLoopHoisted = Hoisted(holeLoopFirst);
             var p1088Ok = p1088Derived && delegateLiteralHoisted && holeLoopHoisted && plantsOneDerivation && keysOneLine && lineEndWrong.Count == 0 && wordingOk;
-            selfTest.Add((p1088Ok ? "ok" : "FAIL") + " P10-88 (derived from the real text: " + p1088Derived + "): the delegate text in a string literal before the hoisted line: "
-                + delegateLiteralHoisted + " (expected True); a loop keyword in an interpolated literal's hole: " + holeLoopHoisted + " (expected True, a hole read as literal text); "
-                + plantNames.Length.ToString(CultureInfo.InvariantCulture) + " plants derived once: " + plantsOneDerivation + " (expected True), one-line search keys: " + keysOneLine
-                + " (expected True), on LF and CRLF copies wrong: " + string.Join(" ; ", lineEndWrong) + " (expected none); the plant comment wording: " + wordingOk + " (expected True)");
+            selfTest.Add((p1088Ok ? "ok" : "FAIL") + " P10-88 (derived from the real text: " + p1088Derived
+                + "): the delegate text in a string literal before the hoisted line: "
+                + delegateLiteralHoisted + " (expected True); a loop keyword in an interpolated literal's hole: "
+                + holeLoopHoisted + " (expected True, a hole read as literal text); "
+                + plantNames.Length.ToString(CultureInfo.InvariantCulture) + " plants derived once: " + plantsOneDerivation
+                + " (expected True), one-line search keys: " + keysOneLine
+                + " (expected True), on LF and CRLF copies wrong: " + string.Join(" ; ", lineEndWrong)
+                + " (expected none); the plant comment wording: " + wordingOk + " (expected True)");
             // P10-90: the P10-80 line's p1080Ok declaration is spaced like the others, and the P10-88 plant comment says what
             // the while and do plant bodies do with at: they move it only past a literal (at = end - 1 after a quote), so
             // the wording is that they never advance it past any other character, and the earlier wording (never stepping
@@ -2841,10 +2859,14 @@ internal static class RepeatedEnvelopeKeyTests
             var mixedWrong = MixedWrong(plantNames, crlfPlants, lfPlants);
             var p1090Ok = p1080Spaced && walkerWording && limitsStated && driftCaught == ownPlants.Length && !crlfBareLf
                 && NonInsertingCounted(plantNames, lfPlants, crlfPlants) && mixedWrong.Count == 0;
-            selfTest.Add((p1090Ok ? "ok" : "FAIL") + " P10-90 the p1080Ok declaration spaced: " + p1080Spaced + " (expected True); the walker-step wording of the P10-88 plant comment: "
-                + walkerWording + " (expected True); the two limits stated: " + limitsStated + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
-                + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture) + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
-                + " (expected False); plants whose bare LF in the CRLF copy does not match where they insert text: " + string.Join(", ", mixedWrong) + " (expected none)");
+            selfTest.Add((p1090Ok ? "ok" : "FAIL") + " P10-90 the p1080Ok declaration spaced: " + p1080Spaced
+                + " (expected True); the walker-step wording of the P10-88 plant comment: "
+                + walkerWording + " (expected True); the two limits stated: " + limitsStated
+                + " (expected True); plant lists with one plant's edit lost that pass the one-derivation pin: "
+                + (ownPlants.Length - driftCaught).ToString(CultureInfo.InvariantCulture)
+                + " (expected 0); the CRLF copy holds a bare LF: " + crlfBareLf
+                + " (expected False); plants whose bare LF in the CRLF copy does not match where they insert text: "
+                + string.Join(", ", mixedWrong) + " (expected none)");
             // P10-92: the one-derivation comparison is one local function, OneDerivation: plantsOneDerivation calls it and
             // the P10-90 drift plant hands it to DriftCaught (which takes the comparison as its argument), so the two
             // cannot drift apart. Planted: an always-true comparison handed to DriftCaught catches no drifted list, so the
@@ -3189,9 +3211,9 @@ internal static class RepeatedEnvelopeKeyTests
                         staleRun = false;
                         continue;
                     }
-                    var staleKey = System.Text.RegularExpressions.Regex.Match(staleText, @"^// P10-(\d+):");
+                    var staleKey = System.Text.RegularExpressions.Regex.Match(staleText, @"^// P10-(\d+)[:\s(]");
                     if (staleKey.Success)
-                        staleRun = System.Text.RegularExpressions.Regex.IsMatch(staleKey.Groups[1].Value, "^(88|9[0-9]|100)$");
+                        staleRun = int.Parse(staleKey.Groups[1].Value, CultureInfo.InvariantCulture) >= 88;
                     if (!staleRun) continue;
                     staleFound.AddRange(plantNames.Where(staleName => staleName.Contains(' ', StringComparison.Ordinal)
                         ? staleText.Contains(staleName, StringComparison.Ordinal)
@@ -3296,19 +3318,35 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join(", ", colonStale) + " (expected " + multiName + "); the alias reading through CountedCalls: "
                 + aliasCalls.ToString(CultureInfo.InvariantCulture) + " (expected 1, stays pinned)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
-            selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
-                + regexBare.ToString(CultureInfo.InvariantCulture) + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd " + delegateBuilt.ToString(CultureInfo.InvariantCulture)
-                + " time, before its loop: " + hoistedOk + "; LiteralSpans calls passing a second argument outside the self-test: " + secondOutside.ToString(CultureInfo.InvariantCulture)
-                + " (expected 0), inside it: " + secondInside.ToString(CultureInfo.InvariantCulture) + " (expected 1), planted: " + plantedSecond.Count.ToString(CultureInfo.InvariantCulture)
-                + " (expected 1); floor gates: " + floorGates.ToString(CultureInfo.InvariantCulture) + " (expected 1); an abstract signature's MethodBody: "
-                + abstractBody.Replace("\n", "\\n", StringComparison.Ordinal) + " (expected the signature and its ;), an absent one: \"" + absentBody + "\" (expected empty)");
-            selfTest.Add((derivedOk && prefixOk ? "ok" : "FAIL") + " P10-74 the own-piece count is derived (the copy's caught literals less the message: "
-                + derivedPieces.ToString(CultureInfo.InvariantCulture) + "; scanned in this file: " + scannedPieces.ToString(CultureInfo.InvariantCulture)
-                + ", the new count when they differ; with one planted piece: derived " + extraDerived.ToString(CultureInfo.InvariantCulture) + ", scanned " + extraScanned.ToString(CultureInfo.InvariantCulture)
-                + ", expected one more each) and the piece scan reads a $ or @ prefix (a verbatim \\ before a later call: " + prefixed.Count.ToString(CultureInfo.InvariantCulture)
-                + " pieces, expected 0; without the @: " + unprefixed.Count.ToString(CultureInfo.InvariantCulture) + ", expected 1; verbatim piece: " + string.Join(" ; ", verbatimPiece)
-                + "; raw piece: " + string.Join(" ; ", rawPiece) + "; P10-76: $@ and @$ verbatim \\ before a later call: " + string.Join(", ", interpolatedVerbatim)
-                + " pieces, expected 0 each; $@ and @$ pieces: " + string.Join(" | ", interpolatedVerbatimPieces) + "; a char quote before a later call: " + charBeforeCall.Count.ToString(CultureInfo.InvariantCulture)
+            selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: "
+                + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
+                + regexBare.ToString(CultureInfo.InvariantCulture)
+                + " (expected to differ); LiteralSpans builds literalEnd ?? LiteralEnd "
+                + delegateBuilt.ToString(CultureInfo.InvariantCulture)
+                + " time, before its loop: " + hoistedOk
+                + "; LiteralSpans calls passing a second argument outside the self-test: "
+                + secondOutside.ToString(CultureInfo.InvariantCulture)
+                + " (expected 0), inside it: " + secondInside.ToString(CultureInfo.InvariantCulture) + " (expected 1), planted: "
+                + plantedSecond.Count.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1); floor gates: " + floorGates.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1); an abstract signature's MethodBody: "
+                + abstractBody.Replace("\n", "\\n", StringComparison.Ordinal)
+                + " (expected the signature and its ;), an absent one: \"" + absentBody + "\" (expected empty)");
+            selfTest.Add((derivedOk && prefixOk ? "ok" : "FAIL")
+                + " P10-74 the own-piece count is derived (the copy's caught literals less the message: "
+                + derivedPieces.ToString(CultureInfo.InvariantCulture) + "; scanned in this file: "
+                + scannedPieces.ToString(CultureInfo.InvariantCulture)
+                + ", the new count when they differ; with one planted piece: derived "
+                + extraDerived.ToString(CultureInfo.InvariantCulture) + ", scanned "
+                + extraScanned.ToString(CultureInfo.InvariantCulture)
+                + ", expected one more each) and the piece scan reads a $ or @ prefix (a verbatim \\ before a later call: "
+                + prefixed.Count.ToString(CultureInfo.InvariantCulture)
+                + " pieces, expected 0; without the @: " + unprefixed.Count.ToString(CultureInfo.InvariantCulture)
+                + ", expected 1; verbatim piece: " + string.Join(" ; ", verbatimPiece)
+                + "; raw piece: " + string.Join(" ; ", rawPiece) + "; P10-76: $@ and @$ verbatim \\ before a later call: "
+                + string.Join(", ", interpolatedVerbatim)
+                + " pieces, expected 0 each; $@ and @$ pieces: " + string.Join(" | ", interpolatedVerbatimPieces)
+                + "; a char quote before a later call: " + charBeforeCall.Count.ToString(CultureInfo.InvariantCulture)
                 + " pieces, expected 0; a char quote next to a piece: " + string.Join(" ; ", charBeforePiece) + ")");
             // P10-58: a killed child's stderr not read in time is the marker with no written char counted (the timeout
             // message then shows the marker alone, no char count); stderr read in time is returned as read.
@@ -3318,31 +3356,62 @@ internal static class RepeatedEnvelopeKeyTests
                 && readInTime.Text == "trace" && readInTime.Chars == 5;
             selfTest.Add((markerOk ? "ok" : "FAIL") + " a killed child's unread stderr counts no written chars (not read: " + notRead.Text + " " + notRead.Chars.ToString(CultureInfo.InvariantCulture)
                 + " chars; read in time: " + readInTime.Text + " " + readInTime.Chars.ToString(CultureInfo.InvariantCulture) + " chars)");
-            Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
-                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk && piecesFloorOk && walkerOk
-                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok && p1090Ok && p1092Ok
+            Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk
+                    && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
+                    && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk
+                    && cacheOk && literalGuardOk && holeOk && guardScopeOk && floorOk && piecesOk && derivedOk && prefixOk
+                    && piecesFloorOk && walkerOk
+                    && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok
+                    && p1090Ok && p1092Ok
                     && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok,
-                "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy file"
-                + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed Process constructor counted, the copy time listed"
-                + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
-                + "; P10-58: the isolated copy removed in a finally (planted throw) and keyed by source dll, no lone high surrogate at the kept cut, a method declaration named Start not counted, an unread killed stderr counts no chars, no field or closure holds an environment (structural)"
-                + "; P10-60: the bounded stderr keeps surrogate pairs whole, the planted-L2 kept length accepts a pair cut, a ternary, ref or LINQ Start call counted, the shared isolated cache a using declaration (structural)"
-                + "; P10-62: keep - 1 kept only after a recorded pair cut, nullable/generic/array/no-initializer plain declarations of the shared cache red, parameter-list literals by CodeOf's grammar, a comparison a > Start call counted"
-                + "; P10-64: LiteralEnd's span equals CodeOf's on a sample of each literal kind, no real file's start count moved by GenericClose (printed), a later using declarator passes and a later plain one reds"
-                + "; P10-68: statement starts cached once per source, no literal holds a start pattern (planted message literal caught), nested generic and interpolation-hole declarators"
-                + "; P10-70: HoleCut reads interpolated braces by the C# rules (escaped {{ and }}, $$ raw runs, char braces in a hole) and is reported by name, the literal guard covers a bare Start( literal under a using static of Process and runs on every real file"
-                + "; P10-72: a lone } outside a hole, $$ runs longer than n, single-$ raw and verbatim \"\" holes pinned, one shared real-file floor, the guard copy's own literal pieces counted and pinned"
-                + "; P10-74: $$ runs of 2n and a single-$ raw {{ pinned, the own-piece count derived with a planted extra piece, the piece scan prefix-aware on verbatim and raw literals"
-                + "; P10-76: $$ runs of 5 pinned, non-C# pins labelled, a floor on the own-piece count, one literal walker shared by the guard and the piece scan, $@/@$ and char-quote prefix pieces"
-                + "; P10-78: a walker-independent regex count with a planted naive-end walker, NonCSharp brace-rule scope and unterminated pins, the floor line names the derived count,"
+                "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the "
+                + "precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr "
+                + "listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its "
+                + "timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start "
+                + "forms); the L4 case's own label names its policy-file dependence (a plain L4 label reds); stderr bounded and "
+                + "reported on a failed launch; release task cancelled after a normal exit; L4 isolated from a malformed policy "
+                + "file"
+                + "; P10-54: the planted and timeout runs carry the captured host trace text (COREHOST_TRACE), a target-typed "
+                + "Process constructor counted, the copy time listed"
+                + "; P10-56: stderr kept to StderrKeep chars with its full size stated, a using alias and a using static Start "
+                + "counted, one isolated copy reused with its planted policy file removed, the environment an argument of Cli"
+                + "; P10-58: the isolated copy removed in a finally (planted throw) and keyed by source dll, no lone high "
+                + "surrogate at the kept cut, a method declaration named Start not counted, an unread killed stderr counts no "
+                + "chars, no field or closure holds an environment (structural)"
+                + "; P10-60: the bounded stderr keeps surrogate pairs whole, the planted-L2 kept length accepts a pair cut, a "
+                + "ternary, ref or LINQ Start call counted, the shared isolated cache a using declaration (structural)"
+                + "; P10-62: keep - 1 kept only after a recorded pair cut, nullable/generic/array/no-initializer plain "
+                + "declarations of the shared cache red, parameter-list literals by CodeOf's grammar, a comparison a > Start "
+                + "call counted"
+                + "; P10-64: LiteralEnd's span equals CodeOf's on a sample of each literal kind, no real file's start count "
+                + "moved by GenericClose (printed), a later using declarator passes and a later plain one reds"
+                + "; P10-68: statement starts cached once per source, no literal holds a start pattern (planted message literal "
+                + "caught), nested generic and interpolation-hole declarators"
+                + "; P10-70: HoleCut reads interpolated braces by the C# rules (escaped {{ and }}, $$ raw runs, char braces in a "
+                + "hole) and is reported by name, the literal guard covers a bare Start( literal under a using static of Process "
+                + "and runs on every real file"
+                + "; P10-72: a lone } outside a hole, $$ runs longer than n, single-$ raw and verbatim \"\" holes pinned, one "
+                + "shared real-file floor, the guard copy's own literal pieces counted and pinned"
+                + "; P10-74: $$ runs of 2n and a single-$ raw {{ pinned, the own-piece count derived with a planted extra piece, "
+                + "the piece scan prefix-aware on verbatim and raw literals"
+                + "; P10-76: $$ runs of 5 pinned, non-C# pins labelled, a floor on the own-piece count, one literal walker "
+                + "shared by the guard and the piece scan, $@/@$ and char-quote prefix pieces"
+                + "; P10-78: a walker-independent regex count with a planted naive-end walker, NonCSharp brace-rule scope and "
+                + "unterminated pins, the floor line names the derived count,"
                 + " an indent-free MethodBody, HoleCut and StatementStarts on LiteralSpans and BodyFollows parity"
-                + "; P10-80: the naive-end walker pinned to differ on this file, LiteralSpans' end delegate built once, no second LiteralSpans argument outside the self-test,"
+                + "; P10-80: the naive-end walker pinned to differ on this file, LiteralSpans' end delegate built once, no "
+                + "second LiteralSpans argument outside the self-test,"
                 + " one floor gate, an abstract signature's MethodBody"
-                + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate fails the one-gate condition"
-                + "; P10-84: one floor-gate condition for the real file and the plant, the hoisted pin on while/foreach loop forms (planted)"
-                + "; P10-86: a do-loop plant, the hoisted pin outside comments and literals (planted), the floor count from the one-gate condition, a foreach plant with no assigned iteration variable"
-                + "; P10-88: the delegate text in a literal and a loop in an interpolation hole (planted), every plant derived once and read alike on LF and CRLF copies, the plant comment wording"
-                + "; P10-90: the p1080Ok spacing and walker-step wording pinned, the plant duplication and the CRLF plants' mixed line ends stated and planted"
+                + "; P10-82: planted in-loop and twice-built delegate bodies fail the hoisted pin, a planted second floor gate "
+                + "fails the one-gate condition"
+                + "; P10-84: one floor-gate condition for the real file and the plant, the hoisted pin on while/foreach loop "
+                + "forms (planted)"
+                + "; P10-86: a do-loop plant, the hoisted pin outside comments and literals (planted), the floor count from the "
+                + "one-gate condition, a foreach plant with no assigned iteration variable"
+                + "; P10-88: the delegate text in a literal and a loop in an interpolation hole (planted), every plant derived "
+                + "once and read alike on LF and CRLF copies, the plant comment wording"
+                + "; P10-90: the p1080Ok spacing and walker-step wording pinned, the plant duplication and the CRLF plants' "
+                + "mixed line ends stated and planted"
                 + "; P10-92: one OneDerivation comparison for the one-derivation pin and the drift plant"
                 + " (always-true planted), the walker-step wording counted in the P10-88 plant comment only"
                 + " (moved copy planted),"
