@@ -735,6 +735,10 @@ internal static class DeadlineSourceScan
         // The verbatim plant holds a ':' inside its literal: it is read inside the misread literal, not as the colon,
         // and the copy without the format quote reads no colon either (the misread literal runs on past the hole's
         // closing '}}'). Skipping verbatim, raw and interpolated literals in the hole stays a stated limit.
+        // P1-77: an interpolated literal in the hole is not skipped either (the limit stays stated, planted): a plain
+        // one ($"x:{y}") is read as a regular literal, its ':' skipped by that coincidence and the format colon found;
+        // one whose own hole holds a literal ($"{"a:"}") is read as the regular literal "{" and then code, so the ':'
+        // of its nested "a:" is taken as the format colon (both pinned as measured in literalLimit).
         static int FormatColon(string source)
         {
             var dollar = source.IndexOf('$', StringComparison.Ordinal);
@@ -785,18 +789,23 @@ internal static class DeadlineSourceScan
             && earlierColons.All(planted => FormatColon(planted) == planted.IndexOf(":a\"b", StringComparison.Ordinal));
         // P1-71: FormatColon's stated limit (verbatim and nested raw literals in the hole), pinned as measured;
         // P1-74: the verbatim plant holds a ':' and a four-quote nested raw plant joins them.
+        // P1-77: two interpolated plants join them (a plain one and one holding a nested literal).
         var verbatim = "var t = $$" + Q3 + "{{@\"x:\\\".Length:a\"b}}" + Q3 + ";\nB();\n";
         var nestedRaw = "var t = $$" + Q3 + "{{" + Q3 + "a:b" + Q3 + ".Length:a\"b}}" + Q3 + ";\nB();\n";
         var fourQuote = "var t = $$" + Q3 + "{{" + Q4 + "a:b" + Q4 + ".Length:a\"b}}" + Q3 + ";\nB();\n";
+        var interpolatedPlain = "var t = $$" + Q3 + "{{$\"x:{y}\".Length:a\"b}}" + Q3 + ";\nB();\n";
+        var interpolated = "var t = $$" + Q3 + "{{$\"{\"a:\"}\".Length:a\"b}}" + Q3 + ";\nB();\n";
         var literalLimit = FormatColon(verbatim) == -1
             && FormatColon(verbatim.Replace("a\"b", "ab", StringComparison.Ordinal)) == -1
             && FormatColon(nestedRaw) == nestedRaw.IndexOf(":a\"b", StringComparison.Ordinal)
-            && FormatColon(fourQuote) == fourQuote.IndexOf("a:b", StringComparison.Ordinal) + 1;
+            && FormatColon(fourQuote) == fourQuote.IndexOf("a:b", StringComparison.Ordinal) + 1
+            && FormatColon(interpolatedPlain) == interpolatedPlain.IndexOf(":a\"b", StringComparison.Ordinal)
+            && FormatColon(interpolated) == interpolated.IndexOf("a:\"}", StringComparison.Ordinal) + 1;
         results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
             tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
                 && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null && earlierRead && literalLimit
                 ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar) + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "', earlier ':' copies read from the format colon " + earlierRead
-                + ", verbatim, nested raw and four-quote raw limit as measured " + literalLimit));
+                + ", verbatim, nested raw, four-quote raw and interpolated limit as measured " + literalLimit));
         return results;
     }
 
