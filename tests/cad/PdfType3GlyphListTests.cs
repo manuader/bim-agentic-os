@@ -1475,7 +1475,8 @@ internal static class PdfType3GlyphListTests
                 C(braceCopy is not null && bodyLines.Open >= 0
                     && braceLines == (bodyLines.Open, bodyLines.Close + shift, bodyLines.First + shift)
                     && FirstStripInBody(braceLines),
-                    (brace.Contains("\"\n\"\"\"", StringComparison.Ordinal) ? "p6-80 raw-only" : shift > 1 ? "p6-78" : "p6-76")
+                    (brace.Contains("\"\n\"\"\"", StringComparison.Ordinal) ? "p6-80 raw-only"
+                        : shift > 1 ? "p6-78" : "p6-76")
                     + " brace-in-text self-test: "
                     + brace.Replace("\n", "\\n", StringComparison.Ordinal) + " planted in the StripLines body does"
                     + " not move the body end, and the first lastLineStrip stays inside it",
@@ -1540,8 +1541,10 @@ internal static class PdfType3GlyphListTests
                     "(?<!\\\\)\"([pP]6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
                 .Select(m => m.Groups[1].Value).ToArray();
             static string Joined(string text) => System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", "");
-            static string[] RunTimeHeads(string text) => System.Array.Empty<string>();
-            static bool LabelPin(string head) => head.Contains("label", StringComparison.Ordinal);
+            static string[] RunTimeHeads(string text) => System.Text.RegularExpressions.Regex.Matches(Joined(text),
+                    "[\\w)\\]]\\s*\\+\\s*\"( [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
+                .Select(m => m.Groups[1].Value.TrimStart()).ToArray();
+            static bool LabelPin(string head) => System.Text.RegularExpressions.Regex.IsMatch(head, "^[pP]6-[0-9]+ label ");
             static string[] OffConvention(IEnumerable<string> heads) => heads.Where(head =>
             {
                 var shape = System.Text.RegularExpressions.Regex.Match(head,
@@ -1689,15 +1692,23 @@ internal static class PdfType3GlyphListTests
             {
                 var anchor = System.Text.RegularExpressions.Regex.Match(text,
                     @"(?m)^[ \t]*var kept = new string\[lines\.Length\];");
+                var twinRows = twin.Split('\n');
+                static int Pad(string row) => row.Length - row.TrimStart(' ', '\t').Length;
                 return plants.Where(brace => brace.Contains('\n')).Select(brace =>
                 {
                     var planted = PlantAbove(text, "var kept = new string[lines.Length];", brace);
                     var block = planted is null || !anchor.Success ? ""
                         : planted.Substring(anchor.Index, planted.Length - text.Length);
                     var shown = brace.Replace("\n", "\\n", StringComparison.Ordinal);
-                    return block.Length > 0 && twin.Contains("\n" + block, StringComparison.Ordinal) ? ""
-                        : block.Length > 0 && Dedent(twin).Contains("\n" + Dedent(block), StringComparison.Ordinal)
-                            ? "indentation (the anchor line's indent is not PlantTwin's): " + shown : "content: " + shown;
+                    if (block.Length > 0 && twin.Contains("\n" + block, StringComparison.Ordinal)) return "";
+                    var at = block.Length == 0 ? -1 : Dedent(twin).IndexOf("\n" + Dedent(block), StringComparison.Ordinal);
+                    if (at < 0) return "content: " + shown;
+                    // P6-84: one shift on every line is the anchor line's indent; more than one is inside the block.
+                    var firstRow = Dedent(twin)[..(at + 1)].Count(c => c == '\n');
+                    var shifts = block.TrimEnd('\n').Split('\n')
+                        .Select((row, k) => Pad(twinRows[firstRow + k]) - Pad(row)).Distinct().Count();
+                    return (shifts == 1 ? "indentation (the anchor line's indent is not PlantTwin's): "
+                        : "indentation (inside the block, not the anchor line's indent): ") + shown;
                 }).Where(miss => miss.Length > 0).ToArray();
             }
             var notInTwin = TwinMisses(selfSource, plantTwin, bracePlants);
