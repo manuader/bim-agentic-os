@@ -3111,3 +3111,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay384
 - 2026-12-07T02:52:51Z lock taken (session_014pxpsRvD3haeYJtvBEwaDr relay384; was FREE, relay383 released 2026-12-07T02:32:12Z)
+- 2026-12-07T02:53:34Z picked P6-84 (phase 6), P4-68 (phase 4), P10-106 (phase 10) — oldest-touched (relay381 phases 6/4/10); P6-84 over P6-85 (older); disjoint files (tests/cad/PdfType3GlyphListTests.cs P6-39..P6-82 blocks; tests/packaging/test-package.ps1 P4-31..P4-67 section + P4 header; tests/mcp/RepeatedEnvelopeKeyTests.cs P10-40..P10-104 blocks). Heartbeat loop started first; workers spawned in one message.
