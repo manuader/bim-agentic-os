@@ -3643,25 +3643,28 @@ static class MirrorDriftLoopChecks
     // joined across its '+ "' continuation lines (the lines right after its opener whose text opens with '+ "'),
     // each line's string literals read as written, the code between them dropped (P2-72, planted), concatenated as
     // C# joins the parts, so a stale list wrapped onto a continuation line is found (planted); a detail argument
-    // after the name is not read. P2-73: stated limit, planted: a '"' char literal or a verbatim '""' escape on a name
-    // line is read by quote pairs, not as C# reads it, so a list such a quote breaks can be read as stale.
-    // P2-74: a continuation line may open with '+ @"', '+ $"' or '+ """' too (MacContinues, planted). Stated limits,
-    // planted: two quote chars in char literals on one line pair across the code between them, so a literal between
-    // them is dropped (a stale list in it is not found); a hole of an interpolated literal is read as its source text
-    // ('{x}'), so a list split by a hole is not found. join, when given, reads each line in place of the literal
-    // read, so a self-test runs a mutant join through this reader.
+    // after the name is not read. P2-73: a '"' char literal and a verbatim '""' escape on a name line were read by
+    // quote pairs, not as C# reads them (P2-75 reads them apart, below).
+    // P2-74: a continuation line may open with '+ @"', '+ $"' or '+ """' too (MacContinues, planted). Stated limit,
+    // planted: a hole of an interpolated literal is read as its source text ('{x}'), so a list split by a hole is not
+    // found. join, when given, reads each line in place of the literal read (MacNameLiterals), so a self-test runs a
+    // mutant join through this reader.
+    // P2-75: each line is read by MacNameLiterals: a char literal is skipped (MacCharLiteralEnd), so two quote chars
+    // no longer pair across the code between them (planted, the P2-74 limit flipped), and a verbatim literal is read
+    // by verbatim rules ('""' a quote, '\' plain text; planted). An opener's first literal may be '$"' or '@"' too
+    // (planted). Stated limits, planted: a char literal is code, dropped, so a list a '"' char breaks in C# is read
+    // as stale; a multi-line raw continuation ('+ """' closing on a later line) adds no text, its text lines lying in
+    // a raw string (MacStringLines), so a list in them is not found.
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags, Func<string, string>? join = null)
     {
-        static string Quoted(string line) => string.Concat(System.Text.RegularExpressions.Regex
-            .Matches(line, @"""((?:[^""\\]|\\.)*)""").Select(x => x.Groups[1].Value));
-        var read = join ?? new Func<string, string>(Quoted);
+        var read = join ?? new Func<string, string>(MacNameLiterals);
         var listed = tags.ToArray();
         var lines = text.Replace("\r\n", "\n").Split('\n');
         var inRaw = MacStringLines(text);
         var names = new List<string>();
         for (var i = 0; i < lines.Length; i++)
         {
-            if (inRaw[i] || !lines[i].TrimStart().StartsWith("\"static pin", StringComparison.Ordinal)) continue;
+            if (inRaw[i] || !System.Text.RegularExpressions.Regex.IsMatch(lines[i], @"^\s*[@$]*""static pin")) continue;
             var name = read(lines[i]);
             for (var end = i + 1; end < lines.Length && !inRaw[end] && MacContinues(lines[end]); end++)
                 name += read(lines[end]);
@@ -3745,9 +3748,11 @@ static class MirrorDriftLoopChecks
     // a name held in a const is not read, nor one returned by a member (MacScanName) or after other code on its line.
     // P2-73: held names are read by MacWideHeldNames (a const, or a member returning the name).
     // P2-74: a continuation line may open with '+ @"', '+ $"' or '+ """' too (MacContinues, planted).
+    // P2-75: an opener's first literal may be '$"' or '@"' too (planted). Stated limit, planted: a multi-line raw
+    // continuation's text lines are not read, since they open with no '+ '.
     static int MacWideNames(string[] lines, string tags = MacLaterNameTags)
     {
-        var opener = @"^\s*""static pin(?: self-test)? \(" + tags + @"\b";
+        var opener = @"^\s*[@$]*""static pin(?: self-test)? \(" + tags + @"\b";
         var wide = 0;
         for (var i = 0; i < lines.Length; i++)
         {
@@ -3770,16 +3775,24 @@ static class MirrorDriftLoopChecks
     // parameter list closes on it, so an access-modified const or a multi-line parameter list is not read.
     // P2-74: a static readonly string field and an expression-bodied property are read too (planted), and a
     // continuation line may open with '+ @"', '+ $"' or '+ """' (MacContinues).
+    // P2-75: a holder's first literal may be '$"' or '@"', a static readonly field may be public, private or internal,
+    // and a holder's '=' or '=>' may end its line, the name opening the next line (all planted). Stated, planted: such
+    // a wrapped name line opens with the name's quote, so MacWideNames reads it too.
     static (int Wide, int Read) MacWideHeldNames(string[] lines, string tags)
     {
-        var holder = @"^\s*(?:const string \w+ = |static readonly string \w+ = |static string \w+(?:\([^)]*\))? => )"
-            + @"""static pin(?: self-test)? \(" + tags + @"\b";
+        const string declaration = @"^\s*(?:const string \w+ =|(?:(?:public|private|internal) )?static readonly string"
+            + @" \w+ =|static string \w+(?:\([^)]*\))? =>)";
+        var name = @"[@$]*""static pin(?: self-test)? \(" + tags + @"\b";
         var (wide, read) = (0, 0);
         for (var i = 0; i < lines.Length; i++)
         {
-            if (!System.Text.RegularExpressions.Regex.IsMatch(lines[i], holder)) continue;
+            var wrapped = i + 1 < lines.Length
+                && System.Text.RegularExpressions.Regex.IsMatch(lines[i], declaration + @"\s*$")
+                && System.Text.RegularExpressions.Regex.IsMatch(lines[i + 1], @"^\s*" + name);
+            if (!wrapped && !System.Text.RegularExpressions.Regex.IsMatch(lines[i], declaration + " " + name)) continue;
             read++;
-            for (var end = i; end < lines.Length && (end == i || MacContinues(lines[end])); end++)
+            var first = wrapped ? i + 1 : i;
+            for (var end = i; end < lines.Length && (end <= first || MacContinues(lines[end])); end++)
                 wide += lines[end].Length > 125 ? 1 : 0;
         }
         return (wide, read);
@@ -3788,6 +3801,45 @@ static class MirrorDriftLoopChecks
     // P2-74: a name's continuation line, read by MacStaleTagNames, MacWideNames and MacWideHeldNames: its text opens
     // with '+ ' and a string literal's quote, an '@', '$' or raw '"""' opening read too.
     static bool MacContinues(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^\s*\+ [@$]*""");
+
+    // P2-75: a name line's string literals as MacStaleTagNames reads them, joined, the code between them dropped: a
+    // char literal is skipped (MacCharLiteralEnd); a regular literal's text is read as written (an escape kept); a
+    // verbatim one by verbatim rules ('""' a quote, '\' plain text); a one-line raw one between its quote runs; a
+    // literal not closed on its line (a multi-line raw opener) adds nothing. A hole is read as its source text.
+    static string MacNameLiterals(string line)
+    {
+        var text = new StringBuilder();
+        var i = 0;
+        while (i < line.Length)
+        {
+            if (line[i] == '\'') { i = MacCharLiteralEnd(line, i); continue; }
+            var quote = i;
+            while (quote < line.Length && (line[quote] == '$' || line[quote] == '@')) quote++;
+            if (quote == line.Length || line[quote] != '"') { i = Math.Max(quote, i + 1); continue; }
+            var verbatim = line[i..quote].Contains('@');
+            var run = 0;
+            while (quote + run < line.Length && line[quote + run] == '"') run++;
+            var value = new StringBuilder();
+            var closed = false;
+            if (!verbatim && run >= 3)
+            {
+                var close = line.IndexOf(new string('"', run), quote + run, StringComparison.Ordinal);
+                closed = close >= 0;
+                if (closed) value.Append(line, quote + run, close - quote - run);
+                i = closed ? close + run : line.Length;
+            }
+            else
+                for (i = quote + 1; i < line.Length && !closed; i++)
+                {
+                    if (verbatim && line[i] == '"' && i + 1 < line.Length && line[i + 1] == '"') { value.Append('"'); i++; }
+                    else if (line[i] == '"') closed = true;
+                    else if (!verbatim && line[i] == '\\' && i + 1 < line.Length) { value.Append(line, i, 2); i++; }
+                    else value.Append(line[i]);
+                }
+            if (closed) text.Append(value);
+        }
+        return text.ToString();
+    }
 
     // P2-66: which lines of text (CRLF read as LF) lie inside a multi-line raw string: the lines after its opener's
     // line up to its closer's line, read as inside too; a one-line raw string opens nothing. P2-67: found by a literal
@@ -5503,7 +5555,8 @@ static class MirrorDriftLoopChecks
 
         // P2-74: a name's continuation line may open with '+ @"', '+ $"' or '+ """' (MacContinues, stated above
         // MacStaleTagNames and MacWideNames). Planted: a stale list wrapped onto each such line is found, and a
-        // 126-column line of each after a P2-61 opener or a held P2-51 const is read wide.
+        // 126-column line of each after a P2-61 opener or a held P2-51 const is read wide. P2-75: the '+ """' line was
+        // already read before P2-74 (its text opens with '+ "', the old continuation test); P2-74 added '@' and '$'.
         var prefixes = new[] { ("@\"", "\""), ("$\"", "\""), ("\"\"\"", "\"\"\"") };
         var prefixFound = prefixes.Select(x => string.Join(" ; ", MacStaleTagNames("a(\n            \"static pin (w): a"
             + " block naming P2-6" + "0\"\n            + " + x.Item1 + " or P2-61 is read" + x.Item2 + ",\n"
