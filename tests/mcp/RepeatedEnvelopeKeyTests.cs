@@ -2578,10 +2578,12 @@ internal static class RepeatedEnvelopeKeyTests
             var naiveOwnDiffers = ownNaive != regexBare;
             // P10-80: LiteralSpans builds its end delegate (literalEnd ?? LiteralEnd) once per call, before its loop, not once
             // per literal (structural, on its body as MethodBody finds it).
-            var spansWalker = MethodBody(ownCode, "internal static List<(int Start, int End)> " + "LiteralSpans(string code, Func<string, int, int>? literalEnd = null)");
+            var spansWalker = MethodBody(ownCode, "internal static List<(int Start, int End)> "
+                + "LiteralSpans(string code, Func<string, int, int>? literalEnd = null)");
             var delegateText = "literalEnd ?? " + "LiteralEnd";
             // P10-82: the pin reads the body it is given, so the planted copies below run through the same check.
-            int DelegateBuilt(string body) => System.Text.RegularExpressions.Regex.Matches(body, System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
+            int DelegateBuilt(string body) => System.Text.RegularExpressions.Regex.Matches(body,
+                System.Text.RegularExpressions.Regex.Escape(delegateText)).Count;
             // P10-84: the loop is the body's first loop of any form (for, foreach, while, do), a keyword at a word start;
             // no loop at all fails closed.
             // P10-86: read on the body's code (CodeOf: comments removed) outside the literals LiteralSpans walks, so a loop
@@ -2592,7 +2594,8 @@ internal static class RepeatedEnvelopeKeyTests
                 var code = DocUpdateLinkTests.CodeOf(body);
                 var spans = LiteralSpans(code);
                 bool Outside(int index) => !spans.Any(span => span.Start <= index && index < span.End);
-                var built = System.Text.RegularExpressions.Regex.Matches(code, System.Text.RegularExpressions.Regex.Escape(delegateText))
+                var built = System.Text.RegularExpressions.Regex.Matches(code,
+                        System.Text.RegularExpressions.Regex.Escape(delegateText))
                     .Where(found => Outside(found.Index)).ToList();
                 var loop = loopStart.Matches(code).FirstOrDefault(found => Outside(found.Index));
                 return built.Count == 1 && loop is not null && built[0].Index < loop.Index;
@@ -2609,7 +2612,8 @@ internal static class RepeatedEnvelopeKeyTests
                 bool InLiteral(int index) => spans.Any(span => span.Start <= index && index < span.End);
                 var calls = new List<int>();
                 var name = "LiteralSpans" + "(";
-                for (var at = code.IndexOf(name, StringComparison.Ordinal); at >= 0; at = code.IndexOf(name, at + 1, StringComparison.Ordinal))
+                for (var at = code.IndexOf(name, StringComparison.Ordinal); at >= 0;
+                    at = code.IndexOf(name, at + 1, StringComparison.Ordinal))
                 {
                     if (InLiteral(at) || (at > 0 && (char.IsLetterOrDigit(code[at - 1]) || code[at - 1] == '_'))) continue;
                     if (string.CompareOrdinal(code, at + name.Length, "string ", 0, 7) == 0) continue;
@@ -2635,11 +2639,13 @@ internal static class RepeatedEnvelopeKeyTests
             var secondCalls = SecondArgumentCalls(ownCode);
             var secondInside = secondCalls.Count(at => spanMatchesAt <= at && at < spanMatchesEnd);
             var secondOutside = secondCalls.Count - secondInside;
-            var plantedSecond = SecondArgumentCalls("var a = LiteralSpans(code); var b = LiteralSpans(code, (t, s) => s + 1); var c = LiteralSpans(F(x, y));");
+            var plantedSecond = SecondArgumentCalls(
+                "var a = LiteralSpans(code); var b = LiteralSpans(code, (t, s) => s + 1); var c = LiteralSpans(F(x, y));");
             var secondOk = spanMatchesAt >= 0 && secondOutside == 0 && secondInside == 1 && plantedSecond.Count == 1;
             // P10-80: one floor gate: piecesFloorOk opens one self-test line (the P10-78 floor text is part of the P10-76 line).
             // P10-82: the count reads the code it is given, so the planted second gate below runs through the same count.
-            static int FloorGates(string code) => System.Text.RegularExpressions.Regex.Matches(code, System.Text.RegularExpressions.Regex.Escape("selfTest.Add((" + "piecesFloorOk")).Count;
+            static int FloorGates(string code) => System.Text.RegularExpressions.Regex.Matches(code,
+                System.Text.RegularExpressions.Regex.Escape("selfTest.Add((" + "piecesFloorOk")).Count;
             // P10-84: the one-gate condition is a function over code, so the real file and the planted copy below run through
             // the same condition (the plant fails it), not a separate count on the plant.
             // P10-86: the count it printed (P10-80's floorGates) is folded into its output: one call per code gives the
@@ -2665,14 +2671,19 @@ internal static class RepeatedEnvelopeKeyTests
             var hoistedLine = "Func<string, int, int> endOf = " + delegateText + ";";
             var loopEnd = "endOf" + "(code, at)";
             var loopBuilt = "(" + delegateText + ")(code, at)";
-            var plantedInLoop = spansWalker.Replace(hoistedLine, "", StringComparison.Ordinal).Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
+            var plantedInLoop = spansWalker.Replace(hoistedLine, "", StringComparison.Ordinal)
+                .Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
             var plantedTwice = spansWalker.Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
             var gateText = "selfTest.Add((" + "piecesFloorOk";
             var gateAt = ownCode.IndexOf(gateText, StringComparison.Ordinal);
-            var plantedGates = gateAt < 0 ? ownCode : ownCode.Insert(gateAt, gateText + " ? \"ok\" : \"FAIL\") + \" planted second floor gate\");\n            ");
-            var plantsDerived = spansWalker.Contains(hoistedLine, StringComparison.Ordinal) && spansWalker.Contains(loopEnd, StringComparison.Ordinal)
-                && plantedInLoop.Contains(loopBuilt, StringComparison.Ordinal) && !plantedInLoop.Contains(hoistedLine, StringComparison.Ordinal)
-                && plantedTwice.Contains(hoistedLine, StringComparison.Ordinal) && plantedTwice.Contains(loopBuilt, StringComparison.Ordinal) && gateAt >= 0 && plantedGates != ownCode;
+            var plantedGates = gateAt < 0 ? ownCode
+                : ownCode.Insert(gateAt, gateText + " ? \"ok\" : \"FAIL\") + \" planted second floor gate\");\n            ");
+            var plantsDerived = spansWalker.Contains(hoistedLine, StringComparison.Ordinal)
+                && spansWalker.Contains(loopEnd, StringComparison.Ordinal)
+                && plantedInLoop.Contains(loopBuilt, StringComparison.Ordinal)
+                && !plantedInLoop.Contains(hoistedLine, StringComparison.Ordinal)
+                && plantedTwice.Contains(hoistedLine, StringComparison.Ordinal)
+                && plantedTwice.Contains(loopBuilt, StringComparison.Ordinal) && gateAt >= 0 && plantedGates != ownCode;
             var plantedInLoopHoisted = Hoisted(plantedInLoop);
             var plantedTwiceHoisted = Hoisted(plantedTwice);
             var (plantedOneGate, plantedGateCount) = OneFloorGate(plantedGates);
@@ -2696,23 +2707,30 @@ internal static class RepeatedEnvelopeKeyTests
             // it) never advance at past a non-quote character, so they would not end if run; Hoisted only reads them.
             var forHeader = "for (var at = 0; " + "at < code.Length; at++)";
             var whileHeader = "var at = 0;\n        while (at < code.Length)";
-            var foreachHeader = "var at = -1;\n        foreach (var _ in " + "code)\n        {\n            if (++at >= code.Length) break;";
+            var foreachHeader = "var at = -1;\n        foreach (var _ in "
+                + "code)\n        {\n            if (++at >= code.Length) break;";
             var laterFor = "for (var i = 0; i < 0; i++) { }\n        return spans;";
             var whileInLoop = plantedInLoop.Replace(forHeader, whileHeader, StringComparison.Ordinal);
             // P10-86: the header's { is matched across \r?\n (a Windows checkout reads the file with CRLF line ends).
-            var foreachInLoop = System.Text.RegularExpressions.Regex.Replace(plantedInLoop, System.Text.RegularExpressions.Regex.Escape(forHeader) + @"\r?\n[ \t]*\{", foreachHeader);
+            var foreachInLoop = System.Text.RegularExpressions.Regex.Replace(plantedInLoop,
+                System.Text.RegularExpressions.Regex.Escape(forHeader) + @"\r?\n[ \t]*\{", foreachHeader);
             var whileHoisted = spansWalker.Replace(forHeader, whileHeader, StringComparison.Ordinal);
             var whileThenFor = whileInLoop.Replace("return spans;", laterFor, StringComparison.Ordinal);
-            var loopPlantsDerived = spansWalker.Contains(forHeader, StringComparison.Ordinal) && spansWalker.Contains("return spans;", StringComparison.Ordinal)
-                && !whileInLoop.Contains("for (", StringComparison.Ordinal) && whileInLoop.Contains(loopBuilt, StringComparison.Ordinal)
-                && foreachInLoop.Contains(foreachHeader, StringComparison.Ordinal) && foreachInLoop.Contains(loopBuilt, StringComparison.Ordinal)
-                && whileHoisted.Contains(hoistedLine, StringComparison.Ordinal) && !whileHoisted.Contains("for (", StringComparison.Ordinal)
+            var loopPlantsDerived = spansWalker.Contains(forHeader, StringComparison.Ordinal)
+                && spansWalker.Contains("return spans;", StringComparison.Ordinal)
+                && !whileInLoop.Contains("for (", StringComparison.Ordinal)
+                && whileInLoop.Contains(loopBuilt, StringComparison.Ordinal)
+                && foreachInLoop.Contains(foreachHeader, StringComparison.Ordinal)
+                && foreachInLoop.Contains(loopBuilt, StringComparison.Ordinal)
+                && whileHoisted.Contains(hoistedLine, StringComparison.Ordinal)
+                && !whileHoisted.Contains("for (", StringComparison.Ordinal)
                 && whileThenFor.Contains(laterFor, StringComparison.Ordinal);
             var whileInLoopHoisted = Hoisted(whileInLoop);
             var foreachInLoopHoisted = Hoisted(foreachInLoop);
             var whileHoistedOk = Hoisted(whileHoisted);
             var whileThenForHoisted = Hoisted(whileThenFor);
-            var p1084Ok = loopPlantsDerived && oneFloorGate && !plantedOneGate && !whileInLoopHoisted && !foreachInLoopHoisted && whileHoistedOk && !whileThenForHoisted;
+            var p1084Ok = loopPlantsDerived && oneFloorGate && !plantedOneGate && !whileInLoopHoisted && !foreachInLoopHoisted
+                && whileHoistedOk && !whileThenForHoisted;
             selfTest.Add((p1084Ok ? "ok" : "FAIL") + " P10-84 one floor-gate condition for the real file (" + oneFloorGate
                 + ", expected True) and the planted second gate ("
                 + plantedOneGate + ", expected False); the hoisted pin on non-for loop forms (derived from the real text: "
@@ -2728,25 +2746,34 @@ internal static class RepeatedEnvelopeKeyTests
             // real for ( statement planted at the same place fails. The foreach plant assigns no iteration variable.
             var doHeader = "var at = 0;\n        do";
             var doTail = "while (at < code.Length);\n        return spans;";
-            var doInLoop = plantedInLoop.Replace(forHeader, doHeader, StringComparison.Ordinal).Replace("return spans;", doTail, StringComparison.Ordinal);
-            var doHoisted = spansWalker.Replace(forHeader, doHeader, StringComparison.Ordinal).Replace("return spans;", doTail, StringComparison.Ordinal);
+            var doInLoop = plantedInLoop.Replace(forHeader, doHeader, StringComparison.Ordinal)
+                .Replace("return spans;", doTail, StringComparison.Ordinal);
+            var doHoisted = spansWalker.Replace(forHeader, doHeader, StringComparison.Ordinal)
+                .Replace("return spans;", doTail, StringComparison.Ordinal);
             var commentLoop = "// a for" + " (var i = 0; ...) note\n        /* do { */\n        ";
             var stringLoop = "var note = \"for" + " (\" + \"while (\";\n        ";
             var realLoop = "for (var i = 0; i < 0; i++) { }\n        ";
             var commentFirst = spansWalker.Replace(hoistedLine, commentLoop + hoistedLine, StringComparison.Ordinal);
             var stringFirst = spansWalker.Replace(hoistedLine, stringLoop + hoistedLine, StringComparison.Ordinal);
             var realFirst = spansWalker.Replace(hoistedLine, realLoop + hoistedLine, StringComparison.Ordinal);
-            var iterationAssigned = new System.Text.RegularExpressions.Regex(@"foreach\s*\(\s*var\s+(\w+)\s+in\b").Matches(foreachInLoop)
-                .Any(found => System.Text.RegularExpressions.Regex.IsMatch(foreachInLoop, @"(?<![\w.])" + found.Groups[1].Value + @"\s*=[^=]"));
-            var p1086Derived = doInLoop.Contains(doTail, StringComparison.Ordinal) && doInLoop.Contains(loopBuilt, StringComparison.Ordinal) && !doInLoop.Contains("for (", StringComparison.Ordinal)
-                && doHoisted.Contains(hoistedLine, StringComparison.Ordinal) && doHoisted.Contains(doTail, StringComparison.Ordinal) && !doHoisted.Contains("for (", StringComparison.Ordinal)
-                && commentFirst != spansWalker && stringFirst != spansWalker && realFirst != spansWalker && foreachInLoop != plantedInLoop;
+            var iterationAssigned = new System.Text.RegularExpressions.Regex(@"foreach\s*\(\s*var\s+(\w+)\s+in\b")
+                .Matches(foreachInLoop)
+                .Any(found => System.Text.RegularExpressions.Regex.IsMatch(foreachInLoop,
+                    @"(?<![\w.])" + found.Groups[1].Value + @"\s*=[^=]"));
+            var p1086Derived = doInLoop.Contains(doTail, StringComparison.Ordinal)
+                && doInLoop.Contains(loopBuilt, StringComparison.Ordinal) && !doInLoop.Contains("for (", StringComparison.Ordinal)
+                && doHoisted.Contains(hoistedLine, StringComparison.Ordinal)
+                && doHoisted.Contains(doTail, StringComparison.Ordinal)
+                && !doHoisted.Contains("for (", StringComparison.Ordinal)
+                && commentFirst != spansWalker && stringFirst != spansWalker && realFirst != spansWalker
+                && foreachInLoop != plantedInLoop;
             var doInLoopHoisted = Hoisted(doInLoop);
             var doHoistedOk = Hoisted(doHoisted);
             var commentFirstHoisted = Hoisted(commentFirst);
             var stringFirstHoisted = Hoisted(stringFirst);
             var realFirstHoisted = Hoisted(realFirst);
-            var p1086Ok = p1086Derived && !doInLoopHoisted && doHoistedOk && commentFirstHoisted && stringFirstHoisted && !realFirstHoisted && !iterationAssigned
+            var p1086Ok = p1086Derived && !doInLoopHoisted && doHoistedOk && commentFirstHoisted && stringFirstHoisted
+                && !realFirstHoisted && !iterationAssigned
                 && oneFloorGate && floorGates == 1 && !plantedOneGate && plantedGateCount == 2;
             selfTest.Add((p1086Ok ? "ok" : "FAIL")
                 + " P10-86 the hoisted pin on the do form and outside comments and literals (derived from the real text: "
@@ -2777,18 +2804,22 @@ internal static class RepeatedEnvelopeKeyTests
             // { is matched across \r?\n by a regex); the text they insert is LF, read by Hoisted only.
             string[] Plants(string walker)
             {
-                var inLoop = walker.Replace(hoistedLine, "", StringComparison.Ordinal).Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
+                var inLoop = walker.Replace(hoistedLine, "", StringComparison.Ordinal)
+                    .Replace(loopEnd, loopBuilt, StringComparison.Ordinal);
                 var whileIn = inLoop.Replace(forHeader, whileHeader, StringComparison.Ordinal);
                 return new[]
                 {
                     inLoop,
                     walker.Replace(loopEnd, loopBuilt, StringComparison.Ordinal),
                     whileIn,
-                    System.Text.RegularExpressions.Regex.Replace(inLoop, System.Text.RegularExpressions.Regex.Escape(forHeader) + @"\r?\n[ \t]*\{", foreachHeader),
+                    System.Text.RegularExpressions.Regex.Replace(inLoop,
+                        System.Text.RegularExpressions.Regex.Escape(forHeader) + @"\r?\n[ \t]*\{", foreachHeader),
                     walker.Replace(forHeader, whileHeader, StringComparison.Ordinal),
                     whileIn.Replace("return spans;", laterFor, StringComparison.Ordinal),
-                    inLoop.Replace(forHeader, doHeader, StringComparison.Ordinal).Replace("return spans;", doTail, StringComparison.Ordinal),
-                    walker.Replace(forHeader, doHeader, StringComparison.Ordinal).Replace("return spans;", doTail, StringComparison.Ordinal),
+                    inLoop.Replace(forHeader, doHeader, StringComparison.Ordinal)
+                        .Replace("return spans;", doTail, StringComparison.Ordinal),
+                    walker.Replace(forHeader, doHeader, StringComparison.Ordinal)
+                        .Replace("return spans;", doTail, StringComparison.Ordinal),
                     walker.Replace(hoistedLine, commentLoop + hoistedLine, StringComparison.Ordinal),
                     walker.Replace(hoistedLine, stringLoop + hoistedLine, StringComparison.Ordinal),
                     walker.Replace(hoistedLine, realLoop + hoistedLine, StringComparison.Ordinal),
@@ -2796,11 +2827,19 @@ internal static class RepeatedEnvelopeKeyTests
                     walker.Replace(hoistedLine, holeLoop + hoistedLine, StringComparison.Ordinal),
                 };
             }
-            var plantNames = new[] { "in loop", "twice", "while in", "foreach in", "while before", "while then for", "do in", "do before", "comment", "string", "real for", "delegate literal", "hole loop" };
+            var plantNames = new[]
+            {
+                "in loop", "twice", "while in", "foreach in", "while before", "while then for", "do in", "do before", "comment",
+                "string", "real for", "delegate literal", "hole loop"
+            };
             var plantExpected = new[] { false, false, false, false, true, false, false, true, true, true, false, true, true };
             // the plant each one is derived from (-1: the walker itself)
             var plantBase = new[] { -1, -1, 0, 0, -1, 2, 0, -1, -1, -1, -1, -1, -1 };
-            var ownPlants = new[] { plantedInLoop, plantedTwice, whileInLoop, foreachInLoop, whileHoisted, whileThenFor, doInLoop, doHoisted, commentFirst, stringFirst, realFirst, delegateLiteralFirst, holeLoopFirst };
+            var ownPlants = new[]
+            {
+                plantedInLoop, plantedTwice, whileInLoop, foreachInLoop, whileHoisted, whileThenFor, doInLoop, doHoisted,
+                commentFirst, stringFirst, realFirst, delegateLiteralFirst, holeLoopFirst
+            };
             var lfWalker = spansWalker.Replace("\r\n", "\n", StringComparison.Ordinal);
             var crlfWalker = lfWalker.Replace("\n", "\r\n", StringComparison.Ordinal);
             var lfPlants = Plants(lfWalker);
@@ -2815,20 +2854,26 @@ internal static class RepeatedEnvelopeKeyTests
                 var crlfFrom = plantBase[plantIndex] < 0 ? crlfWalker : crlfPlants[plantBase[plantIndex]];
                 var lfRead = Hoisted(lfPlants[plantIndex]);
                 var crlfRead = Hoisted(crlfPlants[plantIndex]);
-                if (lfPlants[plantIndex] == lfFrom || crlfPlants[plantIndex] == crlfFrom || lfRead != plantExpected[plantIndex] || crlfRead != plantExpected[plantIndex])
-                    lineEndWrong.Add(plantNames[plantIndex] + " (LF " + lfRead + ", CRLF " + crlfRead + ", expected " + plantExpected[plantIndex] + ")");
+                if (lfPlants[plantIndex] == lfFrom || crlfPlants[plantIndex] == crlfFrom || lfRead != plantExpected[plantIndex]
+                    || crlfRead != plantExpected[plantIndex])
+                    lineEndWrong.Add(plantNames[plantIndex] + " (LF " + lfRead + ", CRLF " + crlfRead + ", expected "
+                        + plantExpected[plantIndex] + ")");
             }
             // P10-88: the plant comment's wording above, pinned on this file's text: the foreach plant's _ is worded as a
             // declared local (once), never as an iterated discard, and the while and do plants' non-termination is stated
             // (once); this comment does not spell either phrase, so it cannot satisfy the pin.
-            int Phrase(string text) => System.Text.RegularExpressions.Regex.Matches(ownSource, System.Text.RegularExpressions.Regex.Escape(text)).Count;
+            int Phrase(string text) => System.Text.RegularExpressions.Regex.Matches(ownSource,
+                System.Text.RegularExpressions.Regex.Escape(text)).Count;
             var wordingOk = Phrase("plant declares a " + "local named _") == 1 && Phrase("iterates a " + "discard") == 0
                 && Phrase("plants are " + "non-terminating text") == 1;
-            var p1088Derived = DelegateBuilt(delegateLiteralFirst) == 2 && holeLoopFirst.Contains(holeLoop, StringComparison.Ordinal) && holeLoopFirst != spansWalker
-                && lfWalker.IndexOf('\r', StringComparison.Ordinal) < 0 && crlfWalker.Contains("\r\n", StringComparison.Ordinal) && lfWalker.Contains('\n', StringComparison.Ordinal);
+            var p1088Derived = DelegateBuilt(delegateLiteralFirst) == 2
+                && holeLoopFirst.Contains(holeLoop, StringComparison.Ordinal) && holeLoopFirst != spansWalker
+                && lfWalker.IndexOf('\r', StringComparison.Ordinal) < 0 && crlfWalker.Contains("\r\n", StringComparison.Ordinal)
+                && lfWalker.Contains('\n', StringComparison.Ordinal);
             var delegateLiteralHoisted = Hoisted(delegateLiteralFirst);
             var holeLoopHoisted = Hoisted(holeLoopFirst);
-            var p1088Ok = p1088Derived && delegateLiteralHoisted && holeLoopHoisted && plantsOneDerivation && keysOneLine && lineEndWrong.Count == 0 && wordingOk;
+            var p1088Ok = p1088Derived && delegateLiteralHoisted && holeLoopHoisted && plantsOneDerivation && keysOneLine
+                && lineEndWrong.Count == 0 && wordingOk;
             selfTest.Add((p1088Ok ? "ok" : "FAIL") + " P10-88 (derived from the real text: " + p1088Derived
                 + "): the delegate text in a string literal before the hoisted line: "
                 + delegateLiteralHoisted + " (expected True); a loop keyword in an interpolated literal's hole: "
@@ -2852,7 +2897,8 @@ internal static class RepeatedEnvelopeKeyTests
             // and the LF copy's plants hold no CR.
             var p1080Spaced = Phrase("var p1080Ok =" + "naive") == 0 && Phrase("var p1080Ok = " + "naive") == 1;
             var walkerWording = WalkerWording(ownSource);
-            var limitsStated = Phrase("duplication stays pinned by " + "plantsOneDerivation") == 1 && Phrase("holds mixed " + "line ends") == 1;
+            var limitsStated = Phrase("duplication stays pinned by " + "plantsOneDerivation") == 1
+                && Phrase("holds mixed " + "line ends") == 1;
             var driftCaught = DriftCaught(OneDerivation);
             var bareLf = new System.Text.RegularExpressions.Regex("(?<!\r)\n");
             var crlfBareLf = bareLf.IsMatch(crlfWalker);
@@ -3211,7 +3257,7 @@ internal static class RepeatedEnvelopeKeyTests
                         staleRun = false;
                         continue;
                     }
-                    var staleKey = System.Text.RegularExpressions.Regex.Match(staleText, @"^// P10-(\d+)[:\s(]");
+                    var staleKey = System.Text.RegularExpressions.Regex.Match(staleText, @"^// P10-(\d+)(?!\d)");
                     if (staleKey.Success)
                         staleRun = int.Parse(staleKey.Groups[1].Value, CultureInfo.InvariantCulture) >= 88;
                     if (!staleRun) continue;
@@ -3261,9 +3307,10 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-106: the P10-74, P10-80 and P10-82..P10-90 self-test statements and the Check statement with its summary
             // are at most 130 columns: StatementLines reads a statement from the line holding its anchor to the first line
             // ending in ");" (each anchor once in this file's text; a missing one reads no line and fails). Planted: a
-            // 131-column line in the P10-86 statement is counted there and nowhere else.
+            // 131-column line of its own, inserted after the whole first line of the P10-86 statement (AfterFirstLine), is
+            // counted there and nowhere else.
             // P10-106: StaleNames reads the comment runs keyed P10-88 or any later key (past P10-100 too), and a key is
-            // "// P10-" with digits then a colon, a space or a paren, so a key with no colon is read. Planted: a multi-word
+            // "// P10-" with digits then any non-digit (P10-108), so a key with no colon is read. Planted: a multi-word
             // plant name in the P10-104 comment (past P10-100) and in a colon-less P10-96 comment are found.
             // P10-106: the CountedCalls delegate/alias blind spot is not read: the planted P10-104 alias reading (one
             // call counted) and its stated limit stay pinned here.
@@ -3301,7 +3348,7 @@ internal static class RepeatedEnvelopeKeyTests
                 var firstEnd = firstAt < 0 ? -1 : firstSource.IndexOf('\n', firstAt);
                 return firstEnd < 0 ? firstSource : firstSource.Insert(firstEnd + 1, firstPlant + "\n");
             }
-            var wideSource86 = ownSource.Replace(wideAnchor86, wideAnchor86 + "\n" + widePlantLine, StringComparison.Ordinal);
+            var wideSource86 = AfterFirstLine(ownSource, wideAnchor86, widePlantLine);
             var widePlanted = WideStatements(wideSource86);
             var wideMoved = widePlanted.Select((plantedWide, wideIndex) => plantedWide - wideStatements[wideIndex]).ToArray();
             var multiPlanted = " (the " + multiName + " plant)";
