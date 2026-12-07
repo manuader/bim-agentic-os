@@ -1946,7 +1946,8 @@ internal static class MinsertEzdxfTests
             // P6-71: docstring start rule: DocEnd reads a docstring only when the generator starts with """ (its first three
             // characters: no shebang, encoding line, comment or blank line before it); else DocEnd is -1, DocText is empty
             // (the P6-50 docstring pins then fail) and AfterDoc is the whole text (self-tested with the P6-71 pins).
-            static int DocEnd(string gen) => gen.StartsWith("\"\"\"", StringComparison.Ordinal) ? gen.IndexOf("\"\"\"", 3, StringComparison.Ordinal) : -1;
+            static int DocEnd(string gen) => gen.StartsWith("\"\"\"", StringComparison.Ordinal)
+                ? gen.IndexOf("\"\"\"", 3, StringComparison.Ordinal) : -1;
             static string DocText(string gen)
             {
                 var end = DocEnd(gen);
@@ -2166,10 +2167,13 @@ internal static class MinsertEzdxfTests
             // (the step as written and the step flush left, each with nothing, four spaces or a tab added in front of every
             // line, the indents array below) and on changed copies (guard not applied, applied after the greps, self-check
             // removed, the self-check run on a non-empty value), each flush left with the same three indents added.
-            const string GuardDef = "prefix_guard() {\nif ! [ -n \"$1\" ]; then\necho \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty ";
+            const string GuardDef = "prefix_guard() {\nif ! [ -n \"$1\" ]; then\n"
+                + "echo \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty ";
             const string GuardExit = "\nexit 1\nfi\n}\n";
             const string GuardRun = "\ngout=$(prefix_guard '') || gstatus=$?\n";
-            const string GuardCheck = "\nif [ \"$gstatus\" -ne 1 ] || [[ \"$gout\" != \"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty \"* ]] || ! gquiet=$(prefix_guard 'x') || [ -n \"$gquiet\" ]; then\n";
+            const string GuardCheck = "\nif [ \"$gstatus\" -ne 1 ] || [[ \"$gout\" != "
+                + "\"::error title=ezdxf-check-c-ext-stale::stale_prefix is empty \"* ]] || ! gquiet=$(prefix_guard 'x')"
+                + " || [ -n \"$gquiet\" ]; then\n";
             const string GuardApplied = "\nprefix_guard \"$stale_prefix\"\n";
             static string Dedent(string text) => string.Join("\n", text.Split('\n').Select(l => l.TrimStart(' ', '\t')));
             static string Reindent(string text, string extra) => string.Join("\n", text.Split('\n').Select(l => extra + l));
@@ -2199,21 +2203,23 @@ internal static class MinsertEzdxfTests
                 var second = first < 0 ? -1 : flat.IndexOf(StaleGrep, first + 1, StringComparison.Ordinal);
                 var conditions = new (bool Ok, string Name)[]
                 {
-                    (read >= 0, "stale_prefix read"), (def >= 0, "GuardDef"), (def < exit, "guard exit"), (exit < run, "run after guard"),
-                    (run < check, "check after run"), (check < checkExit, "check exit"), (checkExit < applied, "applied after check"),
-                    (read < applied, "applied after read"), (applied < first, "applied before greps"), (first < second, "second grep"),
-                    (Occurs(flat, GuardDef) == 1, "GuardDef once"), (Occurs(flat, GuardApplied) == 1, "applied once"), (Occurs(flat, GuardRun) == 1, "run once"),
-                    (Occurs(flat, GuardCheck) == 1, "check once"), (exit == defLineEnd, "guard exit adjacent"), (checkExit == checkLineEnd, "check exit adjacent"),
+                    (read >= 0, "stale_prefix read"), (def >= 0, "GuardDef"), (def < exit, "guard exit"),
+                    (exit < run, "run after guard"), (run < check, "check after run"), (check < checkExit, "check exit"),
+                    (checkExit < applied, "applied after check"), (read < applied, "applied after read"),
+                    (applied < first, "applied before greps"), (first < second, "second grep"),
+                    (Occurs(flat, GuardDef) == 1, "GuardDef once"), (Occurs(flat, GuardApplied) == 1, "applied once"),
+                    (Occurs(flat, GuardRun) == 1, "run once"), (Occurs(flat, GuardCheck) == 1, "check once"),
+                    (exit == defLineEnd, "guard exit adjacent"), (checkExit == checkLineEnd, "check exit adjacent"),
                     (bodyExits == 1, "body exits"), (bodyReturns == 0, "body returns"),
                 };
                 return conditions.Where(x => !x.Ok).Select(x => x.Name).ToList();
             }
             // P6-67: command-position limit: BodyWords counts exit or return as a whole word only at a command position
             // (line start once dedented, or after ;, &, |, (, {, !, a backquote, then, do, else, elif, if, while or until,
-            // spaces and tabs aside: P6-69 added a pipe, $( ), (, !, a backquote, elif, if, while and until, each self-tested
-            // on a planted body), so the word inside echo text is not counted (self-tested below); a word after another
-            // command word (command, eval, time, exec) or after an assignment is not read (stated limit, self-tested), and
-            // echo text holding one of those separators right before the word is counted (fail-closed).
+            // spaces and tabs aside: P6-69 added a pipe, $( ), (, !, a backquote, elif, if, while and until, each
+            // self-tested on a planted body), so the word inside echo text is not counted (self-tested below); a word
+            // after another command word (command, eval, time, exec) or after an assignment is not read (stated limit,
+            // self-tested), and echo text holding one of those separators right before the word is counted (fail-closed).
             // P6-71: pipeline command-word limit: the P6-67 limit holds at every command position, so a word after command,
             // eval, time or exec that follows a pipe, &&, ( or ! (e.g. a | command exit 0) is not read either (planted
             // self-tests). P6-71: redirection rule: redirections (>, >>, <, >&, <&, >|, <>, each with an optional fd number
@@ -2266,7 +2272,8 @@ internal static class MinsertEzdxfTests
             var unapplied = flatStep.Replace(GuardApplied, "\n", StringComparison.Ordinal);
             var appliedLate = unapplied + GuardApplied;
             var unchecked_ = flatStep.Replace(GuardCheck, "\nif false; then\n", StringComparison.Ordinal);
-            var checkedFull = flatStep.Replace(GuardRun, "\ngout=$(prefix_guard 'x') || gstatus=$?\n", StringComparison.Ordinal);
+            var checkedFull = flatStep.Replace(GuardRun, "\ngout=$(prefix_guard 'x') || gstatus=$?\n",
+                StringComparison.Ordinal);
             string[] indents = { "", "    ", "\t" };
             var reindentedOk = indents.All(i => Guarded(Reindent(stepText, i)) && Guarded(Reindent(flatStep, i)));
             // P6-64: the self-check if and its exit 1 occur exactly once each, the exit 1 on the line after the self-check's
@@ -2288,21 +2295,35 @@ internal static class MinsertEzdxfTests
                 return block.Length > 0 && Occurs(flat, block) == 1;
             }
             var checkBlock = CheckBlock(flatStep);
-            var checkDuplicated = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, checkBlock + checkBlock, StringComparison.Ordinal);
-            var checkExitLater = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, checkBlock.Replace("\nexit 1\nfi", "\nfi\nif true; then\nexit 1\nfi", StringComparison.Ordinal), StringComparison.Ordinal);
-            var checkExitDoubled = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, checkBlock.Replace("\nexit 1\nfi", "\nexit 1\nexit 1\nfi", StringComparison.Ordinal), StringComparison.Ordinal);
+            var checkDuplicated = checkBlock.Length == 0 ? flatStep
+                : flatStep.Replace(checkBlock, checkBlock + checkBlock, StringComparison.Ordinal);
+            var checkExitLater = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock,
+                checkBlock.Replace("\nexit 1\nfi", "\nfi\nif true; then\nexit 1\nfi", StringComparison.Ordinal),
+                StringComparison.Ordinal);
+            var checkExitDoubled = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock,
+                checkBlock.Replace("\nexit 1\nfi", "\nexit 1\nexit 1\nfi", StringComparison.Ordinal),
+                StringComparison.Ordinal);
             var guardExitDoubled = flatStep.Replace(GuardExit, "\nexit 1" + GuardExit, StringComparison.Ordinal);
             var guardReturns = flatStep.Replace(GuardExit, "\nreturn 1\nfi\n}\n", StringComparison.Ordinal);
-            var guardCopies = new[] { unapplied, appliedLate, unchecked_, checkedFull, checkDuplicated, checkExitLater, checkExitDoubled, guardExitDoubled, guardReturns };
-            var guardCopiesCaught = guardCopies.All(g => g != flatStep) && guardCopies.All(g => indents.All(i => !Guarded(Reindent(g, i))));
+            var guardCopies = new[]
+            {
+                unapplied, appliedLate, unchecked_, checkedFull, checkDuplicated, checkExitLater, checkExitDoubled,
+                guardExitDoubled, guardReturns,
+            };
+            var guardCopiesCaught = guardCopies.All(g => g != flatStep)
+                && guardCopies.All(g => indents.All(i => !Guarded(Reindent(g, i))));
             c(Guarded(stepText) && reindentedOk && guardCopiesCaught,
-                "justified: generator: P6-60 the CI step refuses an empty stale_prefix by name ([ -n ] guard, exit 1) before both greps on it; P6-62 the guard is self-checked on an empty value (exit 1 naming stale_prefix) and the pin is indentation-free, checked on re-indented and changed copies",
-                "guarded " + Guarded(stepText) + " re-indented copies guarded " + reindentedOk + " changed copies caught " + guardCopiesCaught);
+                "justified: generator: P6-60 the CI step refuses an empty stale_prefix by name ([ -n ] guard, exit 1)"
+                + " before both greps on it; P6-62 the guard is self-checked on an empty value (exit 1 naming"
+                + " stale_prefix) and the pin is indentation-free, checked on re-indented and changed copies",
+                "guarded " + Guarded(stepText) + " re-indented copies guarded " + reindentedOk + " changed copies caught "
+                + guardCopiesCaught);
             // P6-66: the guard's exit 1 is the only exit and there is no return inside the prefix_guard body (from its
             // prefix_guard() { line to its closing }), so an exit 0 or a return 0 added to the echo line, or a return 0
             // before the if, is refused (changed copies, each also re-indented); the self-check block the P6-64 copies
             // are built from is non-empty and occurs once in the flat step, so those copies change the step.
-            var guardReturnFirst = flatStep.Replace("prefix_guard() {\nif ", "prefix_guard() {\nreturn 0\nif ", StringComparison.Ordinal);
+            var guardReturnFirst = flatStep.Replace("prefix_guard() {\nif ", "prefix_guard() {\nreturn 0\nif ",
+                StringComparison.Ordinal);
             var guardEchoReturns = flatStep.Replace(GuardExit, "; return 0" + GuardExit, StringComparison.Ordinal);
             var guardEchoExits = flatStep.Replace(GuardExit, "; exit 0" + GuardExit, StringComparison.Ordinal);
             // P6-67: each copy's self-test asserts the reason it is refused (GuardFaults, on every indent): the return 0
@@ -2310,18 +2331,23 @@ internal static class MinsertEzdxfTests
             // splits the echo right after the GuardDef text ("; return 0; echo "), so the guard returns 0 between its then
             // and the rest of its echo while GuardDef still matches once, and a return 0 after || or ; on the echo line
             // are refused by the body return count alone; an exit 0 on the echo line by the body exit count alone.
-            var guardMidEchoReturns = flatStep.Replace(GuardDef, GuardDef + "\"; return 0; echo \"", StringComparison.Ordinal);
+            var guardMidEchoReturns = flatStep.Replace(GuardDef, GuardDef + "\"; return 0; echo \"",
+                StringComparison.Ordinal);
             var guardEchoOrReturns = flatStep.Replace(GuardExit, " || return 0" + GuardExit, StringComparison.Ordinal);
             // P6-69: a return between the then line and the echo line always breaks GuardDef, because GuardDef spans the
             // then line and the start of the echo line, so such a copy (thenReturn) is refused by GuardDef, never by the
             // body return count alone; the mid-echo copy (guardMidEchoReturns) stands for a return inside the guard that
             // keeps GuardDef, refused by the body return count alone.
-            var thenReturn = flatStep.Replace(GuardDef, GuardDef.Replace("; then\necho ", "; then\nreturn 0\necho ", StringComparison.Ordinal), StringComparison.Ordinal);
+            var thenReturn = flatStep.Replace(GuardDef,
+                GuardDef.Replace("; then\necho ", "; then\nreturn 0\necho ", StringComparison.Ordinal),
+                StringComparison.Ordinal);
             var bodyCopies = new[]
             {
                 ("return 0 between the then line and the echo line", thenReturn, "GuardDef", false),
-                ("return 0 before the if", guardReturnFirst, "GuardDef", false), ("return 0 on the echo line", guardEchoReturns, "body returns", true),
-                ("exit 0 on the echo line", guardEchoExits, "body exits", true), ("return 0 splitting the echo, GuardDef kept", guardMidEchoReturns, "body returns", true),
+                ("return 0 before the if", guardReturnFirst, "GuardDef", false),
+                ("return 0 on the echo line", guardEchoReturns, "body returns", true),
+                ("exit 0 on the echo line", guardEchoExits, "body exits", true),
+                ("return 0 splitting the echo, GuardDef kept", guardMidEchoReturns, "body returns", true),
                 ("|| return 0 on the echo line", guardEchoOrReturns, "body returns", true),
             };
             bool ReasonHeld(string copy, string expected, bool only) => indents.All(i =>
@@ -2329,65 +2355,96 @@ internal static class MinsertEzdxfTests
                 var faults = GuardFaults(Reindent(copy, i));
                 return only ? faults.SequenceEqual(new[] { expected }) : faults.Contains(expected);
             });
-            var bodyMissed = bodyCopies.Where(b => b.Item2 == flatStep || !ReasonHeld(b.Item2, b.Item3, b.Item4)).Select(b => b.Item1 + " (" + string.Join(",", GuardFaults(b.Item2)) + ")").ToList();
+            var bodyMissed = bodyCopies.Where(b => b.Item2 == flatStep || !ReasonHeld(b.Item2, b.Item3, b.Item4))
+                .Select(b => b.Item1 + " (" + string.Join(",", GuardFaults(b.Item2)) + ")").ToList();
             var midEchoKeepsDef = Occurs(guardMidEchoReturns, GuardDef) == 1;
             // P6-67: the checkBlock-once pin (CheckBlockOnce, the condition below) fails on planted copies: the self-check
             // block doubled and the block removed. P6-69: the doubled block is checkDuplicated (the P6-64 copy), one
             // expression, not built a second time.
             var blockDoubled = checkDuplicated;
-            var blockMissing = checkBlock.Length == 0 ? flatStep : flatStep.Replace(checkBlock, "", StringComparison.Ordinal);
-            var blockCopiesFail = blockDoubled != flatStep && blockMissing != flatStep && !CheckBlockOnce(blockDoubled) && !CheckBlockOnce(blockMissing);
+            var blockMissing = checkBlock.Length == 0 ? flatStep
+                : flatStep.Replace(checkBlock, "", StringComparison.Ordinal);
+            var blockCopiesFail = blockDoubled != flatStep && blockMissing != flatStep && !CheckBlockOnce(blockDoubled)
+                && !CheckBlockOnce(blockMissing);
             var checkBlockOnce = CheckBlockOnce(flatStep);
             c(bodyMissed.Count == 0 && midEchoKeepsDef && checkBlockOnce && blockCopiesFail,
-                "justified: generator: P6-66 the guard's exit 1 is the only exit and no return is inside the prefix_guard body (changed copies refused, P6-67 each for its stated reason), and the self-check block is non-empty and occurs once in the step (P6-67 planted copies fail)",
-                "body copies not refused as stated: " + (bodyMissed.Count == 0 ? "none" : string.Join(" | ", bodyMissed)) + "; GuardDef kept in the split-echo copy " + midEchoKeepsDef + "; self-check block length " + checkBlock.Length.ToString(CultureInfo.InvariantCulture) + " occurs " + (checkBlock.Length == 0 ? 0 : Occurs(flatStep, checkBlock)).ToString(CultureInfo.InvariantCulture) + " planted copies fail " + blockCopiesFail);
+                "justified: generator: P6-66 the guard's exit 1 is the only exit and no return is inside the prefix_guard"
+                + " body (changed copies refused, P6-67 each for its stated reason), and the self-check block is non-empty"
+                + " and occurs once in the step (P6-67 planted copies fail)",
+                "body copies not refused as stated: " + (bodyMissed.Count == 0 ? "none" : string.Join(" | ", bodyMissed))
+                + "; GuardDef kept in the split-echo copy " + midEchoKeepsDef + "; self-check block length "
+                + checkBlock.Length.ToString(CultureInfo.InvariantCulture) + " occurs "
+                + (checkBlock.Length == 0 ? 0 : Occurs(flatStep, checkBlock)).ToString(CultureInfo.InvariantCulture)
+                + " planted copies fail " + blockCopiesFail);
             // P6-67: BodyWords self-test: exit and return inside echo text are not counted, each command position is, a
             // word after another command word or an assignment is not (stated limit), echo text with a separator right
             // before the word is (fail-closed), and a longer word (exits, returned) is not.
-            var wordsEcho = BodyWords("echo \"the guard must exit 1 and never return 0\"\nexit 1\n", "exit") == 1 && BodyWords("echo \"the guard must exit 1 and never return 0\"\nexit 1\n", "return") == 0;
-            var wordsPositions = BodyWords("exit 1\na; exit 0\nb && exit 0\nc || exit 0\n{ exit 0; }\nif a; then exit 0; fi\nwhile a; do exit 0; done\nif a; then :; else exit 0; fi\n", "exit") == 8
+            var wordsEcho = BodyWords("echo \"the guard must exit 1 and never return 0\"\nexit 1\n", "exit") == 1
+                && BodyWords("echo \"the guard must exit 1 and never return 0\"\nexit 1\n", "return") == 0;
+            var wordsPositions = BodyWords("exit 1\na; exit 0\nb && exit 0\nc || exit 0\n{ exit 0; }\n"
+                + "if a; then exit 0; fi\nwhile a; do exit 0; done\nif a; then :; else exit 0; fi\n", "exit") == 8
                 && BodyWords("  return 0\na;return 1\n", "return") == 2;
-            var wordsLimits = BodyWords("command exit 0\neval exit 0\ntime exit 0\nexec exit 0\na=1 exit 0\n", "exit") == 0 && BodyWords("echo \"a; exit\"\n", "exit") == 1 && BodyWords("exits=1\nreturned=0\n", "exit") + BodyWords("exits=1\nreturned=0\n", "return") == 0;
+            var wordsLimits = BodyWords("command exit 0\neval exit 0\ntime exit 0\nexec exit 0\na=1 exit 0\n", "exit") == 0
+                && BodyWords("echo \"a; exit\"\n", "exit") == 1
+                && BodyWords("exits=1\nreturned=0\n", "exit") + BodyWords("exits=1\nreturned=0\n", "return") == 0;
             c(wordsEcho && wordsPositions && wordsLimits,
-                "justified: generator: P6-67 the prefix_guard body counts read exit and return only at a command position (echo text not counted, P6-69 after a pipe, $( ), (, !, elif too; another command word a stated limit), self-tested on synthetic bodies",
+                "justified: generator: P6-67 the prefix_guard body counts read exit and return only at a command position"
+                + " (echo text not counted, P6-69 after a pipe, $( ), (, !, elif too; another command word a stated"
+                + " limit), self-tested on synthetic bodies",
                 "echo text " + wordsEcho + " positions " + wordsPositions + " limits " + wordsLimits);
             // P6-60: the two CLI checks and the separator check print a label of their own ("self-test checked "), not
             // "self-test planted " (they plant nothing); the step's annotation filter drops the caught lines of every
             // self-test label the generator prints, read from the filter's -e patterns and run on sample lines.
-            const string StaleFilter = "grep -v -e '^self-test planted .*: caught (' -e '^self-test checked .*: caught (' \"$out\" | cut -c1-900 | awk -v level=\"$level\"";
+            const string StaleFilter = "grep -v -e '^self-test planted .*: caught (' -e '^self-test checked .*: caught ('"
+                + " \"$out\" | cut -c1-900 | awk -v level=\"$level\"";
             const string LabelScan = "print\\(\"self-test (\\w+) ";
             static List<string> ScanLabels(string text) =>
-                System.Text.RegularExpressions.Regex.Matches(text, LabelScan).Select(m => m.Groups[1].Value).Distinct().OrderBy(l => l, StringComparer.Ordinal).ToList();
+                System.Text.RegularExpressions.Regex.Matches(text, LabelScan).Select(m => m.Groups[1].Value).Distinct()
+                    .OrderBy(l => l, StringComparer.Ordinal).ToList();
             var labels = ScanLabels(generator);
             string[] labelNeeded =
             {
-                "print(\"self-test checked \" + label + \": \" + (\"caught\" if caught else \"NOT caught\") + \" (exit \" + str(run.returncode) + \")\")",
+                "print(\"self-test checked \" + label + \": \" + (\"caught\" if caught else \"NOT caught\")"
+                + " + \" (exit \" + str(run.returncode) + \")\")",
                 "print(\"self-test checked the _listed separator limit on the C_EXT_DRIFT names: \"",
             };
             var labelAbsent = labelNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
-            var cliPlanted = generator.Contains("print(\"self-test planted \" + label + \": \" + (\"caught\" if caught else \"NOT caught\") + \" (exit \" + str(run.returncode) + \")\")", StringComparison.Ordinal)
+            var cliPlanted = generator.Contains("print(\"self-test planted \" + label + \": \" + (\"caught\" if caught else"
+                + " \"NOT caught\") + \" (exit \" + str(run.returncode) + \")\")", StringComparison.Ordinal)
                 || generator.Contains("print(\"self-test planted the _listed", StringComparison.Ordinal);
             var filterAt = stepText.IndexOf(StaleFilter, StringComparison.Ordinal);
-            var patterns = System.Text.RegularExpressions.Regex.Matches(StaleFilter, "-e '([^']*)'").Select(m => m.Groups[1].Value).ToList();
-            var filtered = labels.All(l => patterns.Contains("^self-test " + l + " .*: caught (")) && patterns.Count == labels.Count;
-            bool Dropped(string line) => patterns.Any(p => System.Text.RegularExpressions.Regex.IsMatch(line, p.Replace("(", "\\(", StringComparison.Ordinal)));
-            var samplesOk = Dropped("self-test checked the --stale-line mode: caught (exit 0)") && Dropped("self-test checked the _listed separator limit on the C_EXT_DRIFT names: caught (0 names)")
-                && Dropped("self-test planted a missing Cells table: caught (1 failures)") && !Dropped("self-test checked the --stale-line mode: NOT caught (exit 1)")
+            var patterns = System.Text.RegularExpressions.Regex.Matches(StaleFilter, "-e '([^']*)'")
+                .Select(m => m.Groups[1].Value).ToList();
+            var filtered = labels.All(l => patterns.Contains("^self-test " + l + " .*: caught ("))
+                && patterns.Count == labels.Count;
+            bool Dropped(string line) => patterns.Any(p =>
+                System.Text.RegularExpressions.Regex.IsMatch(line, p.Replace("(", "\\(", StringComparison.Ordinal)));
+            var samplesOk = Dropped("self-test checked the --stale-line mode: caught (exit 0)")
+                && Dropped("self-test checked the _listed separator limit on the C_EXT_DRIFT names: caught (0 names)")
+                && Dropped("self-test planted a missing Cells table: caught (1 failures)")
+                && !Dropped("self-test checked the --stale-line mode: NOT caught (exit 1)")
                 && !Dropped("self-test planted a missing Cells table: NOT caught (0 failures)");
-            c(labels.SequenceEqual(new[] { "checked", "planted" }) && labelAbsent.Count == 0 && !cliPlanted && filterAt >= 0 && Occurs(stepText, "grep -v ") == 1 && filtered && samplesOk,
-                "justified: generator: P6-60 the CLI and separator self-tests print \"self-test checked \" (not the planted label), and the step's annotation filter drops the caught lines of both labels (pinned, run on sample lines)",
-                "labels " + string.Join(",", labels) + " missing " + string.Join(" | ", labelAbsent) + " planted label left " + cliPlanted + " filter at " + filterAt.ToString(CultureInfo.InvariantCulture) + " filtered " + filtered + " samples " + samplesOk);
+            c(labels.SequenceEqual(new[] { "checked", "planted" }) && labelAbsent.Count == 0 && !cliPlanted && filterAt >= 0
+                && Occurs(stepText, "grep -v ") == 1 && filtered && samplesOk,
+                "justified: generator: P6-60 the CLI and separator self-tests print \"self-test checked \" (not the planted"
+                + " label), and the step's annotation filter drops the caught lines of both labels (pinned, run on sample"
+                + " lines)",
+                "labels " + string.Join(",", labels) + " missing " + string.Join(" | ", labelAbsent) + " planted label left "
+                + cliPlanted + " filter at " + filterAt.ToString(CultureInfo.InvariantCulture) + " filtered " + filtered
+                + " samples " + samplesOk);
             // P6-62: the label scan above reads only print calls whose argument starts with a literal "self-test <word> "
             // (a stated limit): a label built at run time ("self-test " + kind), an f-string, a single-quoted literal or
             // a literal assigned before it is printed is not read (self-test on synthetic lines). So that no label
             // escapes the scan today, every "self-test literal in the generator's code (after the docstring, comment
             // lines aside) is either one the scan reads or the start of a failure line (failures.append("self-test ...),
             // which the filter never drops as caught.
-            var scanRead = ScanLabels("print(\"self-test planted a: caught (1 failures)\")\nprint(\"self-test checked b: caught (exit 0)\")").SequenceEqual(new[] { "checked", "planted" });
+            var scanRead = ScanLabels("print(\"self-test planted a: caught (1 failures)\")\n"
+                + "print(\"self-test checked b: caught (exit 0)\")").SequenceEqual(new[] { "checked", "planted" });
             string[] scanLimits =
             {
                 "print(\"self-test \" + kind + \" a: caught (exit 0)\")", "print(f\"self-test {kind} a: caught (exit 0)\")",
-                "print('self-test single a: caught (exit 0)')", "line = \"self-test assigned a: caught (exit 0)\"\nprint(line)",
+                "print('self-test single a: caught (exit 0)')",
+                "line = \"self-test assigned a: caught (exit 0)\"\nprint(line)",
             };
             var scanMissed = scanLimits.All(t => ScanLabels(t).Count == 0);
             // P6-64: PythonCode drops comment lines and cuts a code line at a # outside a quoted string ("..." or '...',
@@ -2415,7 +2472,8 @@ internal static class MinsertEzdxfTests
                 }
                 return line;
             }
-            static string PythonCode(string text) => string.Join("\n", text.Split('\n').Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)).Select(CutComment));
+            static string PythonCode(string text) => string.Join("\n", text.Split('\n')
+                .Where(l => !l.TrimStart().StartsWith("#", StringComparison.Ordinal)).Select(CutComment));
             // P6-67: AfterDoc is the one docstring-end reader of the P6-62..P6-67 pins: the text after the closing """ of
             // a docstring the generator starts with, else the whole text. P6-69: it finds that end through DocEnd, the one
             // docstring-end reader of the P6-50 and P6-62..P6-67 pins (DocText, for the P6-50 docstring prose, uses it too).
@@ -2427,15 +2485,23 @@ internal static class MinsertEzdxfTests
             var generatorCode = PythonCode(AfterDoc(generator));
             // P6-64: a trailing # comment on a code line is dropped too (a # inside a string literal is kept), so a
             // "self-test " in it is not counted (self-test on synthetic lines).
-            var trailingDropped = Occurs(PythonCode("x = 1  # \"self-test planted a: caught (1 failures)\"\nprint(\"self-test planted b: caught (1 failures)\")  # \"self-test x\""), "\"self-test ") == 1
-                && PythonCode("print(\"self-test planted a # 'b' \\\" #: caught (1 failures)\")  # c") == "print(\"self-test planted a # 'b' \\\" #: caught (1 failures)\")  "
+            var trailingDropped = Occurs(PythonCode("x = 1  # \"self-test planted a: caught (1 failures)\"\n"
+                + "print(\"self-test planted b: caught (1 failures)\")  # \"self-test x\""), "\"self-test ") == 1
+                && PythonCode("print(\"self-test planted a # 'b' \\\" #: caught (1 failures)\")  # c")
+                    == "print(\"self-test planted a # 'b' \\\" #: caught (1 failures)\")  "
                 && PythonCode("y = '#'  # \"self-test z\"\n    # whole comment line\nz = 2") == "y = '#'  \nz = 2";
             var selfTestLiterals = Occurs(generatorCode, "\"self-test ");
             var scannedPrints = System.Text.RegularExpressions.Regex.Matches(generatorCode, LabelScan).Count;
             var failureLines = Occurs(generatorCode, "failures.append(\"self-test ");
-            c(scanRead && scanMissed && trailingDropped && scannedPrints >= 4 && selfTestLiterals == scannedPrints + failureLines,
-                "justified: generator: P6-62 the label scan reads only print literals starting \"self-test <word> \" (stated limit, self-tested on synthetic lines), and every self-test literal in the generator's code is one it reads or a failure line",
-                "scan reads planted/checked " + scanRead + " limits not read " + scanMissed + " trailing comments dropped " + trailingDropped + " literals " + selfTestLiterals.ToString(CultureInfo.InvariantCulture) + " scanned " + scannedPrints.ToString(CultureInfo.InvariantCulture) + " failure lines " + failureLines.ToString(CultureInfo.InvariantCulture));
+            c(scanRead && scanMissed && trailingDropped && scannedPrints >= 4
+                && selfTestLiterals == scannedPrints + failureLines,
+                "justified: generator: P6-62 the label scan reads only print literals starting \"self-test <word> \""
+                + " (stated limit, self-tested on synthetic lines), and every self-test literal in the generator's code is"
+                + " one it reads or a failure line",
+                "scan reads planted/checked " + scanRead + " limits not read " + scanMissed + " trailing comments dropped "
+                + trailingDropped + " literals " + selfTestLiterals.ToString(CultureInfo.InvariantCulture) + " scanned "
+                + scannedPrints.ToString(CultureInfo.InvariantCulture) + " failure lines "
+                + failureLines.ToString(CultureInfo.InvariantCulture));
             // P6-66: PythonCode reads the generator line by line, so a triple-quoted string spanning lines after the
             // docstring is refused: the count of """ and ''' after the docstring is 0 (self-test on a copy holding one,
             // whose # line inside the string PythonCode would drop as a comment). A failures.append line whose trailing
@@ -2451,17 +2517,28 @@ internal static class MinsertEzdxfTests
                 return Occurs(rest, "\"\"\"") + Occurs(rest, "'''");
             }
             static bool NoTriples(string gen) => TriplesAfterDoc(gen) == 0;
-            static bool NoContinuation(string gen) => !AfterDoc(gen).Split('\n').Any(l => l.EndsWith("\\", StringComparison.Ordinal));
+            static bool NoContinuation(string gen) =>
+                !AfterDoc(gen).Split('\n').Any(l => l.EndsWith("\\", StringComparison.Ordinal));
             const string TripleBody = "\n# \"self-test hidden a: caught (exit 0)\"\n";
-            var tripleCopies = new[] { generator + "\nNOTE = \"\"\"" + TripleBody + "\"\"\"\n", generator + "\nNOTE = '''" + TripleBody + "'''\n" };
+            var tripleCopies = new[]
+            {
+                generator + "\nNOTE = \"\"\"" + TripleBody + "\"\"\"\n", generator + "\nNOTE = '''" + TripleBody + "'''\n",
+            };
             var tripleRefused = NoTriples(generator) && tripleCopies.All(g => !NoTriples(g) && TriplesAfterDoc(g) == 2)
-                && NoTriples("\"\"\"doc\n\"\"\"\nx = 1\n") && Occurs(PythonCode("NOTE = \"\"\"" + TripleBody + "\"\"\""), "\"self-test ") == 0;
-            var appendLine = PythonCode("        failures.append(\"self-test planted a: NOT caught\")  # \"self-test planted b\" print(\"self-test checked c: caught (exit 0)\")");
-            var appendCounts = Occurs(appendLine, "\"self-test ") - System.Text.RegularExpressions.Regex.Matches(appendLine, LabelScan).Count - Occurs(appendLine, "failures.append(\"self-test ");
-            var appendOk = appendCounts == 0 && Occurs(appendLine, "failures.append(\"self-test ") == 1 && Occurs(appendLine, "\"self-test ") == 1;
-            var prefixLimit = PythonCode("v = f\"{d[\"#\"]}\"  # c") == "v = f\"{d[\"" && PythonCode("p = r\"a\\\" # b\"  # c") == "p = r\"a\\\" # b\"  ";
+                && NoTriples("\"\"\"doc\n\"\"\"\nx = 1\n")
+                && Occurs(PythonCode("NOTE = \"\"\"" + TripleBody + "\"\"\""), "\"self-test ") == 0;
+            var appendLine = PythonCode("        failures.append(\"self-test planted a: NOT caught\")"
+                + "  # \"self-test planted b\" print(\"self-test checked c: caught (exit 0)\")");
+            var appendCounts = Occurs(appendLine, "\"self-test ")
+                - System.Text.RegularExpressions.Regex.Matches(appendLine, LabelScan).Count
+                - Occurs(appendLine, "failures.append(\"self-test ");
+            var appendOk = appendCounts == 0 && Occurs(appendLine, "failures.append(\"self-test ") == 1
+                && Occurs(appendLine, "\"self-test ") == 1;
+            var prefixLimit = PythonCode("v = f\"{d[\"#\"]}\"  # c") == "v = f\"{d[\""
+                && PythonCode("p = r\"a\\\" # b\"  # c") == "p = r\"a\\\" # b\"  ";
             var continuationLimit = PythonCode("s = \"a \\\n# b\"\nz = 1") == "s = \"a \\\nz = 1";
-            var noContinuation = NoContinuation(generator) && !NoContinuation(generator + "\nx = 1 + \\\n    2\n") && NoContinuation("\"\"\"doc \\\n\"\"\"\nx = 1\n");
+            var noContinuation = NoContinuation(generator) && !NoContinuation(generator + "\nx = 1 + \\\n    2\n")
+                && NoContinuation("\"\"\"doc \\\n\"\"\"\nx = 1\n");
             // P6-67: the comment pins read this file's comment lines as prose (CommentProse: the // lines only, markers
             // and line breaks aside, as Prose reads the header), so a stated limit re-wrapped onto other lines is still
             // read, and a phrase in a code line is not (self-tested).
@@ -2478,22 +2555,37 @@ internal static class MinsertEzdxfTests
                 }
                 return string.Join("\n", blocks.Where(b => b.Count > 0).Select(b => Prose(b)));
             }
-            var rewrapRead = Occurs(CommentProse("        // P6-66: string-prefix\n        //   limit: a prefix\nvar s = 1;"), "P6-66: string-prefix " + "limit: ") == 1
-                && Occurs(CommentProse("var s = \"P6-66: string-prefix " + "limit: \";"), "P6-66: string-prefix " + "limit: ") == 0;
-            string[] limitProse = { "P6-66: string-prefix " + "limit: ", "P6-66: backslash-continuation " + "limit: ", "P6-66: exit 1 exactly once rests on the " + "adjacency rule", "P6-67: command-position " + "limit: " };
+            var rewrapRead = Occurs(CommentProse("        // P6-66: string-prefix\n        //   limit: a prefix\n"
+                    + "var s = 1;"), "P6-66: string-prefix " + "limit: ") == 1
+                && Occurs(CommentProse("var s = \"P6-66: string-prefix " + "limit: \";"),
+                    "P6-66: string-prefix " + "limit: ") == 0;
+            string[] limitProse =
+            {
+                "P6-66: string-prefix " + "limit: ", "P6-66: backslash-continuation " + "limit: ",
+                "P6-66: exit 1 exactly once rests on the " + "adjacency rule", "P6-67: command-position " + "limit: ",
+            };
             var sourceComments = CommentProse(source);
             var limitProseAbsent = limitProse.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            c(tripleRefused && appendOk && prefixLimit && continuationLimit && noContinuation && rewrapRead && limitProseAbsent.Count == 0,
-                "justified: generator: P6-66 no triple-quoted string after the docstring (refused, self-tested), a failures.append trailing-comment literal counts 0, and CutComment's string-prefix and backslash-continuation limits and the adjacency rule are stated",
-                "triples after docstring " + TriplesAfterDoc(generator).ToString(CultureInfo.InvariantCulture) + " refused " + tripleRefused + " append comment counts " + appendCounts.ToString(CultureInfo.InvariantCulture) + " ok " + appendOk
-                + " prefix limit " + prefixLimit + " continuation limit " + continuationLimit + " no continuation " + noContinuation + " re-wrapped comment read " + rewrapRead + " comments missing " + string.Join(" | ", limitProseAbsent));
+            c(tripleRefused && appendOk && prefixLimit && continuationLimit && noContinuation && rewrapRead
+                && limitProseAbsent.Count == 0,
+                "justified: generator: P6-66 no triple-quoted string after the docstring (refused, self-tested), a"
+                + " failures.append trailing-comment literal counts 0, and CutComment's string-prefix and"
+                + " backslash-continuation limits and the adjacency rule are stated",
+                "triples after docstring " + TriplesAfterDoc(generator).ToString(CultureInfo.InvariantCulture) + " refused "
+                + tripleRefused + " append comment counts " + appendCounts.ToString(CultureInfo.InvariantCulture) + " ok "
+                + appendOk + " prefix limit " + prefixLimit + " continuation limit " + continuationLimit
+                + " no continuation " + noContinuation + " re-wrapped comment read " + rewrapRead + " comments missing "
+                + string.Join(" | ", limitProseAbsent));
             // P6-62: the header and docstring P6-50 paragraphs (compared whole above) name the two caught self-test labels
             // the annotation filter drops.
             string[] labelProse = { "\"self-test planted \"", "\"self-test checked \"" };
-            var labelProseAbsent = labelProse.Where(n => !headerParagraph.Contains(n, StringComparison.Ordinal) || !docParagraph.Contains(n, StringComparison.Ordinal)).ToList();
+            var labelProseAbsent = labelProse.Where(n => !headerParagraph.Contains(n, StringComparison.Ordinal)
+                || !docParagraph.Contains(n, StringComparison.Ordinal)).ToList();
             c(headerParagraph == docParagraph && labelProseAbsent.Count == 0,
-                "justified: generator: P6-62 the header and docstring P6-50 paragraphs name the planted and checked self-test labels the annotation filter drops when caught",
-                "missing " + string.Join(" | ", labelProseAbsent) + " paragraphs equal " + (headerParagraph == docParagraph));
+                "justified: generator: P6-62 the header and docstring P6-50 paragraphs name the planted and checked"
+                + " self-test labels the annotation filter drops when caught",
+                "missing " + string.Join(" | ", labelProseAbsent) + " paragraphs equal "
+                + (headerParagraph == docParagraph));
             // P6-69: the P6-67 follow-ups: a return between the then line and the echo line is refused by GuardDef and that
             // wording is stated; the doubled self-check block is built by one expression; DocEnd is the one docstring-end
             // reader and DocText and AfterDoc split the generator at the same point (parity on the generator and synthetic
@@ -2502,25 +2594,48 @@ internal static class MinsertEzdxfTests
             var thenReturnHeld = thenReturn != flatStep && ReasonHeld(thenReturn, "GuardDef", false);
             string[] p669Prose =
             {
-                "P6-69: a return between the then line and the echo " + "line always breaks GuardDef, because GuardDef spans the then line and the start of the echo line",
+                "P6-69: a return between the then line and the echo " + "line always breaks GuardDef, because GuardDef"
+                + " spans the then line and the start of the echo line",
                 "the mid-echo copy (guardMidEchoReturns) stands " + "for a return inside the guard that keeps GuardDef",
-                "the one docstring-end reader of the P6-50 and " + "P6-62..P6-67 pins", "P6-69: the doubled block is checkDuplicated " + "(the P6-64 copy), one expression",
+                "the one docstring-end reader of the P6-50 and " + "P6-62..P6-67 pins",
+                "P6-69: the doubled block is checkDuplicated " + "(the P6-64 copy), one expression",
             };
             var p669ProseAbsent = p669Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
             var doubledExpressions = Occurs(CodeLines(source), "Replace(checkBlock, checkBlock " + "+ checkBlock");
             var docEndReaders = Occurs(CodeLines(source), "IndexOf(\"\\\"\\\"\\\"\", " + "3");
-            string[] wordPositions = { "a | exit 0\n", "x=$(exit 0)\n", "(exit 0)\n", "! exit 0\n", "if a; then :; elif exit 0; then :; fi\n", "x=`exit 0`\n", "if exit 0; then :; fi\n", "while exit 0; do :; done\n", "until exit 0; do :; done\n", "a & exit 0\n" };
-            string[] docSamples = { generator, "\"\"\"doc\n\"\"\"\nx = 1\n", "\"\"\"\"\"\"\nx = 1\n", "x = 1\n\"\"\"not a docstring\"\"\"\n", "\"\"\"unclosed\nx = 1\n" };
-            var docParity = docSamples.All(g => DocEnd(g) > 0 ? "\"\"\"" + DocText(g) + "\"\"\"" + AfterDoc(g) == g : DocText(g).Length == 0 && AfterDoc(g) == g)
-                && DocEnd(generator) > 0 && docProse == Prose(DocText(generator).Split('\n')) && docText == DocText(generator);
-            var positionsMissed = wordPositions.Where(p => BodyWords(p, "exit") != 1 || BodyWords(p.Replace("exit", "return", StringComparison.Ordinal), "return") != 1).ToList();
-            var crossComment = Occurs(CommentProse("// a P6-66: string-prefix\nvar s = 1;\n// limit: b\n"), "P6-66: string-prefix " + "limit: ")
+            string[] wordPositions =
+            {
+                "a | exit 0\n", "x=$(exit 0)\n", "(exit 0)\n", "! exit 0\n", "if a; then :; elif exit 0; then :; fi\n",
+                "x=`exit 0`\n", "if exit 0; then :; fi\n", "while exit 0; do :; done\n", "until exit 0; do :; done\n",
+                "a & exit 0\n",
+            };
+            string[] docSamples =
+            {
+                generator, "\"\"\"doc\n\"\"\"\nx = 1\n", "\"\"\"\"\"\"\nx = 1\n", "x = 1\n\"\"\"not a docstring\"\"\"\n",
+                "\"\"\"unclosed\nx = 1\n",
+            };
+            var docParity = docSamples.All(g => DocEnd(g) > 0 ? "\"\"\"" + DocText(g) + "\"\"\"" + AfterDoc(g) == g
+                    : DocText(g).Length == 0 && AfterDoc(g) == g)
+                && DocEnd(generator) > 0 && docProse == Prose(DocText(generator).Split('\n'))
+                && docText == DocText(generator);
+            var positionsMissed = wordPositions.Where(p => BodyWords(p, "exit") != 1
+                || BodyWords(p.Replace("exit", "return", StringComparison.Ordinal), "return") != 1).ToList();
+            var crossComment = Occurs(CommentProse("// a P6-66: string-prefix\nvar s = 1;\n// limit: b\n"),
+                    "P6-66: string-prefix " + "limit: ")
                 + Occurs(CommentProse("// a P6-66: string-prefix\n\n// limit: b\n"), "P6-66: string-prefix " + "limit: ");
-            var wholeBlockRead = Occurs(CommentProse("x();\n    // a P6-66: string-prefix\n  //  limit: b\ny();\n"), "P6-66: string-prefix " + "limit: ") == 1;
-            c(thenReturnHeld && p669ProseAbsent.Count == 0 && doubledExpressions == 1 && docEndReaders == 1 && docParity && positionsMissed.Count == 0 && crossComment == 0 && wholeBlockRead,
-                "justified: generator: P6-69 a return between then and echo breaks GuardDef (stated), one doubled-block expression, one docstring-end reader (parity self-tested), BodyWords reads every listed command position, a comment phrase is read in one comment block",
-                "then-echo return refused by GuardDef " + thenReturnHeld + " comments missing " + string.Join(" | ", p669ProseAbsent) + "; doubled-block expressions " + doubledExpressions.ToString(CultureInfo.InvariantCulture)
-                + "; docstring-end readers " + docEndReaders.ToString(CultureInfo.InvariantCulture) + " parity " + docParity + "; positions not read " + string.Join(" | ", positionsMissed.Select(p => p.TrimEnd('\n'))) + "; cross-comment matches " + crossComment.ToString(CultureInfo.InvariantCulture) + " whole block read " + wholeBlockRead);
+            var wholeBlockRead = Occurs(CommentProse("x();\n    // a P6-66: string-prefix\n  //  limit: b\ny();\n"),
+                "P6-66: string-prefix " + "limit: ") == 1;
+            c(thenReturnHeld && p669ProseAbsent.Count == 0 && doubledExpressions == 1 && docEndReaders == 1 && docParity
+                && positionsMissed.Count == 0 && crossComment == 0 && wholeBlockRead,
+                "justified: generator: P6-69 a return between then and echo breaks GuardDef (stated), one doubled-block"
+                + " expression, one docstring-end reader (parity self-tested), BodyWords reads every listed command"
+                + " position, a comment phrase is read in one comment block",
+                "then-echo return refused by GuardDef " + thenReturnHeld + " comments missing "
+                + string.Join(" | ", p669ProseAbsent) + "; doubled-block expressions "
+                + doubledExpressions.ToString(CultureInfo.InvariantCulture) + "; docstring-end readers "
+                + docEndReaders.ToString(CultureInfo.InvariantCulture) + " parity " + docParity + "; positions not read "
+                + string.Join(" | ", positionsMissed.Select(p => p.TrimEnd('\n'))) + "; cross-comment matches "
+                + crossComment.ToString(CultureInfo.InvariantCulture) + " whole block read " + wholeBlockRead);
             // P6-71: code-lines rule: the one-doubled-block and one-DocEnd-reader pins (P6-69) count in CodeLines, the
             // source with its // comment lines dropped, so a comment quoting the pinned code is not counted (planted
             // comment copy); a trailing // comment on a code line and a /* */ comment are kept, so a copy there is counted
