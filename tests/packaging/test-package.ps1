@@ -4274,8 +4274,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..69 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-70: this script's header lists P4-31..P4-69: $p436Own"
+            $p436OwnWant = @(31..70 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-71: this script's header lists P4-31..P4-70: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -5098,15 +5098,18 @@ try {
             # P4-66: the P4-65 one too (the P4-65 self-tests have their own try).
             # P4-68: the P4-67 one too (the P4-67 self-tests have their own try).
             # P4-69: the P4-68 one too (the P4-68 self-tests have their own try).
-            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67', 'P4-68')) {
+            # P4-71: the P4-70 one too (the P4-70 self-tests have their own try).
+            $p457Ids = @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67', 'P4-68', 'P4-70')
+            $p457Labels = @(foreach ($p457Id in $p457Ids) {
                 $p457Label[$p457Id] = & $p458LabelOf $p457Ast $p457Id
                 $p457Ok = $p457Label[$p457Id].StartsWith($p457Id + ' ', [StringComparison]::Ordinal) -and $p457Label[$p457Id].EndsWith(' self-test threw: ', [StringComparison]::Ordinal)
                 $p457Id + ' ' + $p457Ok
             }) -join ', '
             $p457LabelsWant = 'P4-54 True, P4-56 True, P4-58 True, P4-62 True, P4-63 True, P4-65 True, P4-67 True, P4-68 True'
+            $p457LabelsWant += ', P4-70 True'
             # P4-70: the assert message is built in two parts (the assert was one 285-column line).
-            $p457LabelsMsg = "P4-57..P4-59/P4-64/P4-66/P4-68/P4-69: this script's one P4-54, P4-56, P4-58, P4-62, P4-63,"
-            $p457LabelsMsg += " P4-65, P4-67 and P4-68 try catch have labels derived from the catch AST"
+            $p457LabelsMsg = "P4-57..P4-59/P4-64/P4-66/P4-68/P4-69/P4-71: this script's one P4-54, P4-56, P4-58, P4-62,"
+            $p457LabelsMsg += " P4-63, P4-65, P4-67, P4-68 and P4-70 try catch have labels derived from the catch AST"
             $p457LabelsMsg += " ('<id> ... self-test threw: ')"
             Assert ($p457Labels -ceq $p457LabelsWant) "${p457LabelsMsg}: $p457Labels (want $p457LabelsWant)"
             $p457Run = { param([string]$Id, [string]$Message)
@@ -5874,7 +5877,7 @@ try {
             # P4-67 self-test: $p462WideOf reads the P4-65 try by default: the same planted line is listed without passing
             # ids (the P4-58 offsets hold: the plant comes after that try).
             $p467Default = & $p462WideOf $p451Script.Text.Insert($p466WideAt, $p466WideLine) -List
-            $p467DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 [1]; P4-67 []; P4-68 []"
+            $p467DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 [1]; P4-67 []; P4-68 []; P4-70 []"
             $p467DefaultOk = $p467Default -ceq $p467DefaultWant
             $p467DefaultMsg = "P4-67 self-test: default ids read a wide line planted in the P4-65 try: '$p467Default'"
             Assert $p467DefaultOk "$p467DefaultMsg (want '$p467DefaultWant')"
@@ -5952,8 +5955,8 @@ try {
         } catch { $failures.Add("P4-67 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-69: the P4-68 self-tests have their own try (a throw in them is a P4-68 failure, not a P4-67 one; its label is
         # derived in the P4-56 label loop). They use the helpers the P4-67 try uses, in the same script scope; when one of
-        # those tries threw first they are missing and this try fails under its own label. The P4-69 and P4-70 self-tests
-        # sit here too.
+        # those tries threw first they are missing and this try fails under its own label. The P4-69 self-tests sit here
+        # too (P4-71: the P4-70 ones have their own try, below).
         try {
             # P4-68 self-test: a throw planted first in the one P4-67 try maps to P4-67 and its catch adds one failure
             # starting with the P4-67 label (derived in the P4-56 label loop), not a P4-65 one.
@@ -6020,14 +6023,14 @@ try {
             Assert $p469Run68Ok "$p469Run68Msg (want '$p469Run68Want')"
             # P4-69: $p462WideOf's default ids take the P4-67 and P4-68 tries too (decided: the self-test tries from P4-58
             # on are read by default); without ids they list no wide line in either, and a wide line planted first in the
-            # P4-68 try is listed (offset 1).
+            # P4-68 try is listed (offset 1). P4-71: and the P4-70 try (its own try now; no wide line).
             $p469Default = & $p462WideOf $p451Script.Text -List
             $p469Try68 = @(& $p457TriesOf $p457Ast 'P4-68')
             $p469WideAt = if ($p469Try68.Count -eq 1) { $p469Try68[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p469Planted = & $p462WideOf $p451Script.Text.Insert($p469WideAt, $p466WideLine) -List
             $p469DefaultGot = "$p469Default | $p469Planted"
-            $p469DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []; P4-68 []"
-            $p469DefaultWant += " | P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []; P4-68 [1]"
+            $p469DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []; P4-68 []; P4-70 []"
+            $p469DefaultWant += " | P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []; P4-68 [1]; P4-70 []"
             $p469DefaultOk = $p469DefaultGot -ceq $p469DefaultWant
             Assert $p469DefaultOk "P4-69: default wide ids: '$p469DefaultGot' (want '$p469DefaultWant')"
             # P4-69 self-test: more $p463StringOpsOf readings, planted. $heldBy is flow-blind: every assignment of the
@@ -6080,6 +6083,12 @@ try {
             $p469SharedGot = & $p462WideOf $p469Shared @('P4-0') -Count
             $p469SharedOk = $p469SharedGot -ceq 'P4-0 0+2'
             Assert $p469SharedOk "P4-69 self-test: -Count with a shared outer/inner line: '$p469SharedGot' (want 'P4-0 0+2')"
+        } catch { $failures.Add("P4-68 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-71: the P4-70 self-tests have their own try (a throw in them is a P4-70 failure, not a P4-68 one; its label is
+        # derived in the P4-56 label loop). They use the helpers the P4-67 and P4-68 tries use ($p467CommentAbove,
+        # $p469Phrases too) in the same script scope; when one of those tries threw first they are missing and this try
+        # fails under its own label. The P4-71 self-tests sit here too.
+        try {
             # P4-70: the $p436Own and $p457Labels asserts (565 and 285 columns before) are wrapped: no line of either is
             # wider than $p449Width (one Assert each, found by its condition text).
             $p470Lines = $p451Script.Text -split '\r?\n'
@@ -6111,7 +6120,7 @@ try {
             $p470Derived = & $p462WideOf ($p451Script.Text + (& $p470Plant 99) + (& $p470Plant 57)) -List
             $p470DerivedGot = "ids $($p470IdsParams.Count) default $p470IdsDefault | $p470Derived"
             $p470DerivedWant = "ids 1 default 0 | P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []"
-            $p470DerivedWant += '; P4-68 []; P4-99 [1]'
+            $p470DerivedWant += '; P4-68 []; P4-70 []; P4-99 [1]'
             $p470DerivedOk = $p470DerivedGot -ceq $p470DerivedWant
             Assert $p470DerivedOk "P4-70: derived default wide ids: '$p470DerivedGot' (want '$p470DerivedWant')"
             # P4-70 self-test: a positional value after a switch (Where-Object Kind -eq -CaseSensitive 'Comment': the
@@ -6163,7 +6172,75 @@ try {
             $p470PhrasesWant = 'heldBy True False|propertyOf True False'
             $p470PhrasesOk = $p470PhrasesGot -ceq $p470PhrasesWant
             Assert $p470PhrasesOk "P4-70 self-test: a phrase copy elsewhere: '$p470PhrasesGot' (want '$p470PhrasesWant')"
-        } catch { $failures.Add("P4-68 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+            # P4-71 self-test: a throw planted first in the one P4-70 try maps to P4-70 and its catch adds one failure
+            # starting with the P4-70 label (derived in the P4-56 label loop), not a P4-68 one.
+            $p471Label70 = $p457Label['P4-70']
+            $p471Run70 = & $p457Run 'P4-70' 'P4-71 planted throw'
+            $p471Run70Got = "$p471Run70; label $p471Label70"
+            $p471Run70Want = 'tries 1 throws 1 P4-70 1; ran 1 failures 1 label 1 own added 0; label P4-70 self-test threw: '
+            $p471Run70Ok = $p471Run70Got -ceq $p471Run70Want
+            $p471Run70Msg = "P4-71 self-test: a throw planted first in the one P4-70 try: '$p471Run70Got'"
+            Assert $p471Run70Ok "$p471Run70Msg (want '$p471Run70Want')"
+            # P4-71: $p463CommentOf (P4-63 try) keeps its own copy of the $p467CommentAbove comment reading, a stated
+            # duplication (pinned): the comment above it says so (a mutant without the phrase reads False) and the lines
+            # from '$comments = @{}' up to the Mutate loop are the same text in both helpers (each line trimmed); a copy
+            # with one of the $p463CommentOf lines changed reads same False (planted).
+            $p471Phrase = 'duplicates the $p467CommentAbove reading'
+            $p471ReadingOf = { param($Parsed, [string]$Name)
+                $isNamed = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ceq $Name
+                }
+                $assigned = @($Parsed.Ast.FindAll($isNamed, $true))
+                if ($assigned.Count -ne 1) { return "assigned $($assigned.Count)" }
+                $text = $assigned[0].Extent.Text
+                $from = $text.IndexOf('$comments = @{}', [StringComparison]::Ordinal)
+                $to = $text.IndexOf('foreach ($old in $Mutate.Keys)', [StringComparison]::Ordinal)
+                if ($from -lt 0 -or $to -lt $from) { return "reading $from $to" }
+                @($text.Substring($from, $to - $from) -split '\r?\n' | ForEach-Object { $_.Trim() }) -join ' '
+            }
+            $p471SameOf = { param($Parsed)
+                $mine = "$(& $p471ReadingOf $Parsed 'p463CommentOf')"
+                $theirs = "$(& $p471ReadingOf $Parsed 'p467CommentAbove')"
+                "same $($mine -ceq $theirs) reading $($mine.StartsWith('$comments = @{}', [StringComparison]::Ordinal))"
+            }
+            $p471Parsed = Get-P451Parse $p451Script.Text
+            $p471IsCommentOf = { param($n)
+                $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                    $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                    $n.Left.VariablePath.UserPath -ceq 'p463CommentOf'
+            }
+            $p471CommentOfAt = @($p457Ast.FindAll($p471IsCommentOf, $true) | ForEach-Object { $_.Extent.StartOffset })
+            $p471Changed = $p451Script.Text
+            if ($p471CommentOfAt.Count -eq 1) {
+                $p471TrimAt = $p471Changed.IndexOf('.Substring(1).Trim()', $p471CommentOfAt[0], [StringComparison]::Ordinal)
+                if ($p471TrimAt -ge 0) { $p471Changed = $p471Changed.Remove($p471TrimAt, 13) }
+                if ($p471TrimAt -ge 0) { $p471Changed = $p471Changed.Insert($p471TrimAt, '.Substring(2)') }
+            }
+            $p471DupGot = @(
+                "$(& $p467CommentAbove $p471Parsed 'p463CommentOf')".Contains($p471Phrase),
+                "$(& $p467CommentAbove $p471Parsed 'p463CommentOf' @{ $p471Phrase = 'stated' })".Contains($p471Phrase),
+                (& $p471SameOf $p471Parsed),
+                (& $p471SameOf (Get-P451Parse $p471Changed))
+            ) -join ' | '
+            $p471DupWant = 'True | False | same True reading True | same False reading True'
+            $p471DupOk = $p471DupGot -ceq $p471DupWant
+            Assert $p471DupOk "P4-71: the stated `$p463CommentOf duplication: '$p471DupGot' (want '$p471DupWant')"
+            # P4-71: the cutoff 58 of $p462WideOf's derived default ids is hand-kept (stated beside it): the self-test
+            # tries under it keep wide code lines, read with -Below -Count (the derived ids under the cutoff). Their
+            # counts are the P4-67 ones without the P4-31 section try and the ids without a try, so a wide line gained by
+            # one of them fails here too (planted first in the P4-54 try, which then reads 12).
+            $p471OlderWant = @($p467Counts -split '; ' | Where-Object { $_ -cnotmatch '^P4-31 | none$' }) -join '; '
+            $p471Older = & $p462WideOf $p451Script.Text -Below -Count
+            $p471Try54 = @(& $p457TriesOf $p457Ast 'P4-54')
+            $p471WideAt = if ($p471Try54.Count -eq 1) { $p471Try54[0].Body.Extent.StartOffset + 1 } else { 0 }
+            $p471OlderPlanted = "$(& $p462WideOf $p451Script.Text.Insert($p471WideAt, $p466WideLine) -Below -Count)"
+            $p471OlderGot = "$($p471Older -ceq $p471OlderWant) $($p471OlderPlanted -ceq $p471OlderWant)"
+            $p471OlderGot += " $($p471OlderPlanted.Contains('; P4-54 12; '))"
+            $p471OlderOk = $p471OlderGot -ceq 'True False True'
+            Assert $p471OlderOk "P4-71: older self-test tries: '$p471Older' (want '$p471OlderWant'); $p471OlderGot"
+        } catch { $failures.Add("P4-70 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
