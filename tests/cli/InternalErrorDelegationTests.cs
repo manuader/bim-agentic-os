@@ -1348,6 +1348,7 @@ internal static class InternalErrorDelegationTests
             const string RunsNote = "// P3-78: P3-76 ran red 47527752917 and green 47529379334";
             const string RunsNote78 = "// P3-80: P3-78 ran red 47600724134 and green 47602187569";
             const string RunsNote80 = "// P3-82: P3-80 ran red 47676102001 and green 47677726328";
+            const string RunsNote82 = "// P3-84: P3-82 ran red 47752841365 and green 47755136381";
             static bool RunsCited(string[] lines, string note)
             {
                 var start = SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start;
@@ -1365,7 +1366,11 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the P3-29 notes cite P3-80's red run 47676102001 and green run 47677726328 (["
                     + RunsNote80 + "])",
                 AnchorInSection(fileLines, RunsNote80).ToString(CultureInfo.InvariantCulture));
-            foreach (var citedNote in new[] { RunsNote, RunsNote78, RunsNote80 })
+            Check(RunsCited(fileLines, RunsNote82),
+                "P3-29 seam hygiene: the P3-29 notes cite P3-82's red run 47752841365 and green run 47755136381 (["
+                    + RunsNote82 + "])",
+                AnchorInSection(fileLines, RunsNote82).ToString(CultureInfo.InvariantCulture));
+            foreach (var citedNote in new[] { RunsNote, RunsNote78, RunsNote80, RunsNote82 })
             {
                 var uncited = fileLines.Where(l => !AtMarker(l, citedNote)).ToArray();
                 Check(uncited.Length == fileLines.Length - 1 && !RunsCited(uncited, citedNote),
@@ -1380,6 +1385,8 @@ internal static class InternalErrorDelegationTests
             {
                 ("// P3-82: P3-80's runs were red 47676102002 and green 47677726328.", "a reworded note with a wrong red run id is caught"),
                 ("// P3-82: the runs: " + RunsNote80[10..] + ".", "named limit RunsLineStart: an honest note citing the runs mid-line is not read"),
+                (RunsNote80.Replace("47676102001", "47676102002", StringComparison.Ordinal) + " (the CI runs of its red and green commits).",
+                    "a line-start note changing only the red run id is caught"),
             })
             {
                 var rewordedRuns = fileLines.Select((l, i) => i == runs80At ? "            " + reworded : l).ToArray();
@@ -1412,6 +1419,53 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene self-test: the runs-notes comment check fails on a copy of this file with the old P3-80 "
                     + "[(the note's line inside the section, after its start marker)] line planted above [const string RunsNote =]",
                 RunsNotesComment(staleRunsComment).Text);
+            selfTests++;
+            // P3-84: FloorCopyNote and RunsNotesComment read exact phrases (self-tests here, one per check).
+            foreach (var (phraseAnchor, rewordedStale, phraseRead) in new (string, string, Func<string[], (bool Ok, string Text)>)[]
+            {
+                ("static string FloorCopyComment(string[] lines)",
+                    "// P3-80: the check fails on a copy of this file without the guard text in its comments.", FloorCopyNote),
+                ("const string RunsNote =",
+                    "// P3-80: RunsCited is the runs-note check (the note's line in the section, after the start marker).",
+                    RunsNotesComment),
+            })
+            {
+                var rewordedCopy = AboveAnchor(fileLines, phraseAnchor, rewordedStale);
+                Check(rewordedCopy.Length == fileLines.Length + 1 && fileLines.Count(l => AtMarker(l, phraseAnchor)) == 1
+                        && phraseRead(fileLines).Ok && phraseRead(rewordedCopy).Ok,
+                    "P3-29 seam hygiene self-test: named limit ExactStalePhrase: the comment check above [" + phraseAnchor
+                        + "] does not catch [" + rewordedStale + "] planted above it (a reworded stale line, the stated limit)",
+                    phraseRead(rewordedCopy).Text);
+                selfTests++;
+            }
+            // P3-84: statedLimits is the one list of the limits this section's comment lines name (the words 'named limit'
+            // and a name, any case); UnlistedLimits reports a named one missing from the list and a listed one no comment
+            // line names (checked here; a planted unlisted limit is reported, self-test).
+            var statedLimits = new[] { "AnnotationCap", "SplitCallText", "CliInvocationKeys", "WholeNoteSplitCallText",
+                "RunsLineStart", "ExactStalePhrase", "BracketedBraces", "PlainLiteralPieces", "LeadingInnerCommute", "StarOperand" };
+            static string[] UnlistedLimits(string[] lines, string[] listed)
+            {
+                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                if (missing.Length > 0)
+                    return new[] { missing };
+                var named = lines[start..end].Where(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    .SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l, @"\bnamed limit (\w+)",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value))
+                    .Distinct(StringComparer.Ordinal).ToArray();
+                return named.Except(listed, StringComparer.Ordinal).Concat(listed.Except(named, StringComparer.Ordinal)).ToArray();
+            }
+            var unlistedLimits = UnlistedLimits(fileLines, statedLimits);
+            Check(unlistedLimits.Length == 0 && statedLimits.Length == 10 && statedLimits.Contains("RunsLineStart", StringComparer.Ordinal)
+                    && statedLimits.Contains("WholeNoteSplitCallText", StringComparer.Ordinal),
+                "P3-29 seam hygiene: the stated-limits list holds the 10 limits this section's comment lines name, RunsLineStart "
+                    + "and WholeNoteSplitCallText among them (unlisted or unnamed: detail)",
+                string.Join(", ", unlistedLimits));
+            var limitPlant = UnlistedLimits(WithPlantedLine("// P3-900: named limit PlantedLimit: a planted limit missing from the list."),
+                statedLimits);
+            Check(limitPlant.SequenceEqual(new[] { "PlantedLimit" }),
+                "P3-29 seam hygiene self-test: the stated-limits check reports [PlantedLimit], named in a comment line planted "
+                    + "in the section and missing from the list",
+                string.Join(", ", limitPlant));
             selfTests++;
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
@@ -1630,7 +1684,7 @@ internal static class InternalErrorDelegationTests
                 selfTests++;
             }
             Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
-                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 1 + 2 + 2 + 1 && selfTests == 1272,
+                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 1 + 2 + 1 && selfTests == 1277,
                 "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
