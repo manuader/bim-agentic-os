@@ -3042,8 +3042,8 @@ internal static class DeletedCwdPathTests
     // LockVerbs47 declaration count (SelfBody57 takes the first declaration), so the exact text is kept and a copy whose
     // open is reformatted is counted (planted in PlaceholderWiring109). Cuts107 now reads an inline IndexOf('{') cut.
     // P10-111: the exclusion is gone: RestoreWiringProblem47 counts its LockVerbs47 declarations apart and cuts the body
-    // through SelfBody57, so this file holds no such cut and every cut Cuts107 finds is counted (pinned in
-    // PlaceholderWiring111).
+    // through SelfBody57, so this file holds no such cut and every cut Cuts107 finds is counted
+    // (pinned in PlaceholderWiring111).
     static string? Readers101(string source)
     {
         const string read = @"BlockEnd45\(\s*\w+\s*,\s*(\w+)\.Index\s*\+\s*\1\.Length\s*-\s*1\s*\)";
