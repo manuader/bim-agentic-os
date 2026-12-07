@@ -144,6 +144,8 @@ using Bim.Core;
 //      and tests/mcp reads the real-probe comment and this paragraph with whitespace collapsed (a reflow still matches).
 //      P5-70: the P5-62 UNREACHABLE paragraph is one dated line too (relay362), and the dated UNREACHABLE lines ascend
 //      by date, the same day allowed (both pinned from tests/mcp).
+//      P5-72: the P5-62 rule that a relay reading the runtime tag replaces the label is said in the CITATIONS
+//      paragraph, and the dated UNREACHABLE lines are read as a (gate, relay, date) list (both pinned from tests/mcp).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
@@ -1665,6 +1667,8 @@ internal static class SkillListTests
         // release tag was read for either (the P5-58 and P5-60 sessions could not open dotnet/runtime), so both readings
         // are recalled, not checked; the tag to check them against is the 8.0 runtime that the CI's setup-dotnet 8.0.x
         // installs (global.json: SDK 8.0.415, latestPatch).
+        // A relay that reads that tag replaces this label with 'read at release tag v8.0.N' (P5-72: the P5-62 rule, said
+        // here since the P5-62 paragraph became one dated line).
         // UNREACHABLE (P5-62): the dotnet/runtime repository was unreachable from relay362 on 2026-12-05: 403; tag unread.
         // UNREACHABLE AGAIN (P5-64): relay368 on 2026-12-05: github.com/dotnet/runtime and its API gave 403; tag unread.
         // UNREACHABLE AGAIN (P5-66): relay374 on 2026-12-06: its API access not enabled, github.com 403; tag unread.

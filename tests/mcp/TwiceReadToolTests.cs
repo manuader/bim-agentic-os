@@ -1221,7 +1221,8 @@ internal static class TwiceReadToolTests
                     if (inherited.Length > 0)
                         problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
                             + "P5-34 prefix: " + string.Join(" / ", inherited));
-                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants", "p570Plants", "p572Plants" };
+                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants",
+                        "p570Plants", "p572Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(region, @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
@@ -1477,17 +1478,21 @@ internal static class TwiceReadToolTests
                     // P5-70: the calls by a name list (each message's start, in source order), read through CheckMessagesOf.
                     var nameList = new[]
                     {
-                        (Gate: "48", Names: new[] { "the Ambiguity header", "the P5-36 two-drift comment", "self-test: a plus sign planted in the Ambiguity",
-                            "SkillListTests.cs PipeProbe waits", "SkillListTests.cs names the zero-timeout verdict", "the CliWalks comment states" }),
+                        (Gate: "48", Names: new[] { "the Ambiguity header", "the P5-36 two-drift comment",
+                            "self-test: a plus sign planted in the Ambiguity", "SkillListTests.cs PipeProbe waits",
+                            "SkillListTests.cs names the zero-timeout verdict", "the CliWalks comment states" }),
                         (Gate: "50", Names: new[] { "tests/cli/SkillListTests.cs oracle 16 names", "the P5-32 Selection header",
-                            "self-test: a plus sign planted in tests/cli/SkillListTests.cs", "SkillListTests.cs section 16's zero-timeout stderr bound",
+                            "self-test: a plus sign planted in tests/cli/SkillListTests.cs",
+                            "SkillListTests.cs section 16's zero-timeout stderr bound",
                             "SkillListTests.cs ChildGone takes its exit reader", "SkillListTests.cs section 16 prints the PipeProbe sightings",
                             "the PipeProbe comment notes" }),
                     };
                     foreach (var (gate, names) in nameList)
                     {
-                        var messages = CheckMessagesOf(here, "CheckP5" + gate).Select(call => call.Message).ToArray();
-                        if (messages.Length != names.Length || !messages.Zip(names).All(pair => pair.First.StartsWith("\"" + pair.Second, StringComparison.Ordinal)))
+                        // P5-72: the [@$] openers off, as the P5-66 rule reads them (an interpolated own tag is read).
+                        var messages = CheckMessagesOf(here, "CheckP5" + gate).Select(call => call.Message.TrimStart('@', '$')).ToArray();
+                        if (messages.Length != names.Length
+                            || !messages.Zip(names).All(pair => pair.First.StartsWith("\"" + pair.Second, StringComparison.Ordinal)))
                             problems.Add("the CheckP5" + gate + " calls do not read, in source order, as the name list ("
                                 + names.Length.ToString(CultureInfo.InvariantCulture) + " names): "
                                 + string.Join(" / ", messages.Select(message => message[..Math.Min(48, message.Length)])));
@@ -1625,18 +1630,28 @@ internal static class TwiceReadToolTests
                 {
                     var mask = DeadlineSourceScan.CodeMask(here);
                     var calls = new List<(string Name, string Message)>();
-                    foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(mask, @"(?<![\w.])(" + name + @")\("))
+                    // P5-72: a declaration is skipped after 'void' and any whitespace (two spaces, a line break).
+                    var callPattern = @"(?<![\w.])(?<!\bvoid\s+)(" + name + @")\(";
+                    foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(mask, callPattern))
                     {
-                        if (match.Index >= 5 && string.CompareOrdinal(mask, match.Index - 5, "void ", 0, 5) == 0) continue;
-                        int depth = 0, comma = -1, close = -1;
-                        for (var at = match.Index + match.Length; at < mask.Length && close < 0; at++)
+                        var spans = new List<(int From, int To)>();
+                        int depth = 0, from = match.Index + match.Length, close = -1;
+                        for (var at = from; at < mask.Length && close < 0; at++)
                         {
                             var c = mask[at];
                             if (c is '(' or '[' or '{') depth++;
-                            else if (c is ')' or ']' or '}') { if (depth-- == 0) close = at; }
-                            else if (c == ',' && depth == 0 && comma < 0) comma = at;
+                            else if (c is ')' or ']' or '}') { if (depth-- == 0) { close = at; spans.Add((from, at)); } }
+                            else if (c == ',' && depth == 0) { spans.Add((from, at)); from = at + 1; }
                         }
-                        calls.Add((match.Groups[1].Value, comma < 0 || close < 0 ? "" : here[(comma + 1)..close].Trim()));
+                        // P5-72: mapped onto (condition, name) as C# does; a named message is read without its 'name:'.
+                        var arguments = spans.Select(span => here[span.From..span.To].Trim()).ToArray();
+                        var mapped = DeadlineSourceScan.MapArguments(close < 0 ? null : arguments, new[] { "condition", "name" }).Map;
+                        var named = Array.FindIndex(arguments,
+                            argument => System.Text.RegularExpressions.Regex.IsMatch(argument, @"^name\s*:(?!:)"));
+                        var message = mapped is null || !mapped.ContainsKey("name") ? ""
+                            : named >= 0 ? System.Text.RegularExpressions.Regex.Replace(arguments[named], @"^name\s*:", "").Trim()
+                            : arguments[1];
+                        calls.Add((match.Groups[1].Value, message));
                     }
                     return calls.ToArray();
                 }
@@ -1649,17 +1664,22 @@ internal static class TwiceReadToolTests
                         || !words.Contains("RAW LINES (stated, " + "P5-70): the P5-68 LIMIT stays", StringComparison.Ordinal))
                         problems.Add("the P5-68 LIMIT on the raw-line readers (CommentRange and its finders, FlakeOf, PlantRegionOf) is "
                             + "not stated with its P5-70 reason (RAW LINES (stated, P5-70))");
-                    var p566Body = DeadlineSourceScan.CommentsBlanked(LocalBodyOf(here, "static string HereP566" + "Problems(string here)"));
-                    if (!p566Body.Contains("CheckMessagesOf(here, ", StringComparison.Ordinal) || p566Body.Contains("(?:\\n[ ]*)?", StringComparison.Ordinal))
+                    var p566Body = DeadlineSourceScan.CommentsBlanked(
+                        LocalBodyOf(here, "static string HereP566" + "Problems(string here)"));
+                    if (!p566Body.Contains("CheckMessagesOf(here, ", StringComparison.Ordinal)
+                        || p566Body.Contains("(?:\\n[ ]*)?", StringComparison.Ordinal))
                         problems.Add("the P5-66 doubled-tag rule does not read the message argument only (CheckMessagesOf)");
-                    var p568Body = DeadlineSourceScan.CommentsBlanked(LocalBodyOf(here, "static string HereP568" + "Problems(string here)"));
-                    if (!p568Body.Contains("var nameList = ", StringComparison.Ordinal) || !p568Body.Contains("CheckMessagesOf(here, ", StringComparison.Ordinal)
+                    var p568Body = DeadlineSourceScan.CommentsBlanked(
+                        LocalBodyOf(here, "static string HereP568" + "Problems(string here)"));
+                    if (!p568Body.Contains("var nameList = ", StringComparison.Ordinal)
+                        || !p568Body.Contains("CheckMessagesOf(here, ", StringComparison.Ordinal)
                         || p568Body.Contains("@\"\\(\").Count", StringComparison.Ordinal))
                         problems.Add("HereP568Problems does not read the CheckP548 and CheckP550 calls by a name list (CheckMessagesOf)");
                     var wordsAt = here.IndexOf("static string Words(string " + "text) =>", StringComparison.Ordinal);
                     var wordsEnd = wordsAt < 0 ? -1 : here.IndexOf(";\n", wordsAt, StringComparison.Ordinal);
                     var wordsBody = wordsAt < 0 || wordsEnd < 0 ? "" : here[wordsAt..wordsEnd];
-                    if (!wordsBody.Contains("DeadlineSourceScan.Collapsed(", StringComparison.Ordinal) || wordsBody.Contains("CommentWords(", StringComparison.Ordinal))
+                    if (!wordsBody.Contains("DeadlineSourceScan.Collapsed(", StringComparison.Ordinal)
+                        || wordsBody.Contains("CommentWords(", StringComparison.Ordinal))
                         problems.Add("Words does not collapse through the shared DeadlineSourceScan.Collapsed (or still reads sentinel "
                             + "lines through CommentWords) | " + wordsBody.Trim());
                     return string.Join("; ", problems);
@@ -1668,20 +1688,29 @@ internal static class TwiceReadToolTests
                 {
                     var problems = new List<string>();
                     var lines = RealProbeRawOf(cliText).Split('\n');
-                    var dated = new System.Text.RegularExpressions.Regex(@"^[ ]*// UNREACHABLE (?:AGAIN )?\(P5-\d\d\): "
-                        + @"(?:the dotnet/runtime repository was unreachable from )?relay\d+ on (\d{4}-\d{2}-\d{2}): [^\n]*\.$");
+                    // P5-72: the attempts as a (gate, relay, date) list: no hand-kept count and no relay named here.
+                    var dated = new System.Text.RegularExpressions.Regex(@"^[ ]*// UNREACHABLE (?:AGAIN )?\(P5-(\d\d)\): "
+                        + @"(?:the dotnet/runtime repository was unreachable from )?relay(\d+) on (\d{4}-\d{2}-\d{2}): [^\n]*\.$");
                     var labelled = new System.Text.RegularExpressions.Regex(@"^[ ]*// [A-Z][A-Z0-9 ]* \(");
-                    var p562 = Enumerable.Range(0, lines.Length)
-                        .Where(index => lines[index].Contains("UNREACHABLE (P5-62)", StringComparison.Ordinal)).ToArray();
-                    if (p562.Length != 1 || !dated.IsMatch(lines[p562[0]]) || !lines[p562[0]].Contains("relay362 on 2026-12-05: ", StringComparison.Ordinal)
-                        || p562[0] + 1 >= lines.Length || !labelled.IsMatch(lines[p562[0] + 1]))
-                        problems.Add("the UNREACHABLE (P5-62) paragraph is not one dated line (relay362 on 2026-12-05) followed by the "
-                            + "next label: " + string.Join(" / ", p562.Select(index => lines[index].Trim())));
-                    var dates = lines.Select(line => dated.Match(line)).Where(match => match.Success)
-                        .Select(match => match.Groups[1].Value).ToArray();
-                    if (dates.Length < 3 || !dates.Zip(dates.Skip(1)).All(pair => string.CompareOrdinal(pair.First, pair.Second) <= 0))
-                        problems.Add("the dated UNREACHABLE lines (3 or more expected) do not ascend by date (the same day "
-                            + "allowed): " + string.Join(", ", dates));
+                    var labels = Enumerable.Range(0, lines.Length)
+                        .Where(index => System.Text.RegularExpressions.Regex.IsMatch(lines[index], @"^[ ]*// UNREACHABLE (?:AGAIN )?\("))
+                        .ToArray();
+                    var split = labels
+                        .Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
+                        .Select(index => lines[index].Trim()).ToArray();
+                    if (labels.Length == 0 || split.Length > 0)
+                        problems.Add("an UNREACHABLE line is not one dated line followed by the next label (or none is found): "
+                            + string.Join(" / ", split));
+                    var attempts = labels.Select(index => dated.Match(lines[index])).Where(match => match.Success)
+                        .Select(match => (Gate: match.Groups[1].Value,
+                            Relay: int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), Date: match.Groups[3].Value))
+                        .ToArray();
+                    if (attempts.Length == 0 || !attempts.Zip(attempts.Skip(1)).All(pair => string.CompareOrdinal(pair.First.Date,
+                        pair.Second.Date) <= 0 && string.CompareOrdinal(pair.First.Gate, pair.Second.Gate) < 0
+                        && pair.First.Relay < pair.Second.Relay))
+                        problems.Add("the dated UNREACHABLE attempts (gate, relay, date) do not ascend by date (the same day allowed), "
+                            + "gate and relay: " + string.Join(", ", attempts.Select(attempt => "P5-" + attempt.Gate + " relay"
+                            + attempt.Relay.ToString(CultureInfo.InvariantCulture) + " " + attempt.Date)));
                     if (!OracleOf(cliText).Contains("P5-70: ", StringComparison.Ordinal))
                         problems.Add("oracle 16 has no P5-70 sentence");
                     return string.Join("; ", problems);
@@ -1793,9 +1822,9 @@ internal static class TwiceReadToolTests
                     var words = Words(here);
                     if (!words.Contains("NAME LIST (stated, " + "P5-72): the CheckP548 and CheckP550 name list is hand-kept",
                         StringComparison.Ordinal))
-                        problems.Add("the hand-kept CheckP548 and CheckP550 name list is not stated (NAME LIST (stated, P5-72))");
+                        problems.Add("the hand-kept CheckP548 and CheckP550 name list is not stated (the P5-72 NAME LIST)");
                     if (!words.Contains("RAW LINES (stated, " + "P5-72): RealProbeP570Problems keeps raw lines", StringComparison.Ordinal))
-                        problems.Add("the raw-line reading of RealProbeP570Problems is not stated (RAW LINES (stated, P5-72))");
+                        problems.Add("the raw-line reading of RealProbeP570Problems is not stated (the P5-72 RAW LINES)");
                     var regionAt = here.IndexOf("// P5-70: section 16's probe " + "follow-ups after P5-68.", StringComparison.Ordinal);
                     var regionEnd = regionAt < 0 ? -1
                         : here.IndexOf("// P5-46: the QuoteRunWalks " + "comment lists", regionAt, StringComparison.Ordinal);
