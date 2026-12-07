@@ -1156,7 +1156,8 @@ internal static class StdoutFailureToolTests
             // P5-63 wrapped the two widest (the P5-45 reach check message, 327, and the P5-47 extra-job one, 283): 171.
             // P5-65 wrapped the next three (the P5-53 shell-comment and per-block messages, 234 and 228, and the P5-51
             // comment-line one, 223): 168. P5-67 wrapped the next two (the P5-55 plant-guard condition, 222, and the
-            // P5-54 verify.ps1 message, 218): 166.
+            // P5-54 verify.ps1 message, 218): 166. P5-69 wrapped the next three (the P5-43 throwing-getter message,
+            // 214, and the P5-45 cross-executable message and macOS reach condition, 209 and 208): 163.
             var hereLines = here.Split('\n');
             var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
             var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
@@ -1165,9 +1166,10 @@ internal static class StdoutFailureToolTests
                 .Where(entry => entry.Length > 125
                     && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
                 .ToArray();
-            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 166,
-                "P5-61/P5-63/P5-65/P5-67: section d's lines over 125 columns outside the four P5-59 c ranges number 166"
-                + " (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the P5-67 one) | ranges "
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 163,
+                "P5-61/P5-63/P5-65/P5-67/P5-69: section d's lines over 125 columns outside the four P5-59 c ranges"
+                + " number 163 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the P5-67"
+                + " one, 166 before the P5-69 one) | ranges "
                 + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
                     + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
                 + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
@@ -1353,10 +1355,12 @@ internal static class StdoutFailureToolTests
 
             // P5-67 a: the widest section-d lines left outside the ranges are under 218 columns (the P5-55 plant-guard
             // condition, 222, and the P5-54 verify.ps1 message, 218, are wrapped; P5-61 c pins the count, 166).
+            // P5-69: the bound is lowered to the measured widest, 207 (the 214-, 209- and 208-column lines are wrapped).
             var widestOutside = wideOutside.Length == 0 ? 0 : wideOutside.Max(entry => entry.Length);
-            Check(widestOutside > 125 && widestOutside < 218,
-                "P5-67: the widest section-d line outside the four P5-59 c ranges is under 218 columns (the 222- and"
-                + " 218-column lines are wrapped) | widest " + widestOutside.ToString(CultureInfo.InvariantCulture));
+            Check(widestOutside > 125 && widestOutside <= 207,
+                "P5-67/P5-69: the widest section-d line outside the four P5-59 c ranges is at most 207 columns (the"
+                + " 222-, 218-, 214-, 209- and 208-column lines are wrapped) | widest "
+                + widestOutside.ToString(CultureInfo.InvariantCulture));
 
             // P5-67 b: JobNames reads a quoted key to its closing quote: a ' #' inside the quotes is no comment and a
             // space inside them is part of the key; a trailing comment after the key is stripped as before.
@@ -1409,6 +1413,48 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("whitespace collapsed", StringComparison.Ordinal),
                 "P5-67: the P5-41 header states the wrapping and new count, the quoted-key read, the key-read"
                 + " BlocksHolding and the whitespace-collapsed message pin | " + Short(p541));
+
+            // P5-69 a: the P5-65 c collapse splits on any whitespace: a tab-reflowed copy of the P5-61 b message (a tab
+            // after a '+', a tab around another '+') still matches. Collapsed maps every whitespace character but the
+            // line break to a space before CommentWords, which still holds the one split of this file (P5-45 a).
+            var tabbed = Plant(here, p561Message, p561Message
+                .Replace("+ PlantCause(", "+\tPlantCause(", StringComparison.Ordinal)
+                .Replace(" + flowJobs", "\t+\tflowJobs", StringComparison.Ordinal));
+            Check(tabbed.Length > 0 && P561Pins(tabbed) == 1,
+                "P5-69: the P5-61 b message pin reads any whitespace collapsed: a tab-reflowed copy still matches | "
+                + PlantLabel("tabbed message", tabbed) + ": " + P561Pins(tabbed).ToString(CultureInfo.InvariantCulture));
+
+            // P5-69 b: CommentWords drops a line's leading '/', so a //-commented copy of the message read as the
+            // live one; Collapsed masks '/' around that call, so a commented copy no longer satisfies the pin.
+            var commented = Plant(here, p561Message, string.Join("\n", p561Message.Split('\n')
+                .Select(line => line.Length == 0 ? line : "                // " + line.TrimStart())));
+            Check(commented.Length > 0 && P561Pins(commented) == 0,
+                "P5-69: a //-commented copy of the P5-61 b message does not satisfy the pin | "
+                + PlantLabel("commented message", commented) + ": "
+                + P561Pins(commented).ToString(CultureInfo.InvariantCulture));
+
+            // P5-69 c: JobKey readings, planted and pinned (YAML escapes are not read): the empty quoted key '  "":'
+            // reads as the empty key, so it is not listed; a key with an escaped quote ('it''s' or "a\"b") ends at
+            // that quote, which no ':' follows, so it is not listed either; the P5-65 read lists neither escape
+            // as YAML does: it keeps the text between the outer quotes as written.
+            var escapeLines = new[] { "  \"\":", "  'it''s':", "  \"a\\\"b\":" };
+            var escapeRead = string.Join("|", escapeLines.Select(line => JobKey(line)));
+            var escapeMutant = string.Join("|", escapeLines.Select(line => JobKey(line, quoteAware: false)));
+            var escapeJobs = string.Join(",", JobNames("jobs:\n" + string.Join("\n", escapeLines) + "\n  plain-job:\n"));
+            Check(escapeRead == "||" && escapeMutant == "|it''s|a\\\"b" && escapeJobs == "plain-job",
+                "P5-69: JobKey escape self-test: the empty quoted key and the escaped-quote keys ('' and \\\") are not"
+                + " listed (escapes not read); the P5-65 read keeps them as written | "
+                + JsonSerializer.Serialize(escapeRead) + " / P5-65 read: " + JsonSerializer.Serialize(escapeMutant) + " / jobs: " + escapeJobs);
+
+            // P5-69 d: the P5-41 header states these rules and cites the P5-67 CI runs.
+            Check(p541.Contains("P5-67 red 47652105975 and green 47654827212", StringComparison.Ordinal)
+                && p541.Contains("P5-69: the next three widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("a tab-reflowed copy still matches", StringComparison.Ordinal)
+                && p541.Contains("a //-commented copy", StringComparison.Ordinal)
+                && p541.Contains("the empty quoted key", StringComparison.Ordinal),
+                "P5-69: the P5-41 header cites the P5-67 runs and states the wrapping, the any-whitespace and"
+                + " '/'-masked collapse and the JobKey escape readings | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
