@@ -192,6 +192,10 @@
 # P4-66: the header lists P4-65 and its paragraph; the P4-65 self-tests have their own try (a throw planted first in it is a
 # P4-65 failure); member and filter property names and a single string right of -in are read like -eq, a numeric TokenKind
 # string is not read (planted); the P4-58 try's wide code lines are a pinned exception list ($p462WideOf -List).
+# P4-67: the header lists P4-66 and its paragraph; $p462WideOf reads the P4-65 try by default; the P4-31..P4-56 try lines
+# wider than the width are pinned as one count per try ($p462WideOf -Count; a nested P4-labelled try counts for itself); a
+# numeric TokenKind string and -in/-contains array lists are read (negative plants); the comment above the P4-58 wide-line
+# list says offset-bound (pinned).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4193,9 +4197,9 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-66 add their
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-67 add their
             # lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64,P4-65,P4-66') "P4-36..P4-67: this script's header lists P4-31..P4-66: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64,P4-65,P4-66)"
+            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64,P4-65,P4-66,P4-67') "P4-36..P4-68: this script's header lists P4-31..P4-67: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64,P4-65,P4-66,P4-67)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -5015,13 +5019,14 @@ try {
             $p457Label = @{}
             # P4-64: the P4-62 and P4-63 catch labels are derived here too (P4-63 derived the P4-62 one in its own try).
             # P4-66: the P4-65 one too (the P4-65 self-tests have their own try).
-            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63', 'P4-65')) {
+            # P4-68: the P4-67 one too (the P4-67 self-tests have their own try).
+            $p457Labels = @(foreach ($p457Id in @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67')) {
                 $p457Label[$p457Id] = & $p458LabelOf $p457Ast $p457Id
                 $p457Ok = $p457Label[$p457Id].StartsWith($p457Id + ' ', [StringComparison]::Ordinal) -and $p457Label[$p457Id].EndsWith(' self-test threw: ', [StringComparison]::Ordinal)
                 $p457Id + ' ' + $p457Ok
             }) -join ', '
-            $p457LabelsWant = 'P4-54 True, P4-56 True, P4-58 True, P4-62 True, P4-63 True, P4-65 True'
-            Assert ($p457Labels -ceq $p457LabelsWant) "P4-57..P4-59/P4-64/P4-66: this script's one P4-54, P4-56, P4-58, P4-62, P4-63 and P4-65 try catch have labels derived from the catch AST ('<id> ... self-test threw: '): $p457Labels (want $p457LabelsWant)"
+            $p457LabelsWant = 'P4-54 True, P4-56 True, P4-58 True, P4-62 True, P4-63 True, P4-65 True, P4-67 True'
+            Assert ($p457Labels -ceq $p457LabelsWant) "P4-57..P4-59/P4-64/P4-66/P4-68: this script's one P4-54, P4-56, P4-58, P4-62, P4-63, P4-65 and P4-67 try catch have labels derived from the catch AST ('<id> ... self-test threw: '): $p457Labels (want $p457LabelsWant)"
             $p457Run = { param([string]$Id, [string]$Message)
                 $tries = @(& $p457TriesOf $p457Ast $Id)
                 if ($tries.Count -ne 1) { return "tries $($tries.Count)" }
@@ -5445,6 +5450,9 @@ try {
             # P4-66: member and filter property names match case-insensitively too ($t.kind is $t.Kind; planted).
             # P4-67: a numeric string naming a defined TokenKind value ('1', Variable) is read as that name, and an array
             # list (a comma list, @(...) or (...)) on either side is read when an item names a TokenKind value (planted).
+            # P4-68: a -Property filter is read (-Property Kind, -Property:Kind or an abbreviation of at least two letters);
+            # a variable is read through its assignments in the P4 section whose right side is an expression (one level:
+            # a variable holding another variable is not followed, a stated limit; planted).
             $p463StringOpsOf = { param($Ast)
                 $sections = @(Get-P451Sections $Ast)
                 if ($sections.Count -ne 1) { return "sections $($sections.Count)" }
@@ -5459,18 +5467,34 @@ try {
                     $e -is [Management.Automation.Language.StringConstantExpressionAst] -and (
                         $kindNames -contains [string]$e.Value -or (& $numberKind ([string]$e.Value)))
                 }
-                $itemsOf = { param($e)
-                    $pipes = @()
-                    if ($e -is [Management.Automation.Language.ArrayExpressionAst]) { $pipes = @($e.SubExpression.Statements) }
-                    if ($e -is [Management.Automation.Language.ParenExpressionAst]) { $pipes = @($e.Pipeline) }
-                    $exprs = @($e)
-                    foreach ($pipe in $pipes) {
-                        $one = $pipe -is [Management.Automation.Language.PipelineAst] -and $pipe.PipelineElements.Count -eq 1
-                        $command = if ($one) { $pipe.PipelineElements[0] } else { $null }
-                        if ($command -is [Management.Automation.Language.CommandExpressionAst]) { $exprs += $command.Expression }
+                $heldBy = { param($e)
+                    $name = $e.VariablePath.UserPath
+                    $isHeld = { param($n)
+                        $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                            $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                            $n.Left.VariablePath.UserPath -eq $name -and
+                            $n.Right -is [Management.Automation.Language.CommandExpressionAst]
                     }
-                    foreach ($expr in $exprs) {
-                        if ($expr -is [Management.Automation.Language.ArrayLiteralAst]) { $expr.Elements } else { $expr }
+                    @($sections[0].FindAll($isHeld, $true) | ForEach-Object { $_.Right.Expression })
+                }
+                $itemsOf = { param($e)
+                    $starts = @($e)
+                    if ($e -is [Management.Automation.Language.VariableExpressionAst]) { $starts += @(& $heldBy $e) }
+                    foreach ($start in $starts) {
+                        $pipes = @()
+                        $isArray = $start -is [Management.Automation.Language.ArrayExpressionAst]
+                        if ($isArray) { $pipes = @($start.SubExpression.Statements) }
+                        if ($start -is [Management.Automation.Language.ParenExpressionAst]) { $pipes = @($start.Pipeline) }
+                        $exprs = @($start)
+                        foreach ($pipe in $pipes) {
+                            $one = $pipe -is [Management.Automation.Language.PipelineAst] -and $pipe.PipelineElements.Count -eq 1
+                            $command = if ($one) { $pipe.PipelineElements[0] } else { $null }
+                            $isExpr = $command -is [Management.Automation.Language.CommandExpressionAst]
+                            if ($isExpr) { $exprs += $command.Expression }
+                        }
+                        foreach ($expr in $exprs) {
+                            if ($expr -is [Management.Automation.Language.ArrayLiteralAst]) { $expr.Elements } else { $expr }
+                        }
                     }
                 }
                 $namesSide = { param($e) @(& $itemsOf $e | Where-Object { & $namesKind $_ }).Count -gt 0 }
@@ -5482,13 +5506,30 @@ try {
                         ((& $isMember $n.Left) -and (& $namesSide $n.Right)) -or
                         ((& $isMember $n.Right) -and (& $namesSide $n.Left)))
                 }
+                $propertyOf = { param($Elements)
+                    for ($i = 0; $i -lt $Elements.Count; $i++) {
+                        $p = $Elements[$i]
+                        $named = $p -is [Management.Automation.Language.CommandParameterAst] -and
+                            $p.ParameterName.Length -ge 2 -and
+                            'Property'.StartsWith($p.ParameterName, [StringComparison]::OrdinalIgnoreCase)
+                        if (!$named) { continue }
+                        if ($null -ne $p.Argument) { return $p.Argument }
+                        if ($i + 1 -lt $Elements.Count) { return $Elements[$i + 1] }
+                        return $null
+                    }
+                    if ($Elements.Count) { return $Elements[0] }
+                    return $null
+                }
                 $isFilter = { param($n)
-                    $n -is [Management.Automation.Language.CommandAst] -and
-                        @('Where-Object', 'where', '?') -ccontains $n.GetCommandName() -and
-                        $n.CommandElements.Count -ge 4 -and
-                        $n.CommandElements[1] -is [Management.Automation.Language.StringConstantExpressionAst] -and
-                        $members -contains $n.CommandElements[1].Value -and
-                        @($n.CommandElements | Select-Object -Skip 2 | Where-Object { & $namesSide $_ }).Count -gt 0
+                    $where = $n -is [Management.Automation.Language.CommandAst] -and
+                        @('Where-Object', 'where', '?') -ccontains $n.GetCommandName()
+                    if (!$where) { return $false }
+                    $elements = @($n.CommandElements | Select-Object -Skip 1)
+                    $property = & $propertyOf $elements
+                    $others = @($elements | Where-Object { ![object]::ReferenceEquals($_, $property) })
+                    $property -is [Management.Automation.Language.StringConstantExpressionAst] -and
+                        $members -contains $property.Value -and
+                        @($others | Where-Object { & $namesSide $_ }).Count -gt 0
                 }
                 $binary = @($sections[0].FindAll($isString, $true)).Count
                 $filters = @($sections[0].FindAll($isFilter, $true)).Count
@@ -5630,6 +5671,7 @@ try {
             # -in/-contains lists and -Property filters are not read (stated limits: 0); a Kind that is no TokenKind, here
             # a hashtable Kind, compared with a string naming a TokenKind value counts 1 (a stated false positive).
             # P4-67: -in/-contains array lists are read (1); -Property filters stay a stated limit (0).
+            # P4-68: -Property filters are read now (1).
             $p465Forms = [ordered]@{
                 'lowercase' = '$t.Kind -eq ''comment'''
                 'in list' = '$t.Kind -in @(''Comment'')'
@@ -5641,7 +5683,7 @@ try {
                 $p465Form + '=' + (& $p463StringOpsOf (& $p464SectionOf $p465Forms[$p465Form]))
             }) -join '|'
             $p465FormsWant = 'lowercase=string forms 1|in list=string forms 1|contains list=string forms 1'
-            $p465FormsWant += '|property filter=string forms 0|hashtable kind named like a token=string forms 1'
+            $p465FormsWant += '|property filter=string forms 1|hashtable kind named like a token=string forms 1'
             $p465FormsOk = $p465FormsGot -ceq $p465FormsWant
             Assert $p465FormsOk "P4-65 self-test: TokenKind string-form limits: '$p465FormsGot' (want '$p465FormsWant')"
             # P4-65: $p463CommentOf's parameters are Parsed and Mutate (the old name Replace is gone; AST-pinned).
@@ -5715,12 +5757,20 @@ try {
             $p466Planted = & $p462WideOf $p451Script.Text.Insert($p466WideAt, $p466WideLine) @('P4-65') -List
             $p466PlantedOk = $p466Planted -ceq 'P4-65 [1]'
             Assert $p466PlantedOk "P4-66 self-test: a wide line planted in the P4-65 try: '$p466Planted' (want 'P4-65 [1]')"
+        } catch { $failures.Add("P4-65 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+        # P4-68: the P4-67 self-tests have their own try (a throw in them is a P4-67 failure, not a P4-65 one; its label is
+        # derived in the P4-56 label loop). They use $p457Ast, $p457Run, $p457Label, $p457TriesOf (P4-56 try), $p462WideOf
+        # (P4-62 try), $p463StringOpsOf, $p464SectionOf (P4-63 try), $p466Wide58, $p466WideAt and $p466WideLine (P4-65
+        # try) in the same script scope; when one of those tries threw first they are missing and this try fails under its
+        # own label. The P4-68 self-tests sit here too.
+        try {
             # P4-67 self-test: $p462WideOf reads the P4-65 try by default: the same planted line is listed without passing
             # ids (the P4-58 offsets hold: the plant comes after that try).
             $p467Default = & $p462WideOf $p451Script.Text.Insert($p466WideAt, $p466WideLine) -List
             $p467DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 [1]"
             $p467DefaultOk = $p467Default -ceq $p467DefaultWant
-            Assert $p467DefaultOk "P4-67 self-test: default ids read a wide line planted in the P4-65 try: '$p467Default'"
+            $p467DefaultMsg = "P4-67 self-test: default ids read a wide line planted in the P4-65 try: '$p467Default'"
+            Assert $p467DefaultOk "$p467DefaultMsg (want '$p467DefaultWant')"
             # P4-67: the P4-31..P4-56 try lines wider than $p449Width are code lines kept wide, pinned as one count per try
             # ($p462WideOf -Count; P4-31 is the section try, its nested P4-labelled tries count for themselves; P4-44,
             # P4-45 and P4-49 have several tries; P4-52, P4-53 and P4-55 have none). A count holds when lines move.
@@ -5789,7 +5839,61 @@ try {
             $p467BoundWant = 'assigned 1 offset-bound True | assigned 1 offset-bound False'
             $p467BoundOk = $p467BoundGot -ceq $p467BoundWant
             Assert $p467BoundOk "P4-67: the `$p466Wide58 comment says offset-bound: '$p467BoundGot' (want '$p467BoundWant')"
-        } catch { $failures.Add("P4-65 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
+            # P4-68 self-test: a throw planted first in the one P4-67 try maps to P4-67 and its catch adds one failure
+            # starting with the P4-67 label (derived in the P4-56 label loop), not a P4-65 one.
+            $p468Label67 = $p457Label['P4-67']
+            $p468Run67 = & $p457Run 'P4-67' 'P4-68 planted throw'
+            $p468Run67Got = "$p468Run67; label $p468Label67"
+            $p468Run67Want = 'tries 1 throws 1 P4-67 1; ran 1 failures 1 label 1 own added 0; label P4-67 self-test threw: '
+            $p468Run67Ok = $p468Run67Got -ceq $p468Run67Want
+            $p468Run67Msg = "P4-68 self-test: a throw planted first in the one P4-67 try: '$p468Run67Got'"
+            Assert $p468Run67Ok "$p468Run67Msg (want '$p468Run67Want')"
+            # P4-68: no line of the P4-67 try is wider than $p449Width.
+            $p468Wide67 = & $p462WideOf $p451Script.Text @('P4-67') -List
+            Assert ($p468Wide67 -ceq 'P4-67 []') "P4-68: wide P4-67 try lines: '$p468Wide67' (want 'P4-67 []')"
+            # P4-68 self-test: more $p463StringOpsOf readings, planted. A -Property filter is read like a positional one
+            # (-Property Kind, -Property:Kind and the abbreviation -Prop: 1). A list held in a variable is read through
+            # that variable's assignments in the P4 section (any one whose right side is an expression: 1); a variable
+            # holding another variable is not followed (a stated limit: 0). A hashtable Kind compared with a list or a
+            # numeric string naming a TokenKind value counts too (the stated false positive: 1).
+            $p468Forms = [ordered]@{
+                'property filter' = '$x = $tokens | Where-Object -Property Kind -eq ''Comment'''
+                'property colon filter' = '$x = $tokens | Where-Object -Property:Kind -eq ''Comment'''
+                'abbreviated property filter' = '$x = $tokens | Where-Object -Prop Kind -eq ''Comment'''
+                'property filter other name' = '$x = $tokens | Where-Object -Property Kind -eq ''runtimeTargets'''
+                'variable list' = '$names = ''Comment''; $t.Kind -in $names'
+                'variable array list' = '$names = @(''Variable'', ''Comment''); $names -contains $t.Kind'
+                'variable filter' = '$names = ''Comment''; $x = $tokens | Where-Object Kind -in $names'
+                'variable other names' = '$names = ''runtimeTargets''; $t.Kind -in $names'
+                'variable through variable' = '$a = ''Comment''; $names = $a; $t.Kind -in $names'
+                'hashtable kind list' = '$h = @{ Kind = ''x'' }; $h.Kind -in @(''Variable'')'
+                'hashtable kind numeric' = '$h = @{ Kind = ''x'' }; $h.Kind -eq ''1'''
+            }
+            $p468FormsGot = @(foreach ($p468Form in $p468Forms.Keys) {
+                $p468Form + '=' + (& $p463StringOpsOf (& $p464SectionOf $p468Forms[$p468Form]))
+            }) -join '|'
+            $p468FormsWant = 'property filter=string forms 1|property colon filter=string forms 1'
+            $p468FormsWant += '|abbreviated property filter=string forms 1|property filter other name=string forms 0'
+            $p468FormsWant += '|variable list=string forms 1|variable array list=string forms 1'
+            $p468FormsWant += '|variable filter=string forms 1|variable other names=string forms 0'
+            $p468FormsWant += '|variable through variable=string forms 0|hashtable kind list=string forms 1'
+            $p468FormsWant += '|hashtable kind numeric=string forms 1'
+            $p468FormsOk = $p468FormsGot -ceq $p468FormsWant
+            $p468FormsMsg = "P4-68 self-test: property, variable and hashtable readings: '$p468FormsGot'"
+            Assert $p468FormsOk "$p468FormsMsg (want '$p468FormsWant')"
+            # P4-68 self-test: -Count with a same-id try nested in another (planted, id P4-0): each try counts its own
+            # wide lines and the try holding the other is listed first ('P4-0 1+2': one wide line in the outer try,
+            # two in the nested one).
+            $p468WideLine = "    `$w = '" + ('w' * $p449Width) + "'"
+            $p468Nested = @(
+                'try {', $p468WideLine, '    try {', $p468WideLine, $p468WideLine,
+                '    } catch { $failures.Add("P4-0 inner: $($_)") }',
+                '} catch { $failures.Add("P4-0 outer: $($_)") }'
+            ) -join "`n"
+            $p468NestedGot = & $p462WideOf $p468Nested @('P4-0') -Count
+            $p468NestedOk = $p468NestedGot -ceq 'P4-0 1+2'
+            Assert $p468NestedOk "P4-68 self-test: -Count with a nested same-id try: '$p468NestedGot' (want 'P4-0 1+2')"
+        } catch { $failures.Add("P4-67 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
             $clean = Get-P431Leaks $p431Copy; $cleanControl = Get-P431ControlMissing $p431Copy
