@@ -3103,3 +3103,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay383
 - 2026-12-07T00:53:09Z lock taken (session_014pxpsUACyQ1kV6tRHqJFGR relay383; was FREE, relay382 released 2026-12-07T00:41:08Z)
 - 2026-12-07T00:53:54Z picked P5-69 (phase 5), P2-74 (phase 2), P10-105 (phase 10) — oldest-touched (relay380 phases 5/2/10); P5-69 over P5-70 (older); disjoint files (tests/mcp/StdoutFailureToolTests.cs P5-41 header + section d; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Heartbeat loop started first; workers spawned in one message.
+- 2026-12-07T01:59:19Z workers green: P5-69 d2facaee (red 47725750958, green 47727087035 first attempt), P2-74 50597c8d (red 47725881293, green 47727897001 first attempt), P10-105 a2d11f45 (red 47726081988, green 47729151533 first attempt). Review next.
