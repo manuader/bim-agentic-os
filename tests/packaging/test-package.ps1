@@ -202,6 +202,10 @@
 # a P4-67 failure); -Property filters and lists held in a variable (one level) are read; a hashtable Kind compared with a
 # list or a numeric string counts (planted); -Count reads a same-id try nested in another (planted); the default-ids
 # assert prints its want.
+# P4-69: the header lists P4-68 and its paragraph; the P4-68 self-tests have their own try (a throw planted first in it is
+# a P4-68 failure); $heldBy is flow-blind and $propertyOf falls back to Elements[0] (stated limits, planted; the comments
+# above them say so, pinned); a -Value: argument is read; $p462WideOf's default ids take the P4-67 and P4-68 tries; -Count
+# reads a line shared by an outer and an inner same-id try for the inner one (planted).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4240,9 +4244,11 @@ try {
         try {
             $p436Own = Get-P436Header ([IO.File]::ReadAllText($PSCommandPath))
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
-            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-68 add their
-            # lines.
-            Assert ($p436Own -ceq 'P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64,P4-65,P4-66,P4-67,P4-68') "P4-36..P4-69: this script's header lists P4-31..P4-68: $p436Own (want P4-31,P4-32,P4-33,P4-34,P4-35,P4-36,P4-37,P4-38,P4-39,P4-40,P4-41,P4-42,P4-43,P4-44,P4-45,P4-46,P4-47,P4-48,P4-49,P4-50,P4-51,P4-52,P4-53,P4-54,P4-55,P4-56,P4-57,P4-58,P4-59,P4-60,P4-61,P4-62,P4-63,P4-64,P4-65,P4-66,P4-67,P4-68)"
+            # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
+            # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
+            $p436OwnWant = @(31..69 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-70: this script's header lists P4-31..P4-69: $p436Own"
+            Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
             $p436Misplaced = [ordered]@{
@@ -5070,7 +5076,11 @@ try {
                 $p457Id + ' ' + $p457Ok
             }) -join ', '
             $p457LabelsWant = 'P4-54 True, P4-56 True, P4-58 True, P4-62 True, P4-63 True, P4-65 True, P4-67 True, P4-68 True'
-            Assert ($p457Labels -ceq $p457LabelsWant) "P4-57..P4-59/P4-64/P4-66/P4-68/P4-69: this script's one P4-54, P4-56, P4-58, P4-62, P4-63, P4-65, P4-67 and P4-68 try catch have labels derived from the catch AST ('<id> ... self-test threw: '): $p457Labels (want $p457LabelsWant)"
+            # P4-70: the assert message is built in two parts (the assert was one 285-column line).
+            $p457LabelsMsg = "P4-57..P4-59/P4-64/P4-66/P4-68/P4-69: this script's one P4-54, P4-56, P4-58, P4-62, P4-63,"
+            $p457LabelsMsg += " P4-65, P4-67 and P4-68 try catch have labels derived from the catch AST"
+            $p457LabelsMsg += " ('<id> ... self-test threw: ')"
+            Assert ($p457Labels -ceq $p457LabelsWant) "${p457LabelsMsg}: $p457Labels (want $p457LabelsWant)"
             $p457Run = { param([string]$Id, [string]$Message)
                 $tries = @(& $p457TriesOf $p457Ast $Id)
                 if ($tries.Count -ne 1) { return "tries $($tries.Count)" }
@@ -5399,15 +5409,18 @@ try {
             # $p449Width holds a comment token ($p462WideOf); a planted copy with a wide comment line in that try counts 1.
             # P4-64: the P4-62 and P4-63 tries are read too (default ids; $Ids narrows them) and comment tokens are found
             # by the TokenKind enum form.
-            # P4-63: the $p436Own assert of the P4-36 try (outside the P4-58 try, not read here) is a wide code line too:
-            # its want lists every P4 id and stays one line. The pins read wide either way ($p462WidePattern): when
-            # every wide code line is wrapped, wide reads False and they still hold. P4-66: with -List it gives each
-            # try's wide lines instead ('<id> [<offsets>]', offsets from the try's first line, joined by '; ').
+            # P4-63: the $p436Own assert of the P4-36 try (outside the P4-58 try, not read here) was a wide code line too
+            # (P4-70: its want is built from the id range now and it is wrapped). The pins read wide either way
+            # ($p462WidePattern): when every wide code line is wrapped, wide reads False and they still hold. P4-66: with
+            # -List it gives each try's wide lines instead ('<id> [<offsets>]', offsets from the try's first line, joined
+            # by '; ').
             # P4-67: with -Count it gives each try's count of own wide lines instead ('<id> <n>', '+' between the tries
             # of one id, 'none' for an id without a try): a line of a nested P4-labelled try counts for that try only.
             # P4-67: the default ids take the P4-65 try too. P4-69: and the P4-67 and P4-68 tries.
-            $p462WideOf = { param([string]$Text,
-                [string[]]$Ids = @('P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67', 'P4-68'), [switch]$List, [switch]$Count)
+            # P4-70: the default ids are derived from the parsed text (Ids has no default value, so no hand-kept list):
+            # every P4-labelled try whose one catch adds a 'P4-<n> ... self-test threw: ' failure with n >= 58 (the
+            # self-test tries from P4-58 on), in id order; a new self-test try is read by default (planted).
+            $p462WideOf = { param([string]$Text, [string[]]$Ids, [switch]$List, [switch]$Count)
                 $parsed = Get-P451Parse $Text
                 $lines = $Text -split '\r?\n'
                 $read = [Collections.Generic.List[int]]::new()
@@ -5415,6 +5428,13 @@ try {
                 $isLabelled = { param($n)
                     $n -is [Management.Automation.Language.TryStatementAst] -and $n.CatchClauses.Count -eq 1 -and
                         $n.CatchClauses[0].Body.Extent.Text.Contains('$failures.Add("P4-')
+                }
+                if ($null -eq $Ids) {
+                    $selfTest = '\$failures\.Add\("P4-(\d+) [^"$]*self-test threw: '
+                    $numbers = @($parsed.Ast.FindAll($isLabelled, $true) | ForEach-Object {
+                        if ($_.CatchClauses[0].Body.Extent.Text -cmatch $selfTest) { [int]$Matches[1] }
+                    })
+                    $Ids = @($numbers | Where-Object { $_ -ge 58 } | Sort-Object -Unique | ForEach-Object { "P4-$_" })
                 }
                 foreach ($id in $Ids) {
                     $tries = @(& $p457TriesOf $parsed.Ast $id)
@@ -5833,11 +5853,12 @@ try {
             # P4-67: the P4-31..P4-56 try lines wider than $p449Width are code lines kept wide, pinned as one count per try
             # ($p462WideOf -Count; P4-31 is the section try, its nested P4-labelled tries count for themselves; P4-44,
             # P4-45 and P4-49 have several tries; P4-52, P4-53 and P4-55 have none). A count holds when lines move.
+            # P4-70: the $p436Own (P4-36) and $p457Labels (P4-56) asserts are wrapped: one wide line fewer in each.
             $p467Ids = @(31..56 | ForEach-Object { "P4-$_" })
-            $p467Counts = 'P4-31 203; P4-32 7; P4-33 3; P4-34 3; P4-35 11; P4-36 16; P4-37 20; P4-38 18; P4-39 29'
+            $p467Counts = 'P4-31 203; P4-32 7; P4-33 3; P4-34 3; P4-35 11; P4-36 15; P4-37 20; P4-38 18; P4-39 29'
             $p467Counts += '; P4-40 18; P4-41 18; P4-42 21; P4-43 14; P4-44 15+3+3; P4-45 11+9; P4-46 10; P4-47 11'
             $p467Counts += '; P4-48 23; P4-49 8+6; P4-50 24; P4-51 31; P4-52 none; P4-53 none; P4-54 11; P4-55 none'
-            $p467Counts += '; P4-56 15'
+            $p467Counts += '; P4-56 14'
             $p467CountsGot = & $p462WideOf $p451Script.Text $p467Ids -Count
             $p467CountsOk = $p467CountsGot -ceq $p467Counts
             Assert $p467CountsOk "P4-67: wide P4-31..P4-56 try line counts: '$p467CountsGot' (want '$p467Counts')"
@@ -5869,6 +5890,8 @@ try {
             $p467FormsOk = $p467FormsGot -ceq $p467FormsWant
             Assert $p467FormsOk "P4-67 self-test: numeric and list TokenKind readings: '$p467FormsGot' (want '$p467FormsWant')"
             # P4-67: the comment above the $p466Wide58 list says the list is offset-bound (a mutant without it fails).
+            # P4-70: $p467CommentAbove is the one comment-above helper: it returns the joined comment above the one
+            # assignment of a name, its Mutate replacements applied ('assigned <n>' otherwise); the P4-69 pins read it too.
             $p467Phrase = 'offset-bound'
             $p467CommentAbove = { param($Parsed, [string]$Name, [hashtable]$Mutate = @{})
                 $isNamed = { param($n)
@@ -5889,20 +5912,20 @@ try {
                 }
                 $comment = $above -join ' '
                 foreach ($old in $Mutate.Keys) { $comment = $comment.Replace($old, $Mutate[$old]) }
-                "assigned 1 offset-bound $($comment.Contains($p467Phrase))"
+                $comment
             }
             $p467OwnParsed = Get-P451Parse $p451Script.Text
-            $p467Bound = & $p467CommentAbove $p467OwnParsed 'p466Wide58'
-            $p467Mutant = & $p467CommentAbove $p467OwnParsed 'p466Wide58' @{ $p467Phrase = 'fixed' }
-            $p467BoundGot = "$p467Bound | $p467Mutant"
-            $p467BoundWant = 'assigned 1 offset-bound True | assigned 1 offset-bound False'
+            $p467Bound = "$(& $p467CommentAbove $p467OwnParsed 'p466Wide58')".Contains($p467Phrase)
+            $p467Mutant = "$(& $p467CommentAbove $p467OwnParsed 'p466Wide58' @{ $p467Phrase = 'fixed' })".Contains($p467Phrase)
+            $p467BoundGot = "offset-bound $p467Bound | offset-bound $p467Mutant"
+            $p467BoundWant = 'offset-bound True | offset-bound False'
             $p467BoundOk = $p467BoundGot -ceq $p467BoundWant
             Assert $p467BoundOk "P4-67: the `$p466Wide58 comment says offset-bound: '$p467BoundGot' (want '$p467BoundWant')"
         } catch { $failures.Add("P4-67 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         # P4-69: the P4-68 self-tests have their own try (a throw in them is a P4-68 failure, not a P4-67 one; its label is
         # derived in the P4-56 label loop). They use the helpers the P4-67 try uses, in the same script scope; when one of
-        # those tries threw first they are missing and this try fails under its own label. The P4-69 self-tests sit here
-        # too.
+        # those tries threw first they are missing and this try fails under its own label. The P4-69 and P4-70 self-tests
+        # sit here too.
         try {
             # P4-68 self-test: a throw planted first in the one P4-67 try maps to P4-67 and its catch adds one failure
             # starting with the P4-67 label (derived in the P4-56 label loop), not a P4-65 one.
@@ -6006,34 +6029,13 @@ try {
             $p469FormsMsg = "P4-69 self-test: flow-blind, fallback and -Value: readings: '$p469FormsGot'"
             Assert $p469FormsOk "$p469FormsMsg (want '$p469FormsWant')"
             # P4-69: the comments above the $heldBy and $propertyOf assignments state those limits ('flow-blind',
-            # 'Elements[0] fallback'); a planted copy with each phrase replaced reads False.
-            $p469CommentAbove = { param($Parsed, [string]$Name)
-                $isNamed = { param($n)
-                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
-                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
-                        $n.Left.VariablePath.UserPath -ceq $Name
-                }
-                $assigned = @($Parsed.Ast.FindAll($isNamed, $true))
-                if ($assigned.Count -ne 1) { return "assigned $($assigned.Count)" }
-                $comments = @{}
-                foreach ($token in $Parsed.Tokens) {
-                    $isComment = $token.Kind -eq [Management.Automation.Language.TokenKind]::Comment
-                    if ($isComment) { $comments[$token.Extent.StartLineNumber] = $token.Text }
-                }
-                $above = [Collections.Generic.List[string]]::new()
-                for ($l = $assigned[0].Extent.StartLineNumber - 1; $comments.ContainsKey($l); $l--) {
-                    $above.Insert(0, $comments[$l].Substring(1).Trim())
-                }
-                $above -join ' '
-            }
+            # 'Elements[0] fallback'); a mutant with each phrase replaced reads False. P4-70: the mutant replaces the phrase
+            # inside the joined comment only ($p467CommentAbove's Mutate; it replaced it in the whole script before).
             $p469Phrases = [ordered]@{ heldBy = 'flow-blind'; propertyOf = 'Elements[0] fallback' }
-            $p469Mutant = $p451Script.Text
-            foreach ($p469Phrase in $p469Phrases.Values) { $p469Mutant = $p469Mutant.Replace($p469Phrase, 'stated') }
-            $p469OwnParsed = Get-P451Parse $p451Script.Text
-            $p469MutantParsed = Get-P451Parse $p469Mutant
             $p469PhrasesGot = @(foreach ($p469Name in $p469Phrases.Keys) {
-                $p469Has = (& $p469CommentAbove $p469OwnParsed $p469Name).Contains($p469Phrases[$p469Name])
-                $p469Cut = (& $p469CommentAbove $p469MutantParsed $p469Name).Contains($p469Phrases[$p469Name])
+                $p469Phrase = $p469Phrases[$p469Name]
+                $p469Has = "$(& $p467CommentAbove $p467OwnParsed $p469Name)".Contains($p469Phrase)
+                $p469Cut = "$(& $p467CommentAbove $p467OwnParsed $p469Name @{ $p469Phrase = 'stated' })".Contains($p469Phrase)
                 "$p469Name $p469Has $p469Cut"
             }) -join '|'
             $p469PhrasesWant = 'heldBy True False|propertyOf True False'
@@ -6050,6 +6052,89 @@ try {
             $p469SharedGot = & $p462WideOf $p469Shared @('P4-0') -Count
             $p469SharedOk = $p469SharedGot -ceq 'P4-0 0+2'
             Assert $p469SharedOk "P4-69 self-test: -Count with a shared outer/inner line: '$p469SharedGot' (want 'P4-0 0+2')"
+            # P4-70: the $p436Own and $p457Labels asserts (565 and 285 columns before) are wrapped: no line of either is
+            # wider than $p449Width (one Assert each, found by its condition text).
+            $p470Lines = $p451Script.Text -split '\r?\n'
+            $p470Conditions = @('($p436Own -ceq $p436OwnWant)', '($p457Labels -ceq $p457LabelsWant)')
+            $p470AssertsGot = @(foreach ($p470Condition in $p470Conditions) {
+                $p470IsAssert = { param($n)
+                    $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Assert' -and
+                        $n.CommandElements.Count -ge 2 -and $n.CommandElements[1].Extent.Text -ceq $p470Condition
+                }
+                $p470Found = @($p457Ast.FindAll($p470IsAssert, $true))
+                $p470Span = @($p470Found | ForEach-Object { $_.Extent.StartLineNumber..$_.Extent.EndLineNumber })
+                $p470Wide = @($p470Span | Where-Object { $p470Lines[$_ - 1].Length -gt $p449Width }).Count
+                "asserts $($p470Found.Count) wide $p470Wide"
+            }) -join '|'
+            $p470AssertsWant = 'asserts 1 wide 0|asserts 1 wide 0'
+            $p470AssertsOk = $p470AssertsGot -ceq $p470AssertsWant
+            Assert $p470AssertsOk "P4-70: the wrapped `$p436Own/`$p457Labels asserts: '$p470AssertsGot' (want '$p470AssertsWant')"
+            # P4-70: $p462WideOf's default ids are derived from the parsed text (its Ids parameter has no default value):
+            # the P4-labelled tries whose one catch adds a 'P4-<n> ... self-test threw: ' failure with n >= 58, in id
+            # order. A planted P4-99 self-test try with a wide line is listed by default; a planted P4-57 one is not.
+            $p470WideOfBlocks = @($p457Ast.FindAll($p464IsWideOf, $true) | ForEach-Object { $_.Right.Expression.ScriptBlock })
+            $p470IdsParams = @($p470WideOfBlocks | ForEach-Object { $_.ParamBlock.Parameters } | Where-Object {
+                $_.Name.VariablePath.UserPath -ceq 'Ids'
+            })
+            $p470IdsDefault = @($p470IdsParams | Where-Object { $null -ne $_.DefaultValue }).Count
+            $p470Plant = { param([int]$N)
+                "`ntry {" + $p466WideLine + "`n} catch { `$failures.Add(`"P4-$N self-test threw: `$(`$_)`") }"
+            }
+            $p470Derived = & $p462WideOf ($p451Script.Text + (& $p470Plant 99) + (& $p470Plant 57)) -List
+            $p470DerivedGot = "ids $($p470IdsParams.Count) default $p470IdsDefault | $p470Derived"
+            $p470DerivedWant = "ids 1 default 0 | P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []"
+            $p470DerivedWant += '; P4-68 []; P4-99 [1]'
+            $p470DerivedOk = $p470DerivedGot -ceq $p470DerivedWant
+            Assert $p470DerivedOk "P4-70: derived default wide ids: '$p470DerivedGot' (want '$p470DerivedWant')"
+            # P4-70 self-test: a positional value after a switch (Where-Object Kind -eq -CaseSensitive 'Comment': the
+            # value binds to -Value, the switch takes none) is read: the switch is an other element naming no TokenKind
+            # value and the string after it is read (1; another name 0; a -CaseSensitive:$true colon argument 1).
+            $p470Forms = [ordered]@{
+                'value after switch' = '$x = $tokens | Where-Object Kind -eq -CaseSensitive ''Comment'''
+                'value after switch other name' = '$x = $tokens | Where-Object Kind -eq -CaseSensitive ''runtimeTargets'''
+                'value after colon switch' = '$x = $tokens | Where-Object Kind -eq -CaseSensitive:$true ''Comment'''
+            }
+            $p470FormsGot = @(foreach ($p470Form in $p470Forms.Keys) {
+                $p470Form + '=' + (& $p463StringOpsOf (& $p464SectionOf $p470Forms[$p470Form]))
+            }) -join '|'
+            $p470FormsWant = 'value after switch=string forms 1|value after switch other name=string forms 0'
+            $p470FormsWant += '|value after colon switch=string forms 1'
+            $p470FormsOk = $p470FormsGot -ceq $p470FormsWant
+            Assert $p470FormsOk "P4-70 self-test: a value after a switch: '$p470FormsGot' (want '$p470FormsWant')"
+            # P4-70: one comment-above helper: $p467CommentAbove (P4-67 try) returns the joined comment above the one
+            # assignment of a name (its Mutate replacements applied) and the P4-67 and P4-69 pins read it; no assignment
+            # names $p469CommentAbove (merged into it).
+            $p470Helpers = @(foreach ($p470Helper in @('p467CommentAbove', 'p469CommentAbove')) {
+                $p470IsHelper = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ceq $p470Helper
+                }
+                "$p470Helper $(@($p457Ast.FindAll($p470IsHelper, $true)).Count)"
+            }) -join '|'
+            $p470HelpersWant = 'p467CommentAbove 1|p469CommentAbove 0'
+            Assert ($p470Helpers -ceq $p470HelpersWant) "P4-70: comment-above helpers: '$p470Helpers' (want '$p470HelpersWant')"
+            # P4-70 self-test: the P4-69 phrase mutants replace each phrase inside the joined comment only (Mutate). A
+            # copy of the phrase planted elsewhere (a comment line after the first line of the assignment) is not read:
+            # the comment above still reads True and its mutant False.
+            $p470PhrasesGot = @(foreach ($p470Name in $p469Phrases.Keys) {
+                $p470Phrase = $p469Phrases[$p470Name]
+                $p470IsNamed = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ceq $p470Name
+                }
+                $p470At = @($p457Ast.FindAll($p470IsNamed, $true) | ForEach-Object { $_.Extent.StartOffset })
+                $p470CopyAt = if ($p470At.Count -eq 1) { $p451Script.Text.IndexOf("`n", $p470At[0]) } else { -1 }
+                if ($p470CopyAt -lt 0) { "$p470Name assigned $($p470At.Count)"; continue }
+                $p470Copied = Get-P451Parse $p451Script.Text.Insert($p470CopyAt, "`n# $p470Phrase (a planted copy)")
+                $p470Has = "$(& $p467CommentAbove $p470Copied $p470Name)".Contains($p470Phrase)
+                $p470Cut = "$(& $p467CommentAbove $p470Copied $p470Name @{ $p470Phrase = 'stated' })".Contains($p470Phrase)
+                "$p470Name $p470Has $p470Cut"
+            }) -join '|'
+            $p470PhrasesWant = 'heldBy True False|propertyOf True False'
+            $p470PhrasesOk = $p470PhrasesGot -ceq $p470PhrasesWant
+            Assert $p470PhrasesOk "P4-70 self-test: a phrase copy elsewhere: '$p470PhrasesGot' (want '$p470PhrasesWant')"
         } catch { $failures.Add("P4-68 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
