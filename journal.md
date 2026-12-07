@@ -3120,3 +3120,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay385
 - 2026-12-07T04:52:44Z lock taken (session_014pxpsQnVve7SyiPU49pagz relay385; was FREE, relay384 released 2026-12-07T04:27:00Z)
+- 2026-12-07T04:53:41Z picked P3-82 (phase 3), P7-85 (phase 7), P1-76 (phase 1) — oldest-touched (relay382 phases 3/7/1); P3-82 over P3-83, P7-85 over P7-86, P1-76 over P1-77/P1-78 (older); disjoint files (tests/cli/InternalErrorDelegationTests.cs P3-29 section; tests/packaging/test-package.ps1 header/P7 blocks + docs/contracts P7-39..P7-81 paragraph; tests/cli/RevitCommandDeadlineTests.cs header + ReflectionNearSummary parts). Heartbeat loop started first; workers spawned in one message.
