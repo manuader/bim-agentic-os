@@ -1221,7 +1221,7 @@ internal static class TwiceReadToolTests
                     if (inherited.Length > 0)
                         problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
                             + "P5-34 prefix: " + string.Join(" / ", inherited));
-                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants" };
+                    var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants", "p570Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(region, @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
