@@ -2992,6 +2992,83 @@ internal static class MinsertEzdxfTests
                 + " (lines " + WideAt(sourceLines, docAt, docTo, "") + ") planted " + docPlanted + "; P6-77 end decoys "
                 + p677Decoys + "; segment end decoys " + segDecoys + "; literal and comment uses read " + literalUses
                 + "; comments missing " + string.Join(" | ", p685ProseAbsent));
+            // P6-87 (P6-46..P6-85 pins only): width segment: every line of RunJustified from its head to the P6-60
+            // step-guard comment (the P6-44..P6-58 checks) is 125 columns at most, wrapped whitespace-only so no runtime
+            // string changes, except the listed lines: a line over 125 columns that holds one string literal with at most
+            // three characters of code around it (an array element, a label, a const value or a G call), which no
+            // whitespace-only wrap brings within 125 columns; they are pinned by count, and a planted wide code line, a
+            // planted wide line of two literals and a planted extra literal line are each seen in a copy of this file.
+            // P6-87: interpolated-verbatim reading: LiteralStarts counts a dollar at-sign quote start once, through the
+            // at-sign quote in it, and an interpolated raw literal through its three quotes, which its closing three quotes
+            // add to (planted in a copy: once, twice and twice on one line).
+            // P6-87: in-string quote reading: an ordinary string holds a quote only escaped, so three quotes in a row never
+            // stand inside one and a line holding escaped quotes in a string is not counted (planted in a copy); a
+            // verbatim string closing after a doubled quote is read as a raw start as well (planted, counted twice), a
+            // fail-closed reading that is stated, not fixed.
+            static bool OneLiteral(string line)
+            {
+                var t = line.Trim();
+                var open = t.IndexOf('"');
+                if (open < 0) return false;
+                var verbatim = open > 0 && t[open - 1] == '@';
+                var head = verbatim ? open - 1 : open;
+                var i = open + 1;
+                while (i < t.Length)
+                {
+                    if (!verbatim && t[i] == '\\') i += 2;
+                    else if (verbatim && t[i] == '"' && i + 1 < t.Length && t[i + 1] == '"') i += 2;
+                    else if (t[i] == '"') break;
+                    else i++;
+                }
+                return i < t.Length && head + (t.Length - i - 1) <= 3 && t.IndexOf('"', i + 1) < 0;
+            }
+            static string[] HeadLines(string[] lines)
+            {
+                var from = Array.FindIndex(lines,
+                    l => l.Trim() == "private static void RunJustified(Action<bool, string, string> c)");
+                var to = from < 0 ? -1 : Array.FindIndex(lines, from,
+                    l => l.Contains("// P6-60: the step refuses an empty " + "stale_prefix", StringComparison.Ordinal));
+                return from < 0 || to < from ? Array.Empty<string>() : lines[from..to];
+            }
+            static int WideCode(string[] lines) => lines.Count(l => l.Length > 125 && !OneLiteral(l));
+            static int Listed(string[] lines) => lines.Count(l => l.Length > 125 && OneLiteral(l));
+            var headLines = HeadLines(sourceLines);
+            var headAt = Array.IndexOf(sourceLines, headLines.FirstOrDefault() ?? "");
+            var wideHead = headLines.Length == 0 ? -1 : WideCode(headLines);
+            var listedHead = Listed(headLines);
+            var codePlant = HeadLines(Planted(sourceLines, headAt + 1, wideLine));
+            var twoPlant = HeadLines(Planted(sourceLines, headAt + 1,
+                "            c(true, \"" + new string('t', 120) + "\", \"\");"));
+            var literalPlant = HeadLines(Planted(sourceLines, headAt + 1,
+                "            \"" + new string('x', 120) + "\","));
+            var headPlanted = headAt >= 0 && WideCode(codePlant) == wideHead + 1 && Listed(codePlant) == listedHead
+                && WideCode(twoPlant) == wideHead + 1 && Listed(twoPlant) == listedHead
+                && WideCode(literalPlant) == wideHead && Listed(literalPlant) == listedHead + 1;
+            static int StartsIn(string[] lines, int at) =>
+                at < 0 ? -1 : LiteralStarts(lines[at..SegEnd(lines, at)]);
+            var startRead = StartsIn(sourceLines, segStart) == 0
+                && StartsIn(Planted(sourceLines, segStart, "            var d = $@\"x\";"), segStart) == 1
+                && StartsIn(Planted(sourceLines, segStart, "            var d = $\"\"\"", "x", "\"\"\";"), segStart) == 2
+                && StartsIn(Planted(sourceLines, segStart, "            var d = $$\"\"\"x\"\"\";"), segStart) == 2;
+            var inStringRead = StartsIn(Planted(sourceLines, segStart,
+                "            var d = \"a\\\"\\\"\\\"b\";"), segStart) == 0
+                && StartsIn(Planted(sourceLines, segStart, "            var d = @\"a\"\"\";"), segStart) == 2;
+            string[] p687Prose =
+            {
+                "P6-87 (P6-46..P6-85 pins only): width " + "segment: ", "P6-87: interpolated-verbatim " + "reading: ",
+                "P6-87: in-string quote " + "reading: ",
+            };
+            var p687ProseAbsent = p687Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(wideHead == 0 && listedHead == 30 && headPlanted && startRead && inStringRead && p687ProseAbsent.Count == 0,
+                "justified: generator: P6-87 the RunJustified lines above P6-60 are within 125 columns but 30 listed"
+                + " one-literal lines, a dollar at-sign quote start is counted, and escaped quotes in a string are not",
+                "P6-87 head lines over 125 columns " + wideHead.ToString(CultureInfo.InvariantCulture) + " (lines "
+                + string.Join(",", Enumerable.Range(Math.Max(headAt, 0), headLines.Length)
+                    .Where(n => sourceLines[n].Length > 125 && !OneLiteral(sourceLines[n]))
+                    .Select(n => (n + 1).ToString(CultureInfo.InvariantCulture))) + ") listed "
+                + listedHead.ToString(CultureInfo.InvariantCulture) + " planted " + headPlanted + "; literal starts read "
+                + startRead + "; in-string quotes read " + inStringRead + "; comments missing "
+                + string.Join(" | ", p687ProseAbsent));
         }
         catch (Exception error)
         {
