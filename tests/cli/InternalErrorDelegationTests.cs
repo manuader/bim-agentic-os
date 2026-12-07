@@ -993,8 +993,10 @@ internal static class InternalErrorDelegationTests
                 KeysAnchorComment(floorCopy).Text);
             selfTests++;
             // P3-78: the comment above the floor copy names its fallback's guard (checked here). P3-80: FloorCopyComment
-            // reads that comment, and the check fails on a copy of this file without the guard's text in its comment
-            // lines (self-test here).
+            // reads that comment. P3-82: the check fails on a copy of this file with only the comment line above the
+            // floor copy reworded (the other comment lines naming keysAt > sectionStart, this one included, kept;
+            // self-test here). FloorCopyComment and RunsCited are static and read planted copies, so each recomputes the
+            // section start with SectionBounds on the lines it is given instead of reusing sectionStart (fileLines').
             static string FloorCopyComment(string[] lines)
             {
                 var at = AnchorInSection(lines, "var floorCopy =");
@@ -1005,13 +1007,45 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the comment above the floor copy's [keysAt < 0] fallback names [keysAt > sectionStart] "
                     + "as its guard",
                 floorCopyComment);
-            var noGuardText = fileLines.Where(l => !(l.TrimStart().StartsWith("//", StringComparison.Ordinal)
-                && l.Contains("keysAt > sectionStart", StringComparison.Ordinal))).ToArray();
-            Check(noGuardText.Length < fileLines.Length && floorCopyComment.Contains("keysAt > sectionStart", StringComparison.Ordinal)
-                    && !FloorCopyComment(noGuardText).Contains("keysAt > sectionStart", StringComparison.Ordinal),
-                "P3-29 seam hygiene self-test: the floor-copy comment check fails on a copy of this file without "
-                    + "[keysAt > sectionStart] in its comment lines",
-                FloorCopyComment(noGuardText));
+            static bool GuardComment(string line) => line.TrimStart().StartsWith("//", StringComparison.Ordinal)
+                && line.Contains("keysAt > sectionStart", StringComparison.Ordinal);
+            var guardLine = AnchorInSection(fileLines, "var floorCopy =") - 1;
+            var rewordedGuard = fileLines.Select((l, i) => i == guardLine
+                ? l.Replace("keysAt > sectionStart", "KeysAnchor-after-start", StringComparison.Ordinal) : l).ToArray();
+            Check(guardLine > sectionStart && sectionStart >= 0 && GuardComment(fileLines[guardLine])
+                    && fileLines.Count(l => AtMarker(l, "var floorCopy =")) == 1 && fileLines.Count(GuardComment) > 1
+                    && rewordedGuard.Count(GuardComment) == fileLines.Count(GuardComment) - 1
+                    && floorCopyComment.Contains("keysAt > sectionStart", StringComparison.Ordinal)
+                    && !FloorCopyComment(rewordedGuard).Contains("keysAt > sectionStart", StringComparison.Ordinal),
+                "P3-29 seam hygiene self-test: the floor-copy comment check fails on a copy of this file with only the "
+                    + "comment line above the floor copy reworded (the other [keysAt > sectionStart] comment lines kept)",
+                fileLines.Count(GuardComment).ToString(CultureInfo.InvariantCulture) + " guard comment lines; "
+                    + FloorCopyComment(rewordedGuard));
+            selfTests++;
+            // P3-82: FloorCopyNote checks the comment above FloorCopyComment (its P3-82 plant and recomputation wording,
+            // not the P3-80 removal wording), with a stale-line self-test.
+            static (bool Ok, string Text) FloorCopyNote(string[] lines)
+            {
+                var at = AnchorInSection(lines, "static string FloorCopyComment(string[] lines)");
+                var text = at < 0 ? "" : CommentAbove(lines, at, SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start);
+                return (text.Contains("P3-82: the check fails on a copy of this file with only the comment line above the "
+                        + "floor copy reworded", StringComparison.Ordinal)
+                    && text.Contains("each recomputes the section start", StringComparison.Ordinal)
+                    && !text.Contains("without the guard's text in its comment lines", StringComparison.Ordinal), text);
+            }
+            var floorNote = FloorCopyNote(fileLines);
+            Check(floorNote.Ok,
+                "P3-29 seam hygiene: the comment above [static string FloorCopyComment(string[] lines)] states the P3-82 "
+                    + "one-line plant and the section-start recomputation, not the P3-80 removal wording",
+                floorNote.Text);
+            var staleFloorNote = AboveAnchor(fileLines, "static string FloorCopyComment(string[] lines)",
+                "// P3-80: the check fails on a copy of this file without the guard's text in its comment lines.");
+            Check(floorNote.Ok && staleFloorNote.Length == fileLines.Length + 1
+                    && fileLines.Count(l => AtMarker(l, "static string FloorCopyComment(string[] lines)")) == 1
+                    && !FloorCopyNote(staleFloorNote).Ok,
+                "P3-29 seam hygiene self-test: the FloorCopyComment comment check fails on a copy of this file with the "
+                    + "old P3-80 [without the guard's text in its comment lines] line planted above its declaration",
+                FloorCopyNote(staleFloorNote).Text);
             selfTests++;
             var rewordedKeys = AboveAnchor(fileLines, "const string KeysAnchor",
                 "// P3-68: sectionStart is defined here and shared, so WithPlantedLine plants KeysNote lines");
@@ -1200,6 +1234,7 @@ internal static class InternalErrorDelegationTests
             // reads the whole note again (self-tested below).
             // P3-78: P3-76 ran red 47527752917 and green 47529379334 (the CI runs of its red and green commits).
             // P3-80: P3-78 ran red 47600724134 and green 47602187569 (the CI runs of its red and green commits).
+            // P3-82: P3-80 ran red 47676102001 and green 47677726328 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1259,10 +1294,26 @@ internal static class InternalErrorDelegationTests
                     midTagReading);
                 selfTests++;
             }
+            // P3-82: a second 'P3-72: ' tag planted after the real P3-72 text on that text's own line: CountNoteSegment
+            // reads the real text up to the planted tag, so the phrase is cut and the wording check fails (self-test).
+            const string SameLineAnchor = "// P3-72: plus 1 never-accepted";
+            var sameLineAt = AnchorInSection(fileLines, SameLineAnchor);
+            var sameLineNote = CountNoteOf(fileLines.Select((l, i) => i == sameLineAt
+                ? l + " P3-72: a planted same-line tag: 9999." : l).ToArray()).Text;
+            var sameLineReading = CountNoteSegment(sameLineNote, "P3-72");
+            Check(sameLineAt > sectionStart && sectionStart >= 0 && fileLines.Count(l => AtMarker(l, SameLineAnchor)) == 1
+                    && sameLineNote.Contains(" P3-72: a planted same-line tag: 9999.", StringComparison.Ordinal)
+                    && sameLineReading == fileLines[sameLineAt].Trim().TrimStart('/').Trim()
+                    && NamesApart(countNote) && !NamesApart(sameLineNote),
+                "P3-29 seam hygiene self-test: CountNoteSegment on a count note with a second [P3-72: ] tag planted after "
+                    + "the real P3-72 text on its line reads that text up to the planted tag (the wording check fails)",
+                sameLineReading);
+            selfTests++;
             // P3-80: named limit WholeNoteSplitCallText: NamesApart's '1 SplitCallText' refusal reads the whole note, so
             // an honest later segment citing a SplitCallText self-test is refused too (planted, pinned here); narrowing it
-            // would undo the P3-78 whole-note self-test above.
-            var honestSplit = countNote + " P3-82: plus 1 SplitCallText self-test (a third split literal): 1267.";
+            // would undo the P3-78 whole-note self-test above. P3-82: the limit stays stated; its plant uses the neutral
+            // id P3-900, not a board id.
+            var honestSplit = countNote + " P3-900: plus 1 SplitCallText self-test (a third split literal): 1267.";
             Check(countProblem.Length == 0 && NamesApart(countNote) && !NamesApart(honestSplit),
                 "P3-29 seam hygiene self-test: named limit WholeNoteSplitCallText: the count-note wording check refuses an "
                     + "honest later segment citing [1 SplitCallText] (the stated limit)",
@@ -1289,10 +1340,14 @@ internal static class InternalErrorDelegationTests
                     + "[read in the note's P3-72 segment] line planted above [" + NamesApartCall + "]",
                 NamesApartComment(staleSegmentComment).Text);
             selfTests++;
-            // P3-80: RunsCited is the runs-note check (the note's line inside the section, after its start marker); it
-            // fails on a copy of this file without the note's line (self-tests here, one per runs note).
+            // P3-80: RunsCited is the runs-note check; it fails on a copy of this file without the note's line (self-tests
+            // here, one per runs note). P3-82: it reads a line starting with the note, inside the section after its start
+            // marker, so a note reworded with a wrong run id fails it, and so does an honest note citing the runs
+            // mid-line (named limit RunsLineStart; self-tests below). RunsCited recomputes the section start (see the
+            // comment above FloorCopyComment).
             const string RunsNote = "// P3-78: P3-76 ran red 47527752917 and green 47529379334";
             const string RunsNote78 = "// P3-80: P3-78 ran red 47600724134 and green 47602187569";
+            const string RunsNote80 = "// P3-82: P3-80 ran red 47676102001 and green 47677726328";
             static bool RunsCited(string[] lines, string note)
             {
                 var start = SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start;
@@ -1306,7 +1361,11 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the P3-29 notes cite P3-78's red run 47600724134 and green run 47602187569 (["
                     + RunsNote78 + "])",
                 AnchorInSection(fileLines, RunsNote78).ToString(CultureInfo.InvariantCulture));
-            foreach (var citedNote in new[] { RunsNote, RunsNote78 })
+            Check(RunsCited(fileLines, RunsNote80),
+                "P3-29 seam hygiene: the P3-29 notes cite P3-80's red run 47676102001 and green run 47677726328 (["
+                    + RunsNote80 + "])",
+                AnchorInSection(fileLines, RunsNote80).ToString(CultureInfo.InvariantCulture));
+            foreach (var citedNote in new[] { RunsNote, RunsNote78, RunsNote80 })
             {
                 var uncited = fileLines.Where(l => !AtMarker(l, citedNote)).ToArray();
                 Check(uncited.Length == fileLines.Length - 1 && !RunsCited(uncited, citedNote),
@@ -1314,6 +1373,46 @@ internal static class InternalErrorDelegationTests
                     (fileLines.Length - uncited.Length).ToString(CultureInfo.InvariantCulture) + " lines removed");
                 selfTests++;
             }
+            // P3-82: the P3-80 runs note reworded with a wrong run id fails RunsCited (caught), and so does an honest
+            // note whose cited text does not start its line (named limit RunsLineStart, pinned); self-tests here.
+            var runs80At = AnchorInSection(fileLines, RunsNote80);
+            foreach (var (reworded, why) in new[]
+            {
+                ("// P3-82: P3-80's runs were red 47676102002 and green 47677726328.", "a reworded note with a wrong red run id is caught"),
+                ("// P3-82: the runs: " + RunsNote80[10..] + ".", "named limit RunsLineStart: an honest note citing the runs mid-line is not read"),
+            })
+            {
+                var rewordedRuns = fileLines.Select((l, i) => i == runs80At ? "            " + reworded : l).ToArray();
+                Check(runs80At > sectionStart && sectionStart >= 0 && fileLines.Count(l => AtMarker(l, RunsNote80)) == 1
+                        && !RunsCited(rewordedRuns, RunsNote80),
+                    "P3-29 seam hygiene self-test: the runs-note check fails on a copy of this file with its [" + RunsNote80
+                        + "] line replaced by [" + reworded + "] (" + why + ")",
+                    AnchorInSection(rewordedRuns, RunsNote80).ToString(CultureInfo.InvariantCulture));
+                selfTests++;
+            }
+            // P3-82: RunsNotesComment checks the comment above the runs notes (its P3-82 line-start and recomputation
+            // wording, not the P3-80 parenthesis), with a stale-line self-test.
+            static (bool Ok, string Text) RunsNotesComment(string[] lines)
+            {
+                var at = AnchorInSection(lines, "const string RunsNote =");
+                var text = at < 0 ? "" : CommentAbove(lines, at, SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start);
+                return (text.Contains("P3-82: it reads a line starting with the note", StringComparison.Ordinal)
+                    && text.Contains("RunsCited recomputes the section start", StringComparison.Ordinal)
+                    && !text.Contains("(the note's line inside the section, after its start marker)", StringComparison.Ordinal), text);
+            }
+            var runsComment = RunsNotesComment(fileLines);
+            Check(runsComment.Ok,
+                "P3-29 seam hygiene: the comment above [const string RunsNote =] states RunsCited's line-start reading and "
+                    + "its section-start recomputation, not the P3-80 [(the note's line inside the section, ...)] wording",
+                runsComment.Text);
+            var staleRunsComment = AboveAnchor(fileLines, "const string RunsNote =",
+                "// P3-80: RunsCited is the runs-note check (the note's line inside the section, after its start marker).");
+            Check(runsComment.Ok && staleRunsComment.Length == fileLines.Length + 1
+                    && fileLines.Count(l => AtMarker(l, "const string RunsNote =")) == 1 && !RunsNotesComment(staleRunsComment).Ok,
+                "P3-29 seam hygiene self-test: the runs-notes comment check fails on a copy of this file with the old P3-80 "
+                    + "[(the note's line inside the section, after its start marker)] line planted above [const string RunsNote =]",
+                RunsNotesComment(staleRunsComment).Text);
+            selfTests++;
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
                 "P3-29 seam hygiene: named limit AnnotationCap: every plantedByRow row pins at most " + AnnotationCap.ToString(CultureInfo.InvariantCulture)
                     + " labels (one step's error annotations) and the largest row pins 8",
@@ -1403,6 +1502,7 @@ internal static class InternalErrorDelegationTests
             // P3-78: plus 1 foreach and 1 multi-line for walk, 1 stale while-loop wording, 1 later-segment split-call and
             // 1 second-P3-72-tag count-note self-tests: 1259. P3-80: plus 2 runs-note, 1 floor-copy comment, 1 stale
             // segment comment, 1 later-segment SplitCallText limit and 2 mid-note second-tag self-tests: 1266.
+            // P3-82: plus 1 runs-note, 2 reworded runs-note, 2 stale-comment and 1 same-line second-tag self-tests: 1272.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1530,7 +1630,7 @@ internal static class InternalErrorDelegationTests
                 selfTests++;
             }
             Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
-                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 && selfTests == 1266,
+                    + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 1 + 2 + 2 + 1 && selfTests == 1272,
                 "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
