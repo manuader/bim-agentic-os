@@ -6037,7 +6037,9 @@ static class MirrorDriftLoopChecks
             "stated=" + MacBool(boundStated) + " read=[" + string.Join(",", boundRead) + "]");
 
         // P2-77: the P2-75 and P2-76 sentences later rows flipped are reworded (above MacWideHeldNames,
-        // MacStaleTagNames and MacNameLiterals): no block holds one of them; planted, the old sentences are each found.
+        // MacStaleTagNames and MacNameLiterals): no block holds one of them. Planted, each old sentence is put back
+        // into a copy of this file's own block above its signature (two of them wrapped across two comment lines) and
+        // read as the live pin reads it (MacCommentAbove, MacCommentText): each is found.
         var flippedSentences = new[]
         {
             ("held", "so MacWideNames reads it too"), ("join", "Stated limits, planted: a char literal is code, dropped"),
@@ -6048,11 +6050,29 @@ static class MirrorDriftLoopChecks
         string[] Flipped(Func<string, string> block) => flippedSentences
             .Where(x => block(x.Item1).Contains(x.Item2, StringComparison.Ordinal)).Select(x => x.Item2).ToArray();
         var flippedLeft = Flipped(x => x == "held" ? heldAbove : x == "join" ? joinAbove : literalsAbove);
-        var flippedPlanted = Flipped(x => string.Join(" ", flippedSentences.Select(y => y.Item2)));
-        check(flippedLeft.Length == 0 && flippedPlanted.Length == flippedSentences.Length,
+        var flippedLf = raw.Replace("\r\n", "\n");
+        string PlantAbove(string signature, string comment) => raw;
+        var flippedHeld = "static (int Wide, int Read) MacWideHeld" + "Names(";
+        var flippedJoin = "static string[] MacStale" + "TagNames(";
+        var flippedLiterals = "static string MacName" + "Literals(";
+        var flippedPlants = new[]
+        {
+            ("held", flippedHeld, "    // P2-75: a wrapped name line opens with its quote, so MacWideNames reads it too.\n"),
+            ("join", flippedJoin, "    // (planted). Stated limits, planted: a char literal is code, dropped, so...\n"),
+            ("join", flippedJoin, "    // as stale; a multi-line raw continuation ('+ \"\"\"' closing on a\n"
+                + "    // later line) adds no text, its text lines lying in a raw string.\n"),
+            ("join", flippedJoin, "    // read as C# reads them. Stated: an\n"
+                + "    // interpolated one ('$\"\"\"' or '$@\"') adds no text.\n"),
+            ("literals", flippedLiterals, "    // P2-75: a char literal is skipped (MacCharLiteralEnd); a regular one...\n"),
+        };
+        var flippedFound = flippedPlants
+            .Select(x => (Key: x.Item1, Block: MacCommentText(MacCommentAbove(PlantAbove(x.Item2, x.Item3), x.Item2))))
+            .Select(x => string.Join(" ; ", Flipped(y => y == x.Key ? x.Block : ""))).ToArray();
+        check(flippedLeft.Length == 0
+            && flippedFound.SequenceEqual(flippedSentences.Select(x => x.Item2), StringComparer.Ordinal),
             "static pin (P2-77): the flipped P2-75 and P2-76 sentences above MacWideHeldNames, MacStaleTagNames and"
-            + " MacNameLiterals are reworded; planted, each old sentence is found",
-            "left=[" + string.Join("] [", flippedLeft) + "] planted=" + MacNumber(flippedPlanted.Length));
+            + " MacNameLiterals are reworded; planted back into this file's blocks, each old sentence is found",
+            "left=[" + string.Join("] [", flippedLeft) + "] planted=[" + string.Join("] [", flippedFound) + "]");
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
