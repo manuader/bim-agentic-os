@@ -2579,7 +2579,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '5FC475299620E1AA6A3A5B44BC29AC3C42315AF27BF6E3E1752D70F96A2C6E6E'; $p751ParagraphLength = 18433
+                    $p751ParagraphSha = '864C1149A7AA80637899E5AB504ECB5136CE3448F667070143568DC34B0C262A'; $p751ParagraphLength = 19674
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2593,7 +2593,7 @@ try {
                     # P7-77: that guard is Get-P777ParagraphName, self-tested below on a planted one-id and two-id list.
                     $p777Paragraph = Get-P777ParagraphName $p751HeaderIds $p768ParagraphPrefix
                     $p770CitedId = $p777Paragraph.Cited
-                    Assert ($null -eq $p777Paragraph.Failure) "$($p777Paragraph.Failure)"
+                    Assert ($null -eq $p777Paragraph.Failure) "P7-77: the paragraph-name guard of the contract paragraph fails: $($p777Paragraph.Failure)"
                     $p765ParagraphName = $p777Paragraph.Name
                     # P7-77 self-test: the call-site guard on a planted one-id list gives the named P7-75 failure and the
                     # '?' name; a planted two-id list gives no failure and the name of its first id.
