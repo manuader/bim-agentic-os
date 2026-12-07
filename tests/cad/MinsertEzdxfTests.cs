@@ -2804,6 +2804,79 @@ internal static class MinsertEzdxfTests
                 + " planted " + plantEnd.ToString(CultureInfo.InvariantCulture) + " old "
                 + oldPlantEnd.ToString(CultureInfo.InvariantCulture) + "); name read " + nameRead + "; comments missing "
                 + string.Join(" | ", p683ProseAbsent));
+            // P6-85 (P6-60..P6-83 pins only): width segment: every line from the P6-60 step-guard comment to the P6-71
+            // code-lines rule comment (the P6-60..P6-69 pins) is 125 columns at most, the P6-83 listed BodyWords pattern
+            // line aside (it lies in that range, once), and so is every line from the P6-69 DocText comment to the P6-50
+            // header prose line (the DocEnd lines under the P6-71 docstring start rule, DocEnd wrapped before its ?);
+            // each count is planted with a wide line.
+            // P6-85: literal decoy reading: P677End and the width segment end read lines, not C# tokens: a decoy of the
+            // end text on a one-line string literal is not read (its line ends with the closing quote, or does not trim to
+            // the catch line), while a decoy line inside a multi-line verbatim or raw literal would be read as the end
+            // (planted, a stated limit), so the code lines each count reads are pinned to hold no verbatim or raw literal
+            // start (an at-sign quote or three quotes), and a planted one is seen.
+            // P6-85: name-use reading: NameUses reads the name inside a string literal and in a trailing // comment on a
+            // code line (CodeLines keeps both), so either use fails the P6-81 removal pin (planted, fail-closed).
+            static int LiteralStarts(IEnumerable<string> lines)
+            {
+                var code = CodeLines(string.Join("\n", lines));
+                return Occurs(code, "@\"") + Occurs(code, "@$\"") + Occurs(code, "\"\"\"");
+            }
+            static int SegEnd(string[] lines, int from) => from < 0 ? -1 : Array.FindIndex(lines, from,
+                l => l.Trim() == "catch (Exception " + "error)");
+            static string[] Planted(string[] lines, int after, params string[] plant) =>
+                after < 0 ? Array.Empty<string>()
+                    : lines.Take(after + 1).Concat(plant).Concat(lines.Skip(after + 1)).ToArray();
+            static string WideAt(string[] lines, int from, int to, string except) => from < 0 || to < from ? "-"
+                : string.Join(",", Enumerable.Range(from, to - from).Where(i => lines[i].Length > 125 && lines[i] != except)
+                    .Select(i => (i + 1).ToString(CultureInfo.InvariantCulture)));
+            var p660At = Array.FindIndex(sourceLines,
+                l => l.Contains("// P6-60: the step refuses an empty " + "stale_prefix", StringComparison.Ordinal));
+            var p660Range = p660At < 0 || segStart < p660At ? Array.Empty<string>() : sourceLines[p660At..segStart];
+            var patternOnce = patternLine.Length > 125 && p660Range.Count(l => l == patternLine) == 1;
+            var p660Lines = p660Range.Where(l => l != patternLine).ToArray();
+            var wideP660 = p660Lines.Length == 0 ? -1 : Wide(p660Lines);
+            var p660Planted = Wide(p660Lines.Append(wideLine)) == wideP660 + 1;
+            var docAt = Array.FindIndex(sourceLines,
+                l => l.Contains("// P6-69: the docstring is read through " + "DocText", StringComparison.Ordinal));
+            var docTo = docAt < 0 ? -1 : Array.FindIndex(sourceLines, docAt,
+                l => l.Trim() == "var headerProse = Prose(header.Split('\\n'));");
+            var docLines = docAt < 0 || docTo < docAt ? Array.Empty<string>() : sourceLines[docAt..docTo];
+            var wideDoc = docLines.Length == 0 ? -1 : Wide(docLines);
+            var docPlanted = Wide(docLines.Append(wideLine)) == wideDoc + 1
+                && docLines.Count(l => l.TrimStart()
+                    .StartsWith("static int DocEnd(string gen) =>", StringComparison.Ordinal)) == 1;
+            var endText = "p677ProseAbsent" + "));";
+            var verbatimOpen = "            var d = @\"";
+            var oneLineEnd = Planted(sourceLines, p677At, "            var d = \"" + endText + "\";");
+            var verbatimEnd = Planted(sourceLines, p677At, verbatimOpen, endText, "\";");
+            var p677Lines = p677At < 0 || p677End < p677At ? Array.Empty<string>() : sourceLines[p677At..(p677End + 1)];
+            var p677Decoys = p677Lines.Length > 0 && LiteralStarts(p677Lines) == 0
+                && P677End(oneLineEnd, p677At) == p677End + 1 && P677End(verbatimEnd, p677At) == p677At + 2
+                && LiteralStarts(verbatimEnd[p677At..(P677End(verbatimEnd, p677At) + 1)]) == 1;
+            var catchText = "        catch (Exception " + "error)";
+            var oneLineCatch = Planted(sourceLines, segStart, "            var d = \"" + catchText.Trim() + "\";");
+            var verbatimCatch = Planted(sourceLines, segStart, verbatimOpen, catchText, "\";");
+            var segDecoys = SegEnd(sourceLines, segStart) == segEnd && LiteralStarts(segment) == 0
+                && SegEnd(oneLineCatch, segStart) == segEnd + 1 && SegEnd(verbatimCatch, segStart) == segStart + 2
+                && LiteralStarts(verbatimCatch[segStart..SegEnd(verbatimCatch, segStart)]) == 1;
+            var literalUses = NameUses(source + "\n            var s = \"" + keptName + "\";\n", keptName) == 1
+                && NameUses(source + "\n            x(); // " + keptName + "\n", keptName) == 1;
+            string[] p685Prose =
+            {
+                "P6-85 (P6-60..P6-83 pins only): width " + "segment: ", "P6-85: literal decoy " + "reading: ",
+                "P6-85: name-use " + "reading: ",
+            };
+            var p685ProseAbsent = p685Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(wideP660 == 0 && p660Planted && patternOnce && wideDoc == 0 && docPlanted && p677Decoys && segDecoys
+                && literalUses && p685ProseAbsent.Count == 0,
+                "justified: generator: P6-85 the P6-60..P6-69 and DocEnd lines are within 125 columns, end-text decoys"
+                + " in string literals are read as stated, and NameUses reads literal and trailing-comment uses",
+                "P6-85 P6-60..P6-69 lines over 125 columns " + wideP660.ToString(CultureInfo.InvariantCulture) + " (lines "
+                + WideAt(sourceLines, p660At, segStart, patternLine) + ") planted " + p660Planted + " pattern once "
+                + patternOnce + "; DocEnd lines over 125 columns " + wideDoc.ToString(CultureInfo.InvariantCulture)
+                + " (lines " + WideAt(sourceLines, docAt, docTo, "") + ") planted " + docPlanted + "; P6-77 end decoys "
+                + p677Decoys + "; segment end decoys " + segDecoys + "; literal and comment uses read " + literalUses
+                + "; comments missing " + string.Join(" | ", p685ProseAbsent));
         }
         catch (Exception error)
         {
