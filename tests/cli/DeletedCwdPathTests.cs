@@ -892,6 +892,7 @@ internal static class DeletedCwdPathTests
         PlaceholderWiring99(root, Check);
         PlaceholderWiring101(root, Check);
         PlaceholderWiring103(root, Check);
+        PlaceholderWiring105(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1188,14 +1189,14 @@ internal static class DeletedCwdPathTests
             "PlaceholderWiring81", "PlaceholderWiring83", "PlaceholderWiring85", "PlaceholderWiring87",
             "PlaceholderWiring89", "PlaceholderWiring91", "PlaceholderWiring93",
             "PlaceholderWiring95", "PlaceholderWiring97", "PlaceholderWiring99", "PlaceholderWiring101",
-            "PlaceholderWiring103" };
+            "PlaceholderWiring103", "PlaceholderWiring105" };
         var own = readers.Where(reader => SelfBody57(source, reader) is var body && (body.Length == 0 || !body.Contains("SelfSource57(root, Check", StringComparison.Ordinal)
             || body.Contains("File.Read" + "AllText(", StringComparison.Ordinal))).ToArray();
         Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57, "
             + "PlaceholderWiring71, PlaceholderWiring77, PlaceholderWiring79, PlaceholderWiring81, PlaceholderWiring83, "
             + "PlaceholderWiring85, PlaceholderWiring87, PlaceholderWiring89, PlaceholderWiring91, PlaceholderWiring93 and "
             + "PlaceholderWiring95, PlaceholderWiring97, PlaceholderWiring99 and PlaceholderWiring101 and "
-            + "PlaceholderWiring103 read this file through SelfSource57 only"),
+            + "PlaceholderWiring103 and PlaceholderWiring105 read this file through SelfSource57 only"),
             string.Join(", ", own));
         var path = "\"tests\", \"cli\", \"Deleted" + "CwdPathTests.cs\"";
         var built = System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(path)).Count;
@@ -1904,11 +1905,12 @@ internal static class DeletedCwdPathTests
     // P10-99: extended to the P10-97 paragraph (planted in PlaceholderWiring99).
     // P10-101: extended to the P10-99 paragraph (planted in PlaceholderWiring101).
     // P10-103: extended to the P10-101 paragraph (planted in PlaceholderWiring103).
+    // P10-105: extended to the P10-103 paragraph (planted in PlaceholderWiring105).
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
-            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101" };
+            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -2180,8 +2182,9 @@ internal static class DeletedCwdPathTests
     // has one refused misnamed header plant, so PlaceholderWiring97 counts those plants from this list.
     // P10-101: extended to the P10-101 line.
     // P10-103: extended to the P10-103 line.
+    // P10-105: extended to the P10-105 line.
     static readonly string[] HeaderSteps99 =
-        { "75", "77", "79", "81", "83", "85", "87", "89", "91", "93", "95", "97", "99", "101", "103" };
+        { "75", "77", "79", "81", "83", "85", "87", "89", "91", "93", "95", "97", "99", "101", "103", "105" };
 
     // P10-87: the code that builds the mutant a PlaceholderWiringProblem71 header line describes right before a
     // '(planted in <method>': a Contract47 body without the P10-NN refusal for 'extended to the P10-NN paragraph', the
@@ -2859,6 +2862,9 @@ internal static class DeletedCwdPathTests
     // SelfBody57 is its void-only wrapper (Readers101). P10-103: lowercase modifiers after static (static async
     // Task<int>) and a generic method name (Name<T>, balanced angle brackets) are read, for SelfBody57 too (planted in
     // PlaceholderWiring103); stated limit: a where clause after the parameter list is not read (planted, not found).
+    // P10-105: a lowercase return type after static (static int, static unsafe string) is read as the return type: the
+    // modifier group is lazy and backtracks, so it does not keep the type (planted in PlaceholderWiring105, pinned;
+    // SelfBody57 reads neither), and a where clause on the next line is not read either (planted, read as empty).
     static string SelfBody99(string source, string declaration) => SelfBody99(source, declaration, ReturnType101);
 
     // P10-101: the one body reader, shared by SelfBody57 (returnType "void") and SelfBody99 (ReturnType101): returnType
@@ -3013,11 +3019,17 @@ internal static class DeletedCwdPathTests
     // P10-103: a body read is BlockEnd45(<text>, <m>.Index + <m>.Length - 1) under any names and spacing, line breaks
     // included (a renamed and a reformatted copy are planted in PlaceholderWiring103); the FilterProblem41 read is not
     // counted (it reads PathProblem in the MCP tool files for brace scoping and cuts no body).
+    // P10-105: the FilterProblem41 read is excluded by its exact text, once, so a body read copied into FilterProblem41
+    // and a copy of that exact text elsewhere are counted (planted in PlaceholderWiring105). Stated limit: a cut whose
+    // open brace index is kept in a variable first (an IndexOf('{') cut, or the RestoreWiringProblem47 open) is not read
+    // (planted, not found).
     static string? Readers101(string source)
     {
         const string read = @"BlockEnd45\(\s*\w+\s*,\s*(\w+)\.Index\s*\+\s*\1\.Length\s*-\s*1\s*\)";
-        var copies = System.Text.RegularExpressions.Regex.Matches(source, read).Count
-            - System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "FilterProblem41"), read).Count;
+        const string Filter = "BlockEnd45(source, declaration.Index" + " + declaration.Length - 1)";
+        var excluded = System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "FilterProblem41"), read)
+            .Any(m => m.Value == Filter) ? 1 : 0;
+        var copies = System.Text.RegularExpressions.Regex.Matches(source, read).Count - excluded;
         var in99 = System.Text.RegularExpressions.Regex.Matches(SelfBody99(source, "SelfBody99"), read).Count;
         var wrapper = source.Contains("\n    static string SelfBody57(string source, string declaration) => "
             + "SelfBody99(source, declaration, " + Q + "void" + Q + ");\n", StringComparison.Ordinal);
@@ -3028,33 +3040,18 @@ internal static class DeletedCwdPathTests
     }
 
     // P10-101: the lengths of the lines (code and comments) over 125 columns in what P10-99 and P10-101 added, each read
-    // from the first line of its header comment through its end: HeaderSteps99, ReturnType101, SelfBody99 (both
-    // overloads), WindowCode99, Removed99, PlaceholderWiring99, Readers101, Wide101 and PlaceholderWiring101, plus the
-    // Contract47 lines from its P10-99 comment to the end of its body; or the members not found. Stated reach: other
-    // code lines of the file are not read (Wide95 reads the P10_41 comment lines only). P10-103: stated: the member list
-    // is hand-kept: a member added later is read only once listed here (planted in PlaceholderWiring103).
+    // from the first line of its header comment through its end, plus the Contract47 lines from its P10-99 comment to
+    // the end of its body; or what is not found. Stated reach: other code lines of the file are not read (Wide95 reads
+    // the P10_41 comment lines only). P10-103 stated the member list as hand-kept, so a later member went unread.
+    // P10-105: the members are derived through Tagged105 (each member whose header starts with a P10-NN line, NN of 99
+    // or more), so PlaceholderWiring103 and every later tagged member are read (planted in PlaceholderWiring105); stated
+    // reach: a member whose header starts with an earlier tag is not read (planted, not found).
     static string[] Wide101(string source)
     {
-        var lines = new List<string>();
+        var tagged = Tagged105(source);
+        var lines = tagged.SelectMany(member => member.Lines).ToList();
         var missing = new List<string>();
-        var members = new (string Declaration, string Name)[]
-        {
-            ("static readonly string[] HeaderSteps99", ""), ("const string ReturnType101", ""),
-            ("static string SelfBody99(", "SelfBody99"), ("static string[] WindowCode99(", "WindowCode99"),
-            ("static string? Removed99(", "Removed99"), ("static void PlaceholderWiring99(", "PlaceholderWiring99"),
-            ("static string? Readers101(", "Readers101"), ("static string[] Wide101(", "Wide101"),
-            ("static void PlaceholderWiring101(", "PlaceholderWiring101"),
-        };
-        foreach (var (declaration, name) in members)
-        {
-            _ = Header55(source, declaration, out var at);
-            var body = name.Length == 0 || at < 0 ? "" : SelfBody99(source, name);
-            var bodyAt = body.Length == 0 ? -1 : source.IndexOf(body, at, StringComparison.Ordinal);
-            var semicolon = at < 0 ? -1 : source.IndexOf(";\n", at + 1, StringComparison.Ordinal);
-            var end = name.Length == 0 ? (semicolon < 0 ? -1 : semicolon + 1) : bodyAt < 0 ? -1 : bodyAt + body.Length;
-            if (at < 0 || end < 0) missing.Add(declaration);
-            else lines.AddRange(source[at..end].Split('\n'));
-        }
+        if (tagged.Length == 0) missing.Add("a member tagged P10-99 or later");
         var contract = SelfBody57(source, "Contract47").Split('\n');
         var from = Array.FindIndex(contract,
             line => line.TrimStart().StartsWith("// P10-99: the P10-97 paragraph cites", StringComparison.Ordinal));
@@ -3208,17 +3205,120 @@ internal static class DeletedCwdPathTests
             && spacedRun != source && Removed99(SelfBody57(spacedRun, "PlaceholderWiring91")) is not null,
             Label("Removed99 collapses doubled spaces: a planted doubled-space phrase reads, a second such run is refused"),
             spaced == w91 || spacedRun == source ? "not planted" : Removed99(spaced) ?? "second run accepted");
-        // The Wide101 member list is hand-kept (stated in its header): a 126-column line here is not read (planted).
-        var kept = Header55(source, "static string[] Wide101(");
-        var unread = InBody("PlaceholderWiring103", "        _ = " + Q + new string('x', 111) + Q + ";");
-        Check(unread != source && Wide101(unread).SequenceEqual(Wide101(source), StringComparer.Ordinal)
-            && kept.Contains("the member list is hand-kept: a member added later is read only once listed",
-                StringComparison.Ordinal),
-            Label("stated: the Wide101 member list is hand-kept (a planted 126-column PlaceholderWiring103 line is unread)"),
-            unread == source ? "not planted" : string.Join(", ", Wide101(unread)));
+        // P10-105: the hand-kept Wide101 member list check is gone: Wide101 derives its members through Tagged105, so
+        // a 126-column line planted here is read (pinned in PlaceholderWiring105).
         var p41 = SelfBody57(source, "P10_41");
         Check(p41.Contains("PlaceholderWiring103(root, Check);", StringComparison.Ordinal),
             Label("PlaceholderWiring103 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
+    }
+
+    // P10-105: the class-level members whose header comment starts with a '// P10-NN:' line, NN of 99 or more (what
+    // P10-99 and later steps added), each as its name (the first 'Name(' or 'Name =' on its declaration line) and its
+    // lines, from that first header line through the line before the blank line that precedes the next class-level
+    // line (or the class end). Wide101 reads them, so a member added later is read once its header is tagged.
+    static (string Name, string[] Lines)[] Tagged105(string source)
+    {
+        var all = source.Split('\n');
+        var members = new List<(string Name, string[] Lines)>();
+        for (var i = 1; i < all.Length; i++)
+        {
+            var tag = System.Text.RegularExpressions.Regex.Match(all[i], @"^    // P10-(\d+):");
+            if (all[i - 1].Length > 0 || !tag.Success || int.Parse(tag.Groups[1].Value, CultureInfo.InvariantCulture) < 99)
+                continue;
+            var end = i + 1;
+            while (end < all.Length && !all[end].StartsWith('}') && !(all[end].Length == 0 && end + 1 < all.Length
+                && System.Text.RegularExpressions.Regex.IsMatch(all[end + 1], @"^    \S")))
+                end++;
+            var lines = all[i..end];
+            var declaration = lines.FirstOrDefault(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
+            var name = System.Text.RegularExpressions.Regex.Match(declaration ?? "", @"(\w+)(?:<[^>\n]*>)?\(|(\w+)\s*=");
+            members.Add((name.Groups[1].Success ? name.Groups[1].Value : name.Groups[2].Value, lines));
+        }
+        return members.ToArray();
+    }
+
+    // P10-105: source pins over this file's placeholder wiring (read through SelfSource57, SelfBody57 and SelfBody99): the
+    // refusal list covers the P10-103 paragraph, Wide101 reads the members tagged P10-99 or later (Tagged105) and the
+    // P10-103 Contract47 lines, Readers101 excludes the FilterProblem41 read by its exact text and states an IndexOf
+    // cut, SelfBody99's reading of a lowercase return type is pinned, and a where clause on the next line is stated;
+    // each with a plant.
+    static void PlaceholderWiring105(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-105 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring105")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        var unlisted = contract.Replace(" && !BoardPlaceholder69(p103),", ",", StringComparison.Ordinal);
+        Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,
+            Label("PlaceholderWiringProblem71 covers the P10-103 paragraph: a Contract47 body without it is refused"),
+            unlisted == contract ? "not planted" : "accepted");
+        var misnamed = source.Replace("extended to the P10-103 paragraph (planted in PlaceholderWiring" + "105)",
+            "extended to the P10-103 paragraph (planted in PlaceholderWiring" + "103)", StringComparison.Ordinal);
+        Check(misnamed != source && HeaderProblem81(misnamed) != HeaderProblem81(source),
+            Label("the header P10-105 line is covered: naming PlaceholderWiring103 for the P10-103 plant is refused"),
+            misnamed == source ? "not planted" : "accepted");
+        string InBody(string name, string text) => SelfBody57(source, name) is { Length: > 0 } body
+            ? source.Replace(body, "{\n" + text + body[1..], StringComparison.Ordinal) : source;
+        var wideLine = "        _ = " + Q + new string('x', 111) + Q + ";";
+        // Wide101 reads the members tagged P10-99 or later, PlaceholderWiring103 and this one among them, and the
+        // Contract47 lines from its P10-99 comment on, the P10-103 ones among them (a 126-column line planted in each).
+        var tagged = Tagged105(source).Select(member => member.Name).ToArray();
+        var named = new[] { "HeaderSteps99", "ReturnType101", "SelfBody99", "WindowCode99", "Removed99",
+            "PlaceholderWiring99", "Readers101", "Wide101", "PlaceholderWiring101", "PlaceholderWiring103", "Tagged105",
+            "PlaceholderWiring105" };
+        var in103 = InBody("PlaceholderWiring103", wideLine);
+        var last = contract.LastIndexOf('\n');
+        var inContract = last < 0 ? source
+            : source.Replace(contract, contract[..last] + "\n" + wideLine + contract[last..], StringComparison.Ordinal);
+        Check(named.All(name => tagged.Contains(name, StringComparer.Ordinal)) && in103 != source && inContract != source
+            && Wide101(in103).Contains("126", StringComparer.Ordinal)
+            && Wide101(inContract).Contains("126", StringComparer.Ordinal),
+            Label("Wide101 reads the tagged members and the P10-103 Contract47 lines: a planted 126-column line is found"),
+            "tagged: " + string.Join(", ", tagged) + "; in PlaceholderWiring103: " + string.Join(", ", Wide101(in103))
+                + "; in Contract47: " + string.Join(", ", Wide101(inContract)));
+        // Stated reach: a member whose header starts with an earlier tag is not read (planted in PlaceholderWiring97).
+        var reach = Header55(source, "static string[] Wide101(");
+        var older = InBody("PlaceholderWiring97", wideLine);
+        Check(older != source && Wide101(older).SequenceEqual(Wide101(source), StringComparer.Ordinal)
+            && reach.Contains("a member whose header starts with an earlier tag is not read", StringComparison.Ordinal),
+            Label("stated reach: a planted 126-column line in PlaceholderWiring97 (tagged P10-97) is not read by Wide101"),
+            older == source ? "not planted" : string.Join(", ", Wide101(older)));
+        // Readers101 excludes the FilterProblem41 read by its exact text, once: a body read copied into FilterProblem41
+        // and a copy of the exact text elsewhere are counted (planted).
+        var f41 = SelfBody99(source, "FilterProblem41");
+        var inFilter = f41.Length == 0 ? source : source.Replace(f41,
+            "{\n        _ = BlockEnd45(source, match.Index" + " + match.Length - 1);" + f41[1..], StringComparison.Ordinal);
+        var exact = source + "\n    static int Exact105(string source, System.Text.RegularExpressions.Match declaration) => "
+            + "BlockEnd45(source, declaration.Index" + " + declaration.Length - 1);\n";
+        Check(inFilter != source && Readers101(inFilter) is not null && Readers101(exact) is not null,
+            Label("Readers101 counts a planted body read inside FilterProblem41 and an exact-text copy outside it"),
+            inFilter == source ? "not planted" : "inside: " + (Readers101(inFilter) ?? "accepted") + "; outside: "
+                + (Readers101(exact) ?? "accepted"));
+        // Stated limit: a cut whose open brace index is kept in a variable first is not read by Readers101 (planted).
+        var cut = source + "\n    static string Cut105(string source)\n    {\n        var open = source.IndexOf('{');\n"
+            + "        return source[open..(BlockEnd45(source, open) + 1)];\n    }\n";
+        var readers = Header55(source, "static string? Readers101(");
+        Check(Readers101(cut) == Readers101(source) && readers.Contains(
+                "an IndexOf('{') cut, or the RestoreWiringProblem47 open) is not read", StringComparison.Ordinal),
+            Label("stated limit: a planted IndexOf('{') and BlockEnd45 cut is not read by Readers101 (Readers101 header)"),
+            Readers101(cut) ?? "accepted");
+        // SelfBody99 reads a lowercase return type after static, with or without a modifier, and SelfBody57 reads
+        // neither; a where clause on the next line is not read either (stated in the SelfBody99 header); all planted.
+        var returned = "{\n        return 0;\n    }";
+        var lower = source + "\n    static int Lower105(string source)\n    " + returned
+            + "\n    static unsafe string Unsafe105(string source)\n    " + returned
+            + "\n    static string WhereNext105<T>(string source)\n        where T : class\n    " + returned + "\n";
+        Check(SelfBody99(lower, "Lower105") == returned && SelfBody99(lower, "Unsafe105") == returned
+            && SelfBody57(lower, "Lower105").Length == 0 && SelfBody57(lower, "Unsafe105").Length == 0,
+            Label("SelfBody99 reads a planted static int and static unsafe string method; SelfBody57 reads neither"),
+            "int: '" + SelfBody99(lower, "Lower105") + "', unsafe string: '" + SelfBody99(lower, "Unsafe105") + "'");
+        var limit = Header55(source, "static string SelfBody99(string source, string declaration) =>");
+        Check(SelfBody99(lower, "WhereNext105").Length == 0
+            && limit.Contains("a where clause on the next line is not read either", StringComparison.Ordinal),
+            Label("stated limit: a planted where clause on the next line is not read (SelfBody99 header)"),
+            limit.Length == 0 ? "SelfBody99 header not found" : SelfBody99(lower, "WhereNext105"));
+        var p41 = SelfBody57(source, "P10_41");
+        Check(p41.Contains("PlaceholderWiring105(root, Check);", StringComparison.Ordinal),
+            Label("PlaceholderWiring105 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
 
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites
@@ -3262,12 +3362,12 @@ internal static class DeletedCwdPathTests
         // adds P10-69; P10-71 adds P10-71; P10-73 adds P10-73; P10-75 adds P10-75; P10-77 adds P10-77; P10-79 adds P10-79;
         // P10-81 adds P10-81; P10-83 adds P10-83; P10-85 adds P10-85; P10-87 adds P10-87; P10-89 adds P10-89; P10-91 adds
         // P10-91; P10-93 adds P10-93; P10-95 adds P10-95; P10-97 adds P10-97; P10-99 adds P10-99;
-        // P10-101 adds P10-101; P10-103 adds P10-103).
+        // P10-101 adds P10-101; P10-103 adds P10-103; P10-105 adds P10-105).
         Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, "
             + "P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, "
-            + "P10-81, P10-83, P10-85, P10-87, P10-89, P10-91, P10-93, P10-95, P10-97, P10-99, P10-101, P10-103)",
-            StringComparison.Ordinal),
-            "P10-103 contract: the section heading lists P10-47 through P10-103",
+            + "P10-81, P10-83, P10-85, P10-87, P10-89, P10-91, P10-93, P10-95, P10-97, P10-99, P10-101, P10-103, "
+            + "P10-105)", StringComparison.Ordinal),
+            "P10-105 contract: the section heading lists P10-47 through P10-105",
             section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
@@ -3608,6 +3708,25 @@ internal static class DeletedCwdPathTests
                 + "renamed body reads, the string-literal slice, the doubled spaces and the hand-kept Wide101 list, and "
                 + "cites its red",
             section.Length == 0 ? "section not found" : p103.Length == 0 ? "P10-103 paragraph not found" : p103);
+        // P10-105: the P10-103 paragraph cites its green run (no board placeholder in any case or wording;
+        // PlaceholderWiringProblem71 covers it).
+        Check(p103.Contains("green 47690430582", StringComparison.Ordinal) && !BoardPlaceholder69(p103),
+            "P10-105 contract: the P10-103 paragraph cites green 47690430582, not the board placeholder (any case or "
+                + "wording)",
+            section.Length == 0 ? "section not found" : p103.Length == 0 ? "P10-103 paragraph not found" : p103);
+        var p105 = Paragraph("P10-105 (test tidy");
+        Check(p105.Contains("green 47690430582", StringComparison.Ordinal)
+            && p105.Contains("`Tagged105`", StringComparison.Ordinal) && p105.Contains("`Wide101`", StringComparison.Ordinal)
+            && p105.Contains("`PlaceholderWiring103`", StringComparison.Ordinal)
+            && p105.Contains("`FilterProblem41`", StringComparison.Ordinal)
+            && p105.Contains("exact text", StringComparison.Ordinal) && p105.Contains("`IndexOf`", StringComparison.Ordinal)
+            && p105.Contains("lowercase return type", StringComparison.Ordinal)
+            && p105.Contains("where clause on the next line", StringComparison.Ordinal)
+            && p105.Contains("red 47726081988", StringComparison.Ordinal),
+            "P10-105 contract: the P10-105 paragraph states the P10-103 green pin, the derived Wide101 members, the "
+                + "exact-text FilterProblem41 exclusion, the IndexOf cut, the lowercase return type and the next-line "
+                + "where clause, and cites its red",
+            section.Length == 0 ? "section not found" : p105.Length == 0 ? "P10-105 paragraph not found" : p105);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
