@@ -3427,66 +3427,77 @@ internal static class RevitCommandDeadlineTests
     }
 
     // P1-58: the format clause reader's self-tests (DeadlineSourceScan.FormatClauseSelfTests) have their own caller and
-    // count pin here, no longer folded into CallChainSelfTests entry 1 (P1-55 folded them there to keep that entry count):
-    // the 9 P1-55 entries, a one-dollar raw literal's shared hole path and the unclosed raw hole's synthetic tail (11).
-    // CallChainSelfTests entry 1 drops its P1-55 suffix (its count pin, 12 since P1-57, is unchanged), and the compiled
-    // probe's local named global carries a comment saying it is intentional.
+    // count pin here, no longer folded into CallChainSelfTests entry 1 (P1-55 folded them there to keep that entry
+    // count): the 9 P1-55 entries, a one-dollar raw literal's shared hole path and the unclosed raw hole's synthetic
+    // tail (11). CallChainSelfTests entry 1 drops its P1-55 suffix (its count pin, 12 since P1-57, is unchanged), and
+    // the compiled probe's local named global carries a comment saying it is intentional.
     // P1-61: why the pin is 11: FormatClauseSelfTests is the one home of the format clause reader's self-tests, so the
     // two P1-58 entries (the one-dollar raw literal's shared path, the synthetic tail) joined the 9 P1-55 entries there
-    // (9 + 2; the P1-58 row's 9 predates them). P1-61 replaces an assertion inside the tail entry and adds its checks in
-    // this caller (the one-dollar 'cannot build' sentence labelled reasoned, the raw-hole branch's tail pointer), not
-    // entries, so the pin stays 11.
+    // (9 + 2; the P1-58 row's 9 predates them). P1-61 replaces an assertion inside the tail entry and adds its checks
+    // in this caller (the one-dollar 'cannot build' sentence labelled reasoned, the raw-hole branch's tail pointer),
+    // not entries, so the pin stays 11.
     // P1-64: the clause bounds, comment kinds, statement position and format colon follow-ups are checks in this caller
     // and sub-checks inside the tail entry, not entries: the pin stays 11 (CallChainSelfTests stays 12).
-    // P1-68: the stray ')' clause walk, the quoted ':' in the hole, the statement's comment block and the planted copies
-    // are checks here and sub-checks of the tail entry again, not entries: the pin stays 11 (CallChainSelfTests 12), and
-    // no CommentOver call is added (the P1-66 count is unchanged). CommentOver's '//'-only scope stays stated (the P1-64
-    // block-comment pointer plant is unchanged): it is the shared reader of the P1-53..P1-62 pins, outside this caller.
+    // P1-68: the stray ')' clause walk, the quoted ':' in the hole, the statement's comment block and the planted
+    // copies are checks here and sub-checks of the tail entry again, not entries: the pin stays 11 (CallChainSelfTests
+    // 12), and no CommentOver call is added (the P1-66 count is unchanged). CommentOver's '//'-only scope stays stated
+    // (the P1-64 block-comment pointer plant is unchanged): it is the shared reader of the P1-53..P1-62 pins, outside
+    // this caller.
     // P1-71: per-sentence parentheses, the bare '//' or '*' block split, the trailing-comment reading of directlyAbove,
     // FormatColon's verbatim and nested raw limit and the control wording are checks here and sub-checks of the tail
     // entry, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
     // P1-74: SentenceEnd's abbreviation reading, the block-split controls, directlyAbove's line reading, the
     // EchoFormat55 message and FormatColon's four-quote raw and verbatim ':' plants are checks here and sub-checks
     // of the tail entry, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
+    // P1-77: the interpolated FormatColon plants are sub-checks of the tail entry; SentenceEnd's 'i.e. ' and 'P1-74. '
+    // plants, the stated wordings read from this file (OwnText) and its 120-column width pin are checks here, not
+    // entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added. The lines of this block,
+    // from its first comment line through its closing brace, are wrapped at 120 columns (WidthProblems).
     static void FormatClauseCaller(string scan, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
         const string ChainDeclaration = "internal static List<(string Label, string Problem)> CallChainSelfTests()";
         const string TailStatement = "P1-58: the unclosed raw hole leaves a synthetic tail";
-        // P1-64: the comment characters of text ('\n'-ended): every character the reader marks as a comment ('//', '///'
-        // and block comments, a comment after code too) at its own position, every other character a space, newlines kept.
+        // P1-64: the comment characters of text ('\n'-ended): every character the reader marks as a comment ('//',
+        // '///' and block comments, a comment after code too) at its own position, every other character a space,
+        // newlines kept.
         static string CommentChars(string text)
         {
             var blanked = DeadlineSourceScan.CommentsBlanked(text);
             var chars = new char[text.Length];
-            for (var k = 0; k < text.Length; k++) chars[k] = text[k] == '\n' || (k < blanked.Length && blanked[k] != text[k]) ? text[k] : ' ';
+            for (var k = 0; k < text.Length; k++)
+                chars[k] = text[k] == '\n' || (k < blanked.Length && blanked[k] != text[k]) ? text[k] : ' ';
             return new string(chars);
         }
-        // P1-64: a '.' followed by whitespace or the end ends a sentence; comment lines are joined by a space, so a '.' at
-        // a line end is one too.
+        // P1-64: a '.' followed by whitespace or the end ends a sentence; comment lines are joined by a space, so a '.'
+        // at a line end is one too.
         // P1-74 stated limit: an abbreviation's '.' ('e.g. ') or a task id's ('P1-58. ') followed by whitespace is a
         // sentence end too, so a label before it is not read (fail closed: flagged, planted with controls).
-        static bool SentenceEnd(string comments, int k) => comments[k] == '.' && (k + 1 == comments.Length || char.IsWhiteSpace(comments[k + 1]));
+        // P1-77: no abbreviation list is read (stated, fail closed): 'i.e. ' and a task id's ('P1-74. ') '.' end a
+        // sentence too (planted with controls below; the P1-74 plants are unchanged).
+        static bool SentenceEnd(string comments, int k) =>
+            comments[k] == '.' && (k + 1 == comments.Length || char.IsWhiteSpace(comments[k + 1]));
         // P1-68: the comment text of each line of text (CommentChars, its markers '//', '/*', '*/' and a block line's
         // leading '*' dropped, trimmed); "" on a line without comment text (code, blank, or a bare marker). A comment
         // block is a run of lines with comment text: such a line ends it.
         static string[] CommentLines(string text) => CommentChars(text.ReplaceLineEndings("\n")).Split('\n')
-            .Select(line => line.Replace("/*", " ", StringComparison.Ordinal).Replace("*/", " ", StringComparison.Ordinal).Trim().TrimStart('/', '*').Trim())
+            .Select(line => line.Replace("/*", " ", StringComparison.Ordinal)
+                .Replace("*/", " ", StringComparison.Ordinal).Trim().TrimStart('/', '*').Trim())
             .ToArray();
-        // P1-61: every 'cannot build' clause in a comment of the scan (the clause: from its '(' or sentence start to its
-        // ')' or sentence end) says it is reasoned and that P10-61 measured $$ only; "" when it holds.
+        // P1-61: every 'cannot build' clause in a comment of the scan (the clause: from its '(' or sentence start to
+        // its ')' or sentence end) says it is reasoned and that P10-61 measured $$ only; "" when it holds.
         // P1-64: the comments are every comment the reader marks (CommentChars: '//', '///', block comments, a comment
         // after code), their markers ('//', '/*', '*/', a block line's leading '*') dropped and their lines joined by a
         // space. The clause is bounded by its innermost enclosing parentheses (read outward at depth 0: a group closed
         // before or opened after 'cannot build' is inside the clause, not its bound) or, at depth 0, by a sentence end,
         // a '.' at a line end included (planted nested-parenthesis, line-end and comment-kind copies).
-        // P1-68: the clause stays in its own comment block (CommentLines: the lines of a block joined by a space, blocks
-        // by a '\n' that bounds both walks), and its start is read forward from the block start: an unmatched ')' opens
-        // no group and is skipped, so a stray ')' never carries the clause back over a sentence end or into an earlier
-        // block (planted copies).
+        // P1-68: the clause stays in its own comment block (CommentLines: the lines of a block joined by a space,
+        // blocks by a '\n' that bounds both walks), and its start is read forward from the block start: an unmatched
+        // ')' opens no group and is skipped, so a stray ')' never carries the clause back over a sentence end or into
+        // an earlier block (planted copies).
         // P1-71: parentheses are matched per sentence: a sentence end at any depth closes every open group on the walk
-        // back and ends the clause on the walk forward, so an unclosed '(' and a later stray ')' pair up as a group only
-        // inside one sentence (stated limit, planted), never across a sentence end of the block (planted copies).
+        // back and ends the clause on the walk forward, so an unclosed '(' and a later stray ')' pair up as a group
+        // only inside one sentence (stated limit, planted), never across a sentence end of the block (planted copies).
         static string CannotBuildProblems(string source)
         {
             var blocks = new List<string>();
@@ -3500,7 +3511,8 @@ internal static class RevitCommandDeadlineTests
             var comments = string.Join("\n", blocks);
             var found = 0;
             var problems = new List<string>();
-            for (var at = comments.IndexOf("cannot build", StringComparison.Ordinal); at >= 0; at = comments.IndexOf("cannot build", at + 1, StringComparison.Ordinal))
+            for (var at = comments.IndexOf("cannot build", StringComparison.Ordinal); at >= 0;
+                at = comments.IndexOf("cannot build", at + 1, StringComparison.Ordinal))
             {
                 found++;
                 var blockStart = comments.LastIndexOf('\n', Math.Max(0, at - 1)) + 1;
@@ -3528,24 +3540,29 @@ internal static class RevitCommandDeadlineTests
                     else if (SentenceEnd(comments, k)) { close = k; break; }
                 }
                 var clause = comments[open..close].Trim();
-                if (!clause.Contains("reasoned", StringComparison.Ordinal) || !clause.Contains("P10-61 measured", StringComparison.Ordinal) || !clause.Contains("$$ only", StringComparison.Ordinal))
+                if (!clause.Contains("reasoned", StringComparison.Ordinal)
+                    || !clause.Contains("P10-61 measured", StringComparison.Ordinal)
+                    || !clause.Contains("$$ only", StringComparison.Ordinal))
                     problems.Add("not labelled reasoned: '" + clause + "'");
             }
             return found == 0 ? "no 'cannot build' clause in a comment" : string.Join(" | ", problems);
         }
-        // P1-61: the unclosed raw-hole branch (its Blank(from, s.Length) line) has a comment over it pointing to the P1-58
-        // synthetic tail statement above FormatClauseSelfTests, and that statement is there; "" when it holds.
-        // P1-64: the statement is read in any comment kind (CommentChars) and must sit where the pointer says: above the
-        // FormatClauseSelfTests declaration and below the CallChainSelfTests one (the member before it; planted moved
-        // copies fail). The pointer itself is read by CommentOver, which walks '//' lines only: a '///' pointer is read, a
-        // block-comment pointer is not and is flagged (stated scope, fail closed, planted).
+        // P1-61: the unclosed raw-hole branch (its Blank(from, s.Length) line) has a comment over it pointing to the
+        // P1-58 synthetic tail statement above FormatClauseSelfTests, and that statement is there; "" when it holds.
+        // P1-64: the statement is read in any comment kind (CommentChars) and must sit where the pointer says: above
+        // the FormatClauseSelfTests declaration and below the CallChainSelfTests one (the member before it; planted
+        // moved copies fail). The pointer itself is read by CommentOver, which walks '//' lines only: a '///' pointer
+        // is read, a block-comment pointer is not and is flagged (stated scope, fail closed, planted).
         // P1-68: "above" is the comment block directly above the declaration: the first statement copy's comment block
-        // (CommentLines) is the last one before the FormatClauseSelfTests declaration, only code lines (the Alias55 const
-        // and the EchoFormat55 class today) between them; a copy moved into, or planted first in, the CallChainSelfTests
-        // body fails (planted). The pointer stays read by CommentOver, '//' lines only (stated, P1-64 plant unchanged).
+        // (CommentLines) is the last one before the FormatClauseSelfTests declaration, only code lines (the Alias55
+        // const and the EchoFormat55 class today) between them; a copy moved into, or planted first in, the
+        // CallChainSelfTests body fails (planted). The pointer stays read by CommentOver, '//' lines only (stated,
+        // P1-64 plant unchanged).
         // P1-74: intended: lines are read, not comment kinds: comment text on the line right after the block (a
         // comment-only line or a trailing comment there) continues the block; on a later line, past a code or blank
         // line, it is a block of its own and flagged (fail closed; planted in both positions).
+        // P1-77: the trailing comment there is the P1-71 Alias55 trailing-comment plant (aliasTrailing, below): that
+        // plant is the one pin of the trailing-comment half of this reading.
         static string TailPointerProblems(string source)
         {
             var text = source.ReplaceLineEndings("\n");
@@ -3558,48 +3575,76 @@ internal static class RevitCommandDeadlineTests
             var statementLine = statement < 0 ? -1 : text[..statement].Count(c => c == '\n');
             var formatLine = format < 0 ? -1 : text[..format].Count(c => c == '\n');
             var blockEnd = statementLine;
-            while (blockEnd >= 0 && blockEnd + 1 < commentLines.Length && commentLines[blockEnd + 1].Length > 0) blockEnd++;
-            var directlyAbove = statementLine >= 0 && formatLine > blockEnd && commentLines[(blockEnd + 1)..formatLine].All(line => line.Length == 0);
-            return !code.Contains("Blank(from, s.Length);", StringComparison.Ordinal) ? "unclosed raw-hole branch not found"
-                : !over.Contains("synthetic tail", StringComparison.Ordinal) || !over.Contains("FormatClauseSelfTests", StringComparison.Ordinal) ? "comment over the branch: '" + over + "'"
+            while (blockEnd >= 0 && blockEnd + 1 < commentLines.Length && commentLines[blockEnd + 1].Length > 0)
+                blockEnd++;
+            var directlyAbove = statementLine >= 0 && formatLine > blockEnd
+                && commentLines[(blockEnd + 1)..formatLine].All(line => line.Length == 0);
+            return !code.Contains("Blank(from, s.Length);", StringComparison.Ordinal)
+                    ? "unclosed raw-hole branch not found"
+                : !over.Contains("synthetic tail", StringComparison.Ordinal)
+                    || !over.Contains("FormatClauseSelfTests", StringComparison.Ordinal)
+                    ? "comment over the branch: '" + over + "'"
                 : statement < 0 ? "the synthetic tail statement it points to is gone (no comment holds it)"
-                : format < 0 || chain < 0 || statement > format || statement < chain ? "the synthetic tail statement is not above the FormatClauseSelfTests declaration (below CallChainSelfTests)"
-                : !directlyAbove ? "the synthetic tail statement is not in the comment block directly above the FormatClauseSelfTests declaration (line " + N(statementLine + 1) + ", block to line " + N(blockEnd + 1) + ", declaration line " + N(formatLine + 1) + ")"
+                : format < 0 || chain < 0 || statement > format || statement < chain
+                    ? "the synthetic tail statement is not above the FormatClauseSelfTests declaration"
+                        + " (below CallChainSelfTests)"
+                : !directlyAbove ? "the synthetic tail statement is not in the comment block directly above the"
+                    + " FormatClauseSelfTests declaration (line " + N(statementLine + 1) + ", block to line "
+                    + N(blockEnd + 1) + ", declaration line " + N(formatLine + 1) + ")"
                 : "";
         }
         var cannotBuild = CannotBuildProblems(scan);
-        check(cannotBuild.Length == 0, "P1-61 stated: the one-dollar raw literal's 'cannot build' clause is labelled reasoned (P10-61 measured $$ only)", cannotBuild);
-        var unlabelled = scan.Replace("reasoned, not measured: it cannot build", "it cannot build", StringComparison.Ordinal);
-        check(unlabelled != scan && CannotBuildProblems(unlabelled).Length > 0, "P1-61 mutation self-test: the unlabelled 'cannot build' wording (planted copy) is flagged", "no problem flagged");
+        check(cannotBuild.Length == 0,
+            "P1-61 stated: the one-dollar raw literal's 'cannot build' clause is labelled reasoned"
+            + " (P10-61 measured $$ only)",
+            cannotBuild);
+        var unlabelled = scan.Replace("reasoned, not measured: it cannot build", "it cannot build",
+            StringComparison.Ordinal);
+        check(unlabelled != scan && CannotBuildProblems(unlabelled).Length > 0,
+            "P1-61 mutation self-test: the unlabelled 'cannot build' wording (planted copy) is flagged",
+            "no problem flagged");
         // P1-64: planted copies of the clause bounds and of the comment kinds CannotBuildProblems reads.
         var text = scan.ReplaceLineEndings("\n");
         var nestedLabelled = text.Replace("(reasoned, not measured: it cannot build by the same CS8076 rule;",
-            "(reasoned, not measured (no compiled probe): it cannot build by the same CS8076 rule (as for $$);", StringComparison.Ordinal);
+            "(reasoned, not measured (no compiled probe): it cannot build by the same CS8076 rule (as for $$);",
+            StringComparison.Ordinal);
         var nestedProblems = CannotBuildProblems(nestedLabelled);
         check(nestedLabelled != text && nestedProblems.Length == 0,
-            "P1-64 clause bounds self-test: a labelled clause with closed nested parentheses before and after 'cannot build' (planted copy) is read to its enclosing parentheses and not flagged", nestedProblems);
-        var spanningLine = CannotBuildProblems(text + "\n// reasoned, P10-61 measured $$ only: a raw quote here\n// cannot build.\n");
-        check(spanningLine.Length == 0, "P1-64 clause bounds self-test: a labelled sentence whose 'cannot build' spans a line end (planted copy) is not flagged", spanningLine);
+            "P1-64 clause bounds self-test: a labelled clause with closed nested parentheses before and after"
+            + " 'cannot build' (planted copy) is read to its enclosing parentheses and not flagged", nestedProblems);
+        var spanningLine = CannotBuildProblems(
+            text + "\n// reasoned, P10-61 measured $$ only: a raw quote here\n// cannot build.\n");
+        check(spanningLine.Length == 0, "P1-64 clause bounds self-test: a labelled sentence whose 'cannot build'"
+            + " spans a line end (planted copy) is not flagged", spanningLine);
         foreach (var (label, planted) in new[]
         {
-            ("a closed labelled group before the clause's own enclosing parentheses", text + "\n// Elsewhere (reasoned, P10-61 measured $$ only) and (a raw quote here cannot build (CS8076)).\n"),
-            ("a sentence ended at a line end, the label in the next sentence", text + "\n// A raw quote here cannot build.\n// reasoned, P10-61 measured $$ only.\n"),
+            ("a closed labelled group before the clause's own enclosing parentheses",
+                text + "\n// Elsewhere (reasoned, P10-61 measured $$ only) and"
+                + " (a raw quote here cannot build (CS8076)).\n"),
+            ("a sentence ended at a line end, the label in the next sentence",
+                text + "\n// A raw quote here cannot build.\n// reasoned, P10-61 measured $$ only.\n"),
             ("a sentence ended at the end of the comments", text + "\n// A raw quote here cannot build."),
             ("a '///' doc comment", text + "\n/// A raw quote here cannot build.\n"),
             ("a one-line block comment", text + "\n/* A raw quote here cannot build. */\n"),
             ("a block comment over lines", text + "\n/*\n * A raw quote here\n * cannot build.\n */\n"),
             ("a comment after code", text + "\nstatic class Planted64 { } // A raw quote here cannot build.\n"),
         })
-            check(CannotBuildProblems(planted).Length > 0, "P1-64 cannot-build mutation self-test: " + label + " (planted copy) is flagged", "no problem flagged");
-        // P1-68: a stray ')' before an unlabelled clause does not widen it back over a labelled text: not across comment
-        // blocks (the walk stays in the clause's own block) and not across a sentence end in the same block (an
+            check(CannotBuildProblems(planted).Length > 0,
+                "P1-64 cannot-build mutation self-test: " + label + " (planted copy) is flagged", "no problem flagged");
+        // P1-68: a stray ')' before an unlabelled clause does not widen it back over a labelled text: not across
+        // comment blocks (the walk stays in the clause's own block) and not across a sentence end in the same block (an
         // unmatched ')' opens no group).
         foreach (var (label, planted) in new[]
         {
-            ("a stray ')' with the label in an earlier comment block", text + "\n// Elsewhere (reasoned, P10-61 measured $$ only\nstatic class Planted68 { }\n// 1) a raw quote here cannot build.\n"),
-            ("a stray ')' with the label in an earlier sentence of the same block", text + "\n// Elsewhere reasoned, P10-61 measured $$ only. Item 1) a raw quote here cannot build.\n"),
+            ("a stray ')' with the label in an earlier comment block", text
+                + "\n// Elsewhere (reasoned, P10-61 measured $$ only\nstatic class Planted68 { }"
+                + "\n// 1) a raw quote here cannot build.\n"),
+            ("a stray ')' with the label in an earlier sentence of the same block",
+                text + "\n// Elsewhere reasoned, P10-61 measured $$ only. Item 1) a raw quote here cannot build.\n"),
         })
-            check(CannotBuildProblems(planted).Length > 0, "P1-68 cannot-build stray parenthesis self-test: " + label + " (planted copy) is flagged", "no problem flagged");
+            check(CannotBuildProblems(planted).Length > 0,
+                "P1-68 cannot-build stray parenthesis self-test: " + label + " (planted copy) is flagged",
+                "no problem flagged");
         // P1-71: parentheses are matched per sentence: a sentence end closes every open group, so an unclosed '(' and a
         // later stray ')' across a sentence end of one block do not pair up and widen the clause (planted copies).
         foreach (var (label, planted) in new[]
@@ -3611,16 +3656,19 @@ internal static class RevitCommandDeadlineTests
         })
             check(CannotBuildProblems(planted).Length > 0, "P1-71 cannot-build per-sentence self-test: " + label
                 + " (planted copy) is flagged", "no problem flagged");
-        // P1-71 stated limit: in one sentence an unclosed '(' and a later stray ')' still pair up as a group, read whole.
+        // P1-71 stated limit: in one sentence an unclosed '(' and a later stray ')' still pair up as a group, read
+        // whole.
         var sameSentence = CannotBuildProblems(
             text + "\n// Elsewhere (reasoned, P10-61 measured $$ only; item 1) a raw quote here cannot build.\n");
-        check(sameSentence.Length == 0, "P1-71 cannot-build stated limit: an unclosed '(' and a stray ')' in one sentence"
+        check(sameSentence.Length == 0,
+            "P1-71 cannot-build stated limit: an unclosed '(' and a stray ')' in one sentence"
             + " pair up as a group (planted copy, the labelled sentence read whole) and are not flagged", sameSentence);
         // P1-71: a bare '//' or '*' line has no comment text (CommentLines), so it ends the comment block: a labelled
         // phrase whose 'cannot build' sits past such a line is read in a block of its own and flagged (block split).
         foreach (var (label, planted) in new[]
         {
-            ("a bare '//' line", text + "\n// reasoned, P10-61 measured $$ only: a raw quote here\n//\n// cannot build.\n"),
+            ("a bare '//' line",
+                text + "\n// reasoned, P10-61 measured $$ only: a raw quote here\n//\n// cannot build.\n"),
             ("a bare '*' line",
                 text + "\n/*\n * reasoned, P10-61 measured $$ only: a raw quote here\n *\n * cannot build.\n */\n"),
         })
@@ -3628,41 +3676,59 @@ internal static class RevitCommandDeadlineTests
                 "P1-71 cannot-build block split self-test: a labelled phrase spanning " + label
                 + " (planted copy) is read as two blocks and flagged", "no problem flagged");
         var pointer = TailPointerProblems(scan);
-        check(pointer.Length == 0, "P1-61 stated: the unclosed raw-hole branch carries a pointer comment to the P1-58 synthetic tail statement above FormatClauseSelfTests", pointer);
+        check(pointer.Length == 0, "P1-61 stated: the unclosed raw-hole branch carries a pointer comment to the P1-58"
+            + " synthetic tail statement above FormatClauseSelfTests", pointer);
         foreach (var (label, mutant) in new[]
         {
-            ("the pointer comment not naming the synthetic tail", scan.Replace("see the synthetic tail statement", "see the statement", StringComparison.Ordinal)),
-            ("the synthetic tail statement it points to reworded away", scan.Replace("P1-58: the unclosed raw hole leaves a synthetic tail", "P1-58: the unclosed raw hole leaves a tail", StringComparison.Ordinal)),
+            ("the pointer comment not naming the synthetic tail",
+                scan.Replace("see the synthetic tail statement", "see the statement", StringComparison.Ordinal)),
+            ("the synthetic tail statement it points to reworded away",
+                scan.Replace("P1-58: the unclosed raw hole leaves a synthetic tail",
+                    "P1-58: the unclosed raw hole leaves a tail", StringComparison.Ordinal)),
         })
-            check(mutant != scan && TailPointerProblems(mutant).Length > 0, "P1-61 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
+            check(mutant != scan && TailPointerProblems(mutant).Length > 0,
+                "P1-61 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
         // P1-64: the statement's position (above FormatClauseSelfTests, below CallChainSelfTests) and the comment kinds
-        // read: a '///' pointer and a block-comment statement are read; a block-comment pointer is not (CommentOver walks
-        // '//' lines only: stated, fail closed).
-        var statementLine = text.Split('\n').FirstOrDefault(line => line.Contains(TailStatement, StringComparison.Ordinal)) ?? "";
-        var withoutStatement = statementLine.Length == 0 ? text : text.Replace(statementLine + "\n", "", StringComparison.Ordinal);
+        // read: a '///' pointer and a block-comment statement are read; a block-comment pointer is not (CommentOver
+        // walks '//' lines only: stated, fail closed).
+        var statementLine = text.Split('\n')
+            .FirstOrDefault(line => line.Contains(TailStatement, StringComparison.Ordinal)) ?? "";
+        var withoutStatement = statementLine.Length == 0 ? text
+            : text.Replace(statementLine + "\n", "", StringComparison.Ordinal);
         foreach (var (label, mutant) in new[]
         {
-            ("the synthetic tail statement moved below the FormatClauseSelfTests declaration", withoutStatement.Replace(FormatDeclaration, FormatDeclaration + "\n" + statementLine, StringComparison.Ordinal)),
+            ("the synthetic tail statement moved below the FormatClauseSelfTests declaration",
+                withoutStatement.Replace(FormatDeclaration, FormatDeclaration + "\n" + statementLine,
+                    StringComparison.Ordinal)),
             ("the synthetic tail statement moved to the top of the file", statementLine + "\n" + withoutStatement),
-            ("a block-comment pointer (CommentOver reads '//' lines only)", text.Replace("// P1-61: Hole then appends", "/* P1-61: Hole then appends", StringComparison.Ordinal)
-                .Replace("// see the synthetic tail statement (P1-58) above FormatClauseSelfTests.", "see the synthetic tail statement (P1-58) above FormatClauseSelfTests. */", StringComparison.Ordinal)),
+            ("a block-comment pointer (CommentOver reads '//' lines only)",
+                text.Replace("// P1-61: Hole then appends", "/* P1-61: Hole then appends", StringComparison.Ordinal)
+                    .Replace("// see the synthetic tail statement (P1-58) above FormatClauseSelfTests.",
+                        "see the synthetic tail statement (P1-58) above FormatClauseSelfTests. */",
+                        StringComparison.Ordinal)),
             // P1-68: the statement must sit in the comment block directly above FormatClauseSelfTests, not anywhere
             // between the two declarations: moved into the CallChainSelfTests body, or a copy planted there first.
-            ("the synthetic tail statement moved into the CallChainSelfTests body", withoutStatement.Replace(ChainDeclaration + "\n    {\n", ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
-            ("a copy of the synthetic tail statement planted in the CallChainSelfTests body", text.Replace(ChainDeclaration + "\n    {\n", ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
+            ("the synthetic tail statement moved into the CallChainSelfTests body",
+                withoutStatement.Replace(ChainDeclaration + "\n    {\n",
+                    ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
+            ("a copy of the synthetic tail statement planted in the CallChainSelfTests body",
+                text.Replace(ChainDeclaration + "\n    {\n",
+                    ChainDeclaration + "\n    {\n" + statementLine + "\n", StringComparison.Ordinal)),
         })
-            check(statementLine.Length > 0 && mutant != text && TailPointerProblems(mutant).Length > 0, "P1-64 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
-        // P1-71: directlyAbove reads a trailing comment on a code line between the statement's block and the declaration
-        // as comment text (CommentLines), so that line is a block of its own and the statement's block is no longer the
-        // last one: flagged (fail closed, planted inside EchoFormat55). On the line right after the block (the Alias55
-        // const) a trailing comment joins the statement's block instead: read, not flagged (planted).
+            check(statementLine.Length > 0 && mutant != text && TailPointerProblems(mutant).Length > 0,
+                "P1-64 tail pointer mutation self-test: " + label + " is flagged", "no problem flagged");
+        // P1-71: directlyAbove reads a trailing comment on a code line between the statement's block and the
+        // declaration as comment text (CommentLines), so that line is a block of its own and the statement's block is
+        // no longer the last one: flagged (fail closed, planted inside EchoFormat55). On the line right after the block
+        // (the Alias55 const) a trailing comment joins the statement's block instead: read, not flagged (planted).
         const string EchoLine = "        public override string ToString() => \"[no format]\";";
         const string AliasLine = "    const string Alias55 = \"alias\";";
         var echoTrailing = text.Replace(EchoLine, EchoLine + " // planted trailing comment", StringComparison.Ordinal);
         check(echoTrailing != text && TailPointerProblems(echoTrailing).Length > 0,
             "P1-71 tail pointer mutation self-test: a trailing comment on an EchoFormat55 code line below the"
             + " statement's block is flagged (fail closed)", "no problem flagged");
-        var aliasTrailing = text.Replace(AliasLine, AliasLine + " // planted trailing comment", StringComparison.Ordinal);
+        var aliasTrailing = text.Replace(AliasLine, AliasLine + " // planted trailing comment",
+            StringComparison.Ordinal);
         var aliasProblems = TailPointerProblems(aliasTrailing);
         check(aliasTrailing != text && aliasProblems.Length == 0,
             "P1-71 tail pointer self-test: a trailing comment on the Alias55 line right after the statement's block"
@@ -3674,13 +3740,19 @@ internal static class RevitCommandDeadlineTests
             "wording not found in a comment");
         foreach (var (label, kept) in new[]
         {
-            ("a '///' pointer", text.Replace("// P1-61: Hole then appends", "/// P1-61: Hole then appends", StringComparison.Ordinal)
-                .Replace("// see the synthetic tail statement (P1-58)", "/// see the synthetic tail statement (P1-58)", StringComparison.Ordinal)),
-            ("the synthetic tail statement's line as a block comment", statementLine.Length == 0 ? text : text.Replace(statementLine, statementLine.Replace("// P1-58:", "/* P1-58:", StringComparison.Ordinal) + " */", StringComparison.Ordinal)),
+            ("a '///' pointer",
+                text.Replace("// P1-61: Hole then appends", "/// P1-61: Hole then appends", StringComparison.Ordinal)
+                    .Replace("// see the synthetic tail statement (P1-58)",
+                        "/// see the synthetic tail statement (P1-58)", StringComparison.Ordinal)),
+            ("the synthetic tail statement's line as a block comment", statementLine.Length == 0 ? text
+                : text.Replace(statementLine,
+                    statementLine.Replace("// P1-58:", "/* P1-58:", StringComparison.Ordinal) + " */",
+                    StringComparison.Ordinal)),
         })
         {
             var keptProblems = TailPointerProblems(kept);
-            check(kept != text && keptProblems.Length == 0, "P1-64 tail pointer self-test: " + label + " (planted copy) is read and not flagged", keptProblems);
+            check(kept != text && keptProblems.Length == 0,
+                "P1-64 tail pointer self-test: " + label + " (planted copy) is read and not flagged", keptProblems);
         }
 
         // P1-74: SentenceEnd reads every '.' followed by whitespace as a sentence end, an abbreviation's ('e.g. ') and
@@ -3690,21 +3762,25 @@ internal static class RevitCommandDeadlineTests
         {
             ("'e.g. '", text + "\n// A raw quote, reasoned e.g. here cannot build (P10-61 measured $$ only).\n",
                 text + "\n// A raw quote, reasoned for example here cannot build (P10-61 measured $$ only).\n"),
-            ("'P1-58. '", text + "\n// A raw quote, reasoned as for P1-58. here cannot build (P10-61 measured $$ only).\n",
+            ("'P1-58. '",
+                text + "\n// A raw quote, reasoned as for P1-58. here cannot build (P10-61 measured $$ only).\n",
                 text + "\n// A raw quote, reasoned as for P1-58, here cannot build (P10-61 measured $$ only).\n"),
         })
         {
             var controlProblems = CannotBuildProblems(controlCopy);
             check(CannotBuildProblems(planted).Length > 0 && controlProblems.Length == 0,
-                "P1-74 cannot-build stated limit: SentenceEnd reads " + label + " as a sentence end, so a label before it"
-                + " is not read (planted copy flagged; its copy without that '.' not flagged)", "control problems '" + controlProblems + "'");
+                "P1-74 cannot-build stated limit: SentenceEnd reads " + label + " as a sentence end, so a label"
+                + " before it is not read (planted copy flagged; its copy without that '.' not flagged)",
+                "control problems '" + controlProblems + "'");
         }
         // P1-74: the P1-71 bare '//' and '*' block-split plants, each with a control copy without the bare line: one
         // block, the labelled phrase read whole, not flagged (the bare line alone splits it).
         foreach (var (label, suffix, bare) in new[]
         {
-            ("a bare '//' line", "\n// reasoned, P10-61 measured $$ only: a raw quote here\n//\n// cannot build.\n", "\n//\n"),
-            ("a bare '*' line", "\n/*\n * reasoned, P10-61 measured $$ only: a raw quote here\n *\n * cannot build.\n */\n", "\n *\n"),
+            ("a bare '//' line", "\n// reasoned, P10-61 measured $$ only: a raw quote here\n//\n// cannot build.\n",
+                "\n//\n"),
+            ("a bare '*' line",
+                "\n/*\n * reasoned, P10-61 measured $$ only: a raw quote here\n *\n * cannot build.\n */\n", "\n *\n"),
         })
         {
             var joined = suffix.Replace(bare, "\n", StringComparison.Ordinal);
@@ -3713,27 +3789,35 @@ internal static class RevitCommandDeadlineTests
                 "P1-74 cannot-build block split control: the labelled phrase without " + label
                 + " (planted copy) is one block and not flagged", joinedProblems);
         }
-        // P1-74: directlyAbove reads lines, not comment kinds (stated as intended): comment text on the line right after
-        // the statement's block continues the block (a comment-only line there, as the P1-71 Alias55 trailing comment);
-        // comment text on a later line, past a code or blank line, is a block of its own and flagged (fail closed).
+        // P1-74: directlyAbove reads lines, not comment kinds (stated as intended): comment text on the line right
+        // after the statement's block continues the block (a comment-only line there, as the P1-71 Alias55 trailing
+        // comment); comment text on a later line, past a code or blank line, is a block of its own and flagged (fail
+        // closed).
         const string EchoClassLine = "    sealed class EchoFormat55 : IFormattable";
         const string AboveMessage = "not in the comment block directly above the FormatClauseSelfTests declaration";
         var echoMessage = TailPointerProblems(echoTrailing);
         check(echoMessage.Contains(AboveMessage, StringComparison.Ordinal),
-            "P1-74 tail pointer: the P1-71 EchoFormat55 trailing-comment plant is flagged as " + AboveMessage, echoMessage);
+            "P1-74 tail pointer: the P1-71 EchoFormat55 trailing-comment plant is flagged as " + AboveMessage,
+            echoMessage);
         foreach (var (label, mutant, flagged) in new[]
         {
             ("a comment-only line right after the statement's block (before the Alias55 line)",
-                text.Replace("\n" + AliasLine, "\n    // planted comment line\n" + AliasLine, StringComparison.Ordinal), false),
+                text.Replace("\n" + AliasLine, "\n    // planted comment line\n" + AliasLine, StringComparison.Ordinal),
+                false),
             ("a comment-only line after the Alias55 line (past a code line)",
-                text.Replace(AliasLine + "\n", AliasLine + "\n    // planted comment line\n", StringComparison.Ordinal), true),
+                text.Replace(AliasLine + "\n", AliasLine + "\n    // planted comment line\n", StringComparison.Ordinal),
+                true),
             ("a trailing comment on the EchoFormat55 class line (past a blank line)",
-                text.Replace(EchoClassLine + "\n", EchoClassLine + " // planted trailing comment\n", StringComparison.Ordinal), true),
+                text.Replace(EchoClassLine + "\n", EchoClassLine + " // planted trailing comment\n",
+                    StringComparison.Ordinal), true),
         })
         {
             var mutantProblems = TailPointerProblems(mutant);
-            check(mutant != text && (flagged ? mutantProblems.Contains(AboveMessage, StringComparison.Ordinal) : mutantProblems.Length == 0),
-                "P1-74 tail pointer stated reading: " + label + " (planted copy) is " + (flagged ? "flagged" : "read and not flagged"),
+            check(mutant != text
+                    && (flagged ? mutantProblems.Contains(AboveMessage, StringComparison.Ordinal)
+                        : mutantProblems.Length == 0),
+                "P1-74 tail pointer stated reading: " + label + " (planted copy) is "
+                + (flagged ? "flagged" : "read and not flagged"),
                 "problems '" + mutantProblems + "'");
         }
         // P1-74: FormatColon's literal limit (DeadlineSourceScan): the P1-68 comment no longer says the planted sources
@@ -3741,24 +3825,31 @@ internal static class RevitCommandDeadlineTests
         // literalLimit, and a four-quote nested raw literal (""""a:b"""") is planted and pinned in literalLimit.
         var scanComments = CommentChars(text);
         var scanLines = text.Split('\n');
-        var verbatimLine = scanLines.FirstOrDefault(line => line.TrimStart().StartsWith("var verbatim = \"var t = $$\"", StringComparison.Ordinal)) ?? "";
+        var verbatimLine = scanLines.FirstOrDefault(line => line.TrimStart()
+            .StartsWith("var verbatim = \"var t = $$\"", StringComparison.Ordinal)) ?? "";
         var verbatimAt = verbatimLine.IndexOf('@', StringComparison.Ordinal);
         var verbatimEnd = verbatimLine.IndexOf(".Length", StringComparison.Ordinal);
-        var fourQuoteLine = scanLines.FirstOrDefault(line => line.TrimStart().StartsWith("var fourQuote = \"var t = $$\"", StringComparison.Ordinal)) ?? "";
+        var fourQuoteLine = scanLines.FirstOrDefault(line => line.TrimStart()
+            .StartsWith("var fourQuote = \"var t = $$\"", StringComparison.Ordinal)) ?? "";
         var limitStart = text.IndexOf("var literalLimit = ", StringComparison.Ordinal);
         var limitEnd = limitStart < 0 ? -1 : DeadlineSourceScan.CodeMask(text).IndexOf(';', limitStart);
         var limitStatement = limitEnd < 0 ? "" : text[limitStart..limitEnd];
         check(!scanComments.Contains("the planted sources hold none", StringComparison.Ordinal),
-            "P1-74 stated: the P1-68 FormatColon limit comment no longer says the planted sources hold none", "stale wording found");
-        check(verbatimAt >= 0 && verbatimEnd > verbatimAt && verbatimLine[verbatimAt..verbatimEnd].Contains(':', StringComparison.Ordinal),
-            "P1-74 static: the P1-71 verbatim FormatColon plant holds a ':' inside its literal", "line '" + verbatimLine.Trim() + "'");
+            "P1-74 stated: the P1-68 FormatColon limit comment no longer says the planted sources hold none",
+            "stale wording found");
+        check(verbatimAt >= 0 && verbatimEnd > verbatimAt
+                && verbatimLine[verbatimAt..verbatimEnd].Contains(':', StringComparison.Ordinal),
+            "P1-74 static: the P1-71 verbatim FormatColon plant holds a ':' inside its literal",
+            "line '" + verbatimLine.Trim() + "'");
         check(limitStatement.Length > 0 && !limitStatement.Contains("verbatim.Contains(", StringComparison.Ordinal)
             && limitStatement.Contains("FormatColon(fourQuote)", StringComparison.Ordinal)
             && fourQuoteLine.Contains("Q4 + \"a:b\" + Q4", StringComparison.Ordinal),
-            "P1-74 static: literalLimit drops the always-true verbatim.Contains and pins the four-quote nested raw plant (\"\"\"\"a:b\"\"\"\")",
+            "P1-74 static: literalLimit drops the always-true verbatim.Contains and pins the four-quote nested raw"
+            + " plant (\"\"\"\"a:b\"\"\"\")",
             "statement '" + limitStatement + "', plant '" + fourQuoteLine.Trim() + "'");
         check(scanComments.Contains("P1-74: a four-quote nested raw literal", StringComparison.Ordinal),
-            "P1-74 stated: FormatColon's four-quote nested raw literal limit is stated in a comment", "wording not found in a comment");
+            "P1-74 stated: FormatColon's four-quote nested raw literal limit is stated in a comment",
+            "wording not found in a comment");
 
         // P1-77: SentenceEnd reads no abbreviation list (the fail-closed limit stays stated): 'i.e. ' and a task id
         // ('P1-74. ') end a sentence too, so a label before either is not read (flagged); the same sentence without
@@ -3903,18 +3994,25 @@ internal static class RevitCommandDeadlineTests
         }
 
         var formatTests = DeadlineSourceScan.FormatClauseSelfTests();
-        check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries (9 P1-55 quote, control, MemberBody and global:: cases; the one-dollar raw literal's shared path; the synthetic tail)", N(formatTests.Count) + " entries");
+        check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries"
+            + " (9 P1-55 quote, control, MemberBody and global:: cases; the one-dollar raw literal's shared path;"
+            + " the synthetic tail)",
+            N(formatTests.Count) + " entries");
         foreach (var (label, problem) in formatTests)
             check(problem.Length == 0, "P1-55 format clause self-test: " + label, problem);
         var first = DeadlineSourceScan.CallChainSelfTests().Select(test => test.Label).FirstOrDefault() ?? "";
-        check(first.StartsWith("a block-bodied chain", StringComparison.Ordinal) && !first.Contains("P1-55", StringComparison.Ordinal) && !first.Contains("FormatClauseSelfTests", StringComparison.Ordinal),
-            "P1-58 static: CallChainSelfTests entry 1 is the block-bodied chain alone (no P1-55 format clause suffix; FormatClauseSelfTests has its own caller)", first);
+        check(first.StartsWith("a block-bodied chain", StringComparison.Ordinal)
+                && !first.Contains("P1-55", StringComparison.Ordinal)
+                && !first.Contains("FormatClauseSelfTests", StringComparison.Ordinal),
+            "P1-58 static: CallChainSelfTests entry 1 is the block-bodied chain alone (no P1-55 format clause suffix;"
+            + " FormatClauseSelfTests has its own caller)", first);
         // P1-65: read through the shared CommentOver (whole-line match), no walk of its own.
         const string GlobalProbe = "var global = new EchoFormat55();";
         var probeFound = scan.ReplaceLineEndings("\n").Split('\n').Any(line => line.Trim() == GlobalProbe);
         var above = CommentOver(scan, GlobalProbe, whole: true);
         check(above.Contains("intentional", StringComparison.Ordinal),
-            "P1-58 stated: the compiled probe's local named global in FormatClauseSelfTests has a comment above it saying it is intentional", probeFound ? "comment above: '" + above + "'" : "declaration not found");
+            "P1-58 stated: the compiled probe's local named global in FormatClauseSelfTests has a comment above it"
+            + " saying it is intentional", probeFound ? "comment above: '" + above + "'" : "declaration not found");
     }
 
     // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
