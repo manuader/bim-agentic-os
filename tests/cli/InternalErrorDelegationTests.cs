@@ -1421,7 +1421,7 @@ internal static class InternalErrorDelegationTests
                 RunsNotesComment(staleRunsComment).Text);
             selfTests++;
             // P3-84: FloorCopyNote and RunsNotesComment read exact phrases (self-tests here, one per check).
-            foreach (var (phraseAnchor, rewordedStale, phraseRead) in new (string, string, Func<string[], (bool Ok, string Text)>)[]
+            foreach (var (phraseAnchor, staleRewording, phraseRead) in new (string, string, Func<string[], (bool Ok, string Text)>)[]
             {
                 ("static string FloorCopyComment(string[] lines)",
                     "// P3-80: the check fails on a copy of this file without the guard text in its comments.", FloorCopyNote),
@@ -1430,11 +1430,11 @@ internal static class InternalErrorDelegationTests
                     RunsNotesComment),
             })
             {
-                var rewordedCopy = AboveAnchor(fileLines, phraseAnchor, rewordedStale);
+                var rewordedCopy = AboveAnchor(fileLines, phraseAnchor, staleRewording);
                 Check(rewordedCopy.Length == fileLines.Length + 1 && fileLines.Count(l => AtMarker(l, phraseAnchor)) == 1
                         && phraseRead(fileLines).Ok && phraseRead(rewordedCopy).Ok,
                     "P3-29 seam hygiene self-test: named limit ExactStalePhrase: the comment check above [" + phraseAnchor
-                        + "] does not catch [" + rewordedStale + "] planted above it (a reworded stale line, the stated limit)",
+                        + "] does not catch [" + staleRewording + "] planted above it (a reworded stale line, the stated limit)",
                     phraseRead(rewordedCopy).Text);
                 selfTests++;
             }
