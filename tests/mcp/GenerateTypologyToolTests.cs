@@ -2008,10 +2008,15 @@ internal static class GenerateTypologyToolTests
             };
             var failedMethodBodySelfTests = methodBodySelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
             var methodBodyComment = CommentAbove(source, "static string MethodBody(string code, string declaration)");
-            var methodBodyWording = methodBodyComment.Contains("P3-81: MethodBody assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, is not found and the body is empty) and that no inner line of the method holds only a closing brace indented 4 spaces: such a line (an inner line of a raw literal, say) ends the slice there (both pinned by plants below); braces are not counted.", StringComparison.Ordinal);
+            // P3-83: each wording pin is one function, so the planted comment copies below are read by the same pin.
+            static bool MethodBodyWordingPin(string comment) =>
+                comment.Contains("P3-81: MethodBody assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, is not found and the body is empty) and that no inner line of the method holds only a closing brace indented 4 spaces: such a line (an inner line of a raw literal, say) ends the slice there (both pinned by plants below); braces are not counted.", StringComparison.Ordinal);
+            static bool DoubleDollarWordingPin(string comment, string label) =>
+                comment.Contains("a double-dollar raw literal is skipped as any raw literal is, its holes read as raw text, and listed as " + label + " (P3-77);", StringComparison.Ordinal)
+                && !comment.Contains("a double-dollar raw literal is read as any raw literal,", StringComparison.Ordinal);
+            var methodBodyWording = MethodBodyWordingPin(methodBodyComment);
             var readCodeComment = CommentAbove(source, "static string CommentText(string code) => ReadCode(code).Comments;");
-            var doubleDollarWording = readCodeComment.Contains("a double-dollar raw literal is skipped as any raw literal is, its holes read as raw text, and listed as " + interpolatedRawLabel + " (P3-77);", StringComparison.Ordinal)
-                && !readCodeComment.Contains("a double-dollar raw literal is read as any raw literal,", StringComparison.Ordinal);
+            var doubleDollarWording = DoubleDollarWordingPin(readCodeComment, interpolatedRawLabel);
             Check(failedMethodBodySelfTests.Count == 0 && followUpSelfTests.Length == FollowUpSelfTestCount && methodBodyWording && doubleDollarWording
                 && ReadCode(source).Openers.Count == 0,
                 "P3-81 tests/mcp/GenerateTypologyToolTests.cs source: P3-79 follow-up self-tests pinned at " + N(FollowUpSelfTestCount) + ", MethodBody's assumptions stated and planted ("
@@ -2020,10 +2025,53 @@ internal static class GenerateTypologyToolTests
                 + ", double-dollar wording " + doubleDollarWording);
             // P3-81: the contract states the follow-up count, MethodBody's assumptions and the reworded P3-75 comment, and
             // cites the P3-79 runs.
-            var p381Sentence = "P3-81: the P3-79 follow-up self-tests number " + N(FollowUpSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); `MethodBody` assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, gives an empty body) and that no inner line of the method holds only `    }` (such a line ends the slice there; braces are not counted), as its comment states (each assumption pinned by a plant, self-tested); the P3-75 comment above `ReadCode` says a `$$\"\"\"` literal is skipped as any raw literal is and listed with the interpolated raw label (wording pinned); P3-79 relay376 CI red 47635778084, green 47636884995";
+            var p381Sentence = "P3-81: the P3-79 follow-up self-tests number " + N(FollowUpSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); `MethodBody` assumes a class member indented 4 spaces with its declaration alone on its line (a declaration indented otherwise, or followed by code on its line, gives an empty body) and that no inner line of the method holds only a closing brace indented 4 spaces (such a line ends the slice there; braces are not counted), as its comment states (each assumption pinned by a plant, self-tested); the P3-75 comment above `ReadCode` says a `$$\"\"\"` literal is skipped as any raw literal is and listed with the interpolated raw label (wording pinned); P3-79 relay376 CI red 47635778084, green 47636884995";
             Check(paragraph.Contains(p381Sentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-79 relay376 CI red 47635778084, green 47636884995", StringComparison.Ordinal),
                 "P3-81 docs/contracts P3-34 paragraph: the P3-79 follow-up count, MethodBody's assumptions, the P3-75 double-dollar wording, the P3-79 runs | " + Short(paragraph));
+            // P3-83: the P3-81 MethodBody self-tests are pinned at MethodBodySelfTestCount entries (upkeep rule: one added
+            // to or removed from methodBodySelfTests updates this constant and the contract's count in the same change).
+            // CountPin reads the P3-79, P3-81 and P3-83 count pins and reports a mismatch with both numbers (a planted
+            // FollowUpSelfTestCount mismatch is self-tested). A copy of MethodBody's comment without its 4-space wording
+            // fails MethodBodyWordingPin, and a copy of the P3-75 comment that adds the old double-dollar phrase back
+            // fails DoubleDollarWordingPin (each copy planted above its declaration and read by CommentAbove, an
+            // unplanted copy passing); the P3-81 contract sentence names the inner closing-brace line in words, as
+            // MethodBody's comment does.
+            const int MethodBodySelfTestCount = 4;
+            const string MethodBodyDeclaration = "static string MethodBody(string code, string declaration)";
+            const string ReadCodeDeclaration = "static string CommentText(string code) => ReadCode(code).Comments;";
+            const string OldDoubleDollarPhrase = "a double-dollar raw literal is read as any raw literal, its holes read as raw text;";
+            static string CountPin(string array, int entries, int pinned) =>
+                entries == pinned ? "" : array + " has " + N(entries) + " entries, pinned at " + N(pinned);
+            static string CommentCopy(string comment, string declaration) => CommentAbove("class C\n{\n    // " + comment + "\n    " + declaration + "\n}\n", declaration);
+            var countPinProblems = new[]
+            {
+                CountPin("rawLabelSelfTests", rawLabelSelfTests.Length, RawLabelSelfTestCount),
+                CountPin("followUpSelfTests", followUpSelfTests.Length, FollowUpSelfTestCount),
+                CountPin("methodBodySelfTests", methodBodySelfTests.Length, MethodBodySelfTestCount),
+            }.Where(p => p.Length > 0).ToList();
+            var fourSpaceFree = methodBodyComment.Replace("indented 4 spaces", "indented", StringComparison.Ordinal);
+            var p383SelfTests = new (string Name, bool Passed)[]
+            {
+                ("unplanted MethodBody comment copy passes its pin", MethodBodyWordingPin(CommentCopy(methodBodyComment, MethodBodyDeclaration))),
+                ("MethodBody comment copy without its 4-space wording fails its pin", fourSpaceFree != methodBodyComment && !fourSpaceFree.Contains("4 spaces", StringComparison.Ordinal)
+                    && !MethodBodyWordingPin(CommentCopy(fourSpaceFree, MethodBodyDeclaration))),
+                ("unplanted P3-75 comment copy passes its pin", DoubleDollarWordingPin(CommentCopy(readCodeComment, ReadCodeDeclaration), interpolatedRawLabel)),
+                ("P3-75 comment copy keeping the old double-dollar phrase fails its pin", !DoubleDollarWordingPin(CommentCopy(readCodeComment + " " + OldDoubleDollarPhrase, ReadCodeDeclaration), interpolatedRawLabel)),
+                ("planted FollowUpSelfTestCount mismatch reported", CountPin("followUpSelfTests", followUpSelfTests.Length, FollowUpSelfTestCount + 1)
+                    == "followUpSelfTests has " + N(followUpSelfTests.Length) + " entries, pinned at " + N(FollowUpSelfTestCount + 1)),
+            };
+            var failedP383SelfTests = p383SelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            Check(failedP383SelfTests.Count == 0 && countPinProblems.Count == 0 && ReadCode(source).Openers.Count == 0,
+                "P3-83 tests/mcp/GenerateTypologyToolTests.cs source: MethodBody self-tests pinned at " + N(MethodBodySelfTestCount) + ", the MethodBody and P3-75 wording pins fail their planted copies, a count-pin mismatch reported ("
+                + N(p383SelfTests.Length) + " self-tests) | failed self-tests [" + string.Join(" ; ", failedP383SelfTests) + "], count pins [" + string.Join(" ; ", countPinProblems) + "]");
+            // P3-83: the contract states the MethodBody count, the negative plants, the count-pin report and the brace line
+            // in words, and cites the P3-81 runs.
+            var p383Sentence = "P3-83: the P3-81 MethodBody self-tests number " + N(MethodBodySelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); a count pin that does not match its self-test array is reported with both numbers (a planted `FollowUpSelfTestCount` mismatch, self-tested); a planted copy of the `MethodBody` comment without its 4-space wording fails the MethodBody wording pin, and a planted copy of the P3-75 comment keeping the old `read as any raw literal,` phrase fails the double-dollar wording pin (each self-tested, an unplanted copy passing); the P3-81 sentence names the inner closing-brace line in words, as the `MethodBody` comment does; P3-81 relay382 CI red 47713022736, green 47714512899";
+            Check(paragraph.Contains(p383Sentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-81 relay382 CI red 47713022736, green 47714512899", StringComparison.Ordinal)
+                && !paragraph.Contains("holds only `    }`", StringComparison.Ordinal),
+                "P3-83 docs/contracts P3-34 paragraph: the MethodBody count, the negative wording plants, the count-pin report, the brace line in words, the P3-81 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -2043,7 +2091,8 @@ internal static class GenerateTypologyToolTests
             // P3-77: 60 → 62 (the P3-77 source and contract checks).
             // P3-79: 62 → 64 (the P3-79 source and contract checks).
             // P3-81: 64 → 66 (the P3-81 source and contract checks).
-            const int SectionNineChecks = 66;
+            // P3-83: 66 → 68 (the P3-83 source and contract checks).
+            const int SectionNineChecks = 68;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
