@@ -1556,10 +1556,10 @@ internal static class PdfType3GlyphListTests
             var (wordingHeads, labelPinHeads) = (labelHeads.Where(head => !LabelPin(head)), labelHeads.Where(LabelPin));
             const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
                 + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-72 ReplaceFirst wording;"
-                + " p6-80 wording (P6-82 pin); p6-39 contract wording (P6-43 pin)";
+                + " p6-80 wording (P6-82 pin); p6-84 wording (P6-86 pin); p6-86 wording; p6-39 contract wording (P6-43 pin)";
             const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach;"
-                + " p6-84 label audit run-time heads; p6-84 label class rule; p6-84 label audit verbatim join;"
-                + " p6-84 label audit escaped quote";
+                + " p6-84 label audit run-time heads; p6-84 label class rule; p6-86 label class check;"
+                + " p6-84 label audit verbatim join; p6-84 label audit escaped quote; p6-86 label audit run-time limits";
             C(string.Join("; ", wordingHeads) == wantHeads && string.Join("; ", labelPinHeads) == wantLabelHeads
                 && badHeads.Length == 0,
                 "p6-80 label audit: every wording-pin head and every label-pin head in this file is listed by class and"
@@ -1597,6 +1597,10 @@ internal static class PdfType3GlyphListTests
                 + Added(LabelHeads, ternaryPlant) + Added(LabelHeads, variablePlant) + "'");
             var classPlant = "_ = \"p6-92 entry label wor\" + \"ding: a wording head holding label\";";
             var classHead = Added(LabelHeads, classPlant);
+            // P6-86: LabelPin is run against the heads wantHeads and wantLabelHeads pin (no wording head is a label pin,
+            // every label head is one), in place of the P6-84 check on labelPinHeads, which was filtered by LabelPin itself
+            // and could not fail. Stated limit: a wording head whose second word is label (p6-93 label wording) is
+            // misclassed by LabelPin (planted below, with a label head read as wording; each is named once in its list).
             static string Misclassed(string wording, string labels) => string.Join("; ",
                 wording.Split("; ").Where(LabelPin).Concat(labels.Split("; ").Where(head => !LabelPin(head))));
             C(classHead == "p6-92 entry label wording" && !LabelPin(classHead)
@@ -1632,6 +1636,10 @@ internal static class PdfType3GlyphListTests
                 + " without the backslashes is",
                 "escaped '" + Added(LabelHeads, escapedPlant) + Added(RunTimeHeads, escapedPlant) + "'; unescaped '"
                 + Added(LabelHeads, unescapedPlant) + "'");
+            // P6-86 run-time limits: RunTimeHeads reads only a literal that starts with a space after the + (a run-time
+            // label whose literal has no leading space is not read; planted, pinned), and it cannot tell a label from a
+            // failure message: a message built as a variable, + and a literal holding wording before a colon is read as
+            // a run-time head (planted, pinned), so a failure message of that shape here turns the run-time list pin red.
             var (spacelessPlant, messagePlant) = ("_ = p684Task + \"label pin: no space after the join\";",
                 "_ = got + \" the wording differs: \" + want;");
             C(Added(RunTimeHeads, spacelessPlant) == "" && Added(LabelHeads, spacelessPlant) == ""
@@ -1853,7 +1861,8 @@ internal static class PdfType3GlyphListTests
                 + " chars; missing '" + p686Missing + "'");
             // P6-84 width pin: from the bracePlants line (the P6-80 raw-only label is in its loop) through the P6-80,
             // P6-82 and P6-84 blocks to the P6-63 run-time comment below, no line is over 125 columns or holds a tab
-            // (planted self-test: a 126-column comment line above the plantTwin line is caught).
+            // (planted self-test: a 126-column comment line above the plantTwin line is caught). P6-86: the segment runs
+            // on through the P6-63 run-time block (its lines wrapped) to the P6-65 comment.
             static string WideLines(string text)
             {
                 var rows = text.Split('\n');
@@ -1876,14 +1885,18 @@ internal static class PdfType3GlyphListTests
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
             // least the source length (it strips the whole source) and at most three times it. Stripping the prefix up to
             // each of the 400 literal occurrences, as before P6-61, would strip about 200 times the source length.
-            var largeBlocks = "class S\n{\n" + string.Concat(Enumerable.Range(0, 400).Select(n => "    private int f" + I(n) + " = 1; // a line comment\n"
-                + "    /* a block\n       comment */ private string g" + I(n) + " = \"private static string? SwallowGuard(\";\n"
+            var largeBlocks = "class S\n{\n" + string.Concat(Enumerable.Range(0, 400).Select(n => "    private int f" + I(n)
+                + " = 1; // a line comment\n"
+                + "    /* a block\n       comment */ private string g" + I(n)
+                + " = \"private static string? SwallowGuard(\";\n"
                 + "    [Obsolete]\n    private void M" + I(n) + "() { }\n\n"));
             var largeSource = largeBlocks + "    // the guard comment\n" + guardDefinition + "}\n";
             var tally = new long[1];
             var largeComment = CommentAbove(largeSource, guardSignature, out var largeWhy, tally);
-            C(largeComment == "    // the guard comment\n    " && largeWhy == "comment" && tally[0] >= largeSource.Length && tally[0] <= 3L * largeSource.Length,
-                "p6-63 run-time linear CommentAbove: on a " + I(largeSource.Length) + "-char synthetic source it finds the comment and strips between 1 and 3 times the source length",
+            C(largeComment == "    // the guard comment\n    " && largeWhy == "comment" && tally[0] >= largeSource.Length
+                && tally[0] <= 3L * largeSource.Length,
+                "p6-63 run-time linear CommentAbove: on a " + I(largeSource.Length)
+                + "-char synthetic source it finds the comment and strips between 1 and 3 times the source length",
                 "stripped " + I(tally[0]) + " chars (" + largeWhy + ")");
             // P6-65: the same bound on the other answers: the same blocks with code between the guard comment and the
             // definition ("code above", the comment text is stripped once more) and with the definition twice ("code x2",
