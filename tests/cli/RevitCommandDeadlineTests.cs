@@ -3084,7 +3084,7 @@ internal static class RevitCommandDeadlineTests
         var comment = CommentOver(source, "const int AliasWalkPasses");
         if (passes == 0 || comment.Length == 0)
             return passes == 0 ? "no const int AliasWalkPasses" : "no comment over AliasWalkPasses";
-        var hop = ThreeHopNames;
+        var hop = ThreeHopNames(source);
         var required = new[] { "Why " + N(passes) + ":", N(passes) + " leaves room for a chain of " + N(passes - 1),
             "A chain of " + N(passes) + " or more", "exactly " + N(passes) + " passes", "n + 1 passes",
             "(ThreeHopAliases) has " + N(hop) + " names (" + N(hop + 1) + " passes)" };
@@ -3096,10 +3096,14 @@ internal static class RevitCommandDeadlineTests
         return string.Join("; ", missing.Concat(stray));
     }
     // P1-73: ThreeHopAliases' Type names, counted from the constant.
-    static int ThreeHopNames =>
-        System.Text.RegularExpressions.Regex.Matches(ThreeHopAliases, @"\bstatic\s+readonly\s+Type\s+\w+").Count;
+    // P1-76: counted from the source text: the literal of its one-line 'const string ThreeHopAliases = "...";'
+    // declaration in source (0 when there is none), so a planted change to that declaration is seen; P1-76 pins that
+    // the live source reads as the running constant does.
+    static int ThreeHopNames(string source) => ThreeHopTypeName.Matches(ThreeHopAliases).Count;
+    static readonly System.Text.RegularExpressions.Regex ThreeHopTypeName = new(@"\bstatic\s+readonly\s+Type\s+\w+");
     // P1-73: "" when the P1-67 bound check reads AliasWalkPasses once: its 'var walkPasses =' (StripCode) calls
-    // DeclaredAliasWalkPasses and names no AliasWalkPasses constant (the P1-70 static check, planted with the old read).
+    // DeclaredAliasWalkPasses and names no AliasWalkPasses constant (the P1-70 static check, planted with the old
+    // read).
     static string SingleBoundReadProblems(string source)
     {
         var read = System.Text.RegularExpressions.Regex.Match(StripCode(source.ReplaceLineEndings("\n")),
@@ -3116,13 +3120,15 @@ internal static class RevitCommandDeadlineTests
         var passes = DeclaredAliasWalkPasses(source);
         var lines = source.ReplaceLineEndings("\n").Split('\n');
         var at = Array.FindIndex(lines, line => line.StartsWith("//   P1-67: ", StringComparison.Ordinal));
-        if (passes == 0 || at < 0) return passes == 0 ? "no const int AliasWalkPasses" : "no '//   P1-67: ' header line";
+        if (passes == 0 || at < 0)
+            return passes == 0 ? "no const int AliasWalkPasses" : "no '//   P1-67: ' header line";
         var entry = string.Join(" ", lines.Skip(at).Take(1)
             .Concat(lines.Skip(at + 1).TakeWhile(line => line.StartsWith("//      ", StringComparison.Ordinal)))
             .Select(line => line.TrimStart('/').Trim()));
         var phrase = "AliasWalkPasses (" + N(passes) + "; a chain of " + N(passes - 1) + " Type names settles, "
             + N(passes) + " are named unsettled";
-        return entry.Contains(phrase, StringComparison.Ordinal) ? "" : "the header's P1-67 entry does not state '" + phrase + "'";
+        return entry.Contains(phrase, StringComparison.Ordinal) ? ""
+            : "the header's P1-67 entry does not state '" + phrase + "'";
     }
 
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
@@ -4013,12 +4019,14 @@ internal static class RevitCommandDeadlineTests
         // planted copy restoring the old passesDeclared.Success ? AliasWalkPasses : 0 read is flagged.
         const string SingleBoundRead = "var walkPasses = DeclaredAliasWalkPasses(lf);";
         var singleRead = SingleBoundReadProblems(lf);
-        check(singleRead.Length == 0, "P1-73 static: SingleBoundReadProblems passes the live P1-67 bound read", singleRead);
+        check(singleRead.Length == 0, "P1-73 static: SingleBoundReadProblems passes the live P1-67 bound read",
+            singleRead);
         var readAt = lf.IndexOf(SingleBoundRead, StringComparison.Ordinal);
         var plantedRead = readAt < 0 ? lf : lf[..readAt]
             + @"var passesDeclared = System.Text.RegularExpressions.Regex.Match("
             + @"StripCode(lf), @""\bconst\s+int\s+AliasWalkPasses\s*=\s*(\d+)\s*;"");"
-            + "\n        var walkPasses = passesDeclared.Success ? AliasWalkPasses : 0;" + lf[(readAt + SingleBoundRead.Length)..];
+            + "\n        var walkPasses = passesDeclared.Success ? AliasWalkPasses : 0;"
+            + lf[(readAt + SingleBoundRead.Length)..];
         check(plantedRead != lf && SingleBoundReadProblems(plantedRead).Length > 0,
             "P1-73 single bound read mutation self-test: the old passesDeclared.Success read restored is flagged",
             "no problem flagged");
@@ -4031,17 +4039,19 @@ internal static class RevitCommandDeadlineTests
             selfCompare.Length == 0 ? "no comment" : selfCompare);
         // AliasBoundCommentProblems reads each number in its phrase only: ThreeHopAliases' names and passes are counted
         // from that constant and the n + 1 is a phrase too, so a stray '1' or a miscounted ThreeHopAliases phrase reds.
-        var hopNames = ThreeHopNames;
+        var hopNames = ThreeHopNames(lf);
         var hopPhrase = "(ThreeHopAliases) has " + N(hopNames) + " names (" + N(hopNames + 1) + " passes)";
         check(hopNames == 4 && lf.Contains(hopPhrase, StringComparison.Ordinal),
             "P1-73 stated: the comment over AliasWalkPasses counts ThreeHopAliases' names and passes from the constant",
             N(hopNames) + " names counted");
+        var strayOne = lf.Replace("\n    const int AliasWalkPasses",
+            "\n    // a lone Type name is a chain of 1.\n    const int AliasWalkPasses", StringComparison.Ordinal);
+        var miscounted = lf.Replace(hopPhrase, "(ThreeHopAliases) has " + N(hopNames + 1)
+            + " names (" + N(hopNames + 2) + " passes)", StringComparison.Ordinal);
         foreach (var (commentLabel, plantedComment) in new[]
         {
-            ("a stray '1' planted over AliasWalkPasses", lf.Replace("\n    const int AliasWalkPasses",
-                "\n    // a lone Type name is a chain of 1.\n    const int AliasWalkPasses", StringComparison.Ordinal)),
-            ("ThreeHopAliases miscounted by one", lf.Replace(hopPhrase, "(ThreeHopAliases) has " + N(hopNames + 1)
-                + " names (" + N(hopNames + 2) + " passes)", StringComparison.Ordinal)),
+            ("a stray '1' planted over AliasWalkPasses", strayOne),
+            ("ThreeHopAliases miscounted by one", miscounted),
         })
             check(plantedComment != lf && AliasBoundCommentProblems(plantedComment).Length > 0,
                 "P1-73 bound comment mutation self-test: " + commentLabel + " is flagged", "no problem flagged");
@@ -4060,7 +4070,8 @@ internal static class RevitCommandDeadlineTests
         var unreplaced = new List<string>();
         foreach (var (boundFrom, boundTo) in new[]
         {
-            ("const int AliasWalkPasses = " + N(walkPasses) + ";", "const int AliasWalkPasses = " + N(nextPasses) + ";"),
+            ("const int AliasWalkPasses = " + N(walkPasses) + ";",
+                "const int AliasWalkPasses = " + N(nextPasses) + ";"),
             ("Why " + N(walkPasses) + ":", "Why " + N(nextPasses) + ":"),
             (N(walkPasses) + " leaves room for a chain of " + N(walkPasses - 1),
                 N(nextPasses) + " leaves room for a chain of " + N(nextPasses - 1)),
@@ -4072,7 +4083,8 @@ internal static class RevitCommandDeadlineTests
         })
         {
             if (rewritten.IndexOf(boundFrom, StringComparison.Ordinal) < 0
-                || rewritten.IndexOf(boundFrom, StringComparison.Ordinal) != rewritten.LastIndexOf(boundFrom, StringComparison.Ordinal))
+                || rewritten.IndexOf(boundFrom, StringComparison.Ordinal)
+                    != rewritten.LastIndexOf(boundFrom, StringComparison.Ordinal))
                 unreplaced.Add("'" + boundFrom + "' not found once");
             rewritten = rewritten.Replace(boundFrom, boundTo, StringComparison.Ordinal);
         }
@@ -4081,6 +4093,87 @@ internal static class RevitCommandDeadlineTests
         check(DeclaredAliasWalkPasses(rewritten) == nextPasses && rewrittenProblems.Length == 0,
             "P1-73 bound comment self-test: the bound rewritten consistently to one more everywhere is not flagged",
             rewrittenProblems);
+
+        // ---- P1-76: reflection alias follow-ups ----
+        // The file header lists P1-76, after its P1-73 and P1-75 lines and before oracle 3.
+        string[] p176Header = self.ReplaceLineEndings("\n").Split('\n');
+        var p176At = new[] { "//   P1-73: ", "//   P1-75: ", "//   P1-76: ", "//   3. A stalled" }
+            .Select(start => Array.FindIndex(p176Header, line => line.StartsWith(start, StringComparison.Ordinal)))
+            .ToArray();
+        var p176Order = self.Length == 0 ? "not read" : string.Join("; ", new[] { HeaderLineProblems(self, "P1-76") }
+            .Concat(Enumerable.Range(1, p176At.Length - 1).Where(k => p176At[k - 1] < 0 || p176At[k] <= p176At[k - 1])
+                .Select(k => "header line " + N(k + 1) + " of P1-73, P1-75, P1-76, oracle 3 is not after line " + N(k)))
+            .Where(problem => problem.Length > 0));
+        check(p176Order.Length == 0, "P1-76 stated pins: the file header has the P1-76 line, after P1-73 and P1-75",
+            p176Order);
+        // The P1-73 plants are each flagged with their expected problem text, so a plant flagged for an unrelated
+        // reason fails: the single-read plant names the restored read, the stray '1' is the one stray number, and the
+        // miscounted ThreeHopAliases phrase is missing with its two numbers stray.
+        static string P176Expected(string actual, string expected) =>
+            actual == expected ? "" : "flagged '" + actual + "', expected '" + expected + "'";
+        var p176Plants = new[]
+        {
+            ("the single bound read plant", SingleBoundReadProblems(plantedRead),
+                "var walkPasses = passesDeclared.Success ? AliasWalkPasses : 0;"),
+            ("the stray '1' plant", AliasBoundCommentProblems(strayOne), "stray number 1"),
+            ("the ThreeHopAliases miscount plant", AliasBoundCommentProblems(miscounted),
+                "no '" + hopPhrase + "'; stray number " + N(hopNames + 1) + "; stray number " + N(hopNames + 2)),
+        };
+        foreach (var (plantLabel, plantProblems, plantExpected) in p176Plants)
+        {
+            var mismatch = P176Expected(plantProblems, plantExpected);
+            check(mismatch.Length == 0, "P1-76 expected text self-test: " + plantLabel + " is flagged for its reason",
+                mismatch);
+        }
+        // Controls flagged for an unrelated reason fail the expected-text checks: the bound read renamed away
+        // ('no var walkPasses') and AliasWalkPasses one more under the old comment (its phrases missing).
+        var renamedRead = readAt < 0 ? lf : lf[..readAt] + "var walkPassesRenamed = DeclaredAliasWalkPasses(lf);"
+            + lf[(readAt + SingleBoundRead.Length)..];
+        var unrelatedRead = SingleBoundReadProblems(renamedRead);
+        var unrelatedComment = AliasBoundCommentProblems(plantedBound);
+        check(renamedRead != lf && unrelatedRead.Length > 0 && unrelatedComment.Length > 0
+                && P176Expected(unrelatedRead, p176Plants[0].Item3).Length > 0
+                && P176Expected(unrelatedComment, p176Plants[1].Item3).Length > 0
+                && P176Expected(unrelatedComment, p176Plants[2].Item3).Length > 0,
+            "P1-76 expected text self-test: plants flagged for an unrelated reason fail the expected-text checks",
+            unrelatedRead + " | " + unrelatedComment);
+        // HeaderBoundProblems' continuation reading is stated: a line continues the P1-67 entry while it starts with
+        // '//' plus six spaces. Planted: the entry's 'named unsettled' line with five spaces ends the entry (flagged
+        // with the missing phrase); with seven it is still read (control).
+        var continuationNote = CommentOver(self, "static string HeaderBoundProblems(string source)");
+        check(continuationNote.Contains("'//' plus six spaces", StringComparison.Ordinal)
+                && continuationNote.Contains("'//' plus five spaces, ends the entry", StringComparison.Ordinal),
+            "P1-76 stated: the comment over HeaderBoundProblems states its '//' plus six spaces continuation reading",
+            continuationNote.Length == 0 ? "no comment" : continuationNote);
+        var tailLine = "\n//" + new string(' ', 6) + "named unsettled, fail closed);";
+        var boundPhrase = "AliasWalkPasses (" + N(walkPasses) + "; a chain of " + N(walkPasses - 1)
+            + " Type names settles, " + N(walkPasses) + " are named unsettled";
+        var fiveSpaces = lf.Replace(tailLine, "\n//" + new string(' ', 5) + tailLine[9..], StringComparison.Ordinal);
+        var sevenSpaces = lf.Replace(tailLine, "\n//" + new string(' ', 7) + tailLine[9..], StringComparison.Ordinal);
+        var fiveProblems = P176Expected(HeaderBoundProblems(fiveSpaces),
+            "the header's P1-67 entry does not state '" + boundPhrase + "'");
+        check(CountOf(lf, tailLine) == 1 && fiveSpaces != lf && fiveProblems.Length == 0,
+            "P1-76 header continuation planted self-test: the P1-67 tail line with '//' plus five spaces ends it",
+            CountOf(lf, tailLine) != 1 ? N(CountOf(lf, tailLine)) + " tail lines" : fiveProblems);
+        var sevenProblems = HeaderBoundProblems(sevenSpaces);
+        check(sevenSpaces != lf && sevenProblems.Length == 0,
+            "P1-76 header continuation self-test: the P1-67 tail line with '//' plus seven spaces is still read",
+            sevenProblems);
+        // ThreeHopNames reads ThreeHopAliases' names from the source text: the live source reads as the running
+        // constant does, and a fifth name planted into the declaration is seen (the comment's count then reds).
+        var runningNames = ThreeHopTypeName.Matches(ThreeHopAliases).Count;
+        check(hopNames == runningNames,
+            "P1-76 stated: ThreeHopNames reads the source declaration as the running ThreeHopAliases counts it",
+            N(hopNames) + " read, " + N(runningNames) + " running");
+        var lastHop = "static readonly Type W" + " = V;";
+        var fifthName = lf.Replace(lastHop, lastHop + " static readonly Type X = W;", StringComparison.Ordinal);
+        var fifthProblems = P176Expected(AliasBoundCommentProblems(fifthName), "no '(ThreeHopAliases) has "
+            + N(hopNames + 1) + " names (" + N(hopNames + 2) + " passes)'; stray number " + N(hopNames)
+            + "; stray number " + N(hopNames + 1));
+        check(CountOf(lf, lastHop) == 1 && ThreeHopNames(fifthName) == hopNames + 1 && fifthProblems.Length == 0,
+            "P1-76 ThreeHopAliases source planted self-test: a fifth name in the declaration is counted and reds",
+            CountOf(lf, lastHop) != 1 ? N(CountOf(lf, lastHop)) + " anchors"
+                : N(ThreeHopNames(fifthName)) + " names read; " + fifthProblems);
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
         const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
