@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76" };
+        "P2-76", "P2-77" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -5204,14 +5204,17 @@ static class MirrorDriftLoopChecks
             "static int[] MacWideTagged" + "Comments(", "static (int Number, string Line)[] MacTaggedComment" + "Lines(", "static int[] MacOneWord" + "Tails(",
             "static int MacUntagged" + "Wide(", "static string[] MacUnlisted" + "Tags(", "static string[] MacStaleTag" + "Names(",
             "static string[] MacStaleTag" + "Comments(", "static string MacName" + "Literals(",
+            "static string MacOpenLiteral" + "Text(",
         };
         // P2-69: read through MacSpanWidths (self-tested below with a planted 126-column reader line).
         // P2-76: MacNameLiterals (MacStaleTagNames' line read) joins the span.
+        // P2-77: MacOpenLiteralText (MacStaleTagNames' multi-line continuation read) joins it too.
         var (readersWide, readerSpans) = MacSpanWidths(fileLines, readerSignatures);
-        check(readersWide == 0 && readerSpans.Length == 8,
-            "static pin (P2-68, P2-76): the comment readers MacWideTaggedComments, MacTaggedCommentLines, MacOneWordTails,"
-            + " MacUntaggedWide, MacUnlistedTags, MacStaleTagNames and MacStaleTagComments and the line read"
-            + " MacNameLiterals (signature to closing brace or ';') are wrapped at 125 columns",
+        check(readersWide == 0 && readerSpans.Length == 9,
+            "static pin (P2-68, P2-76, P2-77): the comment readers MacWideTaggedComments, MacTaggedCommentLines,"
+            + " MacOneWordTails, MacUntaggedWide, MacUnlistedTags, MacStaleTagNames and MacStaleTagComments and the"
+            + " name reads MacNameLiterals and MacOpenLiteralText (signature to closing brace or ';') are wrapped at 125"
+            + " columns",
             "wide=" + MacNumber(readersWide) + " spans=[" + string.Join(",", readerSpans.Select(x => MacNumber(x))) + "]");
 
         // P2-68: the pinned char-helper count (helper_mentions, in the P2-58 one-helper check) carries its bump rule in
@@ -5832,9 +5835,9 @@ static class MirrorDriftLoopChecks
             + "] found=[" + string.Join(" ; ", openFound) + "]");
 
         // P2-76: MacNameLiterals reads a char literal next to a '+' as its text (as written, an escape kept) and drops
-        // one elsewhere (code). A trailing '//' comment on a name line is not skipped (stated beside it): its quoted
-        // parts are read as literals, unless an apostrophe before them opens a char literal running to the line's end
-        // (MacCharLiteralEnd), which drops the comment's rest. Planted, each reading is pinned.
+        // one elsewhere (code). A trailing '//' comment on a name line was not skipped then: its quoted parts were read
+        // as literals unless an apostrophe before them dropped the comment's rest. P2-77: a trailing comment outside
+        // literals is skipped (stated beside it), so neither plant reads the comment's quoted part (re-pinned).
         var charReads = new[]
         {
             "            \"a\" + '\"' + \"b\"", "            \"a\" + F('\"') + \"b\"", "            \"a\" + '\\'' + \"b\"",
@@ -5843,13 +5846,13 @@ static class MirrorDriftLoopChecks
         }.Select(MacNameLiterals).ToArray();
         var literalsAbove = MacCommentText(MacCommentAbove(raw, "static string MacName" + "Literals("));
         var charStated = literalsAbove.Contains("a char literal next to a '+' is read as its text", StringComparison.Ordinal)
-            && literalsAbove.Contains("an apostrophe in a trailing '//' comment", StringComparison.Ordinal);
+            && literalsAbove.Contains("a trailing '//' comment outside literals is skipped", StringComparison.Ordinal);
         check(charStated && charReads.SequenceEqual(new[]
             {
-                "a\"b", "ab", "a\\'b", "static pin (w): a block", "static pin (w): a blockx",
+                "a\"b", "ab", "a\\'b", "static pin (w): a block", "static pin (w): a block",
             }, StringComparer.Ordinal),
-            "static pin self-test (P2-76): MacNameLiterals reads a char literal next to a '+' as its text, drops one in"
-            + " code, and an apostrophe in a trailing comment drops the comment's rest (its quoted part read without)",
+            "static pin self-test (P2-76, P2-77): MacNameLiterals reads a char literal next to a '+' as its text, drops"
+            + " one in code, and skips a trailing comment whether or not an apostrophe opens it (re-pinned)",
             "stated=" + MacBool(charStated) + " read=[" + string.Join("] [", charReads) + "]");
 
         // P2-76: MacWideNames skips an opener right after a line ending in '=' or '=>' (a wrapped holder's name line,
@@ -5884,6 +5887,113 @@ static class MirrorDriftLoopChecks
             "static pin self-test (P2-76): MacWideHeldNames reads an internal static readonly field and a public const;"
             + " planted, a 126-column one of each is read wide",
             "read=[" + string.Join(",", internalRead) + "]");
+
+        // P2-77: an interpolated multi-line continuation ('+ $"""' or '+ $@"') is read into the name as the others are
+        // (MacOpenLiteralText, stated above MacStaleTagNames), its holes read as code, their source text kept as on
+        // one line; the literal's end is found by MacLiteralInto (MacOpenLiteral), so a raw interpolated hole line (a
+        // line opening in a hole, code to MacStringLines) no longer cuts its run short. Planted, each reads its text,
+        // and a stale list after a hole line is found.
+        var interpRaw = new[]
+        {
+            "            + $\"\"\"", "                 {(", "              a)} naming P2-6" + "0 or P2-61 is read",
+            "            \"\"\" + \" x\",",
+        };
+        var interpVerbatim = new[] { "            + $@\" a {x}", "the naming P2-6" + "0 or P2-61", "  is\" + \" x\"," };
+        var interpText = new[] { MacOpenLiteralText(interpRaw), MacOpenLiteralText(interpVerbatim) };
+        var interpFound = new[] { interpRaw, interpVerbatim }.Select(x => string.Join(" ; ", MacStaleTagNames(
+            "a(\n            \"static pin (w): a block\"\n" + string.Join("\n", x) + "\n            \"d\");\n",
+            MacCommentTags))).ToArray();
+        var interpStated = joinAbove.Contains("an interpolated multi-line continuation ('+ $\"\"\"' or '+ $@\"') is read"
+            + " too", StringComparison.Ordinal);
+        check(interpStated
+            && interpText.SequenceEqual(new[]
+                {
+                    "     {(\n  a)} naming P2-6" + "0 or P2-61 is read x", " a {x}\nthe naming P2-6" + "0 or P2-61\n  is x",
+                }, StringComparer.Ordinal)
+            && interpFound.All(x => x == "naming P2-6" + "0 or P2-61"),
+            "static pin self-test (P2-77): an interpolated multi-line '+ $\"\"\"' or '+ $@\"' continuation is read into"
+            + " the name, holes as code; planted, each reads its text, a list after a raw hole line is found",
+            "stated=" + MacBool(interpStated) + " text=[" + string.Join("] [", interpText.Select(x => x.Replace("\n",
+            "\\n"))) + "] found=[" + string.Join("] [", interpFound) + "]");
+
+        // P2-77: a multi-line literal opened after other literals on a continuation line ('+ " a" + @"' or
+        // '+ " a" + """') is read too (MacOpenLiteral finds it past the line's closed literals, stated above
+        // MacStaleTagNames). Planted, the stale list on its text line is found.
+        var laterPlants = new[]
+        {
+            "            + \" a\" + @\" b\n naming P2-6" + "0 or P2-61 is read\",",
+            "            + \" a\" + \"\"\"\n             naming P2-6" + "0 or P2-61 is read\n            \"\"\",",
+        };
+        var laterFound = laterPlants.Select(x => string.Join(" ; ", MacStaleTagNames("a(\n            \"static pin (w):"
+            + " a block\"\n" + x + "\n            \"d\");\n", MacCommentTags))).ToArray();
+        var laterStated = joinAbove.Contains("one opened after other literals on its continuation line is read too",
+            StringComparison.Ordinal);
+        check(laterStated && laterFound.All(x => x == "naming P2-6" + "0 or P2-61"),
+            "static pin self-test (P2-77): a multi-line literal opened after other literals on a continuation line is"
+            + " read into the name; planted (verbatim and raw), the stale list on its text line is found",
+            "stated=" + MacBool(laterStated) + " found=[" + string.Join("] [", laterFound) + "]");
+
+        // P2-77: MacNameLiterals stops at a trailing '//' comment outside literals (a '//' inside a literal is text),
+        // and reads a char literal as its text only when the operand across its '+' is a string literal (char
+        // arithmetic, '"' + 1, is code, dropped); stated beside it. Planted, each reading is pinned, and a stale list
+        // quoted in a name line's trailing comment is not found.
+        var tailReads = new[]
+        {
+            "            \"a\" // \"b\"", "            \"a // b\"", "            \"a\" + ('\"' + 1) + \"b\"",
+            "            '\"' + 1 + \"b\"", "            \"a\" + 'b' + \"c\"",
+        }.Select(MacNameLiterals).ToArray();
+        var tailFound = MacStaleTagNames("a(\n            \"static pin (w): a block\" // \"naming P2-6" + "0 or P2-61\"\n"
+            + "            + \" is read\",\n            \"d\");\n", MacCommentTags);
+        var tailStated = literalsAbove.Contains("a trailing '//' comment outside literals is skipped",
+                StringComparison.Ordinal)
+            && literalsAbove.Contains("only when the operand across its '+' is a string literal", StringComparison.Ordinal);
+        check(tailStated && tailFound.Length == 0
+            && tailReads.SequenceEqual(new[] { "a", "a // b", "ab", "b", "abc" }, StringComparer.Ordinal),
+            "static pin self-test (P2-77): MacNameLiterals skips a trailing comment and joins a char literal to a string"
+            + " literal only; planted, a commented list is not found, char arithmetic is dropped",
+            "stated=" + MacBool(tailStated) + " found=[" + string.Join(" ; ", tailFound) + "] read=["
+            + string.Join("] [", tailReads) + "]");
+
+        // P2-77: MacWideNames skips an opener after a line ending in '=' or '=>' only when that line ends a holder's
+        // declaration (MacHolder, MacWideHeldNames' forms; stated beside both), and MacWideHeldNames joins a
+        // multi-line parameter list only up to the member's end: a line opening a declaration or a lone brace before
+        // its ')' leaves the signature unclosed, not read. Planted: a 126-column P2-61 name after a local's '=' is an
+        // opener, after a multi-line parameter list's '=>' it is held, and after an unclosed signature only the next
+        // member holds it.
+        var boundName = ("        \"static pin (P2-6" + "1): ").PadRight(124, 'w') + "\";";
+        var boundPlants = new[]
+        {
+            new[] { "        var n =", boundName }, new[] { "    static string N(int a,", "        int b) =>", boundName },
+            new[] { "    static string N(int a,", "    static string M() =>", boundName },
+        };
+        var boundRead = boundPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var boundStated = wideAbove.Contains("only when that line ends a holder's declaration", StringComparison.Ordinal)
+            && heldAbove.Contains("joins a multi-line parameter list only up to the member's end",
+                StringComparison.Ordinal);
+        check(boundStated && boundName.Length == 126
+            && boundRead.SequenceEqual(new[] { "1/0/0", "0/1/1", "0/1/1" }, StringComparer.Ordinal),
+            "static pin self-test (P2-77): MacWideNames skips a name only after a holder's declaration, and"
+            + " MacWideHeldNames bounds a parameter join to its member; planted, a local's name and an unclosed one",
+            "stated=" + MacBool(boundStated) + " read=[" + string.Join(",", boundRead) + "]");
+
+        // P2-77: the P2-75 and P2-76 sentences later rows flipped are reworded (above MacWideHeldNames,
+        // MacStaleTagNames and MacNameLiterals): no block holds one of them; planted, the old sentences are each found.
+        var flippedSentences = new[]
+        {
+            ("held", "so MacWideNames reads it too"), ("join", "Stated limits, planted: a char literal is code, dropped"),
+            ("join", "a multi-line raw continuation ('+ \"\"\"' closing on a later line) adds no text"),
+            ("join", "Stated: an interpolated one ('$\"\"\"' or '$@\"') adds no text"),
+            ("literals", "a char literal is skipped (MacCharLiteralEnd)"),
+        };
+        string[] Flipped(Func<string, string> block) => flippedSentences
+            .Where(x => block(x.Item1).Contains(x.Item2, StringComparison.Ordinal)).Select(x => x.Item2).ToArray();
+        var flippedLeft = Flipped(x => x == "held" ? heldAbove : x == "join" ? joinAbove : literalsAbove);
+        var flippedPlanted = Flipped(x => string.Join(" ", flippedSentences.Select(y => y.Item2)));
+        check(flippedLeft.Length == 0 && flippedPlanted.Length == flippedSentences.Length,
+            "static pin (P2-77): the flipped P2-75 and P2-76 sentences above MacWideHeldNames, MacStaleTagNames and"
+            + " MacNameLiterals are reworded; planted, each old sentence is found",
+            "left=[" + string.Join("] [", flippedLeft) + "] planted=" + MacNumber(flippedPlanted.Length));
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
