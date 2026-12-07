@@ -120,6 +120,9 @@ using Bim.Core;
 //      (P175CallSiteStart, P175Superseded; planted copies without either fail); the CheckCalls cost pin's message names
 //      its no-alignment-',' assumption (pinned); a write through a ref local alias's own name is not read (planted, not
 //      flagged) and a 'ref lineAt' declared elsewhere is the one reset; the header lists P1-71 in order (pinned).
+//   P1-76: the P1-73 single-read, stray '1' and ThreeHopAliases miscount plants each check their expected problem text
+//      (controls flagged for an unrelated reason fail); HeaderBoundProblems' continuation reading ('//' plus six
+//      spaces) is stated, five spaces planted; ThreeHopNames reads ThreeHopAliases from the source text (planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -3099,7 +3102,13 @@ internal static class RevitCommandDeadlineTests
     // P1-76: counted from the source text: the literal of its one-line 'const string ThreeHopAliases = "...";'
     // declaration in source (0 when there is none), so a planted change to that declaration is seen; P1-76 pins that
     // the live source reads as the running constant does.
-    static int ThreeHopNames(string source) => ThreeHopTypeName.Matches(ThreeHopAliases).Count;
+    static int ThreeHopNames(string source)
+    {
+        var declared = System.Text.RegularExpressions.Regex.Match(source.ReplaceLineEndings("\n"),
+            @"^[ \t]*const\s+string\s+ThreeHopAliases\s*=\s*""([^\n]*)"";[ \t]*$",
+            System.Text.RegularExpressions.RegexOptions.Multiline);
+        return declared.Success ? ThreeHopTypeName.Matches(declared.Groups[1].Value).Count : 0;
+    }
     static readonly System.Text.RegularExpressions.Regex ThreeHopTypeName = new(@"\bstatic\s+readonly\s+Type\s+\w+");
     // P1-73: "" when the P1-67 bound check reads AliasWalkPasses once: its 'var walkPasses =' (StripCode) calls
     // DeclaredAliasWalkPasses and names no AliasWalkPasses constant (the P1-70 static check, planted with the old
@@ -3115,6 +3124,9 @@ internal static class RevitCommandDeadlineTests
     // P1-73: "" when the file header's P1-67 entry (its '//   P1-67: ' line and the deeper-indented lines under it)
     // states the declared AliasWalkPasses k as 'AliasWalkPasses (k; a chain of k - 1 Type names settles, k are named
     // unsettled'.
+    // P1-76: stated continuation reading: a line under the '//   P1-67: ' line continues the entry while it starts with
+    // '//' plus six spaces (more spaces still continue it); the first line that does not, such as one with '//' plus
+    // five spaces, ends the entry and is not read (planted: the phrase's tail line so indented is flagged).
     static string HeaderBoundProblems(string source)
     {
         var passes = DeclaredAliasWalkPasses(source);
