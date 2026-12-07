@@ -6132,6 +6132,17 @@ internal static class GeneratePrototypesTests
                 + ") takes its continuation lines up to the class declaration, which stays in place, and fails naming the moved entry",
                 p782lProblem + ", lines moved " + p782lLength.ToString(CultureInfo.InvariantCulture) + " of " + p782lRun.ToString(CultureInfo.InvariantCulture)
                 + ", whole " + p782lWhole);
+            // P7-86: EntryOrder also runs over the full header list built from the planted copy (its P7-NN entries
+            // ordered by number), which flags the moved entry; the same list built from the file itself passes.
+            static string[] HeaderList(string[] lines) => lines.Where(HeaderEntry).Select(EntryStart).ToArray();
+            var p786hFull = HeaderList(p782lCopy);
+            var p786hProblem = EntryOrder(p782lCopy, p786hFull);
+            var p786hFile = EntryOrder(testLines, HeaderList(testLines));
+            Check(p786hFull.Length >= 2 && p786hFull.Contains(p782lMoved) && p786hFile.Length == 0
+                && p786hProblem == "(" + p782lMoved + ") is not after the entry before it",
+                "P7-86 entry-order self-test: EntryOrder over the full header list built from the planted copy (entries ordered by number) "
+                + "flags the moved entry (" + p782lMoved.Trim() + "), the file's own list passes",
+                "planted copy [" + p786hProblem + "], file [" + p786hFile + "], entries " + p786hFull.Length.ToString(CultureInfo.InvariantCulture));
         }
         // P7-82: EntryMovedBefore with the moved entry already before its target (P7-76 before P7-78) leaves the lines
         // unchanged (the same array, 0 lines moved), so EntryOrder still passes.
@@ -6227,6 +6238,87 @@ internal static class GeneratePrototypesTests
             var p784oProblem = EntryOrder(testLines, p784oStarts);
             Check(p784oProblem.Length == 0, "P7-84 " + p784oName + " names its entries in order ("
                 + string.Join(", ", p784oStarts.Select(s => s.Trim())) + ")", p784oProblem);
+        }
+        // P7-86: the follow-ups stated in the note above BlockReadSection (each read from that block).
+        const string P786Runs = "P7-84 ran red 47713266052 and green 47715539891";
+        const string P786Span = "BlockReadSection spans CommentAbove..ThirteenCall, not all of section 16";
+        const string P786Outside = "section 16's code before CommentAbove and from ThirteenCall on is outside it, where the outside-zero pin "
+            + "(mentions outside it 0) counts its calls";
+        const string P786Plural = "a block read through a plural name (blocks.Contains, notes.Contains) is not seen";
+        const string P786Full = "the last-entry plant also runs EntryOrder over the full header list built from the planted copy";
+        var p786sStatements = new (string, string, string)[]
+        {
+            (P784Note, P784Line, P786Runs),
+            (P784Note, P784Line, P786Span),
+            (P784Note, P784Line, P786Outside),
+            (P784Note, P784Line, P786Plural),
+            (P784Note, P784Line, P786Full),
+        };
+        var p786sAll = p784sAll.Concat(p786sStatements).Distinct().ToArray();
+        // P7-86: each statement is read from its block, a copy removing only its sentence fails (the block's other
+        // statements, P7-84's among them, still read), and each occurs once in its block.
+        foreach (var (p786sName, p786sLine, p786sStatement) in p786sStatements)
+        {
+            var (p786sProblem, p786sSentence, p786sRest, p786sCopy, p786sCopyBlock, p786sCopyProblem)
+                = SentenceRemovedCopy(testLines, p786sLine, p786sStatement, statementOnly: false);
+            Check(StatementRead(testLines, p786sLine, p786sStatement).Read, "P7-86 " + p786sName + " states: " + p786sStatement,
+                p786sProblem);
+            var (p786sCount, _) = StatementCount(testLines, p786sLine, p786sStatement);
+            Check(p786sCount == 1, "P7-86 " + p786sName + " holds (" + p786sStatement + ") once",
+                "count " + p786sCount.ToString(CultureInfo.InvariantCulture));
+            if (p786sProblem.Length > 0) continue;
+            var p786sOthers = p786sAll
+                .Where(s => s.Item2 == p786sLine && !p786sSentence.Contains(s.Item3, StringComparison.Ordinal))
+                .Select(s => s.Item3).ToList();
+            var p786sKept = p786sOthers.Count > 0 && p786sOthers.All(o => StatementRead(p786sCopy, p786sLine, o).Read);
+            Check(p786sCopyProblem.Length == 0 && p786sCopyBlock == p786sRest
+                && !StatementRead(p786sCopy, p786sLine, p786sStatement).Read && p786sKept,
+                "P7-86 sentence-removal self-test: " + p786sName + " with only the sentence of (" + p786sStatement
+                + ") removed fails", "sentence [" + p786sSentence + "], block [" + p786sCopyBlock + "] "
+                + p786sCopyProblem + ", others kept " + p786sKept);
+        }
+        // P7-86: BlockReadSection's span lies inside section 16 (WritePinScopeStage) with section 16 code on both sides of
+        // it (before CommentAbove, and the ThirteenCall plants after it), so it is not all of section 16: calls there are
+        // read by the outside-zero pin.
+        {
+            var (p786pSection, _) = BlockReadSection(tests);
+            var p786pFrom = p786pSection.Length == 0 ? -1 : tests.IndexOf(p786pSection, StringComparison.Ordinal);
+            var p786pStage = System.Text.RegularExpressions.Regex.Match(tests, @"\bstatic\s+void\s+WritePinScopeStage\s*\(");
+            var p786pNext = System.Text.RegularExpressions.Regex.Match(tests, @"\bstatic\s+void\s+UnguardedStage\s*\(");
+            var p786pEnd = p786pFrom < 0 ? -1 : p786pFrom + p786pSection.Length;
+            var p786pInside = p786pStage.Success && p786pNext.Success && p786pFrom > p786pStage.Index && p786pEnd < p786pNext.Index;
+            var p786pBefore = p786pInside ? Count(tests[p786pStage.Index..p786pFrom], @"\bCheck\s*\(") : -1;
+            var p786pAfter = p786pInside ? Count(tests[p786pEnd..p786pNext.Index], @"\(\s*ThirteenCall\s*,") : -1;
+            Check(p786pInside && p786pBefore > 0 && p786pAfter > 0,
+                "P7-86 BlockReadSection spans CommentAbove..ThirteenCall inside section 16 (WritePinScopeStage), with section 16 code "
+                + "before and after it (read by the outside-zero pin), not all of section 16",
+                "inside " + p786pInside + ", checks before " + p786pBefore.ToString(CultureInfo.InvariantCulture)
+                + ", ThirteenCall plants after " + p786pAfter.ToString(CultureInfo.InvariantCulture));
+        }
+        // P7-86: a CommentAbove block read through a plural name (blocks.Contains, notes.Contains) is not seen by the
+        // block-read pin (it still counts StatementRead's one read and passes), as the note above BlockReadSection states.
+        foreach (var (p786wLabel, p786wName) in new[] { ("a block read through a plural name (blocks.Contains)", "blocks"),
+            ("a block read through a plural name (notes.Contains)", "notes") })
+        {
+            var p786wCode = Mutate(tests, (@"\bvar\s+p782sAll\s*=", "var (_, _, " + p786wName + ", _) = CommentAbove(testLines, CommentAboveLine); "
+                + "var p786wPluralHeld = " + p786wName + ".Contains(P776BlankLimit, StringComparison.Ordinal); var p782sAll ="));
+            var (p786wSection, p786wReads) = p786wCode is null ? ("", -1) : BlockReadSection(p786wCode);
+            var p786wPlanted = p786wSection.Contains("p786wPluralHeld", StringComparison.Ordinal);
+            Check(p786wCode is not null && p786wPlanted && p786wReads == 1,
+                "P7-86 block-read pin self-test: " + p786wLabel + " is not seen (1 block read, StatementRead's, the pin passes)",
+                "planted in the section " + p786wPlanted + ", block reads " + p786wReads.ToString(CultureInfo.InvariantCulture));
+        }
+        // P7-86: both lists gain the P7-86 entry (and av.) in order.
+        var p786oLists = new (string Name, string[] Starts)[]
+        {
+            ("the header list", p784oLists[0].Starts.Append("//      P7-86:").ToArray()),
+            ("the section 16 list", p784oLists[1].Starts.Append("    //   P7-86:").Append("    //   av. ").ToArray()),
+        };
+        foreach (var (p786oName, p786oStarts) in p786oLists)
+        {
+            var p786oProblem = EntryOrder(testLines, p786oStarts);
+            Check(p786oProblem.Length == 0, "P7-86 " + p786oName + " names its entries in order ("
+                + string.Join(", ", p786oStarts.Select(s => s.Trim())) + ")", p786oProblem);
         }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
