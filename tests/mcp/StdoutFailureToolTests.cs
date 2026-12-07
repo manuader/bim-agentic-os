@@ -441,6 +441,15 @@ internal static class StdoutFailureToolTests
     //      still not read): the empty quoted key '  "":' reads as empty and is not listed; a key with an escaped quote
     //      ('it''s' or "a\"b") ends at that quote, which no ':' follows, so it is not listed (the P5-65 read keeps
     //      both).
+    //      P5-71 (CI evidence of P5-69: P5-69 red 47725750958 and green 47727087035). P5-71: the next three widest
+    //      section-d lines outside the ranges are wrapped (the P5-45 width and collapse self-test messages and the
+    //      P5-43 oracle 19 message, 207, 206 and 202 columns), so that count is now 160 (pinned) and the P5-67 a
+    //      bound is lowered to the measured widest, 201. Collapsed's '/' mask is the sentinel U+0004 (stated beside
+    //      it): a U+0004 already in a text reads as '/' after the collapse (planted: a copy of the P5-61 b message
+    //      with U+0004 for its '/' still satisfies the pin); this file holds none (pinned). A core job written with
+    //      an escaped quoted key ("core":, which YAML reads as core) is listed as written, not as core: Reach
+    //      reds the reach as core and BlocksHolding names the as-written key for a plant under it (fails closed,
+    //      planted). The P5-45 a check also pins that Collapsed calls CommentWords (a planted bypass is flagged).
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -557,7 +566,8 @@ internal static class StdoutFailureToolTests
                 + string.Join(", ", wide.Select(entry => entry.Line.ToString(CultureInfo.InvariantCulture) + " (" + entry.Length.ToString(CultureInfo.InvariantCulture) + ")")));
             var oracle19 = CommentWords(cli, "//  19. P5-39", "internal static class SkillListTests");
             Check(oracle19.Contains("the leading System.InvalidOperationException is the wrapper Run's fallback builds", StringComparison.Ordinal),
-                "P5-43: tests/cli/SkillListTests.cs oracle 19 states that the two-level diagnostic's leading System.InvalidOperationException is the wrapper Run's fallback builds | " + Short(oracle19));
+                "P5-43: tests/cli/SkillListTests.cs oracle 19 states that the two-level diagnostic's leading"
+                + " System.InvalidOperationException is the wrapper Run's fallback builds | " + Short(oracle19));
 
             // P5-45 a: one comment-word collapse in this file, the shared CommentWords helper, self-tested on a planted comment.
             var collapseToken = "StringSplitOptions." + "RemoveEmptyEntries";
@@ -566,7 +576,12 @@ internal static class StdoutFailureToolTests
             var collapseAt = here.IndexOf(collapseToken, StringComparison.Ordinal);
             // P5-71: Collapsed's body (its declaration up to the P561Pins one) calls CommentWords once; a planted
             // bypass copy (the call renamed) is flagged. The markers are split so this read does not find itself.
-            static bool CollapsedCallsWords(string source) => source.Length < 0;
+            static bool CollapsedCallsWords(string source)
+            {
+                var at = source.IndexOf("static string Collap" + "sed(", StringComparison.Ordinal);
+                var end = at < 0 ? -1 : source.IndexOf("int P561" + "Pins(", at, StringComparison.Ordinal);
+                return end >= 0 && Count(source[at..end], "Comment" + "Words(") == 1;
+            }
             var bypassed = Plant(here, "Comment" + "Words(\"\\u0001\\n\"", "Words(\"\\u0001\\n\"");
             Check(Count(here, collapseToken) == 1 && helperAt >= 0 && collapseAt > helperAt && collapseAt < helperEnd
                 && CollapsedCallsWords(here) && bypassed.Length > 0 && !CollapsedCallsWords(bypassed),
@@ -578,7 +593,8 @@ internal static class StdoutFailureToolTests
                 + "    // last comment line\n    static void Planted(\n}\n";
             var plantedWords = CommentWords(Planted, "// Planted header (P5-45)", "static void Planted(");
             Check(plantedWords == "Planted header (P5-45): two spaces indented continuation triple slash line last comment line",
-                "P5-45: the comment-word collapse self-test on a planted comment (markers removed, whitespace runs collapsed, stops before the end-marker line) | " + JsonSerializer.Serialize(plantedWords));
+                "P5-45: the comment-word collapse self-test on a planted comment (markers removed, whitespace runs"
+                + " collapsed, stops before the end-marker line) | " + JsonSerializer.Serialize(plantedWords));
             Check(CommentWords(Planted, "// Not planted", "static void Planted(") == "" && CommentWords(Planted, "// Planted header (P5-45)", "static void Missing(") == ""
                 && CommentWords(Planted, "// Planted header (P5-45)", "last comment line") == "Planted header (P5-45): two spaces indented continuation triple slash line",
                 "P5-45: the collapse self-test: a missing first or last marker gives the empty text, and the last marker's own line is excluded");
@@ -598,7 +614,8 @@ internal static class StdoutFailureToolTests
                 "P5-45: the P5-39 and P5-41 headers of tests/mcp/StdoutFailureToolTests.cs are at most 125 characters per line | P5-39 wider: " + wide539 + "; P5-41 wider: " + wide541);
             var plantedWide = "x\n// Planted width\n// " + new string('w', 123) + "\n// " + new string('w', 122) + "\nstatic void End(\n";
             Check(Wide(plantedWide, "// Planted width", "static void End(") == "3 (126)" && Wide(plantedWide, "// Absent", "static void End(") == "<header not found>",
-                "P5-45: the width self-test flags a planted 126-character header line, keeps a 125-character one and refuses a missing header | " + Wide(plantedWide, "// Planted width", "static void End("));
+                "P5-45: the width self-test flags a planted 126-character header line, keeps a 125-character one and"
+                + " refuses a missing header | " + Wide(plantedWide, "// Planted width", "static void End("));
 
             // P5-45 c: the cross-executable wording pin is stated in both headers.
             Check(p541.Contains("P5-45: that is a cross-executable pin (tests/mcp reads the tests/cli header; both headers state it)", StringComparison.Ordinal),
@@ -1348,6 +1365,8 @@ internal static class StdoutFailureToolTests
             // the mutant, is the P5-67 space-only split), and '/' is masked around the CommentWords call (maskSlash;
             // false, the mutant, is the P5-67 read), so a line's leading '/' is no longer dropped: a //-commented copy
             // does not match. CommentWords stays the one split of this file (P5-45 a).
+            // P5-71: the '/' mask is the sentinel U+0004, put back as '/' after the call, so a U+0004 already in a
+            // text reads as '/' (stated; planted in P5-71 a; this file holds none, pinned there).
             static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true) =>
                 CommentWords("\u0001\n" + string.Concat(text.Select(character =>
                         anyWhitespace && character != '\n' && char.IsWhiteSpace(character) ? ' '
