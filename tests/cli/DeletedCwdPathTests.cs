@@ -1915,7 +1915,7 @@ internal static class DeletedCwdPathTests
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
-            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105" };
+            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105", "p107" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -3033,6 +3033,9 @@ internal static class DeletedCwdPathTests
     // P10-107: such cuts are read through Cuts107 and counted (an IndexOf('{') cut and a declaration match open are
     // planted in PlaceholderWiring107); the RestoreWiringProblem47 cut, which counts its LockVerbs47 declarations before
     // it cuts, is excluded by its exact text, once (a copy elsewhere is counted, planted).
+    // P10-109: the RestoreWiringProblem47 exclusion stays stated: cutting that body through SelfBody57 would drop its
+    // LockVerbs47 declaration count (SelfBody57 takes the first declaration), so the exact text is kept and a copy whose
+    // open is reformatted is counted (planted in PlaceholderWiring109). Cuts107 now reads an inline IndexOf('{') cut.
     static string? Readers101(string source)
     {
         const string read = @"BlockEnd45\(\s*\w+\s*,\s*(\w+)\.Index\s*\+\s*\1\.Length\s*-\s*1\s*\)";
@@ -3055,16 +3058,23 @@ internal static class DeletedCwdPathTests
 
     // P10-107: the BlockEnd45(<text>, <name>) cuts whose <name> was last assigned, earlier in the text, a declaration
     // match open (<m>.Index + <m>.Length - 1, <m> a name or an indexed name such as declarations[0]) or an IndexOf of
-    // '{' (any start argument after it), each as that assignment (from its name through its ';') and the read. Read as
-    // text: the nearest earlier assignment of that name anywhere in the text is taken, in any member; a name assigned
+    // '{' (any start argument after it), each as that assignment (from its name through its ';') and the read. Until
+    // P10-109 the nearest earlier assignment of that name anywhere in the text was taken, in any member; a name assigned
     // anything else (planted: 0) is not a cut.
+    // P10-109: the lookup is scoped to the enclosing member, from the last line before the read at 4-space indent that
+    // starts with a letter (a class-level declaration), so an open assigned in another member is not borrowed (planted
+    // in PlaceholderWiring109); a read whose argument is itself an IndexOf of '{' is a cut with an empty assignment
+    // (planted). Stated: read as text, such a line inside a multi-line literal starts a member too.
     static (string Assignment, string Read)[] Cuts107(string source)
     {
         var cuts = new List<(string Assignment, string Read)>();
-        foreach (var read in System.Text.RegularExpressions.Regex.Matches(source,
-            @"BlockEnd45\(\s*\w+\s*,\s*([A-Za-z_]\w*)\s*\)").ToArray())
+        foreach (var read in System.Text.RegularExpressions.Regex.Matches(source, @"BlockEnd45\(\s*\w+\s*,\s*"
+            + @"(?:([A-Za-z_]\w*)|\w+\.IndexOf\(\s*(?:'\{'|""\{"")[^()]*\))\s*\)").ToArray())
         {
-            var assigned = System.Text.RegularExpressions.Regex.Matches(source[..read.Index],
+            if (!read.Groups[1].Success) { cuts.Add(("", read.Value)); continue; }
+            var member = System.Text.RegularExpressions.Regex.Matches(source[..read.Index], @"(?m)^    [A-Za-z]")
+                .LastOrDefault()?.Index ?? 0;
+            var assigned = System.Text.RegularExpressions.Regex.Matches(source[member..read.Index],
                 @"(?<![\w.])(?:var\s+|int\s+)?" + read.Groups[1].Value + @"\s*=(?![=>])([^;]*);").LastOrDefault();
             if (assigned is not null && System.Text.RegularExpressions.Regex.IsMatch(assigned.Groups[1].Value,
                 @"^\s*([\w\[\]]+)\.Index\s*\+\s*\1\.Length\s*-\s*1\s*$|^\s*\w+\.IndexOf\(\s*(?:'\{'|""\{"")"))
@@ -3253,6 +3263,8 @@ internal static class DeletedCwdPathTests
     // P10-107: stated limit: the lines are read as text, so a blank line followed by a line at 4-space indent inside a
     // multi-line verbatim or raw literal ends the member there (planted in PlaceholderWiring107, pinned: the lines after
     // it are not read); a field initializer calling a method is named by its field, not the call (planted, pinned).
+    // P10-109: a raw literal ends the member the same way (planted in PlaceholderWiring109, pinned); the limit stays
+    // stated, since skipping literals here would change the pinned P10-107 verbatim member end.
     static (string Name, string[] Lines)[] Tagged105(string source)
     {
         var all = source.Split('\n');
@@ -3353,6 +3365,8 @@ internal static class DeletedCwdPathTests
     }
 
     // P10-107: the names Tagged105 finds in this file, in file order (an overload is listed once per declaration).
+    // P10-109: update rule: a step that tags a member appends its name here, in file order, in the same change, since
+    // TaggedProblem107 refuses the file until it does (P10-109 appends PlaceholderWiring109).
     static readonly string[] TaggedMembers107 =
         { "HeaderSteps99", "ReturnType101", "SelfBody99", "SelfBody99", "WindowCode99", "Removed99", "PlaceholderWiring99",
           "Readers101", "Cuts107", "Wide101", "PlaceholderWiring101", "PlaceholderWiring103", "Tagged105",
@@ -3935,7 +3949,8 @@ internal static class DeletedCwdPathTests
             && p109.Contains("`IndexOf`", StringComparison.Ordinal)
             && p109.Contains("`RestoreWiringProblem47`", StringComparison.Ordinal)
             && p109.Contains("`TaggedMembers107`", StringComparison.Ordinal)
-            && p109.Contains("update rule", StringComparison.Ordinal),
+            && p109.Contains("update rule", StringComparison.Ordinal)
+            && p109.Contains("red 47825876410", StringComparison.Ordinal),
             "P10-109 contract: the P10-109 paragraph states the P10-107 green pin, the raw literal Tagged105 limit, the "
                 + "member-scoped and inline Cuts107 reads, the RestoreWiringProblem47 exclusion and the TaggedMembers107 "
                 + "update rule, and cites its red",
