@@ -3230,3 +3230,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay397
 - 2026-12-08T07:52:50Z lock taken (session_014pxpsTKR5R13NcJN44mJkD relay397; was FREE, relay396 released 2026-12-08T07:22:56Z)
+- 2026-12-08T07:53:30Z picked P7-89 (phase 7), P1-80 (phase 1), P10-114 (phase 10) — oldest-touched (relay394 phases 7/1, relay393 P10-114); P7-89 over P7-90, P1-80 over P1-81/P1-82 (older); disjoint files (tests/packaging/test-package.ps1 P7 header/blocks + docs/contracts P7 paragraph; tests/cli/DeadlineSourceScan.cs FormatClauseSelfTests + RevitCommandDeadlineTests.cs FormatClauseCaller/header; tests/mcp/RepeatedEnvelopeKeyTests.cs P10 blocks). Heartbeat loop started first.
+- 2026-12-08T08:51:25Z workers green: P7-89 e80de9ee (red 48014721049, green 48018222476 first attempt), P1-80 6ee21d54 (red 48015669309, green 48018380753 first attempt), P10-114 13989602 (red 48015109802, green 48015164617 first attempt). Review next.
