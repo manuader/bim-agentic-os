@@ -3221,3 +3221,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay396
 - 2026-12-08T05:52:41Z lock taken (claude-cloud)
+- 2026-12-08T05:53:02Z picked P6-88 (phase 6), P4-72 (phase 4), P3-86 (phase 3) — oldest-touched (relay393 phases 6/4; relay394 phase 3, P3-86 older than P3-87; P7-89 skipped, shares test-package.ps1 with P4-72; P10 touched relay395); disjoint files (tests/cad/PdfType3GlyphListTests.cs; tests/packaging/test-package.ps1 P4 section; tests/cli/InternalErrorDelegationTests.cs P3-29 section). Heartbeat loop started first.
