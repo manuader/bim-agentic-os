@@ -1241,9 +1241,16 @@ internal static class DeletedCwdPathTests
     // P10-97: Header55 that also gives where the header starts: the index of the line break before its first line (that
     // before the declaration line when there is no header comment), or -1 when the declaration is not found. Window95
     // reads the LockVerbsUnsearchable41 header through it, so the one header comment loop is this one.
+    // P10-113: the declaration's own occurrence is read: when the text occurs again later, an occurrence counts only
+    // when CodeEnd47 reads the text before it as code outside any method body (two closing braces appended close the
+    // class), so a copy inside an earlier multi-line literal is skipped (planted in PlaceholderWiring113). Stated: the
+    // last occurrence is taken without that scan, so a lone copy inside a literal is still read as a declaration.
     static string Header55(string source, string declaration, out int headerAt)
     {
         var at = source.IndexOf("\n    " + declaration, StringComparison.Ordinal);
+        while (at >= 0 && source.IndexOf("\n    " + declaration, at + 1, StringComparison.Ordinal) >= 0
+            && CodeEnd47(source[..at] + "}}", 0) < 0)
+            at = source.IndexOf("\n    " + declaration, at + 1, StringComparison.Ordinal);
         headerAt = at;
         if (at < 0) return "";
         var lines = new List<string>();
@@ -1580,9 +1587,11 @@ internal static class DeletedCwdPathTests
     static string? RestoreWiringProblem47(string source)
     {
         // P10-111: the declarations are counted apart (LockVerbs47) and the body is cut through SelfBody57, so no cut of
-        // its own is left here for Readers101 to exclude.
+        // its own is left here for Readers101 to exclude. P10-113: the declarations line is wrapped (pinned).
         var declarations = LockVerbs47.Matches(source).Count;
-        if (declarations != 1) return "not exactly one LockVerbsUnsearchable41 declaration: " + declarations.ToString(CultureInfo.InvariantCulture);
+        if (declarations != 1)
+            return "not exactly one LockVerbsUnsearchable41 declaration: "
+                + declarations.ToString(CultureInfo.InvariantCulture);
         var cut = SelfBody57(source, "LockVerbsUnsearchable41");
         if (cut.Length == 0) return "LockVerbsUnsearchable41's body is not found or not closed";
         var body = System.Text.RegularExpressions.Regex.Replace(System.Text.RegularExpressions.Regex.Replace(cut, @"\s+", " "), @" ?([(),;=]) ?", "$1");
@@ -1921,7 +1930,8 @@ internal static class DeletedCwdPathTests
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
-            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105", "p107", "p109" };
+            "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105", "p107", "p109",
+            "p111" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -3076,11 +3086,14 @@ internal static class DeletedCwdPathTests
     // the text before it as code outside any method body (two closing braces appended close the class), so such a line
     // inside a multi-line literal no longer starts a member; an inline IndexOf start argument holding nested
     // parentheses is read (both planted in PlaceholderWiring111).
+    // P10-113: that start argument skips char and string literals, so a parenthesis inside one is not counted (a ')'
+    // char and a '(' string are planted in PlaceholderWiring113).
     static (string Assignment, string Read)[] Cuts107(string source)
     {
         var cuts = new List<(string Assignment, string Read)>();
         foreach (var read in System.Text.RegularExpressions.Regex.Matches(source, @"BlockEnd45\(\s*\w+\s*,\s*"
-            + @"(?:([A-Za-z_]\w*)|\w+\.IndexOf\(\s*(?:'\{'|""\{"")(?>[^()]|\((?<p>)|\)(?<-p>))*(?(p)(?!))\))\s*\)")
+            + @"(?:([A-Za-z_]\w*)|\w+\.IndexOf\(\s*(?:'\{'|""\{"")"
+            + @"(?>'(?:\\.|[^'\\])*'|""(?:\\.|[^""\\])*""|[^()'""]|\((?<p>)|\)(?<-p>))*(?(p)(?!))\))\s*\)")
             .ToArray())
         {
             if (!read.Groups[1].Success) { cuts.Add(("", read.Value)); continue; }
@@ -3282,6 +3295,9 @@ internal static class DeletedCwdPathTests
     // CodeEnd47 reads the member's lines up to it as closed code (a closing brace appended is found), so a blank line
     // inside a multi-line verbatim or raw literal no longer ends it (planted in PlaceholderWiring111); the P10-107 and
     // P10-109 limit pins are retired.
+    // P10-113: a line starting with a closing brace ends the member (as the class end) only when CodeEnd47 reads the
+    // member's lines before it as closed code too, so such a line inside a multi-line literal no longer ends it
+    // (planted in PlaceholderWiring113).
     static (string Name, string[] Lines)[] Tagged105(string source)
     {
         var all = source.Split('\n');
@@ -3292,9 +3308,10 @@ internal static class DeletedCwdPathTests
             if (all[i - 1].Length > 0 || !tag.Success || int.Parse(tag.Groups[1].Value, CultureInfo.InvariantCulture) < 99)
                 continue;
             var end = i + 1;
-            while (end < all.Length && !all[end].StartsWith('}') && !(all[end].Length == 0 && end + 1 < all.Length
-                && System.Text.RegularExpressions.Regex.IsMatch(all[end + 1], @"^    \S")
-                && CodeEnd47(string.Join("\n", all[i..end]) + "\n}", 0) >= 0))
+            bool Closed(int at) => CodeEnd47(string.Join("\n", all[i..at]) + "\n}", 0) >= 0;
+            while (end < all.Length && !(all[end].StartsWith('}') && Closed(end)) && !(all[end].Length == 0
+                && end + 1 < all.Length && System.Text.RegularExpressions.Regex.IsMatch(all[end + 1], @"^    \S")
+                && Closed(end)))
                 end++;
             var lines = all[i..end];
             var declaration = lines.FirstOrDefault(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal));
@@ -3511,14 +3528,22 @@ internal static class DeletedCwdPathTests
     // starts with a 'P10-NN:' line, NN of 99 or more (named as Tagged105 names them, in file order), else what is found:
     // a reading apart from Tagged105's blank-line scan, so a stale TaggedMembers107 is refused (planted in
     // PlaceholderWiring111), and the P10-109 last-name pin is derived from it.
+    // P10-113: a tagged line counts only when CodeEnd47 reads the text before it as code outside any method body (two
+    // closing braces appended close the class, as in Cuts107), so a tagged header and declaration inside a multi-line
+    // literal are skipped (planted in PlaceholderWiring113); Header55 reads the declaration's own occurrence.
     static string? TaggedCross111(string source, string[] listed)
     {
         var names = new List<string>();
+        var lineAt = 0;
         foreach (var line in source.Split('\n'))
         {
+            var from = lineAt;
+            lineAt += line.Length + 1;
             if (!System.Text.RegularExpressions.Regex.IsMatch(line, @"^    [A-Za-z]")) continue;
             var tag = System.Text.RegularExpressions.Regex.Match(Header55(source, line[4..]), @"^P10-(\d+):");
-            if (!tag.Success || int.Parse(tag.Groups[1].Value, CultureInfo.InvariantCulture) < 99) continue;
+            if (!tag.Success || int.Parse(tag.Groups[1].Value, CultureInfo.InvariantCulture) < 99
+                || CodeEnd47(source[..from] + "}}", 0) < 0)
+                continue;
             var name = System.Text.RegularExpressions.Regex.Match(line, @"(\w+)(?:<[^>\n]*>)?\(|(\w+)\s*=");
             names.Add(name.Groups[1].Success ? name.Groups[1].Value : name.Groups[2].Value);
         }
@@ -4169,10 +4194,11 @@ internal static class DeletedCwdPathTests
             && p113.Contains("char and string literals", StringComparison.Ordinal)
             && p113.Contains("reordered", StringComparison.Ordinal)
             && p113.Contains("`RestoreWiringProblem47`", StringComparison.Ordinal)
-            && p113.Contains("wrapped", StringComparison.Ordinal),
+            && p113.Contains("wrapped", StringComparison.Ordinal)
+            && p113.Contains("red 47983001637", StringComparison.Ordinal),
             "P10-113 contract: the P10-113 paragraph states the P10-111 green pin, the literal-aware Tagged105 class end, "
                 + "TaggedCross111 and Header55 reads, the literal-aware nested IndexOf read, the TaggedCross111 plants "
-                + "and the wrapped RestoreWiringProblem47 line",
+                + "and the wrapped RestoreWiringProblem47 line, and cites its red",
             section.Length == 0 ? "section not found" : p113.Length == 0 ? "P10-113 paragraph not found" : p113);
     }
 
