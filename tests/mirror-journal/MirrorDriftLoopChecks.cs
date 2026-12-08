@@ -3664,6 +3664,9 @@ static class MirrorDriftLoopChecks
     // too (planted): MacOpenLiteral finds the literal left open on the line and its end by MacLiteralInto, so the
     // lines up to its closer's line are read, a raw interpolated hole line (code to MacStringLines) no longer cutting
     // that run short (planted). A char literal is read only beside a string literal (MacNameLiterals).
+    // P2-78: a multi-line literal opened on the opener line itself is read too (after the name's first literal;
+    // planted), the opener line read as a continuation line is; a regular literal left open on its line ends there
+    // (MacOpenLiteral), so it no longer swallows the lines after it (planted).
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags, Func<string, string>? join = null)
     {
         var read = join ?? new Func<string, string>(MacNameLiterals);
@@ -3674,8 +3677,8 @@ static class MirrorDriftLoopChecks
         for (var i = 0; i < lines.Length; i++)
         {
             if (inRaw[i] || !System.Text.RegularExpressions.Regex.IsMatch(lines[i], @"^\s*[@$]*""static pin")) continue;
-            var name = read(lines[i]);
-            for (var end = i + 1; end < lines.Length && !inRaw[end] && MacContinues(lines[end]); end++)
+            var name = "";
+            for (var end = i; end < lines.Length && (end == i || !inRaw[end] && MacContinues(lines[end])); end++)
             {
                 name += read(lines[end]);
                 if (MacOpenLiteral(lines[end] + "\n").From < 0) continue;
@@ -3766,10 +3769,13 @@ static class MirrorDriftLoopChecks
     // P2-74: a continuation line may open with '+ @"', '+ $"' or '+ """' too (MacContinues, planted).
     // P2-75: an opener's first literal may be '$"' or '@"' too (planted). Stated limit, planted: a multi-line raw
     // continuation's text lines are not read, since they open with no '+ '.
-    // P2-76: an opener right after a line ending in '=' or '=>' is skipped (planted): it is a wrapped holder's name
-    // line, MacWideHeldNames' to read, so it is read once.
+    // P2-76: an opener right after a wrapped holder's '=' or '=>' is skipped (planted): it is that holder's name
+    // line, MacWideHeldNames' to read, so it is read once; P2-77 reads the line before it as a holder's.
     // P2-77: only when that line ends a holder's declaration (MacHolder over that line or the signature line above
     // it, as MacWideHeldNames reads holders; planted): a name after a local's '=' is an opener, read here.
+    // P2-78: the signature line above is the nearest line opening a parameter list (MacHolderParameters), not the
+    // nearest line holding a '(' (one inside the closing parameter line hid it; planted); a farther signature is
+    // never taken, since MacHolder must close it on the line right above the opener (Head == i - 1).
     static int MacWideNames(string[] lines, string tags = MacLaterNameTags)
     {
         var opener = @"^\s*[@$]*""static pin(?: self-test)? \(" + tags + @"\b";
@@ -3777,7 +3783,8 @@ static class MirrorDriftLoopChecks
         for (var i = 0; i < lines.Length; i++)
         {
             if (!System.Text.RegularExpressions.Regex.IsMatch(lines[i], opener)) continue;
-            var held = i > 0 && new[] { i - 1, Array.FindLastIndex(lines, i - 1, x => x.Contains('(')) }
+            var held = i > 0 && new[] { i - 1, Array.FindLastIndex(lines, i - 1,
+                    x => System.Text.RegularExpressions.Regex.IsMatch(x, MacHolderParameters)) }
                 .Where(x => x >= 0).Select(x => MacHolder(lines, x))
                 .Any(x => x.Head == i - 1
                     && System.Text.RegularExpressions.Regex.IsMatch(x.Text, MacHolderDeclaration + @"\s*$"));
@@ -3796,8 +3803,9 @@ static class MirrorDriftLoopChecks
     // an expression-bodied member: Read counts the holder lines whose first literal opens with '"static pin' or
     // '"static pin self-test', then a tag of tags in parentheses; Wide counts their lines past 125 columns, the holder
     // line and the '+ "' lines right after it (planted). A name built elsewhere (a call's argument) is not read.
-    // P2-73: stated breadth, planted: a holder line opens with 'const string' or 'static string' and a member's
-    // parameter list closes on it, so an access-modified const or a multi-line parameter list is not read.
+    // P2-73: stated breadth, planted: a holder line opened with 'const string' or 'static string' and a member's
+    // parameter list closed on it, so an access-modified const or a multi-line parameter list was left unread then
+    // (both read since P2-76).
     // P2-74: a static readonly string field and an expression-bodied property are read too (planted), and a
     // continuation line may open with '+ @"', '+ $"' or '+ """' (MacContinues).
     // P2-75: a holder's first literal may be '$"' or '@"', a static readonly field may be public, private or internal,
@@ -3864,9 +3872,14 @@ static class MirrorDriftLoopChecks
     // P2-77: a trailing '//' comment outside literals is skipped (a '//' inside a literal is text; planted), and a
     // char literal is read as its text only when the operand across its '+' is a string literal (planted): char
     // arithmetic ('"' + 1) is code, dropped.
+    // P2-78: a run of char literals joined by '+' up to a string literal is summed as C# sums it, an int joined as its
+    // decimal text ('a' + 'b' + "c" reads 195c; planted), each char's value read by Regex.Unescape; a run with no
+    // string literal after it is code, dropped. Stated: a run is read only when its chars are joined to each other
+    // directly, so a run with another operand in it ('a' + 1 + 'b') or in parentheses is not summed.
     static string MacNameLiterals(string line)
     {
         var text = new StringBuilder();
+        var (charSum, charCount) = (0, 0);
         var i = 0;
         while (i < line.Length)
         {
@@ -3876,9 +3889,23 @@ static class MirrorDriftLoopChecks
                 var end = MacCharLiteralEnd(line, i);
                 var before = line[..i].TrimEnd();
                 var after = line[end..].TrimStart();
-                var joined = before.EndsWith('+') && before[..^1].TrimEnd().EndsWith('"')
-                    || after.StartsWith('+') && System.Text.RegularExpressions.Regex.IsMatch(after[1..], @"^\s*[@$]*""");
-                if (joined && end - i > 2 && line[end - 1] == '\'') text.Append(line, i + 1, end - i - 2);
+                var left = before.EndsWith('+') && before[..^1].TrimEnd().EndsWith('"');
+                var right = after.StartsWith('+')
+                    && System.Text.RegularExpressions.Regex.IsMatch(after[1..], @"^\s*[@$]*""");
+                var whole = end - i > 2 && line[end - 1] == '\'';
+                int? charValue = null;
+                try
+                {
+                    var unescaped = whole ? System.Text.RegularExpressions.Regex.Unescape(line[(i + 1)..(end - 1)]) : "";
+                    if (unescaped.Length == 1) charValue = unescaped[0];
+                }
+                catch (ArgumentException) { }
+                var chained = charCount > 0 && before.EndsWith('+') && before[..^1].TrimEnd().EndsWith('\'');
+                (charSum, charCount) = left || charValue is null ? (0, 0)
+                    : chained ? (charSum + charValue.Value, charCount + 1) : (charValue.Value, 1);
+                if (charCount > 1 && right) text.Append(charSum.ToString(CultureInfo.InvariantCulture));
+                else if ((left || right) && whole) text.Append(line, i + 1, end - i - 2);
+                if (!after.StartsWith('+') || !after[1..].TrimStart().StartsWith('\'')) (charSum, charCount) = (0, 0);
                 i = end;
                 continue;
             }
@@ -3918,6 +3945,8 @@ static class MirrorDriftLoopChecks
     // which the caller reads), its end found by MacLiteralInto; a '$' prefix is read too, its holes read as code,
     // their source text kept (as MacNameLiterals keeps a one-line hole's). "" when none is open or it never closes in
     // lines. Wrapped at 125 columns (pinned).
+    // P2-78: a verbatim '""' inside a hole's code is kept (planted): an interpolated verbatim one's holes are found by
+    // MacVerbatimHoles and a doubled quote is read as one quote only outside them.
     static string MacOpenLiteralText(string[] lines)
     {
         var s = string.Join("\n", lines);
@@ -3937,13 +3966,23 @@ static class MirrorDriftLoopChecks
                 + MacNameLiterals(s[to..]);
         }
         if (to - 1 <= quote || s[to - 1] != '"') return "";
-        return s[(quote + 1)..(to - 1)].Replace("\"\"", "\"") + MacNameLiterals(s[to..]);
+        var holes = s[from..quote].Contains('$') ? MacVerbatimHoles(s, quote, to - 1) : new List<(int From, int To)>();
+        var kept = new StringBuilder();
+        for (var k = quote + 1; k < to - 1; k++)
+        {
+            if (s[k] == '"' && k + 1 < to - 1 && s[k + 1] == '"' && !holes.Any(x => x.From <= k && k < x.To)) k++;
+            kept.Append(s[k]);
+        }
+        return kept.ToString() + MacNameLiterals(s[to..]);
     }
 
     // P2-77: the literal left open on text's first line: From at its prefix, To just past its end as MacLiteralInto
     // reads it (holes as code; a malformed raw interpolated one runs to the end of text), or (-1, -1) when every
     // literal on that line closes on it. The line is scanned as MacNameLiterals scans it: a trailing '//' comment
     // ends it and a char literal is passed over (MacCharLiteralEnd).
+    // P2-78: a regular literal left open on its line ends at the line's end (no '@', not raw: an unclosed hole or a
+    // '\' before the newline no longer runs it on; planted), so it is not returned as open. Stated: a C# 11 hole of a
+    // regular interpolated literal running onto a later line is not followed either.
     static (int From, int To) MacOpenLiteral(string text)
     {
         var lineEnd = text.Contains('\n') ? text.IndexOf('\n') : text.Length;
@@ -3958,6 +3997,9 @@ static class MirrorDriftLoopChecks
             var from = i;
             try { MacLiteralInto(text, ref i, new StringBuilder(), blank: true); }
             catch (FormatException) { i = text.Length; }
+            var regular = !text[from..quote].Contains('@')
+                && !text.AsSpan(quote).StartsWith("\"\"\"", StringComparison.Ordinal);
+            if (i > lineEnd && regular) i = lineEnd;
             if (i > lineEnd) return (from, i);
         }
         return (-1, -1);
@@ -4668,6 +4710,8 @@ static class MirrorDriftLoopChecks
         // new option (as MacRawStringLines' verbatim) does not. P2-70: the scan is MacLiteralLines since the split.
         // P2-75: MacNameLiterals (MacStaleTagNames' line read) calls it too, so five mentions.
         // P2-77: MacOpenLiteral (MacStaleTagNames' open-literal scan) calls it too, so six mentions.
+        // P2-78: these checks also run on core and core-windows (scripts/verify.ps1 runs this project there), not on
+        // the macOS leg alone, so a bump is read on all three.
         var (charHelper, charCopies) = (Count(loop, "MacCharLiteralEnd" + "("), MacCharCopies(loop));
         check(charHelper == 6 && charCopies == 1,
             "static pin (P2-58): the char-literal skip is one helper, MacCharLiteralEnd (defined once, called by"
