@@ -4446,16 +4446,25 @@ internal static class RevitCommandDeadlineTests
 
         // ---- P1-76: reflection alias follow-ups ----
         // The file header lists P1-76, after its P1-73 and P1-75 lines and before oracle 3.
-        string[] p176Header = self.ReplaceLineEndings("\n").Split('\n');
-        var p176At = new[] { "//   P1-73: ", "//   P1-75: ", "//   P1-76: ", "//   3. A stalled" }
-            .Select(start => Array.FindIndex(p176Header, line => line.StartsWith(start, StringComparison.Ordinal)))
-            .ToArray();
-        var p176Order = self.Length == 0 ? "not read" : string.Join("; ", new[] { HeaderLineProblems(self, "P1-76") }
-            .Concat(Enumerable.Range(1, p176At.Length - 1).Where(k => p176At[k - 1] < 0 || p176At[k] <= p176At[k - 1])
-                .Select(k => "header line " + N(k + 1) + " of P1-73, P1-75, P1-76, oracle 3 is not after line " + N(k)))
-            .Where(problem => problem.Length > 0));
-        check(p176Order.Length == 0, "P1-76 stated pins: the file header has the P1-76 line, after P1-73 and P1-75",
-            p176Order);
+        // P1-79: the order is read by P179HeaderOrder and includes P1-74, between P1-73 and P1-75 (planted below).
+        static string P179HeaderOrder(string text, params string[] ids)
+        {
+            var rows = text.ReplaceLineEndings("\n").Split('\n');
+            var at = ids.Select(id => "//   " + id + (char.IsDigit(id[0]) ? "" : ": "))
+                .Select(start => Array.FindIndex(rows, row => row.StartsWith(start, StringComparison.Ordinal)))
+                .ToArray();
+            return string.Join("; ", Enumerable.Range(1, ids.Length - 1)
+                .Where(k => at[k - 1] < 0 || at[k] <= at[k - 1])
+                .Select(k => "header line " + N(k + 1) + " of " + string.Join(", ", ids) + " is not after line "
+                    + N(k)));
+        }
+        var p176Ids = new[] { "P1-73", "P1-74", "P1-75", "P1-76", "3. A stalled" };
+        var p176Order = self.Length == 0 ? "not read" : string.Join("; ", new[]
+            {
+                HeaderLineProblems(self, "P1-76"), P179HeaderOrder(self, p176Ids),
+            }.Where(problem => problem.Length > 0));
+        check(p176Order.Length == 0,
+            "P1-76 stated pins: the file header has the P1-76 line, after P1-73, P1-74 and P1-75", p176Order);
         // The P1-73 plants are each flagged with their expected problem text, so a plant flagged for an unrelated
         // reason fails: the single-read plant names the restored read, the stray '1' is the one stray number, and the
         // miscounted ThreeHopAliases phrase is missing with its two numbers stray.
@@ -4524,6 +4533,126 @@ internal static class RevitCommandDeadlineTests
             "P1-76 ThreeHopAliases source planted self-test: a fifth name in the declaration is counted and reds",
             CountOf(lf, lastHop) != 1 ? N(CountOf(lf, lastHop)) + " anchors"
                 : N(ThreeHopNames(fifthName)) + " names read; " + fifthProblems);
+
+        // ---- P1-79: reflection alias follow-ups ----
+        // The file header lists P1-79, after its P1-76 and P1-78 lines and before oracle 3.
+        var p179Order = self.Length == 0 ? "not read" : string.Join("; ", new[]
+            {
+                HeaderLineProblems(self, "P1-79"), P179HeaderOrder(self, "P1-76", "P1-78", "P1-79", "3. A stalled"),
+            }.Where(problem => problem.Length > 0));
+        check(p179Order.Length == 0, "P1-79 stated pins: the file header has the P1-79 line, after P1-76 and P1-78",
+            p179Order);
+        // The P1-76 order check reads P1-74: a copy moving the P1-74 entry (its line and the '//      ' lines under
+        // it) after the P1-75 entry is flagged there, for the P1-75 line only (pinned text).
+        static string P179MoveEntry(string text, string id, string after)
+        {
+            var lfText = text.ReplaceLineEndings("\n");
+            var rows = lfText.Split('\n').ToList();
+            int End(int at)
+            {
+                var end = at + 1;
+                while (end < rows.Count && rows[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
+                return end;
+            }
+            var from = rows.FindIndex(row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+            if (from < 0) return lfText;
+            var entry = rows.GetRange(from, End(from) - from);
+            rows.RemoveRange(from, entry.Count);
+            var target = rows.FindIndex(row => row.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
+            if (target < 0) return lfText;
+            rows.InsertRange(End(target), entry);
+            return string.Join("\n", rows);
+        }
+        var p179Moved = P179MoveEntry(self, "P1-74", "P1-75");
+        var p179MovedProblems = P176Expected(P179HeaderOrder(p179Moved, p176Ids),
+            "header line 3 of P1-73, P1-74, P1-75, P1-76, 3. A stalled is not after line 2");
+        check(p179Moved != lf && p179MovedProblems.Length == 0,
+            "P1-79 header planted self-test: the P1-74 entry moved after the P1-75 entry fails the P1-76 order check",
+            p179Moved == lf ? "copy not planted" : p179MovedProblems);
+        // The P1-73 and P1-76 lines are at most 120 columns (P179WidthProblems): their header entries (the
+        // '//   <id>: ' line and the '//      ' lines under it), the alias helpers (from the P1-73 note over
+        // AliasBoundCommentProblems to the next blank line) and their parts here (from the '// ---- ' line to the
+        // next blank line), P1-79's too. Planted: a 121-column line in each kind is flagged with its line; a
+        // 120-column one, and a 121-column one right over the P1-73 part's '// ---- ' line, are not (controls).
+        static string P179WidthProblems(string text)
+        {
+            var rows = text.ReplaceLineEndings("\n").Split('\n');
+            int Blank(int at)
+            {
+                var end = at;
+                while (at >= 0 && end < rows.Length && rows[end].Length > 0) end++;
+                return end;
+            }
+            var parts = new List<(string Part, int First, int End)>();
+            foreach (var id in new[] { "P1-73", "P1-76", "P1-79" })
+            {
+                var entry = Array.FindIndex(rows, row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+                var entryEnd = entry + 1;
+                while (entry >= 0 && entryEnd < rows.Length
+                    && rows[entryEnd].StartsWith("//      ", StringComparison.Ordinal))
+                    entryEnd++;
+                parts.Add(("the " + id + " header entry", entry, entryEnd));
+                var marker = Array.FindIndex(rows,
+                    row => row.TrimStart().StartsWith("// ---- " + id + ": ", StringComparison.Ordinal));
+                parts.Add(("the " + id + " part", marker, Blank(marker)));
+            }
+            var helper = Array.FindIndex(rows, row => row.TrimStart()
+                .StartsWith("// P1-73: each number is read in its phrase", StringComparison.Ordinal));
+            parts.Add(("the alias helpers", helper, Blank(helper)));
+            return string.Join("; ", parts.Select(part => part.First < 0 ? part.Part + " not found"
+                    : string.Join("; ", Enumerable.Range(part.First, part.End - part.First)
+                        .Where(k => rows[k].Length > 120)
+                        .Select(k => part.Part + " line " + N(k + 1) + " (" + N(rows[k].Length) + " columns)")))
+                .Where(problem => problem.Length > 0));
+        }
+        var p179Width = self.Length == 0 ? "not read" : P179WidthProblems(self);
+        check(p179Width.Length == 0, "P1-79 stated pins: the P1-73, P1-76 and P1-79 lines are at most 120 columns",
+            p179Width);
+        static string P179Insert(string text, string anchor, int offset, string line)
+        {
+            var rows = text.ReplaceLineEndings("\n").Split('\n').ToList();
+            var at = rows.FindIndex(row => row.TrimStart().StartsWith(anchor, StringComparison.Ordinal));
+            if (at >= 0) rows.Insert(at + offset, line);
+            return string.Join("\n", rows);
+        }
+        var p179Rows = lf.Split('\n');
+        foreach (var (p179Label, p179Anchor, p179Offset, p179Line, p179Part) in new[]
+        {
+            ("a 121-column line in the P1-73 header entry", "//   P1-73: ", 1, "//      " + new string('x', 113),
+                "the P1-73 header entry"),
+            ("a 121-column line in the alias helpers", "// P1-73: each number is read in its phrase", 1,
+                "    //" + new string('x', 115), "the alias helpers"),
+            ("a 121-column line in the P1-76 part", "// ---- P1-76: ", 1, "        //" + new string('x', 111),
+                "the P1-76 part"),
+            ("a 120-column line in the P1-76 part (control)", "// ---- P1-76: ", 1,
+                "        //" + new string('x', 110), ""),
+            ("a 121-column line right over the P1-73 part's '// ---- ' line (control)", "// ---- P1-73: ", 0,
+                "        //" + new string('x', 111), ""),
+        })
+        {
+            var p179At = Array.FindIndex(p179Rows,
+                row => row.TrimStart().StartsWith(p179Anchor, StringComparison.Ordinal));
+            var p179Planted = P179Insert(lf, p179Anchor, p179Offset, p179Line);
+            var p179Expected = p179Part.Length == 0 ? "" : p179Part + " line " + N(p179At + 2) + " (121 columns)";
+            var p179Mismatch = P176Expected(P179WidthProblems(p179Planted), p179Expected);
+            check(p179At >= 0 && p179Mismatch.Length == 0, "P1-79 width planted self-test: " + p179Label
+                + (p179Part.Length == 0 ? " is not flagged" : " is flagged"), p179At < 0 ? "no anchor" : p179Mismatch);
+        }
+        // ThreeHopNames reads a one-line declaration only (stated, fail closed): a copy with the ThreeHopAliases
+        // declaration wrapped over two lines (its literal split after the first Type name, joined by '+') reads 0
+        // names, so the comment over AliasWalkPasses is flagged for the 0-name phrase and the stated 4 and 5 (pinned).
+        var p179Declaration = Array.Find(p179Rows,
+            row => row.TrimStart().StartsWith("const string ThreeHopAliases = ", StringComparison.Ordinal)) ?? "";
+        var p179FirstName = "typeof(CliInputs" + "Summary);";
+        var p179Wrapped = p179Declaration.Length == 0 ? lf : lf.Replace(p179Declaration,
+            p179Declaration.Replace(p179FirstName, p179FirstName + "\"\n        + \"", StringComparison.Ordinal),
+            StringComparison.Ordinal);
+        var p179WrappedProblems = P176Expected(AliasBoundCommentProblems(p179Wrapped), "no '(ThreeHopAliases) has 0"
+            + " names (1 passes)'; stray number " + N(hopNames) + "; stray number " + N(hopNames + 1));
+        check(p179Wrapped != lf && ThreeHopNames(p179Wrapped) == 0 && p179WrappedProblems.Length == 0,
+            "P1-79 ThreeHopAliases wrapped planted self-test: a declaration over two lines reads 0 names and reds",
+            p179Wrapped == lf ? "copy not planted"
+                : N(ThreeHopNames(p179Wrapped)) + " names read; " + p179WrappedProblems);
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
         const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
