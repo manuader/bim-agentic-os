@@ -3284,3 +3284,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay403
 - 2026-12-08T22:52:39Z lock taken (session_014pxpsZpxGp3yN9aiDk7tTN relay403; was FREE, relay402 released 2026-12-08T22:40:28Z)
+- 2026-12-08T22:53:08Z picked P7-91 (phase 7), P1-82 (phase 1), P10-118 (phase 10) — oldest-touched (relay400 phases 7/1/10); P7-91 over P7-92 (older; P4-75 not running this relay), P1-82 oldest of P1-82/83/84; disjoint files (tests/packaging/test-package.ps1 P7 blocks + docs/contracts P7-39..P7-87 paragraph; tests/cli/RevitCommandDeadlineTests.cs header/alias helpers/P1-75..P1-79 parts; tests/mcp/RepeatedEnvelopeKeyTests.cs P10 blocks). Heartbeat loop started first.
