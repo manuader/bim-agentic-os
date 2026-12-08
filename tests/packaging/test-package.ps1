@@ -4278,8 +4278,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..70 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-71: this script's header lists P4-31..P4-70: $p436Own"
+            $p436OwnWant = @(31..71 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-72: this script's header lists P4-31..P4-71: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -6251,6 +6251,23 @@ try {
             $p471OlderGot += " $($p471OlderPlanted.Contains('; P4-54 12; '))"
             $p471OlderOk = $p471OlderGot -ceq 'True False True'
             Assert $p471OlderOk "P4-71: older self-test tries: '$p471Older' (want '$p471OlderWant'); $p471OlderGot"
+            # P4-72: the stated cutoff holds for tries added later: a newer self-test try under it (a P4-57 one with a wide
+            # line, planted last) is read with -Below (after the older ones) and not by default.
+            $p472Newer = $p451Script.Text + (& $p470Plant 57)
+            $p472Below = "$(& $p462WideOf $p472Newer -Below -Count)"
+            $p472Default = "$(& $p462WideOf $p472Newer -List)"
+            $p472BelowWant = "$p471OlderWant; P4-57 1"
+            $p472NewerGot = "$($p472Below -ceq $p472BelowWant) $($p472Default.Contains('P4-57'))"
+            $p472NewerMsg = "P4-72: a newer P4-57 try: -Below '$p472Below' (want '$p472BelowWant'), default '$p472Default'"
+            Assert ($p472NewerGot -ceq 'True False') "$p472NewerMsg; $p472NewerGot (want True False)"
+            # P4-72 self-test: $p457Run with an id whose one try has no derived label (the P4-70 one taken out of
+            # $p457Label for the call and put back after it) reports 'label missing', a clean mismatch, not a throw.
+            $p472Saved = $p457Label['P4-70']
+            $p457Label.Remove('P4-70')
+            try { $p472Missing = & $p457Run 'P4-70' 'P4-72 planted throw' } finally { $p457Label['P4-70'] = $p472Saved }
+            $p472MissingWant = 'tries 1 throws 1 P4-70 1; ran 1 failures 1 label missing own added 0'
+            $p472MissingOk = $p472Missing -ceq $p472MissingWant
+            Assert $p472MissingOk "P4-72 self-test: a missing label: '$p472Missing' (want '$p472MissingWant')"
         } catch { $failures.Add("P4-70 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
