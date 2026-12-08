@@ -126,6 +126,10 @@ using Bim.Core;
 //   P1-76: the P1-73 single-read, stray '1' and ThreeHopAliases miscount plants each check their expected problem text
 //      (controls flagged for an unrelated reason fail); HeaderBoundProblems' continuation reading ('//' plus six
 //      spaces) is stated, five spaces planted; ThreeHopNames reads ThreeHopAliases from the source text (planted).
+//   P1-77: FormatColon's interpolated literals in the hole stay a stated limit ($"x:{y}" and $"{"a:"}" planted,
+//      pinned as measured); SentenceEnd reads no abbreviation list ('i.e. ' and 'P1-74. ' end a sentence, planted,
+//      fail closed); the P1-74 wordings of FormatClauseCaller are read from this file (OwnText) and its lines are
+//      pinned at 120 columns; the directlyAbove comment names the P1-71 Alias55 trailing-comment plant.
 //   P1-78: the P1-75 alias write plants insert into the LF text (p175Lf, pinned); P175Superseded reads the P1-65,
 //      P1-66 and P1-69 parts in one ordered match (the P1-66 part moved first fails, planted); the CheckCalls cost pin
 //      counts alignment ',' (P178Alignments: none here, a planted one adds one pass); the header lists P1-74 in order.
@@ -133,6 +137,11 @@ using Bim.Core;
 //      121-column line is flagged with its line, controls not); ThreeHopNames' one-line declaration reading is kept
 //      (a declaration wrapped over two lines reads 0 names, fail closed, planted); the P1-76 header order check
 //      reads P1-74 (moved after P1-75, planted); the header lists P1-79 in order.
+//   P1-80: each stated wording of FormatClauseCaller is read at its line in the comment block over its anchor
+//      (WordingAbove; a wording moved to another line of that block is flagged, planted); FormatClauseSelfTests'
+//      lines are wrapped at 120 columns, layout only (pinned, a planted 121-column line flagged); OwnText reads the
+//      text the caller passes (self), with no root walk of its own (pinned, planted); the header lists P1-77 and P1-80
+//      in order (pinned, the P1-77 entry moved after P1-78 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -3497,7 +3506,7 @@ internal static class RevitCommandDeadlineTests
         var scan = File.Exists(scanPath) ? File.ReadAllText(scanPath) : "";
         var home = CallChainHomeProblems(self, scan);
         check(home.Length == 0, "P1-52 static: the call-chain reader (SourceBlocks, ContextAt, CallRuns) lives once in DeadlineSourceScan.cs with its limits stated (delegates, goto, partial types, object initialisers)", home);
-        FormatClauseCaller(scan, check);
+        FormatClauseCaller(scan, self, check);
         foreach (var (label, mutantSelf, mutantScan) in new[]
         {
             ("a SourceBlocks copy left here", self + "\nstatic class G { static List<SourceBlock> SourceBlocks(string mask) => new(); }\n", scan),
@@ -3555,7 +3564,9 @@ internal static class RevitCommandDeadlineTests
     // plants, the stated wordings read from this file (OwnText) and its 120-column width pin are checks here, not
     // entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added. The lines of this block,
     // from its first comment line through its closing brace, are wrapped at 120 columns (WidthProblems).
-    static void FormatClauseCaller(string scan, Action<bool, string, string> check)
+    // P1-80: the wording positions, the FormatClauseSelfTests width pin, OwnText's self and the header order pin are
+    // checks here, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
+    static void FormatClauseCaller(string scan, string self, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
         const string ChainDeclaration = "internal static List<(string Label, string Problem)> CallChainSelfTests()";
@@ -3984,34 +3995,35 @@ internal static class RevitCommandDeadlineTests
             + " $\"{\"a:\"}\") pinned in literalLimit",
             "statement '" + limitStatement + "', plant '" + interpolatedLine.Trim() + "'");
 
-        // P1-77: FormatClauseCaller reads its own file (OwnText: this file under the repository root, found from
-        // AppContext.BaseDirectory by its global.json as Program.cs finds the root it passes), so the stated wordings
-        // of this block are pinned by text (WordingProblems) and its lines by width (WidthProblems).
-        static string OwnText()
-        {
-            var folder = new DirectoryInfo(AppContext.BaseDirectory);
-            while (folder != null && !File.Exists(Path.Combine(folder.FullName, "global.json"))) folder = folder.Parent;
-            var path = folder == null ? ""
-                : Path.Combine(folder.FullName, "tests", "cli", "RevitCommandDeadlineTests.cs");
-            return path.Length > 0 && File.Exists(path) ? File.ReadAllText(path).ReplaceLineEndings("\n") : "";
-        }
+        // P1-77: FormatClauseCaller reads its own file (OwnText), so the stated wordings of this block are pinned by
+        // text (WordingProblems) and its lines by width (WidthProblems).
+        // P1-80: OwnText takes the text the caller already has (self: this file as VisibilitySelfTest reads it under
+        // the root Program.cs passes), LF-normalised; no root walk of its own. "" when self is "" (not read).
+        static string OwnText(string self) => self.ReplaceLineEndings("\n");
         // P1-77: the comment lines right over the first line of own whose trimmed text starts with anchor, joined by
         // single spaces (each line's '//' and outer spaces dropped); "" when there is none. A reader of its own, so the
         // P1-66 count of this block's CommentOver calls is unchanged.
-        static string WordingAbove(string own, string anchor)
+        // P1-80: read from the block's line 'line' (0 is its first line) through its last, so WordingProblems reads
+        // each wording at its stated position (the wording starts that line's text); "" when line is outside the block.
+        static string WordingAbove(string own, string anchor, int line = 0)
         {
             var rows = own.Split('\n');
             var at = Array.FindIndex(rows, row => row.TrimStart().StartsWith(anchor, StringComparison.Ordinal));
             var first = at;
             while (first > 0 && rows[first - 1].TrimStart().StartsWith("//", StringComparison.Ordinal))
                 first--;
-            return at < 0 ? ""
-                : string.Join(" ", rows[first..at].Select(row => row.Trim().TrimStart('/').Trim()));
+            return at < 0 || line < 0 || first + line >= at ? ""
+                : string.Join(" ", rows[(first + line)..at].Select(row => row.Trim().TrimStart('/').Trim()));
         }
         // P1-77: each stated wording not found in the comment block over its anchor; "" when all are there.
-        static string WordingProblems(string own, (string Anchor, string Wording)[] wordings) => string.Join("; ",
-            wordings.Where(pair => !WordingAbove(own, pair.Anchor).Contains(pair.Wording, StringComparison.Ordinal))
-                .Select(pair => "'" + pair.Wording + "' not over " + pair.Anchor));
+        // P1-80: each wording is read at its stated line of that block (WordingAbove from Line, the wording starting
+        // its text), so a wording moved to another line of the same block is flagged too.
+        static string WordingProblems(string own, (string Anchor, int Line, string Wording)[] wordings) =>
+            string.Join("; ", wordings
+                .Where(entry => !WordingAbove(own, entry.Anchor, entry.Line)
+                    .StartsWith(entry.Wording, StringComparison.Ordinal))
+                .Select(entry => "'" + entry.Wording + "' not at line " + N(entry.Line) + " of the block over "
+                    + entry.Anchor));
         // P1-77: the lines of this block over 120 columns, from its comment block's first line (the '//' lines right
         // over the declaration) through its closing brace (the first '    }' line after it), as 'line n (w columns)'.
         static string WidthProblems(string own)
@@ -4028,33 +4040,36 @@ internal static class RevitCommandDeadlineTests
                 : string.Join("; ", Enumerable.Range(first, last - first + 1).Where(k => rows[k].Length > 120)
                     .Select(k => "line " + N(k + 1) + " (" + N(rows[k].Length) + " columns)"));
         }
-        var wordings = new (string Anchor, string Wording)[]
+        var wordings = new (string Anchor, int Line, string Wording)[]
         {
-            ("static void FormatClauseCaller(", "P1-74: SentenceEnd's abbreviation reading, the block-split"
+            ("static void FormatClauseCaller(", 20, "P1-74: SentenceEnd's abbreviation reading, the block-split"
                 + " controls, directlyAbove's line reading, the EchoFormat55 message and FormatColon's four-quote raw"
                 + " and verbatim ':' plants are checks here and sub-checks of the tail entry, not entries: the pin"
                 + " stays 11"),
-            ("static void FormatClauseCaller(", "P1-77: the interpolated FormatColon plants are sub-checks of the tail"
-                + " entry; SentenceEnd's 'i.e. ' and 'P1-74. ' plants, the stated wordings read from this file"
+            ("static void FormatClauseCaller(", 23, "P1-77: the interpolated FormatColon plants are sub-checks of the"
+                + " tail entry; SentenceEnd's 'i.e. ' and 'P1-74. ' plants, the stated wordings read from this file"
                 + " (OwnText) and its 120-column width pin are checks here, not entries: the pin stays 11"),
-            ("static bool SentenceEnd(", "P1-74 stated limit: an abbreviation's '.' ('e.g. ') or a task id's"
+            ("static bool SentenceEnd(", 2, "P1-74 stated limit: an abbreviation's '.' ('e.g. ') or a task id's"
                 + " ('P1-58. ') followed by whitespace is a sentence end too, so a label before it is not read"),
-            ("static bool SentenceEnd(", "P1-77: no abbreviation list is read (stated, fail closed): 'i.e. ' and a"
+            ("static bool SentenceEnd(", 4, "P1-77: no abbreviation list is read (stated, fail closed): 'i.e. ' and a"
                 + " task id's ('P1-74. ') '.' end a sentence too"),
-            ("static string TailPointerProblems(", "P1-74: intended: lines are read, not comment kinds: comment"
+            ("static string TailPointerProblems(", 11, "P1-74: intended: lines are read, not comment kinds: comment"
                 + " text on the line right after the block (a comment-only line or a trailing comment there)"
                 + " continues the block"),
-            ("static string TailPointerProblems(", "P1-77: the trailing comment there is the P1-71 Alias55"
+            ("static string TailPointerProblems(", 14, "P1-77: the trailing comment there is the P1-71 Alias55"
                 + " trailing-comment plant (aliasTrailing"),
-            ("foreach (var (label, planted, controlCopy) in new[]", "P1-74: SentenceEnd reads every '.' followed by"
+            ("foreach (var (label, planted, controlCopy) in new[]", 0, "P1-74: SentenceEnd reads every '.' followed by"
                 + " whitespace as a sentence end, an abbreviation's ('e.g. ') and a task id's ('P1-58. ') too"),
-            ("foreach (var (label, suffix, bare) in new[]", "P1-74: the P1-71 bare '//' and '*' block-split plants,"
+            ("foreach (var (label, suffix, bare) in new[]", 0, "P1-74: the P1-71 bare '//' and '*' block-split plants,"
                 + " each with a control copy without the bare line"),
-            ("const string EchoClassLine", "P1-74: directlyAbove reads lines, not comment kinds (stated as intended)"),
-            ("var scanComments = CommentChars(text);", "P1-74: FormatColon's literal limit (DeadlineSourceScan): the"
+            ("const string EchoClassLine", 0, "P1-74: directlyAbove reads lines, not comment kinds (stated as"
+                + " intended)"),
+            ("var scanComments = CommentChars(text);", 0, "P1-74: FormatColon's literal limit (DeadlineSourceScan): the"
                 + " P1-68 comment no longer says the planted sources hold none"),
+            ("static void FormatClauseCaller(", 27, "P1-80: the wording positions, the FormatClauseSelfTests width pin,"
+                + " OwnText's self and the header order pin are checks here, not entries: the pin stays 11"),
         };
-        var own = OwnText();
+        var own = OwnText(self);
         var ownWording = own.Length == 0 ? "own file not read" : WordingProblems(own, wordings);
         check(ownWording.Length == 0, "P1-77 stated: the P1-74 and P1-77 wordings of FormatClauseCaller are read by"
             + " text from this file, each in the comment block over its anchor", ownWording);
@@ -4094,6 +4109,152 @@ internal static class RevitCommandDeadlineTests
                     : wideProblems.Length == 0),
                 "P1-77 width planted self-test: " + wideLabel, "problems '" + wideProblems + "'");
         }
+
+        // ---- P1-80: format clause follow-ups ----
+        // Each stated wording is read at its line in the comment block over its anchor (WordingProblems): a copy with
+        // a comment line inserted over the P1-74 wording of this block, and one with the P1-77 TailPointerProblems
+        // wording moved over its P1-74 wording, are flagged; the block-wide reading (WordingAbove from line 0,
+        // contained anywhere) still finds every wording in both, so only the position fails.
+        const string P174Line = "\n    // P1-74: SentenceEnd's abbreviation reading, the block-split controls,";
+        const string P177Trailing = "\n        // P1-77: the trailing comment there is the P1-71 Alias55"
+            + " trailing-comment plant (aliasTrailing, below): that\n        // plant is the one pin of the"
+            + " trailing-comment half of this reading.";
+        const string P174Intended = "\n        // P1-74: intended: lines are read, not comment kinds:";
+        foreach (var (movedLabel, moved) in new[]
+        {
+            ("a comment line inserted over the P1-74 wording of FormatClauseCaller's block",
+                own.Replace(P174Line, "\n    // P1-80 planted line." + P174Line, StringComparison.Ordinal)),
+            ("the P1-77 TailPointerProblems wording moved over its P1-74 wording",
+                own.Replace(P177Trailing, "", StringComparison.Ordinal)
+                    .Replace(P174Intended, P177Trailing + P174Intended, StringComparison.Ordinal)),
+        })
+        {
+            var blockWide = wordings.All(entry => WordingAbove(moved, entry.Anchor)
+                .Contains(entry.Wording, StringComparison.Ordinal));
+            check(own.Length > 0 && moved != own && blockWide && WordingProblems(moved, wordings).Length > 0,
+                "P1-80 wording position planted self-test: " + movedLabel + " (planted copy) is flagged, each"
+                + " wording still in its block", moved == own ? "copy not planted"
+                    : blockWide ? "no problem flagged" : "a wording left its block");
+        }
+
+        // P1-80: FormatClauseSelfTests' lines (DeadlineSourceScan), from its declaration through its closing brace
+        // (the first '    }' line after it), are at most 120 columns (SelfTestsWidthProblems, 'line n (w columns)').
+        // The P1-80 wrap there is layout only: line breaks and indentation, a comment line split with its '//' and a
+        // label literal split with '" + "' (each label's text unchanged); its 11 entries and their checks are kept.
+        static string SelfTestsWidthProblems(string source)
+        {
+            var rows = source.Split('\n');
+            var declaration = Array.FindIndex(rows,
+                row => row.TrimStart().StartsWith(FormatDeclaration, StringComparison.Ordinal));
+            if (declaration < 0) return "FormatClauseSelfTests not found";
+            var last = Array.FindIndex(rows, declaration, row => row == "    }");
+            return last < 0 ? "FormatClauseSelfTests' closing brace not found"
+                : string.Join("; ", Enumerable.Range(declaration, last - declaration + 1)
+                    .Where(k => rows[k].Length > 120)
+                    .Select(k => "line " + N(k + 1) + " (" + N(rows[k].Length) + " columns)"));
+        }
+        var selfTestsWidth = SelfTestsWidthProblems(text);
+        check(selfTestsWidth.Length == 0, "P1-80 width: FormatClauseSelfTests' lines, from its declaration through"
+            + " its closing brace, are at most 120 columns", selfTestsWidth);
+        // P1-80: a 121-column line planted right under the declaration's '{' is caught (named by its line); a
+        // 120-column one there, and a 121-column one right over the declaration, are not (controls).
+        var selfTestsRows = text.Split('\n');
+        var selfTestsAt = Array.FindIndex(selfTestsRows,
+            row => row.TrimStart().StartsWith(FormatDeclaration, StringComparison.Ordinal));
+        foreach (var (selfWideLabel, selfWideAt, selfWideText, selfWideFlagged) in new[]
+        {
+            ("a 121-column line planted right under the declaration's '{' is flagged", selfTestsAt + 2,
+                "        // " + new string('w', 110), true),
+            ("a 120-column line there is not flagged (control)", selfTestsAt + 2,
+                "        // " + new string('w', 109), false),
+            ("a 121-column line right over the declaration is not flagged (control)", selfTestsAt,
+                "    // " + new string('w', 114), false),
+        })
+        {
+            var selfWideRows = selfTestsRows.ToList();
+            if (selfTestsAt >= 0) selfWideRows.Insert(selfWideAt, selfWideText);
+            var selfWideProblems = SelfTestsWidthProblems(string.Join("\n", selfWideRows));
+            check(selfTestsAt >= 0 && (selfWideFlagged
+                    ? selfWideProblems.Contains("line " + N(selfWideAt + 1) + " (121 columns)",
+                        StringComparison.Ordinal)
+                    : selfWideProblems.Length == 0),
+                "P1-80 width planted self-test: " + selfWideLabel, "problems '" + selfWideProblems + "'");
+        }
+
+        // P1-80: OwnText takes the text the caller already has (self), so FormatClauseCaller's code (CodeMask:
+        // comments and literals blanked), from its declaration to its closing brace, names no AppContext.BaseDirectory,
+        // DirectoryInfo or File.ReadAllText, and its call passes self (OwnTextProblems; planted: the root walk
+        // restored, and the call without self, are flagged).
+        static string OwnTextProblems(string source)
+        {
+            var code = DeadlineSourceScan.CodeMask(source);
+            var at = code.IndexOf("static void FormatClauseCaller(", StringComparison.Ordinal);
+            var end = at < 0 ? -1 : code.IndexOf("\n    }\n", at, StringComparison.Ordinal);
+            var problems = new[] { "AppContext.BaseDirectory", "DirectoryInfo", "File.ReadAllText" }
+                .Where(name => end >= 0 && code[at..end].Contains(name, StringComparison.Ordinal))
+                .Select(name => "FormatClauseCaller's code names " + name).ToList();
+            if (end < 0) problems.Add("FormatClauseCaller not found");
+            if (!code.Contains("FormatClauseCaller(scan, self, check);", StringComparison.Ordinal))
+                problems.Add("the FormatClauseCaller call does not pass self");
+            return string.Join("; ", problems);
+        }
+        var ownTextProblems = own.Length == 0 ? "own file not read" : OwnTextProblems(own);
+        check(ownTextProblems.Length == 0, "P1-80 stated: OwnText reads the text the caller passes (self), with no"
+            + " root walk of its own", ownTextProblems);
+        foreach (var (rootLabel, rootCopy) in new[]
+        {
+            ("the root walk restored in FormatClauseCaller", own.Replace("\n        const string FormatDeclaration = ",
+                "\n        var folder = new DirectoryInfo(AppContext.BaseDirectory);"
+                + "\n        const string FormatDeclaration = ", StringComparison.Ordinal)),
+            ("the call without self", own.Replace("FormatClauseCaller(scan, self, check);",
+                "FormatClauseCaller(scan, check);", StringComparison.Ordinal)),
+        })
+            check(own.Length > 0 && rootCopy != own && OwnTextProblems(rootCopy).Length > 0,
+                "P1-80 OwnText planted self-test: " + rootLabel + " (planted copy) is flagged", "no problem flagged");
+
+        // P1-80: the file header lists P1-77 (after P1-76, before P1-78) and P1-80 (after P1-79, before oracle 3), in
+        // order (P180HeaderOrder: each '//   <start>' header line present and after the one before it); a copy moving
+        // the P1-77 entry (its line and the '//      ' lines under it) after the P1-78 entry is flagged.
+        static string P180HeaderOrder(string source, params string[] starts)
+        {
+            var header = source.Split('\n').TakeWhile(row => row.Length == 0
+                || row.StartsWith("using ", StringComparison.Ordinal) || row.StartsWith("//", StringComparison.Ordinal))
+                .ToArray();
+            var at = starts.Select(start => Array.FindIndex(header,
+                row => row.StartsWith("//   " + start, StringComparison.Ordinal))).ToArray();
+            return string.Join("; ", Enumerable.Range(0, starts.Length)
+                .Where(k => at[k] < 0 || (k > 0 && at[k] <= at[k - 1]))
+                .Select(k => at[k] < 0 ? "no '//   " + starts[k] + "' header line"
+                    : "the header's '" + starts[k] + "' line is not after its '" + starts[k - 1] + "' line"));
+        }
+        static string P180MoveEntry(string source, string id, string after)
+        {
+            var rows = source.Split('\n').ToList();
+            int End(int at)
+            {
+                var end = at + 1;
+                while (end < rows.Count && rows[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
+                return end;
+            }
+            var from = rows.FindIndex(row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+            if (from < 0) return source;
+            var entry = rows.GetRange(from, End(from) - from);
+            rows.RemoveRange(from, entry.Count);
+            var target = rows.FindIndex(row => row.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
+            if (target < 0) return source;
+            rows.InsertRange(End(target), entry);
+            return string.Join("\n", rows);
+        }
+        var p180Starts = new[] { "P1-76: ", "P1-77: ", "P1-78: ", "P1-79: ", "P1-80: ", "3. A stalled" };
+        var p180Header = own.Length == 0 ? "own file not read" : P180HeaderOrder(own, p180Starts);
+        check(p180Header.Length == 0, "P1-80 stated pins: the file header has the P1-77 and P1-80 lines, in order"
+            + " (P1-76, P1-77, P1-78, P1-79, P1-80, oracle 3)", p180Header);
+        var p180Moved = P180MoveEntry(own, "P1-77", "P1-78");
+        var p180MovedProblems = P180HeaderOrder(p180Moved, p180Starts);
+        check(p180Moved != own && p180MovedProblems.Contains("'P1-78: ' line is not after its 'P1-77: '",
+                StringComparison.Ordinal),
+            "P1-80 header planted self-test: the P1-77 entry moved after the P1-78 entry is flagged",
+            p180Moved == own ? "copy not planted" : "problems '" + p180MovedProblems + "'");
 
         var formatTests = DeadlineSourceScan.FormatClauseSelfTests();
         check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries"

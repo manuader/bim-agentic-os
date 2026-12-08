@@ -661,39 +661,52 @@ internal static class DeadlineSourceScan
             var mask = CodeMask(source);
             var stripped = StripCode(source);
             var rest = mask[source.IndexOf(':', StringComparison.Ordinal)..];
-            results.Add(("a raw format clause holding " + name + " leaves the hole unclosed (C# CS8076): the rest of the source is literal text",
+            results.Add(("a raw format clause holding " + name
+                    + " leaves the hole unclosed (C# CS8076): the rest of the source is literal text",
                 mask.Length == source.Length && rest.All(c => c is ' ' or '\n') && rest.Count(c => c == '\n') == 2
                     && !stripped.Contains("B()", StringComparison.Ordinal) && stripped.Count(c => c == '\n') == 2
                     ? "" : "mask '" + Shown(mask) + "', strip '" + Shown(stripped) + "'"));
         }
 
         var closed = "var t = $$" + Q3 + "{{y:ab}}" + Q3 + ";\nB();\n";
-        results.Add(("control: a raw format clause without a quote ends at its closing brace run and the code after the literal is read",
-            StripCode(closed) == "var t = \"{y}\";\nB();\n" && CodeMask(closed).EndsWith(";\nB();\n", StringComparison.Ordinal)
+        results.Add(("control: a raw format clause without a quote ends at its closing brace run and the code after"
+                + " the literal is read",
+            StripCode(closed) == "var t = \"{y}\";\nB();\n"
+                && CodeMask(closed).EndsWith(";\nB();\n", StringComparison.Ordinal)
                 ? "" : "strip '" + Shown(StripCode(closed)) + "', mask '" + Shown(CodeMask(closed)) + "'"));
 
         var quoted = "static void M()\n{\n    var t = $$" + Q3 + "{{y:a\"b}}" + Q3 + ";\n}\nstatic void N() { }\n";
-        results.Add(("MemberBody(raw: true) has no body for a member holding a raw format clause with a quote (unclosed, fail closed)",
-            DeadlineSourceScan.MemberBody(quoted, "static void M(", raw: true) is not { } quotedBody ? "" : "body '" + Shown(quotedBody) + "'"));
+        results.Add(("MemberBody(raw: true) has no body for a member holding a raw format clause with a quote"
+                + " (unclosed, fail closed)",
+            DeadlineSourceScan.MemberBody(quoted, "static void M(", raw: true) is not { } quotedBody
+                ? "" : "body '" + Shown(quotedBody) + "'"));
         var unquoted = quoted.Replace("a\"b", "ab", StringComparison.Ordinal);
-        results.Add(("control: MemberBody(raw: true) reads the same member without the quote through its own closing brace",
-            DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) is { } body && body.EndsWith(";\n}", StringComparison.Ordinal) && !body.Contains("N()", StringComparison.Ordinal)
-                ? "" : "body '" + Shown(DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) ?? "null") + "'"));
+        results.Add((
+            "control: MemberBody(raw: true) reads the same member without the quote through its own closing brace",
+            DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) is { } body
+                && body.EndsWith(";\n}", StringComparison.Ordinal) && !body.Contains("N()", StringComparison.Ordinal)
+                ? "" : "body '"
+                    + Shown(DeadlineSourceScan.MemberBody(unquoted, "static void M(", raw: true) ?? "null") + "'"));
 
         // P1-58: a local named global is intentional: it is the value C# reads before the format colon in {global::...}
         // (the probe needs it in scope to compile); do not rename it.
         var global = new EchoFormat55();
         var colon = $"{global::DeadlineSourceScan.Alias55}";
         var parenthesised = $"{(global::DeadlineSourceScan.Alias55)}";
-        results.Add(("limit, global:: in a hole: C# reads its first ':' as the format colon and a parenthesised global:: as the alias qualifier (compiled probe, expected [:DeadlineSourceScan.Alias55] and " + Alias55 + ")",
+        results.Add(("limit, global:: in a hole: C# reads its first ':' as the format colon and a parenthesised"
+                + " global:: as the alias qualifier (compiled probe, expected [:DeadlineSourceScan.Alias55] and "
+                + Alias55 + ")",
             colon == "[:DeadlineSourceScan.Alias55]" && parenthesised == Alias55 ? "" : colon + " | " + parenthesised));
         var scanned = "var s = $\"{global::X.Y()}\";";
-        results.Add(("limit, global:: in a hole: the reader keeps it as code (P1-41), so a call after it is seen by a ban pin (fail closed) where C# reads format text",
-            StripCode(scanned) == "var s = \"{global::X.Y()}\";" && CodeMask(scanned).Contains("global::X.Y()", StringComparison.Ordinal)
+        results.Add(("limit, global:: in a hole: the reader keeps it as code (P1-41), so a call after it is seen by a"
+                + " ban pin (fail closed) where C# reads format text",
+            StripCode(scanned) == "var s = \"{global::X.Y()}\";"
+                && CodeMask(scanned).Contains("global::X.Y()", StringComparison.Ordinal)
                 ? "" : "strip '" + StripCode(scanned) + "', mask '" + CodeMask(scanned) + "'"));
 
-        // P1-58: the one-dollar raw literal shares the $$ path (stated above): with a quote in its format clause the strip
-        // and mask equal the $$ literal's; without one, the compiled probe and the reader agree the clause ends at '}'.
+        // P1-58: the one-dollar raw literal shares the $$ path (stated above): with a quote in its format clause the
+        // strip and mask equal the $$ literal's; without one, the compiled probe and the reader agree the clause ends
+        // at '}'.
         var twoDollar = "var t = $$" + Q3 + "{{y:a\"b}}" + Q3 + ";\nB();\n";
         var oneDollar = "var t = $" + Q3 + "{y:a\"b}" + Q3 + ";\nB();\n";
         var oneMask = CodeMask(oneDollar);
@@ -701,34 +714,43 @@ internal static class DeadlineSourceScan
         var echo = new EchoFormat55();
         var oneProbe = $"""{echo:ab}""";
         var oneClosed = "var t = $" + Q3 + "{echo:ab}" + Q3 + ";\nB();\n";
-        results.Add(("a one-dollar raw literal shares the $$ reader path: a quote in its format clause leaves the hole unclosed (strip and mask as the $$ literal's); without a quote the clause ends at '}' (compiled probe, expected [ab])",
-            StripCode(oneDollar) == StripCode(twoDollar) && oneMask.Length == oneDollar.Length && oneRest.All(c => c is ' ' or '\n') && oneRest.Count(c => c == '\n') == 2
+        results.Add(("a one-dollar raw literal shares the $$ reader path: a quote in its format clause leaves the hole"
+                + " unclosed (strip and mask as the $$ literal's); without a quote the clause ends at '}'"
+                + " (compiled probe, expected [ab])",
+            StripCode(oneDollar) == StripCode(twoDollar) && oneMask.Length == oneDollar.Length
+                && oneRest.All(c => c is ' ' or '\n') && oneRest.Count(c => c == '\n') == 2
                 && oneProbe == "[ab]" && StripCode(oneClosed) == "var t = \"{echo}\";\nB();\n"
-                ? "" : "strip '" + Shown(StripCode(oneDollar)) + "' vs '" + Shown(StripCode(twoDollar)) + "', mask '" + Shown(oneMask) + "', probe " + oneProbe + ", closed strip '" + Shown(StripCode(oneClosed)) + "'"));
+                ? "" : "strip '" + Shown(StripCode(oneDollar)) + "' vs '" + Shown(StripCode(twoDollar)) + "', mask '"
+                    + Shown(oneMask) + "', probe " + oneProbe + ", closed strip '" + Shown(StripCode(oneClosed))
+                    + "'"));
 
-        // P1-58: the synthetic tail: StripCode ends an unclosed raw hole with a '}' and '"' the source does not hold, and
-        // that '}' does not close the member around it (MemberBody on the StripCode output is null, as raw: true is).
-        // P1-61: the tail is read from the reader, not from the fixed source text (the dropped !twoDollar.EndsWith clause
-        // held for any reader): the strip ends with '}"' while CodeMask is blank from the hole's format colon to the end,
-        // so no source character after the colon reaches the strip and the '}"' is the tail. The planted copy without the
-        // quote (a closed hole, its code after the literal kept in the mask) fails that assertion.
+        // P1-58: the synthetic tail: StripCode ends an unclosed raw hole with a '}' and '"' the source does not hold,
+        // and that '}' does not close the member around it (MemberBody on the StripCode output is null, as raw: true
+        // is).
+        // P1-61: the tail is read from the reader, not from the fixed source text (the dropped !twoDollar.EndsWith
+        // clause held for any reader): the strip ends with '}"' while CodeMask is blank from the hole's format colon to
+        // the end, so no source character after the colon reaches the strip and the '}"' is the tail. The planted copy
+        // without the quote (a closed hole, its code after the literal kept in the mask) fails that assertion.
         // P1-64: the colon is the hole's format colon (FormatColon), not the first ':' of the source: a label or a
-        // ternary before the literal, or a parenthesised ternary inside the hole, comes first in the planted copies below.
+        // ternary before the literal, or a parenthesised ternary inside the hole, comes first in the planted copies
+        // below.
         static bool TailSynthetic(string source)
         {
             var colon = FormatColon(source);
-            return colon >= 0 && StripCode(source).EndsWith("}\"", StringComparison.Ordinal) && CodeMask(source)[colon..].All(c => c is ' ' or '\n');
+            return colon >= 0 && StripCode(source).EndsWith("}\"", StringComparison.Ordinal)
+                && CodeMask(source)[colon..].All(c => c is ' ' or '\n');
         }
         // P1-64: the format colon of the first hole after the first '$' of source, as C# reads it: past the hole's '{'
-        // run, the first ':' at bracket depth 0 of the hole's code that is not half of a '::'; -1 when the hole closes (a
-        // '}' at depth 0) or ends first. Limit: it reads one hole.
-        // P1-68: a regular string literal ("..", a backslash escaping the next character) or a char literal ('..') inside
-        // the hole's code is skipped whole, so a ':' or a bracket in it is literal text (planted copies below). Stated
-        // limit: a verbatim, raw or interpolated literal inside the hole is not skipped (planted below since P1-71).
-        // P1-71: that limit, planted and pinned as measured (reader inputs, not compiled; sub-checks of the tail entry):
-        // a verbatim literal ending in a backslash (@"x:\") is read as a regular one, its '\' escaping its closing
-        // quote, so the walk runs on into the format clause and FormatColon gives -1 (no colon: TailSynthetic reads
-        // no tail); a nested raw literal ("""a:b""") is read as three regular ones ("", "a:b", ""), so its ':' is
+        // run, the first ':' at bracket depth 0 of the hole's code that is not half of a '::'; -1 when the hole closes
+        // (a '}' at depth 0) or ends first. Limit: it reads one hole.
+        // P1-68: a regular string literal ("..", a backslash escaping the next character) or a char literal ('..')
+        // inside the hole's code is skipped whole, so a ':' or a bracket in it is literal text (planted copies below).
+        // Stated limit: a verbatim, raw or interpolated literal inside the hole is not skipped (planted below since
+        // P1-71).
+        // P1-71: that limit, planted and pinned as measured (reader inputs, not compiled; sub-checks of the tail
+        // entry): a verbatim literal ending in a backslash (@"x:\") is read as a regular one, its '\' escaping its
+        // closing quote, so the walk runs on into the format clause and FormatColon gives -1 (no colon: TailSynthetic
+        // reads no tail); a nested raw literal ("""a:b""") is read as three regular ones ("", "a:b", ""), so its ':' is
         // skipped by that coincidence and the format colon is found.
         // P1-74: a four-quote nested raw literal (""""a:b"""") is read as two empty regular literals ("" and "") and
         // then code, so its ':' is taken as the format colon (an even quote run pairs up empty; pinned as measured).
@@ -761,7 +783,8 @@ internal static class DeadlineSourceScan
                     if (depth == 0) return -1;
                     depth--;
                 }
-                else if (c == ':' && depth == 0 && source[k - 1] != ':' && (k + 1 == source.Length || source[k + 1] != ':')) return k;
+                else if (c == ':' && depth == 0 && source[k - 1] != ':'
+                    && (k + 1 == source.Length || source[k + 1] != ':')) return k;
             }
             return -1;
         }
@@ -769,7 +792,8 @@ internal static class DeadlineSourceScan
         var memberStrip = StripCode(quoted);
         var plantedClosed = twoDollar.Replace("a\"b", "ab", StringComparison.Ordinal);
         // P1-64: planted sources holding a ':' before the hole's format colon (a label, a ternary before the literal, a
-        // parenthesised ternary inside the hole): each reads as a synthetic tail, and its closed copy (no quote) does not.
+        // parenthesised ternary inside the hole): each reads as a synthetic tail, and its closed copy (no quote) does
+        // not.
         var earlierColons = new[]
         {
             "retry:\n" + twoDollar,
@@ -777,15 +801,16 @@ internal static class DeadlineSourceScan
             "var t = $$" + Q3 + "{{(q ? y : z):a\"b}}" + Q3 + ";\nB();\n",
             // P1-68: a ':' or a bracket inside a string or char literal of the hole's code is literal text, not the
             // format colon or a bracket of the hole (a parenthesised literal, a bare one, an escaped quote, a char).
-            // P1-71: the parenthesised ("a:b") copy is a control (already passing before P1-68): its ':' sits at depth 1,
-            // which the P1-64 bracket depth skipped; the copies after it fail without the P1-68 literal skip.
+            // P1-71: the parenthesised ("a:b") copy is a control (already passing before P1-68): its ':' sits at depth
+            // 1, which the P1-64 bracket depth skipped; the copies after it fail without the P1-68 literal skip.
             "var t = $$" + Q3 + "{{(\"a:b\"):a\"b}}" + Q3 + ";\nB();\n",
             "var t = $$" + Q3 + "{{\"a:b\".Length:a\"b}}" + Q3 + ";\nB();\n",
             "var t = $$" + Q3 + "{{\"a\\\":b\".Length:a\"b}}" + Q3 + ";\nB();\n",
             "var t = $$" + Q3 + "{{(\")\" + y):a\"b}}" + Q3 + ";\nB();\n",
             "var t = $$" + Q3 + "{{':' + y:a\"b}}" + Q3 + ";\nB();\n",
         };
-        var earlierRead = earlierColons.All(TailSynthetic) && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)))
+        var earlierRead = earlierColons.All(TailSynthetic)
+            && earlierColons.All(planted => !TailSynthetic(planted.Replace("a\"b", "ab", StringComparison.Ordinal)))
             && earlierColons.All(planted => FormatColon(planted) == planted.IndexOf(":a\"b", StringComparison.Ordinal));
         // P1-71: FormatColon's stated limit (verbatim and nested raw literals in the hole), pinned as measured;
         // P1-74: the verbatim plant holds a ':' and a four-quote nested raw plant joins them.
@@ -801,10 +826,17 @@ internal static class DeadlineSourceScan
             && FormatColon(fourQuote) == fourQuote.IndexOf("a:b", StringComparison.Ordinal) + 1
             && FormatColon(interpolatedPlain) == interpolatedPlain.IndexOf(":a\"b", StringComparison.Ordinal)
             && FormatColon(interpolated) == interpolated.IndexOf("a:\"}", StringComparison.Ordinal) + 1;
-        results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no body (fail closed)",
-            tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
+        results.Add(("limit, synthetic tail: StripCode closes an unclosed raw hole with a '}' and '\"' that are not"
+                + " in the source; the '}' balances the hole's own '{' only, so MemberBody on that output has no"
+                + " body (fail closed)",
+            tailed == "var t = \"{y\n\n}\"" && TailSynthetic(twoDollar) && plantedClosed != twoDollar
+                && !TailSynthetic(plantedClosed) && memberStrip.EndsWith("}\"", StringComparison.Ordinal)
                 && DeadlineSourceScan.MemberBody(memberStrip, "static void M(") is null && earlierRead && literalLimit
-                ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar) + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip) + "', body '" + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null") + "', earlier ':' copies read from the format colon " + earlierRead
+                ? "" : "strip '" + Shown(tailed) + "', tail synthetic " + TailSynthetic(twoDollar)
+                + ", planted closed copy " + TailSynthetic(plantedClosed) + ", member strip '" + Shown(memberStrip)
+                + "', body '"
+                + Shown(DeadlineSourceScan.MemberBody(memberStrip, "static void M(") ?? "null")
+                + "', earlier ':' copies read from the format colon " + earlierRead
                 + ", verbatim, nested raw, four-quote raw and interpolated limit as measured " + literalLimit));
         return results;
     }
