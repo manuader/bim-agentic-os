@@ -146,6 +146,8 @@ using Bim.Core;
 //      by date, the same day allowed (both pinned from tests/mcp).
 //      P5-72: the P5-62 rule that a relay reading the runtime tag replaces the label is said in the CITATIONS
 //      paragraph, and the dated UNREACHABLE lines are read as a (gate, relay, date) list (both pinned from tests/mcp).
+//      P5-74: the P5-72 runs are cited (red 47918129969, green 47920628779); two dated UNREACHABLE attempts under
+//      one gate pass when their relays ascend, and tests/mcp reads type-argument commas in its call reader (pinned there).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,
