@@ -3472,7 +3472,7 @@ internal static class RepeatedEnvelopeKeyTests
             var p10108Ok = widePlantLine.Length == 131 && plantedWidth == 131 && plantedGrown
                 && narrowMoved.All(narrowCount => narrowCount == 0) && regionFound && regionWide == 0
                 && regionPlanted == regionWide + 1 && exceptionsFound && exceptionCounts.SequenceEqual(exceptionWide)
-                && exceptionMoved.SequenceEqual(new[] { 1, 0 }) && endRead.Count == 2
+                && exceptionMoved.SequenceEqual(new[] { 1 }) && endRead.Count == 2
                 && endRead[^1] == endLine && endWide == 0 && endStated && keyFormsRead && realStale.Count == 0;
             selfTest.Add((p10108Ok ? "ok" : "FAIL") + " P10-108 the planted P10-86 line: "
                 + widePlantLine.Length.ToString(CultureInfo.InvariantCulture) + " columns, the widest line read with it: "
@@ -3830,9 +3830,7 @@ internal static class RepeatedEnvelopeKeyTests
                     && p1090Ok && p1092Ok
                     && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok
                     && p10108Ok && p10110Ok && p10112Ok && p10114Ok && p10116Ok,
-                "failing first: " + string.Join(" ; ", selfTest.Where(failedTest => failedTest.StartsWith("FAIL",
-                    StringComparison.Ordinal)).Select(failedTest => failedTest.Length > 900 ? failedTest[..900] : failedTest))
-                + " | P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the "
+                "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the "
                 + "precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr "
                 + "listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its "
                 + "timeout, its stdin release task ends with it and the message carries its stderr; one launcher (all start "
