@@ -3849,8 +3849,12 @@ static class MirrorDriftLoopChecks
     // P2-77: MacWideHeldNames' holder forms (P2-73 to P2-76), shared with MacWideNames through MacHolder: a declaration
     // up to its '=' or '=>', and a member signature whose parameter list is left open on its line.
     const string MacHolderDeclaration = @"^\s*(?:(?:public|private|internal) )?(?:const string \w+ =|static readonly"
-        + @" string \w+ =|static string \w+(?:\((?:[^()]|\([^()]*\))*\))? =>)";
-    const string MacHolderParameters = @"^\s*(?:(?:public|private|internal) )?static string \w+\((?:[^()]|\([^()]*\))*$";
+        + @" string \w+ =|static string \w+(?:\(" + MacHolderList + @"\))? =>)";
+    const string MacHolderParameters = @"^\s*(?:(?:public|private|internal) )?static string \w+\(" + MacHolderList + "$";
+
+    // P2-79: a parameter list's text in both holder forms: a string literal (its parentheses text), any char but a
+    // parenthesis or a quote, or one nested parenthesized group (default(int)); a second nested level is not read.
+    const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|[^()""]|\([^()]*\))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
     // closes on (i, or, for a parameter list left open on its line, the next line holding a ')') and Text its lines
