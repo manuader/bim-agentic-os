@@ -3506,9 +3506,10 @@ internal static class RepeatedEnvelopeKeyTests
             // P10-110: the P10-108 exception list shrinks: the P10-72 floor and pieces and the P10-78 unterminated, body
             // and loops self-test statements are wrapped (no line over 130 columns, the lines read pinned, a planted wide
             // line counted in its own statement only); the P10-70 hole and guard-scope and P10-76 floor-and-walker
-            // statements stay listed (P10-112 wrapped the P10-78 independent one). Each wrapped statement's wrappedLabel
-            // phrase stays one literal (one match on this file's text); planted: that wrappedLabel split across two
-            // literals is no longer found, the other labels unaffected.
+            // statements were left listed then (wrapped since: P10-112 the P10-78 independent one, P10-114 the hole
+            // one, P10-116 the floor-and-walker one). Each wrapped statement's wrappedLabel phrase stays one literal (one
+            // match on this file's text); planted: that wrappedLabel split across two literals is no longer found, the
+            // other labels unaffected.
             var rangeKey = "// P10-96 " + "(planted)";
             string RunPlant(string runProse) => ownSource.Replace(colonAnchor, rangeKey + "\n            " + runProse
                 + "\n            //" + multiPlanted + "\n            " + colonAnchor, StringComparison.Ordinal);
@@ -3612,10 +3613,9 @@ internal static class RepeatedEnvelopeKeyTests
             // colon after it is still a key (planted: no name read after it).
             // P10-114: stated: a key written that way, with no colon ("// P10-112 the ..."), is text too, so a run it
             // would open after code is not read (planted: a name after it unread, read once a colon follows the key).
-            // P10-112: the P10-78 independent statement is wrapped and pinned with the P10-110 wrapped statements (no
-            // line over 130 columns, a planted wide line counted there only, its label one literal, a split label
-            // planted with the other labels unaffected). Since P10-116 the P10-108
-            // exception list holds the P10-70 guard-scope statement alone.
+            // P10-112: the P10-78 independent statement is wrapped and pinned with the P10-110 wrapped statements (no line
+            // over 130 columns, a planted wide line counted there only, its label one literal, a split label planted with the
+            // other labels unaffected). Since P10-116 the P10-108 exception list holds the P10-70 guard-scope statement alone.
             string WidePieces(string piecesSource)
             {
                 var pieceDigits = new System.Text.StringBuilder();
@@ -3727,6 +3727,11 @@ internal static class RepeatedEnvelopeKeyTests
             // ColonlessKeys finds none on this file (planted: a colon-less P10-116 key and a P10-88 key ending in a
             // period are found, a colon-less P10-87 key is not). The P10-112 comment names the current exception list
             // and the '+' reading (phrases pinned, the old ones gone).
+            // P10-118: the P10-116 CI runs: red 48075830312, a failed attempt 48078174368 (its FAIL line cut out of the
+            // annotations, see FailingFirst) and green 48086347509 (pinned).
+            // P10-118: ColonlessKeys' reach: a comment line opening "// P10-", a number of 88 or more and no colon right
+            // after it is found, a range opening P10-88.. and a list opening P10-90/P10-92 included (planted, each found):
+            // ranges and lists keyed that way take a colon like any other key.
             var floorWalkerAnchor = "selfTest.Add((p" + "iecesFloorOk && walkerOk ?";
             var floorWalkerAt = Array.IndexOf(wrappedAnchors, floorWalkerAnchor);
             var floorWalkerWrapped = floorWalkerAt >= 0 && wrappedRead[floorWalkerAt] == wrappedLines[floorWalkerAt]
@@ -3921,7 +3926,13 @@ internal static class RepeatedEnvelopeKeyTests
             // run was cut out of them. Planted: the self-test lines read ok, their middle one FAIL, through the Check
             // prefix and FailingFirst: that line's first 100 characters sit inside the message's first 200, before
             // parityHead and every ok line; the lines read ok give parityHead and the lines unchanged.
-            static string FailingFirst(string ffHead, IReadOnlyList<string> ffLines) => ffHead + string.Join(" ; ", ffLines);
+            static string FailingFirst(string ffHead, IReadOnlyList<string> ffLines)
+            {
+                var ffFailing = ffLines.Where(ffLine => ffLine.StartsWith("FAIL ", StringComparison.Ordinal)).ToList();
+                var ffPassing = ffLines.Where(ffLine => !ffLine.StartsWith("FAIL ", StringComparison.Ordinal));
+                return (ffFailing.Count == 0 ? "" : "failing first: " + string.Join(" ; ", ffFailing) + " | ") + ffHead
+                    + string.Join(" ; ", ffPassing);
+            }
             var runsCited = new[]
             {
                 Phrase("red 4807583" + "0312"), Phrase("attempt 4807817" + "4368"), Phrase("green 4808634" + "7509"),
@@ -3963,7 +3974,6 @@ internal static class RepeatedEnvelopeKeyTests
                 + headAt.ToString(CultureInfo.InvariantCulture) + ") and the ok lines: " + failFirst
                 + " (expected True, its first 100 characters inside 200); no FAIL line, the message as before: " + okSame
                 + " (expected True)");
-            Check(p10118Ok, "P10-118 red probe | " + selfTest[^1]);
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk
                     && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk
