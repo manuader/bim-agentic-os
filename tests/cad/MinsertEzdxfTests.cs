@@ -3175,6 +3175,96 @@ internal static class MinsertEzdxfTests
                 + listedHead.ToString(CultureInfo.InvariantCulture) + " planted " + headPlanted + "; literal starts read "
                 + startRead + "; in-string quotes read " + inStringRead + "; comments missing "
                 + string.Join(" | ", p687ProseAbsent));
+            // P6-89 (P6-46..P6-87 pins only): named exceptions: the 30 one-literal lines over 125 columns that P6-87
+            // counts in the RunJustified head are named, each by the first five words of its text (quotes, backslashes
+            // and at-signs dropped), in file order, so swapping one listed line for another is caught: a copy of this
+            // file with the first listed line wrapped and a wide literal line planted keeps the count of 30 and fails
+            // the names.
+            // P6-89: verbatim close reading: LiteralStarts reads its lines a character at a time (trailing comments,
+            // char literals, ordinary, verbatim and raw strings), so a verbatim string closing after a doubled quote
+            // counts once and a raw literal after it is still read (planted in a copy: once, and three with a raw
+            // literal after it).
+            // P6-89: field array width: every line of the GeneratorCheck array (the header lines above RunJustified) is
+            // 125 columns at most, each long element split into two literals joined with + (the joined header lines,
+            // compared with the file header by the P6-46 check, are unchanged); a wide line planted in a copy is counted.
+            // P6-89: wrap tidy: the RunJustified head lines are re-wrapped whitespace-only so no line ends after a
+            // string.Join separator argument, the Leaf body does not start a line at record.Where, and no and-tail
+            // shorter than 24 characters stands alone (each form planted in a copy); only these forms are pinned, and
+            // the whitespace-only claim is checked when the wrap is made, not here.
+            static string LineKey(string line) => string.Join(" ", new string(line.Trim()
+                .Where(ch => ch is not ('"' or '\\' or '@')).ToArray()).Split(' ').Take(5));
+            static List<string> ListedKeys(string[] lines) =>
+                lines.Where(l => l.Length > 125 && OneLiteral(l)).Select(LineKey).ToList();
+            string[] namedKeys =
+            {
+                "G(0 SECTION|2 BLOCKS|0 BLOCK|5 B0|8", "justified: generator: the file header",
+                "justified: generator: .github/workflows/ci.yml runs the",
+                "justified: generator: tests/cad/tools/minsert_ezdxf_centres.py has every",
+                "justified: generator: --check is two-way", "grep -v -e '^self-test planted",
+                "justified: generator: P6-48 the CI", "LABEL_ROWS = {L1: R1[1,2], L2:",
+                "justified: generator: P6-48 --check matches", "every output line but the",
+                "justified: generator: P6-50 the header", "justified: generator: P6-50 the header's",
+                "^.tools/ezdxf/bin/python -m pip install ezdxf==1.4.2", "justified: generator: P6-50 the CI",
+                "justified: generator: P6-50 the C-extension", "justified: generator: P6-50 an Axes",
+                "justified: generator: P6-52 the header", "justified: generator: P6-52 the ezdxf-check",
+                "justified: generator: P6-52 under the", "stale_warn() { { grep -e",
+                "planted=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-line",
+                "if [ $(printf '%sn' 'differing", "justified: generator: P6-54 the CI",
+                "justified: generator: P6-54 a pinned", "justified: generator: P6-56 the header",
+                "if ! quiet=$(set -o pipefail;", "justified: generator: P6-56 stale_warn is",
+                "justified: generator: P6-56 the duplicate", "justified: generator: P6-58 the stale",
+                "justified: generator: P6-58 the --stale-line",
+            };
+            var listedFirst = headAt < 0 ? -1 : Array.FindIndex(sourceLines, headAt, l => l.Length > 125 && OneLiteral(l));
+            var swapPlant = Planted(sourceLines, headAt + 1, "            \"" + new string('x', 120) + "\",");
+            if (listedFirst > headAt && swapPlant.Length > listedFirst + 1)
+                swapPlant[listedFirst + 1] = "            G(\"x\")";
+            var namedHeld = headAt >= 0 && listedFirst > headAt && ListedKeys(headLines).SequenceEqual(namedKeys)
+                && Listed(HeadLines(swapPlant)) == namedKeys.Length
+                && !ListedKeys(HeadLines(swapPlant)).SequenceEqual(namedKeys);
+            var doubledClose = StartsIn(Planted(sourceLines, segStart, "            var d = @\"a\"\"\";"), segStart);
+            var verbatimRead = doubledClose == 1 && StartsIn(Planted(sourceLines, segStart,
+                "            var d = @\"a\"\"\" + \"\"\"", "x", "\"\"\";"), segStart) == 3;
+            static string[] FieldLines(string[] lines)
+            {
+                var from = Array.FindIndex(lines, l => l.Trim() == "private static readonly string[] GeneratorCheck =");
+                var to = from < 0 ? -1 : Array.FindIndex(lines, from,
+                    l => l.Trim() == "private static void RunJustified(Action<bool, string, string> c)");
+                return from < 0 || to < from ? Array.Empty<string>() : lines[from..to];
+            }
+            var fieldLines = FieldLines(sourceLines);
+            var fieldAt = Array.IndexOf(sourceLines, fieldLines.FirstOrDefault() ?? "");
+            var wideField = fieldLines.Length == 0 ? -1 : Wide(fieldLines);
+            var fieldPlanted = fieldAt >= 0 && Wide(FieldLines(Planted(sourceLines, fieldAt + 1,
+                "        \"" + new string('f', 120) + "\","))) == wideField + 1;
+            static int TidyMisses(string[] lines) => lines.Select(l => l.Trim()).Count(t =>
+                t.EndsWith("string.Join(\">\",", StringComparison.Ordinal)
+                || t.StartsWith("record.Where(g => g.Split(", StringComparison.Ordinal)
+                || (t.StartsWith("&& ", StringComparison.Ordinal) && t.Length < 24));
+            var tidyMisses = headLines.Length == 0 ? -1 : TidyMisses(headLines);
+            string[] tidyPlants =
+            {
+                "                var f = string.Join(\">\",", "                    record.Where(g => g.Split(' ')",
+                "                        && a == b,",
+            };
+            var tidyHeld = tidyMisses == 0
+                && tidyPlants.All(p => TidyMisses(HeadLines(Planted(sourceLines, headAt + 1, p))) == tidyMisses + 1);
+            string[] p689Prose =
+            {
+                "P6-89 (P6-46..P6-87 pins only): named " + "exceptions: ", "P6-89: verbatim close " + "reading: ",
+                "P6-89: field array " + "width: ", "P6-89: wrap " + "tidy: ",
+            };
+            var p689ProseAbsent = p689Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(namedHeld && verbatimRead && wideField == 0 && fieldPlanted && tidyHeld && p689ProseAbsent.Count == 0,
+                "justified: generator: P6-89 the 30 listed one-literal head lines are named, a verbatim string closing"
+                + " after a doubled quote counts once, the GeneratorCheck lines are within 125 columns, and the head"
+                + " wraps are tidy",
+                "P6-89 listed names held " + namedHeld + " (unnamed " + string.Join(" | ", ListedKeys(headLines)
+                    .Except(namedKeys)) + "); verbatim close read " + verbatimRead + " (doubled close counted "
+                + doubledClose.ToString(CultureInfo.InvariantCulture) + "); field array lines over 125 columns "
+                + wideField.ToString(CultureInfo.InvariantCulture) + " planted " + fieldPlanted + "; tidy misses "
+                + tidyMisses.ToString(CultureInfo.InvariantCulture) + " held " + tidyHeld + "; comments missing "
+                + string.Join(" | ", p689ProseAbsent));
         }
         catch (Exception error)
         {
