@@ -430,17 +430,16 @@ internal static class StdoutFailureToolTests
     //      of this file, over the whole text): a reflowed copy still matches, the PlantLabel copy is still flagged
     //      (the exact read, the mutant, misses the reflowed copy). The P5-67 checks sit inside the P5-65 named range
     //      (it ends at the P5-55 e check), so they are width-pinned.
-    //      P5-69 (CI evidence of P5-67: P5-67 red 47652105975 and green 47654827212). P5-69: the next three widest
-    //      section-d lines outside the ranges are wrapped (the P5-43 throwing-getter message and the P5-45
-    //      cross-executable message and macOS reach condition, 214, 209 and 208 columns), so that count is now 163
-    //      (pinned) and the P5-67 a bound is lowered to the measured widest, 207. The P5-65 c collapse (Collapsed)
-    //      maps every whitespace character but the line break to a space before CommentWords, still the one split of
-    //      this file (P5-45 a), so a tab-reflowed copy still matches; it masks '/' around that call, so CommentWords'
-    //      leading-'/' strip no longer lets a //-commented copy satisfy the pin (planted self-tests; the space-only
-    //      split and the unmasked read, the mutants, miss them). JobKey readings, planted and pinned (YAML escapes are
-    //      still not read): the empty quoted key '  "":' reads as empty and is not listed; a key with an escaped quote
-    //      ('it''s' or "a\"b") ends at that quote, which no ':' follows, so it is not listed (the P5-65 read keeps
-    //      both).
+    //      P5-69: the next three widest section-d lines outside the ranges are wrapped (the P5-43 throwing-getter message
+    //      and the P5-45 cross-executable message and macOS reach condition, 214, 209 and 208 columns), so that count is now
+    //      163 (pinned) and the P5-67 a bound is lowered to the measured widest, 207. The P5-65 c collapse (Collapsed) maps
+    //      every whitespace character but the line break to a space before CommentWords, still the one split of this file
+    //      (P5-45 a), so a tab-reflowed copy still matches; it masks '/' around that call, so CommentWords' leading-'/'
+    //      strip no longer lets a //-commented copy satisfy the pin (planted self-tests; the space-only split and the
+    //      unmasked read, the mutants, miss them). JobKey readings, planted and pinned (YAML escapes are still not read):
+    //      the empty quoted key '  "":' reads as empty and is not listed; a key with an escaped quote ('it''s' or "a\"b")
+    //      ends at that quote, which no ':' follows, so it is not listed (the P5-65 read keeps both). CI evidence of P5-67:
+    //      P5-67 red 47652105975 and green 47654827212.
     //      P5-71: the next three widest section-d lines outside the ranges are wrapped (the P5-45 width and collapse
     //      self-test messages and the P5-43 oracle 19 message, 207, 206 and 202 columns), so that count is now 160 (pinned)
     //      and the P5-67 a bound is lowered to the measured widest, 201. Collapsed's '/' mask is the sentinel U+0004 (stated
@@ -460,6 +459,16 @@ internal static class StdoutFailureToolTests
     //      reads that key as core, planted). CollapsedCallsWords reads from Collapsed's declaration to the P561Pins one, so
     //      that end marker must follow Collapsed (a planted reorder is flagged). CI evidence of P5-71: P5-71 red 47825406653
     //      and green 47827324830.
+    //      P5-75: the next five widest section-d lines outside the ranges are wrapped (the P5-43 Check condition, the
+    //      core-windows runs-on line in Reach, the P5-45 b message and the P5-47 a and c messages, 195, 186, 185, 184 and
+    //      184 columns), so that count is now 151 (pinned) and the P5-67 a bound is lowered to the measured widest, 183. The
+    //      P5-69 paragraph drops its redundant lead-in (its CI evidence is kept as a sentence). JobKey's YAML escape read
+    //      (yamlEscapes, the mutant) reads the run of backslashes before a double quote: an odd run escapes the quote, an
+    //      even run is escaped backslashes, so "core\\": (which YAML reads as core\) ends at its closing quote (planted on a
+    //      copy of ci.yml; Reach still reds it as core). Collapsed's markerMask masks the CommentWords sentinels too (U+0001
+    //      as U+0004 'a', U+0002 as U+0004 'b', undone after the call), so a text holding them reads back as itself
+    //      (planted; markerMask false, the mutant, ends the read at a U+0002 line; a U+0001 already read back, the start
+    //      sentinel being the first line). CI evidence of P5-73: P5-73 red 47982836061 and green 47984439060.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -558,7 +567,8 @@ internal static class StdoutFailureToolTests
             var here = File.Exists(herePath) ? File.ReadAllText(herePath).ReplaceLineEndings("\n") : "";
             var p539 = CommentWords(here, "// P5-39: the remaining MCP stdout edges", "static void RunP5_39(");
             var p541 = CommentWords(here, "// P5-41: the 'mcp stdout failed' stderr line falls back", "static void RunP5_41(");
-            Check(p541.Contains("a real IOException has a readable Message, so the real run never reaches the throwing-getter fallback: only the replica (b) covers it", StringComparison.Ordinal),
+            Check(p541.Contains("a real IOException has a readable Message, so the real run never reaches the"
+                    + " throwing-getter fallback: only the replica (b) covers it", StringComparison.Ordinal),
                 "P5-43: the P5-41 header states that the real Bim.Mcp.dll run (c) cannot reach the throwing-getter"
                 + " fallback (a real IOException's Message is readable; only the replica covers it) | " + Short(p541));
             Check(p541.Contains("overlaps P5-37 b and P5-39 section a", StringComparison.Ordinal),
@@ -623,7 +633,8 @@ internal static class StdoutFailureToolTests
             var wide539 = Wide(here, "// P5-39: the remaining MCP stdout edges", "static void RunP5_39(");
             var wide541 = Wide(here, "// P5-41: the 'mcp stdout failed' stderr line falls back", "static void RunP5_41(");
             Check(wide539.Length == 0 && wide541.Length == 0,
-                "P5-45: the P5-39 and P5-41 headers of tests/mcp/StdoutFailureToolTests.cs are at most 125 characters per line | P5-39 wider: " + wide539 + "; P5-41 wider: " + wide541);
+                "P5-45: the P5-39 and P5-41 headers of tests/mcp/StdoutFailureToolTests.cs are at most 125 characters"
+                + " per line | P5-39 wider: " + wide539 + "; P5-41 wider: " + wide541);
             var plantedWide = "x\n// Planted width\n// " + new string('w', 123) + "\n// " + new string('w', 122) + "\nstatic void End(\n";
             Check(Wide(plantedWide, "// Planted width", "static void End(") == "3 (126)" && Wide(plantedWide, "// Absent", "static void End(") == "<header not found>",
                 "P5-45: the width self-test flags a planted 126-character header line, keeps a 125-character one and"
@@ -726,7 +737,8 @@ internal static class StdoutFailureToolTests
                 var portableRead = ReadByCommentFlag(portable);
                 if (wholeFileCount && Count(ReadByCommentFlag(workflow), McpRelease) != Count(coreRead + windowsRead + portableRead, McpRelease)) wrong.Add("outside");
                 if (!coreRead.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(coreRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
-                if (!windowsRead.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windowsRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
+                if (!windowsRead.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal)
+                    || Count(windowsRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portableRead.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portableRead, "verify.ps1") != 0
                     || !HasSetting(portableRead, "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=",
                         tokenBoundary, firstToken)
@@ -1108,13 +1120,16 @@ internal static class StdoutFailureToolTests
             // quoteAware false is the self-test mutant, the P5-65 read (a comment stripped from the first ' #').
             // P5-73: a double-quoted key's YAML escapes are still read as written (stated); yamlEscapes true, the
             // self-test mutant, reads them (an escaped quote does not end the key; Regex.Unescape decodes the rest).
+            // P5-75: the mutant reads the run of backslashes before a '"': an odd run escapes it, an even run is
+            // escaped backslashes, so the quote ends the key (planted in P5-75 a).
             static string JobKey(string line, bool asWritten = false, bool quoteAware = true, bool yamlEscapes = false)
             {
                 var quote = line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) ? line[2] : ' ';
                 if (!asWritten && quoteAware && (quote == '"' || quote == '\''))
                 {
                     var close = line.IndexOf(quote, 3);
-                    while (yamlEscapes && quote == '"' && close > 3 && line[close - 1] == '\\')
+                    while (yamlEscapes && quote == '"' && close > 3
+                        && (close - 3 - line[3..close].TrimEnd('\\').Length) % 2 == 1)
                         close = line.IndexOf(quote, close + 1);
                     var after = close < 0 || close + 1 >= line.Length || line[close + 1] != ':' ? null : line[(close + 2)..];
                     var rest = after?.TrimStart() ?? "";
@@ -1398,7 +1413,7 @@ internal static class StdoutFailureToolTests
             // (escaped mask only), undone after the call, so a text holding them reads back as itself (planted in
             // P5-75 b). markerMask false, the mutant, is the P5-73 read (a U+0002 line ends the read).
             static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true,
-                bool escapedMask = true, bool markerMask = false)
+                bool escapedMask = true, bool markerMask = true)
             {
                 var slashMask = escapedMask ? "\u0004s" : "\u0004";
                 var markers = maskSlash && escapedMask && markerMask;
@@ -1709,7 +1724,8 @@ internal static class StdoutFailureToolTests
             var inlineRule = "line.StartsWith(\"//\", StringComparison.Ordinal) ? line[2..] : " + "line";
             var twiceCall = "StdoutFailureToolTests.CommentWords(hereSource, \"// Provenance (P5-36;\", \"// Provenance addendum (P5-40;\")";
             Check(twice.Length > 0 && Count(twice, twiceCall) == 1 && Count(twice, inlineRule) == 0,
-                "P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 takes the provenance words from StdoutFailureToolTests.CommentWords (one call, no inline one-'//' collapse left) | calls "
+                "P5-47: tests/mcp/TwiceReadToolTests.cs P5-38 takes the provenance words from"
+                + " StdoutFailureToolTests.CommentWords (one call, no inline one-'//' collapse left) | calls "
                 + Count(twice, twiceCall).ToString(CultureInfo.InvariantCulture) + " inline " + Count(twice, inlineRule).ToString(CultureInfo.InvariantCulture));
 
             // P5-47 c: Wide and CommentWords share one range finder, CommentRange.
@@ -1717,7 +1733,8 @@ internal static class StdoutFailureToolTests
             Check(Count(here, finder) == 1 && Count(here, "CommentRange(lines, first, " + "last)") == 2
                 && here.Contains("    internal static (int Start, int End) CommentRange(string[] lines, string first, string last)\n", StringComparison.Ordinal),
                 "P5-47: Wide and CommentWords find their line range through the one class-level CommentRange (one end-marker search in this file) | finders "
-                + Count(here, finder).ToString(CultureInfo.InvariantCulture) + " calls " + Count(here, "CommentRange(lines, first, " + "last)").ToString(CultureInfo.InvariantCulture));
+                + Count(here, finder).ToString(CultureInfo.InvariantCulture) + " calls "
+                + Count(here, "CommentRange(lines, first, " + "last)").ToString(CultureInfo.InvariantCulture));
 
             // P5-47 d: the P5-37 header is at most 125 columns too.
             var wide537 = Wide(here, "// P5-37: an MCP server stdout that fails", "internal static class StdoutFailureToolTests");
