@@ -220,6 +220,10 @@
 # P4-72: the header lists P4-71 and its paragraph; the -ge 58 cutoff stays a stated rule (a newer self-test try under it is
 # read with -Below, not by default; planted); the P4-54 plant count is derived from $p467Counts; $p457Run reads an id with no
 # derived label as 'label missing', a clean mismatch (planted).
+# P4-73: the header lists P4-72 and its paragraph; the P4-72 self-tests have their own try (a throw planted first in it
+# is a P4-72 failure); a $p467Counts without a P4-54 entry gives a clear message (planted); the 58 cutoff stays a stated
+# rule (no marker; its newer-try plant sits in the P4-72 try); the P4-72 self-test gives $p457Run a copy of $p457Label in a
+# child scope (no shared mutation; a planted Remove counts 1).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4296,8 +4300,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..72 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-73: this script's header lists P4-31..P4-72: $p436Own"
+            $p436OwnWant = @(31..73 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-74: this script's header lists P4-31..P4-73: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -6280,8 +6284,13 @@ try {
             $p471OlderGot = "$($p471Older -ceq $p471OlderWant) $($p471OlderPlanted -ceq $p471OlderWant)"
             # P4-73: $p473Count54Of reads the one 'P4-54 <n>' entry of $p467Counts plus one; with none (or several) it
             # gives a message naming the entry count, which the assert prints (before, a missing entry gave an empty
-            # count and a bare False; planted in the P4-72 try).
+            # count and a bare False; planted in the P4-72 try). P4-74: a multi-try 'P4-54 a+b' entry (two P4-54 tries; the
+            # wide-line plant needs the one try) gives its own message naming the entry (planted in the P4-72 try).
             $p473Count54Of = { param([string]$Counts)
+                $multi = @($Counts -split '; ' | Where-Object { $_ -cmatch '^P4-54 \d+(\+\d+)+$' })
+                if ($multi.Count -gt 0) {
+                    return "P4-74: `$p467Counts has a multi-try entry '$($multi -join ', ')' (want one P4-54 try)"
+                }
                 $found = @($Counts -split '; ' | Where-Object { $_ -cmatch '^P4-54 \d+$' })
                 if ($found.Count -ne 1) {
                     return "P4-73: `$p467Counts has $($found.Count) 'P4-54 <n>' entries (want 1; the P4-54 plant count reads it)"
@@ -6297,7 +6306,7 @@ try {
         # P4-73: the P4-72 self-tests have their own try (a throw in them is a P4-72 failure, not a P4-70 one; its label is
         # derived in the P4-56 label loop). They use what the P4-70 try assigns ($p470Plant, $p471OlderWant, $p471Parsed,
         # $p473Count54Of) in the same script scope; when that try threw first they are missing and this try fails under
-        # its own label. The P4-73 self-tests sit here too.
+        # its own label. The P4-73 and P4-74 self-tests sit here too (P4-74: the dependence is pinned by $p474Dependence).
         try {
             # P4-72: the stated cutoff holds for tries added later: a newer self-test try under it (a P4-57 one with a wide
             # line, planted last) is read with -Below (after the older ones) and not by default.
@@ -6334,25 +6343,107 @@ try {
             $p473Count54Want = "True | P4-73: `$p467Counts has 0 'P4-54 <n>' entries (want 1; the P4-54 plant count reads it)"
             $p473Count54Ok = $p473Count54Got -ceq $p473Count54Want
             Assert $p473Count54Ok "P4-73 self-test: a missing P4-54 count: '$p473Count54Got' (want '$p473Count54Want')"
-            # P4-73: the P4-72 self-test reads $p457Run with a copy of $p457Label (no shared mutation): no Remove call and
-            # one index assignment (the P4-56 label loop) name $p457Label; a planted Remove reads remove 1.
-            $p473MutationsOf = { param($Ast)
-                $removes = @($Ast.FindAll({ param($n)
-                    $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
-                        $n.Expression.Extent.Text -ceq '$p457Label' -and $n.Member.Extent.Text -ceq 'Remove'
-                }, $true)).Count
-                $sets = @($Ast.FindAll({ param($n)
+            # P4-74 self-test: a multi-try 'P4-54 a+b' entry (the P4-54 entry of the real $p467Counts with '+1' added)
+            # gives the multi-try message naming it; the P4-71 assert prints the reader's result (its message is an
+            # expandable string holding $p472Count54, assigned once from $p473Count54Of; a planted assert without it
+            # reads carries False).
+            $p474Multi = @($p467Counts -split '; ' | ForEach-Object { if ($_ -cmatch '^P4-54 \d+$') { "$_+1" } else { $_ } })
+            $p474Entry = @($p474Multi | Where-Object { $_ -cmatch '^P4-54 ' }) -join ', '
+            $p474MultiGot = & $p473Count54Of ($p474Multi -join '; ')
+            $p474MultiWant = "P4-74: `$p467Counts has a multi-try entry '$p474Entry' (want one P4-54 try)"
+            $p474MultiOk = $p474MultiGot -ceq $p474MultiWant -and $p474Entry -cmatch '^P4-54 \d+\+1$'
+            Assert $p474MultiOk "P4-74 self-test: a multi-try P4-54 count: '$p474MultiGot' (want '$p474MultiWant')"
+            $p474CarriesOf = { param($Ast)
+                $isOlder = { param($n)
+                    $n -is [Management.Automation.Language.CommandAst] -and $n.GetCommandName() -ceq 'Assert' -and
+                        $n.CommandElements.Count -eq 3 -and $n.CommandElements[1].Extent.Text -ceq '$p471OlderOk'
+                }
+                $asserts = @($Ast.FindAll($isOlder, $true))
+                $carries = $asserts.Count -eq 1 -and
+                    $asserts[0].CommandElements[2] -is [Management.Automation.Language.ExpandableStringExpressionAst] -and
+                    @($asserts[0].CommandElements[2].NestedExpressions | Where-Object {
+                        $_ -is [Management.Automation.Language.VariableExpressionAst] -and
+                            $_.VariablePath.UserPath -ceq 'p472Count54'
+                    }).Count -eq 1
+                $isCount = { param($n)
                     $n -is [Management.Automation.Language.AssignmentStatementAst] -and
-                        $n.Left -is [Management.Automation.Language.IndexExpressionAst] -and
-                        $n.Left.Target.Extent.Text -ceq '$p457Label'
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ceq 'p472Count54'
+                }
+                $from = @($Ast.FindAll($isCount, $true) | ForEach-Object { $_.Right.Extent.Text }) -join ', '
+                "asserts $($asserts.Count) carries $carries from $from"
+            }
+            $p474Bare = 'Assert $p471OlderOk "$p471OlderMsg"'
+            $p474CarriesGot = "$(& $p474CarriesOf $p457Ast) | $(& $p474CarriesOf (Get-P451Parse $p474Bare).Ast)"
+            $p474CarriesWant = 'asserts 1 carries True from & $p473Count54Of $p467Counts | asserts 1 carries False from '
+            $p474CarriesOk = $p474CarriesGot -ceq $p474CarriesWant
+            Assert $p474CarriesOk "P4-74: the P4-71 assert carries the P4-54 count: '$p474CarriesGot' (want '$p474CarriesWant')"
+            # P4-73: the P4-72 self-test reads $p457Run with a copy of $p457Label (no shared mutation): no Remove call and
+            # one index assignment (the P4-56 label loop) name $p457Label; a planted Remove reads remove 1. P4-74: Clear,
+            # Add and Set_Item calls are read too and member names case-insensitively, and a member assignment
+            # ($p457Label.x = ...) counts as a set (each planted). Stated limits: a call through another variable holding
+            # the table, a dynamic member name and a scope-qualified $script:p457Label are not read.
+            $p473MutationsOf = { param($Ast)
+                $callsOf = { param([string]$Member)
+                    @($Ast.FindAll({ param($n)
+                        $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
+                            $n.Expression.Extent.Text -ceq '$p457Label' -and $n.Member.Extent.Text -eq $Member
+                    }, $true)).Count
+                }
+                $sets = @($Ast.FindAll({ param($n)
+                    $left = if ($n -is [Management.Automation.Language.AssignmentStatementAst]) { $n.Left }
+                    ($left -is [Management.Automation.Language.IndexExpressionAst] -and
+                        $left.Target.Extent.Text -ceq '$p457Label') -or
+                        ($left -is [Management.Automation.Language.MemberExpressionAst] -and
+                            $left.Expression.Extent.Text -ceq '$p457Label')
                 }, $true)).Count
-                "remove $removes set $sets"
+                $calls = "remove $(& $callsOf 'Remove') clear $(& $callsOf 'Clear') add $(& $callsOf 'Add')"
+                "$calls setitem $(& $callsOf 'Set_Item') set $sets"
             }
             $p473RemovePlant = $p451Script.Text + "`n`$p457Label.Remove('P4-0')"
             $p473MutationsGot = "$(& $p473MutationsOf $p457Ast) | $(& $p473MutationsOf (Get-P451Parse $p473RemovePlant).Ast)"
-            $p473MutationsWant = 'remove 0 set 1 | remove 1 set 1'
+            $p473MutationsWant = 'remove 0 clear 0 add 0 setitem 0 set 1 | remove 1 clear 0 add 0 setitem 0 set 1'
             $p473MutationsOk = $p473MutationsGot -ceq $p473MutationsWant
             Assert $p473MutationsOk "P4-73: `$p457Label mutations: '$p473MutationsGot' (want '$p473MutationsWant')"
+            # P4-74 self-test: each planted form alone reads 1 under its own name (a lower- or upper-case member name
+            # too); the same call on another variable and the call's text inside a string literal read 0.
+            $p474Forms = @(
+                '$p457Label.Clear()', '$p457Label.add(''P4-0'', 1)', '$p457Label.Set_Item(''P4-0'', 1)',
+                '$p457Label.P40 = 1', '$p457Label.REMOVE(''P4-0'')', '$p474Other.Clear()', '''$p457Label.Clear()'''
+            )
+            $p474FormsGot = @($p474Forms | ForEach-Object { & $p473MutationsOf (Get-P451Parse $_).Ast }) -join ' | '
+            $p474FormsWant = @(
+                'remove 0 clear 1 add 0 setitem 0 set 0', 'remove 0 clear 0 add 1 setitem 0 set 0',
+                'remove 0 clear 0 add 0 setitem 1 set 0', 'remove 0 clear 0 add 0 setitem 0 set 1',
+                'remove 1 clear 0 add 0 setitem 0 set 0', 'remove 0 clear 0 add 0 setitem 0 set 0',
+                'remove 0 clear 0 add 0 setitem 0 set 0'
+            ) -join ' | '
+            $p474FormsOk = $p474FormsGot -ceq $p474FormsWant
+            Assert $p474FormsOk "P4-74 self-test: planted `$p457Label mutations: '$p474FormsGot' (want '$p474FormsWant')"
+            # P4-74: the plain assignments to $p457Label: the label loop's @{} in the shared scope and the P4-72
+            # self-test's copy in a child scope (its scriptblock run with &); a mutant assigning the copy before the
+            # & { } reads it shared.
+            $p474AssignsOf = { param($Ast)
+                $isAssign = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.Left.VariablePath.UserPath -ceq 'p457Label'
+                }
+                @($Ast.FindAll($isAssign, $true) | ForEach-Object {
+                    $block = $_.Parent
+                    while ($null -ne $block -and $block -isnot [Management.Automation.Language.ScriptBlockAst]) {
+                        $block = $block.Parent
+                    }
+                    $child = $null -ne $block -and $block.Parent -is [Management.Automation.Language.ScriptBlockExpressionAst]
+                    "$($_.Right.Extent.Text) $(if ($child) { 'child' } else { 'shared' })"
+                }) -join '; '
+            }
+            $p474ChildOld = '$p472Missing = & { $p457Label = $p473Copy; '
+            $p474Shared = $p451Script.Text.Replace($p474ChildOld, '$p472Missing = & { }; $p457Label = $p473Copy; & { ')
+            $p474AssignsGot = "$(& $p474AssignsOf $p457Ast) | $(& $p474AssignsOf (Get-P451Parse $p474Shared).Ast)"
+            $p474AssignsWant = '@{} shared; $p473Copy child | @{} shared; $p473Copy shared'
+            $p474AssignsOk = $p474AssignsGot -ceq $p474AssignsWant
+            Assert $p474AssignsOk "P4-74: `$p457Label assignments: '$p474AssignsGot' (want '$p474AssignsWant')"
             # P4-73: the cutoff 58 stays a stated rule (no marker): the comment above $p462WideOf says so (a mutant
             # without the phrase reads False) and the newer-try assert (P4-72) sits in the P4-72 try.
             $p473Phrase = 'the cutoff stays a stated rule'
@@ -6368,6 +6459,65 @@ try {
             $p473CutoffWant = 'True False | P4-72 1'
             $p473CutoffOk = $p473CutoffGot -ceq $p473CutoffWant
             Assert $p473CutoffOk "P4-73: the stated 58 cutoff: '$p473CutoffGot' (want '$p473CutoffWant')"
+            # P4-74 self-test: this try's dependence on the P4-70 try, pinned (the P4-60 pattern): a throw planted first in
+            # the one P4-70 try, run with this try of the same planted copy (one scriptblock, a local failure list, every
+            # $p4<nn>... variable the P4-70 try assigns shadowed by $null through Set-Variable, as in a run where that try
+            # threw first), adds one P4-70 and one P4-72 failure, each starting with its derived label; the P4-72 one is
+            # the null-invocation message (& on the missing $p470Plant). Recursion hazard: the ran copy of this try holds
+            # the & $p474Dependence call, so it runs only when its first $p470Plant use comes before that call.
+            $p474Dependence = { param([string]$Message)
+                $tries70 = @(& $p457TriesOf $p457Ast 'P4-70')
+                if ($tries70.Count -ne 1) { return "P4-70 tries $($tries70.Count)" }
+                $isAssigned = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst]
+                }
+                $names = @($tries70[0].Body.FindAll($isAssigned, $true) | ForEach-Object { $_.Left.VariablePath.UserPath } |
+                    Where-Object { $_ -cmatch '^p4\d\d' } | Sort-Object -Unique)
+                $plantedText = $p451Script.Text.Insert($tries70[0].Body.Extent.StartOffset + 1, "`n            throw '$Message'")
+                $plantedAst = (Get-P451Parse $plantedText).Ast
+                $isThrow = { param($n)
+                    $n -is [Management.Automation.Language.ThrowStatementAst] -and $null -ne $n.Pipeline -and
+                        $n.Pipeline.Extent.Text -ceq "'$Message'"
+                }
+                $throwLines = @($plantedAst.FindAll($isThrow, $true) | ForEach-Object { $_.Extent.StartLineNumber })
+                $ranTries = @(foreach ($id in @('P4-70', 'P4-72')) { & $p457TriesOf $plantedAst $id })
+                $head = "names $($names -contains 'p470Plant') throws $($throwLines.Count)"
+                $head += " $(Get-P453ReadBlocks $plantedAst $throwLines); ran $($ranTries.Count)"
+                if ($ranTries.Count -ne 2) { return $head }
+                $isUse = { param($n)
+                    $n -is [Management.Automation.Language.VariableExpressionAst] -and
+                        $n.VariablePath.UserPath -cin @('p470Plant', 'p474Dependence')
+                }
+                $uses = @($ranTries[1].Body.FindAll($isUse, $true) | Sort-Object { $_.Extent.StartOffset })
+                $first = if ($uses.Count) { $uses[0].VariablePath.UserPath } else { 'none' }
+                $head += " first $first"
+                if ($first -cne 'p470Plant') { return "$head (not run)" }
+                $ranText = @($ranTries | ForEach-Object { $_.Extent.Text }) -join "`n"
+                $nullMessage = & {
+                    Set-Variable -Name p474None -Value $null
+                    try { & $p474None 'P4-0' } catch { $_.Exception.Message }
+                }
+                $before = $failures.Count
+                $ran = @(& {
+                    $failures = [Collections.Generic.List[string]]::new()
+                    foreach ($name in $names) { Set-Variable -Name $name -Value $null }
+                    & ([scriptblock]::Create($ranText))
+                    $failures
+                })
+                $labels = @(foreach ($id in @('P4-70', 'P4-72')) {
+                    $id + ' ' + @($ran | Where-Object { "$_".StartsWith($p457Label[$id], [StringComparison]::Ordinal) }).Count
+                }) -join ' '
+                $failed72 = @($ran | Where-Object { "$_".StartsWith($p457Label['P4-72'], [StringComparison]::Ordinal) })
+                $null72 = $failed72.Count -eq 1 -and $failed72[0].StartsWith($p457Label['P4-72'] + $nullMessage + ' at line ')
+                "$head; failures $($ran.Count) $labels own added $($failures.Count - $before); P4-72 null $null72"
+            }
+            $p474DependenceGot = & $p474Dependence 'P4-74 planted throw'
+            $p474DependenceWant = 'names True throws 1 P4-70 1; ran 2 first p470Plant; failures 2 P4-70 1 P4-72 1 own added 0'
+            $p474DependenceWant += '; P4-72 null True'
+            $p474DependenceOk = $p474DependenceGot -ceq $p474DependenceWant
+            $p474DependenceMsg = "P4-74 self-test: a throw planted first in the P4-70 try, run with this try"
+            Assert $p474DependenceOk "${p474DependenceMsg}: '$p474DependenceGot' (want '$p474DependenceWant')"
         } catch { $failures.Add("P4-72 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
