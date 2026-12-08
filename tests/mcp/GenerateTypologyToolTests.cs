@@ -2107,6 +2107,80 @@ internal static class GenerateTypologyToolTests
             Check(paragraph.Contains(p385Sentence, StringComparison.Ordinal)
                 && paragraph.Contains("P3-83 relay388 CI red 47805161051, green 47807822194", StringComparison.Ordinal),
                 "P3-85 docs/contracts P3-34 paragraph: the P3-83 count, the folded count pins, the outright restore plant, the hand-built mismatch argument, the P3-83 runs | " + Short(paragraph));
+            // P3-87: the P3-85 self-tests are pinned at P385SelfTestCount entries and the P3-87 self-tests at
+            // P387SelfTestCount (upkeep rule: one added to or removed from either array updates its constant and the
+            // contract's count in the same change), both read through CountPinProblems in this check (the newest array's
+            // pin is read in its own task's check, so no later check owes it one). The check messages print a pinned
+            // array's count through CountShown (the count-pin result: the pinned count, or the mismatch with both
+            // numbers) instead of reading the array's Length (no direct display read of a pinned array is left; the P3-79
+            // and P3-81 message wording pinned). A copy of the source restoring the pre-P3-81 MethodBody comment outright
+            // (the P3-81 sentence taken out, the P3-79 lines left) fails MethodBodyWordingPin, read through CommentAbove.
+            // CountPinProblems sits right after CountPin (placement read from the source lines, a planted gap reported);
+            // the pin tuple's first element is Name (an element named Array is reported).
+            const int P385SelfTestCount = 2;
+            const int P387SelfTestCount = 7;
+            static string CountShown((string Array, int Entries, int Pinned) pin) =>
+                CountPin(pin.Array, pin.Entries, pin.Pinned) is { Length: > 0 } mismatch ? mismatch : N(pin.Pinned) + " self-tests, pinned";
+            static List<string> DisplayReads(string code, IEnumerable<string> arrays) =>
+                arrays.SelectMany(a => Regex.Matches(code, @"(?<!Entries: )\b" + Regex.Escape(a) + @"\.Length\b").Select(m => a + ".Length at line " + N(code[..m.Index].Count(c => c == '\n') + 1))).ToList();
+            static (int Pin, int Problems) CountPinLines(string code)
+            {
+                var lines = code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+                return (Array.FindIndex(lines, l => l.TrimStart().StartsWith("static string CountPin(", StringComparison.Ordinal)),
+                    Array.FindIndex(lines, l => l.TrimStart().StartsWith("static List<string> CountPinProblems(", StringComparison.Ordinal)));
+            }
+            static List<string> TupleArrayNames(string code) =>
+                Regex.Matches(code, @"\bArray\s*:|\bstring Array[,)\s]|\.Array[,);\s]").Select(m => m.Value.Trim() + " at line " + N(code[..m.Index].Count(c => c == '\n') + 1)).ToList();
+            var p385CountPin = (Array: "p385SelfTests", Entries: p385SelfTests.Length, Pinned: P385SelfTestCount);
+            var pinnedArrays = new[] { rawLabelCountPin.Array, followUpCountPin.Array, methodBodyCountPin.Array, p383CountPin.Array, p385CountPin.Array, "p387SelfTests" };
+            var sourceLines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+            var methodBodyAt = Array.FindIndex(sourceLines, l => l.Trim() == MethodBodyDeclaration);
+            var p381CommentAt = methodBodyAt < 0 ? -1 : Array.FindLastIndex(sourceLines, methodBodyAt, l => l.Trim().StartsWith("// P3-81: MethodBody assumes", StringComparison.Ordinal));
+            var preP381Comment = p381CommentAt < 0 ? "" : CommentAbove(string.Join("\n", sourceLines[..p381CommentAt].Concat(sourceLines[methodBodyAt..])), MethodBodyDeclaration);
+            var countPinLines = CountPinLines(source);
+            var gapLines = sourceLines.ToList();
+            if (countPinLines.Pin >= 0) gapLines.Insert(countPinLines.Pin + 2, "            var gap = 0;");
+            var gapPlaced = CountPinLines(string.Join("\n", gapLines));
+            var p387SelfTests = new (string Name, bool Passed)[]
+            {
+                ("planted P385SelfTestCount mismatch reported", CountPinProblems((Array: p385CountPin.Array, Entries: p385CountPin.Entries, Pinned: p385CountPin.Pinned + 1))
+                    .SequenceEqual(new[] { "p385SelfTests has " + N(p385CountPin.Entries) + " entries, pinned at " + N(P385SelfTestCount + 1) })),
+                ("CountShown prints the pinned count or the mismatch", CountShown(followUpCountPin) == N(FollowUpSelfTestCount) + " self-tests, pinned"
+                    && CountShown((Array: followUpCountPin.Array, Entries: followUpCountPin.Entries, Pinned: followUpCountPin.Pinned + 1))
+                        == "followUpSelfTests has " + N(followUpCountPin.Entries) + " entries, pinned at " + N(FollowUpSelfTestCount + 1)),
+                ("planted direct Length display read reported", DisplayReads(source + "\n    var shown = N(" + followUpCountPin.Array + ".Length);\n", pinnedArrays).Count == DisplayReads(source, pinnedArrays).Count + 1),
+                ("pin tuple Entries read not a display read", DisplayReads("var pin = (Name: \"x\", Entries: followUpSelfTests.Length, Pinned: 5);", pinnedArrays).Count == 0),
+                ("pre-P3-81 MethodBody comment restored outright fails its pin", p381CommentAt > 0 && methodBodyAt - p381CommentAt == 4
+                    && preP381Comment.StartsWith("P3-79: the throw pin reads SectionNineOnly", StringComparison.Ordinal) && !preP381Comment.Contains("P3-81", StringComparison.Ordinal)
+                    && !MethodBodyWordingPin(preP381Comment)),
+                ("planted line between CountPin and CountPinProblems reported", countPinLines.Pin >= 0 && gapPlaced.Pin == countPinLines.Pin && gapPlaced.Problems == countPinLines.Problems + 1
+                    && gapPlaced.Problems != gapPlaced.Pin + 2),
+                ("planted pin tuple element named Array reported", TupleArrayNames(source + "\n    var planted = (" + "Array" + ": \"x\", Entries: 1, Pinned: 1);\n").Count == TupleArrayNames(source).Count + 1),
+            };
+            var failedP387SelfTests = p387SelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            var p387CountPin = (Array: "p387SelfTests", Entries: p387SelfTests.Length, Pinned: P387SelfTestCount);
+            var p387CountProblems = CountPinProblems(p385CountPin, p387CountPin);
+            var displayReads = DisplayReads(source, pinnedArrays);
+            var p379Name = names.SingleOrDefault(n => n.StartsWith("P3-79 tests/mcp/", StringComparison.Ordinal)) ?? "";
+            var p381Name = names.SingleOrDefault(n => n.StartsWith("P3-81 tests/mcp/", StringComparison.Ordinal)) ?? "";
+            var displayWording = p379Name.Contains("the P3-73 check renamed (" + CountShown(followUpCountPin) + ")", StringComparison.Ordinal)
+                && p381Name.Contains("MethodBody's assumptions stated and planted (" + CountShown(methodBodyCountPin) + ")", StringComparison.Ordinal);
+            var countPinPlaced = countPinLines.Pin >= 0 && countPinLines.Problems == countPinLines.Pin + 2;
+            var tupleArrayNames = TupleArrayNames(source);
+            Check(failedP387SelfTests.Count == 0 && p387CountProblems.Count == 0 && displayReads.Count == 0 && displayWording && countPinPlaced && tupleArrayNames.Count == 0
+                && ReadCode(source).Openers.Count == 0,
+                "P3-87 tests/mcp/GenerateTypologyToolTests.cs source: P3-85 and P3-87 self-tests pinned at " + N(P385SelfTestCount) + " and " + N(P387SelfTestCount)
+                + ", pinned counts printed through CountShown, the pre-P3-81 MethodBody comment restored outright fails its pin, CountPinProblems right after CountPin, the pin tuple element Name ("
+                + CountShown(p387CountPin) + ") | failed self-tests [" + string.Join(" ; ", failedP387SelfTests) + "], count pins [" + string.Join(" ; ", p387CountProblems) + "], display reads ["
+                + string.Join(" ; ", displayReads) + "], display wording " + displayWording + ", CountPin line " + N(countPinLines.Pin + 1) + ", CountPinProblems line " + N(countPinLines.Problems + 1)
+                + ", tuple Array names [" + string.Join(" ; ", tupleArrayNames) + "]");
+            // P3-87: the contract states the P3-85 and P3-87 counts, the printed count-pin result, the outright
+            // pre-P3-81 MethodBody restore, the CountPinProblems placement and the renamed tuple element, and cites the
+            // P3-85 runs.
+            var p387Sentence = "P3-87: the P3-85 self-tests number " + N(P385SelfTestCount) + " and the P3-87 self-tests " + N(P387SelfTestCount) + " (each pinned and read through the count-pin function in this task's check; one added or removed updates its pin and this count in the same change); the check messages print a pinned array's count through the count-pin result (the pinned count, or the mismatch with both numbers) instead of reading its length (no direct length read of a pinned array is left, a planted one reported; the P3-79 and P3-81 message wording pinned); a planted copy of the source restoring the pre-P3-81 `MethodBody` comment outright (the P3-81 sentence taken out) fails the MethodBody wording pin, read through the comment reader (self-tested); the count-pin function sits right after the single-pin report it folds (a planted line between them reported), and the pin tuple's first element is named `Name` (messages unchanged); P3-85 relay394 CI red 47966646552, green 47968147477";
+            Check(paragraph.Contains(p387Sentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-85 relay394 CI red 47966646552, green 47968147477", StringComparison.Ordinal),
+                "P3-87 docs/contracts P3-34 paragraph: the P3-85 and P3-87 counts, the printed count-pin result, the outright pre-P3-81 MethodBody restore, the CountPinProblems placement, the renamed tuple element, the P3-85 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -2128,7 +2202,8 @@ internal static class GenerateTypologyToolTests
             // P3-81: 64 → 66 (the P3-81 source and contract checks).
             // P3-83: 66 → 68 (the P3-83 source and contract checks).
             // P3-85: 68 → 70 (the P3-85 source and contract checks).
-            const int SectionNineChecks = 70;
+            // P3-87: 70 → 72 (the P3-87 source and contract checks).
+            const int SectionNineChecks = 72;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
