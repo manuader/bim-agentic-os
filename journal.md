@@ -3204,3 +3204,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay394
 - 2026-12-08T01:52:49Z lock taken (session_014pxpsMD relay394; was FREE, relay393 released 2026-12-08T01:33:28Z)
 - 2026-12-08T01:53:10Z picked P3-85 (phase 3), P7-88 (phase 7), P1-79 (phase 1) — oldest-touched (relay391 phases 3/7/1); P3-85 over P3-86, P7-88 over P7-89 (older; P7-89 shares test-package.ps1), P1-79 over P1-80/P1-81 (older); disjoint files (tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph; tests/cli/GeneratePrototypesTests.cs; tests/cli/RevitCommandDeadlineTests.cs header + ReflectionNearSummary parts). Heartbeat loop started first.
+- 2026-12-08T02:48:32Z workers green: P3-85 0e3b8f81 (red 47966646552, green 47968147477 first attempt), P7-88 f34daf35 (red 47967005563, green 47968730519 first attempt), P1-79 17c51eaf (red 47967043544, green 47969984103 first attempt). Review next.
