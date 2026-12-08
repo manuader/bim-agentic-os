@@ -3707,6 +3707,68 @@ internal static class RepeatedEnvelopeKeyTests
                 + ", as expected: " + plusFound + "); a stale name in the P10-110 comment after its P10-48 prose line: "
                 + string.Join(", ", proseRead110) + " (expected " + multiName + "), with a colon after that key: "
                 + string.Join(", ", proseKeyed110) + " (expected none)");
+            // P10-116: the P10-76 floor-and-walker statement is wrapped and pinned with the P10-110 wrapped statements (no
+            // line over 130 columns, a planted wide line counted there only, its label one literal and a split label
+            // planted with the other labels unaffected); the P10-108 exception list keeps the guard-scope one alone.
+            // P10-116: PieceSum reads a '+' digit of WidePieces as 10 in the legacyWide sum (a floor for a wider piece):
+            // planted, ten wide lines added to the region's first piece (it holds none) read their real width (the planted
+            // region count), and the P10-114 plant (ten added to a piece holding one) reads one short of its region count.
+            // P10-116: a comment line opening a key numbered P10-88 or later carries a colon right after the number:
+            // ColonlessKeys finds none on this file (planted: a colon-less P10-116 key and a P10-88 key ending in a
+            // period are found, a colon-less P10-87 key is not). The P10-112 comment names the current exception list
+            // and the '+' reading (phrases pinned, the old ones gone).
+            var floorWalkerAnchor = "selfTest.Add((p" + "iecesFloorOk && walkerOk ?";
+            var floorWalkerAt = Array.IndexOf(wrappedAnchors, floorWalkerAnchor);
+            var floorWalkerWrapped = floorWalkerAt >= 0 && wrappedRead[floorWalkerAt] == wrappedLines[floorWalkerAt]
+                && wrappedWide[floorWalkerAt] == 0 && wrappedOwn[floorWalkerAt] && labelCounts[floorWalkerAt] == 1
+                && labelSplits[floorWalkerAt] && !exceptionAnchors.Contains(floorWalkerAnchor)
+                && exceptionCounts.SequenceEqual(new[] { 9 }) && exceptionMoved.SequenceEqual(new[] { 1 });
+            static int PieceSum(string sumPieces) => sumPieces.Sum(sumDigit => sumDigit == '+' ? 10 : sumDigit - '0');
+            var tenAnchor = "// P10-48: L4 (revit_query_elements) " + "is compared too";
+            var tenSource = AfterFirstLine(ownSource, tenAnchor, string.Join("\n", Enumerable.Repeat(widePlantLine, 10)));
+            var tenPieces = WidePieces(tenSource);
+            var tenAt = tenPieces.IndexOf('+', StringComparison.Ordinal);
+            var tenWide = WideIn(Segment(tenSource, segmentEnds[3].Item1, segmentEnds[3].Item2));
+            var plusWide = WideIn(Segment(AfterFirstLine(ownSource, pieceTarget,
+                string.Join("\n", Enumerable.Repeat(widePlantLine, 10))), segmentEnds[3].Item1, segmentEnds[3].Item2));
+            var plusShort = plusAt >= 0 && plusAt < livePieces.Length && PieceSum(plusPieces) == plusWide
+                - (livePieces[plusAt] - '0') && livePieces[plusAt] != '0';
+            var tenRead = Occurrences(ownSource, tenAnchor) == 1 && tenAt == 0 && livePieces[tenAt] == '0'
+                && tenPieces.Count(tenDigit => tenDigit == '+') == 1 && tenWide == legacyWide + 10
+                && PieceSum(tenPieces) == tenWide && PieceSum(livePieces) == legacyWide && pieceSum == legacyWide;
+            static List<string> ColonlessKeys(string keySource) => keySource.Split('\n')
+                .Select(keyLine => keyLine.Trim())
+                .Where(keyText => System.Text.RegularExpressions.Regex.Match(keyText, @"^// P10-(\d+)(?![\d:])")
+                    is { Success: true } keyMatch
+                    && int.Parse(keyMatch.Groups[1].Value, CultureInfo.InvariantCulture) >= 88)
+                .ToList();
+            List<string> KeyPlant(string keyLine) => ColonlessKeys(ownSource.Replace(colonAnchor, keyLine
+                + "\n            " + colonAnchor, StringComparison.Ordinal));
+            var colonlessReal = ColonlessKeys(ownSource);
+            var colonlessPlanted = new[] { "// P10-116 the " + "planted key", "// P10-88. the " + "planted key" }
+                .Select(keyLine => KeyPlant(keyLine).SequenceEqual(new[] { keyLine })).ToArray();
+            var colonlessBelow = KeyPlant("// P10-87 the " + "planted key");
+            var phrases116 = new[]
+            {
+                Phrase("holds the other " + "three"),
+                Phrase("exception list holds the P10-70 guard-scope " + "statement alone"),
+                Phrase("which the sum reads " + "as -5"), Phrase("which the sum reads " + "as 10"),
+            };
+            var p10116Ok = floorWalkerWrapped && tenRead && plusShort && colonlessReal.Count == 0
+                && colonlessPlanted.All(keyFound => keyFound) && colonlessBelow.Count == 0
+                && phrases116.SequenceEqual(new[] { 0, 1, 0, 1 }) && realStale.Count == 0;
+            selfTest.Add((p10116Ok ? "ok" : "FAIL") + " P10-116 the P10-76 floor-and-walker statement wrapped (at "
+                + floorWalkerAt.ToString(CultureInfo.InvariantCulture) + "): " + floorWalkerWrapped
+                + " (expected True, exceptions now " + Figures(exceptionCounts) + ", moved by a planted line: "
+                + Figures(exceptionMoved) + "); ten wide lines planted in one piece: " + tenPieces + " ('+' at "
+                + tenAt.ToString(CultureInfo.InvariantCulture) + ", sum "
+                + PieceSum(tenPieces).ToString(CultureInfo.InvariantCulture)
+                + ", region " + tenWide.ToString(CultureInfo.InvariantCulture) + ", as expected: " + tenRead
+                + "), the P10-114 plant read one short per wide line past ten: " + plusShort + " (expected True"
+                + "); colon-less keys P10-88 or later: " + string.Join(" | ", colonlessReal) + " (expected none), planted"
+                + " P10-116 and P10-88. keys found: " + string.Join("/", colonlessPlanted) + " (expected True each), a"
+                + " P10-87 one: " + string.Join(" | ", colonlessBelow) + " (expected none); phrases (old list, new list,"
+                + " -5, 10): " + Figures(phrases116) + " (expected 0/1/0/1)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: "
                 + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
@@ -3757,7 +3819,7 @@ internal static class RepeatedEnvelopeKeyTests
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok
                     && p1090Ok && p1092Ok
                     && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok
-                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok,
+                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok && p10116Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the "
                 + "precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr "
                 + "listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its "
@@ -3843,7 +3905,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " P10-80 line planted), the P10-78 independent statement wrapped out of the exception list"
                 + "; P10-114: the P10-70 hole statement wrapped out of the exception list, a colon-less key opening a"
                 + " word read as text (planted, stated), the legacyPieces re-pin rule stated and a '+' piece planted, the"
-                + " P10-110 comment lines after its P10-48 prose line read by StaleNames (planted) | "
+                + " P10-110 comment lines after its P10-48 prose line read by StaleNames (planted)"
+                + "; P10-116: the P10-76 floor-and-walker statement wrapped out of the exception list, a '+' piece"
+                + " read as 10 in the sum (a planted ten-line piece reads its real width), keys P10-88 or later carry"
+                + " a colon (colon-less keys planted), the P10-112 exception list and '+' wording current | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
