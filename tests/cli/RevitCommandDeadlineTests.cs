@@ -129,6 +129,10 @@ using Bim.Core;
 //   P1-78: the P1-75 alias write plants insert into the LF text (p175Lf, pinned); P175Superseded reads the P1-65,
 //      P1-66 and P1-69 parts in one ordered match (the P1-66 part moved first fails, planted); the CheckCalls cost pin
 //      counts alignment ',' (P178Alignments: none here, a planted one adds one pass); the header lists P1-74 in order.
+//   P1-79: the P1-73 and P1-76 lines (header entries, alias helpers, parts) are pinned at 120 columns (a planted
+//      121-column line is flagged with its line, controls not); ThreeHopNames' one-line declaration reading is kept
+//      (a declaration wrapped over two lines reads 0 names, fail closed, planted); the P1-76 header order check
+//      reads P1-74 (moved after P1-75, planted); the header lists P1-79 in order.
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
