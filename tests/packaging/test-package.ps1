@@ -81,6 +81,8 @@
 # own fixed text; a reformatted P7-75 condition, a blank line above the copy loop and a phrase-less copy are planted.
 # P7-87: the paragraph cites P7-85 runs; the reformatted-condition plant has an exact-form positive control; the
 # copy-loop phrase count reads the comment above the loop only (a comment quoting the phrase elsewhere is planted).
+# P7-89: the paragraph cites P7-87 runs and drops a repeated 'self-tested'; a second quoting plant puts the phrase
+# in a comment right below the copy loop's foreach line and reads the same as the P7-87 top-of-file plant.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -2596,7 +2598,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'B5F6FB5A1EBDA45F15FBD7BD1A39D6AEBFCA53EA31161A681FA21842D3532504'; $p751ParagraphLength = 20151
+                    $p751ParagraphSha = '66B66607D32872733A83034C30A1469CFDBA567C1403254339086680775B93EC'; $p751ParagraphLength = 20479
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
