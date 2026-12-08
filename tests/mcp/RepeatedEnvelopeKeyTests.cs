@@ -2410,12 +2410,19 @@ internal static class RepeatedEnvelopeKeyTests
             var holeNamedOk = holeNamed.Count == 4 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"{F(\"", StringComparison.Ordinal)) == 2
                 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"}} {F(\"", StringComparison.Ordinal)) == 2 && ownDeclaration.HoleCut is null;
             var holeOk = holeWrong.Count == 0 && holeNamedOk && nonCSharpOk;
-            selfTest.Add((holeOk ? "ok" : "FAIL") + " P10-70 HoleCut reads interpolated braces by the C# rules (" + holePins.Length.ToString(CultureInfo.InvariantCulture)
-                + " planted literals: an escaped {{ alone, an escaped }} before a cut hole, a $$ raw {{x}} hole and single { text, a raw hole holding a quote, a char brace in a hole, a verbatim cut hole, a {{{ run"
-                + "; P10-72: a lone } outside a hole before a cut and alone, $$ runs longer than n opening and closing (alone and before a cut), a single-$ raw cut hole and quote in a hole, a verbatim \"\" in a hole; P10-74: $$ runs of 2n opening and closing, a single-$ raw {{ as text; P10-76: $$ opening and closing runs of 5 (alone and before a cut); labelled not C#: "
-                + nonCSharpPins.Count.ToString(CultureInfo.InvariantCulture) + " pins, expected 11 (" + string.Join(" ; ", nonCSharpPins) + "); wrong: "
-                + string.Join(" ; ", holeWrong) + "); a HoleCut fail-closed is reported by name on " + holeNamed.Count.ToString(CultureInfo.InvariantCulture)
-                + " planted snippets (expected 4): " + string.Join(" ; ", holeNamed) + "; this file: " + (ownDeclaration.HoleCut ?? "none") + ")");
+            selfTest.Add((holeOk ? "ok" : "FAIL") + " P10-70 HoleCut reads interpolated braces by the C# rules ("
+                + holePins.Length.ToString(CultureInfo.InvariantCulture)
+                + " planted literals: an escaped {{ alone, an escaped }} before a cut hole, a $$ raw {{x}} hole and single"
+                + " { text, a raw hole holding a quote, a char brace in a hole, a verbatim cut hole, a {{{ run"
+                + "; P10-72: a lone } outside a hole before a cut and alone, $$ runs longer than n opening and closing"
+                + " (alone and before a cut), a single-$ raw cut hole and quote in a hole, a verbatim \"\" in a hole;"
+                + " P10-74: $$ runs of 2n opening and closing, a single-$ raw {{ as text; P10-76: $$ opening and closing"
+                + " runs of 5 (alone and before a cut); labelled not C#: "
+                + nonCSharpPins.Count.ToString(CultureInfo.InvariantCulture) + " pins, expected 11 ("
+                + string.Join(" ; ", nonCSharpPins) + "); wrong: " + string.Join(" ; ", holeWrong)
+                + "); a HoleCut fail-closed is reported by name on "
+                + holeNamed.Count.ToString(CultureInfo.InvariantCulture) + " planted snippets (expected 4): "
+                + string.Join(" ; ", holeNamed) + "; this file: " + (ownDeclaration.HoleCut ?? "none") + ")");
             // P10-70: the literal guard covers the bare Start( pattern where the counter reads it (a source with a using
             // static of Process: a literal holding Start( is caught and counted), not elsewhere (no using static: neither
             // caught nor counted, as in this file, whose literal pieces hold Start( but whose code does not import Process
@@ -3412,7 +3419,8 @@ internal static class RepeatedEnvelopeKeyTests
             // statements listed below keep their lines over 130 columns as exceptions, each statement's count pinned
             // (exceptionWide), so a new wide line there fails (planted: one more in the P10-70 guard-scope statement);
             // P10-110 wrapped the P10-72 floor and pieces and the P10-78 unterminated, body and loops statements, and
-            // P10-112 the P10-78 independent statement (the list now holds the P10-70 and P10-76 statements).
+            // P10-112 the P10-78 independent statement and P10-114 the P10-70 hole statement (the list now holds the
+            // P10-70 guard-scope and P10-76 floor-and-walker statements).
             // P10-108: stated: StatementLines ends a statement at its first line ending in ");", so a middle line ending
             // that way (a lambda block's own statement, say) ends the read early and the lines after it are not read.
             // Planted and pinned: a middle line ending in ");" before a 131-column line reads two lines, none wide.
@@ -3586,10 +3594,16 @@ internal static class RepeatedEnvelopeKeyTests
             // and writes one digit per piece, its count of lines over 130 columns (pinned as legacyPieces, the digits
             // summing to legacyWide). Planted: a wide line moved from its statement into a later one keeps the region
             // count and changes the digits.
+            // P10-114: re-pin rule: a change to that region's wide lines (one wrapped, one added) fails the pin, and the
+            // fix re-pins it: legacyPieces takes the digits the FAIL line prints and legacyWide their sum. A piece with
+            // more than 9 wide lines writes '+', which the sum reads as -5, so the sum pin fails there whatever the
+            // re-pin (planted: ten wide lines in one piece); such a piece is wrapped below ten lines first.
             // P10-112: StaleNames reads a prose line opening "// P10-NN", a space and a letter, with no colon after it,
             // as text, so the run goes on. Planted in a keyed run: the real P10-64 line of the P10-70 guard-scope
             // comment and a P10-80 line, each followed by a name that is then read. A line opening that way with a
             // colon after it is still a key (planted: no name read after it).
+            // P10-114: stated: a key written that way, with no colon ("// P10-112 the ..."), is text too, so a run it
+            // would open after code is not read (planted: a name after it unread, read once a colon follows the key).
             // P10-112: the P10-78 independent statement is wrapped and pinned with the P10-110 wrapped statements (no
             // line over 130 columns, a planted wide line counted there only, its label one literal, a split label
             // planted with the other labels unaffected); the P10-108 exception list holds the other three.
