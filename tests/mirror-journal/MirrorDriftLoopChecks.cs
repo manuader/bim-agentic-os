@@ -3667,6 +3667,9 @@ static class MirrorDriftLoopChecks
     // P2-78: a multi-line literal opened on the opener line itself is read too (after the name's first literal;
     // planted), the opener line read as a continuation line is; a regular literal left open on its line ends there
     // (MacOpenLiteral), so it no longer swallows the lines after it (planted).
+    // P2-79: a line holding an open literal is read by the line read only up to that literal (MacOpenLiteral's From),
+    // so the text MacOpenLiteralText reads is not read twice: a quote in a hole of that literal closed it early in the
+    // line read, which read its text up to the quote again (planted).
     static string[] MacStaleTagNames(string text, IEnumerable<string> tags, Func<string, string>? join = null)
     {
         var read = join ?? new Func<string, string>(MacNameLiterals);
@@ -3680,8 +3683,9 @@ static class MirrorDriftLoopChecks
             var name = "";
             for (var end = i; end < lines.Length && (end == i || !inRaw[end] && MacContinues(lines[end])); end++)
             {
-                name += read(lines[end]);
-                if (MacOpenLiteral(lines[end] + "\n").From < 0) continue;
+                var open = MacOpenLiteral(lines[end] + "\n").From;
+                name += read(open < 0 ? lines[end] : lines[end][..open]);
+                if (open < 0) continue;
                 var rest = string.Join("\n", lines[end..]);
                 var close = end + rest[..MacOpenLiteral(rest).To].Count(x => x == '\n');
                 name += MacOpenLiteralText(lines[end..(close + 1)]);
@@ -3818,6 +3822,9 @@ static class MirrorDriftLoopChecks
     // P2-77: the signature is read by MacHolder (its forms MacHolderDeclaration and MacHolderParameters, shared with
     // MacWideNames), which joins a multi-line parameter list only up to the member's end: a line opening a
     // declaration or a lone brace before the list's ')' leaves the signature unclosed, not read (planted).
+    // P2-79: a parameter list with nested parentheses (default(int)) is read too, on one line or across lines
+    // (planted): both holder forms take one nested level, and MacHolder closes a multi-line list on the line where
+    // its parentheses balance (those in string and char literals not counted). Stated: two nested levels are not read.
     static (int Wide, int Read) MacWideHeldNames(string[] lines, string tags)
     {
         var name = @"[@$]*""static pin(?: self-test)? \(" + tags + @"\b";
@@ -3842,18 +3849,34 @@ static class MirrorDriftLoopChecks
     // P2-77: MacWideHeldNames' holder forms (P2-73 to P2-76), shared with MacWideNames through MacHolder: a declaration
     // up to its '=' or '=>', and a member signature whose parameter list is left open on its line.
     const string MacHolderDeclaration = @"^\s*(?:(?:public|private|internal) )?(?:const string \w+ =|static readonly"
-        + @" string \w+ =|static string \w+(?:\([^)]*\))? =>)";
-    const string MacHolderParameters = @"^\s*(?:(?:public|private|internal) )?static string \w+\([^)]*$";
+        + @" string \w+ =|static string \w+(?:\((?:[^()]|\([^()]*\))*\))? =>)";
+    const string MacHolderParameters = @"^\s*(?:(?:public|private|internal) )?static string \w+\((?:[^()]|\([^()]*\))*$";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
     // closes on (i, or, for a parameter list left open on its line, the next line holding a ')') and Text its lines
     // joined; the join stops at the member's end, a line opening a declaration or a lone brace, which leaves the
     // signature unclosed: (-1, "").
+    // P2-79: a multi-line list closes on the line where its parentheses balance (Depth: those in string and char
+    // literals not counted), not on the next line holding a ')', so a nested default(int) keeps it open (planted).
     static (int Head, string Text) MacHolder(string[] lines, int i)
     {
         const string bound = @"^\s*(?:(?:public|private|internal|static|const)\b|[{}]\s*$)";
-        var head = !System.Text.RegularExpressions.Regex.IsMatch(lines[i], MacHolderParameters) ? i
-            : Array.FindIndex(lines, i + 1, x => x.Contains(')') || System.Text.RegularExpressions.Regex.IsMatch(x, bound));
+        static int Depth(string x)
+        {
+            var code = System.Text.RegularExpressions.Regex.Replace(x, @"""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)*'", "");
+            return code.Count(c => c == '(') - code.Count(c => c == ')');
+        }
+        var head = i;
+        if (System.Text.RegularExpressions.Regex.IsMatch(lines[i], MacHolderParameters))
+        {
+            var depth = Depth(lines[i]);
+            head = -1;
+            for (var next = i + 1; next < lines.Length && head < 0; next++)
+            {
+                if (System.Text.RegularExpressions.Regex.IsMatch(lines[next], bound)) head = next;
+                else if ((depth += Depth(lines[next])) <= 0) head = next;
+            }
+        }
         if (head < 0 || head > i && System.Text.RegularExpressions.Regex.IsMatch(lines[head], bound)) return (-1, "");
         return (head, string.Join(" ", lines[i..(head + 1)].Select((x, k) => k == 0 ? x : x.Trim())));
     }
@@ -3874,12 +3897,17 @@ static class MirrorDriftLoopChecks
     // arithmetic ('"' + 1) is code, dropped.
     // P2-78: a run of char literals joined by '+' up to a string literal is summed as C# sums it, an int joined as its
     // decimal text ('a' + 'b' + "c" reads 195c; planted), each char's value read by Regex.Unescape; a run with no
-    // string literal after it is code, dropped. Stated: a run is read only when its chars are joined to each other
-    // directly, so a run with another operand in it ('a' + 1 + 'b') or in parentheses is not summed.
+    // string literal beside it is code, dropped. Stated: a run is read only when its chars are joined to each other
+    // directly, so a run with another operand in it ('a' + 1 + 'b') is not summed; one in parentheses was not then.
+    // P2-79: a char run in parentheses joined to a string literal is summed as C# sums it ("x" + ('a' + 'b') reads
+    // x195; one char alone in them is kept as its text; planted), the '(' not a call's; and a string-led run keeps
+    // each char as its text ("x" + 'a' + 'b' reads xab; planted), since a string plus a char is a string. Stated: a
+    // run in two parentheses (('a' + 'b')) is not read.
     static string MacNameLiterals(string line)
     {
         var text = new StringBuilder();
         var (charSum, charCount) = (0, 0);
+        var (led, paren, parenLed) = (false, false, false);
         var i = 0;
         while (i < line.Length)
         {
@@ -3901,11 +3929,22 @@ static class MirrorDriftLoopChecks
                 }
                 catch (ArgumentException) { }
                 var chained = charCount > 0 && before.EndsWith('+') && before[..^1].TrimEnd().EndsWith('\'');
-                (charSum, charCount) = left || charValue is null ? (0, 0)
-                    : chained ? (charSum + charValue.Value, charCount + 1) : (charValue.Value, 1);
-                if (charCount > 1 && right) text.Append(charSum.ToString(CultureInfo.InvariantCulture));
-                else if ((left || right) && whole) text.Append(line, i + 1, end - i - 2);
-                if (!after.StartsWith('+') || !after[1..].TrimStart().StartsWith('\'')) (charSum, charCount) = (0, 0);
+                if (!chained)
+                {
+                    paren = before.EndsWith('(')
+                        && !System.Text.RegularExpressions.Regex.IsMatch(before[..^1], @"[\w)\]>]\s*$");
+                    (charSum, charCount, led) = (0, 0, left);
+                    parenLed = paren && System.Text.RegularExpressions.Regex.IsMatch(before[..^1], @"""\s*\+\s*$");
+                }
+                (charSum, charCount) = charValue is null ? (0, 0) : (charSum + charValue.Value, charCount + 1);
+                var more = after.StartsWith('+') && after[1..].TrimStart().StartsWith('\'');
+                var joined = paren ? after.StartsWith(')')
+                        && (parenLed || System.Text.RegularExpressions.Regex.IsMatch(after[1..], @"^\s*\+\s*[@$]*"""))
+                    : right;
+                if (led && whole) text.Append(line, i + 1, end - i - 2);
+                else if (!more && joined && charCount > 1) text.Append(charSum.ToString(CultureInfo.InvariantCulture));
+                else if (!more && joined && whole) text.Append(line, i + 1, end - i - 2);
+                if (!more) (charSum, charCount, led, paren, parenLed) = (0, 0, false, false, false);
                 i = end;
                 continue;
             }
@@ -3983,6 +4022,8 @@ static class MirrorDriftLoopChecks
     // P2-78: a regular literal left open on its line ends at the line's end (no '@', not raw: an unclosed hole or a
     // '\' before the newline no longer runs it on; planted), so it is not returned as open. Stated: a C# 11 hole of a
     // regular interpolated literal running onto a later line is not followed either.
+    // P2-79: that limit is pinned by a plant: the literal is cut at its line's end, read as no open literal, so a list
+    // after the hole on the next line is not read into the name, though C# reads it there.
     static (int From, int To) MacOpenLiteral(string text)
     {
         var lineEnd = text.Contains('\n') ? text.IndexOf('\n') : text.Length;
