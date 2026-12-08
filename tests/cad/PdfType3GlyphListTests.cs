@@ -1542,7 +1542,7 @@ internal static class PdfType3GlyphListTests
                 .Select(m => m.Groups[1].Value).ToArray();
             static string Joined(string text) => System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", "");
             static string[] RunTimeHeads(string text) => System.Text.RegularExpressions.Regex.Matches(Joined(text),
-                    "[\\w)\\]]\\s*\\+\\s*\"( [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
+                    "[\\w)\\]]\\s*\\+\\s*\"(?![pP]6-[0-9])([^\":\\n]*(?:wording|label)[^\":\\n]*): (?=[^\"\\n])")
                 .Select(m => m.Groups[1].Value.TrimStart()).ToArray();
             static bool LabelPin(string head) => System.Text.RegularExpressions.Regex.IsMatch(head, "^[pP]6-[0-9]+ label ");
             static string[] OffConvention(IEnumerable<string> heads) => heads.Where(head =>
@@ -1599,10 +1599,12 @@ internal static class PdfType3GlyphListTests
                 + Added(LabelHeads, ternaryPlant) + Added(LabelHeads, variablePlant) + "'");
             var classPlant = "_ = \"p6-92 entry label wor\" + \"ding: a wording head holding label\";";
             var classHead = Added(LabelHeads, classPlant);
-            // P6-86: LabelPin is run against the heads wantHeads and wantLabelHeads pin (no wording head is a label pin,
-            // every label head is one), in place of the P6-84 check on labelPinHeads, which was filtered by LabelPin itself
-            // and could not fail. Stated limit: a wording head whose second word is label (p6-93 label wording) is
-            // misclassed by LabelPin (planted below, with a label head read as wording; each is named once in its list).
+            // P6-86: the class check runs LabelPin on the heads that wantHeads and wantLabelHeads list: no wording head
+            // may be a label pin and every label head must be one. The P6-84 check ran it on labelPinHeads, which
+            // LabelPin had already filtered, so it could not fail. Misclassed names every listed head that LabelPin puts
+            // in the other class. Stated limit: LabelPin looks only at the second word, so a wording head whose second
+            // word is label (p6-93 label wording) is put in the label class. The check below plants that head, and a
+            // label head that LabelPin reads as wording, and Misclassed names each of them.
             static string Misclassed(string wording, string labels) => string.Join("; ",
                 wording.Split("; ").Where(LabelPin).Concat(labels.Split("; ").Where(head => !LabelPin(head))));
             C(classHead == "p6-92 entry label wording" && !LabelPin(classHead)
@@ -1638,10 +1640,15 @@ internal static class PdfType3GlyphListTests
                 + " without the backslashes is",
                 "escaped '" + Added(LabelHeads, escapedPlant) + Added(RunTimeHeads, escapedPlant) + "'; unescaped '"
                 + Added(LabelHeads, unescapedPlant) + "'");
-            // P6-86 run-time limits: RunTimeHeads reads only a literal that starts with a space after the + (a run-time
-            // label whose literal has no leading space is not read; planted, pinned), and it cannot tell a label from a
-            // failure message: a message built as a variable, + and a literal holding wording before a colon is read as
-            // a run-time head (planted, pinned), so a failure message of that shape here turns the run-time list pin red.
+            // P6-86 run-time limits (stated until P6-88): RunTimeHeads read only a literal that started with a space after
+            // the +, and it could not tell a label from a failure message: a message built as a variable, + and a literal
+            // holding wording before a colon was read as a run-time head (planted, pinned then).
+            // P6-88: RunTimeHeads reads the literal after the + with or without a leading space (planted: a run-time
+            // label pin head with no space), but not one that starts with a p6- head (LabelHeads reads it; planted), and
+            // only when text follows its colon and space in the same literal (joins dropped first), so a message whose
+            // literal ends at the colon (a variable, +, the wording literal, + and a variable) is not read (planted).
+            // Stated limits, planted and pinned: a message whose literal goes on after the colon is still read as a
+            // run-time head, and a run-time label whose sentence is all in a later variable is not read.
             var (spacelessPlant, messagePlant) = ("_ = p684Task + \"label pin: no space after the join\";",
                 "_ = got + \" the wording differs: \" + want;");
             var (p688Head, p688GoesOn, p688Tail) = ("_ = got + \"p6-90 wording: a literal head after a join\";",
@@ -1894,7 +1901,8 @@ internal static class PdfType3GlyphListTests
             // P6-84 width pin: from the bracePlants line (the P6-80 raw-only label is in its loop) through the P6-80,
             // P6-82 and P6-84 blocks to the P6-63 run-time comment below, no line is over 125 columns or holds a tab
             // (planted self-test: a 126-column comment line above the plantTwin line is caught). P6-86: the segment runs
-            // on through the P6-63 run-time block (its lines wrapped) to the P6-65 comment.
+            // on through the P6-63 run-time block (its lines wrapped) to the P6-65 comment. P6-88: it runs on through the
+            // P6-65 block (its lines wrapped) to the p6-53 layout check.
             static string WideLines(string text)
             {
                 var rows = text.Split('\n');
@@ -1935,15 +1943,20 @@ internal static class PdfType3GlyphListTests
             // every raw occurrence is checked before the count returns).
             foreach (var (what, branchSource, branchWhy) in new[]
             {
-                ("code between the comment and the definition", largeBlocks + "    // the guard comment\n    private int z;\n" + guardDefinition + "}\n", "code above"),
-                ("the definition twice", largeBlocks + "    // the guard comment\n" + guardDefinition + guardDefinition + "}\n", "code x2"),
+                ("code between the comment and the definition",
+                    largeBlocks + "    // the guard comment\n    private int z;\n" + guardDefinition + "}\n", "code above"),
+                ("the definition twice",
+                    largeBlocks + "    // the guard comment\n" + guardDefinition + guardDefinition + "}\n", "code x2"),
             })
             {
                 var branchTally = new long[1];
                 var branchComment = CommentAbove(branchSource, guardSignature, out var gotBranchWhy, branchTally);
-                C(branchComment is null && gotBranchWhy == branchWhy && branchTally[0] >= branchSource.Length && branchTally[0] <= 3L * branchSource.Length,
-                    "p6-65 run-time linear CommentAbove: on a " + I(branchSource.Length) + "-char synthetic source with " + what + " it answers " + branchWhy + " and strips between 1 and 3 times the source length",
-                    "stripped " + I(branchTally[0]) + " chars (" + (branchComment is null ? "null" : "a comment") + ", " + gotBranchWhy + ")");
+                C(branchComment is null && gotBranchWhy == branchWhy && branchTally[0] >= branchSource.Length
+                    && branchTally[0] <= 3L * branchSource.Length,
+                    "p6-65 run-time linear CommentAbove: on a " + I(branchSource.Length) + "-char synthetic source with "
+                    + what + " it answers " + branchWhy + " and strips between 1 and 3 times the source length",
+                    "stripped " + I(branchTally[0]) + " chars (" + (branchComment is null ? "null" : "a comment") + ", "
+                    + gotBranchWhy + ")");
             }
             C(!selfSource.Contains("\n\n\n", StringComparison.Ordinal),
                 "p6-53 layout: PdfType3GlyphListTests.cs has no doubled blank line", "at " + I(selfSource.IndexOf("\n\n\n", StringComparison.Ordinal)));
