@@ -83,6 +83,8 @@
 # copy-loop phrase count reads the comment above the loop only (a comment quoting the phrase elsewhere is planted).
 # P7-89: the paragraph cites P7-87 runs and drops a repeated 'self-tested'; a second quoting plant puts the phrase
 # in a comment right below the copy loop's foreach line and reads the same as the P7-87 top-of-file plant.
+# P7-91: the paragraph cites P7-89 runs; its spelled-out header ids are read and compared with $p751HeaderIds (a
+# planted missing id is named); the P7-89 plant comment's wording is pinned in this script's comments and the paragraph.
 # P4-31: release A ships no Bim.Gltf in mcp/ (no mcp/ Bim.Gltf file, sbom.json or manifest.json line; mcp/Bim.Mcp.deps.json names
 # no Bim.Gltf) while cli/Bim.Gltf.dll keeps one sbom and one manifest line with its sha256 (control); paths normalised;
 # self-tested on a copy.
@@ -1298,7 +1300,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83,P7-85,P7-87,P7-89'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83,P7-85,P7-87,P7-89,P7-91'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -1488,6 +1490,29 @@ try {
         $failure = "P7-75: the header list '$Ids' holds fewer than two ids, so no id names the contract paragraph"
         if ($null -ne $cited) { $name = "$Prefix$($cited.Substring('P7-'.Length))"; $failure = $null }
         [pscustomobject]@{ Cited = $cited; Name = $name; Failure = $failure }
+    }
+    # P7-91: the header ids the contract paragraph spells out, read from its text: every backticked P7 id after its fixed
+    # opening words (the first $Open in it) and before the first ' (since P7-51' after them, in order. Listed is those
+    # ids joined by commas; Failure names the ids of the given header list ($Ids) the paragraph misses and the ids it
+    # adds, or the missing opening, or $null when it spells exactly $Ids in the same order (self-tested on a planted copy
+    # of the paragraph without one id).
+    function Get-P791ListedIds([string]$Paragraph, [string]$Ids) {
+        $open = "this script's header lists exactly "
+        $start = $Paragraph.IndexOf($open, [StringComparison]::Ordinal)
+        $end = if ($start -ge 0) { $Paragraph.IndexOf(' (since P7-51', $start, [StringComparison]::Ordinal) } else { -1 }
+        if ($end -lt 0) {
+            return [pscustomobject]@{ Listed = ''; Failure = "P7-91: the contract paragraph has no header list after '$open'" }
+        }
+        $listed = @([regex]::Matches($Paragraph.Substring($start, $end - $start), '`(P7-[0-9]+)`') | ForEach-Object { $_.Groups[1].Value })
+        $want = @($Ids -split ',' | Where-Object { $_ })
+        $missing = @($want | Where-Object { $listed -cnotcontains $_ }) -join ','
+        $extra = @($listed | Where-Object { $want -cnotcontains $_ }) -join ','
+        $failure = $null
+        if (($listed -join ',') -cne ($want -join ',')) {
+            $failure = "P7-91: the contract paragraph's header list misses '$missing' and adds '$extra' against the header ids"
+            $failure += " ($($listed.Count) spelled, $($want.Count) in the header, same order wanted)"
+        }
+        [pscustomobject]@{ Listed = $listed -join ','; Failure = $failure }
     }
     # P7-77: the limit-run child-scope check as one function on an AST. Writes = assignments to $variable:p768Drive (the
     # run's one drive write); child = those that are a direct statement of a scriptblock invoked with & (a fixed parent
@@ -2605,7 +2630,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '66B66607D32872733A83034C30A1469CFDBA567C1403254339086680775B93EC'; $p751ParagraphLength = 20479
+                    $p751ParagraphSha = 'A957B6424CDB59EF334E16AB3EDB9F31B2C0200309D7DA8E6AC21F68F4D3A864'; $p751ParagraphLength = 21201
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2642,6 +2667,39 @@ try {
                     $p751Bytes = if ($p751Paragraphs.Count -eq 1) { [Text.Encoding]::UTF8.GetBytes($p751Paragraphs[0]) } else { [byte[]]@() }
                     $p751Sha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([byte[]]$p751Bytes))
                     Assert ($p751Paragraphs.Count -eq 1 -and $p751Paragraphs[0].StartsWith("$p765ParagraphName (package cleanup pin, test-only): ", [StringComparison]::Ordinal) -and $p751Sha -ceq $p751ParagraphSha -and $p751Bytes.Length -eq $p751ParagraphLength) "P7-51: docs/contracts/module-contracts.md has one $p765ParagraphName cleanup pin paragraph, pinned whole (P7-70: cites the runs of $p770CitedId): observed sha256 $p751Sha, $($p751Bytes.Length) bytes (pinned $p751ParagraphSha, $p751ParagraphLength); found $($p751Paragraphs.Count): $(($p751Paragraphs | ForEach-Object { $_.Substring(0, [Math]::Min(60, $_.Length)) }) -join ' / ')"
+                    # P7-91: the header ids the paragraph spells out are read from its text and compared with $p751HeaderIds,
+                    # so that list has a guard of its own besides the hand-copied sha pin above.
+                    $p791Paragraph = if ($p751Paragraphs.Count -eq 1) { $p751Paragraphs[0] } else { '' }
+                    $p791Listed = Get-P791ListedIds $p791Paragraph $p751HeaderIds
+                    Assert ($null -eq $p791Listed.Failure) "$($p791Listed.Failure)"
+                    # P7-91 self-test: a planted copy of the paragraph without one id fails naming it.
+                    $p791Planted = Get-P791ListedIds $p791Paragraph.Replace('`P7-45`, ', '') $p751HeaderIds
+                    $p791PlantWant = "P7-91: the contract paragraph's header list misses 'P7-45' and adds '' against the header ids"
+                    $p791PlantGot = "$($p791Planted.Failure)"
+                    $p791PlantSay = "P7-91 self-test: the paragraph planted without P7-45 reads '$p791PlantGot' (want it to start"
+                    Assert ($p791PlantGot.StartsWith($p791PlantWant, [StringComparison]::Ordinal)) "$p791PlantSay with '$p791PlantWant')"
+                    # P7-91: the P7-89 plant comment's wording: the new words are in exactly one comment of this script, the
+                    # line right below the comment opening that self-test, and the old words are in no comment; the
+                    # paragraph holds the new words and not the old. The reading is one scriptblock, also run on a planted
+                    # copy of this script with the old words put back.
+                    $p791New = 'the first line of the loop body'; $p791Old = 'just past the read comment lines'
+                    $p791WordingOf = {
+                        param([string]$Text)
+                        $p791Tokens = $null
+                        [void][Management.Automation.Language.Parser]::ParseInput($Text, [ref]$p791Tokens, [ref]$null)
+                        $p791Comments = @($p791Tokens | Where-Object { $_.Kind -eq [Management.Automation.Language.TokenKind]::Comment })
+                        $p791Hits = @($p791Comments | Where-Object { $_.Text.Contains($p791New) })
+                        $p791Stale = @($p791Comments | Where-Object { $_.Text.Contains($p791Old) }).Count
+                        $p791Lead = @($p791Comments | Where-Object { $_.Text.StartsWith('# P7-89 self-test: a second quoting plant', [StringComparison]::Ordinal) })
+                        $p791Below = $p791Hits.Count -eq 1 -and $p791Lead.Count -eq 1 -and $p791Hits[0].Extent.StartLineNumber -eq $p791Lead[0].Extent.StartLineNumber + 1
+                        "$($p791Hits.Count)|$p791Stale|$p791Below"
+                    }
+                    $p791Wording = & $p791WordingOf $p743Own
+                    $p791InParagraph = "$($p791Paragraph.Contains($p791New))|$($p791Paragraph.Contains($p791Old))"
+                    Assert ($p791Wording -ceq '1|0|True' -and $p791InParagraph -ceq 'True|False') "P7-91: the P7-89 plant comment wording reads '$p791Wording' in this script's comments (want '1|0|True') and '$p791InParagraph' in the paragraph (want 'True|False')"
+                    # P7-91 self-test: the old words put back in a planted copy read '0|1|False'.
+                    $p791Reverted = & $p791WordingOf $p743Own.Replace("($p791New)", '(the first line of its body, just past the read comment lines)')
+                    Assert ($p791Reverted -ceq '0|1|False') "P7-91 self-test: a planted copy with the old P7-89 plant wording reads '$p791Reverted' (want '0|1|False')"
                     # P7-51 self-test: the failure summary names mutants by name and other failures by their first 60
                     # characters, in order, in one line; no failure gives no line.
                     $p751Synthetic = Get-P751FailureSummary ([string[]]@("$($p757MutantPrefix)P7-51 one': header x (want y)", '', "P7-49: docs/contracts/module-contracts.md has one P7-39..P7-49 cleanup pin paragraph`nciting"))
@@ -3143,8 +3201,8 @@ try {
                         $p787QuotedGot = "$p787QuotedCount/$(& $p787NoPhraseOf $p787Quoted)"
                         Assert ($p787QuotedGot -ceq '2/1|1|False') "P7-87 self-test: a planted copy quoting the copy-loop comment phrase in another comment reads '$p787QuotedGot' (want '2/1|1|False')"
                         # P7-89 self-test: a second quoting plant, close to the loop: the phrase in a comment on the line right
-                        # below the loop's foreach line (the first line of its body, just past the read comment lines). It
-                        # goes through the same reader and reads the same as the top-of-file plant (pinned): '2/1|1|False'.
+                        # below the loop's foreach line (the first line of the loop body). It goes through the same reader
+                        # and reads the same as the top-of-file plant (pinned): '2/1|1|False'.
                         $p789At = $p743Own.IndexOf("`n", $p783Read.LineStart) + 1
                         $p789Quoted = $p743Own.Insert($p789At, "                            # $p783CommentWant`n")
                         $p789QuotedCount = [regex]::Matches($p789Quoted, [regex]::Escape($p783CommentWant)).Count
