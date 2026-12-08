@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76", "P2-77", "P2-78", "P2-79" };
+        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -6360,6 +6360,116 @@ static class MirrorDriftLoopChecks
             "static pin self-test (P2-79): an opener line's open literal is read once, by MacOpenLiteralText, not by"
             + " MacNameLiterals too; planted, a list before a hole's quote is found once",
             "stated=" + MacBool(twiceStated) + " found=[" + string.Join("] [", twiceFound) + "]");
+
+        // P2-80: the two P2-79 limits are pinned by plants: a char run in two parentheses (('a' + 'b')) is not read
+        // (stated above MacNameLiterals), so "x" + (('a' + 'b')) reads x and (('a' + 'b')) + "c" reads c, though C#
+        // reads x195 and 195c; a parameter list with two nested levels of parentheses is not read (stated above
+        // MacWideHeldNames), so its name is read by MacWideNames as an opener, not as held (1/0/0).
+        var twoParenReads = new[] { "            \"x\" + (('a' + 'b'))", "            (('a' + 'b')) + \"c\"" }
+            .Select(MacNameLiterals).ToArray();
+        var twoLevelPlants = new[]
+        {
+            new[] { "    static string N(int a = (int)(default(int))) =>", boundName },
+            new[] { "    static string N(int a = (int)(default(int)),", "        int b = 0) =>", boundName },
+            new[] { "    static string N(int a,", "        int b = (int)(default(int))) =>", boundName },
+        };
+        var twoLevelRead = twoLevelPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var twoParenStated = literalsAbove.Contains("P2-80: the run in two parentheses is pinned by a plant",
+            StringComparison.Ordinal);
+        var twoLevelStated = heldAbove.Contains("P2-80: the two nested levels are pinned by a plant",
+            StringComparison.Ordinal);
+        check(twoParenStated && twoLevelStated
+            && twoParenReads.SequenceEqual(new[] { "x", "c" }, StringComparer.Ordinal)
+            && twoLevelRead.SequenceEqual(new[] { "1/0/0", "1/0/0", "1/0/0" }, StringComparer.Ordinal),
+            "static pin self-test (P2-80): the stated P2-79 limits are planted: a run in two parentheses is not read"
+            + " and a list with two nested levels of parentheses is not held (stated limits)",
+            "stated=" + MacBool(twoParenStated) + "/" + MacBool(twoLevelStated) + " read=[" + string.Join("] [",
+                twoParenReads) + "] held=[" + string.Join(",", twoLevelRead) + "]");
+
+        // P2-80: a parenthesized run led by a string is a string, so a char after it is joined as its text, as C#
+        // does (stated above MacNameLiterals). Planted, "x" + ('a' + 'b') + 'c' reads x195c and "x" + ('a') + 'b' + 'c'
+        // reads xabc; a run not led by a string keeps its P2-78 reading.
+        var parenContReads = new[]
+        {
+            "            \"x\" + ('a' + 'b') + 'c'", "            \"x\" + ('a') + 'b' + 'c'",
+            "            ('a' + 'b') + \"c\" + 'd'",
+        }.Select(MacNameLiterals).ToArray();
+        var parenContStated = literalsAbove.Contains("P2-80: a parenthesized run led by a string is a string",
+            StringComparison.Ordinal);
+        check(parenContStated && parenContReads.SequenceEqual(new[] { "x195c", "xabc", "195cd" }, StringComparer.Ordinal),
+            "static pin self-test (P2-80): MacNameLiterals joins a char after a string-led parenthesized run as C#"
+            + " does; planted, \"x\" + ('a' + 'b') + 'c' reads x195c",
+            "stated=" + MacBool(parenContStated) + " read=[" + string.Join("] [", parenContReads) + "]");
+
+        // P2-80: MacHolderList reads a char literal as text, so a default value holding a parenthesis in one
+        // (char c = '(') neither opens nor closes the list (stated above MacHolderList). Planted on one line and across
+        // lines, '(' and ')' are held, each name read once.
+        var charParenPlants = new[]
+        {
+            new[] { "    static string N(char c = '(') =>", boundName },
+            new[] { "    static string N(char c = ')') =>", boundName },
+            new[] { "    static string N(char c = '(',", "        int b = 0) =>", boundName },
+            new[] { "    static string N(int a,", "        char c = ')') =>", boundName },
+        };
+        var charParenRead = charParenPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var listAbove = MacCommentText(MacCommentAbove(raw, "const string MacHolder" + "List = "));
+        var charParenStated = listAbove.Contains("P2-80: a char literal is read as text", StringComparison.Ordinal);
+        check(charParenStated
+            && charParenRead.SequenceEqual(new[] { "0/1/1", "0/1/1", "0/1/1", "0/1/1" }, StringComparer.Ordinal),
+            "static pin self-test (P2-80): MacHolderList reads a char literal holding a parenthesis in a default value;"
+            + " planted, char c = '(' and ')' on one line and across lines are held, the name read once",
+            "stated=" + MacBool(charParenStated) + " read=[" + string.Join(",", charParenRead) + "]");
+
+        // P2-80: the P2-77 sentence above MacHolder that P2-79 flipped (a list closing on the next line holding a ')')
+        // is reworded as history. Planted, the old sentence put back into a copy of this file's block above MacHolder
+        // (wrapped across two comment lines) is found by the same reader.
+        var holderSignature = "static (int Head, string Text) MacHol" + "der(";
+        const string holderStale = "for a parameter list left open on its line, the next line holding a ')'";
+        var holderAbove = MacCommentText(MacCommentAbove(raw, holderSignature));
+        var holderPlant = MacCommentText(MacCommentAbove(PlantAbove(holderSignature,
+            "    // closes on (i, or, for a parameter list left open on its line, the next line\n"
+            + "    // holding a ')') and Text its lines joined.\n"), holderSignature));
+        var holderLeft = holderAbove.Contains(holderStale, StringComparison.Ordinal);
+        var holderHistory = holderAbove.Contains("P2-77 took the next line holding a ')' then", StringComparison.Ordinal);
+        var holderFound = holderPlant.Contains(holderStale, StringComparison.Ordinal);
+        check(!holderLeft && holderHistory && holderFound,
+            "static pin (P2-80): the flipped P2-77 sentence above MacHolder is reworded as history; planted back into"
+            + " this file's block, the old sentence is found",
+            "left=" + MacBool(holderLeft) + " history=" + MacBool(holderHistory) + " planted=" + MacBool(holderFound));
+
+        // P2-80: the run-leg plant (LegCut) removes the P2-78 sentence's comment lines by their text, from its tag up
+        // to the next tagged line or the code, not a fixed count of two. Planted, the sentence wrapped across three
+        // lines with a later tagged line after it: three lines removed, the later line kept, the sentence not found.
+        var legLive = "also run on core and core-windows (scripts/verify.ps1 runs this project there), not on\n"
+            + "        // the macOS leg alone, so a bump is read on all three.\n";
+        var legThreeText = raw.Replace("\r\n", "\n");
+        var legThree = legThreeText.Replace(legLive, "also run on core and core-windows\n"
+            + "        // (scripts/verify.ps1 runs this project there), not on the macOS leg alone,\n"
+            + "        // so a bump is read on all three.\n        // P2-80: a later tagged line, kept.\n")
+            .Split('\n').ToList();
+        var legLiveCopy = legThreeText.Split('\n').ToList();
+        var (legLiveCut, legThreeCut) = (LegCut(legLiveCopy), LegCut(legThree));
+        var legThreeAbove = MacCommentText(MacCommentAbove(string.Join("\n", legThree),
+            "var (char" + "Helper, charCopies) = "));
+        var legThreeOk = !legThreeAbove.Contains("also run on core", StringComparison.Ordinal)
+            && !legThreeAbove.Contains("so a bump is read on all three", StringComparison.Ordinal)
+            && legThreeAbove.Contains("bump rule", StringComparison.Ordinal)
+            && legThreeAbove.Contains("P2-80: a later tagged line, kept.", StringComparison.Ordinal);
+        check(legThreeText.Contains(legLive, StringComparison.Ordinal) && legLiveCut == 2 && legThreeCut == 3 && legThreeOk,
+            "static pin self-test (P2-80): the run-leg plant removes the P2-78 sentence's lines by their text; planted"
+            + " across three lines, three are removed and the next tagged line kept",
+            "live=" + MacNumber(legLiveCut) + " planted=" + MacNumber(legThreeCut) + " read=" + MacBool(legThreeOk));
+
+        // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
+        static int LegCut(List<string> lines)
+        {
+            var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
+                StringComparison.Ordinal));
+            if (at >= 0) lines.RemoveRange(at, 2);
+            return at < 0 ? -1 : 2;
+        }
     }
 
     // P2-25: the -ExternalEdits fake keeps at most the MirrorJournal retained-entry capacity (DefaultCapacity unless the
