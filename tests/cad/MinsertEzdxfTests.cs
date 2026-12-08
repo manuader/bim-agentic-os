@@ -1694,12 +1694,18 @@ internal static class MinsertEzdxfTests
     // The header lines that record how CI runs the ezdxf generator check (pinned by RunJustified).
     private static readonly string[] GeneratorCheck =
     {
-        "// P6-44 generator check, run in CI since P6-46: the engineering-gates ifc job (Linux, Python 3.12) installs the pinned",
-        "// ezdxf==1.4.2 from PyPI into its own venv and, with EZDXF_DISABLE_C_EXT=1 (the pure-Python ezdxf, as in the source",
-        "// checkout the constants were made with), runs tests/cad/tools/minsert_ezdxf_centres.py --check, which compares the",
-        "// constant rows the generator prints with this file both ways (a row matches by its names and its full number list,",
-        "// exact doubles) and exits 1 on any difference or on a planted self-test it does not catch. Offline, the same check:",
-        "//     PYTHONPATH=<ezdxf v1.4.2 checkout, commit 8240df57>/src python3 tests/cad/tools/minsert_ezdxf_centres.py --check",
+        "// P6-44 generator check, run in CI since P6-46: the engineering-gates ifc job (Linux, Python 3.12)"
+            + " installs the pinned",
+        "// ezdxf==1.4.2 from PyPI into its own venv and, with EZDXF_DISABLE_C_EXT=1 (the pure-Python ezdxf, as in"
+            + " the source",
+        "// checkout the constants were made with), runs tests/cad/tools/minsert_ezdxf_centres.py --check, which"
+            + " compares the",
+        "// constant rows the generator prints with this file both ways (a row matches by its names and its full"
+            + " number list,",
+        "// exact doubles) and exits 1 on any difference or on a planted self-test it does not catch. Offline, the"
+            + " same check:",
+        "//     PYTHONPATH=<ezdxf v1.4.2 checkout, commit 8240df57>/src python3"
+            + " tests/cad/tools/minsert_ezdxf_centres.py --check",
     };
 
     private static void RunJustified(Action<bool, string, string> c)
@@ -1725,8 +1731,8 @@ internal static class MinsertEzdxfTests
                     x.Warnings.Select(w => w.Code)));
             foreach (var (path, handle, ex, ey, px, py) in JustifiedPoints)
             {
-                var found = x.Entities.Where(e => e.Provenance.Handle == handle && string.Join(">",
-                    e.Provenance.InsertPath) == path).ToList();
+                var found = x.Entities.Where(e => e.Provenance.Handle == handle
+                    && string.Join(">", e.Provenance.InsertPath) == path).ToList();
                 var name = "justified: " + path + " " + handle;
                 if (found.Count != 1 || found[0] is not DxfText placed)
                 {
@@ -1786,16 +1792,16 @@ internal static class MinsertEzdxfTests
                     string.Join(" ", ra) + " | " + string.Join(" ", rj) + " | " + string.Join(" ", rk));
                 foreach (var (fa, jt, ta) in new[] { ("FA", "JT", "TA"), ("FF", "JU", "TB") })
                 {
-                    string Leaf(List<string> record) => string.Join(" ",
-                        record.Where(g => g.Split(' ')[0] is "10" or "20" or "30" or "210" or "220" or "230"));
+                    string Leaf(List<string> record) => string.Join(" ", record
+                        .Where(g => g.Split(' ')[0] is "10" or "20" or "30" or "210" or "220" or "230"));
                     var la = Leaf(RecordOf(aligned, fa));
                     var lj = Leaf(RecordOf(follow, jt));
                     var lk = Leaf(RecordOf(text, ta));
                     var pa = AlignedPoints.Where(p => p.Path == a && p.Handle == fa).Select(p => (p.X, p.Y)).ToList();
                     var pj = FollowPoints.Where(p => p.Path == j && p.Handle == jt).Select(p => (p.X, p.Y)).ToList();
                     var pk = JustifiedPoints.Where(p => p.Path == k && p.Handle == ta).Select(p => (p.X, p.Y)).ToList();
-                    c(la == lj && lj == lk && pa.Count == 1 && pj.Count == 1 && pk.Count == 1 && pa[0] == pj[0]
-                        && pj[0] == pk[0],
+                    c(la == lj && lj == lk && pa.Count == 1 && pj.Count == 1 && pk.Count == 1
+                        && pa[0] == pj[0] && pj[0] == pk[0],
                         "justified: cross-reference: " + a + " " + fa + " (P6-42), " + j + " " + jt + " (P6-40) and " + k
                             + " " + ta + " (P6-44) have the same group 10/20/30 and OCS and the same ezdxf constant",
                         la + " | " + lj + " | " + lk + "; " + string.Join(";", pa.Concat(pj).Concat(pk).Select(p => "("
@@ -1909,8 +1915,8 @@ internal static class MinsertEzdxfTests
                 StringComparison.Ordinal);
             var header = source[..source.IndexOf("internal static class MinsertEzdxfTests", StringComparison.Ordinal)];
             var reason = string.Join("\n", GeneratorCheck) + "\n";
-            c(header.Contains(reason, StringComparison.Ordinal) && !header.Contains("offline only",
-                StringComparison.Ordinal),
+            c(header.Contains(reason, StringComparison.Ordinal)
+                && !header.Contains("offline only", StringComparison.Ordinal),
                 "justified: generator: the file header records how CI runs the ezdxf generator --check (no stale offline-only claim)",
                 "header has the CI block: " + header.Contains(reason, StringComparison.Ordinal)
                     + " offline-only claim left: " + header.Contains("offline only", StringComparison.Ordinal));
@@ -1947,9 +1953,9 @@ internal static class MinsertEzdxfTests
                 generator.Contains(
                 "for section in (main, bulge_main, chain_main, z_main, leaf_main, follow_main, align_main, justify_main):",
                 StringComparison.Ordinal);
-            c(missing.Count == 0 && checkedSections && generator.Contains("if sys.argv[1:2] == [\"--check\"]:",
-                StringComparison.Ordinal) && generator.Contains("commit 8240df5793daf2fd7db95d118a78e17ec92043ec",
-                StringComparison.Ordinal),
+            c(missing.Count == 0 && checkedSections
+                && generator.Contains("if sys.argv[1:2] == [\"--check\"]:", StringComparison.Ordinal)
+                && generator.Contains("commit 8240df5793daf2fd7db95d118a78e17ec92043ec", StringComparison.Ordinal),
                 "justified: generator: tests/cad/tools/minsert_ezdxf_centres.py has every section, a --check mode over all of them, and records ezdxf 1.4.2 commit 8240df57",
                 "missing " + string.Join(",", missing) + " check covers all " + checkedSections);
             // P6-46: two-way (C# constants no generator row produces are reported), rows matched whole, planted self-tests.
@@ -2196,7 +2202,7 @@ internal static class MinsertEzdxfTests
             var pipefailOk = pipefailAt.All(i => i >= 0) && pipefailAt[0] < pipefailAt[1] && pipefailExit > 0
                 && pipefailExit < appliedAt && pipefailAt[2] < appliedAt
                 && !stepText.Contains("(planted by the step)", StringComparison.Ordinal)
-                    && !stepText.Contains("-eo pipefail", StringComparison.Ordinal);
+                && !stepText.Contains("-eo pipefail", StringComparison.Ordinal);
             string[] lineNeeded =
             {
                 "def _stale_line(names):", "print(_stale_line(stale))", "if sys.argv[2:3] == [\"--stale-line\"]:",
@@ -2233,9 +2239,10 @@ internal static class MinsertEzdxfTests
             static int Occurs(string text, string part) => text.Split(part, StringSplitOptions.None).Length - 1;
             static bool PrefixOnce(string step, string gen) =>
                 Occurs(gen, "STALE_PREFIX = " + StalePrefix) == 1 && Occurs(gen, StalePrefix) == 1
-                    && !step.Contains(StalePrefix.Trim('"').TrimEnd(), StringComparison.Ordinal)
-                && Occurs(step, StalePrefixRead) == 1 && Occurs(step, StaleGrep) == 2 && step.IndexOf(StalePrefixRead,
-                    StringComparison.Ordinal) < step.IndexOf(StaleGrep, StringComparison.Ordinal);
+                && !step.Contains(StalePrefix.Trim('"').TrimEnd(), StringComparison.Ordinal)
+                && Occurs(step, StalePrefixRead) == 1 && Occurs(step, StaleGrep) == 2
+                && step.IndexOf(StalePrefixRead, StringComparison.Ordinal)
+                    < step.IndexOf(StaleGrep, StringComparison.Ordinal);
             var stepCopy = stepText.Replace("cstale=$(printf '%s\\n' \"$cext\" | " + StaleGrep,
                 "cstale=$(printf '%s\\n' \"$cext\" | grep '^" + StalePrefix.Trim('"') + "'", StringComparison.Ordinal);
             var genCopy = generator.Replace("def _stale_line(names):", "_STALE = " + StalePrefix
@@ -3039,8 +3046,60 @@ internal static class MinsertEzdxfTests
             // code line (CodeLines keeps both), so either use fails the P6-81 removal pin (planted, fail-closed).
             static int LiteralStarts(IEnumerable<string> lines)
             {
-                var code = CodeLines(string.Join("\n", lines));
-                return Occurs(code, "@\"") + Occurs(code, "@$\"") + Occurs(code, "\"\"\"");
+                var t = CodeLines(string.Join("\n", lines));
+                var n = 0;
+                var i = 0;
+                while (i < t.Length)
+                {
+                    if (t[i] == '/' && i + 1 < t.Length && t[i + 1] == '/')
+                    {
+                        while (i < t.Length && t[i] != '\n') i++;
+                    }
+                    else if (t[i] == '\'')
+                    {
+                        i += i + 1 < t.Length && t[i + 1] == '\\' ? 3 : 2;
+                        while (i < t.Length && t[i] != '\'') i++;
+                        i++;
+                    }
+                    else if (t[i] != '"') i++;
+                    else if (i > 0 && (t[i - 1] == '@' || (i > 1 && t[i - 1] == '$' && t[i - 2] == '@')))
+                    {
+                        n++;
+                        i++;
+                        while (i < t.Length && !(t[i] == '"' && (i + 1 == t.Length || t[i + 1] != '"')))
+                            i += t[i] == '"' ? 2 : 1;
+                        i++;
+                    }
+                    else
+                    {
+                        var run = 0;
+                        while (i + run < t.Length && t[i + run] == '"') run++;
+                        if (run == 2) i += 2;
+                        else if (run == 1)
+                        {
+                            i++;
+                            while (i < t.Length && t[i] != '"' && t[i] != '\n') i += t[i] == '\\' ? 2 : 1;
+                            i++;
+                        }
+                        else
+                        {
+                            n++;
+                            i += run;
+                            while (i < t.Length)
+                            {
+                                var close = 0;
+                                while (i + close < t.Length && t[i + close] == '"') close++;
+                                i += Math.Max(close, 1);
+                                if (close >= run)
+                                {
+                                    n++;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                return n;
             }
             static int SegEnd(string[] lines, int from) => from < 0 ? -1 : Array.FindIndex(lines, from,
                 l => l.Trim() == "catch (Exception " + "error)");
@@ -3109,8 +3168,8 @@ internal static class MinsertEzdxfTests
             // add to (planted in a copy: once, twice and twice on one line).
             // P6-87: in-string quote reading: an ordinary string holds a quote only escaped, so three quotes in a row never
             // stand inside one and a line holding escaped quotes in a string is not counted (planted in a copy); a
-            // verbatim string closing after a doubled quote is read as a raw start as well (planted, counted twice), a
-            // fail-closed reading that is stated, not fixed.
+            // verbatim string closing after a doubled quote was read as a raw start as well until P6-89, which reads
+            // it once (planted, counted once).
             static bool OneLiteral(string line)
             {
                 var t = line.Trim();
@@ -3158,7 +3217,7 @@ internal static class MinsertEzdxfTests
                 && StartsIn(Planted(sourceLines, segStart, "            var d = $$\"\"\"x\"\"\";"), segStart) == 2;
             var inStringRead = StartsIn(Planted(sourceLines, segStart,
                 "            var d = \"a\\\"\\\"\\\"b\";"), segStart) == 0
-                && StartsIn(Planted(sourceLines, segStart, "            var d = @\"a\"\"\";"), segStart) == 2;
+                && StartsIn(Planted(sourceLines, segStart, "            var d = @\"a\"\"\";"), segStart) == 1;
             string[] p687Prose =
             {
                 "P6-87 (P6-46..P6-85 pins only): width " + "segment: ", "P6-87: interpolated-verbatim " + "reading: ",
@@ -3175,6 +3234,96 @@ internal static class MinsertEzdxfTests
                 + listedHead.ToString(CultureInfo.InvariantCulture) + " planted " + headPlanted + "; literal starts read "
                 + startRead + "; in-string quotes read " + inStringRead + "; comments missing "
                 + string.Join(" | ", p687ProseAbsent));
+            // P6-89 (P6-46..P6-87 pins only): named exceptions: the 30 one-literal lines over 125 columns that P6-87
+            // counts in the RunJustified head are named, each by the first five words of its text (quotes, backslashes
+            // and at-signs dropped), in file order, so swapping one listed line for another is caught: a copy of this
+            // file with the first listed line wrapped and a wide literal line planted keeps the count of 30 and fails
+            // the names.
+            // P6-89: verbatim close reading: LiteralStarts reads its lines a character at a time (trailing comments,
+            // char literals, ordinary, verbatim and raw strings), so a verbatim string closing after a doubled quote
+            // counts once and a raw literal after it is still read (planted in a copy: once, and three with a raw
+            // literal after it).
+            // P6-89: field array width: every line of the GeneratorCheck array (the header lines above RunJustified) is
+            // 125 columns at most, each long element split into two literals joined with + (the joined header lines,
+            // compared with the file header by the P6-46 check, are unchanged); a wide line planted in a copy is counted.
+            // P6-89: wrap tidy: the RunJustified head lines are re-wrapped whitespace-only so no line ends after a
+            // string.Join separator argument, the Leaf body does not start a line at record.Where, and no and-tail
+            // shorter than 24 characters stands alone (each form planted in a copy); only these forms are pinned, and
+            // the whitespace-only claim is checked when the wrap is made, not here.
+            static string LineKey(string line) => string.Join(" ", new string(line.Trim()
+                .Where(ch => ch is not ('"' or '\\' or '@')).ToArray()).Split(' ').Take(5));
+            static List<string> ListedKeys(string[] lines) =>
+                lines.Where(l => l.Length > 125 && OneLiteral(l)).Select(LineKey).ToList();
+            string[] namedKeys =
+            {
+                "G(0 SECTION|2 BLOCKS|0 BLOCK|5 B0|8", "justified: generator: the file header",
+                "justified: generator: .github/workflows/ci.yml runs the",
+                "justified: generator: tests/cad/tools/minsert_ezdxf_centres.py has every",
+                "justified: generator: --check is two-way", "grep -v -e '^self-test planted",
+                "justified: generator: P6-48 the CI", "LABEL_ROWS = {L1: R1[1,2], L2:",
+                "justified: generator: P6-48 --check matches", "every output line but the",
+                "justified: generator: P6-50 the header", "justified: generator: P6-50 the header's",
+                "^.tools/ezdxf/bin/python -m pip install ezdxf==1.4.2", "justified: generator: P6-50 the CI",
+                "justified: generator: P6-50 the C-extension", "justified: generator: P6-50 an Axes",
+                "justified: generator: P6-52 the header", "justified: generator: P6-52 the ezdxf-check",
+                "justified: generator: P6-52 under the", "stale_warn() { { grep -e",
+                "planted=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-line",
+                "if [ $(printf '%sn' 'differing", "justified: generator: P6-54 the CI",
+                "justified: generator: P6-54 a pinned", "justified: generator: P6-56 the header",
+                "if ! quiet=$(set -o pipefail;", "justified: generator: P6-56 stale_warn is",
+                "justified: generator: P6-56 the duplicate", "justified: generator: P6-58 the stale",
+                "justified: generator: P6-58 the --stale-line",
+            };
+            var listedFirst = headAt < 0 ? -1 : Array.FindIndex(sourceLines, headAt, l => l.Length > 125 && OneLiteral(l));
+            var swapPlant = Planted(sourceLines, headAt + 1, "            \"" + new string('x', 120) + "\",");
+            if (listedFirst > headAt && swapPlant.Length > listedFirst + 1)
+                swapPlant[listedFirst + 1] = "            G(\"x\")";
+            var namedHeld = headAt >= 0 && listedFirst > headAt && ListedKeys(headLines).SequenceEqual(namedKeys)
+                && Listed(HeadLines(swapPlant)) == namedKeys.Length
+                && !ListedKeys(HeadLines(swapPlant)).SequenceEqual(namedKeys);
+            var doubledClose = StartsIn(Planted(sourceLines, segStart, "            var d = @\"a\"\"\";"), segStart);
+            var verbatimRead = doubledClose == 1 && StartsIn(Planted(sourceLines, segStart,
+                "            var d = @\"a\"\"\" + \"\"\"", "x", "\"\"\";"), segStart) == 3;
+            static string[] FieldLines(string[] lines)
+            {
+                var from = Array.FindIndex(lines, l => l.Trim() == "private static readonly string[] GeneratorCheck =");
+                var to = from < 0 ? -1 : Array.FindIndex(lines, from,
+                    l => l.Trim() == "private static void RunJustified(Action<bool, string, string> c)");
+                return from < 0 || to < from ? Array.Empty<string>() : lines[from..to];
+            }
+            var fieldLines = FieldLines(sourceLines);
+            var fieldAt = Array.IndexOf(sourceLines, fieldLines.FirstOrDefault() ?? "");
+            var wideField = fieldLines.Length == 0 ? -1 : Wide(fieldLines);
+            var fieldPlanted = fieldAt >= 0 && Wide(FieldLines(Planted(sourceLines, fieldAt + 1,
+                "        \"" + new string('f', 120) + "\","))) == wideField + 1;
+            static int TidyMisses(string[] lines) => lines.Select(l => l.Trim()).Count(t =>
+                t.EndsWith("string.Join(\">\",", StringComparison.Ordinal)
+                || t.StartsWith("record.Where(g => g.Split(", StringComparison.Ordinal)
+                || (t.StartsWith("&& ", StringComparison.Ordinal) && t.Length < 24));
+            var tidyMisses = headLines.Length == 0 ? -1 : TidyMisses(headLines);
+            string[] tidyPlants =
+            {
+                "                var f = string.Join(\">\",", "                    record.Where(g => g.Split(' ')",
+                "                        && a == b,",
+            };
+            var tidyHeld = tidyMisses == 0
+                && tidyPlants.All(p => TidyMisses(HeadLines(Planted(sourceLines, headAt + 1, p))) == tidyMisses + 1);
+            string[] p689Prose =
+            {
+                "P6-89 (P6-46..P6-87 pins only): named " + "exceptions: ", "P6-89: verbatim close " + "reading: ",
+                "P6-89: field array " + "width: ", "P6-89: wrap " + "tidy: ",
+            };
+            var p689ProseAbsent = p689Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(namedHeld && verbatimRead && wideField == 0 && fieldPlanted && tidyHeld && p689ProseAbsent.Count == 0,
+                "justified: generator: P6-89 the 30 listed one-literal head lines are named, a verbatim string closing"
+                + " after a doubled quote counts once, the GeneratorCheck lines are within 125 columns, and the head"
+                + " wraps are tidy",
+                "P6-89 listed names held " + namedHeld + " (unnamed " + string.Join(" | ", ListedKeys(headLines)
+                    .Except(namedKeys)) + "); verbatim close read " + verbatimRead + " (doubled close counted "
+                + doubledClose.ToString(CultureInfo.InvariantCulture) + "); field array lines over 125 columns "
+                + wideField.ToString(CultureInfo.InvariantCulture) + " planted " + fieldPlanted + "; tidy misses "
+                + tidyMisses.ToString(CultureInfo.InvariantCulture) + " held " + tidyHeld + "; comments missing "
+                + string.Join(" | ", p689ProseAbsent));
         }
         catch (Exception error)
         {
