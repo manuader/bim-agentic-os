@@ -148,6 +148,9 @@ using Bim.Generative;
 //      P7-88: P7-86's runs are cited; the P7-84 plant's search for its planted name is a whole word (a planted absence
 //      fails); the SentenceRemovedCopy and StatementCount call-site counts read one named constant (P788CallSites, a
 //      planted extra caller fails naming it); av.'s count is text-pinned; HeaderList reports a non-numeric entry.
+//      P7-90: P7-88's runs are cited; the P7-86 plural-name plant search goes through PlantSeen and both plant checks
+//      fail on the unplanted file; the helper callers are listed against P788CallSites (a planted extra loop fails);
+//      HeaderList reports an overflowing entry (planted); one header-entry reader (HeaderEntryStart).
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4519,6 +4522,12 @@ internal static class GeneratePrototypesTests
     //       SentenceRemovedCopy and StatementCount call-site checks read one named constant, P788CallSites (7 each with
     //       P7-88's loop, a planted extra caller failing with it named); av.'s 6 call sites each is text-pinned;
     //       HeaderList reports a non-numeric header entry instead of throwing (planted).
+    //   P7-90:
+    //   ax. P7-88's runs are cited (red 47967005563, green 47968730519); the P7-86 plural-name plant's search goes
+    //       through PlantSeen (BlockReadPlant, shared with P7-84's) and both plant checks fail on the unplanted file;
+    //       the SentenceRemovedCopy and StatementCount callers are listed by holder, as many as P788CallSites (8 each
+    //       with P7-90's loop; a planted extra loop fails naming it); HeaderList reports P7-99999999999: as not
+    //       numbered (planted); HeaderEntryStart is the one header-entry reader (a planted second reader fails).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -5963,7 +5972,7 @@ internal static class GeneratePrototypesTests
                 + string.Join(", ", p780oStarts.Select(s => s.Trim())) + ")", p780oProblem);
         }
         Func<string, bool> p780oHeaderGoesOn = l => l.StartsWith("//      ", StringComparison.Ordinal)
-            && !System.Text.RegularExpressions.Regex.IsMatch(l, @"^//      P7-\d+:");
+            && !HeaderEntry(l);
         Func<string, bool> p780oSectionGoesOn = l => l.StartsWith("    //       ", StringComparison.Ordinal);
         foreach (var (p780oName, p780oMoved, p780oBefore, p780oStarts, p780oGoesOn) in new[]
         {
@@ -6063,7 +6072,7 @@ internal static class GeneratePrototypesTests
         }
         // P7-88: one named constant holds the SentenceRemovedCopy and StatementCount call-site count; CallSites reads a
         // helper's call sites in BlockReadSection (definitions not counted) and its mentions outside it against it.
-        const int P788CallSites = 7;
+        const int P788CallSites = 8;
         static (bool Ok, string Detail) CallSites(string code, string helper)
         {
             var (section, _) = BlockReadSection(code);
@@ -6073,6 +6082,22 @@ internal static class GeneratePrototypesTests
             return (section.Length > 0 && sites == P788CallSites && outside == 0,
                 "call sites in section 16 " + sites.ToString(CultureInfo.InvariantCulture) + ", expected P788CallSites "
                 + P788CallSites.ToString(CultureInfo.InvariantCulture) + ", mentions outside it " + outside.ToString(CultureInfo.InvariantCulture));
+        }
+        // P7-90: the callers of SentenceRemovedCopy and StatementCount in section 16, listed by holder (the prefix of the
+        // first name a call's result is read into, in file order). CallerList checks the section's callers against the
+        // list, every call site against a holder, and the list's length against P788CallSites, so each new caller adds
+        // its holder here and bumps P788CallSites (a planted extra loop fails naming it, below).
+        var p790lRemovals = new[] { "p776s", "p778s", "p780s", "p782s", "p784s", "p786s", "p788s", "p790s" };
+        var p790lCounts = new[] { "p780c", "p780d", "p782s", "p782d", "p784s", "p786s", "p788s", "p790s" };
+        static (bool Ok, string Detail) CallerList(string code, string helper, string[] listed)
+        {
+            var (section, _) = BlockReadSection(code);
+            var holders = System.Text.RegularExpressions.Regex.Matches(section,
+                @"\bvar\s*\(\s*(p\d{3}[a-z])\w*[^()]*\)\s*=\s*" + helper + @"\s*\(").Select(m => m.Groups[1].Value).ToArray();
+            var sites = Count(section, @"\b" + helper + @"\s*\(") - Count(section, @"\b" + helper + @"\s*\(\s*string\s*\[");
+            return (section.Length > 0 && holders.SequenceEqual(listed) && sites == holders.Length && listed.Length == P788CallSites,
+                "callers in section 16 [" + string.Join(", ", holders) + "], call sites " + sites.ToString(CultureInfo.InvariantCulture)
+                + ", listed [" + string.Join(", ", listed) + "], expected P788CallSites " + P788CallSites.ToString(CultureInfo.InvariantCulture));
         }
         // P7-82: the source pins (section 16's code, comments and strings blanked): every per-statement read of a
         // CommentAbove block goes through StatementRead, which the shared-clause self-test calls; the sentence-removal
@@ -6139,9 +6164,12 @@ internal static class GeneratePrototypesTests
         // P7-82: moving the last header entry before the entry above it: its continuation lines run up to the class
         // declaration, which is not one and stays in place; EntryOrder names the moved entry. P7-84: the plant takes
         // whichever header entry is last (and the one above it), so a later entry needs no edit here.
+        // P7-90: one header-entry reader: HeaderEntryStart returns a line's P7-<token>: entry start (empty when none);
+        // HeaderEntry, HeaderList and the P7-80 header continuation test read through it.
+        static string HeaderEntryStart(string line) => System.Text.RegularExpressions.Regex.Match(line, @"^//      P7-[^\s:]+:").Value;
+        static bool HeaderEntry(string line) => HeaderEntryStart(line).Length > 0;
         {
-            static bool HeaderEntry(string line) => System.Text.RegularExpressions.Regex.IsMatch(line, @"^//      P7-\d+:");
-            static string EntryStart(string line) => line[..(line.IndexOf(':', StringComparison.Ordinal) + 1)];
+            static string EntryStart(string line) => HeaderEntryStart(line);
             var p782lClass = Array.FindIndex(testLines, l => l.StartsWith("internal static class GeneratePrototypesTests", StringComparison.Ordinal));
             var p782lFrom = p782lClass < 0 ? -1 : Array.FindLastIndex(testLines, p782lClass, HeaderEntry);
             var p782lAbove = p782lFrom <= 0 ? -1 : Array.FindLastIndex(testLines, p782lFrom - 1, HeaderEntry);
@@ -6165,7 +6193,7 @@ internal static class GeneratePrototypesTests
             static (string[] Entries, string Problem) HeaderList(string[] lines)
             {
                 var numbered = new List<(string Start, int Number)>();
-                foreach (var start in lines.Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^//      P7-[^\s:]+:")).Select(EntryStart))
+                foreach (var start in lines.Select(HeaderEntryStart).Where(s => s.Length > 0))
                 {
                     if (!int.TryParse(start[(start.IndexOf("P7-", StringComparison.Ordinal) + 3)..^1], NumberStyles.None,
                         CultureInfo.InvariantCulture, out var number))
@@ -6191,6 +6219,14 @@ internal static class GeneratePrototypesTests
             Check(p782lFrom >= 0 && p788hProblem == "(//      P7-8x:) is not numbered" && p788hEntries.Length == 0 && p788hFileProblem.Length == 0,
                 "P7-88 HeaderList self-test: a header entry renamed non-numeric (P7-8x:) is reported, not thrown, and the file's list has no problem",
                 "planted copy [" + p788hProblem + "], file [" + p788hFileProblem + "]");
+            // P7-90: HeaderList over a copy with the last header entry renumbered past int (P7-99999999999:) reports it
+            // as not numbered (int.TryParse fails on the overflow) instead of throwing.
+            var p790hCopy = (string[])testLines.Clone();
+            if (p782lFrom >= 0) p790hCopy[p782lFrom] = "//      P7-99999999999:" + testLines[p782lFrom][p782lMoved.Length..];
+            var (p790hEntries, p790hProblem) = HeaderList(p790hCopy);
+            Check(p782lFrom >= 0 && p790hProblem == "(//      P7-99999999999:) is not numbered" && p790hEntries.Length == 0,
+                "P7-90 HeaderList self-test: a header entry numbered past int (P7-99999999999:) is reported as not numbered, not thrown",
+                "planted copy [" + p790hProblem + "]");
         }
         // P7-82: EntryMovedBefore with the moved entry already before its target (P7-76 before P7-78) leaves the lines
         // unchanged (the same array, 0 lines moved), so EntryOrder still passes.
@@ -6215,7 +6251,13 @@ internal static class GeneratePrototypesTests
         // planted-in-the-section search is a whole word (PlantSeen), so the real name p784wHeldIn no longer matches
         // p784wHeld (a planted absence fails); SentenceRemovedCopy and StatementCount have 7 call sites each in section
         // 16 (P7-88's loop added), the count P788CallSites holds (a planted extra caller fails naming it); HeaderList
-        // reports a non-numeric entry instead of throwing (planted above).
+        // reports a non-numeric entry instead of throwing (planted above). P7-90: P7-88 ran red 47967005563 and green
+        // 47968730519; the P7-86 plural-name plant's search goes through PlantSeen as well (BlockReadPlant, shared with
+        // the P7-84 plant); both plant checks fail on a copy without the plant (the file itself); the SentenceRemovedCopy
+        // and StatementCount callers in section 16 are listed by holder, as many as P788CallSites, now 8 with P7-90's
+        // loop (P7-88's 7 is historical); each new caller adds its holder to the list and bumps P788CallSites (a planted
+        // extra loop fails naming P788CallSites); HeaderList reports an overflowing entry (P7-99999999999:) as not
+        // numbered (planted above); HeaderEntryStart is the one header-entry reader (a planted second reader fails).
         static (string Section, int BlockReads) BlockReadSection(string code)
         {
             var section = System.Text.RegularExpressions.Regex.Match(code,
@@ -6277,9 +6319,8 @@ internal static class GeneratePrototypesTests
         })
         {
             var p784wCode = Mutate(tests, (@"\bvar\s+p782sAll\s*=", p784wPlant));
-            var (p784wSection, p784wReads) = p784wCode is null ? ("", -1) : BlockReadSection(p784wCode);
-            var p784wHeldIn = PlantSeen(p784wSection, "p784wHeld");
-            Check(p784wCode is not null && p784wHeldIn && p784wReads == (p784wSeen ? 2 : 1),
+            var (p784wOk, p784wHeldIn, p784wReads) = BlockReadPlant(p784wCode, "p784wHeld", p784wSeen ? 2 : 1);
+            Check(p784wOk,
                 "P7-84 block-read pin self-test: " + p784wLabel + (p784wSeen ? " is seen (2 block reads, the pin reds)"
                     : " is not seen (1 block read, StatementRead's, the pin passes)"),
                 "planted in the section " + p784wHeldIn + ", block reads " + p784wReads.ToString(CultureInfo.InvariantCulture));
@@ -6359,9 +6400,8 @@ internal static class GeneratePrototypesTests
         {
             var p786wCode = Mutate(tests, (@"\bvar\s+p782sAll\s*=", "var (_, _, " + p786wName + ", _) = CommentAbove(testLines, CommentAboveLine); "
                 + "var p786wPluralHeld = " + p786wName + ".Contains(P776BlankLimit, StringComparison.Ordinal); var p782sAll ="));
-            var (p786wSection, p786wReads) = p786wCode is null ? ("", -1) : BlockReadSection(p786wCode);
-            var p786wPlanted = p786wSection.Contains("p786wPluralHeld", StringComparison.Ordinal);
-            Check(p786wCode is not null && p786wPlanted && p786wReads == 1,
+            var (p786wOk, p786wPlanted, p786wReads) = BlockReadPlant(p786wCode, "p786wPluralHeld", 1);
+            Check(p786wOk,
                 "P7-86 block-read pin self-test: " + p786wLabel + " is not seen (1 block read, StatementRead's, the pin passes)",
                 "planted in the section " + p786wPlanted + ", block reads " + p786wReads.ToString(CultureInfo.InvariantCulture));
         }
@@ -6380,11 +6420,20 @@ internal static class GeneratePrototypesTests
         // P7-88: the P7-84 plant's search for its planted name in the section, a whole word (planted absence below).
         static bool PlantSeen(string section, string name) => System.Text.RegularExpressions.Regex.IsMatch(section,
             @"\b" + System.Text.RegularExpressions.Regex.Escape(name) + @"\b");
+        // P7-90: the P7-84 and P7-86 block-read plant checks: the planted name is seen in the section (PlantSeen, a whole
+        // word) and the section's block reads are the expected number; over a copy without the plant it fails (below).
+        static (bool Ok, bool Seen, int Reads) BlockReadPlant(string? code, string name, int reads)
+        {
+            var (section, found) = code is null ? ("", -1) : BlockReadSection(code);
+            var seen = PlantSeen(section, name);
+            return (code is not null && seen && found == reads, seen, found);
+        }
         // P7-88: the follow-ups stated in the note above BlockReadSection, and av.'s call-site count beside aw. in the
         // section 16 list (each read from its block).
         const string P788Runs = "P7-86 ran red 47805259421 and green 47808476988";
         const string P788Whole = "the P7-84 plant's planted-in-the-section search is a whole word (PlantSeen)";
-        var p788sCount = "SentenceRemovedCopy and StatementCount have " + P788CallSites.ToString(CultureInfo.InvariantCulture)
+        // P7-90: P788CallSites moved to 8 with P7-90's loop; P7-88's count is historical, read as text.
+        var p788sCount = "SentenceRemovedCopy and StatementCount have 7"
             + " call sites each in section 16 (P7-88's loop added), the count P788CallSites holds";
         const string P788NonNumeric = "HeaderList reports a non-numeric entry instead of throwing";
         const string P788List = "the section 16 list";
@@ -6457,6 +6506,119 @@ internal static class GeneratePrototypesTests
             var p788oProblem = EntryOrder(testLines, p788oStarts);
             Check(p788oProblem.Length == 0, "P7-88 " + p788oName + " names its entries in order ("
                 + string.Join(", ", p788oStarts.Select(s => s.Trim())) + ")", p788oProblem);
+        }
+        // P7-90: the follow-ups stated in the note above BlockReadSection and in ax. (each read from its block).
+        const string P790Runs = "P7-88 ran red 47967005563 and green 47968730519";
+        const string P790Plural = "the P7-86 plural-name plant's search goes through PlantSeen as well";
+        const string P790Absent = "both plant checks fail on a copy without the plant (the file itself)";
+        const string P790Listed = "callers in section 16 are listed by holder, as many as P788CallSites, now 8 with P7-90's loop";
+        const string P790Bump = "each new caller adds its holder to the list and bumps P788CallSites";
+        const string P790Overflow = "HeaderList reports an overflowing entry (P7-99999999999:) as not numbered";
+        const string P790Reader = "HeaderEntryStart is the one header-entry reader (a planted second reader fails)";
+        var p790sStatements = new (string, string, string)[]
+        {
+            (P784Note, P784Line, P790Runs),
+            (P784Note, P784Line, P790Plural),
+            (P784Note, P784Line, P790Absent),
+            (P784Note, P784Line, P790Listed),
+            (P784Note, P784Line, P790Bump),
+            (P784Note, P784Line, P790Overflow),
+            (P784Note, P784Line, P790Reader),
+            (P788List, P788ListLine, "P7-88's runs are cited (red 47967005563, green 47968730519)"),
+            (P788List, P788ListLine, "a planted extra loop fails naming it"),
+            (P788List, P788ListLine, "HeaderList reports P7-99999999999: as not numbered"),
+        };
+        var p790sAll = p788sAll.Concat(p790sStatements).Distinct().ToArray();
+        // P7-90: each statement is read from its block, a copy removing only its sentence fails (the block's other
+        // statements still read), and each occurs once in its block.
+        foreach (var (p790sName, p790sLine, p790sStatement) in p790sStatements)
+        {
+            var (p790sProblem, p790sSentence, p790sRest, p790sCopy, p790sCopyBlock, p790sCopyProblem)
+                = SentenceRemovedCopy(testLines, p790sLine, p790sStatement, statementOnly: false);
+            Check(StatementRead(testLines, p790sLine, p790sStatement).Read, "P7-90 " + p790sName + " states: " + p790sStatement,
+                p790sProblem);
+            var (p790sOnce, _) = StatementCount(testLines, p790sLine, p790sStatement);
+            Check(p790sOnce == 1, "P7-90 " + p790sName + " holds (" + p790sStatement + ") once",
+                "count " + p790sOnce.ToString(CultureInfo.InvariantCulture));
+            if (p790sProblem.Length > 0) continue;
+            var p790sOthers = p790sAll
+                .Where(s => s.Item2 == p790sLine && !p790sSentence.Contains(s.Item3, StringComparison.Ordinal))
+                .Select(s => s.Item3).ToList();
+            var p790sKept = p790sOthers.Count > 0 && p790sOthers.All(o => StatementRead(p790sCopy, p790sLine, o).Read);
+            Check(p790sCopyProblem.Length == 0 && p790sCopyBlock == p790sRest
+                && !StatementRead(p790sCopy, p790sLine, p790sStatement).Read && p790sKept,
+                "P7-90 sentence-removal self-test: " + p790sName + " with only the sentence of (" + p790sStatement
+                + ") removed fails", "sentence [" + p790sSentence + "], block [" + p790sCopyBlock + "] "
+                + p790sCopyProblem + ", others kept " + p790sKept);
+        }
+        // P7-90: the section's SentenceRemovedCopy and StatementCount callers are the listed ones, P788CallSites of each.
+        foreach (var (p790lHelper, p790lListed) in new[] { ("SentenceRemovedCopy", p790lRemovals), ("StatementCount", p790lCounts) })
+        {
+            var (p790lOk, p790lDetail) = CallerList(tests, p790lHelper, p790lListed);
+            Check(p790lOk, "P7-90 the " + p790lHelper + " callers in section 16 are the listed holders, P788CallSites of them", p790lDetail);
+        }
+        // P7-90: a planted extra loop calling SentenceRemovedCopy or StatementCount in the section fails CallerList,
+        // naming its holder and P788CallSites.
+        foreach (var (p790xHelper, p790xListed, p790xPlant) in new[]
+        {
+            ("SentenceRemovedCopy", p790lRemovals, "foreach (var p790xName in new[] { P776BlankLimit }) { var (p790xProblem, _, _, _, _, _) = "
+                + "SentenceRemovedCopy(testLines, CommentAboveLine, p790xName, statementOnly: false); } var p782sAll ="),
+            ("StatementCount", p790lCounts, "foreach (var p790xName in new[] { P776BlankLimit }) { var (p790xCount, _) = "
+                + "StatementCount(testLines, CommentAboveLine, p790xName); } var p782sAll ="),
+        })
+        {
+            var p790xCode = Mutate(tests, (@"\bvar\s+p782sAll\s*=", p790xPlant));
+            var (p790xOk, p790xDetail) = p790xCode is null ? (true, "plant not applied") : CallerList(p790xCode, p790xHelper, p790xListed);
+            Check(p790xCode is not null && !p790xOk && p790xDetail.Contains("p790x, ", StringComparison.Ordinal)
+                && p790xDetail.Contains("expected P788CallSites", StringComparison.Ordinal),
+                "P7-90 caller-list self-test: a planted extra " + p790xHelper + " loop in the section fails, naming P788CallSites", p790xDetail);
+        }
+        // P7-90: the P7-84 and P7-86 plant checks over a copy without the plant (the file itself) fail, the name not
+        // seen; nor is the plural plant's name seen in a copy planting it as a prefix (p786wPluralHeldIn).
+        foreach (var (p790aLabel, p790aCode, p790aName, p790aReads, p790aText) in new (string, string?, string, int, string)[]
+        {
+            ("the P7-84 plant check (p784wHeld, 1 block read) over the file", tests, "p784wHeld", 1, ""),
+            ("the P7-84 plant check (p784wHeld, 2 block reads) over the file", tests, "p784wHeld", 2, ""),
+            ("the P7-86 plant check (p786wPluralHeld) over the file", tests, "p786wPluralHeld", 1, ""),
+            ("the P7-86 plant check over a copy planting p786wPluralHeldIn", Mutate(tests, (@"\bvar\s+p782sAll\s*=",
+                "var (_, _, blocks, _) = CommentAbove(testLines, CommentAboveLine); "
+                + "var p786wPluralHeldIn = blocks.Contains(P776BlankLimit, StringComparison.Ordinal); var p782sAll =")),
+                "p786wPluralHeld", 1, "p786wPluralHeldIn"),
+        })
+        {
+            var (p790aOk, p790aSeen, p790aFound) = BlockReadPlant(p790aCode, p790aName, p790aReads);
+            var p790aHeld = p790aText.Length == 0 || (p790aCode ?? "").Contains(p790aText, StringComparison.Ordinal);
+            Check(p790aCode is not null && p790aHeld && !p790aOk && !p790aSeen,
+                "P7-90 planted-absence self-test: " + p790aLabel + " fails, " + p790aName + " not seen",
+                "seen " + p790aSeen + ", block reads " + p790aFound.ToString(CultureInfo.InvariantCulture) + ", planted text held " + p790aHeld);
+        }
+        // P7-90: one header-entry reader: the file holds one header-entry regex literal (HeaderEntryStart's); a copy with
+        // a second reader (HeaderEntry given its own regex again) holds two, so the pin reds.
+        {
+            static int EntryReaders(string[] lines) => lines.Count(l => l.Contains("@\"^//      P7-", StringComparison.Ordinal));
+            const string P790rLine = "static bool HeaderEntry(string line) =>";
+            var p790rAt = Array.FindIndex(testLines, l => l.TrimStart().StartsWith(P790rLine, StringComparison.Ordinal));
+            var p790rCopy = (string[])testLines.Clone();
+            if (p790rAt >= 0)
+                p790rCopy[p790rAt] = "        " + P790rLine + " System.Text.RegularExpressions.Regex.IsMatch(line, @\"^//      P7-\\d+:\");";
+            var p790rFile = EntryReaders(testLines);
+            var p790rPlanted = EntryReaders(p790rCopy);
+            Check(p790rFile == 1, "P7-90 one header-entry reader: the file holds one header-entry regex (HeaderEntryStart's)",
+                "readers " + p790rFile.ToString(CultureInfo.InvariantCulture));
+            Check(p790rAt >= 0 && p790rPlanted == 2, "P7-90 header-reader self-test: a second reader (HeaderEntry with its own regex) reds the pin",
+                "readers in the planted copy " + p790rPlanted.ToString(CultureInfo.InvariantCulture));
+        }
+        // P7-90: both lists gain the P7-90 entry (and ax.) in order.
+        var p790oLists = new (string Name, string[] Starts)[]
+        {
+            ("the header list", p788oLists[0].Starts.Append("//      P7-90:").ToArray()),
+            ("the section 16 list", p788oLists[1].Starts.Append("    //   P7-90:").Append("    //   ax. ").ToArray()),
+        };
+        foreach (var (p790oName, p790oStarts) in p790oLists)
+        {
+            var p790oProblem = EntryOrder(testLines, p790oStarts);
+            Check(p790oProblem.Length == 0, "P7-90 " + p790oName + " names its entries in order ("
+                + string.Join(", ", p790oStarts.Select(s => s.Trim())) + ")", p790oProblem);
         }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
