@@ -3195,3 +3195,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay393
 - 2026-12-07T23:52:53Z lock taken (session_014pxpsT8eRtVepHGTpukgiu relay393; was FREE, relay392 released 2026-12-07T23:43:59Z)
 - 2026-12-07T23:53:11Z picked P6-87 (phase 6), P4-71 (phase 4), P10-112 (phase 10) — oldest-touched (relay390 phases 6/4/10); P6-87 over P6-88 (older); disjoint files (tests/cad/MinsertEzdxfTests.cs P6-46..P6-85 pins; tests/packaging/test-package.ps1 P4-31..P4-70 section + P4 header; tests/mcp/RepeatedEnvelopeKeyTests.cs P10-40..P10-110 blocks). Heartbeat loop started first.
+- 2026-12-08T00:59:46Z workers green: P6-87 0d42a444 (red 47949553603, green 47952475041 first attempt), P4-71 08192fdf (red 47949394422, green 47953570222 first attempt; earlier red push 47949320904 self-cancelled, amended), P10-112 11ad8961 (red 47949559617, green 47952230936 first attempt). Review next.
