@@ -126,6 +126,10 @@ using Bim.Core;
 //   P1-76: the P1-73 single-read, stray '1' and ThreeHopAliases miscount plants each check their expected problem text
 //      (controls flagged for an unrelated reason fail); HeaderBoundProblems' continuation reading ('//' plus six
 //      spaces) is stated, five spaces planted; ThreeHopNames reads ThreeHopAliases from the source text (planted).
+//   P1-77: FormatColon's interpolated literals in the hole stay a stated limit ($"x:{y}" and $"{"a:"}" planted,
+//      pinned as measured); SentenceEnd reads no abbreviation list ('i.e. ' and 'P1-74. ' end a sentence, planted,
+//      fail closed); the P1-74 wordings of FormatClauseCaller are read from this file (OwnText) and its lines are
+//      pinned at 120 columns; the directlyAbove comment names the P1-71 Alias55 trailing-comment plant.
 //   P1-78: the P1-75 alias write plants insert into the LF text (p175Lf, pinned); P175Superseded reads the P1-65,
 //      P1-66 and P1-69 parts in one ordered match (the P1-66 part moved first fails, planted); the CheckCalls cost pin
 //      counts alignment ',' (P178Alignments: none here, a planted one adds one pass); the header lists P1-74 in order.
@@ -133,6 +137,11 @@ using Bim.Core;
 //      121-column line is flagged with its line, controls not); ThreeHopNames' one-line declaration reading is kept
 //      (a declaration wrapped over two lines reads 0 names, fail closed, planted); the P1-76 header order check
 //      reads P1-74 (moved after P1-75, planted); the header lists P1-79 in order.
+//   P1-80: each stated wording of FormatClauseCaller is read at its line in the comment block over its anchor
+//      (WordingAbove; a wording moved to another line of that block is flagged, planted); FormatClauseSelfTests'
+//      lines are wrapped at 120 columns, layout only (pinned, a planted 121-column line flagged); OwnText reads the
+//      text the caller passes (self), with no root walk of its own (pinned, planted); the header lists P1-77 and P1-80
+//      in order (pinned, the P1-77 entry moved after P1-78 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -3497,7 +3506,7 @@ internal static class RevitCommandDeadlineTests
         var scan = File.Exists(scanPath) ? File.ReadAllText(scanPath) : "";
         var home = CallChainHomeProblems(self, scan);
         check(home.Length == 0, "P1-52 static: the call-chain reader (SourceBlocks, ContextAt, CallRuns) lives once in DeadlineSourceScan.cs with its limits stated (delegates, goto, partial types, object initialisers)", home);
-        FormatClauseCaller(scan, check);
+        FormatClauseCaller(scan, self, check);
         foreach (var (label, mutantSelf, mutantScan) in new[]
         {
             ("a SourceBlocks copy left here", self + "\nstatic class G { static List<SourceBlock> SourceBlocks(string mask) => new(); }\n", scan),
@@ -3557,7 +3566,7 @@ internal static class RevitCommandDeadlineTests
     // from its first comment line through its closing brace, are wrapped at 120 columns (WidthProblems).
     // P1-80: the wording positions, the FormatClauseSelfTests width pin, OwnText's self and the header order pin are
     // checks here, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
-    static void FormatClauseCaller(string scan, Action<bool, string, string> check)
+    static void FormatClauseCaller(string scan, string self, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
         const string ChainDeclaration = "internal static List<(string Label, string Problem)> CallChainSelfTests()";
@@ -3986,17 +3995,11 @@ internal static class RevitCommandDeadlineTests
             + " $\"{\"a:\"}\") pinned in literalLimit",
             "statement '" + limitStatement + "', plant '" + interpolatedLine.Trim() + "'");
 
-        // P1-77: FormatClauseCaller reads its own file (OwnText: this file under the repository root, found from
-        // AppContext.BaseDirectory by its global.json as Program.cs finds the root it passes), so the stated wordings
-        // of this block are pinned by text (WordingProblems) and its lines by width (WidthProblems).
-        static string OwnText()
-        {
-            var folder = new DirectoryInfo(AppContext.BaseDirectory);
-            while (folder != null && !File.Exists(Path.Combine(folder.FullName, "global.json"))) folder = folder.Parent;
-            var path = folder == null ? ""
-                : Path.Combine(folder.FullName, "tests", "cli", "RevitCommandDeadlineTests.cs");
-            return path.Length > 0 && File.Exists(path) ? File.ReadAllText(path).ReplaceLineEndings("\n") : "";
-        }
+        // P1-77: FormatClauseCaller reads its own file (OwnText), so the stated wordings of this block are pinned by
+        // text (WordingProblems) and its lines by width (WidthProblems).
+        // P1-80: OwnText takes the text the caller already has (self: this file as VisibilitySelfTest reads it under
+        // the root Program.cs passes), LF-normalised; no root walk of its own. "" when self is "" (not read).
+        static string OwnText(string self) => self.ReplaceLineEndings("\n");
         // P1-77: the comment lines right over the first line of own whose trimmed text starts with anchor, joined by
         // single spaces (each line's '//' and outer spaces dropped); "" when there is none. A reader of its own, so the
         // P1-66 count of this block's CommentOver calls is unchanged.
@@ -4013,10 +4016,14 @@ internal static class RevitCommandDeadlineTests
                 : string.Join(" ", rows[(first + line)..at].Select(row => row.Trim().TrimStart('/').Trim()));
         }
         // P1-77: each stated wording not found in the comment block over its anchor; "" when all are there.
+        // P1-80: each wording is read at its stated line of that block (WordingAbove from Line, the wording starting
+        // its text), so a wording moved to another line of the same block is flagged too.
         static string WordingProblems(string own, (string Anchor, int Line, string Wording)[] wordings) =>
             string.Join("; ", wordings
-                .Where(entry => !WordingAbove(own, entry.Anchor).Contains(entry.Wording, StringComparison.Ordinal))
-                .Select(entry => "'" + entry.Wording + "' not over " + entry.Anchor));
+                .Where(entry => !WordingAbove(own, entry.Anchor, entry.Line)
+                    .StartsWith(entry.Wording, StringComparison.Ordinal))
+                .Select(entry => "'" + entry.Wording + "' not at line " + N(entry.Line) + " of the block over "
+                    + entry.Anchor));
         // P1-77: the lines of this block over 120 columns, from its comment block's first line (the '//' lines right
         // over the declaration) through its closing brace (the first '    }' line after it), as 'line n (w columns)'.
         static string WidthProblems(string own)
@@ -4062,7 +4069,7 @@ internal static class RevitCommandDeadlineTests
             ("static void FormatClauseCaller(", 27, "P1-80: the wording positions, the FormatClauseSelfTests width pin,"
                 + " OwnText's self and the header order pin are checks here, not entries: the pin stays 11"),
         };
-        var own = OwnText();
+        var own = OwnText(self);
         var ownWording = own.Length == 0 ? "own file not read" : WordingProblems(own, wordings);
         check(ownWording.Length == 0, "P1-77 stated: the P1-74 and P1-77 wordings of FormatClauseCaller are read by"
             + " text from this file, each in the comment block over its anchor", ownWording);
