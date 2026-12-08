@@ -2157,12 +2157,14 @@ internal static class RevitCommandDeadlineTests
                 noteSource == self ? "copy not planted" : plantedNote);
         }
 
-        // The P1-72 cost pin assumes no check( call of this file holds an alignment ',' (each would add one pass); its
-        // failure message names that assumption, read from the call's own detail argument.
+        // The P1-72 cost pin counts the alignment ',' of this file's check( calls (each adds one pass; none today); its
+        // failure message names them as counted (P1-81: no longer an assumption of none), read from the call's own
+        // detail argument.
         var p175CostCalls = CheckCalls(self).Where(call => call.Text.Length == 3
             && call.Text[1].StartsWith("\"P1-72 AlignmentComma cost: CheckCalls", StringComparison.Ordinal)).ToList();
-        check(p175CostCalls.Count == 1 && p175CostCalls[0].Text[2].Contains("assumes no alignment ','", StringComparison.Ordinal),
-            "P1-75 stated: the P1-72 CheckCalls cost pin's failure message names its no-alignment-',' assumption",
+        check(p175CostCalls.Count == 1
+                && p175CostCalls[0].Text[2].Contains(P181CountedWording, StringComparison.Ordinal),
+            "P1-75 stated: the P1-72 CheckCalls cost pin's failure message names its counted alignment ','",
             p175CostCalls.Count == 1 ? p175CostCalls[0].Text[2] : N(p175CostCalls.Count) + " cost pin calls, not one");
 
         // A ref local alias of lineAt, its two halves planted apart: a write through the alias's own name (alias = 0
@@ -2306,6 +2308,100 @@ internal static class RevitCommandDeadlineTests
         check(p178Moved != p178Lf && P175HeaderOrderProblems(p178Moved, p178Order).Length > 0,
             "P1-78 header planted self-test: the P1-74 entry moved after the P1-75 entry is flagged",
             p178Moved == p178Lf ? "copy not planted" : "no problem flagged");
+
+        // ---- P1-81: details pin follow-ups ----
+        // The P1-72 cost pin's message names the counted alignment ',' (no assumption of none left), and the P1-75
+        // message pin reads that wording (P181CountedWording), moved with it.
+        const string P181CountedWording = "alignment ',' " + "counted";
+        var p181Calls = CheckCalls(self);
+        var p181Cost = p181Calls.Where(call => call.Text.Length == 3
+            && call.Text[1].StartsWith("\"P1-72 AlignmentComma cost: CheckCalls", StringComparison.Ordinal)).ToList();
+        var p181Pin = p181Calls.Where(call => call.Text.Length == 3
+            && call.Text[1].StartsWith("\"P1-75 stated: the P1-72 CheckCalls cost pin", StringComparison.Ordinal))
+            .ToList();
+        check(p181Cost.Count == 1 && p181Pin.Count == 1
+                && p181Cost[0].Text[2].Contains(P181CountedWording, StringComparison.Ordinal)
+                && !p181Cost[0].Text[2].Contains("assumes no " + "alignment", StringComparison.Ordinal)
+                && p181Pin[0].Text[0].Contains("P181CountedWording", StringComparison.Ordinal)
+                && !p181Pin[0].Text[0].Contains("assumes no " + "alignment", StringComparison.Ordinal),
+            "P1-81 stated pins: the P1-72 cost pin's message names the counted alignments and the P1-75 pin reads it",
+            p181Cost.Count == 1 && p181Pin.Count == 1 ? p181Cost[0].Text[2] + " | " + p181Pin[0].Text[0]
+                : N(p181Cost.Count) + " cost pin calls, " + N(p181Pin.Count) + " P1-75 pin calls");
+
+        // The P1-78 carriage-return detail names each alias write copy holding a CR (P181CrDetail): a CR planted (in
+        // memory) in either copy is reported by that copy's name alone; the P1-78 pin reads both copies through it.
+        static string P181CrDetail(params (string Name, string Text)[] copies) => string.Concat(copies
+            .Where(copy => copy.Text.Contains('\r')).Select(copy => " | " + copy.Name + " holds a CR"));
+        var p181CrPlants = new[]
+        {
+            ("p175AliasWrite", P181CrDetail(
+                ("p175AliasWrite", p175AliasWrite.Replace("\n", "\r\n", StringComparison.Ordinal)),
+                ("p175AliasBoth", p175AliasBoth))),
+            ("p175AliasBoth", P181CrDetail(("p175AliasWrite", p175AliasWrite),
+                ("p175AliasBoth", p175AliasBoth.Replace("\n", "\r\n", StringComparison.Ordinal)))),
+        };
+        foreach (var (p181Name, p181Detail) in p181CrPlants)
+            check(p181Detail == " | " + p181Name + " holds a CR",
+                "P1-81 CR detail planted self-test: a CR planted in " + p181Name + " is reported by its name alone",
+                p181Detail.Length == 0 ? "nothing reported" : p181Detail);
+        var p181CrPin = p181Calls.Where(call => call.Text.Length == 3
+            && call.Text[1].StartsWith("\"P1-78 stated pins: the P1-75 alias write plants", StringComparison.Ordinal))
+            .ToList();
+        const string P181CrArguments = "(\"p175AliasWrite\", p175AliasWrite), (\"p175AliasBoth\", p175AliasBoth))";
+        check(p181CrPin.Count == 1
+                && p181CrPin[0].Text[0].Contains("P181CrDetail" + P181CrArguments, StringComparison.Ordinal)
+                && p181CrPin[0].Text[2].Contains("P181CrDetail" + P181CrArguments, StringComparison.Ordinal),
+            "P1-81 stated pins: the P1-78 CR pin reads p175AliasWrite and p175AliasBoth by name (P181CrDetail)",
+            p181CrPin.Count == 1 ? p181CrPin[0].Text[0] + " | " + p181CrPin[0].Text[2]
+                : N(p181CrPin.Count) + " P1-78 pins");
+
+        // The old two-regex Superseded reading (P1-75, each part matched apart: the P1-65 part, its note, a later
+        // 'P1-66: '; the P1-66 part, its note, a later 'P1-69: ') rejects the P1-78 swap plant too (refactor-only
+        // there); a swapped copy with a duplicated 'P1-66: ' label before the P1-69 part passes the old reading and
+        // fails the ordered P175Superseded (planted on the LF text), its call-site start still read.
+        static bool P181OldSuperseded(string note) =>
+            System.Text.RegularExpressions.Regex.IsMatch(note, @"P1-65: .*\bSuperseded by P1-69\b.*P1-66: ")
+            && System.Text.RegularExpressions.Regex.IsMatch(note, @"P1-66: .*\bSuperseded by P1-69\b.*P1-69: ");
+        var p181At69 = p178Swapped.IndexOf("    // P1-69: the argument " + "before the ','", StringComparison.Ordinal);
+        var p181Duplicated = p178Swapped != p178Lf && p181At69 >= 0
+            ? p178Swapped[..p181At69] + "    // P1-66: " + "a duplicated label.\n" + p178Swapped[p181At69..] : p178Lf;
+        var p181DuplicatedNote = CommentOver(p181Duplicated, "static bool AlignmentComma(");
+        check(P181OldSuperseded(alignmentNote) && !P181OldSuperseded(p178SwappedNote),
+            "P1-81 AlignmentComma comment self-test: the old two-regex reading passes this file and rejects"
+                + " the P1-78 swap plant (refactor-only)",
+            alignmentNote + " | " + p178SwappedNote);
+        check(p181Duplicated != p178Lf && P181OldSuperseded(p181DuplicatedNote) && !P175Superseded(p181DuplicatedNote)
+                && P175CallSiteStart(p181DuplicatedNote),
+            "P1-81 AlignmentComma comment planted self-test: a duplicated 'P1-66: ' label after the swapped parts"
+                + " passes the old reading and fails P175Superseded",
+            p181Duplicated == p178Lf ? "copy not planted" : p181DuplicatedNote);
+
+        // P178Alignments' own mask passes (one CodeMask per argument, one probe per ',' it reads) stay outside the
+        // measured window: selfAlignments is read after P172Passes returns (stated over P178Alignments, pinned), and
+        // reading it costs passes of its own (measured here, so the statement is not vacuous).
+        const string P181Outside = "stay outside the " + "measured window";
+        const string P181Window = "var selfPasses = P172Passes(() => selfCalls = " + "CheckCalls(self));";
+        var p181AlignmentPasses = P172Passes(() => P178Alignments(selfCalls));
+        var p181Arguments = selfCalls.Sum(call => call.Text.Length);
+        check(CommentOver(self, "static int P178Alignments(").Contains(P181Outside, StringComparison.Ordinal)
+                && self.ReplaceLineEndings("\n").Split('\n').Count(line => line.Trim() == P181Window) == 1
+                && p181AlignmentPasses >= p181Arguments && p181Arguments > 0,
+            "P1-81 stated pins: P178Alignments' mask passes stay outside the P1-72 measured window (stated, measured)",
+            N(p181AlignmentPasses) + " passes for " + N(p181Arguments) + " arguments | "
+                + CommentOver(self, "static int P178Alignments("));
+
+        // The file header lists P1-81 after P1-78 and P1-80, in order; a copy moving the P1-81 entry after the P1-77
+        // entry is flagged.
+        var p181Order = new[] { "P1-78", "P1-80", "P1-81" };
+        var p181Header = self.Length == 0 ? "not read"
+            : string.Join("; ", new[] { HeaderLineProblems(self, "P1-81"), P175HeaderOrderProblems(self, p181Order) }
+                .Where(problem => problem.Length > 0));
+        check(p181Header.Length == 0, "P1-81 stated pins: the file header has the P1-81 line after P1-78, in order",
+            p181Header);
+        var p181Moved = P175MoveEntry(self, "P1-81", "P1-77");
+        check(p181Moved != p178Lf && P175HeaderOrderProblems(p181Moved, p181Order).Length > 0,
+            "P1-81 header planted self-test: the P1-81 entry moved after the P1-77 entry is flagged",
+            p181Moved == p178Lf ? "copy not planted" : "no problem flagged");
 
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
