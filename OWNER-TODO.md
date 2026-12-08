@@ -858,3 +858,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay399 (2026-12-08, cloud)
 - No new owner action. P6-89, P4-73, P3-87 merged (test-only, main bf9963c7). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 `... -Runs 1`.
+
+## Relay400 (2026-12-08T16:03:02Z)
+- No new owner action. P7-90, P1-81, P10-116 merged (test-only, main 47542097). Still open: ADR0010/ADR0011 decisions, 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once), 🔒 N21 `... -Runs 1`; Phase 8 remainder needs Blender.
