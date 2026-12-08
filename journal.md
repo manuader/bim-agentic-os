@@ -3248,3 +3248,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay399
 - 2026-12-08T11:52:38Z lock taken (session_014pxpsRvMEhLKrYhLtA89s3 relay399; was FREE, relay398 released 2026-12-08T11:46:20Z)
+- 2026-12-08T11:52:57Z picked P6-89 (phase 6), P4-73 (phase 4), P3-87 (phase 3) — oldest-touched (relay396 phases 6/4/3); P6-89 over P6-90, P3-87 over P3-88 (older); disjoint files (tests/cad/MinsertEzdxfTests.cs; tests/packaging/test-package.ps1 P4 section; tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph). Heartbeat loop started first.
