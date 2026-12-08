@@ -2630,7 +2630,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '66B66607D32872733A83034C30A1469CFDBA567C1403254339086680775B93EC'; $p751ParagraphLength = 20479
+                    $p751ParagraphSha = 'A957B6424CDB59EF334E16AB3EDB9F31B2C0200309D7DA8E6AC21F68F4D3A864'; $p751ParagraphLength = 21201
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -3201,8 +3201,8 @@ try {
                         $p787QuotedGot = "$p787QuotedCount/$(& $p787NoPhraseOf $p787Quoted)"
                         Assert ($p787QuotedGot -ceq '2/1|1|False') "P7-87 self-test: a planted copy quoting the copy-loop comment phrase in another comment reads '$p787QuotedGot' (want '2/1|1|False')"
                         # P7-89 self-test: a second quoting plant, close to the loop: the phrase in a comment on the line right
-                        # below the loop's foreach line (the first line of its body, just past the read comment lines). It
-                        # goes through the same reader and reads the same as the top-of-file plant (pinned): '2/1|1|False'.
+                        # below the loop's foreach line (the first line of the loop body). It goes through the same reader
+                        # and reads the same as the top-of-file plant (pinned): '2/1|1|False'.
                         $p789At = $p743Own.IndexOf("`n", $p783Read.LineStart) + 1
                         $p789Quoted = $p743Own.Insert($p789At, "                            # $p783CommentWant`n")
                         $p789QuotedCount = [regex]::Matches($p789Quoted, [regex]::Escape($p783CommentWant)).Count
