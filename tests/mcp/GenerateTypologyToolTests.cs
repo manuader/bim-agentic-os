@@ -1979,11 +1979,19 @@ internal static class GenerateTypologyToolTests
             var interpolatedRawLabel = ReadCode("var r = $\"\"\"x\"\"\";").Openers.Single().Replace(" at line 1", "", StringComparison.Ordinal);
             var labelWording = p366Block.Contains("listed as " + interpolatedRawLabel + " (P3-77)", StringComparison.Ordinal);
             var staleCheckNames = names.Where(n => n.Contains("left to P3-75", StringComparison.Ordinal)).ToList();
-            Check(failedFollowUpSelfTests.Count == 0 && rawLabelSelfTests.Length == RawLabelSelfTestCount && labelWording && staleCheckNames.Count == 0
+            // P3-85: every self-test count pin is read once, through CountPinProblems (the check path), in the check of
+            // the task that added it: the P3-79 check reads rawLabelSelfTests' pin, the P3-81 check followUpSelfTests',
+            // the P3-83 check methodBodySelfTests' and the P3-85 check p383SelfTests' (the direct Length comparisons
+            // folded in); a planted mismatch goes through the same function, its pinned value bumped by hand.
+            static List<string> CountPinProblems(params (string Array, int Entries, int Pinned)[] pins) =>
+                pins.Select(p => CountPin(p.Array, p.Entries, p.Pinned)).Where(p => p.Length > 0).ToList();
+            var rawLabelCountPin = (Array: "rawLabelSelfTests", Entries: rawLabelSelfTests.Length, Pinned: RawLabelSelfTestCount);
+            var rawLabelCountProblems = CountPinProblems(rawLabelCountPin);
+            Check(failedFollowUpSelfTests.Count == 0 && rawLabelCountProblems.Count == 0 && labelWording && staleCheckNames.Count == 0
                 && firstFailureStop && ReadCode(source).Openers.Count == 0,
                 "P3-79 tests/mcp/GenerateTypologyToolTests.cs source: raw-label self-tests pinned at " + N(RawLabelSelfTestCount) + ", planted @$ and $@ triple quotes read as verbatim, the P3-66 comment names the "
                 + interpolatedRawLabel + " label, the throw pin read to the method's end, the P3-73 check renamed (" + N(followUpSelfTests.Length) + " self-tests) | failed self-tests ["
-                + string.Join(" ; ", failedFollowUpSelfTests) + "], raw-label self-tests " + N(rawLabelSelfTests.Length) + ", label wording " + labelWording + ", stale names ["
+                + string.Join(" ; ", failedFollowUpSelfTests) + "], raw-label count pin [" + string.Join(" ; ", rawLabelCountProblems) + "], label wording " + labelWording + ", stale names ["
                 + string.Join(" ; ", staleCheckNames) + "]");
             // P3-79: the contract states the follow-ups and the kept first-failure stop, and cites the P3-77 runs.
             var followUpSentence = "P3-79: the P3-77 raw-label self-tests number " + N(RawLabelSelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); a planted `@$\"\"\"` or `$@\"\"\"` opener is read as a verbatim interpolated string, not a raw literal: listed once as interpolated (not interpolated raw), its doubled quotes read as escapes and the code after it read (self-tested); the P3-66 comment names the interpolated raw label as the reader gives it (checked against that label); the first-failure throw pin reads `SectionNineOnly` only up to its closing brace, so a copy of the throw planted after the method does not satisfy it (self-tested); collecting every failing check and throwing once is not done: section 9 still stops at its first failing check, as the P3-77 sentence states (pinned); P3-77 relay370 CI red 47568360707, green 47570194297";
@@ -2017,11 +2025,13 @@ internal static class GenerateTypologyToolTests
             var methodBodyWording = MethodBodyWordingPin(methodBodyComment);
             var readCodeComment = CommentAbove(source, "static string CommentText(string code) => ReadCode(code).Comments;");
             var doubleDollarWording = DoubleDollarWordingPin(readCodeComment, interpolatedRawLabel);
-            Check(failedMethodBodySelfTests.Count == 0 && followUpSelfTests.Length == FollowUpSelfTestCount && methodBodyWording && doubleDollarWording
+            var followUpCountPin = (Array: "followUpSelfTests", Entries: followUpSelfTests.Length, Pinned: FollowUpSelfTestCount);
+            var followUpCountProblems = CountPinProblems(followUpCountPin);
+            Check(failedMethodBodySelfTests.Count == 0 && followUpCountProblems.Count == 0 && methodBodyWording && doubleDollarWording
                 && ReadCode(source).Openers.Count == 0,
                 "P3-81 tests/mcp/GenerateTypologyToolTests.cs source: P3-79 follow-up self-tests pinned at " + N(FollowUpSelfTestCount) + ", MethodBody's assumptions stated and planted ("
                 + N(methodBodySelfTests.Length) + " self-tests), the P3-75 double-dollar wording names the " + interpolatedRawLabel + " label | failed self-tests ["
-                + string.Join(" ; ", failedMethodBodySelfTests) + "], follow-up self-tests " + N(followUpSelfTests.Length) + ", MethodBody wording " + methodBodyWording
+                + string.Join(" ; ", failedMethodBodySelfTests) + "], follow-up count pin [" + string.Join(" ; ", followUpCountProblems) + "], MethodBody wording " + methodBodyWording
                 + ", double-dollar wording " + doubleDollarWording);
             // P3-81: the contract states the follow-up count, MethodBody's assumptions and the reworded P3-75 comment, and
             // cites the P3-79 runs.
@@ -2031,8 +2041,8 @@ internal static class GenerateTypologyToolTests
                 "P3-81 docs/contracts P3-34 paragraph: the P3-79 follow-up count, MethodBody's assumptions, the P3-75 double-dollar wording, the P3-79 runs | " + Short(paragraph));
             // P3-83: the P3-81 MethodBody self-tests are pinned at MethodBodySelfTestCount entries (upkeep rule: one added
             // to or removed from methodBodySelfTests updates this constant and the contract's count in the same change).
-            // CountPin reads the P3-79, P3-81 and P3-83 count pins and reports a mismatch with both numbers (a planted
-            // FollowUpSelfTestCount mismatch is self-tested). A copy of MethodBody's comment without its 4-space wording
+            // CountPin reports a count pin's mismatch with both numbers (a planted FollowUpSelfTestCount mismatch is
+            // self-tested; P3-85: each pin read once, through CountPinProblems, in its own task's check). A copy of MethodBody's comment without its 4-space wording
             // fails MethodBodyWordingPin, and a copy of the P3-75 comment that adds the old double-dollar phrase back
             // fails DoubleDollarWordingPin (each copy planted above its declaration and read by CommentAbove, an
             // unplanted copy passing); the P3-81 contract sentence names the inner closing-brace line in words, as
@@ -2044,12 +2054,8 @@ internal static class GenerateTypologyToolTests
             static string CountPin(string array, int entries, int pinned) =>
                 entries == pinned ? "" : array + " has " + N(entries) + " entries, pinned at " + N(pinned);
             static string CommentCopy(string comment, string declaration) => CommentAbove("class C\n{\n    // " + comment + "\n    " + declaration + "\n}\n", declaration);
-            var countPinProblems = new[]
-            {
-                CountPin("rawLabelSelfTests", rawLabelSelfTests.Length, RawLabelSelfTestCount),
-                CountPin("followUpSelfTests", followUpSelfTests.Length, FollowUpSelfTestCount),
-                CountPin("methodBodySelfTests", methodBodySelfTests.Length, MethodBodySelfTestCount),
-            }.Where(p => p.Length > 0).ToList();
+            var methodBodyCountPin = (Array: "methodBodySelfTests", Entries: methodBodySelfTests.Length, Pinned: MethodBodySelfTestCount);
+            var countPinProblems = CountPinProblems(methodBodyCountPin);
             var fourSpaceFree = methodBodyComment.Replace("indented 4 spaces", "indented", StringComparison.Ordinal);
             var p383SelfTests = new (string Name, bool Passed)[]
             {
@@ -2058,8 +2064,8 @@ internal static class GenerateTypologyToolTests
                     && !MethodBodyWordingPin(CommentCopy(fourSpaceFree, MethodBodyDeclaration))),
                 ("unplanted P3-75 comment copy passes its pin", DoubleDollarWordingPin(CommentCopy(readCodeComment, ReadCodeDeclaration), interpolatedRawLabel)),
                 ("P3-75 comment copy keeping the old double-dollar phrase fails its pin", !DoubleDollarWordingPin(CommentCopy(readCodeComment + " " + OldDoubleDollarPhrase, ReadCodeDeclaration), interpolatedRawLabel)),
-                ("planted FollowUpSelfTestCount mismatch reported", CountPin("followUpSelfTests", followUpSelfTests.Length, FollowUpSelfTestCount + 1)
-                    == "followUpSelfTests has " + N(followUpSelfTests.Length) + " entries, pinned at " + N(FollowUpSelfTestCount + 1)),
+                ("planted FollowUpSelfTestCount mismatch reported", CountPinProblems((Array: followUpCountPin.Array, Entries: followUpCountPin.Entries, Pinned: followUpCountPin.Pinned + 1))
+                    .SequenceEqual(new[] { "followUpSelfTests has " + N(followUpSelfTests.Length) + " entries, pinned at " + N(FollowUpSelfTestCount + 1) })),
             };
             var failedP383SelfTests = p383SelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
             Check(failedP383SelfTests.Count == 0 && countPinProblems.Count == 0 && ReadCode(source).Openers.Count == 0,
@@ -2072,6 +2078,35 @@ internal static class GenerateTypologyToolTests
                 && paragraph.Contains("P3-81 relay382 CI red 47713022736, green 47714512899", StringComparison.Ordinal)
                 && !paragraph.Contains("holds only `    }`", StringComparison.Ordinal),
                 "P3-83 docs/contracts P3-34 paragraph: the MethodBody count, the negative wording plants, the count-pin report, the brace line in words, the P3-81 runs | " + Short(paragraph));
+            // P3-85: the P3-83 self-tests are pinned at P383SelfTestCount entries (upkeep rule: one added to or removed
+            // from p383SelfTests updates this constant and the contract's count in the same change), read through
+            // CountPinProblems. A copy of the P3-75 comment restoring the old double-dollar phrase outright (the P3-81
+            // wording taken out, the old phrase put in its place) fails DoubleDollarWordingPin. The P3-83 and P3-85
+            // mismatch self-tests run through CountPinProblems, the path the checks use; the bumped pinned value is the
+            // one hand-built argument (stated).
+            const int P383SelfTestCount = 5;
+            var p383CountPin = (Array: "p383SelfTests", Entries: p383SelfTests.Length, Pinned: P383SelfTestCount);
+            var p383CountProblems = CountPinProblems(p383CountPin);
+            var newDoubleDollarPhrase = "a double-dollar raw literal is skipped as any raw literal is, its holes read as raw text, and listed as " + interpolatedRawLabel + " (P3-77);";
+            var restoredOldComment = readCodeComment.Replace(newDoubleDollarPhrase, OldDoubleDollarPhrase, StringComparison.Ordinal);
+            var p385SelfTests = new (string Name, bool Passed)[]
+            {
+                ("P3-75 comment copy restoring the old double-dollar phrase outright fails its pin", readCodeComment.Contains(newDoubleDollarPhrase, StringComparison.Ordinal)
+                    && restoredOldComment.Contains(OldDoubleDollarPhrase, StringComparison.Ordinal) && !restoredOldComment.Contains(newDoubleDollarPhrase, StringComparison.Ordinal)
+                    && !DoubleDollarWordingPin(CommentCopy(restoredOldComment, ReadCodeDeclaration), interpolatedRawLabel)),
+                ("planted P383SelfTestCount mismatch reported", CountPinProblems((Array: p383CountPin.Array, Entries: p383CountPin.Entries, Pinned: p383CountPin.Pinned + 1))
+                    .SequenceEqual(new[] { "p383SelfTests has " + N(p383SelfTests.Length) + " entries, pinned at " + N(P383SelfTestCount + 1) })),
+            };
+            var failedP385SelfTests = p385SelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            Check(failedP385SelfTests.Count == 0 && p383CountProblems.Count == 0 && ReadCode(source).Openers.Count == 0,
+                "P3-85 tests/mcp/GenerateTypologyToolTests.cs source: P3-83 self-tests pinned at " + N(P383SelfTestCount) + ", each count pin read once through CountPinProblems, the P3-75 comment restored outright fails its pin ("
+                + N(p385SelfTests.Length) + " self-tests) | failed self-tests [" + string.Join(" ; ", failedP385SelfTests) + "], count pins [" + string.Join(" ; ", p383CountProblems) + "]");
+            // P3-85: the contract states the P3-83 count, the folded count pins, the outright restore plant and the
+            // hand-built mismatch argument, and cites the P3-83 runs.
+            var p385Sentence = "P3-85: the P3-83 self-tests number " + N(P383SelfTestCount) + " (pinned; one added or removed updates the pin and this count in the same change); every self-test count pin is read once, through one count-pin function, in the check of the task that added it (the P3-79 and P3-81 direct length comparisons folded into it), and the planted count mismatches run through that same function, the bumped pinned value being their one hand-built argument (self-tested); a planted copy of the P3-75 comment restoring the old `read as any raw literal,` phrase outright (the current wording taken out) fails the double-dollar wording pin (self-tested); P3-83 relay388 CI red 47805161051, green 47807822194";
+            Check(paragraph.Contains(p385Sentence, StringComparison.Ordinal)
+                && paragraph.Contains("P3-83 relay388 CI red 47805161051, green 47807822194", StringComparison.Ordinal),
+                "P3-85 docs/contracts P3-34 paragraph: the P3-83 count, the folded count pins, the outright restore plant, the hand-built mismatch argument, the P3-83 runs | " + Short(paragraph));
             // P3-50: the contract states the multi-line groups, the quoting across lines, the trailing-; rule and the run
             // block header, cites the P3-48 runs, and pins the number of checks this section runs (the last check is this
             // one; the macOS step's notice counts them as PASS lines).
@@ -2092,7 +2127,8 @@ internal static class GenerateTypologyToolTests
             // P3-79: 62 → 64 (the P3-79 source and contract checks).
             // P3-81: 64 → 66 (the P3-81 source and contract checks).
             // P3-83: 66 → 68 (the P3-83 source and contract checks).
-            const int SectionNineChecks = 68;
+            // P3-85: 68 → 70 (the P3-85 source and contract checks).
+            const int SectionNineChecks = 70;
             Check(paragraph.Contains("quoting is followed across lines (a single- or double-quoted string, or a backslash-newline inside double quotes, spanning lines stays one masked word)", StringComparison.Ordinal)
                 && paragraph.Contains("a `{ ... }`, `( ... )` or `$( ... )` group left open at a line end is joined up to its closing line (each newline inside it read as `;`), so a pipe or guard on the closing line counts", StringComparison.Ordinal)
                 && paragraph.Contains("a line ending in `;` is joined inside a group and ends the command outside one", StringComparison.Ordinal)
