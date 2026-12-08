@@ -220,6 +220,10 @@
 # P4-72: the header lists P4-71 and its paragraph; the -ge 58 cutoff stays a stated rule (a newer self-test try under it is
 # read with -Below, not by default; planted); the P4-54 plant count is derived from $p467Counts; $p457Run reads an id with no
 # derived label as 'label missing', a clean mismatch (planted).
+# P4-73: the header lists P4-72 and its paragraph; the P4-72 self-tests have their own try (a throw planted first in it
+# is a P4-72 failure); a $p467Counts without a P4-54 entry gives a clear message (planted); the 58 cutoff stays a stated
+# rule (no marker; its newer-try plant sits in the P4-72 try); the P4-72 self-test gives $p457Run a copy of $p457Label in a
+# child scope (no shared mutation; a planted Remove counts 1).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -6283,6 +6287,10 @@ try {
             # count and a bare False; planted in the P4-72 try). P4-74: a multi-try 'P4-54 a+b' entry (two P4-54 tries; the
             # wide-line plant needs the one try) gives its own message naming the entry (planted in the P4-72 try).
             $p473Count54Of = { param([string]$Counts)
+                $multi = @($Counts -split '; ' | Where-Object { $_ -cmatch '^P4-54 \d+(\+\d+)+$' })
+                if ($multi.Count -gt 0) {
+                    return "P4-74: `$p467Counts has a multi-try entry '$($multi -join ', ')' (want one P4-54 try)"
+                }
                 $found = @($Counts -split '; ' | Where-Object { $_ -cmatch '^P4-54 \d+$' })
                 if ($found.Count -ne 1) {
                     return "P4-73: `$p467Counts has $($found.Count) 'P4-54 <n>' entries (want 1; the P4-54 plant count reads it)"
@@ -6376,16 +6384,21 @@ try {
             # ($p457Label.x = ...) counts as a set (each planted). Stated limits: a call through another variable holding
             # the table, a dynamic member name and a scope-qualified $script:p457Label are not read.
             $p473MutationsOf = { param($Ast)
-                $removes = @($Ast.FindAll({ param($n)
-                    $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
-                        $n.Expression.Extent.Text -ceq '$p457Label' -and $n.Member.Extent.Text -ceq 'Remove'
-                }, $true)).Count
+                $callsOf = { param([string]$Member)
+                    @($Ast.FindAll({ param($n)
+                        $n -is [Management.Automation.Language.InvokeMemberExpressionAst] -and
+                            $n.Expression.Extent.Text -ceq '$p457Label' -and $n.Member.Extent.Text -eq $Member
+                    }, $true)).Count
+                }
                 $sets = @($Ast.FindAll({ param($n)
-                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
-                        $n.Left -is [Management.Automation.Language.IndexExpressionAst] -and
-                        $n.Left.Target.Extent.Text -ceq '$p457Label'
+                    $left = if ($n -is [Management.Automation.Language.AssignmentStatementAst]) { $n.Left }
+                    ($left -is [Management.Automation.Language.IndexExpressionAst] -and
+                        $left.Target.Extent.Text -ceq '$p457Label') -or
+                        ($left -is [Management.Automation.Language.MemberExpressionAst] -and
+                            $left.Expression.Extent.Text -ceq '$p457Label')
                 }, $true)).Count
-                "remove $removes set $sets"
+                $calls = "remove $(& $callsOf 'Remove') clear $(& $callsOf 'Clear') add $(& $callsOf 'Add')"
+                "$calls setitem $(& $callsOf 'Set_Item') set $sets"
             }
             $p473RemovePlant = $p451Script.Text + "`n`$p457Label.Remove('P4-0')"
             $p473MutationsGot = "$(& $p473MutationsOf $p457Ast) | $(& $p473MutationsOf (Get-P451Parse $p473RemovePlant).Ast)"
