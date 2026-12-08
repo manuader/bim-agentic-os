@@ -208,6 +208,10 @@
 # a P4-68 failure); $heldBy is flow-blind and $propertyOf falls back to Elements[0] (stated limits, planted; the comments
 # above them say so, pinned); a -Value: argument is read; $p462WideOf's default ids take the P4-67 and P4-68 tries; -Count
 # reads a line shared by an outer and an inner same-id try for the inner one (planted).
+# P4-70: the header lists P4-69 and its paragraph; $p462WideOf's default ids are derived from the parsed text (the
+# self-test tries from P4-58 on; a new one planted); a positional value after a switch is read (planted); the P4-69
+# phrase mutants replace the phrase inside the comment only (a copy elsewhere planted); $p467CommentAbove is the one
+# comment-above helper; the $p436Own and $p457Labels asserts are wrapped (pinned).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -5451,7 +5455,10 @@ try {
             # P4-70: the default ids are derived from the parsed text (Ids has no default value, so no hand-kept list):
             # every P4-labelled try whose one catch adds a 'P4-<n> ... self-test threw: ' failure with n >= 58 (the
             # self-test tries from P4-58 on), in id order; a new self-test try is read by default (planted).
-            $p462WideOf = { param([string]$Text, [string[]]$Ids, [switch]$List, [switch]$Count)
+            # P4-71: the cutoff 58 is hand-kept, a stated rule: the self-test tries under it (P4-32..P4-56) keep wide code
+            # lines, pinned per try by the P4-67 counts; with -Below the derived ids are those under the cutoff instead
+            # (read with -Count), and a P4-71 pin fails when one of them gains a wide line (planted).
+            $p462WideOf = { param([string]$Text, [string[]]$Ids, [switch]$List, [switch]$Count, [switch]$Below)
                 $parsed = Get-P451Parse $Text
                 $lines = $Text -split '\r?\n'
                 $read = [Collections.Generic.List[int]]::new()
@@ -5465,7 +5472,9 @@ try {
                     $numbers = @($parsed.Ast.FindAll($isLabelled, $true) | ForEach-Object {
                         if ($_.CatchClauses[0].Body.Extent.Text -cmatch $selfTest) { [int]$Matches[1] }
                     })
-                    $Ids = @($numbers | Where-Object { $_ -ge 58 } | Sort-Object -Unique | ForEach-Object { "P4-$_" })
+                    $Ids = @($numbers | Where-Object { ($_ -ge 58) -ne $Below.IsPresent } | Sort-Object -Unique | ForEach-Object {
+                        "P4-$_"
+                    })
                 }
                 foreach ($id in $Ids) {
                     $tries = @(& $p457TriesOf $parsed.Ast $id)
@@ -5680,6 +5689,8 @@ try {
             # (P4-64: the mutant replaces them in the joined comment, so a phrase split across two comment lines is pinned).
             $p463OwnPhrase = 'the $p436Own assert'
             $p463WrapPhrase = 'every wide code line is wrapped'
+            # P4-71: this helper duplicates the $p467CommentAbove reading (a stated duplication: it runs in this try,
+            # before the P4-67 try assigns that helper); the P4-70 try pins the two readings as the same text.
             $p463CommentOf = { param($Parsed, [hashtable]$Mutate = @{})
                 $isWideOf = { param($n)
                     $n -is [Management.Automation.Language.AssignmentStatementAst] -and
