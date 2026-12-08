@@ -1236,6 +1236,7 @@ internal static class InternalErrorDelegationTests
             // P3-80: P3-78 ran red 47600724134 and green 47602187569 (the CI runs of its red and green commits).
             // P3-82: P3-80 ran red 47676102001 and green 47677726328 (the CI runs of its red and green commits).
             // P3-84: P3-82 ran red 47752841365 and green 47755136381 (the CI runs of its red and green commits).
+            // P3-86: P3-84 ran red 47888168398 and green 47891781953 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1450,27 +1451,28 @@ internal static class InternalErrorDelegationTests
             // P3-84: statedLimits is the one list of the limits this section's comment lines name (the words 'named limit'
             // and a name, any case); UnlistedLimits reports a named one missing from the list and a listed one no comment
             // line names (checked here; a planted unlisted limit is reported, self-test).
+            // P3-86: NamedLimits reads the full-line comments, consecutive ones joined, so the phrase wrapped over two
+            // comment lines is read, and a listed name no comment states is reported (self-tests here); the list's length
+            // is NamedLimits' count of distinct names. Named limit FullLineComments: a limit named in a trailing comment
+            // after code on its line is not read (self-test here).
             var statedLimits = new[] { "AnnotationCap", "SplitCallText", "CliInvocationKeys", "WholeNoteSplitCallText",
                 "RunsLineStart", "ExactStalePhrase", "BracketedBraces", "PlainLiteralPieces", "LeadingInnerCommute",
                 "StarOperand", "FullLineComments" };
             static string[] UnlistedLimits(string[] lines, string[] listed)
             {
-                var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
+                var missing = SectionBounds(lines, SectionStartMarker, SectionEndMarker).Missing;
                 if (missing.Length > 0)
                     return new[] { missing };
-                var named = lines[start..end].Where(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
-                    .SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l, @"\bnamed limit (\w+)",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value))
-                    .Distinct(StringComparer.Ordinal).ToArray();
+                var named = NamedLimits(lines);
                 return named.Except(listed, StringComparer.Ordinal).Concat(listed.Except(named, StringComparer.Ordinal)).ToArray();
             }
             static string[] NamedLimits(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
-                return missing.Length > 0 ? Array.Empty<string>() : lines[start..end]
-                    .Where(l => l.TrimStart().StartsWith("//", StringComparison.Ordinal))
-                    .SelectMany(l => System.Text.RegularExpressions.Regex.Matches(l, @"\bnamed limit (\w+)",
-                        System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value))
+                var comments = missing.Length > 0 ? "" : string.Join("\n", lines[start..end].Select(l =>
+                    l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? l.TrimStart()[2..] : "\0"));
+                return System.Text.RegularExpressions.Regex.Matches(comments, @"\bnamed\s+limit\s+(\w+)",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value)
                     .Distinct(StringComparer.Ordinal).ToArray();
             }
             var unlistedLimits = UnlistedLimits(fileLines, statedLimits);
