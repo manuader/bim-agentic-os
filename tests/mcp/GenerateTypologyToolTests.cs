@@ -1984,7 +1984,7 @@ internal static class GenerateTypologyToolTests
             // the P3-83 check methodBodySelfTests' and the P3-85 check p383SelfTests' (the direct Length comparisons
             // folded in); a planted mismatch goes through the same function, its pinned value bumped by hand.
             static List<string> CountPinProblems(params (string Array, int Entries, int Pinned)[] pins) =>
-                pins.Select(p => CountPin(p.Array, p.Entries, p.Pinned)).Where(p => p.Length > 0).Take(0).ToList();
+                pins.Select(p => CountPin(p.Array, p.Entries, p.Pinned)).Where(p => p.Length > 0).ToList();
             var rawLabelCountPin = (Array: "rawLabelSelfTests", Entries: rawLabelSelfTests.Length, Pinned: RawLabelSelfTestCount);
             var rawLabelCountProblems = CountPinProblems(rawLabelCountPin);
             Check(failedFollowUpSelfTests.Count == 0 && rawLabelCountProblems.Count == 0 && labelWording && staleCheckNames.Count == 0
