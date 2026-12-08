@@ -1180,7 +1180,8 @@ internal static class TwiceReadToolTests
                 // block starts a Check call (P5-66: read on that region, as the messages no longer carry a P5 tag).
                 // HereP564Problems (P5-66: moved there from HereP562Problems) reads every 'var <name> = new (' declaration
                 // from the P5-58 comment to the P5-46 block: a name other than pins, pinAnchors, p560Plants, p562Plants,
-                // p564Plants, p566Plants and p568Plants is a second plant list.
+                // p564Plants, p566Plants, p568Plants, p570Plants, p572Plants and p574Plants is a second plant list (P5-74:
+                // this list names every plantLists entry, pinned).
                 // LIMIT (stated): both are declaration-text reads; a list built with new[] { }, kept in a field or returned
                 // by a helper is not read. P5-68: a Check call is read at the line that starts it, whatever lines its
                 // condition spans; one that does not start its line (after other code there) is not read. Every comment
@@ -1222,7 +1223,7 @@ internal static class TwiceReadToolTests
                         problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
                             + "P5-34 prefix: " + string.Join(" / ", inherited));
                     var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants",
-                        "p570Plants", "p572Plants" };
+                        "p570Plants", "p572Plants", "p574Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(region, @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
@@ -1447,11 +1448,13 @@ internal static class TwiceReadToolTests
                 {
                     var problems = new List<string>();
                     var lines = RealProbeRawOf(cliText).Split('\n');
-                    var dated = new System.Text.RegularExpressions.Regex(@"^[ ]*// UNREACHABLE AGAIN \(P5-\d\d\): relay\d+ on \d{4}-\d{2}-\d{2}: [^\n]*\.$");
+                    var dated = new System.Text.RegularExpressions.Regex(
+                        @"^[ ]*// UNREACHABLE AGAIN \(P5-\d\d\): relay\d+ on \d{4}-\d{2}-\d{2}: [^\n]*\.$");
                     var labelled = new System.Text.RegularExpressions.Regex(@"^[ ]*// [A-Z][A-Z0-9 ]* \(");
                     var attempts = Enumerable.Range(0, lines.Length)
                         .Where(index => lines[index].Contains("UNREACHABLE AGAIN (", StringComparison.Ordinal)).ToArray();
-                    var split = attempts.Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
+                    var split = attempts
+                        .Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
                         .Select(index => lines[index].Trim()).ToArray();
                     if (split.Length > 0)
                         problems.Add("UNREACHABLE AGAIN attempts that are not one dated line followed by the next label: "
@@ -1484,7 +1487,8 @@ internal static class TwiceReadToolTests
                         (Gate: "50", Names: new[] { "tests/cli/SkillListTests.cs oracle 16 names", "the P5-32 Selection header",
                             "self-test: a plus sign planted in tests/cli/SkillListTests.cs",
                             "SkillListTests.cs section 16's zero-timeout stderr bound",
-                            "SkillListTests.cs ChildGone takes its exit reader", "SkillListTests.cs section 16 prints the PipeProbe sightings",
+                            "SkillListTests.cs ChildGone takes its exit reader",
+                            "SkillListTests.cs section 16 prints the PipeProbe sightings",
                             "the PipeProbe comment notes" }),
                     };
                     foreach (var (gate, names) in nameList)
@@ -1501,21 +1505,25 @@ internal static class TwiceReadToolTests
                             problems.Add("CheckP5" + gate + " messages that start with their own P5 tag (the message argument, on any "
                                 + "line): " + string.Join(" / ", ownTag.Select(message => message[..Math.Min(48, message.Length)])));
                     }
-                    if (Words(here).Contains("the P5-48 and P5-50 checks above keep the inherited P5-34 " + "prefix", StringComparison.Ordinal))
+                    if (Words(here).Contains("the P5-48 and P5-50 checks above keep the inherited P5-34 " + "prefix",
+                        StringComparison.Ordinal))
                         problems.Add("the P5-66 limit (the P5-48 and P5-50 checks keep the inherited P5-34 prefix) is still stated");
                     var callAt = here.IndexOf("CheckP564(" + "HereP564Problems(hereText).Length == 0,", StringComparison.Ordinal);
                     var callEnd = callAt < 0 ? -1 : here.IndexOf("+ HereP564" + "Problems(hereText));", callAt, StringComparison.Ordinal);
                     var call = callAt < 0 || callEnd < 0 ? "" : here[callAt..callEnd];
-                    if (!call.Contains("block starts a " + "Check call", StringComparison.Ordinal) || !call.Contains("second plant " + "list", StringComparison.Ordinal)
+                    if (!call.Contains("block starts a " + "Check call", StringComparison.Ordinal)
+                        || !call.Contains("second plant " + "list", StringComparison.Ordinal)
                         || call.Contains("no Check call " + "names", StringComparison.Ordinal))
                         problems.Add("the HereP564Problems check name does not state its region rule (no line there starts a Check call, "
                             + "no second plant list) or still says no Check call names P5-62 or P5-64");
-                    var limit = StdoutFailureToolTests.CommentWords(here, "// P5-64: section 16's probe follow-ups after P5-62.", "void CheckP564(bool");
+                    var limit = StdoutFailureToolTests.CommentWords(here, "// P5-64: section 16's probe follow-ups after P5-62.",
+                        "void CheckP564(bool");
                     if (!limit.Contains("a Check call is read at the line " + "that starts it", StringComparison.Ordinal)
                         || limit.Contains("spans more than one " + "line", StringComparison.Ordinal))
                         problems.Add("the P5-64 LIMIT does not say that a Check call is read at its first line, or still says a "
                             + "multi-line one is not read");
-                    var localBody = DeadlineSourceScan.MemberBody(here, "static string LocalBodyOf(string here, string declaration)", raw: true) ?? "";
+                    var localBody = DeadlineSourceScan.MemberBody(here, "static string LocalBodyOf(string here, string declaration)",
+                        raw: true) ?? "";
                     if (!localBody.Contains("DeadlineSourceScan.MemberBody(here, declaration, raw: true)", StringComparison.Ordinal)
                         || localBody.Contains("IndexOf(", StringComparison.Ordinal))
                         problems.Add("LocalBodyOf does not read the body by brace depth (DeadlineSourceScan.MemberBody)");
@@ -1530,11 +1538,13 @@ internal static class TwiceReadToolTests
                     + "each, followed by the next label, and oracle 16 has a P5-68 sentence | " + RealProbeP568Problems(cliSource));
                 var p568Reflows = new[]
                 {
-                    (From: "UNREACHABLE (P5-62): the dotnet/runtime " + "repository", To: "UNREACHABLE (P5-62): the dotnet/runtime\n        // repository"),
+                    (From: "UNREACHABLE (P5-62): the dotnet/runtime " + "repository",
+                        To: "UNREACHABLE (P5-62): the dotnet/runtime\n        // repository"),
                     (From: "HasExited was readable " + "for id 4 under", To: "HasExited was readable\n        // for id 4 under"),
                     (From: "\n//      P5-66: relay374 " + "tried", To: " P5-66:\n//      relay374 tried"),
                 };
-                var p568Reflowed = p568Reflows.Aggregate(cliSource, (text, reflow) => text.Replace(reflow.From, reflow.To, StringComparison.Ordinal));
+                var p568Reflowed = p568Reflows.Aggregate(cliSource,
+                    (text, reflow) => text.Replace(reflow.From, reflow.To, StringComparison.Ordinal));
                 var p568ReflowProblems = string.Join(" | ", new[]
                 {
                     RealProbeProblems(p568Reflowed), RealProbeP560Problems(p568Reflowed), RealProbeP562Problems(p568Reflowed),
@@ -1546,13 +1556,17 @@ internal static class TwiceReadToolTests
                     + "oracle 16 P5-66 tag reflowed over two lines still passes the comment pins (whitespace collapsed) | "
                     + p568ReflowProblems);
                 var p568NestedAnchor = "                    var ownPrefix = \"void CheckP562(";
-                var p568Nested = hereText.Replace(p568NestedAnchor, "                    {\n                }\n" + p568NestedAnchor, StringComparison.Ordinal);
-                CheckP568(AnchorCount(hereText, p568NestedAnchor) == 1 && p568Nested != hereText && HereP566Problems(p568Nested).Length == 0,
+                var p568Nested = hereText.Replace(p568NestedAnchor, "                    {\n                }\n" + p568NestedAnchor,
+                    StringComparison.Ordinal);
+                CheckP568(AnchorCount(hereText, p568NestedAnchor) == 1 && p568Nested != hereText
+                    && HereP566Problems(p568Nested).Length == 0,
                     "self-test: a nested block closing at 16 spaces planted in HereP564Problems does not end the body LocalBodyOf "
                     + "reads (brace depth) | " + HereP566Problems(p568Nested));
                 var p568SecondAnchor = "problems.Add(\"the P5-58 realPlants are still a list of their own\");";
-                var p568Commented = hereText.Replace(p568SecondAnchor, p568SecondAnchor + " // a second plant " + "list", StringComparison.Ordinal);
-                CheckP568(AnchorCount(hereText, p568SecondAnchor) == 1 && p568Commented != hereText && HereP566Problems(p568Commented).Length == 0,
+                var p568Commented = hereText.Replace(p568SecondAnchor, p568SecondAnchor + " // a second plant " + "list",
+                    StringComparison.Ordinal);
+                CheckP568(AnchorCount(hereText, p568SecondAnchor) == 1 && p568Commented != hereText
+                    && HereP566Problems(p568Commented).Length == 0,
                     "self-test: a comment naming a second plant list in HereP562Problems is not read as that problem (comments "
                     + "blanked; the P5-66 plant is a code line) | " + HereP566Problems(p568Commented));
                 var p568Plants =
@@ -1639,7 +1653,8 @@ internal static class TwiceReadToolTests
                         for (var at = from; at < mask.Length && close < 0; at++)
                         {
                             var c = mask[at];
-                            if (c is '(' or '[' or '{') depth++;
+                            if (c == '<' && GenericEndOf(mask, at) is var shut && shut > at) at = shut; // P5-74: no split there
+                            else if (c is '(' or '[' or '{') depth++;
                             else if (c is ')' or ']' or '}') { if (depth-- == 0) { close = at; spans.Add((from, at)); } }
                             else if (c == ',' && depth == 0) { spans.Add((from, at)); from = at + 1; }
                         }
@@ -1654,6 +1669,27 @@ internal static class TwiceReadToolTests
                         calls.Add((match.Groups[1].Value, message));
                     }
                     return calls.ToArray();
+                }
+                // P5-74: the '>' closing a type argument list opened by the '<' at 'at' (right after a name; names, dots,
+                // commas, '?', '[]' and nested '<>' inside; one of ( ) , . ; : ? [ ] { } after it), or -1 (a comparison).
+                static int GenericEndOf(string mask, int at)
+                {
+                    if (at == 0 || !(char.IsLetterOrDigit(mask[at - 1]) || mask[at - 1] == '_')) return -1;
+                    var angles = 0;
+                    for (var end = at; end < mask.Length; end++)
+                    {
+                        var c = mask[end];
+                        if (c == '<') angles++;
+                        else if (c == '>' && --angles == 0)
+                        {
+                            var next = end + 1;
+                            while (next < mask.Length && char.IsWhiteSpace(mask[next])) next++;
+                            return next < mask.Length && "(),.;:?[]{}".Contains(mask[next], StringComparison.Ordinal) ? end : -1;
+                        }
+                        else if (!(char.IsLetterOrDigit(c) || char.IsWhiteSpace(c) || c is '_' or '.' or ',' or '?' or '[' or ']'))
+                            return -1;
+                    }
+                    return -1;
                 }
                 static string HereP570Problems(string here)
                 {
@@ -1706,10 +1742,11 @@ internal static class TwiceReadToolTests
                             Relay: int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture), Date: match.Groups[3].Value))
                         .ToArray();
                     if (attempts.Length == 0 || !attempts.Zip(attempts.Skip(1)).All(pair => string.CompareOrdinal(pair.First.Date,
-                        pair.Second.Date) <= 0 && string.CompareOrdinal(pair.First.Gate, pair.Second.Gate) < 0
+                        pair.Second.Date) <= 0 && string.CompareOrdinal(pair.First.Gate, pair.Second.Gate) <= 0
                         && pair.First.Relay < pair.Second.Relay))
                         problems.Add("the dated UNREACHABLE attempts (gate, relay, date) do not ascend by date (the same day allowed), "
-                            + "gate and relay: " + string.Join(", ", attempts.Select(attempt => "P5-" + attempt.Gate + " relay"
+                            + "gate (the same gate allowed, P5-74) and relay: "
+                            + string.Join(", ", attempts.Select(attempt => "P5-" + attempt.Gate + " relay"
                             + attempt.Relay.ToString(CultureInfo.InvariantCulture) + " " + attempt.Date)));
                     if (!OracleOf(cliText).Contains("P5-70: ", StringComparison.Ordinal))
                         problems.Add("oracle 16 has no P5-70 sentence");
@@ -1816,8 +1853,10 @@ internal static class TwiceReadToolTests
                             + "own-tag reads");
                     var p570Body = DeadlineSourceScan.CommentsBlanked(
                         LocalBodyOf(here, "static string RealProbeP570" + "Problems(string cliText)"));
+                    // P5-74: any comparison of a Length with a literal other than 0 (< 4, <= 2 too), on the code mask.
                     if (p570Body.Length == 0 || p570Body.Contains("relay3" + "62", StringComparison.Ordinal)
-                        || p570Body.Contains("< " + "3", StringComparison.Ordinal))
+                        || System.Text.RegularExpressions.Regex.IsMatch(DeadlineSourceScan.CodeMask(p570Body),
+                            @"\.Length\s*(?:<=?|>=?|==|!=)\s*(?!0\b)\d"))
                         problems.Add("RealProbeP570Problems still keeps a hand-kept minimum or reads relay362 by name");
                     var words = Words(here);
                     if (!words.Contains("NAME LIST (stated, " + "P5-72): the CheckP548 and CheckP550 name list is hand-kept",
@@ -1907,7 +1946,7 @@ internal static class TwiceReadToolTests
                         "CheckP550(" + "probe.Contains(\"FLAKE HISTORY (P5-50)\"",
                         "CheckP548(" + "probe.Contains(\"FLAKE HISTORY (P5-50)\"",
                         (c, h) => HereP568Problems(h), "as the name list"),
-                    ("the one-space 'void ' skip back", true, "(?<!\\bvoid\\s+)", "",
+                    ("the one-space 'void ' skip back", true, "(?<!\\bvoid\\s+)", "(?<!\\bvoid )",
                         (c, h) => HereP572Problems(h), "after 'void' and one space"),
                     ("CheckMessagesOf without MapArguments", true, "DeadlineSourceScan.Map" + "Arguments(", "DeadlineSourceScan.Mapped(",
                         (c, h) => HereP572Problems(h), "through DeadlineSourceScan.MapArguments"),
@@ -1945,6 +1984,127 @@ internal static class TwiceReadToolTests
                         && problemsOf(cliSource, hereText).Length == 0
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP572(changed && flagged,
+                        "self-test: a planted copy with " + label + " is flagged by its own problem (" + expect + "), passing on "
+                        + "the real sources | " + problemsOf(plantedCli, plantedHere)
+                        + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
+                }
+                // P5-74: section 16's probe follow-ups after P5-72. The P5-72 runs are cited: red 47918129969 (core and
+                // core-windows failed on the new P5-72 pins) and green 47920628779 (9/9 jobs). CheckMessagesOf skips the
+                // commas of type arguments (GenericEndOf): a '<' right after a name whose '>' closes over names, dots,
+                // commas, '?', '[]' and nested '<>' alone, with one of ( ) , . ; : ? [ ] { } after it, so a CheckP5NN call
+                // with a <a, b> argument is read and a comparison is still split (planted). LIMIT (stated, P5-74): a type
+                // argument list followed by a name (a declaration inside an argument) is read as comparisons, and so is
+                // one holding a literal or an operator. Code lines from the P5-68 comment to the P5-70 comment are at most
+                // 140 columns (the P5-72 rule held from the P5-70 comment on). The P5-64 comment names every plantLists
+                // entry (a stale list is flagged). Two dated attempts under one gate pass the (gate, relay, date) read,
+                // the relay still ascending (planted). The hand-kept-minimum pin reads any comparison of a Length with a
+                // literal other than 0 in RealProbeP570Problems (a planted < 4 or <= 2 is flagged), and the one-space
+                // 'void ' plant restores that lookbehind instead of deleting it. Oracle 16 carries a P5-74 sentence with
+                // the two runs. Planted copies: each is flagged by the P5-74 problem it names (which pass on the real
+                // sources), the P5-58 and P5-60 problems still passing.
+                void CheckP574(bool condition, string name) => check(condition, "P5-74 probe follow-ups: " + name);
+                static string HereP574Problems(string here)
+                {
+                    var problems = new List<string>();
+                    var words = Words(here);
+                    if (!words.Contains("The P5-72 runs are cited: red " + "47918129969 (", StringComparison.Ordinal)
+                        || !words.Contains("green " + "47920628779 (9/9 jobs)", StringComparison.Ordinal))
+                        problems.Add("the P5-72 runs (red 47918129969, green 47920628779) are not cited in the P5-74 comment");
+                    var p568At = here.IndexOf("// P5-68: section 16's probe " + "follow-ups after P5-66.", StringComparison.Ordinal);
+                    var p568End = p568At < 0 ? -1
+                        : here.IndexOf("// P5-70: section 16's probe " + "follow-ups after P5-68.", p568At, StringComparison.Ordinal);
+                    var wide = (p568At < 0 || p568End < 0 ? "" : here[p568At..p568End]).Split('\n')
+                        .Where(line => line.Length > 140).Select(line => line.Length.ToString(CultureInfo.InvariantCulture)).ToArray();
+                    if (p568At < 0 || p568End < 0 || wide.Length > 0)
+                        problems.Add("code lines from the P5-68 comment to the P5-70 comment wider than 140 columns (or the region "
+                            + "not found): " + string.Join(", ", wide));
+                    var listed = StdoutFailureToolTests.CommentWords(here, "// P5-64: section 16's probe follow-ups after P5-62.",
+                        "void CheckP564(bool");
+                    var p564Body = DeadlineSourceScan.CommentsBlanked(
+                        LocalBodyOf(here, "static string HereP564" + "Problems(string here)"));
+                    var listAt = p564Body.IndexOf("var plantLists = " + "new[] {", StringComparison.Ordinal);
+                    var listEnd = listAt < 0 ? -1 : p564Body.IndexOf("};", listAt, StringComparison.Ordinal);
+                    var listNames = listAt < 0 || listEnd < 0 ? Array.Empty<string>()
+                        : System.Text.RegularExpressions.Regex.Matches(p564Body[listAt..listEnd], "\"(\\w+)\"")
+                            .Select(match => match.Groups[1].Value).ToArray();
+                    var unlisted = listNames
+                        .Where(name => !System.Text.RegularExpressions.Regex.IsMatch(listed, @"\b" + name + @"\b")).ToArray();
+                    if (listNames.Length == 0 || unlisted.Length > 0)
+                        problems.Add("the P5-64 comment does not name every plantLists entry (or the list is not found): "
+                            + string.Join(", ", unlisted));
+                    return string.Join("; ", problems);
+                }
+                static string RealProbeP574Problems(string cliText)
+                {
+                    var problems = new List<string>();
+                    var oracle = OracleOf(cliText);
+                    if (!oracle.Contains("P5-74: ", StringComparison.Ordinal))
+                        problems.Add("oracle 16 has no P5-74 sentence");
+                    else if (!oracle.Contains("(red 47918129969, green 47920628779)", StringComparison.Ordinal))
+                        problems.Add("oracle 16's P5-74 sentence does not cite the P5-72 runs (red 47918129969, green 47920628779)");
+                    return string.Join("; ", problems);
+                }
+                CheckP574(HereP574Problems(hereText).Length == 0,
+                    "the P5-74 comment cites the P5-72 runs, the code lines from the P5-68 comment to the P5-70 comment are at "
+                    + "most 140 columns and the P5-64 comment names every plantLists entry | " + HereP574Problems(hereText));
+                CheckP574(RealProbeP574Problems(cliSource).Length == 0,
+                    "SkillListTests.cs oracle 16 has a P5-74 sentence citing the P5-72 runs | " + RealProbeP574Problems(cliSource));
+                var p574DeclarationAnchor = "                void CheckP574(" + "bool condition, string name)";
+                var p574Generic = hereText.Replace(p574DeclarationAnchor,
+                    "                CheckP574(new Dictionary<string, int>().Count == 0, \"a generic message\");\n"
+                    + "                CheckP574(a < b, c > d);\n                CheckP574(a<b, c>d);\n" + p574DeclarationAnchor,
+                    StringComparison.Ordinal);
+                var p574GenericMessages = CheckMessagesOf(p574Generic, "CheckP574").Select(call => call.Message).ToArray();
+                CheckP574(AnchorCount(hereText, p574DeclarationAnchor) == 1 && p574GenericMessages.Contains("\"a generic message\"")
+                    && p574GenericMessages.Contains("c > d") && p574GenericMessages.Contains("c>d"),
+                    "self-test: a CheckP574 call planted with a <string, int> type argument is read by its message, and two "
+                    + "comparisons (a < b, c > d spaced and unspaced) are still split | " + string.Join(" / ", p574GenericMessages));
+                var p574SameGate = cliSource.Replace("github.com 403; " + "tag unread.\n", "github.com 403; tag unread.\n"
+                    + "        // UNREACHABLE AGAIN (P5-66): relay375 on 2026-12-06: a planted second attempt; tag unread.\n",
+                    StringComparison.Ordinal);
+                CheckP574(p574SameGate != cliSource && RealProbeP570Problems(p574SameGate).Length == 0,
+                    "self-test: a copy with two dated attempts under the P5-66 gate (relay374, relay375) passes the (gate, relay, "
+                    + "date) list read | " + RealProbeP570Problems(p574SameGate));
+                var p574OneSpace = p572Plants.Where(plant => plant.Label == "the one-space 'void ' skip back")
+                    .Select(plant => plant.To).ToArray();
+                CheckP574(p574OneSpace.SequenceEqual(new[] { "(?<!\\bvoid )" }),
+                    "the P5-72 plant labelled one-space 'void ' skip restores the one-space lookbehind (?<!\\bvoid ) instead of "
+                    + "deleting it | " + string.Join(" / ", p574OneSpace.Select(to => "'" + to + "'")));
+                var p574Plants =
+                    new (string Label, bool InHere, string From, string To, Func<string, string, string> Problems, string Expect)[]
+                {
+                    ("the P5-72 red run uncited", true, "red " + "47918129969 (", "red 4791812996x (",
+                        (c, h) => HereP574Problems(h), "P5-72 runs"),
+                    ("the P5-72 green run uncited", true, "green " + "47920628779 (9/9", "green 4792062877x (9/9",
+                        (c, h) => HereP574Problems(h), "P5-72 runs"),
+                    ("a wide P5-68 code line", true, "CheckP568(" + "p568Counts.Length == 0,",
+                        "CheckP568(p568Counts.Length == 0" + new string(' ', 130) + ",", (c, h) => HereP574Problems(h), "wider than 140"),
+                    ("a stale P5-64 plant-list comment", true, "p570Plants, " + "p572Plants and", "p570Plants and",
+                        (c, h) => HereP574Problems(h), "every plantLists entry"),
+                    ("a hand-kept minimum < 4", true, "if (attempts.Length == 0 " + "||", "if (attempts.Length < 4 ||",
+                        (c, h) => HereP572Problems(h), "hand-kept minimum"),
+                    ("a hand-kept minimum <= 2", true, "if (attempts.Length == 0 " + "||", "if (attempts.Length <= 2 ||",
+                        (c, h) => HereP572Problems(h), "hand-kept minimum"),
+                    ("oracle 16 without a P5-74 sentence", false, "//      P5-74: ", "//      P5-7w: ",
+                        (c, h) => RealProbeP574Problems(c), "no P5-74 sentence"),
+                    ("oracle 16 with another green run", false, "green " + "47920628779)", "green 47920628770)",
+                        (c, h) => RealProbeP574Problems(c), "P5-72 runs"),
+                };
+                var p574Counts = p574Plants
+                    .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
+                    .Select(plant => plant.Label).ToArray();
+                CheckP574(p574Counts.Length == 0,
+                    "every P5-74 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", p574Counts));
+                foreach (var (label, inHere, plantFrom, plantTo, problemsOf, expect) in p574Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = problemsOf(plantedCli, plantedHere).Contains(expect, StringComparison.Ordinal)
+                        && problemsOf(cliSource, hereText).Length == 0
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    CheckP574(changed && flagged,
                         "self-test: a planted copy with " + label + " is flagged by its own problem (" + expect + "), passing on "
                         + "the real sources | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
