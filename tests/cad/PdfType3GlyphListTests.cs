@@ -1556,10 +1556,12 @@ internal static class PdfType3GlyphListTests
             var (wordingHeads, labelPinHeads) = (labelHeads.Where(head => !LabelPin(head)), labelHeads.Where(LabelPin));
             const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
                 + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-72 ReplaceFirst wording;"
-                + " p6-80 wording (P6-82 pin); p6-84 wording (P6-86 pin); p6-86 wording; p6-39 contract wording (P6-43 pin)";
+                + " p6-80 wording (P6-82 pin); p6-84 wording (P6-86 pin); p6-86 wording; p6-88 wording;"
+                + " p6-39 contract wording (P6-43 pin)";
             const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach;"
                 + " p6-84 label audit run-time heads; p6-84 label class rule; p6-86 label class check;"
-                + " p6-84 label audit verbatim join; p6-84 label audit escaped quote; p6-86 label audit run-time limits";
+                + " p6-84 label audit verbatim join; p6-84 label audit escaped quote; p6-88 label audit run-time reach;"
+                + " p6-88 label audit run-time limits";
             C(string.Join("; ", wordingHeads) == wantHeads && string.Join("; ", labelPinHeads) == wantLabelHeads
                 && badHeads.Length == 0,
                 "p6-80 label audit: every wording-pin head and every label-pin head in this file is listed by class and"
@@ -1642,12 +1644,23 @@ internal static class PdfType3GlyphListTests
             // a run-time head (planted, pinned), so a failure message of that shape here turns the run-time list pin red.
             var (spacelessPlant, messagePlant) = ("_ = p684Task + \"label pin: no space after the join\";",
                 "_ = got + \" the wording differs: \" + want;");
-            C(Added(RunTimeHeads, spacelessPlant) == "" && Added(LabelHeads, spacelessPlant) == ""
-                && Added(RunTimeHeads, messagePlant) == "the wording differs" && Added(LabelHeads, messagePlant) == "",
-                "p6-86 label audit run-time limits: a planted run-time label with no space after the + is not read, and a"
-                + " planted failure message (a variable, + and a literal holding wording before a colon) is read as a head",
+            var (p688Head, p688GoesOn, p688Tail) = ("_ = got + \"p6-90 wording: a literal head after a join\";",
+                "_ = got + \" the wording differs: got \" + got;", "_ = p684Task + \" label pin: \" + sentence;");
+            C(Added(RunTimeHeads, spacelessPlant) == "label pin" && Added(LabelHeads, spacelessPlant) == ""
+                && Added(RunTimeHeads, messagePlant) == "" && Added(LabelHeads, messagePlant) == ""
+                && Added(RunTimeHeads, p688Head) == "" && Added(LabelHeads, p688Head) == "p6-90 wording",
+                "p6-88 label audit run-time reach: a planted run-time label with no space after the + is read, a planted"
+                + " literal head after a + is read once (by the literal-head reader), and a planted failure message whose"
+                + " literal ends at the colon is not read",
                 "no space '" + Added(RunTimeHeads, spacelessPlant) + "'; message '" + Added(RunTimeHeads, messagePlant)
-                + "'");
+                + "'; head after a join '" + Added(RunTimeHeads, p688Head) + "' and '" + Added(LabelHeads, p688Head) + "'");
+            C(Added(RunTimeHeads, p688GoesOn) == "the wording differs" && Added(LabelHeads, p688GoesOn) == ""
+                && Added(RunTimeHeads, p688Tail) == "" && Added(LabelHeads, p688Tail) == "",
+                "p6-88 label audit run-time limits: a planted failure message whose literal goes on after the colon is"
+                + " still read as a run-time head, and a planted run-time label whose sentence is all in a later variable"
+                + " is not read",
+                "message going on '" + Added(RunTimeHeads, p688GoesOn) + "'; sentence in a variable '"
+                + Added(RunTimeHeads, p688Tail) + "'");
             // P6-80 LinesOf bypass guard: the StripLines call sites in this file's code (comments and literals
             // stripped) are pinned by their first argument, in file order: the definition (string source), CommentAbove
             // (source), the p6-61 sample (sample) and LinesOf (text). A direct StripLines(selfSource, ...) call outside
@@ -1848,17 +1861,36 @@ internal static class PdfType3GlyphListTests
                 new[] { "static string Misclassed(", "var (spacelessPlant, messagePlant) = ", "static string WideLines(" });
             var p686Missing = Unpinned(p686Notes, new[]
             {
-                (0, "LabelPin is run against the heads wantHeads and wantLabelHeads pin"),
-                (0, "was filtered by LabelPin itself and could not fail"), (0, "is misclassed by LabelPin (planted"),
-                (1, "only a literal that starts with a space after the +"),
-                (1, "cannot tell a label from a failure message"),
-                (1, "is read as a run-time head (planted"),
+                (0, "the class check runs LabelPin on the heads that wantHeads and wantLabelHeads list"),
+                (0, "LabelPin had already filtered, so it could not fail"),
+                (0, "Misclassed names every listed head that LabelPin puts in the other class"),
+                (0, "a wording head whose second word is label (p6-93 label wording) is put in the label class"),
+                (1, "read only a literal that started with a space after the +"),
+                (1, "could not tell a label from a failure message"),
+                (1, "was read as a run-time head (planted"),
                 (2, "on through the P6-63 run-time block (its lines wrapped) to the P6-65 comment"),
             });
             C(p686Notes.All(note => note.Length > 0) && p686Missing.Length == 0,
                 "p6-86 wording: the P6-86 label class check, run-time limits and width segment comments state their"
                 + " readings", "comments found " + string.Join(",", p686Notes.Select(note => I(note.Length)))
                 + " chars; missing '" + p686Missing + "'");
+            // P6-88: the P6-88 comments (the run-time reader's reach and limits, the width segment through the P6-65
+            // block) are pinned the same way.
+            var p688Notes = NotesAbove(selfSource,
+                new[] { "var (spacelessPlant, messagePlant) = ", "static string WideLines(" });
+            var p688Missing = Unpinned(p688Notes, new[]
+            {
+                (0, "reads the literal after the + with or without a leading space"),
+                (0, "but not one that starts with a p6- head (LabelHeads reads it; planted)"),
+                (0, "only when text follows its colon and space in the same literal"),
+                (0, "a message whose literal goes on after the colon is still read as a run-time head"),
+                (0, "a run-time label whose sentence is all in a later variable is not read"),
+                (1, "it runs on through the P6-65 block (its lines wrapped) to the p6-53 layout check"),
+            });
+            C(p688Notes.All(note => note.Length > 0) && p688Missing.Length == 0,
+                "p6-88 wording: the P6-88 run-time reader and width segment comments state their readings and limits",
+                "comments found " + string.Join(",", p688Notes.Select(note => I(note.Length))) + " chars; missing '"
+                + p688Missing + "'");
             // P6-84 width pin: from the bracePlants line (the P6-80 raw-only label is in its loop) through the P6-80,
             // P6-82 and P6-84 blocks to the P6-63 run-time comment below, no line is over 125 columns or holds a tab
             // (planted self-test: a 126-column comment line above the plantTwin line is caught). P6-86: the segment runs
@@ -1868,7 +1900,7 @@ internal static class PdfType3GlyphListTests
                 var rows = text.Split('\n');
                 var from = Array.FindIndex(rows, row => row.TrimStart().StartsWith("var bracePlants" + " = new[]",
                     StringComparison.Ordinal));
-                var to = Array.FindIndex(rows, row => row.TrimStart().StartsWith("// P6-65: the same" + " bound on",
+                var to = Array.FindIndex(rows, row => row.TrimStart().StartsWith("C(!selfSource" + ".Contains(",
                     StringComparison.Ordinal));
                 return from < 0 || to <= from ? "segment not found" : string.Join(",", Enumerable.Range(from, to - from)
                     .Where(k => rows[k].Length > 125 || rows[k].Contains('\t'))
@@ -1877,8 +1909,8 @@ internal static class PdfType3GlyphListTests
             var wideCopy = PlantAbove(selfSource, "var plantTwin = TwinOf(selfSource);", "// " + new string('w', 111));
             var wideRow = wideCopy is null ? "" : WideLines(wideCopy);
             C(WideLines(selfSource) == "" && wideRow.EndsWith(":126", StringComparison.Ordinal) && !wideRow.Contains(','),
-                "p6-84 width pin: the P6-80..P6-86 blocks and the P6-63 run-time block (from the bracePlants line to the"
-                + " P6-65 comment, P6-86) are at most 125 columns, and a planted 126-column line is caught",
+                "p6-84 width pin: the P6-80..P6-88 blocks and the P6-63 and P6-65 run-time blocks (from the bracePlants"
+                + " line to the p6-53 layout check, P6-88) are at most 125 columns, and a planted 126-column line is caught",
                 "wide lines '" + WideLines(selfSource) + "'; planted '" + wideRow + "'");
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
