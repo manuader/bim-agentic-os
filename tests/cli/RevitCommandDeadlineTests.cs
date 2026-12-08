@@ -142,6 +142,11 @@ using Bim.Core;
 //      lines are wrapped at 120 columns, layout only (pinned, a planted 121-column line flagged); OwnText reads the
 //      text the caller passes (self), with no root walk of its own (pinned, planted); the header lists P1-77 and P1-80
 //      in order (pinned, the P1-77 entry moved after P1-78 planted).
+//   P1-81: the P1-72 cost pin's message names the counted alignment ',' (the P1-75 message pin moved with it); the
+//      P1-78 CR detail names p175AliasWrite and p175AliasBoth apart (P181CrDetail, a CR planted in either); a
+//      duplicated 'P1-66: ' label passes the old two-regex Superseded reading and fails the ordered one (planted; the
+//      P1-78 swap plant is refactor-only); P178Alignments' passes stay outside the measured window (stated, measured);
+//      the header lists P1-81 after P1-78 (pinned, the P1-81 entry moved after P1-77 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2077,7 +2082,7 @@ internal static class RevitCommandDeadlineTests
             "P1-72 AlignmentComma cost: CheckCalls on this file costs 2 mask passes plus one CodeMask per separator ','",
             N(selfPasses) + " passes, " + N(selfSeparators) + " separators, " + N(selfAlignments) + " alignments, "
                 + N(selfCalls.Count) + " calls"
-                + " (assumes no alignment ',' in this file's check( calls: each would add one pass)");
+                + " (alignment ',' counted: each adds one pass, none today)");
         var samplePasses = P172Passes(() => CheckCalls("check(a, $\"{x,5}\", d);\n"));
         check(samplePasses == 5, "P1-72 AlignmentComma cost self-test: a call with one alignment ',' costs 2 + 2 separators + 1 alignment = 5 passes",
             N(samplePasses) + " passes");
@@ -2240,9 +2245,12 @@ internal static class RevitCommandDeadlineTests
             StringComparison.Ordinal))
             .Select(pair => pair.Item1 + " is not planted on " + pair.Item2 + " ('" + P178Declared(pair.Item1) + "')")
             .ToArray();
-        check(p178Sources.Length == 0 && !p175AliasWrite.Contains('\r') && !p175AliasBoth.Contains('\r'),
+        // P1-81: each copy holding a CR is named in the detail (P181CrDetail, planted below).
+        check(p178Sources.Length == 0
+                && P181CrDetail(("p175AliasWrite", p175AliasWrite), ("p175AliasBoth", p175AliasBoth)).Length == 0,
             "P1-78 stated pins: the P1-75 alias write plants insert into the LF-normalised text (p175Lf)",
-            string.Join("; ", p178Sources) + (p175AliasWrite.Contains('\r') ? " | p175AliasWrite holds a CR" : ""));
+            string.Join("; ", p178Sources)
+                + P181CrDetail(("p175AliasWrite", p175AliasWrite), ("p175AliasBoth", p175AliasBoth)));
 
         // P175Superseded reads the P1-65, P1-66 and P1-69 parts in order: a copy with the P1-66 part moved before the
         // P1-65 part (planted on the LF text) fails it, its call-site start still read.
@@ -2263,6 +2271,8 @@ internal static class RevitCommandDeadlineTests
         // The P1-72 cost pin counts the alignment ',' of this file's check( calls (P178Alignments: each argument's
         // ',' at its bracket depth 0 that AlignmentComma reads as an alignment), none today (the stated assumption,
         // now counted); a copy with one alignment ',' planted in a check( call's detail costs one pass more, counted.
+        // P1-81: its own mask passes (one CodeMask per argument, one probe per ',' it reads at depth 0) stay outside the
+        // measured window: selfAlignments is read after P172Passes returns, so the cost pin counts CheckCalls only.
         static int P178Alignments(List<(string[] Text, string[] Mask, int Line)> calls) => calls.Sum(p178Call =>
             p178Call.Text.Sum(p178Arg =>
             {
