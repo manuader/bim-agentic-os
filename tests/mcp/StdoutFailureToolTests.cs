@@ -1091,7 +1091,7 @@ internal static class StdoutFailureToolTests
             // ('...' or "...") is read to its next same quote (YAML escapes are not read, stated), so a ' #' or a space
             // inside it is part of the key; the quote is followed by ':' and, optionally, whitespace and a comment.
             // quoteAware false is the self-test mutant, the P5-65 read (a comment stripped from the first ' #').
-            static string JobKey(string line, bool asWritten = false, bool quoteAware = true)
+            static string JobKey(string line, bool asWritten = false, bool quoteAware = true, bool yamlEscapes = false)
             {
                 var quote = line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) ? line[2] : ' ';
                 if (!asWritten && quoteAware && (quote == '"' || quote == '\''))
@@ -1198,7 +1198,8 @@ internal static class StdoutFailureToolTests
             // P5-54 verify.ps1 message, 218): 166. P5-69 wrapped the next three (the P5-43 throwing-getter message,
             // 214, and the P5-45 cross-executable message and macOS reach condition, 209 and 208): 163. P5-71 wrapped
             // the next three (the P5-45 width and collapse self-test messages, 207 and 206, and the P5-43 oracle 19
-            // message, 202): 160.
+            // message, 202): 160. P5-73 wrapped the next three (the P5-43 P5-39-header message, 201, the P5-45 reach
+            // Contains, 199, and the HasSetting line in Reach, 196) and the P5-45 a message tail, 149: 156.
             var hereLines = here.Split('\n');
             var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
             var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
@@ -1207,10 +1208,10 @@ internal static class StdoutFailureToolTests
                 .Where(entry => entry.Length > 125
                     && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
                 .ToArray();
-            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 160,
-                "P5-61/P5-63/P5-65/P5-67/P5-69/P5-71: section d's lines over 125 columns outside the four P5-59 c"
-                + " ranges number 160 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the"
-                + " P5-67 one, 166 before the P5-69 one, 163 before the P5-71 one) | ranges "
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 156,
+                "P5-61/P5-63/P5-65/P5-67/P5-69/P5-71/P5-73: section d's lines over 125 columns outside the four P5-59 c"
+                + " ranges number 156 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the"
+                + " P5-67 one, 166 before the P5-69 one, 163 before the P5-71 one, 160 before the P5-73 one) | ranges "
                 + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
                     + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
                 + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
@@ -1367,7 +1368,8 @@ internal static class StdoutFailureToolTests
             // does not match. CommentWords stays the one split of this file (P5-45 a).
             // P5-71: the '/' mask is the sentinel U+0004, put back as '/' after the call, so a U+0004 already in a
             // text reads as '/' (stated; planted in P5-71 a; this file holds none, pinned there).
-            static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true) =>
+            static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true,
+                bool escapedMask = true) =>
                 CommentWords("\u0001\n" + string.Concat(text.Select(character =>
                         anyWhitespace && character != '\n' && char.IsWhiteSpace(character) ? ' '
                         : maskSlash && character == '/' ? '\u0004' : character)) + "\n\u0002", "\u0001", "\u0002")
@@ -1409,9 +1411,11 @@ internal static class StdoutFailureToolTests
             // P5-69: the bound is lowered to the measured widest, 207 (the 214-, 209- and 208-column lines are wrapped).
             var widestOutside = wideOutside.Length == 0 ? 0 : wideOutside.Max(entry => entry.Length);
             // P5-71: lowered again to the measured widest, 201 (the 207-, 206- and 202-column lines are wrapped).
-            Check(widestOutside > 125 && widestOutside <= 201,
-                "P5-67/P5-69/P5-71: the widest section-d line outside the four P5-59 c ranges is at most 201 columns"
-                + " (the 222-, 218-, 214-, 209-, 208-, 207-, 206- and 202-column lines are wrapped) | widest "
+            // P5-73: lowered again to the measured widest, 195 (the 201-, 199- and 196-column lines are wrapped).
+            Check(widestOutside > 125 && widestOutside <= 195,
+                "P5-67/P5-69/P5-71/P5-73: the widest section-d line outside the four P5-59 c ranges is at most 195"
+                + " columns (the 222-, 218-, 214-, 209-, 208-, 207-, 206-, 202-, 201-, 199- and 196-column lines are"
+                + " wrapped) | widest "
                 + widestOutside.ToString(CultureInfo.InvariantCulture));
 
             // P5-67 b: JobNames reads a quoted key to its closing quote: a ' #' inside the quotes is no comment and a
@@ -1513,17 +1517,24 @@ internal static class StdoutFailureToolTests
                 "P5-69: the P5-41 header cites the P5-67 runs and states the wrapping, the any-whitespace and"
                 + " '/'-masked collapse and the JobKey escape readings | " + Short(p541));
 
-            // P5-71 a: Collapsed masks '/' with the sentinel U+0004, so a U+0004 already in a text reads as '/' after
-            // the collapse (stated beside Collapsed): a copy of the P5-61 b message with U+0004 for its '/' still
-            // satisfies the pin (the exact read misses it); this file holds no U+0004 character (pinned).
+            // P5-71 a: Collapsed masked '/' with the sentinel U+0004, so a U+0004 already in a text read as '/' after
+            // the collapse: a copy of the P5-61 b message with U+0004 for its '/' satisfied the pin; this file holds no
+            // U+0004 character (pinned). P5-73: re-pinned on the escaped mask (escapedMask, stated beside Collapsed):
+            // a U+0004 reads back as itself, so that copy is flagged; the P5-71 sentinel read (escapedMask false),
+            // the mutant, still lets it satisfy the pin.
             var sentinelCopy = Plant(here, p561Message,
                 p561Message.Replace(" / tab", " \u0004 tab", StringComparison.Ordinal));
-            Check(sentinelCopy.Length > 0 && P561Pins(sentinelCopy) == 1 && P561Pins(sentinelCopy, exact: true) == 0
-                && Collapsed("a\u0004b") == "a/b" && Collapsed("a/b") == "a/b" && !here.Contains('\u0004'),
-                "P5-71: sentinel self-test: a U+0004 in a text reads as '/' after the collapse (a copy of the P5-61 b"
-                + " message with U+0004 for its '/' satisfies the pin); this file holds none | "
-                + PlantLabel("U+0004 message", sentinelCopy) + ": "
-                + P561Pins(sentinelCopy).ToString(CultureInfo.InvariantCulture) + " / "
+            var sentinelRead = Count(Collapsed(sentinelCopy, escapedMask: false),
+                Collapsed(p561Message, escapedMask: false));
+            Check(sentinelCopy.Length > 0 && P561Pins(sentinelCopy) == 0 && P561Pins(sentinelCopy, exact: true) == 0
+                && sentinelRead == 1 && Collapsed("a\u0004b") == "a\u0004b" && Collapsed("a/b") == "a/b"
+                && Collapsed("a\u0004s/b") == "a\u0004s/b" && Collapsed("//a\u0004e") == "//a\u0004e"
+                && !here.Contains('\u0004'),
+                "P5-71/P5-73: escaped-mask self-test: a U+0004 in a text reads back as itself (a copy of the P5-61 b"
+                + " message with U+0004 for its '/' is flagged; the P5-71 sentinel read, the mutant, lets it satisfy"
+                + " the pin); this file holds none | " + PlantLabel("U+0004 message", sentinelCopy) + ": "
+                + P561Pins(sentinelCopy).ToString(CultureInfo.InvariantCulture) + " / sentinel read: "
+                + sentinelRead.ToString(CultureInfo.InvariantCulture) + " / "
                 + JsonSerializer.Serialize(Collapsed("a\u0004b")));
 
             // P5-71 b: a core job written with an escaped quoted key ("\u0063ore", which YAML reads as core) is not
@@ -1550,6 +1561,45 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("pins that Collapsed calls CommentWords", StringComparison.Ordinal),
                 "P5-71: the P5-41 header cites the P5-69 runs and states the wrapping, the U+0004 sentinel, the"
                 + " escaped core key and the Collapsed-CommentWords pin | " + Short(p541));
+
+            // P5-73 a: JobKey reads a double-quoted key as written (YAML escapes are not read, stated): the P5-71 b
+            // escaped core key reads as \u0063ore, so that plant still reds the reach as core (fails closed).
+            // yamlEscapes true, the mutant, reads the escapes as YAML does ("\u0063ore" as core, "a\"b" as a"b).
+            var escapedLine = EscapedCore.Trim('\n');
+            var escapedFlip = JobKey(escapedLine, yamlEscapes: true);
+            Check(JobKey(escapedLine) == "\\u0063ore" && escapedFlip == "core"
+                && JobKey("  \"a\\\"b\":", yamlEscapes: true) == "a\"b" && JobKey("  'core':", yamlEscapes: true) == "core",
+                "P5-73: JobKey reads a double-quoted key as written (YAML escapes not read, stated): the P5-71 b"
+                + " escaped core key reads as \\u0063ore; the YAML escape read, the mutant, reads it as core | as"
+                + " written: " + JobKey(escapedLine) + " / mutant: " + escapedFlip);
+
+            // P5-73 b: CollapsedCallsWords (P5-45 a) reads Collapsed's body up to the P561Pins declaration, so that
+            // end marker must follow Collapsed: a planted reorder (P561Pins declared first) reads no body (flagged).
+            var collapsedAt = here.IndexOf("            static string Collap" + "sed(", StringComparison.Ordinal);
+            var p561At = here.IndexOf("            int P561" + "Pins(", StringComparison.Ordinal);
+            var p561Next = p561At < 0 ? -1 : here.IndexOf("\n            Check(", p561At, StringComparison.Ordinal);
+            var reordered = collapsedAt < 0 || p561At < collapsedAt || p561Next < 0 ? ""
+                : Plant(here, here[collapsedAt..(p561Next + 1)], here[p561At..(p561Next + 1)] + here[collapsedAt..p561At]);
+            Check(collapsedAt >= 0 && p561At > collapsedAt && CollapsedCallsWords(here) && reordered.Length > 0
+                && !CollapsedCallsWords(reordered),
+                "P5-73: the CollapsedCallsWords end marker (the P561Pins declaration) follows Collapsed; a planted"
+                + " reorder (P561Pins first) is flagged | Collapsed at " + collapsedAt.ToString(CultureInfo.InvariantCulture)
+                + ", P561Pins at " + p561At.ToString(CultureInfo.InvariantCulture) + " / " + PlantLabel("reorder", reordered)
+                + ": " + (CollapsedCallsWords(reordered) ? "calls" : "flagged"));
+
+            // P5-73 c: the P5-41 header states these rules, cites the P5-71 CI runs, shows the escaped key as written
+            // and drops the redundant P5-71 lead-in.
+            Check(p541.Contains("P5-71 red 47825406653 and green 47827324830", StringComparison.Ordinal)
+                && p541.Contains("P5-73: the next three widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("(\"\\u0063ore\":, which YAML reads as core)", StringComparison.Ordinal)
+                && !p541.Contains("47727087035). P5-71:", StringComparison.Ordinal)
+                && p541.Contains("an escaped mask", StringComparison.Ordinal)
+                && p541.Contains("yamlEscapes true, the mutant", StringComparison.Ordinal)
+                && p541.Contains("must follow Collapsed", StringComparison.Ordinal),
+                "P5-73: the P5-41 header cites the P5-71 runs and states the wrapping, the escaped mask, the as-written"
+                + " JobKey and its mutant and the CollapsedCallsWords order; it shows the escaped key as written | "
+                + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
