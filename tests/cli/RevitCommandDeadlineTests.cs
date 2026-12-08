@@ -2159,7 +2159,8 @@ internal static class RevitCommandDeadlineTests
 
         // The P1-72 cost pin counts the alignment ',' of this file's check( calls (each adds one pass; none today); its
         // failure message names them as counted (P1-81: no longer an assumption of none), read from the call's own
-        // detail argument.
+        // detail argument (P1-81: P181CountedWording).
+        const string P181CountedWording = "alignment ',' " + "counted";
         var p175CostCalls = CheckCalls(self).Where(call => call.Text.Length == 3
             && call.Text[1].StartsWith("\"P1-72 AlignmentComma cost: CheckCalls", StringComparison.Ordinal)).ToList();
         check(p175CostCalls.Count == 1
@@ -2311,8 +2312,7 @@ internal static class RevitCommandDeadlineTests
 
         // ---- P1-81: details pin follow-ups ----
         // The P1-72 cost pin's message names the counted alignment ',' (no assumption of none left), and the P1-75
-        // message pin reads that wording (P181CountedWording), moved with it.
-        const string P181CountedWording = "alignment ',' " + "counted";
+        // message pin reads that wording (P181CountedWording, declared in the P1-75 part), moved with it.
         var p181Calls = CheckCalls(self);
         var p181Cost = p181Calls.Where(call => call.Text.Length == 3
             && call.Text[1].StartsWith("\"P1-72 AlignmentComma cost: CheckCalls", StringComparison.Ordinal)).ToList();
@@ -2349,8 +2349,8 @@ internal static class RevitCommandDeadlineTests
             .ToList();
         const string P181CrArguments = "(\"p175AliasWrite\", p175AliasWrite), (\"p175AliasBoth\", p175AliasBoth))";
         check(p181CrPin.Count == 1
-                && p181CrPin[0].Text[0].Contains("P181CrDetail" + P181CrArguments, StringComparison.Ordinal)
-                && p181CrPin[0].Text[2].Contains("P181CrDetail" + P181CrArguments, StringComparison.Ordinal),
+                && p181CrPin[0].Text[0].Contains("P181CrDetail(" + P181CrArguments, StringComparison.Ordinal)
+                && p181CrPin[0].Text[2].Contains("P181CrDetail(" + P181CrArguments, StringComparison.Ordinal),
             "P1-81 stated pins: the P1-78 CR pin reads p175AliasWrite and p175AliasBoth by name (P181CrDetail)",
             p181CrPin.Count == 1 ? p181CrPin[0].Text[0] + " | " + p181CrPin[0].Text[2]
                 : N(p181CrPin.Count) + " P1-78 pins");
