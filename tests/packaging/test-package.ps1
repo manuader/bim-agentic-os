@@ -212,6 +212,9 @@
 # self-test tries from P4-58 on; a new one planted); a positional value after a switch is read (planted); the P4-69
 # phrase mutants replace the phrase inside the comment only (a copy elsewhere planted); $p467CommentAbove is the one
 # comment-above helper; the $p436Own and $p457Labels asserts are wrapped (pinned).
+# P4-71: the header lists P4-70 and its paragraph; the P4-70 self-tests have their own try (a throw planted first in it
+# is a P4-70 failure); the -ge 58 cutoff of $p462WideOf's derived ids is a stated rule (-Below reads the tries under it;
+# a wide line gained by one is planted); the $p463CommentOf duplication of $p467CommentAbove is stated and pinned.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4278,8 +4281,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..70 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-71: this script's header lists P4-31..P4-70: $p436Own"
+            $p436OwnWant = @(31..71 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-72: this script's header lists P4-31..P4-71: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -5125,7 +5128,12 @@ try {
                 $ranTries = @(& $p457TriesOf $plantedAst $Id)
                 $before = $failures.Count
                 $ran = @(if ($ranTries.Count -eq 1) { & { $failures = [Collections.Generic.List[string]]::new(); & ([scriptblock]::Create($ranTries[0].Extent.Text)); $failures } })
-                $labelled = @($ran | Where-Object { "$_".StartsWith($p457Label[$Id], [StringComparison]::Ordinal) }).Count
+                # P4-72: an id with no derived label in $p457Label reads 'label missing', a clean mismatch (before, the
+                # null label reached StartsWith as '', which every failure starts with, so it read as labelled; planted).
+                $runLabel = $p457Label[$Id]
+                $labelled = if ([string]::IsNullOrEmpty($runLabel)) { 'missing' } else {
+                    @($ran | Where-Object { "$_".StartsWith($runLabel, [StringComparison]::Ordinal) }).Count
+                }
                 return "tries 1 throws $($throwLines.Count) $(Get-P453ReadBlocks $plantedAst $throwLines); ran $($ranTries.Count) failures $($ran.Count) label $labelled own added $($failures.Count - $before)"
             }
             # P4-56 self-test (P4-57: label only): the P4-54 try of a planted copy runs with its planted throw and adds one
@@ -5457,7 +5465,9 @@ try {
             # self-test tries from P4-58 on), in id order; a new self-test try is read by default (planted).
             # P4-71: the cutoff 58 is hand-kept, a stated rule: the self-test tries under it (P4-32..P4-56) keep wide code
             # lines, pinned per try by the P4-67 counts; with -Below the derived ids are those under the cutoff instead
-            # (read with -Count), and a P4-71 pin fails when one of them gains a wide line (planted).
+            # (read with -Count), and a P4-71 pin fails when one of them gains a wide line (planted). P4-72: the cutoff
+            # stays hand-kept (no try marks where the wide self-test lines stop); a newer self-test try under it is read
+            # with -Below, not by default (planted); the -Below line is wrapped.
             $p462WideOf = { param([string]$Text, [string[]]$Ids, [switch]$List, [switch]$Count, [switch]$Below)
                 $parsed = Get-P451Parse $Text
                 $lines = $Text -split '\r?\n'
@@ -5472,9 +5482,8 @@ try {
                     $numbers = @($parsed.Ast.FindAll($isLabelled, $true) | ForEach-Object {
                         if ($_.CatchClauses[0].Body.Extent.Text -cmatch $selfTest) { [int]$Matches[1] }
                     })
-                    $Ids = @($numbers | Where-Object { ($_ -ge 58) -ne $Below.IsPresent } | Sort-Object -Unique | ForEach-Object {
-                        "P4-$_"
-                    })
+                    $Ids = @($numbers | Where-Object { ($_ -ge 58) -ne $Below.IsPresent } | Sort-Object -Unique |
+                        ForEach-Object { "P4-$_" })
                 }
                 foreach ($id in $Ids) {
                     $tries = @(& $p457TriesOf $parsed.Ast $id)
@@ -6098,7 +6107,7 @@ try {
         # P4-71: the P4-70 self-tests have their own try (a throw in them is a P4-70 failure, not a P4-68 one; its label is
         # derived in the P4-56 label loop). They use the helpers the P4-67 and P4-68 tries use ($p467CommentAbove,
         # $p469Phrases too) in the same script scope; when one of those tries threw first they are missing and this try
-        # fails under its own label. The P4-71 self-tests sit here too.
+        # fails under its own label. The P4-71 and P4-72 self-tests sit here too.
         try {
             # P4-70: the $p436Own and $p457Labels asserts (565 and 285 columns before) are wrapped: no line of either is
             # wider than $p449Width (one Assert each, found by its condition text).
@@ -6241,16 +6250,37 @@ try {
             # P4-71: the cutoff 58 of $p462WideOf's derived default ids is hand-kept (stated beside it): the self-test
             # tries under it keep wide code lines, read with -Below -Count (the derived ids under the cutoff). Their
             # counts are the P4-67 ones without the P4-31 section try and the ids without a try, so a wide line gained by
-            # one of them fails here too (planted first in the P4-54 try, which then reads 12).
+            # one of them fails here too (planted first in the P4-54 try, which then reads its P4-67 count plus one; P4-72:
+            # derived from $p467Counts, no hand-kept 12).
             $p471OlderWant = @($p467Counts -split '; ' | Where-Object { $_ -cnotmatch '^P4-31 | none$' }) -join '; '
             $p471Older = & $p462WideOf $p451Script.Text -Below -Count
             $p471Try54 = @(& $p457TriesOf $p457Ast 'P4-54')
             $p471WideAt = if ($p471Try54.Count -eq 1) { $p471Try54[0].Body.Extent.StartOffset + 1 } else { 0 }
             $p471OlderPlanted = "$(& $p462WideOf $p451Script.Text.Insert($p471WideAt, $p466WideLine) -Below -Count)"
             $p471OlderGot = "$($p471Older -ceq $p471OlderWant) $($p471OlderPlanted -ceq $p471OlderWant)"
-            $p471OlderGot += " $($p471OlderPlanted.Contains('; P4-54 12; '))"
+            $p472Count54 = @($p467Counts -split '; ' | ForEach-Object {
+                if ($_ -cmatch '^P4-54 (\d+)$') { [int]$Matches[1] + 1 }
+            })
+            $p471OlderGot += " $($p471OlderPlanted.Contains("; P4-54 $p472Count54; "))"
             $p471OlderOk = $p471OlderGot -ceq 'True False True'
             Assert $p471OlderOk "P4-71: older self-test tries: '$p471Older' (want '$p471OlderWant'); $p471OlderGot"
+            # P4-72: the stated cutoff holds for tries added later: a newer self-test try under it (a P4-57 one with a wide
+            # line, planted last) is read with -Below (after the older ones) and not by default.
+            $p472Newer = $p451Script.Text + (& $p470Plant 57)
+            $p472Below = "$(& $p462WideOf $p472Newer -Below -Count)"
+            $p472Default = "$(& $p462WideOf $p472Newer -List)"
+            $p472BelowWant = "$p471OlderWant; P4-57 1"
+            $p472NewerGot = "$($p472Below -ceq $p472BelowWant) $($p472Default.Contains('P4-57'))"
+            $p472NewerMsg = "P4-72: a newer P4-57 try: -Below '$p472Below' (want '$p472BelowWant'), default '$p472Default'"
+            Assert ($p472NewerGot -ceq 'True False') "$p472NewerMsg; $p472NewerGot (want True False)"
+            # P4-72 self-test: $p457Run with an id whose one try has no derived label (the P4-70 one taken out of
+            # $p457Label for the call and put back after it) reports 'label missing', a clean mismatch, not 'label 1'.
+            $p472Saved = $p457Label['P4-70']
+            $p457Label.Remove('P4-70')
+            try { $p472Missing = & $p457Run 'P4-70' 'P4-72 planted throw' } finally { $p457Label['P4-70'] = $p472Saved }
+            $p472MissingWant = 'tries 1 throws 1 P4-70 1; ran 1 failures 1 label missing own added 0'
+            $p472MissingOk = $p472Missing -ceq $p472MissingWant
+            Assert $p472MissingOk "P4-72 self-test: a missing label: '$p472Missing' (want '$p472MissingWant')"
         } catch { $failures.Add("P4-70 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
