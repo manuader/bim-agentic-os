@@ -1219,7 +1219,9 @@ internal static class StdoutFailureToolTests
             // 214, and the P5-45 cross-executable message and macOS reach condition, 209 and 208): 163. P5-71 wrapped
             // the next three (the P5-45 width and collapse self-test messages, 207 and 206, and the P5-43 oracle 19
             // message, 202): 160. P5-73 wrapped the next three (the P5-43 P5-39-header message, 201, the P5-45 reach
-            // Contains, 199, and the HasSetting line in Reach, 196) and the P5-45 a message tail, 149: 156.
+            // Contains, 199, and the HasSetting line in Reach, 196) and the P5-45 a message tail, 149: 156. P5-75
+            // wrapped the next five (the P5-43 Check condition, 195, the core-windows runs-on line in Reach, 186, the
+            // P5-45 b message, 185, and the P5-47 a and c messages, 184 each): 151.
             var hereLines = here.Split('\n');
             var sectionAt = sectionD.Length == 0 ? -1 : here.IndexOf(sectionD, StringComparison.Ordinal);
             var sectionFirst = sectionAt < 0 ? -1 : here[..sectionAt].Count(character => character == '\n');
@@ -1228,10 +1230,11 @@ internal static class StdoutFailureToolTests
                 .Where(entry => entry.Length > 125
                     && !pinnedRanges.Any(range => entry.Line >= range.Start && entry.Line < range.End))
                 .ToArray();
-            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 156,
-                "P5-61/P5-63/P5-65/P5-67/P5-69/P5-71/P5-73: section d's lines over 125 columns outside the four P5-59 c"
-                + " ranges number 156 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168 before the"
-                + " P5-67 one, 166 before the P5-69 one, 163 before the P5-71 one, 160 before the P5-73 one) | ranges "
+            Check(sectionFirst > 0 && pinnedRanges.All(range => range.Start >= 0) && wideOutside.Length == 151,
+                "P5-61/P5-63/P5-65/P5-67/P5-69/P5-71/P5-73/P5-75: section d's lines over 125 columns outside the four"
+                + " P5-59 c ranges number 151 (pinned; 173 before the P5-63 wrapping, 171 before the P5-65 one, 168"
+                + " before the P5-67 one, 166 before the P5-69 one, 163 before the P5-71 one, 160 before the P5-73 one,"
+                + " 156 before the P5-75 one) | ranges "
                 + string.Join(", ", pinnedRanges.Select(range => (range.Start + 1).ToString(CultureInfo.InvariantCulture)
                     + "-" + range.End.ToString(CultureInfo.InvariantCulture)))
                 + " / wide " + wideOutside.Length.ToString(CultureInfo.InvariantCulture) + ": "
@@ -1391,18 +1394,27 @@ internal static class StdoutFailureToolTests
             // P5-73: the mask is escaped (escapedMask): '/' becomes U+0004 's' and a U+0004 already in the text
             // U+0004 'e', both undone after the call, so every text reads back as itself (no sentinel collision;
             // planted in P5-71 a). escapedMask false, the mutant, is the P5-71 sentinel read.
+            // P5-75: markerMask also masks the CommentWords sentinels: U+0001 as U+0004 'a', U+0002 as U+0004 'b'
+            // (escaped mask only), undone after the call, so a text holding them reads back as itself (planted in
+            // P5-75 b). markerMask false, the mutant, is the P5-73 read (a U+0002 line ends the read).
             static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true,
-                bool escapedMask = true)
+                bool escapedMask = true, bool markerMask = false)
             {
                 var slashMask = escapedMask ? "\u0004s" : "\u0004";
+                var markers = maskSlash && escapedMask && markerMask;
                 var maskedText = string.Concat(text.Select(character =>
                     anyWhitespace && character != '\n' && char.IsWhiteSpace(character) ? " "
                     : maskSlash && character == '/' ? slashMask
+                    : markers && character == '\u0001' ? "\u0004a"
+                    : markers && character == '\u0002' ? "\u0004b"
                     : maskSlash && escapedMask && character == '\u0004' ? "\u0004e" : character.ToString()));
                 var collapsedWords = CommentWords("\u0001\n" + maskedText + "\n\u0002", "\u0001", "\u0002")
                     .TrimStart('\u0001').TrimStart();
-                return collapsedWords.Replace(slashMask, "/", StringComparison.Ordinal)
-                    .Replace("\u0004e", "\u0004", StringComparison.Ordinal);
+                var restored = collapsedWords.Replace(slashMask, "/", StringComparison.Ordinal);
+                if (markers)
+                    restored = restored.Replace("\u0004a", "\u0001", StringComparison.Ordinal)
+                        .Replace("\u0004b", "\u0002", StringComparison.Ordinal);
+                return restored.Replace("\u0004e", "\u0004", StringComparison.Ordinal);
             }
             int P561Pins(string text, bool exact = false, bool anyWhitespace = true, bool maskSlash = true) =>
                 exact ? Count(text, p561Message) : Count(Collapsed(text, anyWhitespace, maskSlash),
@@ -1442,10 +1454,11 @@ internal static class StdoutFailureToolTests
             var widestOutside = wideOutside.Length == 0 ? 0 : wideOutside.Max(entry => entry.Length);
             // P5-71: lowered again to the measured widest, 201 (the 207-, 206- and 202-column lines are wrapped).
             // P5-73: lowered again to the measured widest, 195 (the 201-, 199- and 196-column lines are wrapped).
-            Check(widestOutside > 125 && widestOutside <= 195,
-                "P5-67/P5-69/P5-71/P5-73: the widest section-d line outside the four P5-59 c ranges is at most 195"
-                + " columns (the 222-, 218-, 214-, 209-, 208-, 207-, 206-, 202-, 201-, 199- and 196-column lines are"
-                + " wrapped) | widest "
+            // P5-75: lowered again to the measured widest, 183 (the 195-, 186-, 185- and two 184-column lines are wrapped).
+            Check(widestOutside > 125 && widestOutside <= 183,
+                "P5-67/P5-69/P5-71/P5-73/P5-75: the widest section-d line outside the four P5-59 c ranges is at most 183"
+                + " columns (the 222-, 218-, 214-, 209-, 208-, 207-, 206-, 202-, 201-, 199-, 196-, 195-, 186-, 185- and"
+                + " 184-column lines are wrapped) | widest "
                 + widestOutside.ToString(CultureInfo.InvariantCulture));
 
             // P5-67 b: JobNames reads a quoted key to its closing quote: a ' #' inside the quotes is no comment and a
@@ -1630,6 +1643,52 @@ internal static class StdoutFailureToolTests
                 "P5-73: the P5-41 header cites the P5-71 runs and states the wrapping, the escaped mask, the as-written"
                 + " JobKey and its mutant and the CollapsedCallsWords order; it shows the escaped key as written | "
                 + Short(p541));
+
+            // P5-75 a: JobKey's YAML escape read (yamlEscapes, the P5-73 mutant) reads the run of backslashes before a
+            // double quote: an odd run escapes the quote, an even run is escaped backslashes, so "core\\": (YAML reads
+            // core\) ends at its closing quote. Planted on a copy of ci.yml (core renamed so): the escape read lists
+            // core\ and Reach still reds the reach as core (fails closed); the P5-73 read ran past that quote (no key).
+            var backslashCore = Plant(ci, "\n  core:\n", "\n  \"core\\\\\":\n");
+            var backslashKeys = backslashCore.Split('\n').Select(line => JobKey(line, yamlEscapes: true))
+                .Where(key => key.Length > 0).ToArray();
+            Check(backslashCore.Length > 0 && backslashKeys.Contains("core\\") && !backslashKeys.Contains("core")
+                && Reach(backslashCore) == "core" && JobKey("  \"core\\\\\":") == "core\\\\"
+                && JobKey("  \"a\\\\\\\"b\":", yamlEscapes: true) == "a\\\"b"
+                && JobKey("  \"a\\\"b\":", yamlEscapes: true) == "a\"b",
+                "P5-75: JobKey escape read (the yamlEscapes mutant): an escaped backslash before the closing quote ends"
+                + " the key (\"core\\\\\": reads core\\; an odd run still escapes the quote) | "
+                + PlantCause("backslash core", backslashCore, "ci.yml", ci) + ": " + string.Join(",", backslashKeys)
+                + " / reach: " + Reach(backslashCore));
+
+            // P5-75 b: Collapsed masks the CommentWords sentinels too (markerMask): a U+0001 or U+0002 in a text becomes
+            // U+0004 'a' or 'b' (undone after the call), so it reads back as itself. markerMask false, the mutant, is the
+            // P5-73 read: a line holding U+0002 ends the read there (a U+0001 read back already: the start sentinel is
+            // the first line). Planted on a copy of the P5-61 b message (U+0002 for its '/', U+0001 before it).
+            var markerCopy = Plant(p561Message, " / tab", " \u0002 tab");
+            var markerExpected = Collapsed(p561Message).Replace("/ tab", "\u0002 tab", StringComparison.Ordinal);
+            var markerMutant = Collapsed(markerCopy, markerMask: false);
+            Check(markerCopy.Length > 0 && Collapsed(markerCopy) == markerExpected && markerMutant != markerExpected
+                && Collapsed("\u0001" + p561Message) == "\u0001 " + Collapsed(p561Message)
+                && Collapsed("a\u0001b\n\u0002c") == "a\u0001b \u0002c"
+                && Collapsed("\u0004a\u0001\u0004b") == "\u0004a\u0001\u0004b",
+                "P5-75: marker-mask self-test: a U+0001 or U+0002 in a text reads back as itself through Collapsed (a"
+                + " copy of the P5-61 b message with U+0002 for its '/'; the P5-73 read, the mutant, ends at that line) | "
+                + PlantLabel("U+0002 message", markerCopy) + ": " + JsonSerializer.Serialize(Short(Collapsed(markerCopy)))
+                + " / mutant: " + JsonSerializer.Serialize(Short(markerMutant)));
+
+            // P5-75 c: the P5-41 header cites the P5-73 CI runs, states these rules and drops the redundant P5-69
+            // lead-in (its CI evidence kept as a sentence, as P5-73 did for P5-71).
+            Check(p541.Contains("P5-73 red 47982836061 and green 47984439060", StringComparison.Ordinal)
+                && p541.Contains("P5-75: the next five widest section-d lines outside the ranges are wrapped",
+                    StringComparison.Ordinal)
+                && p541.Contains("CI evidence of P5-67: P5-67 red 47652105975 and green 47654827212.",
+                    StringComparison.Ordinal)
+                && !p541.Contains("47654827212). P5-69:", StringComparison.Ordinal)
+                && !p541.Contains("P5-69 (CI evidence", StringComparison.Ordinal)
+                && p541.Contains("an even run is escaped backslashes", StringComparison.Ordinal)
+                && p541.Contains("markerMask", StringComparison.Ordinal),
+                "P5-75: the P5-41 header cites the P5-73 runs and states the wrapping, the backslash-run escape read and"
+                + " the marker mask; the P5-69 paragraph has no redundant lead-in | " + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
