@@ -2544,12 +2544,17 @@ internal static class RepeatedEnvelopeKeyTests
             var sampleNaive = SpanMatches(walkerSample, NaiveEnd);
             var ownNaive = SpanMatches(ownCode, NaiveEnd);
             var independentOk = regexBare > 0 && regexBare == piecesBare && sampleRegex == 1 && sampleReal == 1 && sampleNaive == 0;
-            selfTest.Add((independentOk ? "ok" : "FAIL") + " P10-78 a walker-independent count: bare Start calls by regex over this file's code "
-                + regexBare.ToString(CultureInfo.InvariantCulture) + ", inside the shared walker's pieces " + piecesBare.ToString(CultureInfo.InvariantCulture)
-                + " (expected equal; derived and scanned pieces " + derivedPieces.ToString(CultureInfo.InvariantCulture) + "/" + scannedPieces.ToString(CultureInfo.InvariantCulture)
-                + "); planted naive-end walker on an escaped-quote sample: regex " + sampleRegex.ToString(CultureInfo.InvariantCulture) + ", real walker "
-                + sampleReal.ToString(CultureInfo.InvariantCulture) + ", naive walker " + sampleNaive.ToString(CultureInfo.InvariantCulture)
-                + " (expected 1, 1, 0); naive walker on this file: " + ownNaive.ToString(CultureInfo.InvariantCulture) + " (pinned to differ from the regex count, P10-80)");
+            selfTest.Add((independentOk ? "ok" : "FAIL")
+                + " P10-78 a walker-independent count: bare Start calls by regex over this file's code "
+                + regexBare.ToString(CultureInfo.InvariantCulture) + ", inside the shared walker's pieces "
+                + piecesBare.ToString(CultureInfo.InvariantCulture) + " (expected equal; derived and scanned pieces "
+                + derivedPieces.ToString(CultureInfo.InvariantCulture) + "/"
+                + scannedPieces.ToString(CultureInfo.InvariantCulture)
+                + "); planted naive-end walker on an escaped-quote sample: regex "
+                + sampleRegex.ToString(CultureInfo.InvariantCulture) + ", real walker "
+                + sampleReal.ToString(CultureInfo.InvariantCulture) + ", naive walker "
+                + sampleNaive.ToString(CultureInfo.InvariantCulture) + " (expected 1, 1, 0); naive walker on this file: "
+                + ownNaive.ToString(CultureInfo.InvariantCulture) + " (pinned to differ from the regex count, P10-80)");
             // P10-78: MethodBody does not depend on indentation: planted reformatted bodies (tab indented with a } literal
             // and a '{' char inside, eight-space indented with a nested block, and an expression body) are found whole,
             // where the earlier four-space close-brace locator finds none of the tab body's end.
@@ -3284,7 +3289,9 @@ internal static class RepeatedEnvelopeKeyTests
                         continue;
                     }
                     var staleKey = System.Text.RegularExpressions.Regex.Match(staleText, @"^// P10-(\d+)(?!\d)(?!\.\.)");
-                    if (staleKey.Success)
+                    var staleProse = System.Text.RegularExpressions.Regex.IsMatch(staleText, @"^// P10-\d+ [A-Za-z]")
+                        && !staleText.Contains(':', StringComparison.Ordinal);
+                    if (staleKey.Success && !staleProse)
                         staleRun = int.Parse(staleKey.Groups[1].Value, CultureInfo.InvariantCulture) >= 88;
                     if (!staleRun) continue;
                     staleFound.AddRange(plantNames.Where(staleName => staleName.Contains(' ', StringComparison.Ordinal)
