@@ -2521,13 +2521,19 @@ internal static class RepeatedEnvelopeKeyTests
             var copySpanTexts = LiteralSpans(copyCode).Select(span => copyCode[span.Start..span.End])
                 .Where(text => StartPatterns.Any(pattern => pattern.IsMatch(text)) || BareStart.IsMatch(text)).Select(text => text.Length > 80 ? text[..80] + "..." : text).ToList();
             var walkerOk = walkerShared && ownSpans.Count > 0 && spanPieces.SequenceEqual(BareStartPieces(ownCode)) && copySpanTexts.SequenceEqual(copyLiterals);
-            selfTest.Add((piecesFloorOk && walkerOk ? "ok" : "FAIL") + " P10-76 the own-piece count has a floor (derived " + derivedPieces.ToString(CultureInfo.InvariantCulture)
-                + ", scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture) + ", at least " + ownPiecesFloor.ToString(CultureInfo.InvariantCulture)
-                + "; P10-78: derived count now " + derivedPieces.ToString(CultureInfo.InvariantCulture) + " (scanned " + scannedPieces.ToString(CultureInfo.InvariantCulture)
-                + "), fails when either count is below the floor) and StartPatternLiterals and BareStartPieces share one literal walker (both bodies read LiteralSpans, none calls LiteralEnd: " + walkerShared
-                + "; this file's spans: " + ownSpans.Count.ToString(CultureInfo.InvariantCulture) + ", those holding a bare Start call: " + spanPieces.Count.ToString(CultureInfo.InvariantCulture)
-                + ", pieces scanned: " + scannedPieces.ToString(CultureInfo.InvariantCulture) + "; the guard copy's spans holding a pattern: " + copySpanTexts.Count.ToString(CultureInfo.InvariantCulture)
-                + ", caught literals: " + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + ")");
+            selfTest.Add((piecesFloorOk && walkerOk ? "ok" : "FAIL") + " P10-76 the own-piece count has a floor (derived "
+                + derivedPieces.ToString(CultureInfo.InvariantCulture) + ", scanned "
+                + scannedPieces.ToString(CultureInfo.InvariantCulture) + ", at least "
+                + ownPiecesFloor.ToString(CultureInfo.InvariantCulture) + "; P10-78: derived count now "
+                + derivedPieces.ToString(CultureInfo.InvariantCulture) + " (scanned "
+                + scannedPieces.ToString(CultureInfo.InvariantCulture) + "), fails when either count is below the floor)"
+                + " and StartPatternLiterals and BareStartPieces share one literal walker (both bodies read LiteralSpans,"
+                + " none calls LiteralEnd: " + walkerShared + "; this file's spans: "
+                + ownSpans.Count.ToString(CultureInfo.InvariantCulture) + ", those holding a bare Start call: "
+                + spanPieces.Count.ToString(CultureInfo.InvariantCulture) + ", pieces scanned: "
+                + scannedPieces.ToString(CultureInfo.InvariantCulture) + "; the guard copy's spans holding a pattern: "
+                + copySpanTexts.Count.ToString(CultureInfo.InvariantCulture) + ", caught literals: "
+                + copyLiterals.Count.ToString(CultureInfo.InvariantCulture) + ")");
             // P10-78: the floor line prints the current derived count beside the floor, so a failure names the figure.
             // P10-80: that text is part of the P10-76 line above (one floor gate: piecesFloorOk opens one self-test line).
             // P10-78: a walker-independent second count. The shared walker feeds both the derived and the scanned count, so a
@@ -3418,9 +3424,9 @@ internal static class RepeatedEnvelopeKeyTests
             // over 130 columns; planted: a 131-column line there is counted. The P10-70, P10-76 and P10-78 self-test
             // statements listed below keep their lines over 130 columns as exceptions, each statement's count pinned
             // (exceptionWide), so a new wide line there fails (planted: one more in the P10-70 guard-scope statement);
-            // P10-110 wrapped the P10-72 floor and pieces and the P10-78 unterminated, body and loops statements, and
-            // P10-112 the P10-78 independent statement and P10-114 the P10-70 hole statement (the list now holds the
-            // P10-70 guard-scope and P10-76 floor-and-walker statements).
+            // wrapped since: by P10-110 the P10-72 floor and pieces and the P10-78 unterminated, body and loops
+            // statements, by P10-112 the P10-78 independent one, by P10-114 the P10-70 hole one and by P10-116 the
+            // P10-76 floor-and-walker one (the list now holds the P10-70 guard-scope statement alone).
             // P10-108: stated: StatementLines ends a statement at its first line ending in ");", so a middle line ending
             // that way (a lambda block's own statement, say) ends the read early and the lines after it are not read.
             // Planted and pinned: a middle line ending in ");" before a 131-column line reads two lines, none wide.
@@ -3442,9 +3448,9 @@ internal static class RepeatedEnvelopeKeyTests
             var regionPlanted = RegionWide(AfterFirstLine(ownSource, "var p1084Ok = " + "loopPlants", widePlantLine));
             var exceptionAnchors = new[]
             {
-                "selfTest.Add((guard" + "ScopeOk ?", "selfTest.Add((p" + "iecesFloorOk && walkerOk ?",
+                "selfTest.Add((guard" + "ScopeOk ?",
             };
-            var exceptionWide = new[] { 9, 6 };
+            var exceptionWide = new[] { 9 };
             int[] WideExceptions(string exceptionSource) => exceptionAnchors
                 .Select(exceptionAnchor => StatementLines(exceptionSource, exceptionAnchor)
                     .Count(exceptionLine => exceptionLine.Length > 130))
@@ -3475,14 +3481,14 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join("/", narrowMoved.Select(narrowCount => narrowCount.ToString(CultureInfo.InvariantCulture)))
                 + " (expected 0 each); P10-80..P10-90 lines (found: " + regionFound + ") over 130 columns: "
                 + regionWide.ToString(CultureInfo.InvariantCulture) + " (expected 0), planted: "
-                + regionPlanted.ToString(CultureInfo.InvariantCulture) + " (expected one more); P10-70/P10-76"
+                + regionPlanted.ToString(CultureInfo.InvariantCulture) + " (expected one more); P10-70 guard-scope"
                 + " self-test lines over 130 columns (found: " + exceptionsFound + "): "
                 + string.Join("/", exceptionCounts.Select(countedWide => countedWide.ToString(CultureInfo.InvariantCulture)))
                 + " (expected "
                 + string.Join("/", exceptionWide.Select(listedWide => listedWide.ToString(CultureInfo.InvariantCulture)))
                 + "), moved by a planted P10-70 line: "
                 + string.Join("/", exceptionMoved.Select(movedCount => movedCount.ToString(CultureInfo.InvariantCulture)))
-                + " (expected 1/0); a middle line ending in \");\" ends the read at line "
+                + " (expected 1); a middle line ending in \");\" ends the read at line "
                 + endRead.Count.ToString(CultureInfo.InvariantCulture) + " (expected 2) with "
                 + endWide.ToString(CultureInfo.InvariantCulture) + " wide (expected 0, stated: " + endStated + ");"
                 + " keys written P10-NN- and P10-NN. read: " + string.Join(" | ", keyFormStale.Select(keyFound
@@ -3534,15 +3540,16 @@ internal static class RepeatedEnvelopeKeyTests
             {
                 "selfTest.Add((unterminated" + "Ok ?", "selfTest.Add((floor" + "Ok ?", "selfTest.Add((pieces" + "Ok ?",
                 "selfTest.Add((body" + "Ok ?", "selfTest.Add((loops" + "Ok ?", "selfTest.Add((hole" + "Ok ?",
-                "selfTest.Add((independent" + "Ok ?",
+                "selfTest.Add((p" + "iecesFloorOk && walkerOk ?", "selfTest.Add((independent" + "Ok ?",
             };
-            var wrappedLines = new[] { 4, 4, 6, 4, 5, 13, 11 };
+            var wrappedLines = new[] { 4, 4, 6, 4, 5, 13, 13, 11 };
             var wrappedLabels = new[]
             {
                 " P10-78 the NonCSharp label " + "covers the brace rules only;",
                 " P10-72 the real-file floor " + "is one shared",
                 " P10-72 the guard copy catches " + "every literal piece", " P10-78 MethodBody finds a method " + "end without",
                 " P10-78 the remaining literal " + "loops:", " P10-70 HoleCut reads interpolated " + "braces by the C# rules (",
+                " P10-76 the own-piece count " + "has a floor (derived ",
                 " P10-78 a walker-independent " + "count: bare Start",
             };
             int[] WrappedWide(string wrappedSource) => wrappedAnchors
@@ -3583,7 +3590,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + " columns in the P10-68, P10-58 marker, P10-48 root and P10-48..P10-64 blocks (found: " + segmentsFound
                 + "): " + Figures(segmentWide) + " (expected 0/0/0/" + legacyWide.ToString(CultureInfo.InvariantCulture)
                 + "), planted: " + Figures(segmentPlanted) + " (expected one more each); the wrapped"
-                + " P10-70/P10-72/P10-78 statements (found: " + wrappedFound + ") read " + Figures(wrappedRead)
+                + " P10-70/P10-72/P10-76/P10-78 statements (found: " + wrappedFound + ") read " + Figures(wrappedRead)
                 + " lines (expected "
                 + Figures(wrappedLines) + "), over 130 columns: " + Figures(wrappedWide) + " (expected 0 each), a planted"
                 + " wide line counted in its own statement only: " + string.Join("/", wrappedOwn) + "; their labels found "
@@ -3596,8 +3603,9 @@ internal static class RepeatedEnvelopeKeyTests
             // count and changes the digits.
             // P10-114: re-pin rule: a change to that region's wide lines (one wrapped, one added) fails the pin, and the
             // fix re-pins it: legacyPieces takes the digits the FAIL line prints and legacyWide their sum. A piece with
-            // more than 9 wide lines writes '+', which the sum reads as -5, so the sum pin fails there whatever the
-            // re-pin (planted: ten wide lines in one piece); such a piece is wrapped below ten lines first.
+            // more than 9 wide lines writes '+', which the sum reads as 10 (P10-116; it read minus five before): a piece
+            // of ten reads its real width, a wider one reads short and fails the sum pin whatever the re-pin (planted:
+            // ten wide lines added to a piece holding one); such a piece is wrapped below eleven lines first.
             // P10-112: StaleNames reads a prose line opening "// P10-NN", a space and a letter, with no colon after it,
             // as text, so the run goes on. Planted in a keyed run: the real P10-64 line of the P10-70 guard-scope
             // comment and a P10-80 line, each followed by a name that is then read. A line opening that way with a
@@ -3606,7 +3614,8 @@ internal static class RepeatedEnvelopeKeyTests
             // would open after code is not read (planted: a name after it unread, read once a colon follows the key).
             // P10-112: the P10-78 independent statement is wrapped and pinned with the P10-110 wrapped statements (no
             // line over 130 columns, a planted wide line counted there only, its label one literal, a split label
-            // planted with the other labels unaffected); the P10-108 exception list holds the other three.
+            // planted with the other labels unaffected). Since P10-116 the P10-108
+            // exception list holds the P10-70 guard-scope statement alone.
             string WidePieces(string piecesSource)
             {
                 var pieceDigits = new System.Text.StringBuilder();
@@ -3626,7 +3635,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + "011000101000100000000000011001010140002001112001200000000000000000000000012000001002"
                 + "0000011110400003403000101100101150";
             var livePieces = WidePieces(ownSource);
-            var pieceSum = livePieces.Sum(pieceDigit => pieceDigit - '0');
+            var pieceSum = PieceSum(livePieces);
             var movedLine = Segment(ownSource, segmentEnds[3].Item1, segmentEnds[3].Item2).Split('\n')
                 .FirstOrDefault(legacyLine => legacyLine.TrimEnd('\r').Length > 130
                     && !legacyLine.TrimStart().StartsWith("//", StringComparison.Ordinal)
@@ -3663,7 +3672,8 @@ internal static class RepeatedEnvelopeKeyTests
                 + (wrappedWide[^1] == 0 && wrappedOwn[^1] && labelSplits[^1]) + " (expected True)");
             // P10-114: the P10-70 hole statement is wrapped and pinned with the P10-110 wrapped statements (no line over
             // 130 columns, a planted wide line counted there only, its label one literal and a split label planted with
-            // the other labels unaffected); the P10-108 exception list holds the guard-scope and floor-and-walker ones.
+            // the other labels unaffected); the P10-108 exception list then held the guard-scope and floor-and-walker
+            // ones (P10-116 wrapped the second).
             // P10-114: a colon-less key opening a word is pinned as text (stated in the P10-112 comment), the re-pin
             // rule and the '+' digit are stated there, and a '+' piece is planted (its place and short sum pinned).
             // P10-114: the P10-110 comment lines after its P10-48 prose line (text since P10-112) are read by
@@ -3678,14 +3688,14 @@ internal static class RepeatedEnvelopeKeyTests
             var keyedStale = StaleNames(KeylessPlant("// P10-112: the " + "planted key"));
             var keylessStated = Phrase("would open after code " + "is not read") == 1;
             var repinStated = Phrase("legacyPieces takes the digits " + "the FAIL line prints") == 1
-                && Phrase("which the sum reads " + "as -5") == 1;
+                && Phrase("which the sum reads " + "as 10") == 1;
             var plusPieces = WidePieces(AfterFirstLine(ownSource, pieceTarget,
                 string.Join("\n", Enumerable.Repeat(widePlantLine, 10))));
             var plusAt = plusPieces.IndexOf('+', StringComparison.Ordinal);
-            var plusSum = plusPieces.Sum(plusDigit => plusDigit - '0');
+            var plusSum = PieceSum(plusPieces);
             var plusFound = plusAt >= 0 && plusAt < livePieces.Length && plusPieces.Length == livePieces.Length
                 && plusPieces.Count(plusDigit => plusDigit == '+') == 1
-                && plusSum == pieceSum - (livePieces[plusAt] - '0') - 5 && plusSum != legacyWide;
+                && plusSum == pieceSum - (livePieces[plusAt] - '0') + 10 && plusSum != legacyWide;
             var proseAnchor110 = "listed exceptions by their pinned " + "count (legacyWide";
             var proseLine110 = "// P10-48 L4 comment " + "to that P10-68 comment";
             var proseRead110 = StaleNames(ownSource.Replace(proseAnchor110, proseAnchor110 + multiPlanted,
