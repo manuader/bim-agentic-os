@@ -1237,6 +1237,7 @@ internal static class InternalErrorDelegationTests
             // P3-82: P3-80 ran red 47676102001 and green 47677726328 (the CI runs of its red and green commits).
             // P3-84: P3-82 ran red 47752841365 and green 47755136381 (the CI runs of its red and green commits).
             // P3-86: P3-84 ran red 47888168398 and green 47891781953 (the CI runs of its red and green commits).
+            // P3-88: P3-86 ran red 47998079516 and green 48000788713 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1481,7 +1482,9 @@ internal static class InternalErrorDelegationTests
             static string[] NamedLimits(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
-                var comments = missing.Length > 0 ? "" : string.Join("\n", lines[start..end].Select(l =>
+                if (missing.Length > 0)
+                    return new[] { missing };
+                var comments = string.Join("\n", lines[start..end].Select(l =>
                     l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? l.TrimStart()[2..] : "\0"));
                 return System.Text.RegularExpressions.Regex.Matches(comments, @"\bnamed\s+limit\s+(\w+)",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value)
