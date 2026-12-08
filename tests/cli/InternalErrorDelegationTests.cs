@@ -1237,6 +1237,7 @@ internal static class InternalErrorDelegationTests
             // P3-82: P3-80 ran red 47676102001 and green 47677726328 (the CI runs of its red and green commits).
             // P3-84: P3-82 ran red 47752841365 and green 47755136381 (the CI runs of its red and green commits).
             // P3-86: P3-84 ran red 47888168398 and green 47891781953 (the CI runs of its red and green commits).
+            // P3-88: P3-86 ran red 47998079516 and green 48000788713 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1352,6 +1353,7 @@ internal static class InternalErrorDelegationTests
             const string RunsNote80 = "// P3-82: P3-80 ran red 47676102001 and green 47677726328";
             const string RunsNote82 = "// P3-84: P3-82 ran red 47752841365 and green 47755136381";
             const string RunsNote84 = "// P3-86: P3-84 ran red 47888168398 and green 47891781953";
+            const string RunsNote86 = "// P3-88: P3-86 ran red 47998079516 and green 48000788713";
             static bool RunsCited(string[] lines, string note)
             {
                 var start = SectionBounds(lines, SectionStartMarker, SectionEndMarker).Start;
@@ -1377,7 +1379,11 @@ internal static class InternalErrorDelegationTests
                 "P3-29 seam hygiene: the P3-29 notes cite P3-84's red run 47888168398 and green run 47891781953 (["
                     + RunsNote84 + "])",
                 AnchorInSection(fileLines, RunsNote84).ToString(CultureInfo.InvariantCulture));
-            foreach (var citedNote in new[] { RunsNote, RunsNote78, RunsNote80, RunsNote82, RunsNote84 })
+            Check(RunsCited(fileLines, RunsNote86),
+                "P3-29 seam hygiene: the P3-29 notes cite P3-86's red run 47998079516 and green run 48000788713 (["
+                    + RunsNote86 + "])",
+                AnchorInSection(fileLines, RunsNote86).ToString(CultureInfo.InvariantCulture));
+            foreach (var citedNote in new[] { RunsNote, RunsNote78, RunsNote80, RunsNote82, RunsNote84, RunsNote86 })
             {
                 var uncited = fileLines.Where(l => !AtMarker(l, citedNote)).ToArray();
                 Check(uncited.Length == fileLines.Length - 1 && !RunsCited(uncited, citedNote),
@@ -1455,9 +1461,16 @@ internal static class InternalErrorDelegationTests
             // comment lines is read, and a listed name no comment states is reported (self-tests here); the list's length
             // is NamedLimits' count of distinct names. Named limit FullLineComments: a limit named in a trailing comment
             // after code on its line is not read (self-test here).
+            // P3-88: a line of code or a blank line between two comment lines splits them (each becomes a stop that no
+            // whitespace in the phrase matches), so a phrase broken by either is not read, and so is one whose second
+            // line opens with a note tag (P3-901: ...) (self-tests here). NamedLimits reports a missing section marker
+            // itself, as UnlistedLimits does (self-tests here). Named limit AdjacentCommentJoin: the join reaches any
+            // two adjacent full-line comments, so a comment whose last word is 'named' and the untagged comment line
+            // right below it, opening with 'limit X', are read as one phrase naming X even when they were written as
+            // separate comments (self-test here); one wrap self-test sits at the section's end, not at its start.
             var statedLimits = new[] { "AnnotationCap", "SplitCallText", "CliInvocationKeys", "WholeNoteSplitCallText",
                 "RunsLineStart", "ExactStalePhrase", "BracketedBraces", "PlainLiteralPieces", "LeadingInnerCommute",
-                "StarOperand", "FullLineComments" };
+                "StarOperand", "FullLineComments", "AdjacentCommentJoin" };
             static string[] UnlistedLimits(string[] lines, string[] listed)
             {
                 var missing = SectionBounds(lines, SectionStartMarker, SectionEndMarker).Missing;
@@ -1469,7 +1482,9 @@ internal static class InternalErrorDelegationTests
             static string[] NamedLimits(string[] lines)
             {
                 var (start, end, missing) = SectionBounds(lines, SectionStartMarker, SectionEndMarker);
-                var comments = missing.Length > 0 ? "" : string.Join("\n", lines[start..end].Select(l =>
+                if (missing.Length > 0)
+                    return new[] { missing };
+                var comments = string.Join("\n", lines[start..end].Select(l =>
                     l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? l.TrimStart()[2..] : "\0"));
                 return System.Text.RegularExpressions.Regex.Matches(comments, @"\bnamed\s+limit\s+(\w+)",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value)
@@ -1509,21 +1524,75 @@ internal static class InternalErrorDelegationTests
                     + "stated limit)",
                 string.Join(", ", trailingLimit));
             selfTests++;
-            foreach (var (wrapFirst, wrapSecond) in new[]
+            // P3-88: LinesPlantedAt plants lines (indented, a blank one left empty) before line index 'at' of this file.
+            string[] LinesPlantedAt(int at, params string[] planted) => sectionStart < 0 || sectionEnd < 0 ? fileLines
+                : fileLines.Take(at).Concat(planted.Select(p => p.Length == 0 ? p : "        " + p))
+                    .Concat(fileLines.Skip(at)).ToArray();
+            foreach (var (wrapFirst, wrapSecond, wrapAt, wrapWhere) in new[]
             {
-                ("// P3-900: a limit wrapped after its first word, named", "// limit WrappedLimit: read across the break."),
-                ("// P3-900: a limit wrapped after its second word, named limit", "// WrappedLimit: read across the break."),
+                ("// P3-900: a limit wrapped after its first word, named", "// limit WrappedLimit: read across the break.",
+                    sectionStart + 1, "after the start marker"),
+                ("// P3-900: a limit wrapped after its second word, named limit", "// WrappedLimit: read across the break.",
+                    sectionStart + 1, "after the start marker"),
+                ("// P3-900: a limit wrapped after its first word, named", "// limit WrappedLimit: read across the break.",
+                    sectionEnd, "just above the end marker"),
             })
             {
-                var wrappedCopy = sectionStart < 0 ? fileLines : fileLines.Take(sectionStart + 1)
-                    .Concat(new[] { "        " + wrapFirst, "        " + wrapSecond })
-                    .Concat(fileLines.Skip(sectionStart + 1)).ToArray();
+                var wrappedCopy = LinesPlantedAt(wrapAt, wrapFirst, wrapSecond);
                 var wrappedLimit = UnlistedLimits(wrappedCopy, statedLimits);
                 Check(sectionStart >= 0 && wrappedCopy.Length == fileLines.Length + 2
                         && wrappedLimit.SequenceEqual(new[] { "WrappedLimit" }),
                     "P3-29 seam hygiene self-test: the stated-limits check reports [WrappedLimit], its phrase wrapped "
-                        + "over two comment lines planted in the section ([" + wrapFirst + "] then [" + wrapSecond + "])",
+                        + "over two comment lines planted in the section " + wrapWhere + " ([" + wrapFirst + "] then ["
+                        + wrapSecond + "])",
                     string.Join(", ", wrappedLimit));
+                selfTests++;
+            }
+            foreach (var (splitLines, splitLimit, why) in new[]
+            {
+                (new[] { "// P3-900: a limit broken by code, named", "var planted = 0;",
+                    "// limit CodeBrokenLimit: not read." },
+                    "CodeBrokenLimit", "a line of code between its comment lines splits them"),
+                (new[] { "// P3-900: a limit split by a blank line, named", "", "// limit BlankSplitLimit: not read." },
+                    "BlankSplitLimit", "a blank line between its comment lines splits them"),
+                (new[] { "// P3-900: a note whose last word is named", "// P3-901: limit TaggedLimit: a new note." },
+                    "TaggedLimit", "the note tag opening the second line stands between the two words"),
+            })
+            {
+                var splitCopy = LinesPlantedAt(sectionStart + 1, splitLines);
+                var splitRead = UnlistedLimits(splitCopy, statedLimits);
+                Check(sectionStart >= 0 && splitCopy.Length == fileLines.Length + splitLines.Length
+                        && splitRead.SequenceEqual(unlistedLimits)
+                        && !NamedLimits(splitCopy).Contains(splitLimit, StringComparer.Ordinal),
+                    "P3-29 seam hygiene self-test: the stated-limits check does not read [" + splitLimit + "] on a copy of "
+                        + "this file with its phrase planted in the section over ["
+                        + string.Join("] then [", splitLines) + "] (" + why + ")",
+                    string.Join(", ", splitRead));
+                selfTests++;
+            }
+            var adjacentCopy = LinesPlantedAt(sectionEnd, "// P3-900: a comment written on its own, last word named",
+                "// limit AdjacentLimit: another comment, read with the line above.");
+            var adjacentRead = UnlistedLimits(adjacentCopy, statedLimits);
+            Check(sectionStart >= 0 && adjacentCopy.Length == fileLines.Length + 2
+                    && adjacentRead.SequenceEqual(new[] { "AdjacentLimit" }),
+                "P3-29 seam hygiene self-test: named limit AdjacentCommentJoin: the stated-limits check reports "
+                    + "[AdjacentLimit] from two adjacent comment lines written as separate comments, the first ending in "
+                    + "[named], the second untagged and opening with [limit AdjacentLimit] (the stated limit)",
+                string.Join(", ", adjacentRead));
+            selfTests++;
+            foreach (var (sectionMarker, renamedMarker, missingMarker) in new[]
+            {
+                (SectionStartMarker, "// P3-29: SeamHygiene for the Action seams",
+                    "start marker [" + SectionStartMarker + "] not found"),
+                (SectionEndMarker, "// 2g. MCP audit_verify", endMissing),
+            })
+            {
+                var markerNamed = NamedLimits(fileLines
+                    .Select(l => l.Replace(sectionMarker, renamedMarker, StringComparison.Ordinal)).ToArray());
+                Check(markerNamed.SequenceEqual(new[] { missingMarker }),
+                    "P3-29 seam hygiene self-test: NamedLimits on a copy of this file with [" + sectionMarker
+                        + "] renamed to [" + renamedMarker + "] reports [" + missingMarker + "] itself",
+                    string.Join(", ", markerNamed));
                 selfTests++;
             }
             Check(plantedByRow.All(r => r.Labels.Length <= AnnotationCap) && plantedByRow.Max(r => r.Labels.Length) == 8,
@@ -1618,6 +1687,8 @@ internal static class InternalErrorDelegationTests
             // P3-82: plus 1 runs-note, 2 reworded runs-note, 2 stale-comment and 1 same-line second-tag self-tests: 1272.
             // P3-84: plus 1 runs-note, 1 id-only runs-note, 2 reworded stale-line and 1 unlisted-limit self-tests: 1277.
             // P3-86: plus 1 runs-note, 1 listed-only limit, 1 trailing-comment limit and 2 wrapped-phrase self-tests: 1282.
+            // P3-88: plus 1 runs-note, 1 end-of-section wrapped-phrase, 3 split-phrase (code, blank, tagged), 1
+            // AdjacentCommentJoin limit and 2 missing-marker NamedLimits self-tests: 1290.
             // P3-43: HeaderStart spans a for (;;) / using (...) header from its keyword (the ';' and the object creation
             // inside the parentheses do not split it). P3-47: named limit BracketedBraces: a '}' inside brackets outside any
             // parentheses (a collection expression holding a block lambda in a field initializer) still splits the header
@@ -1746,7 +1817,7 @@ internal static class InternalErrorDelegationTests
             }
             Check(selfTests == 9 * (8 + 8 + 14 + 27 + 21 + 7 + 16 + 8 + 8 + 6) + 2 * (16 + 1) + 2 * (16 + 2) + 3 + 6 + 2 + 1 + 2 + 2 + 2 + 2 + 6 + 6 + 2 + 3 + 1 + 2 + 2 + 2 + 2 + 1 + 2 + 4 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1
                     + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1 + 1 + 2 + 1 + 1 + 2 + 1 + 2 + 2 + 1 + 1 + 1 + 2 + 1
-                    + 1 + 1 + 1 + 2 && selfTests == 1282,
+                    + 1 + 1 + 1 + 2 + 1 + 1 + 3 + 1 + 2 && selfTests == 1290,
                 "P3-29 seam hygiene: every self-test ran", selfTests.ToString(CultureInfo.InvariantCulture));
             // P3-61: the CliInvocationKeys comment states every self-tested limit (none left untested, the column-0
             // continuation counted) and the count note above states this count. P3-63: the comment is read from its one
