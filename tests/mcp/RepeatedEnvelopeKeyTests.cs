@@ -2410,12 +2410,19 @@ internal static class RepeatedEnvelopeKeyTests
             var holeNamedOk = holeNamed.Count == 4 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"{F(\"", StringComparison.Ordinal)) == 2
                 && holeNamed.Count(entry => entry.EndsWith(" => HoleCut $\"}} {F(\"", StringComparison.Ordinal)) == 2 && ownDeclaration.HoleCut is null;
             var holeOk = holeWrong.Count == 0 && holeNamedOk && nonCSharpOk;
-            selfTest.Add((holeOk ? "ok" : "FAIL") + " P10-70 HoleCut reads interpolated braces by the C# rules (" + holePins.Length.ToString(CultureInfo.InvariantCulture)
-                + " planted literals: an escaped {{ alone, an escaped }} before a cut hole, a $$ raw {{x}} hole and single { text, a raw hole holding a quote, a char brace in a hole, a verbatim cut hole, a {{{ run"
-                + "; P10-72: a lone } outside a hole before a cut and alone, $$ runs longer than n opening and closing (alone and before a cut), a single-$ raw cut hole and quote in a hole, a verbatim \"\" in a hole; P10-74: $$ runs of 2n opening and closing, a single-$ raw {{ as text; P10-76: $$ opening and closing runs of 5 (alone and before a cut); labelled not C#: "
-                + nonCSharpPins.Count.ToString(CultureInfo.InvariantCulture) + " pins, expected 11 (" + string.Join(" ; ", nonCSharpPins) + "); wrong: "
-                + string.Join(" ; ", holeWrong) + "); a HoleCut fail-closed is reported by name on " + holeNamed.Count.ToString(CultureInfo.InvariantCulture)
-                + " planted snippets (expected 4): " + string.Join(" ; ", holeNamed) + "; this file: " + (ownDeclaration.HoleCut ?? "none") + ")");
+            selfTest.Add((holeOk ? "ok" : "FAIL") + " P10-70 HoleCut reads interpolated braces by the C# rules ("
+                + holePins.Length.ToString(CultureInfo.InvariantCulture)
+                + " planted literals: an escaped {{ alone, an escaped }} before a cut hole, a $$ raw {{x}} hole and single"
+                + " { text, a raw hole holding a quote, a char brace in a hole, a verbatim cut hole, a {{{ run"
+                + "; P10-72: a lone } outside a hole before a cut and alone, $$ runs longer than n opening and closing"
+                + " (alone and before a cut), a single-$ raw cut hole and quote in a hole, a verbatim \"\" in a hole;"
+                + " P10-74: $$ runs of 2n opening and closing, a single-$ raw {{ as text; P10-76: $$ opening and closing"
+                + " runs of 5 (alone and before a cut); labelled not C#: "
+                + nonCSharpPins.Count.ToString(CultureInfo.InvariantCulture) + " pins, expected 11 ("
+                + string.Join(" ; ", nonCSharpPins) + "); wrong: " + string.Join(" ; ", holeWrong)
+                + "); a HoleCut fail-closed is reported by name on "
+                + holeNamed.Count.ToString(CultureInfo.InvariantCulture) + " planted snippets (expected 4): "
+                + string.Join(" ; ", holeNamed) + "; this file: " + (ownDeclaration.HoleCut ?? "none") + ")");
             // P10-70: the literal guard covers the bare Start( pattern where the counter reads it (a source with a using
             // static of Process: a literal holding Start( is caught and counted), not elsewhere (no using static: neither
             // caught nor counted, as in this file, whose literal pieces hold Start( but whose code does not import Process
@@ -3412,7 +3419,8 @@ internal static class RepeatedEnvelopeKeyTests
             // statements listed below keep their lines over 130 columns as exceptions, each statement's count pinned
             // (exceptionWide), so a new wide line there fails (planted: one more in the P10-70 guard-scope statement);
             // P10-110 wrapped the P10-72 floor and pieces and the P10-78 unterminated, body and loops statements, and
-            // P10-112 the P10-78 independent statement (the list now holds the P10-70 and P10-76 statements).
+            // P10-112 the P10-78 independent statement and P10-114 the P10-70 hole statement (the list now holds the
+            // P10-70 guard-scope and P10-76 floor-and-walker statements).
             // P10-108: stated: StatementLines ends a statement at its first line ending in ");", so a middle line ending
             // that way (a lambda block's own statement, say) ends the read early and the lines after it are not read.
             // Planted and pinned: a middle line ending in ");" before a 131-column line reads two lines, none wide.
@@ -3434,17 +3442,16 @@ internal static class RepeatedEnvelopeKeyTests
             var regionPlanted = RegionWide(AfterFirstLine(ownSource, "var p1084Ok = " + "loopPlants", widePlantLine));
             var exceptionAnchors = new[]
             {
-                "selfTest.Add((hole" + "Ok ?", "selfTest.Add((guard" + "ScopeOk ?",
-                "selfTest.Add((p" + "iecesFloorOk && walkerOk ?",
+                "selfTest.Add((guard" + "ScopeOk ?", "selfTest.Add((p" + "iecesFloorOk && walkerOk ?",
             };
-            var exceptionWide = new[] { 6, 9, 6 };
+            var exceptionWide = new[] { 9, 6 };
             int[] WideExceptions(string exceptionSource) => exceptionAnchors
                 .Select(exceptionAnchor => StatementLines(exceptionSource, exceptionAnchor)
                     .Count(exceptionLine => exceptionLine.Length > 130))
                 .ToArray();
             var exceptionsFound = exceptionAnchors.All(exceptionAnchor => Occurrences(ownSource, exceptionAnchor) == 1);
             var exceptionCounts = WideExceptions(ownSource);
-            var exceptionMoved = WideExceptions(AfterFirstLine(ownSource, exceptionAnchors[1], widePlantLine))
+            var exceptionMoved = WideExceptions(AfterFirstLine(ownSource, exceptionAnchors[0], widePlantLine))
                 .Select((movedWide, movedIndex) => movedWide - exceptionCounts[movedIndex]).ToArray();
             var endLine = new string(' ', 16) + "+ Note(() => { Log(1);";
             var endSource = AfterFirstLine(AfterFirstLine(ownSource, wideAnchor86, widePlantLine), wideAnchor86, endLine);
@@ -3459,7 +3466,7 @@ internal static class RepeatedEnvelopeKeyTests
             var p10108Ok = widePlantLine.Length == 131 && plantedWidth == 131 && plantedGrown
                 && narrowMoved.All(narrowCount => narrowCount == 0) && regionFound && regionWide == 0
                 && regionPlanted == regionWide + 1 && exceptionsFound && exceptionCounts.SequenceEqual(exceptionWide)
-                && exceptionMoved.SequenceEqual(new[] { 0, 1, 0 }) && endRead.Count == 2
+                && exceptionMoved.SequenceEqual(new[] { 1, 0 }) && endRead.Count == 2
                 && endRead[^1] == endLine && endWide == 0 && endStated && keyFormsRead && realStale.Count == 0;
             selfTest.Add((p10108Ok ? "ok" : "FAIL") + " P10-108 the planted P10-86 line: "
                 + widePlantLine.Length.ToString(CultureInfo.InvariantCulture) + " columns, the widest line read with it: "
@@ -3475,7 +3482,7 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join("/", exceptionWide.Select(listedWide => listedWide.ToString(CultureInfo.InvariantCulture)))
                 + "), moved by a planted P10-70 line: "
                 + string.Join("/", exceptionMoved.Select(movedCount => movedCount.ToString(CultureInfo.InvariantCulture)))
-                + " (expected 0/1/0); a middle line ending in \");\" ends the read at line "
+                + " (expected 1/0); a middle line ending in \");\" ends the read at line "
                 + endRead.Count.ToString(CultureInfo.InvariantCulture) + " (expected 2) with "
                 + endWide.ToString(CultureInfo.InvariantCulture) + " wide (expected 0, stated: " + endStated + ");"
                 + " keys written P10-NN- and P10-NN. read: " + string.Join(" | ", keyFormStale.Select(keyFound
@@ -3526,15 +3533,17 @@ internal static class RepeatedEnvelopeKeyTests
             var wrappedAnchors = new[]
             {
                 "selfTest.Add((unterminated" + "Ok ?", "selfTest.Add((floor" + "Ok ?", "selfTest.Add((pieces" + "Ok ?",
-                "selfTest.Add((body" + "Ok ?", "selfTest.Add((loops" + "Ok ?", "selfTest.Add((independent" + "Ok ?",
+                "selfTest.Add((body" + "Ok ?", "selfTest.Add((loops" + "Ok ?", "selfTest.Add((hole" + "Ok ?",
+                "selfTest.Add((independent" + "Ok ?",
             };
-            var wrappedLines = new[] { 4, 4, 6, 4, 5, 11 };
+            var wrappedLines = new[] { 4, 4, 6, 4, 5, 13, 11 };
             var wrappedLabels = new[]
             {
                 " P10-78 the NonCSharp label " + "covers the brace rules only;",
                 " P10-72 the real-file floor " + "is one shared",
                 " P10-72 the guard copy catches " + "every literal piece", " P10-78 MethodBody finds a method " + "end without",
-                " P10-78 the remaining literal " + "loops:", " P10-78 a walker-independent " + "count: bare Start",
+                " P10-78 the remaining literal " + "loops:", " P10-70 HoleCut reads interpolated " + "braces by the C# rules (",
+                " P10-78 a walker-independent " + "count: bare Start",
             };
             int[] WrappedWide(string wrappedSource) => wrappedAnchors
                 .Select(wrappedAnchor => StatementLines(wrappedSource, wrappedAnchor)
@@ -3573,8 +3582,9 @@ internal static class RepeatedEnvelopeKeyTests
                 + "); lines over 130"
                 + " columns in the P10-68, P10-58 marker, P10-48 root and P10-48..P10-64 blocks (found: " + segmentsFound
                 + "): " + Figures(segmentWide) + " (expected 0/0/0/" + legacyWide.ToString(CultureInfo.InvariantCulture)
-                + "), planted: " + Figures(segmentPlanted) + " (expected one more each); the wrapped P10-72/P10-78"
-                + " statements (found: " + wrappedFound + ") read " + Figures(wrappedRead) + " lines (expected "
+                + "), planted: " + Figures(segmentPlanted) + " (expected one more each); the wrapped"
+                + " P10-70/P10-72/P10-78 statements (found: " + wrappedFound + ") read " + Figures(wrappedRead)
+                + " lines (expected "
                 + Figures(wrappedLines) + "), over 130 columns: " + Figures(wrappedWide) + " (expected 0 each), a planted"
                 + " wide line counted in its own statement only: " + string.Join("/", wrappedOwn) + "; their labels found "
                 + Figures(labelCounts) + " time(s) (expected 1 each), a split label alone lost: "
@@ -3584,10 +3594,16 @@ internal static class RepeatedEnvelopeKeyTests
             // and writes one digit per piece, its count of lines over 130 columns (pinned as legacyPieces, the digits
             // summing to legacyWide). Planted: a wide line moved from its statement into a later one keeps the region
             // count and changes the digits.
+            // P10-114: re-pin rule: a change to that region's wide lines (one wrapped, one added) fails the pin, and the
+            // fix re-pins it: legacyPieces takes the digits the FAIL line prints and legacyWide their sum. A piece with
+            // more than 9 wide lines writes '+', which the sum reads as -5, so the sum pin fails there whatever the
+            // re-pin (planted: ten wide lines in one piece); such a piece is wrapped below ten lines first.
             // P10-112: StaleNames reads a prose line opening "// P10-NN", a space and a letter, with no colon after it,
             // as text, so the run goes on. Planted in a keyed run: the real P10-64 line of the P10-70 guard-scope
             // comment and a P10-80 line, each followed by a name that is then read. A line opening that way with a
             // colon after it is still a key (planted: no name read after it).
+            // P10-114: stated: a key written that way, with no colon ("// P10-112 the ..."), is text too, so a run it
+            // would open after code is not read (planted: a name after it unread, read once a colon follows the key).
             // P10-112: the P10-78 independent statement is wrapped and pinned with the P10-110 wrapped statements (no
             // line over 130 columns, a planted wide line counted there only, its label one literal, a split label
             // planted with the other labels unaffected); the P10-108 exception list holds the other three.
@@ -3645,6 +3661,52 @@ internal static class RepeatedEnvelopeKeyTests
                 + string.Join(", ", spaceStale) + " (expected " + multiName + "), after one with a colon: "
                 + string.Join(", ", colonProseStale) + " (expected none); the P10-78 independent statement wrapped: "
                 + (wrappedWide[^1] == 0 && wrappedOwn[^1] && labelSplits[^1]) + " (expected True)");
+            // P10-114: the P10-70 hole statement is wrapped and pinned with the P10-110 wrapped statements (no line over
+            // 130 columns, a planted wide line counted there only, its label one literal and a split label planted with
+            // the other labels unaffected); the P10-108 exception list holds the guard-scope and floor-and-walker ones.
+            // P10-114: a colon-less key opening a word is pinned as text (stated in the P10-112 comment), the re-pin
+            // rule and the '+' digit are stated there, and a '+' piece is planted (its place and short sum pinned).
+            // P10-114: the P10-110 comment lines after its P10-48 prose line (text since P10-112) are read by
+            // StaleNames: planted, a name there is read; with a colon after that P10-48 key the run ends there.
+            var holeAt = Array.IndexOf(wrappedAnchors, "selfTest.Add((hole" + "Ok ?");
+            var holeWrapped = holeAt >= 0 && wrappedRead[holeAt] == wrappedLines[holeAt] && wrappedWide[holeAt] == 0
+                && wrappedOwn[holeAt] && labelCounts[holeAt] == 1 && labelSplits[holeAt]
+                && !exceptionAnchors.Contains(wrappedAnchors[holeAt]) && exceptionCounts.SequenceEqual(exceptionWide);
+            string KeylessPlant(string keylessLine) => ownSource.Replace(colonAnchor, keylessLine + "\n            //"
+                + multiPlanted + "\n            " + colonAnchor, StringComparison.Ordinal);
+            var keylessStale = StaleNames(KeylessPlant("// P10-112 the " + "planted key"));
+            var keyedStale = StaleNames(KeylessPlant("// P10-112: the " + "planted key"));
+            var keylessStated = Phrase("would open after code " + "is not read") == 1;
+            var repinStated = Phrase("legacyPieces takes the digits " + "the FAIL line prints") == 1
+                && Phrase("which the sum reads " + "as -5") == 1;
+            var plusPieces = WidePieces(AfterFirstLine(ownSource, pieceTarget,
+                string.Join("\n", Enumerable.Repeat(widePlantLine, 10))));
+            var plusAt = plusPieces.IndexOf('+', StringComparison.Ordinal);
+            var plusSum = plusPieces.Sum(plusDigit => plusDigit - '0');
+            var plusFound = plusAt >= 0 && plusAt < livePieces.Length && plusPieces.Length == livePieces.Length
+                && plusPieces.Count(plusDigit => plusDigit == '+') == 1
+                && plusSum == pieceSum - (livePieces[plusAt] - '0') - 5 && plusSum != legacyWide;
+            var proseAnchor110 = "listed exceptions by their pinned " + "count (legacyWide";
+            var proseLine110 = "// P10-48 L4 comment " + "to that P10-68 comment";
+            var proseRead110 = StaleNames(ownSource.Replace(proseAnchor110, proseAnchor110 + multiPlanted,
+                StringComparison.Ordinal));
+            var proseKeyed110 = StaleNames(ownSource.Replace(proseAnchor110, proseAnchor110 + multiPlanted,
+                StringComparison.Ordinal).Replace(proseLine110, "// P10-48: L4 comment " + "to that P10-68 comment",
+                StringComparison.Ordinal));
+            var p10114Ok = holeWrapped && keylessStale.Count == 0 && keyedStale.SequenceEqual(new[] { multiName })
+                && keylessStated && repinStated && plusFound && Occurrences(ownSource, proseAnchor110) == 1
+                && Occurrences(ownSource, proseLine110) == 1 && proseRead110.SequenceEqual(new[] { multiName })
+                && proseKeyed110.Count == 0 && realStale.Count == 0;
+            selfTest.Add((p10114Ok ? "ok" : "FAIL") + " P10-114 the P10-70 hole statement wrapped (at "
+                + holeAt.ToString(CultureInfo.InvariantCulture) + "): " + holeWrapped + " (expected True, exceptions now "
+                + Figures(exceptionCounts) + "); a stale name after a colon-less P10-112 key opening a word: "
+                + string.Join(", ", keylessStale) + " (expected none, stated: " + keylessStated + "), with a colon: "
+                + string.Join(", ", keyedStale) + " (expected " + multiName + "); the re-pin rule and '+' stated: "
+                + repinStated + ", a piece with 10 wide lines planted: " + plusPieces + " ('+' at "
+                + plusAt.ToString(CultureInfo.InvariantCulture) + ", sum " + plusSum.ToString(CultureInfo.InvariantCulture)
+                + ", as expected: " + plusFound + "); a stale name in the P10-110 comment after its P10-48 prose line: "
+                + string.Join(", ", proseRead110) + " (expected " + multiName + "), with a colon after that key: "
+                + string.Join(", ", proseKeyed110) + " (expected none)");
             var p1080Ok = naiveOwnDiffers && hoistedOk && secondOk && oneFloorGate && abstractOk;
             selfTest.Add((p1080Ok ? "ok" : "FAIL") + " P10-80 the naive-end walker on this file: "
                 + ownNaive.ToString(CultureInfo.InvariantCulture) + " bare Start calls, regex "
@@ -3695,7 +3757,7 @@ internal static class RepeatedEnvelopeKeyTests
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok
                     && p1090Ok && p1092Ok
                     && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok
-                    && p10108Ok && p10110Ok && p10112Ok,
+                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok,
                 "P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a missing Release Bim.Cli.dll fails the "
                 + "precondition once and launches nothing; a planted send fails its parity case (L2 only launched, stderr "
                 + "listed); a missing timeout-child Bim.Mcp.dll is one named precondition failure; Cli kills a child at its "
@@ -3778,7 +3840,10 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (split planted)"
                 + "; P10-112: the P10-48..P10-64 wide lines pinned per statement (a moved wide line planted), a prose"
                 + " line opening P10-NN and a word with no colon read as text by StaleNames (the real P10-64 line and a"
-                + " P10-80 line planted), the P10-78 independent statement wrapped out of the exception list | "
+                + " P10-80 line planted), the P10-78 independent statement wrapped out of the exception list"
+                + "; P10-114: the P10-70 hole statement wrapped out of the exception list, a colon-less key opening a"
+                + " word read as text (planted, stated), the legacyPieces re-pin rule stated and a '+' piece planted, the"
+                + " P10-110 comment lines after its P10-48 prose line read by StaleNames (planted) | "
                 + string.Join(" ; ", selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
