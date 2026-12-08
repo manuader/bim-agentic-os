@@ -441,15 +441,25 @@ internal static class StdoutFailureToolTests
     //      still not read): the empty quoted key '  "":' reads as empty and is not listed; a key with an escaped quote
     //      ('it''s' or "a\"b") ends at that quote, which no ':' follows, so it is not listed (the P5-65 read keeps
     //      both).
-    //      P5-71 (CI evidence of P5-69: P5-69 red 47725750958 and green 47727087035). P5-71: the next three widest
-    //      section-d lines outside the ranges are wrapped (the P5-45 width and collapse self-test messages and the
-    //      P5-43 oracle 19 message, 207, 206 and 202 columns), so that count is now 160 (pinned) and the P5-67 a
-    //      bound is lowered to the measured widest, 201. Collapsed's '/' mask is the sentinel U+0004 (stated beside
-    //      it): a U+0004 already in a text reads as '/' after the collapse (planted: a copy of the P5-61 b message
-    //      with U+0004 for its '/' still satisfies the pin); this file holds none (pinned). A core job written with
-    //      an escaped quoted key ("core":, which YAML reads as core) is listed as written, not as core: Reach
-    //      reds the reach as core and BlocksHolding names the as-written key for a plant under it (fails closed,
-    //      planted). The P5-45 a check also pins that Collapsed calls CommentWords (a planted bypass is flagged).
+    //      P5-71: the next three widest section-d lines outside the ranges are wrapped (the P5-45 width and collapse
+    //      self-test messages and the P5-43 oracle 19 message, 207, 206 and 202 columns), so that count is now 160 (pinned)
+    //      and the P5-67 a bound is lowered to the measured widest, 201. Collapsed's '/' mask is the sentinel U+0004 (stated
+    //      beside it): a U+0004 already in a text reads as '/' after the collapse (planted: a copy of the P5-61 b message
+    //      with U+0004 for its '/' still satisfies the pin); this file holds none (pinned). A core job written with an
+    //      escaped quoted key ("\u0063ore":, which YAML reads as core) is listed as written, not as core: Reach reds the
+    //      reach as core and BlocksHolding names the as-written key for a plant under it (fails closed, planted). The P5-45
+    //      a check also pins that Collapsed calls CommentWords (a planted bypass is flagged). CI evidence of P5-69: P5-69
+    //      red 47725750958 and green 47727087035.
+    //      P5-73: the next three widest section-d lines outside the ranges are wrapped (the P5-43 P5-39-header message, the
+    //      P5-45 reach Contains and the HasSetting line in Reach, 201, 199 and 196 columns), and the P5-45 a message tail
+    //      (149), so that count is now 156 (pinned) and the P5-67 a bound is lowered to the measured widest, 195. This
+    //      supersedes the P5-71 sentinel statement: Collapsed uses an escaped mask ('/' as U+0004 's', a U+0004 as U+0004
+    //      'e', both undone after the call), so every text reads back as itself: the P5-71 a U+0004 copy is now flagged
+    //      (re-pinned; the P5-71 sentinel read is the mutant). JobKey still reads a double-quoted key's YAML escapes as
+    //      written (stated, so the escaped core key reds the reach as core); yamlEscapes true, the mutant, reads them (it
+    //      reads that key as core, planted). CollapsedCallsWords reads from Collapsed's declaration to the P561Pins one, so
+    //      that end marker must follow Collapsed (a planted reorder is flagged). CI evidence of P5-71: P5-71 red 47825406653
+    //      and green 47827324830.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -556,7 +566,8 @@ internal static class StdoutFailureToolTests
             var stale = "guarded write " + "drops the line";
             Check(p539.Length > 0 && !p539.Contains("drops the line", StringComparison.Ordinal) && p539.Contains("RunP5_41 pins the fallback", StringComparison.Ordinal)
                 && !here.Contains(stale, StringComparison.Ordinal),
-                "P5-43: neither the P5-39 header nor its PINNED AS MEASURED check text says Program.cs drops the line (P5-41 replaced it; the P5-39 header points to RunP5_41) | header " + Short(p539));
+                "P5-43: neither the P5-39 header nor its PINNED AS MEASURED check text says Program.cs drops the line"
+                + " (P5-41 replaced it; the P5-39 header points to RunP5_41) | header " + Short(p539));
             var cliPath = Path.Combine(root, "tests", "cli", "SkillListTests.cs");
             var cli = File.Exists(cliPath) ? File.ReadAllText(cliPath).ReplaceLineEndings("\n") : "";
             var headerLines = cli.Split('\n').TakeWhile(line => !line.StartsWith("internal static class SkillListTests", StringComparison.Ordinal)).ToArray();
@@ -586,7 +597,8 @@ internal static class StdoutFailureToolTests
             Check(Count(here, collapseToken) == 1 && helperAt >= 0 && collapseAt > helperAt && collapseAt < helperEnd
                 && CollapsedCallsWords(here) && bypassed.Length > 0 && !CollapsedCallsWords(bypassed),
                 "P5-45: this file collapses comment words in one place only, inside the class-level CommentWords helper, shared by section d's Collapsed (no ad-hoc copy) | collapses "
-                + Count(here, collapseToken).ToString(CultureInfo.InvariantCulture) + " helper at " + helperAt.ToString(CultureInfo.InvariantCulture)
+                + Count(here, collapseToken).ToString(CultureInfo.InvariantCulture) + " helper at "
+                + helperAt.ToString(CultureInfo.InvariantCulture)
                 + " / P5-71: Collapsed calls CommentWords: " + (CollapsedCallsWords(here) ? "yes" : "no") + ", "
                 + PlantLabel("bypass copy", bypassed) + ": " + (CollapsedCallsWords(bypassed) ? "calls" : "flagged"));
             const string Planted = "class Planted\n{\n    // Planted header (P5-45):   two  spaces\n\t//     indented   continuation\n///triple slash line\n"
@@ -627,7 +639,8 @@ internal static class StdoutFailureToolTests
                 + " from tests/mcp (cross-executable) and not by a tests/cli run alone | " + Short(cliHeader));
 
             // P5-45 d: the reach of section d, stated in the P5-41 header and read against the workflow.
-            Check(p541.Contains("section d runs only where tests/mcp runs whole, the core (ubuntu-latest) and core-windows (windows-latest) jobs through scripts/verify.ps1", StringComparison.Ordinal)
+            Check(p541.Contains("section d runs only where tests/mcp runs whole, the core (ubuntu-latest) and core-windows"
+                    + " (windows-latest) jobs through scripts/verify.ps1", StringComparison.Ordinal)
                 && p541.Contains("the macOS job (ifc-portable, macos-latest) runs tests/mcp with"
                     + " BIM_TEST_P3_38_SECTION=9 only (P3-38 section 9), so it measures no section d check",
                     StringComparison.Ordinal),
@@ -715,7 +728,9 @@ internal static class StdoutFailureToolTests
                 if (!coreRead.Contains("\n    runs-on: ubuntu-latest\n", StringComparison.Ordinal) || Count(coreRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core");
                 if (!windowsRead.Contains("\n    runs-on: windows-latest\n", StringComparison.Ordinal) || Count(windowsRead, "run: ./scripts/verify.ps1") != 1) wrong.Add("core-windows");
                 if (!portableRead.Contains("os: [windows-latest, macos-latest]", StringComparison.Ordinal) || Count(portableRead, "verify.ps1") != 0
-                    || !HasSetting(portableRead, "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=", tokenBoundary, firstToken) || Count(portableRead, McpRelease) != 1) wrong.Add("ifc-portable");
+                    || !HasSetting(portableRead, "BIM_TEST_P3_38_SECTION=9", "DOTNET_STARTUP_HOOKS=",
+                        tokenBoundary, firstToken)
+                    || Count(portableRead, McpRelease) != 1) wrong.Add("ifc-portable");
                 return string.Join(", ", wrong);
             }
             Check(ci.Length > 0 && Reach(ci).Length == 0
@@ -1091,16 +1106,21 @@ internal static class StdoutFailureToolTests
             // ('...' or "...") is read to its next same quote (YAML escapes are not read, stated), so a ' #' or a space
             // inside it is part of the key; the quote is followed by ':' and, optionally, whitespace and a comment.
             // quoteAware false is the self-test mutant, the P5-65 read (a comment stripped from the first ' #').
+            // P5-73: a double-quoted key's YAML escapes are still read as written (stated); yamlEscapes true, the
+            // self-test mutant, reads them (an escaped quote does not end the key; Regex.Unescape decodes the rest).
             static string JobKey(string line, bool asWritten = false, bool quoteAware = true, bool yamlEscapes = false)
             {
                 var quote = line.Length > 3 && line.StartsWith("  ", StringComparison.Ordinal) ? line[2] : ' ';
                 if (!asWritten && quoteAware && (quote == '"' || quote == '\''))
                 {
                     var close = line.IndexOf(quote, 3);
+                    while (yamlEscapes && quote == '"' && close > 3 && line[close - 1] == '\\')
+                        close = line.IndexOf(quote, close + 1);
                     var after = close < 0 || close + 1 >= line.Length || line[close + 1] != ':' ? null : line[(close + 2)..];
                     var rest = after?.TrimStart() ?? "";
                     return after is not null && (rest.Length == 0 || (rest.StartsWith('#') && rest.Length < after.Length))
-                        ? line[3..close] : "";
+                        ? (yamlEscapes && quote == '"' ? System.Text.RegularExpressions.Regex.Unescape(line[3..close])
+                            : line[3..close]) : "";
                 }
                 var cut = asWritten || line.IndexOf(" #", StringComparison.Ordinal) < 0 ? line
                     : line[..line.IndexOf(" #", StringComparison.Ordinal)].TrimEnd();
@@ -1368,12 +1388,22 @@ internal static class StdoutFailureToolTests
             // does not match. CommentWords stays the one split of this file (P5-45 a).
             // P5-71: the '/' mask is the sentinel U+0004, put back as '/' after the call, so a U+0004 already in a
             // text reads as '/' (stated; planted in P5-71 a; this file holds none, pinned there).
+            // P5-73: the mask is escaped (escapedMask): '/' becomes U+0004 's' and a U+0004 already in the text
+            // U+0004 'e', both undone after the call, so every text reads back as itself (no sentinel collision;
+            // planted in P5-71 a). escapedMask false, the mutant, is the P5-71 sentinel read.
             static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true,
-                bool escapedMask = true) =>
-                CommentWords("\u0001\n" + string.Concat(text.Select(character =>
-                        anyWhitespace && character != '\n' && char.IsWhiteSpace(character) ? ' '
-                        : maskSlash && character == '/' ? '\u0004' : character)) + "\n\u0002", "\u0001", "\u0002")
-                    .TrimStart('\u0001').TrimStart().Replace('\u0004', '/');
+                bool escapedMask = true)
+            {
+                var slashMask = escapedMask ? "\u0004s" : "\u0004";
+                var maskedText = string.Concat(text.Select(character =>
+                    anyWhitespace && character != '\n' && char.IsWhiteSpace(character) ? " "
+                    : maskSlash && character == '/' ? slashMask
+                    : maskSlash && escapedMask && character == '\u0004' ? "\u0004e" : character.ToString()));
+                var collapsedWords = CommentWords("\u0001\n" + maskedText + "\n\u0002", "\u0001", "\u0002")
+                    .TrimStart('\u0001').TrimStart();
+                return collapsedWords.Replace(slashMask, "/", StringComparison.Ordinal)
+                    .Replace("\u0004e", "\u0004", StringComparison.Ordinal);
+            }
             int P561Pins(string text, bool exact = false, bool anyWhitespace = true, bool maskSlash = true) =>
                 exact ? Count(text, p561Message) : Count(Collapsed(text, anyWhitespace, maskSlash),
                     Collapsed(p561Message, anyWhitespace, maskSlash));
