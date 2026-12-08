@@ -1707,8 +1707,10 @@ internal static class MinsertEzdxfTests
         var text = JustifiedDrawing();
         {
             var handles = HandlesOf(text);
-            var duplicates = handles.GroupBy(h => h, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
-            c(handles.Count > 10 && duplicates.Count == 0, "justified: JustifiedDrawing() group 5 handles are unique (" + handles.Count.ToString(CultureInfo.InvariantCulture) + ")", "duplicates " + string.Join(",", duplicates));
+            var duplicates = handles.GroupBy(h => h,
+                StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            c(handles.Count > 10 && duplicates.Count == 0, "justified: JustifiedDrawing() group 5 handles are unique ("
+                + handles.Count.ToString(CultureInfo.InvariantCulture) + ")", "duplicates " + string.Join(",", duplicates));
         }
 
         // Justified TEXT: the group 10 point equals ezdxf's transformed insert; ezdxf's placement point is group 11.
@@ -1718,10 +1720,13 @@ internal static class MinsertEzdxfTests
             var x = drawing.Explode();
             c(drawing.Warnings.Count == 0 && drawing.Unsupported.Count == 0 && x.Warnings.Count == 0,
                 "justified: no reader or explode warning and nothing unsupported",
-                "reader " + string.Join(",", drawing.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture))) + " explode " + string.Join(",", x.Warnings.Select(w => w.Code)));
+                "reader " + string.Join(",", drawing.Warnings.Select(w => w.Code + "@"
+                    + w.Line.ToString(CultureInfo.InvariantCulture))) + " explode " + string.Join(",",
+                    x.Warnings.Select(w => w.Code)));
             foreach (var (path, handle, ex, ey, px, py) in JustifiedPoints)
             {
-                var found = x.Entities.Where(e => e.Provenance.Handle == handle && string.Join(">", e.Provenance.InsertPath) == path).ToList();
+                var found = x.Entities.Where(e => e.Provenance.Handle == handle && string.Join(">",
+                    e.Provenance.InsertPath) == path).ToList();
                 var name = "justified: " + path + " " + handle;
                 if (found.Count != 1 || found[0] is not DxfText placed)
                 {
@@ -1729,17 +1734,21 @@ internal static class MinsertEzdxfTests
                     continue;
                 }
                 var error = Distance(placed.Insertion, ex, ey);
-                c(error <= Eps && ZeroZ(placed), name + " group 10 point equals ezdxf 1.4.2's transformed insert within 1e-6 and the copy's z members are 0",
-                    P(placed.Insertion) + " expected (" + F(ex) + "," + F(ey) + ") error " + F(error) + " " + ZMembers(placed));
+                c(error <= Eps && ZeroZ(placed), name
+                    + " group 10 point equals ezdxf 1.4.2's transformed insert within 1e-6 and the copy's z members are 0",
+                    P(placed.Insertion) + " expected (" + F(ex) + "," + F(ey) + ") error " + F(error) + " "
+                        + ZMembers(placed));
                 var offset = Distance(placed.Insertion, px, py);
                 var measured = Math.Max(Math.Abs(ex - px), Math.Abs(ey - py));
                 c(Math.Abs(offset - measured) <= Eps && (handle == "TG" ? measured == 0 : measured > 50),
                     name + (handle == "TG"
                         ? " (no group 11) is at ezdxf's placement point p1"
-                        : " limit pinned: not at ezdxf's placement point p1 (group 11), off by the measured " + F(Math.Round(measured, 3)) + " mm"),
+                        : " limit pinned: not at ezdxf's placement point p1 (group 11), off by the measured "
+                            + F(Math.Round(measured, 3)) + " mm"),
                     "placement (" + F(px) + "," + F(py) + ") offset " + F(offset) + " measured " + F(measured));
             }
-            var jb = drawing.Blocks.Single(b => b.Name == "JB").Entities.ToDictionary(e => e.Provenance.Handle!, StringComparer.Ordinal);
+            var jb = drawing.Blocks.Single(b => b.Name == "JB").Entities.ToDictionary(e => e.Provenance.Handle!,
+                StringComparer.Ordinal);
             // Near-Z leaves: the OCS point moves by z x 1e-7 or so; 1e-3 still tells group 10 from group 11 (>= 30 away)
             // and the z of group 30 from that of 31 (400..500 away for TC/TE).
             var kept = new (string Name, double X, double Y, double Z, double Tolerance)[]
@@ -1750,8 +1759,10 @@ internal static class MinsertEzdxfTests
             foreach (var (name, ex, ey, ez, tolerance) in kept)
             {
                 var entity = (DxfText)jb[name];
-                c(Distance(entity.Insertion, ex, ey) <= Math.Max(tolerance, 1e-9) && Math.Abs(entity.Elevation - ez) <= Math.Max(tolerance, 1e-9),
-                    "justified: reader keeps TEXT " + name + " at its group 10 point (" + F(ex) + "," + F(ey) + ") with the z of group 30 (" + F(ez) + "); group 11 is not modelled",
+                c(Distance(entity.Insertion, ex, ey) <= Math.Max(tolerance, 1e-9)
+                    && Math.Abs(entity.Elevation - ez) <= Math.Max(tolerance, 1e-9),
+                    "justified: reader keeps TEXT " + name + " at its group 10 point (" + F(ex) + "," + F(ey)
+                        + ") with the z of group 30 (" + F(ez) + "); group 11 is not modelled",
                     P(entity.Insertion) + " z " + F(entity.Elevation));
             }
         }
@@ -1770,20 +1781,25 @@ internal static class MinsertEzdxfTests
                 var ra = RecordOf(aligned, a);
                 var rj = RecordOf(follow, j);
                 var rk = RecordOf(text, k);
-                c(ra.SequenceEqual(rj) && rj.SequenceEqual(rk), "justified: cross-reference: inserts " + a + ", " + j + " and " + k + " have the same parameters",
+                c(ra.SequenceEqual(rj) && rj.SequenceEqual(rk), "justified: cross-reference: inserts " + a + ", " + j
+                    + " and " + k + " have the same parameters",
                     string.Join(" ", ra) + " | " + string.Join(" ", rj) + " | " + string.Join(" ", rk));
                 foreach (var (fa, jt, ta) in new[] { ("FA", "JT", "TA"), ("FF", "JU", "TB") })
                 {
-                    string Leaf(List<string> record) => string.Join(" ", record.Where(g => g.Split(' ')[0] is "10" or "20" or "30" or "210" or "220" or "230"));
+                    string Leaf(List<string> record) => string.Join(" ",
+                        record.Where(g => g.Split(' ')[0] is "10" or "20" or "30" or "210" or "220" or "230"));
                     var la = Leaf(RecordOf(aligned, fa));
                     var lj = Leaf(RecordOf(follow, jt));
                     var lk = Leaf(RecordOf(text, ta));
                     var pa = AlignedPoints.Where(p => p.Path == a && p.Handle == fa).Select(p => (p.X, p.Y)).ToList();
                     var pj = FollowPoints.Where(p => p.Path == j && p.Handle == jt).Select(p => (p.X, p.Y)).ToList();
                     var pk = JustifiedPoints.Where(p => p.Path == k && p.Handle == ta).Select(p => (p.X, p.Y)).ToList();
-                    c(la == lj && lj == lk && pa.Count == 1 && pj.Count == 1 && pk.Count == 1 && pa[0] == pj[0] && pj[0] == pk[0],
-                        "justified: cross-reference: " + a + " " + fa + " (P6-42), " + j + " " + jt + " (P6-40) and " + k + " " + ta + " (P6-44) have the same group 10/20/30 and OCS and the same ezdxf constant",
-                        la + " | " + lj + " | " + lk + "; " + string.Join(";", pa.Concat(pj).Concat(pk).Select(p => "(" + F(p.X) + "," + F(p.Y) + ")")));
+                    c(la == lj && lj == lk && pa.Count == 1 && pj.Count == 1 && pk.Count == 1 && pa[0] == pj[0]
+                        && pj[0] == pk[0],
+                        "justified: cross-reference: " + a + " " + fa + " (P6-42), " + j + " " + jt + " (P6-40) and " + k
+                            + " " + ta + " (P6-44) have the same group 10/20/30 and OCS and the same ezdxf constant",
+                        la + " | " + lj + " | " + lk + "; " + string.Join(";", pa.Concat(pj).Concat(pk).Select(p => "("
+                            + F(p.X) + "," + F(p.Y) + ")")));
                 }
             }
         }
@@ -1805,28 +1821,42 @@ internal static class MinsertEzdxfTests
             string Attribute(string z, string justify, string ocs) =>
                 G("0 SECTION|2 BLOCKS|0 BLOCK|5 B0|8 0|2 BOX|70 0|10 0|20 0|30 0|0 LINE|5 B1|8 0|10 0|20 0|11 100|21 0|0 ENDBLK|5 B2|8 0|0 ENDSEC")
                 + G("0 SECTION|2 ENTITIES|0 INSERT|5 S0|8 0|2 BOX|66 1|10 0|20 0")
-                + G("0 ATTRIB|5 S1|8 0|10 100|20 50|" + z + "|40 100|1 v|2 P|70 0" + justify + ocs + "|0 SEQEND|5 S2|8 0|0 ENDSEC|0 EOF");
+                + G("0 ATTRIB|5 S1|8 0|10 100|20 50|" + z + "|40 100|1 v|2 P|70 0" + justify + ocs
+                    + "|0 SEQEND|5 S2|8 0|0 ENDSEC|0 EOF");
             string Plain(string z, string justify, string ocs) =>
-                G("0 SECTION|2 ENTITIES|0 TEXT|5 X1|8 0|10 100|20 50|" + z + "|40 100|1 T" + justify + ocs + "|0 ENDSEC|0 EOF");
+                G("0 SECTION|2 ENTITIES|0 TEXT|5 X1|8 0|10 100|20 50|" + z + "|40 100|1 T" + justify + ocs
+                    + "|0 ENDSEC|0 EOF");
             // (label, text, group code whose value line is reported, its value; null code when the file must parse)
             var cases = new (string Label, string Text, string? Code, string? Value)[]
             {
-                ("ATTDEF 72 1 near +Z 30 NaN, 31 inf", Definition("30 NaN|11 160|21 70|31 inf", "|72 1", NearPlus), "30", "NaN"),
-                ("ATTDEF 74 2 near -Z 30 1e999, 31 -Infinity", Definition("30 1e999|11 160|21 70|31 -Infinity", "|74 2", NearMinus), "30", "1e999"),
-                ("ATTDEF 72 4 near +Z 31 -1e999 written before 30 1e999", Definition("11 160|21 70|31 -1e999|30 1e999", "|72 4", NearPlus), "30", "1e999"),
-                ("ATTRIB 72 2 near -Z 30 inf, 31 NaN", Attribute("30 inf|11 160|21 70|31 NaN", "|72 2", NearMinus), "30", "inf"),
-                ("ATTRIB 74 1 near +Z 31 NaN written before 30 -inf", Attribute("11 160|21 70|31 NaN|30 -inf", "|74 1", NearPlus), "30", "-inf"),
+                ("ATTDEF 72 1 near +Z 30 NaN, 31 inf", Definition("30 NaN|11 160|21 70|31 inf", "|72 1", NearPlus), "30",
+                    "NaN"),
+                ("ATTDEF 74 2 near -Z 30 1e999, 31 -Infinity", Definition("30 1e999|11 160|21 70|31 -Infinity", "|74 2",
+                    NearMinus), "30", "1e999"),
+                ("ATTDEF 72 4 near +Z 31 -1e999 written before 30 1e999", Definition("11 160|21 70|31 -1e999|30 1e999",
+                    "|72 4", NearPlus), "30", "1e999"),
+                ("ATTRIB 72 2 near -Z 30 inf, 31 NaN", Attribute("30 inf|11 160|21 70|31 NaN", "|72 2", NearMinus), "30",
+                    "inf"),
+                ("ATTRIB 74 1 near +Z 31 NaN written before 30 -inf", Attribute("11 160|21 70|31 NaN|30 -inf", "|74 1",
+                    NearPlus), "30", "-inf"),
                 ("TEXT 72 1 near +Z 30 NaN, 31 inf", Plain("30 NaN|11 160|21 70|31 inf", "|72 1", NearPlus), "30", "NaN"),
-                ("TEXT 72 2 near -Z 31 inf only (31 not read for TEXT)", Plain("30 500|11 160|21 70|31 inf", "|72 2", NearMinus), null, null),
-                ("ATTDEF 72 1 exact -Z 30 NaN, 31 inf (tolerated)", Definition("30 NaN|11 160|21 70|31 inf", "|72 1", MinusZ), null, null),
-                ("ATTRIB 74 2 +Z 30 1e999, 31 NaN (tolerated)", Attribute("30 1e999|11 160|21 70|31 NaN", "|74 2", ""), null, null),
+                ("TEXT 72 2 near -Z 31 inf only (31 not read for TEXT)", Plain("30 500|11 160|21 70|31 inf", "|72 2",
+                    NearMinus), null, null),
+                ("ATTDEF 72 1 exact -Z 30 NaN, 31 inf (tolerated)", Definition("30 NaN|11 160|21 70|31 inf", "|72 1",
+                    MinusZ), null, null),
+                ("ATTRIB 74 2 +Z 30 1e999, 31 NaN (tolerated)", Attribute("30 1e999|11 160|21 70|31 NaN", "|74 2", ""), null,
+                    null),
                 // P6-46: vertical-only justification. TEXT's vertical group is 73 (its 30 is placed through the OCS, 31
                 // never read); ATTRIB/ATTDEF's is 74, their 73 is the field length, so 73 alone leaves them unjustified
                 // (group 10 with the z of group 30 placed, 31 never read).
-                ("TEXT 73 1 (vertical only) near +Z 30 NaN, 31 inf", Plain("30 NaN|11 160|21 70|31 inf", "|73 1", NearPlus), "30", "NaN"),
-                ("TEXT 73 3 (vertical only) near -Z 31 -inf written before 30 1e999", Plain("11 160|21 70|31 -inf|30 1e999", "|73 3", NearMinus), "30", "1e999"),
-                ("ATTDEF 73 2 only (field length, not justified) near +Z 30 NaN, 31 inf", Definition("30 NaN|11 160|21 70|31 inf", "|73 2", NearPlus), "30", "NaN"),
-                ("ATTRIB 73 1 only (field length, not justified) near -Z 30 500, 31 NaN (31 not read)", Attribute("30 500|11 160|21 70|31 NaN", "|73 1", NearMinus), null, null),
+                ("TEXT 73 1 (vertical only) near +Z 30 NaN, 31 inf", Plain("30 NaN|11 160|21 70|31 inf", "|73 1", NearPlus),
+                    "30", "NaN"),
+                ("TEXT 73 3 (vertical only) near -Z 31 -inf written before 30 1e999", Plain("11 160|21 70|31 -inf|30 1e999",
+                    "|73 3", NearMinus), "30", "1e999"),
+                ("ATTDEF 73 2 only (field length, not justified) near +Z 30 NaN, 31 inf",
+                    Definition("30 NaN|11 160|21 70|31 inf", "|73 2", NearPlus), "30", "NaN"),
+                ("ATTRIB 73 1 only (field length, not justified) near -Z 30 500, 31 NaN (31 not read)",
+                    Attribute("30 500|11 160|21 70|31 NaN", "|73 1", NearMinus), null, null),
             };
             foreach (var (label, drawingText, code, value) in cases)
             {
@@ -1834,8 +1864,12 @@ internal static class MinsertEzdxfTests
                 try
                 {
                     var d = DxfReader.Parse(new UTF8Encoding(false).GetBytes(drawingText), "order-z.dxf");
-                    var z = d.Entities.OfType<DxfText>().Select(t => t.Elevation).Concat(d.Blocks.SelectMany(b => b.Entities).OfType<DxfAttribute>().Concat(d.Entities.OfType<DxfInsert>().SelectMany(i => i.Attributes)).Select(a => a.Elevation)).ToList();
-                    outcome = "parsed: warnings " + string.Join(",", d.Warnings.Select(w => w.Code)) + " elevations " + string.Join(",", z.Select(F));
+                    var z = d.Entities.OfType<DxfText>().Select(t => t.Elevation)
+                        .Concat(d.Blocks.SelectMany(b => b.Entities).OfType<DxfAttribute>()
+                        .Concat(d.Entities.OfType<DxfInsert>().SelectMany(i => i.Attributes)).Select(a => a.Elevation))
+                        .ToList();
+                    outcome = "parsed: warnings " + string.Join(",", d.Warnings.Select(w => w.Code)) + " elevations "
+                        + string.Join(",", z.Select(F));
                 }
                 catch (DxfFormatException e)
                 {
@@ -1844,10 +1878,15 @@ internal static class MinsertEzdxfTests
                 if (code is not null)
                 {
                     var lines = drawingText.Split('\n');
-                    var line = Enumerable.Range(0, lines.Length - 1).First(k => lines[k] == code && lines[k + 1] == value) + 2;
-                    var other = Enumerable.Range(0, lines.Length - 1).Where(k => lines[k] == "31").Select(k => k + 2).DefaultIfEmpty(0).First();
-                    c(outcome.StartsWith("bad-number@" + line.ToString(CultureInfo.InvariantCulture) + ":group " + code + " value is not a finite number", StringComparison.Ordinal),
-                        "justified: error order: " + label + " is refused bad-number at group " + code + "'s line " + line.ToString(CultureInfo.InvariantCulture) + " (group 31 at line " + other.ToString(CultureInfo.InvariantCulture) + ")", outcome);
+                    var line = Enumerable.Range(0, lines.Length - 1).First(k => lines[k] == code && lines[k + 1] == value)
+                        + 2;
+                    var other = Enumerable.Range(0, lines.Length - 1).Where(k => lines[k] == "31").Select(k => k
+                        + 2).DefaultIfEmpty(0).First();
+                    c(outcome.StartsWith("bad-number@" + line.ToString(CultureInfo.InvariantCulture) + ":group " + code
+                        + " value is not a finite number", StringComparison.Ordinal),
+                        "justified: error order: " + label + " is refused bad-number at group " + code + "'s line "
+                            + line.ToString(CultureInfo.InvariantCulture) + " (group 31 at line "
+                            + other.ToString(CultureInfo.InvariantCulture) + ")", outcome);
                 }
                 else
                 {
@@ -1866,46 +1905,65 @@ internal static class MinsertEzdxfTests
         try
         {
             var root = RepoRoot();
-            var source = File.ReadAllText(Path.Combine(root, "tests", "cad", "MinsertEzdxfTests.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var source = File.ReadAllText(Path.Combine(root, "tests", "cad", "MinsertEzdxfTests.cs")).Replace("\r\n", "\n",
+                StringComparison.Ordinal);
             var header = source[..source.IndexOf("internal static class MinsertEzdxfTests", StringComparison.Ordinal)];
             var reason = string.Join("\n", GeneratorCheck) + "\n";
-            c(header.Contains(reason, StringComparison.Ordinal) && !header.Contains("offline only", StringComparison.Ordinal),
+            c(header.Contains(reason, StringComparison.Ordinal) && !header.Contains("offline only",
+                StringComparison.Ordinal),
                 "justified: generator: the file header records how CI runs the ezdxf generator --check (no stale offline-only claim)",
-                "header has the CI block: " + header.Contains(reason, StringComparison.Ordinal) + " offline-only claim left: " + header.Contains("offline only", StringComparison.Ordinal));
+                "header has the CI block: " + header.Contains(reason, StringComparison.Ordinal)
+                    + " offline-only claim left: " + header.Contains("offline only", StringComparison.Ordinal));
             // The CI step: in the Linux ifc job, a pinned ezdxf 1.4.2 in its own venv, the pure-Python reading, --check.
-            var workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "ci.yml")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var workflow = File.ReadAllText(Path.Combine(root, ".github", "workflows", "ci.yml")).Replace("\r\n", "\n",
+                StringComparison.Ordinal);
             const string StepName = "      - name: ezdxf 1.4.2 generator constant check, two-way (P6-46)\n";
             var ifcJob = workflow.IndexOf("\n  ifc:\n", StringComparison.Ordinal);
             var rhinoJob = workflow.IndexOf("\n  rhino:\n", StringComparison.Ordinal);
             var step = workflow.IndexOf(StepName, StringComparison.Ordinal);
-            var stepEnd = step < 0 ? -1 : workflow.IndexOf("\n      - ", step + StepName.Length - 1, StringComparison.Ordinal);
+            var stepEnd = step < 0 ? -1 : workflow.IndexOf("\n      - ", step + StepName.Length - 1,
+                StringComparison.Ordinal);
             var stepText = step < 0 || stepEnd < 0 ? "" : workflow[step..stepEnd];
             string[] needed =
             {
-                "python -m venv .tools/ezdxf", ".tools/ezdxf/bin/python -m pip install ezdxf==1.4.2", ".tools/ezdxf/bin/python -m pip check",
+                "python -m venv .tools/ezdxf", ".tools/ezdxf/bin/python -m pip install ezdxf==1.4.2",
+                    ".tools/ezdxf/bin/python -m pip check",
                 "EZDXF_DISABLE_C_EXT=1 .tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check",
             };
             var absent = needed.Where(n => !stepText.Contains(n, StringComparison.Ordinal)).ToList();
-            c(ifcJob > 0 && rhinoJob > ifcJob && step > ifcJob && step < rhinoJob && workflow.IndexOf(StepName, step + 1, StringComparison.Ordinal) < 0 && absent.Count == 0,
+            c(ifcJob > 0 && rhinoJob > ifcJob && step > ifcJob && step < rhinoJob && workflow.IndexOf(StepName, step + 1,
+                StringComparison.Ordinal) < 0 && absent.Count == 0,
                 "justified: generator: .github/workflows/ci.yml runs the --check once, in the Linux ifc job, against a pinned ezdxf==1.4.2 in its own venv with C extensions disabled",
-                "ifc " + ifcJob.ToString(CultureInfo.InvariantCulture) + " step " + step.ToString(CultureInfo.InvariantCulture) + " rhino " + rhinoJob.ToString(CultureInfo.InvariantCulture) + " missing " + string.Join(" | ", absent));
-            var generator = File.ReadAllText(Path.Combine(root, "tests", "cad", "tools", "minsert_ezdxf_centres.py")).Replace("\r\n", "\n", StringComparison.Ordinal);
-            var sections = new[] { "def main():", "def bulge_main():", "def chain_main():", "def z_main():", "def leaf_main():", "def follow_main():", "def align_main():", "def justify_main():", "def check_main(cs_path, c_ext=None, source=None, generated=None, self_tests=True):" };
+                "ifc " + ifcJob.ToString(CultureInfo.InvariantCulture) + " step "
+                    + step.ToString(CultureInfo.InvariantCulture) + " rhino "
+                    + rhinoJob.ToString(CultureInfo.InvariantCulture) + " missing " + string.Join(" | ", absent));
+            var generator = File.ReadAllText(Path.Combine(root, "tests", "cad", "tools",
+                "minsert_ezdxf_centres.py")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var sections = new[] { "def main():", "def bulge_main():", "def chain_main():", "def z_main():",
+                "def leaf_main():", "def follow_main():", "def align_main():", "def justify_main():",
+                "def check_main(cs_path, c_ext=None, source=None, generated=None, self_tests=True):" };
             var missing = sections.Where(s => !generator.Contains("\n" + s + "\n", StringComparison.Ordinal)).ToList();
-            var checkedSections = generator.Contains("for section in (main, bulge_main, chain_main, z_main, leaf_main, follow_main, align_main, justify_main):", StringComparison.Ordinal);
-            c(missing.Count == 0 && checkedSections && generator.Contains("if sys.argv[1:2] == [\"--check\"]:", StringComparison.Ordinal) && generator.Contains("commit 8240df5793daf2fd7db95d118a78e17ec92043ec", StringComparison.Ordinal),
+            var checkedSections =
+                generator.Contains(
+                "for section in (main, bulge_main, chain_main, z_main, leaf_main, follow_main, align_main, justify_main):",
+                StringComparison.Ordinal);
+            c(missing.Count == 0 && checkedSections && generator.Contains("if sys.argv[1:2] == [\"--check\"]:",
+                StringComparison.Ordinal) && generator.Contains("commit 8240df5793daf2fd7db95d118a78e17ec92043ec",
+                StringComparison.Ordinal),
                 "justified: generator: tests/cad/tools/minsert_ezdxf_centres.py has every section, a --check mode over all of them, and records ezdxf 1.4.2 commit 8240df57",
                 "missing " + string.Join(",", missing) + " check covers all " + checkedSections);
             // P6-46: two-way (C# constants no generator row produces are reported), rows matched whole, planted self-tests.
             string[] twoWay =
             {
-                "def _committed_rows(source):", "def _compare(generated, committed):", "def _self_tests(generated, source, cs_path):",
+                "def _committed_rows(source):", "def _compare(generated, committed):",
+                    "def _self_tests(generated, source, cs_path):",
                 "\"not produced by the generator: \"", "\"not committed: \"",
             };
             var twoWayMissing = twoWay.Where(t => !generator.Contains(t, StringComparison.Ordinal)).ToList();
             c(twoWayMissing.Count == 0 && !generator.Contains("def _contains(", StringComparison.Ordinal),
                 "justified: generator: --check is two-way (committed constants no generator row produces fail), matches whole rows (no contiguous-run matcher) and runs planted self-tests",
-                "missing " + string.Join(" | ", twoWayMissing) + " contiguous-run matcher left " + generator.Contains("def _contains(", StringComparison.Ordinal));
+                "missing " + string.Join(" | ", twoWayMissing) + " contiguous-run matcher left "
+                    + generator.Contains("def _contains(", StringComparison.Ordinal));
             // P6-48: numpy pinned to the generation version; every output line but the caught self-tests annotated, 20
             // lines per annotation (at most 9 annotations, then one line with the count of the lines left over); the
             // C-extension run names its differing rows.
@@ -1919,7 +1977,8 @@ internal static class MinsertEzdxfTests
             var stepAbsent = stepNeeded.Where(n => !stepText.Contains(n, StringComparison.Ordinal)).ToList();
             c(stepAbsent.Count == 0 && !stepText.Contains("tail -n 10", StringComparison.Ordinal),
                 "justified: generator: P6-48 the CI step pins numpy==2.5.3, annotates every output line but the caught self-tests (20 lines per annotation, at most 9, then the count of the lines left over; no tail -n 10) and names the rows the C extensions move",
-                "missing " + string.Join(" | ", stepAbsent) + " tail -n 10 left " + stepText.Contains("tail -n 10", StringComparison.Ordinal));
+                "missing " + string.Join(" | ", stepAbsent) + " tail -n 10 left " + stepText.Contains("tail -n 10",
+                    StringComparison.Ordinal));
             // P6-48: a label TEXT matches the generator row its handle names (LABEL_ROWS, no loose x,y match against any
             // cell); the summary names the differing rows, the C-extension state and numpy's version; a missing table,
             // a label moved to another cell's centre and an unmapped label handle are planted.
@@ -1927,12 +1986,14 @@ internal static class MinsertEzdxfTests
             {
                 "LABEL_ROWS = {\"L1\": \"R1[1,2]\", \"L2\": \"S1[2,0]\", \"L3\": \"M1[1,1]\", \"L4\": \"N1[0,1]\", \"L5\": \"T1\", \"L6\": \"T2[0,0]\", \"L7\": \"T3[1,1]\"}",
                 "\"differing rows: \"", "ezdxf.options.use_c_ext", "numpy.__version__",
-                "(\"a missing Cells table\", ", "(\"a label moved to another cell's centre\", ", "(\"a label with no LABEL_ROWS entry\", ",
+                "(\"a missing Cells table\", ", "(\"a label moved to another cell's centre\", ",
+                    "(\"a label with no LABEL_ROWS entry\", ",
             };
             var checkAbsent = checkNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             c(checkAbsent.Count == 0 && !generator.Contains("\"[\" in gnames[0]", StringComparison.Ordinal),
                 "justified: generator: P6-48 --check matches each label TEXT to the row its handle names (no loose x,y match), names differing rows, numpy and C-extension state, and plants a missing table and moved or unmapped labels",
-                "missing " + string.Join(" | ", checkAbsent) + " loose cell match left " + generator.Contains("\"[\" in gnames[0]", StringComparison.Ordinal));
+                "missing " + string.Join(" | ", checkAbsent) + " loose cell match left "
+                    + generator.Contains("\"[\" in gnames[0]", StringComparison.Ordinal));
 
             // P6-50: the generation environment is recorded the same way in this file's header and in the generator's
             // docstring (comment markers and line breaks aside): numpy==2.5.3, the full annotation, the evidence for the
@@ -1965,20 +2026,28 @@ internal static class MinsertEzdxfTests
             var docEnvAbsent = environment.Where(e => !docProse.Contains(e, StringComparison.Ordinal)).ToList();
             c(headerEnvAbsent.Count == 0 && docEnvAbsent.Count == 0,
                 "justified: generator: P6-50 the header and the generator docstring name numpy==2.5.3 and the other pinned ezdxf dependencies, the full annotation, the evidence for the generation version and the C-extension drift rows",
-                "header missing " + string.Join(" | ", headerEnvAbsent) + "; docstring missing " + string.Join(" | ", docEnvAbsent));
+                "header missing " + string.Join(" | ", headerEnvAbsent) + "; docstring missing " + string.Join(" | ",
+                    docEnvAbsent));
             // P6-50 (P6-49): the P6-45 and P6-47 header sentences name the shared CodePins stripper, not reflection.
-            c(!headerProse.Contains("reflection", StringComparison.Ordinal) && headerProse.Contains("CodePins.StripCommentsAndLiterals (tests/cad/CodePins.cs)", StringComparison.Ordinal),
+            c(!headerProse.Contains("reflection", StringComparison.Ordinal)
+                && headerProse.Contains("CodePins.StripCommentsAndLiterals (tests/cad/CodePins.cs)",
+                StringComparison.Ordinal),
                 "justified: generator: P6-50 the header's P6-45/P6-47 sentences name CodePins.StripCommentsAndLiterals (P6-49), not a reflection call",
-                "reflection named " + headerProse.Contains("reflection", StringComparison.Ordinal) + " CodePins named " + headerProse.Contains("CodePins.StripCommentsAndLiterals (tests/cad/CodePins.cs)", StringComparison.Ordinal));
+                "reflection named " + headerProse.Contains("reflection", StringComparison.Ordinal) + " CodePins named "
+                    + headerProse.Contains("CodePins.StripCommentsAndLiterals (tests/cad/CodePins.cs)",
+                    StringComparison.Ordinal));
             // P6-50: ezdxf's other dependencies are pinned in the one install line and their versions printed.
-            var install = System.Text.RegularExpressions.Regex.Matches(stepText, @"^ *\.tools/ezdxf/bin/python -m pip install .*$", System.Text.RegularExpressions.RegexOptions.Multiline);
+            var install = System.Text.RegularExpressions.Regex.Matches(stepText,
+                @"^ *\.tools/ezdxf/bin/python -m pip install .*$", System.Text.RegularExpressions.RegexOptions.Multiline);
             var pinnedInstall = install.Count == 1 && System.Text.RegularExpressions.Regex.IsMatch(install[0].Value.Trim(),
                 @"^\.tools/ezdxf/bin/python -m pip install ezdxf==1\.4\.2 numpy==2\.5\.3 pyparsing==\d+(\.\d+)+ typing_extensions==\d+(\.\d+)+ fonttools==\d+(\.\d+)+$");
             string[] printed = { "importlib.metadata", "('pyparsing', 'typing_extensions', 'fonttools')" };
             var printedAbsent = printed.Where(p => !stepText.Contains(p, StringComparison.Ordinal)).ToList();
             c(pinnedInstall && printedAbsent.Count == 0,
                 "justified: generator: P6-50 the CI step pins ezdxf's other dependencies (pyparsing, typing_extensions, fonttools) in its one install line and prints their installed versions",
-                "install lines " + install.Count.ToString(CultureInfo.InvariantCulture) + " [" + string.Join(" | ", install.Select(m => m.Value.Trim())) + "] pinned " + pinnedInstall + " missing " + string.Join(" | ", printedAbsent));
+                "install lines " + install.Count.ToString(CultureInfo.InvariantCulture) + " [" + string.Join(" | ",
+                    install.Select(m => m.Value.Trim())) + "] pinned " + pinnedInstall + " missing " + string.Join(" | ",
+                    printedAbsent));
             // P6-50: the four C-extension drift rows are pinned in the generator; under the C extensions a differing row
             // outside them fails the run (planted self-test), and the CI step fails on that run's status instead of
             // ignoring it.
@@ -1989,12 +2058,15 @@ internal static class MinsertEzdxfTests
             };
             var driftAbsent = driftNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             var cextIgnored = stepText.Contains("2>&1) || true", StringComparison.Ordinal);
-            c(driftAbsent.Count == 0 && !cextIgnored && stepText.Contains("2>&1) || cstatus=$?", StringComparison.Ordinal) && stepText.Contains("exit \"$cstatus\"", StringComparison.Ordinal),
+            c(driftAbsent.Count == 0 && !cextIgnored && stepText.Contains("2>&1) || cstatus=$?", StringComparison.Ordinal)
+                && stepText.Contains("exit \"$cstatus\"", StringComparison.Ordinal),
                 "justified: generator: P6-50 the C-extension drift rows C1>NB, X1>XF, Z1>ZA, W1>CL are pinned; a new drifting row fails the C-extension run (planted) and the CI step",
-                "missing " + string.Join(" | ", driftAbsent) + " c-ext status ignored " + cextIgnored + " status kept " + stepText.Contains("2>&1) || cstatus=$?", StringComparison.Ordinal));
+                "missing " + string.Join(" | ", driftAbsent) + " c-ext status ignored " + cextIgnored + " status kept "
+                    + stepText.Contains("2>&1) || cstatus=$?", StringComparison.Ordinal));
             // P6-50: an Axes row (no quoted name) is named by its normal in "differing rows", not by its number tuple; the
             // planted Axes self-test checks the name.
-            string[] axesNeeded = { "\"axes normal (\"", "\"not committed: (0.6, 0.0, 0.8)\", \"axes normal (0.6, 0.0, 0.8)\")" };
+            string[] axesNeeded = { "\"axes normal (\"",
+                "\"not committed: (0.6, 0.0, 0.8)\", \"axes normal (0.6, 0.0, 0.8)\")" };
             var axesAbsent = axesNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             c(axesAbsent.Count == 0,
                 "justified: generator: P6-50 an Axes row is named by its normal (axes normal (x, y, z)) in the differing rows, checked by the planted Axes self-test",
@@ -2013,8 +2085,10 @@ internal static class MinsertEzdxfTests
             var docText = DocText(generator);
             var docP650 = docText.IndexOf("\nP6-50 (", StringComparison.Ordinal);
             var docP650End = docP650 < 0 ? -1 : docText.IndexOf("\n\n", docP650 + 1, StringComparison.Ordinal);
-            var docParagraph = docP650 < 0 || docP650End < 0 ? "" : ParagraphBody(Prose(docText[(docP650 + 1)..docP650End].Split('\n')));
-            c(headerParagraph.Length > 0 && headerParagraph == docParagraph && headerParagraph.Contains("P6-52: offline fonttools 4.69.1 matches CI", StringComparison.Ordinal)
+            var docParagraph = docP650 < 0 || docP650End < 0 ? "" : ParagraphBody(Prose(docText[(docP650
+                + 1)..docP650End].Split('\n')));
+            c(headerParagraph.Length > 0 && headerParagraph == docParagraph
+                && headerParagraph.Contains("P6-52: offline fonttools 4.69.1 matches CI", StringComparison.Ordinal)
                 && headerParagraph.Contains("compared whole by RunJustified", StringComparison.Ordinal),
                 "justified: generator: P6-52 the header and docstring P6-50 paragraphs are equal whole (not a token compare) and state that the offline fonttools 4.69.1 matches CI",
                 "header paragraph [" + headerParagraph + "] docstring paragraph [" + docParagraph + "]");
@@ -2023,44 +2097,57 @@ internal static class MinsertEzdxfTests
             var noticeAbsent = noticeNeeded.Where(n => !stepText.Contains(n, StringComparison.Ordinal)).ToList();
             c(noticeAbsent.Count == 0 && !stepText.Contains("sys.version.split()[0]", StringComparison.Ordinal),
                 "justified: generator: P6-52 the ezdxf-check notice prints the CPU model (/proc/cpuinfo) and the exact Python version (sys.version)",
-                "missing " + string.Join(" | ", noticeAbsent) + " short version left " + stepText.Contains("sys.version.split()[0]", StringComparison.Ordinal));
+                "missing " + string.Join(" | ", noticeAbsent) + " short version left "
+                    + stepText.Contains("sys.version.split()[0]", StringComparison.Ordinal));
             // P6-52: under the C extensions the structural failures are kept beside the drift failures, check_main's
             // C-extension path is self-tested on planted files, and a pinned row that stops drifting is named and turned
             // into a warning annotation by the step.
             string[] cextNeeded =
             {
-                "def check_main(cs_path, c_ext=None, source=None, generated=None, self_tests=True):", "def _c_ext_failures(failures, names):",
+                "def check_main(cs_path, c_ext=None, source=None, generated=None, self_tests=True):",
+                    "def _c_ext_failures(failures, names):",
                 "\"kept under the C extensions: \"", "\"pinned C-extension drift rows no longer drifting: \"",
-                "check_main(cs_path, c_ext=True, source=", "(\"a missing table under the C extensions\", ", "(\"an extra row under the C extensions\", ",
+                "check_main(cs_path, c_ext=True, source=", "(\"a missing table under the C extensions\", ",
+                    "(\"an extra row under the C extensions\", ",
                 "(\"an unused row committed under the C extensions\", ", "(\"a new drift row under the C extensions\", ",
                 "(\"a pinned row that stops drifting under the C extensions\", ",
             };
             var cextAbsent = cextNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             string[] staleNeeded = { "grep -e \"^$stale_prefix\"", "::warning title=ezdxf-check-c-ext-stale::" };
             var staleAbsent = staleNeeded.Where(n => !stepText.Contains(n, StringComparison.Ordinal)).ToList();
-            c(cextAbsent.Count == 0 && staleAbsent.Count == 0 && !generator.Contains("failures = _drift_failures(differing)", StringComparison.Ordinal),
+            c(cextAbsent.Count == 0 && staleAbsent.Count == 0 && !generator.Contains("failures = _drift_failures(differing)",
+                StringComparison.Ordinal),
                 "justified: generator: P6-52 under the C extensions structural failures are kept beside the drift failures, check_main's C-extension path is self-tested, and a pinned row that stops drifting is a warning annotation",
-                "generator missing " + string.Join(" | ", cextAbsent) + "; step missing " + string.Join(" | ", staleAbsent) + "; structural dropped " + generator.Contains("failures = _drift_failures(differing)", StringComparison.Ordinal));
+                "generator missing " + string.Join(" | ", cextAbsent) + "; step missing " + string.Join(" | ", staleAbsent)
+                    + "; structural dropped " + generator.Contains("failures = _drift_failures(differing)",
+                    StringComparison.Ordinal));
 
             // P6-54: the stale-row wiring is one shell function, self-checked by the step on a planted stale line (the
             // annotation it must yield, else the step fails) before it is applied to the C-extension run's output; the
-            // planted line starts with the prefix the generator prints. P6-56: the function's grep is guarded and the planted
-            // line is printed by the generator (pinned below).
-            const string StaleWarn = "stale_warn() { { grep -e \"^$stale_prefix\" || true; } | cut -c1-900 | sed 's/^/::warning title=ezdxf-check-c-ext-stale::/'; }";
-            const string StalePlanted = "planted=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-line 'C1>NB')";
-            const string StaleCheck = "if [ \"$(printf '%s\\n' 'differing rows: none' \"$planted\" 'C-extension drift: none' | stale_warn)\" != \"::warning title=ezdxf-check-c-ext-stale::$planted\" ]; then";
+            // planted line starts with the prefix the generator prints. P6-56: the function's grep is guarded and the
+            // planted line is printed by the generator (pinned below).
+            const string StaleWarn =
+                "stale_warn() { { grep -e \"^$stale_prefix\" || true; } | cut -c1-900 | sed 's/^/::warning title=ezdxf-check-c-ext-stale::/'; }";
+            const string StalePlanted =
+                "planted=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-line 'C1>NB')";
+            const string StaleCheck =
+                "if [ \"$(printf '%s\\n' 'differing rows: none' \"$planted\" 'C-extension drift: none' | stale_warn)\" != \"::warning title=ezdxf-check-c-ext-stale::$planted\" ]; then";
             const string StaleApplied = "printf '%s\\n' \"$cext\" | stale_warn\n";
-            var staleAt = new[] { StaleWarn, StalePlanted, StaleCheck, StaleApplied }.Select(s => stepText.IndexOf(s, StringComparison.Ordinal)).ToList();
+            var staleAt = new[] { StaleWarn, StalePlanted, StaleCheck, StaleApplied }.Select(s => stepText.IndexOf(s,
+                StringComparison.Ordinal)).ToList();
             var staleInOrder = staleAt.All(i => i >= 0) && staleAt.Zip(staleAt.Skip(1), (a, b) => a < b).All(x => x);
             var staleExit = staleAt[2] < 0 ? -1 : stepText.IndexOf("exit 1", staleAt[2], StringComparison.Ordinal);
             var staleFails = staleExit > 0 && staleExit < staleAt[3];
             // P6-56: the inline grep-to-warning pipeline is gone when the warning's sed is written once (in stale_warn); the
             // step's cstale grep only counts the stale line's 900-character cut.
             const string StaleSed = "sed 's/^/::warning title=ezdxf-check-c-ext-stale::/'";
-            var staleUnwired = stepText.IndexOf(StaleSed, StringComparison.Ordinal) != stepText.LastIndexOf(StaleSed, StringComparison.Ordinal);
-            c(staleInOrder && staleFails && !staleUnwired && generator.Contains("return STALE_PREFIX + ", StringComparison.Ordinal),
+            var staleUnwired = stepText.IndexOf(StaleSed, StringComparison.Ordinal) != stepText.LastIndexOf(StaleSed,
+                StringComparison.Ordinal);
+            c(staleInOrder && staleFails && !staleUnwired && generator.Contains("return STALE_PREFIX + ",
+                StringComparison.Ordinal),
                 "justified: generator: P6-54 the CI step's stale-row grep-to-warning wiring is one function, self-checked on a planted stale line (the step fails unless it yields the warning annotation) before it reads the C-extension run",
-                "positions " + string.Join(",", staleAt.Select(i => i.ToString(CultureInfo.InvariantCulture))) + " fails on mismatch " + staleFails + " inline pipeline left " + staleUnwired);
+                "positions " + string.Join(",", staleAt.Select(i => i.ToString(CultureInfo.InvariantCulture)))
+                    + " fails on mismatch " + staleFails + " inline pipeline left " + staleUnwired);
             // P6-54: the C-extension annotation counts its lines cut at 900 characters.
             string[] cutNeeded = { "awk 'length > 900'", "lines cut at 900 characters: $ccut" };
             var cutAbsent = cutNeeded.Where(n => !stepText.Contains(n, StringComparison.Ordinal)).ToList();
@@ -2073,21 +2160,25 @@ internal static class MinsertEzdxfTests
             // the C extensions; _DRIFT_KINDS is defined before _c_ext_failures uses it.
             string[] dupNeeded =
             {
-                "(\"a pinned row drifting and committed twice under the C extensions\", ", "def _nudged(source, generated, names):",
+                "(\"a pinned row drifting and committed twice under the C extensions\", ",
+                    "def _nudged(source, generated, names):",
                 "\"; kept as failures: \"", "discriminates only under the C extensions",
             };
             var dupAbsent = dupNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             var kindsAt = generator.IndexOf("\n_DRIFT_KINDS = ", StringComparison.Ordinal);
-            var kindsBefore = kindsAt >= 0 && kindsAt < generator.IndexOf("\ndef _c_ext_failures(", StringComparison.Ordinal);
+            var kindsBefore = kindsAt >= 0 && kindsAt < generator.IndexOf("\ndef _c_ext_failures(",
+                StringComparison.Ordinal);
             var hardCoded = generator.Contains("39676.59614009593", StringComparison.Ordinal);
             c(dupAbsent.Count == 0 && kindsBefore && !hardCoded,
                 "justified: generator: P6-54 a pinned drifting row committed twice is classified by a self-test, the drift plants derive their values by regex, the stop-drifting plant states its C-extension-only reach, and _DRIFT_KINDS precedes its use",
-                "missing " + string.Join(" | ", dupAbsent) + " _DRIFT_KINDS before use " + kindsBefore + " K2 TG number hard-coded " + hardCoded);
+                "missing " + string.Join(" | ", dupAbsent) + " _DRIFT_KINDS before use " + kindsBefore
+                    + " K2 TG number hard-coded " + hardCoded);
 
             // P6-56: the header and docstring P6-50 paragraphs (compared whole above) name the kept-as-failures list and
             // the duplicate plant.
             string[] keptProse = { "\"; kept as failures: \"", "a pinned row drifting and committed twice" };
-            var keptAbsent = keptProse.Where(n => !headerParagraph.Contains(n, StringComparison.Ordinal) || !docParagraph.Contains(n, StringComparison.Ordinal)).ToList();
+            var keptAbsent = keptProse.Where(n => !headerParagraph.Contains(n, StringComparison.Ordinal)
+                || !docParagraph.Contains(n, StringComparison.Ordinal)).ToList();
             c(headerParagraph == docParagraph && keptAbsent.Count == 0,
                 "justified: generator: P6-56 the header and docstring P6-50 paragraphs name the kept-as-failures list and the plant of a pinned row drifting and committed twice",
                 "missing " + string.Join(" | ", keptAbsent) + " paragraphs equal " + (headerParagraph == docParagraph));
@@ -2095,23 +2186,30 @@ internal static class MinsertEzdxfTests
             // set on output with no stale line (P6-58: set -e is not claimed there, as it does not apply inside an if
             // condition); the planted stale line is printed by the generator (the function check_main prints it with), not
             // written in the step; and the stale warning's cut at 900 characters is counted.
-            const string StalePipefail = "if ! quiet=$(set -o pipefail; printf '%s\\n' 'differing rows: none' 'C-extension drift: none' | stale_warn) || [ -n \"$quiet\" ]; then";
+            const string StalePipefail =
+                "if ! quiet=$(set -o pipefail; printf '%s\\n' 'differing rows: none' 'C-extension drift: none' | stale_warn) || [ -n \"$quiet\" ]; then";
             const string StaleCounted = "printf '%s\\n' \"$cdiff\" \"$cpick\" \"$clast\" \"$cstale\" | awk 'length > 900'";
             string[] pipefailNeeded = { StaleWarn, StalePipefail, StalePlanted, StaleCounted };
             var pipefailAt = pipefailNeeded.Select(s => stepText.IndexOf(s, StringComparison.Ordinal)).ToList();
             var pipefailExit = pipefailAt[1] < 0 ? -1 : stepText.IndexOf("exit 1", pipefailAt[1], StringComparison.Ordinal);
             var appliedAt = stepText.IndexOf(StaleApplied, StringComparison.Ordinal);
-            var pipefailOk = pipefailAt.All(i => i >= 0) && pipefailAt[0] < pipefailAt[1] && pipefailExit > 0 && pipefailExit < appliedAt && pipefailAt[2] < appliedAt
-                && !stepText.Contains("(planted by the step)", StringComparison.Ordinal) && !stepText.Contains("-eo pipefail", StringComparison.Ordinal);
+            var pipefailOk = pipefailAt.All(i => i >= 0) && pipefailAt[0] < pipefailAt[1] && pipefailExit > 0
+                && pipefailExit < appliedAt && pipefailAt[2] < appliedAt
+                && !stepText.Contains("(planted by the step)", StringComparison.Ordinal)
+                    && !stepText.Contains("-eo pipefail", StringComparison.Ordinal);
             string[] lineNeeded =
             {
-                "def _stale_line(names):", "print(_stale_line(stale))", "if sys.argv[2:3] == [\"--stale-line\"]:", "print(_stale_line(sys.argv[3:]))",
+                "def _stale_line(names):", "print(_stale_line(stale))", "if sys.argv[2:3] == [\"--stale-line\"]:",
+                    "print(_stale_line(sys.argv[3:]))",
             };
             var lineAbsent = lineNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             c(pipefailOk && lineAbsent.Count == 0,
                 "justified: generator: P6-56 stale_warn is green under bash -eo pipefail with no stale row (guarded, step self-check), its planted line is printed by the generator, and its 900-character cut is counted",
-                "positions " + string.Join(",", pipefailAt.Select(i => i.ToString(CultureInfo.InvariantCulture))) + " applied " + appliedAt.ToString(CultureInfo.InvariantCulture) + " exit " + pipefailExit.ToString(CultureInfo.InvariantCulture)
-                + " literal plant left " + stepText.Contains("(planted by the step)", StringComparison.Ordinal) + " generator missing " + string.Join(" | ", lineAbsent));
+                "positions " + string.Join(",", pipefailAt.Select(i => i.ToString(CultureInfo.InvariantCulture)))
+                    + " applied " + appliedAt.ToString(CultureInfo.InvariantCulture) + " exit "
+                    + pipefailExit.ToString(CultureInfo.InvariantCulture)
+                + " literal plant left " + stepText.Contains("(planted by the step)", StringComparison.Ordinal)
+                    + " generator missing " + string.Join(" | ", lineAbsent));
             // P6-56: the duplicate plant reads C1>NB from the kept-as-failures list (any position, _listed), not as the
             // list's first name; _nudged states which number it nudges.
             string[] listedNeeded =
@@ -2129,27 +2227,35 @@ internal static class MinsertEzdxfTests
             // self-tests); the step reads it from the generator (--check --stale-prefix) and greps for it in both places.
             // The pin is checked on a changed copy: a literal prefix back in the step, or a second one in the generator.
             const string StalePrefix = "\"pinned C-extension drift rows no longer drifting: \"";
-            const string StalePrefixRead = "stale_prefix=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-prefix)";
+            const string StalePrefixRead =
+                "stale_prefix=$(.tools/ezdxf/bin/python -I tests/cad/tools/minsert_ezdxf_centres.py --check --stale-prefix)";
             const string StaleGrep = "grep -e \"^$stale_prefix\"";
             static int Occurs(string text, string part) => text.Split(part, StringSplitOptions.None).Length - 1;
             static bool PrefixOnce(string step, string gen) =>
-                Occurs(gen, "STALE_PREFIX = " + StalePrefix) == 1 && Occurs(gen, StalePrefix) == 1 && !step.Contains(StalePrefix.Trim('"').TrimEnd(), StringComparison.Ordinal)
-                && Occurs(step, StalePrefixRead) == 1 && Occurs(step, StaleGrep) == 2 && step.IndexOf(StalePrefixRead, StringComparison.Ordinal) < step.IndexOf(StaleGrep, StringComparison.Ordinal);
-            var stepCopy = stepText.Replace("cstale=$(printf '%s\\n' \"$cext\" | " + StaleGrep, "cstale=$(printf '%s\\n' \"$cext\" | grep '^" + StalePrefix.Trim('"') + "'", StringComparison.Ordinal);
-            var genCopy = generator.Replace("def _stale_line(names):", "_STALE = " + StalePrefix + "\n\n\ndef _stale_line(names):", StringComparison.Ordinal);
+                Occurs(gen, "STALE_PREFIX = " + StalePrefix) == 1 && Occurs(gen, StalePrefix) == 1
+                    && !step.Contains(StalePrefix.Trim('"').TrimEnd(), StringComparison.Ordinal)
+                && Occurs(step, StalePrefixRead) == 1 && Occurs(step, StaleGrep) == 2 && step.IndexOf(StalePrefixRead,
+                    StringComparison.Ordinal) < step.IndexOf(StaleGrep, StringComparison.Ordinal);
+            var stepCopy = stepText.Replace("cstale=$(printf '%s\\n' \"$cext\" | " + StaleGrep,
+                "cstale=$(printf '%s\\n' \"$cext\" | grep '^" + StalePrefix.Trim('"') + "'", StringComparison.Ordinal);
+            var genCopy = generator.Replace("def _stale_line(names):", "_STALE = " + StalePrefix
+                + "\n\n\ndef _stale_line(names):", StringComparison.Ordinal);
             var prefixOnce = PrefixOnce(stepText, generator);
-            var copiesCaught = stepCopy != stepText && genCopy != generator && !PrefixOnce(stepCopy, generator) && !PrefixOnce(stepText, genCopy);
+            var copiesCaught = stepCopy != stepText && genCopy != generator && !PrefixOnce(stepCopy, generator)
+                && !PrefixOnce(stepText, genCopy);
             string[] prefixNeeded = { "if sys.argv[2:3] == [\"--stale-prefix\"]:", "print(STALE_PREFIX)" };
             var prefixAbsent = prefixNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             c(prefixOnce && copiesCaught && prefixAbsent.Count == 0,
                 "justified: generator: P6-58 the stale prefix is defined once (STALE_PREFIX in the generator, read by the CI step with --check --stale-prefix), checked on a changed copy",
-                "defined once " + prefixOnce + " changed copies caught " + copiesCaught + " missing " + string.Join(" | ", prefixAbsent));
+                "defined once " + prefixOnce + " changed copies caught " + copiesCaught + " missing " + string.Join(" | ",
+                    prefixAbsent));
             // P6-58: the --stale-line and --stale-prefix modes have a Python self-test (run as the step runs them, a child
             // Python with -I, compared with the stale line check_main printed for the stop-drifting plant), and _listed's
             // cut at " (", "; " and ", " is stated as a limit, with a self-test that no C_EXT_DRIFT name contains one.
             string[] cliNeeded =
             {
-                "(\"the --stale-line mode\", ", "(\"the --stale-prefix mode\", ", "subprocess.run([sys.executable, \"-I\", os.path.abspath(__file__), \"--check\"] + args",
+                "(\"the --stale-line mode\", ", "(\"the --stale-prefix mode\", ",
+                    "subprocess.run([sys.executable, \"-I\", os.path.abspath(__file__), \"--check\"] + args",
                 "a limit: a name containing one is cut there", "for sep in (\" (\", \"; \", \", \") if sep in d]",
             };
             var cliAbsent = cliNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
