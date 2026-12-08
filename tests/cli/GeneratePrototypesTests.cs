@@ -145,6 +145,9 @@ using Bim.Generative;
 //      P7-86: P7-84's runs are cited; a block read through a plural name (blocks.Contains) is not seen (planted); the
 //      last-entry plant also runs EntryOrder over the full header list built from the planted copy; BlockReadSection's
 //      span (CommentAbove..ThirteenCall, not all of section 16) and the outside-zero pin are stated.
+//      P7-88: P7-86's runs are cited; the P7-84 plant's search for its planted name is a whole word (a planted absence
+//      fails); the SentenceRemovedCopy and StatementCount call-site counts read one named constant (P788CallSites, a
+//      planted extra caller fails naming it); av.'s count is text-pinned; HeaderList reports a non-numeric entry.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4510,6 +4513,12 @@ internal static class GeneratePrototypesTests
     //       entry; the note above BlockReadSection states it spans CommentAbove..ThirteenCall, not all of section 16, and
     //       names the outside-zero pin (section 16 code on both sides of the span, pinned); SentenceRemovedCopy and
     //       StatementCount have 6 call sites each in section 16 (P7-86's loop added).
+    //   P7-88:
+    //   aw. P7-86's runs are cited (red 47805259421, green 47808476988); the P7-84 plant's search for p784wHeld in the
+    //       section is a whole word, so the real name p784wHeldIn no longer matches it (a planted absence fails); the
+    //       SentenceRemovedCopy and StatementCount call-site checks read one named constant, P788CallSites (7 each with
+    //       P7-88's loop, a planted extra caller failing with it named); av.'s 6 call sites each is text-pinned;
+    //       HeaderList reports a non-numeric header entry instead of throwing (planted).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -6153,8 +6162,18 @@ internal static class GeneratePrototypesTests
             // P7-86: EntryOrder also runs over the full header list built from the planted copy (its P7-NN entries
             // ordered by number), which flags the moved entry; the same list built from the file itself passes.
             // P7-88: HeaderList returns a problem naming an entry it cannot number instead of throwing (planted below).
-            static (string[] Entries, string Problem) HeaderList(string[] lines) => (lines.Where(HeaderEntry).Select(EntryStart)
-                .OrderBy(s => int.Parse(s[(s.IndexOf("P7-", StringComparison.Ordinal) + 3)..^1], CultureInfo.InvariantCulture)).ToArray(), "");
+            static (string[] Entries, string Problem) HeaderList(string[] lines)
+            {
+                var numbered = new List<(string Start, int Number)>();
+                foreach (var start in lines.Where(l => System.Text.RegularExpressions.Regex.IsMatch(l, @"^//      P7-[^\s:]+:")).Select(EntryStart))
+                {
+                    if (!int.TryParse(start[(start.IndexOf("P7-", StringComparison.Ordinal) + 3)..^1], NumberStyles.None,
+                        CultureInfo.InvariantCulture, out var number))
+                        return (Array.Empty<string>(), "(" + start + ") is not numbered");
+                    numbered.Add((start, number));
+                }
+                return (numbered.OrderBy(n => n.Number).Select(n => n.Start).ToArray(), "");
+            }
             var (p786hFull, _) = HeaderList(p782lCopy);
             var p786hProblem = EntryOrder(p782lCopy, p786hFull);
             var p786hFile = EntryOrder(testLines, HeaderList(testLines).Entries);
@@ -6192,7 +6211,11 @@ internal static class GeneratePrototypesTests
         // CommentAbove and from ThirteenCall on is outside it, where the outside-zero pin (mentions outside it 0) counts
         // its calls; a block read through a plural name (blocks.Contains, notes.Contains) is not seen (planted below).
         // Planted above: the last-entry plant also runs EntryOrder over the full header list built from the planted
-        // copy, its entries ordered by number.
+        // copy, its entries ordered by number. P7-88: P7-86 ran red 47805259421 and green 47808476988; the P7-84 plant's
+        // planted-in-the-section search is a whole word (PlantSeen), so the real name p784wHeldIn no longer matches
+        // p784wHeld (a planted absence fails); SentenceRemovedCopy and StatementCount have 7 call sites each in section
+        // 16 (P7-88's loop added), the count P788CallSites holds (a planted extra caller fails naming it); HeaderList
+        // reports a non-numeric entry instead of throwing (planted above).
         static (string Section, int BlockReads) BlockReadSection(string code)
         {
             var section = System.Text.RegularExpressions.Regex.Match(code,
@@ -6354,8 +6377,9 @@ internal static class GeneratePrototypesTests
             Check(p786oProblem.Length == 0, "P7-86 " + p786oName + " names its entries in order ("
                 + string.Join(", ", p786oStarts.Select(s => s.Trim())) + ")", p786oProblem);
         }
-        // P7-88: the search the P7-84 plant runs for its planted name in the section (planted absence below).
-        static bool PlantSeen(string section, string name) => section.Contains(name, StringComparison.Ordinal);
+        // P7-88: the P7-84 plant's search for its planted name in the section, a whole word (planted absence below).
+        static bool PlantSeen(string section, string name) => System.Text.RegularExpressions.Regex.IsMatch(section,
+            @"\b" + System.Text.RegularExpressions.Regex.Escape(name) + @"\b");
         // P7-88: the follow-ups stated in the note above BlockReadSection, and av.'s call-site count beside aw. in the
         // section 16 list (each read from its block).
         const string P788Runs = "P7-86 ran red 47805259421 and green 47808476988";
