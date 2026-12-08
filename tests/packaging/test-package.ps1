@@ -1289,7 +1289,7 @@ try {
     # static binding error (unknown or ambiguous parameter, extra positional) does not count.
     # P7-51: the P7 header ids this script must list (from P7-39 on); the one expected value of both own-script header
     # asserts (P7-41 and P7-43 blocks). A new '# P7-<n>: ' header line updates this constant and the contract paragraph.
-    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83,P7-85,P7-87'
+    $p751HeaderIds = 'P7-39,P7-41,P7-43,P7-45,P7-47,P7-49,P7-51,P7-53,P7-55,P7-57,P7-59,P7-61,P7-63,P7-65,P7-68,P7-70,P7-75,P7-77,P7-79,P7-81,P7-83,P7-85,P7-87,P7-89'
     # P7-55: the run length Get-P753SpelledCount looks for. Pinned, not derived from this script (a value derived from the
     # longest run found would grow with a second copy and hide it). Reason: the longest run of consecutive header ids in any
     # other string of this script is three (the P7-43 self-test summaries 'header' + three ids + ' outer ...'), so four is
@@ -3133,6 +3133,16 @@ try {
                         $p787QuotedCount = [regex]::Matches($p787Quoted, [regex]::Escape($p783CommentWant)).Count
                         $p787QuotedGot = "$p787QuotedCount/$(& $p787NoPhraseOf $p787Quoted)"
                         Assert ($p787QuotedGot -ceq '2/1|1|False') "P7-87 self-test: a planted copy quoting the copy-loop comment phrase in another comment reads '$p787QuotedGot' (want '2/1|1|False')"
+                        # P7-89 self-test: a second quoting plant, close to the loop: the phrase in a comment on the line right
+                        # below the loop's foreach line (the first line of its body, just past the read comment lines). It
+                        # goes through the same reader and reads the same as the top-of-file plant (pinned): '2/1|1|False'.
+                        $p789At = $p743Own.IndexOf("`n", $p783Read.LineStart) + 1
+                        $p789Quoted = $p743Own.Insert($p789At, "                            # $p783CommentWant`n")
+                        $p789QuotedCount = [regex]::Matches($p789Quoted, [regex]::Escape($p783CommentWant)).Count
+                        $p789QuotedGot = "$p789QuotedCount/$(& $p787NoPhraseOf $p789Quoted)"
+                        $p789Say = "P7-89 self-test: a planted copy quoting the copy-loop comment phrase below the loop's"
+                        $p789Say += " foreach line (at offset $p789At) reads '$p789QuotedGot' (want '$p787QuotedGot', the P7-87 plant)"
+                        Assert ($p789At -gt 0 -and $p789QuotedGot -ceq $p787QuotedGot -and $p789QuotedGot -ceq '2/1|1|False') $p789Say
                         # P7-85: the P7-77 paragraph-name guard assert carries its own fixed text before the guard's failure
                         # text, read by $p783FixedOf with that assert's condition and pinned like the P7-75 assert.
                         $p785GuardWant = '1|P7-77: the paragraph-name guard of the contract paragraph fails: '
