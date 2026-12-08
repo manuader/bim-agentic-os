@@ -3825,6 +3825,7 @@ static class MirrorDriftLoopChecks
     // P2-79: a parameter list with nested parentheses (default(int)) is read too, on one line or across lines
     // (planted): both holder forms take one nested level, and MacHolder closes a multi-line list on the line where
     // its parentheses balance (those in string and char literals not counted). Stated: two nested levels are not read.
+    // P2-80: the two nested levels are pinned by a plant ((int)(default(int)) read as an opener's name, not held).
     static (int Wide, int Read) MacWideHeldNames(string[] lines, string tags)
     {
         var name = @"[@$]*""static pin(?: self-test)? \(" + tags + @"\b";
@@ -3854,12 +3855,14 @@ static class MirrorDriftLoopChecks
 
     // P2-79: a parameter list's text in both holder forms: a string literal (its parentheses text), any char but a
     // parenthesis or a quote, or one nested parenthesized group (default(int)); a second nested level is not read.
-    const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|[^()""]|\([^()]*\))*";
+    // P2-80: a char literal is read as text too, so a '(' or ')' in a default value (char c = '(') neither opens nor
+    // closes the list (planted); an apostrophe outside a char literal is not read.
+    const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|[^()""']|\([^()]*\))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
-    // closes on (i, or, for a parameter list left open on its line, the next line holding a ')') and Text its lines
-    // joined; the join stops at the member's end, a line opening a declaration or a lone brace, which leaves the
-    // signature unclosed: (-1, "").
+    // closes on (i, or, for a parameter list left open on its line, a later line: P2-77 took the next line holding a
+    // ')' then, P2-79 the line where its parentheses balance) and Text its lines joined; the join stops at the
+    // member's end, a line opening a declaration or a lone brace, which leaves the signature unclosed: (-1, "").
     // P2-79: a multi-line list closes on the line where its parentheses balance (Depth: those in string and char
     // literals not counted), not on the next line holding a ')', so a nested default(int) keeps it open (planted).
     static (int Head, string Text) MacHolder(string[] lines, int i)
@@ -3907,11 +3910,15 @@ static class MirrorDriftLoopChecks
     // x195; one char alone in them is kept as its text; planted), the '(' not a call's; and a string-led run keeps
     // each char as its text ("x" + 'a' + 'b' reads xab; planted), since a string plus a char is a string. Stated: a
     // run in two parentheses (('a' + 'b')) is not read.
+    // P2-80: the run in two parentheses is pinned by a plant ("x" + (('a' + 'b')) reads x). P2-80: a parenthesized run
+    // led by a string is a string, so a char joined after it is read as its text ("x" + ('a' + 'b') + 'c' reads
+    // x195c; planted).
     static string MacNameLiterals(string line)
     {
         var text = new StringBuilder();
         var (charSum, charCount) = (0, 0);
         var (led, paren, parenLed) = (false, false, false);
+        var parenClose = -1;
         var i = 0;
         while (i < line.Length)
         {
@@ -3921,7 +3928,8 @@ static class MirrorDriftLoopChecks
                 var end = MacCharLiteralEnd(line, i);
                 var before = line[..i].TrimEnd();
                 var after = line[end..].TrimStart();
-                var left = before.EndsWith('+') && before[..^1].TrimEnd().EndsWith('"');
+                var left = before.EndsWith('+') && (before[..^1].TrimEnd().EndsWith('"')
+                    || before[..^1].TrimEnd().Length - 1 == parenClose);
                 var right = after.StartsWith('+')
                     && System.Text.RegularExpressions.Regex.IsMatch(after[1..], @"^\s*[@$]*""");
                 var whole = end - i > 2 && line[end - 1] == '\'';
@@ -3948,6 +3956,7 @@ static class MirrorDriftLoopChecks
                 if (led && whole) text.Append(line, i + 1, end - i - 2);
                 else if (!more && joined && charCount > 1) text.Append(charSum.ToString(CultureInfo.InvariantCulture));
                 else if (!more && joined && whole) text.Append(line, i + 1, end - i - 2);
+                if (!more) parenClose = paren && parenLed && joined ? line.Length - after.Length : -1;
                 if (!more) (charSum, charCount, led, paren, parenLed) = (0, 0, false, false, false);
                 i = end;
                 continue;
@@ -6318,18 +6327,16 @@ static class MirrorDriftLoopChecks
             "stated=" + MacBool(holeCutStated) + " open=" + holeCutOpen + " found=[" + holeCutFound + "]");
 
         // P2-79: the P2-78 run-leg pin reads its sentence through MacCommentAbove; planted, a copy of this file's text
-        // with that sentence's two comment lines removed reads no such sentence above the char-helper count (the
+        // with that sentence's comment lines removed reads no such sentence above the char-helper count (the
         // block itself still found, its bump rule read), so the pin fails on it.
         var legCopy = raw.Replace("\r\n", "\n").Split('\n').ToList();
-        var legAt = legCopy.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
-            StringComparison.Ordinal));
-        if (legAt >= 0) legCopy.RemoveRange(legAt, 2);
+        var legAt = LegCut(legCopy);
         var legPlantAbove = MacCommentAbove(string.Join("\n", legCopy), "var (char" + "Helper, charCopies) = ");
         var legPlantStated = legPlantAbove.Contains("also run on core and core-windows", StringComparison.Ordinal);
-        check(legStated && legAt >= 0 && !legPlantStated && legPlantAbove.Contains("bump rule", StringComparison.Ordinal),
+        check(legStated && legAt > 0 && !legPlantStated && legPlantAbove.Contains("bump rule", StringComparison.Ordinal),
             "static pin self-test (P2-79): the P2-78 run-leg pin fails on a copy of this file without its sentence;"
             + " planted through the same reader, the sentence is not found",
-            "live=" + MacBool(legStated) + " at=" + MacNumber(legAt) + " planted=" + MacBool(legPlantStated));
+            "live=" + MacBool(legStated) + " cut=" + MacNumber(legAt) + " planted=" + MacBool(legPlantStated));
 
         // P2-79: MacHolderDeclaration and MacHolderParameters read a parameter list with nested parentheses
         // (default(int)) and MacHolder closes a multi-line one where its parentheses balance (stated above
@@ -6467,8 +6474,11 @@ static class MirrorDriftLoopChecks
         {
             var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
                 StringComparison.Ordinal));
-            if (at >= 0) lines.RemoveRange(at, 2);
-            return at < 0 ? -1 : 2;
+            var end = at + 1;
+            while (at >= 0 && end < lines.Count && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal)
+                && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)) end++;
+            if (at >= 0) lines.RemoveRange(at, end - at);
+            return at < 0 ? -1 : end - at;
         }
     }
 
