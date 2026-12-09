@@ -469,6 +469,10 @@ internal static class StdoutFailureToolTests
     //      as U+0004 'a', U+0002 as U+0004 'b', undone after the call), so a text holding them reads back as itself
     //      (planted; markerMask false, the mutant, ends the read at a U+0002 line; a U+0001 already read back, the start
     //      sentinel being the first line). CI evidence of P5-73: P5-73 red 47982836061 and green 47984439060.
+    //      P5-77: the P5-75 c header check pins the whole markerMask sentence of the P5-75 paragraph, not a bare
+    //      markerMask (planted: a copy of this header with that sentence replaced by a stray markerMask mention is
+    //      flagged; the bare read, the mutant, passes it). CI evidence of P5-75: P5-75 red 48112262644 and green
+    //      48117096664.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -1693,8 +1697,9 @@ internal static class StdoutFailureToolTests
 
             // P5-75 c: the P5-41 header cites the P5-73 CI runs, states these rules and drops the redundant P5-69
             // lead-in (its CI evidence kept as a sentence, as P5-73 did for P5-71). P5-77: the marker mask is pinned by
-            // its whole P5-75 header sentence (MarkerSentence), not a bare "markerMask" (planted in P5-77 a).
-            const string MarkerSentence = "markerMask also masks the CommentWords sentinels";
+            // its whole P5-75 header sentence (MarkerSentence), not a bare "markerMask" (planted in P5-77 a). The
+            // header words it ("Collapsed's markerMask ... too"), not as the Collapsed comment does ("also masks").
+            const string MarkerSentence = "Collapsed's markerMask masks the CommentWords sentinels too";
             Check(p541.Contains("P5-73 red 47982836061 and green 47984439060", StringComparison.Ordinal)
                 && p541.Contains("P5-75: the next five widest section-d lines outside the ranges are wrapped",
                     StringComparison.Ordinal)
