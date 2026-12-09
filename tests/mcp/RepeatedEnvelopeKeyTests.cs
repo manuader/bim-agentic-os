@@ -3954,8 +3954,10 @@ internal static class RepeatedEnvelopeKeyTests
             var failMessage = parityPrefix + FailingFirst(parityHead, failLines);
             var failIndex = failMessage.IndexOf(failLine, StringComparison.Ordinal);
             var headAt = failMessage.IndexOf(parityHead, StringComparison.Ordinal);
+            var failStart = parityPrefix.Length + "failing first: ".Length;
             var failFirst = okLines.All(allOk => allOk.StartsWith("ok ", StringComparison.Ordinal)) && failIndex >= 0
-                && failIndex + 100 <= 200 && Occurrences(failMessage, failLine) == 1 && headAt > failIndex
+                && failIndex == failStart && failStart + 100 <= 200 && Occurrences(failMessage, failLine) == 1
+                && headAt > failIndex
                 && failLines.Where(passLine => passLine != failLine)
                     .All(passLine => failMessage.IndexOf(passLine, headAt, StringComparison.Ordinal) > headAt);
             var okSame = FailingFirst(parityHead, okLines) == parityHead + string.Join(" ; ", okLines);
@@ -3970,10 +3972,61 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (expected 0); the Check prefix and FailingFirst wired: " + prefixWired + " (expected True); a"
                 + " planted FAIL line (of " + okLines.Count.ToString(CultureInfo.InvariantCulture) + ", at "
                 + failAt.ToString(CultureInfo.InvariantCulture) + ") at character "
-                + failIndex.ToString(CultureInfo.InvariantCulture) + " of the message, before parityHead (at "
+                + failIndex.ToString(CultureInfo.InvariantCulture) + " (expected the prefix and lead length "
+                + failStart.ToString(CultureInfo.InvariantCulture) + ") of the message, before parityHead (at "
                 + headAt.ToString(CultureInfo.InvariantCulture) + ") and the ok lines: " + failFirst
                 + " (expected True, its first 100 characters inside 200); no FAIL line, the message as before: " + okSame
                 + " (expected True)");
+            // P10-120: the P10-118 runs, the annotation-limit wording, the derived failing-line start, parityHead's
+            // wording and the "wrapped since:" history lines pinned; the P10-112 comment at most 130 columns.
+            var runs118 = Phrase("red 48182020970 " + "and green 48184323918");
+            var limitWords = new[]
+            {
+                Phrase("this message cut to its first " + "4096 characters"),
+                Phrase("last 3500 characters of the " + "error output"), Phrase("red 48182020970 showed " + "both"),
+                Phrase("plus that of \"failing " + "first: \" (derived"),
+            };
+            var headKeys = System.Text.RegularExpressions.Regex.Matches(parityHead, @"; P10-(\d+): ")
+                .Select(headKey => int.Parse(headKey.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
+            var keysExpected = Enumerable.Range(27, 34).Select(keyHalf => keyHalf * 2)
+                .Where(keyNumber => keyNumber != 66).ToArray();
+            var headWords = parityHead.StartsWith("P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a"
+                    + " missing Release Bim.Cli.dll fails the precondition once", StringComparison.Ordinal)
+                && parityHead.Contains("; P10-118: the P10-116 CI runs cited", StringComparison.Ordinal)
+                && parityHead.Contains("; P10-120: the P10-118 CI runs cited", StringComparison.Ordinal)
+                && parityHead.EndsWith(" (a planted 131-column line) | ", StringComparison.Ordinal);
+            var sinceLines = new[]
+            {
+                Phrase("// wrapped since: by P10-110 the P10-72 floor " + "and pieces and the P10-78 unterminated, body"),
+                Phrase("// statements, by P10-112 the P10-78 independent one, " + "by P10-114 the P10-70 hole one and by"),
+                Phrase("// P10-76 floor-and-walker one (the list now holds " + "the P10-70 guard-scope statement alone)."),
+                Phrase("listed then (wrapped since: P10-112 the P10-78 " + "independent one, P10-114 the hole"),
+                Phrase("// one, P10-116 the floor-and-walker " + "one). Each wrapped"),
+            };
+            var from112 = "\n            // P10-112: the P10-48..P10-64 wide lines " + "are pinned per statement";
+            var to112 = "\n            string Wide" + "Pieces(string piecesSource)";
+            var anchor112 = "reads that region (the last " + "segmentEnds pair)";
+            var block112 = Segment(ownSource, from112, to112);
+            var found112 = Occurrences(ownSource, from112) == 1 && Occurrences(ownSource, to112) == 1
+                && Occurrences(ownSource, anchor112) == 1 && block112.Contains(anchor112, StringComparison.Ordinal);
+            var wide112 = WideIn(block112);
+            var planted112 = WideIn(Segment(AfterFirstLine(ownSource, anchor112, widePlantLine), from112, to112));
+            var listingStated = Phrase("first by construction, not " + "through FailingFirst");
+            var measuredFirst = selfMeasured.Count == 2 && selfMeasured[0].StartsWith("FAIL ", StringComparison.Ordinal);
+            var p10120Ok = runs118 == 1 && limitWords.All(limitCount => limitCount == 1)
+                && headKeys.SequenceEqual(keysExpected) && headWords && sinceLines.All(sinceCount => sinceCount == 1)
+                && found112 && wide112 == 0 && planted112 == 1 && listingStated == 1 && measuredFirst
+                && realStale.Count == 0 && colonlessReal.Count == 0;
+            selfTest.Add((p10120Ok ? "ok" : "FAIL") + " P10-120 the P10-118 runs cited (red and green): "
+                + runs118.ToString(CultureInfo.InvariantCulture) + " (expected 1); the annotation-limit wording (4096 cut,"
+                + " 3500 tail, red run, derived start): " + Figures(limitWords) + " (expected 1 each); parityHead's keys: "
+                + Figures(headKeys) + " (expected " + Figures(keysExpected) + "), its wording pinned: " + headWords
+                + " (expected True); the wrapped-since lines: " + Figures(sinceLines) + " (expected 1 each); P10-112"
+                + " comment lines over 130 columns (found: " + found112 + "): "
+                + wide112.ToString(CultureInfo.InvariantCulture) + " (expected 0), planted: "
+                + planted112.ToString(CultureInfo.InvariantCulture) + " (expected 1); the P10-46 order stated: "
+                + listingStated.ToString(CultureInfo.InvariantCulture) + " (expected 1), the planted FAIL case first: "
+                + measuredFirst + " (expected True)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk
                     && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk
@@ -3982,7 +4035,7 @@ internal static class RepeatedEnvelopeKeyTests
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok
                     && p1090Ok && p1092Ok
                     && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok
-                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok && p10116Ok && p10118Ok,
+                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok && p10116Ok && p10118Ok && p10120Ok,
                 FailingFirst(parityHead, selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
@@ -3990,9 +4043,13 @@ internal static class RepeatedEnvelopeKeyTests
                 + " no walk of its own");
 
             // P10-46: the RunCases listing (own-counter self-test above) names every case, the passing one too.
+            var measuredMessage = "RunCases lists every case's response and send count, ok and FAIL alike | "
+                + string.Join(" ; ", selfMeasured);
             Check(selfMeasured.Count == 2 && selfMeasured[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal)
-                    && selfMeasured[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal),
-                "measured listing: RunCases lists every case's response and send count, ok and FAIL alike | " + string.Join(" ; ", selfMeasured));
+                    && selfMeasured[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal)
+                    && measuredMessage.Length <= 4000,
+                "measured listing (" + measuredMessage.Length.ToString(CultureInfo.InvariantCulture)
+                + " characters, at most 4000): " + measuredMessage);
 
             // P10-46: the P10-40 cases count sends per case. Self-test on that server: a send planted before the cases fails
             // none; a case that sends when it expects none fails alone, and the listing names both cases.
@@ -4003,9 +4060,13 @@ internal static class RepeatedEnvelopeKeyTests
                 ("S1 planted send", Revit("94", """{"category":"OST_Walls"}"""), ToolText("94", RevitFailure("no_response", "pipe_name", "pipe closed without a response line"), true)),
                 ("S2 after it", Request("95", "ping", "{}"), Ping("95")),
             }, nestedSelf);
+            var nestedMessage = "a send before the cases fails none, a sending case fails alone, every case listed | failing: "
+                + string.Join(", ", nestedSelfFailing) + " | " + string.Join(" ; ", nestedSelf);
             Check(nestedSelfFailing.Count == 1 && nestedSelfFailing[0] == "S1 planted send" && nestedSelf.Count == 2
-                    && nestedSelf[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal) && nestedSelf[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal),
-                "P10-40 per-case send count: a send before the cases fails none, a sending case fails alone, every case listed | failing: " + string.Join(", ", nestedSelfFailing) + " | " + string.Join(" ; ", nestedSelf));
+                    && nestedSelf[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal) && nestedSelf[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal)
+                    && nestedMessage.Length <= 4000,
+                "P10-40 per-case send count (" + nestedMessage.Length.ToString(CultureInfo.InvariantCulture)
+                + " characters, at most 4000): " + nestedMessage);
         }
     }
 }
