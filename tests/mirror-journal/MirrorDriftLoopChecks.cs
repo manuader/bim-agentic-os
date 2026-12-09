@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80" };
+        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -3857,6 +3857,8 @@ static class MirrorDriftLoopChecks
     // parenthesis or a quote, or one nested parenthesized group (default(int)); a second nested level is not read.
     // P2-80: a char literal is read as text too, so a '(' or ')' in a default value (char c = '(') neither opens nor
     // closes the list (planted); an apostrophe outside a char literal is not read.
+    // P2-81: the apostrophe limit is pinned by a plant: a lone one (in a comment inside the list) leaves the holder
+    // unread, its name read as an opener's; two of them pair as a char literal, so that list is read (planted).
     const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|[^()""']|\([^()]*\))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
@@ -6503,13 +6505,15 @@ static class MirrorDriftLoopChecks
             "cut=" + MacNumber(legUntaggedCut) + " read=" + MacBool(legUntaggedOk));
 
         // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
+        // P2-81: the cut ends at the sentence's last line (one ending in '.'), a tagged line or the code (planted).
         static int LegCut(List<string> lines)
         {
             var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
                 StringComparison.Ordinal));
             var end = at + 1;
             while (at >= 0 && end < lines.Count && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal)
-                && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)) end++;
+                && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)
+                && !lines[end - 1].TrimEnd().EndsWith('.')) end++;
             if (at >= 0) lines.RemoveRange(at, end - at);
             return at < 0 ? -1 : end - at;
         }
