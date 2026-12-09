@@ -1538,16 +1538,21 @@ internal static class PdfType3GlyphListTests
             // for both readers; it also drops the "" + "" inside one verbatim literal, and the "" left there stops
             // the head, so nothing is read (right: one literal, not a join); a """ that closes a verbatim literal
             // before a + join leaves "" and the head after it is read (planted). A head right after an escaped
-            // quote is not read (planted; the same text without the backslash is read).
+            // quote is not read (planted; the same text without the backslash is read). P6-92: the leading run may be
+            // any spaces and tabs (two spaces and a tab planted, below).
             static string[] LabelHeads(string text) => System.Text.RegularExpressions.Regex.Matches(Joined(text),
-                    "(?<!\\\\)\" ?([pP]6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
+                    "(?<!\\\\)\"[ \\t]*([pP]6-[0-9]+ [^\":\\n]*(?:wording|label)[^\":\\n]*): ")
                 .Select(m => m.Groups[1].Value).ToArray();
             static string Joined(string text) => System.Text.RegularExpressions.Regex.Replace(text, "\"\\s*\\+\\s*\"", "");
-            static string[] RunTimeHeads(string text) => System.Text.RegularExpressions.Regex.Matches(Joined(text),
-                    "(?:\\b\\w*Task|\\((?:[^()\"\\n]|\"(?:[^\"\\\\\\n]|\\\\.)*\")*?\"[pP]6-(?:[^\"\\\\\\n]|\\\\.)*\""
-                    + "(?:[^()\"\\n]|\"(?:[^\"\\\\\\n]|\\\\.)*\")*\\))\\s*\\+\\s*\"(?! ?[pP]6-[0-9])"
-                    + "([^\":\\n]*(?:wording|label)[^\":\\n]*): (?=[^\"\\n])")
-                .Select(m => m.Groups[1].Value.TrimStart()).ToArray();
+            static string[] RunTimeHeads(string text)
+            {
+                const string rtLiteral = "\"(?:[^\"\\\\\\n]|\\\\.)*\"", rtAtom = "(?:[^()\"\\n]|" + rtLiteral + ")";
+                const string rtPart = "(?:" + rtAtom + "|\\(" + rtAtom + "*\\))";
+                return System.Text.RegularExpressions.Regex.Matches(Joined(text),
+                        "(?:\\b\\w*Task|\\(" + rtPart + "*?\"[pP]6-(?:[^\"\\\\\\n]|\\\\.)*\"" + rtPart + "*\\))"
+                        + "\\s*\\+\\s*\"(?![ \\t]*[pP]6-[0-9])([^\":\\n]*(?:wording|label)[^\":\\n]*): (?=[^\"\\n])")
+                    .Select(m => m.Groups[1].Value.TrimStart()).ToArray();
+            }
             static bool LabelPin(string head) => System.Text.RegularExpressions.Regex.IsMatch(head, "^[pP]6-[0-9]+ label ");
             static string[] OffConvention(IEnumerable<string> heads) => heads.Where(head =>
             {
@@ -1973,13 +1978,14 @@ internal static class PdfType3GlyphListTests
             // run-time block (its lines wrapped) to the P6-65 comment. P6-88: it runs on through the P6-65 block (its
             // lines wrapped) to the p6-53 layout check. P6-90: the end is the C( line right above the p6-53 layout label,
             // not the first C(!selfSource.Contains( line (planted: such a line above the plantTwin line does not end the
-            // segment, and a 126-column line below it is caught).
+            // segment, and a 126-column line below it is caught). P6-92: the end label is the last row starting with it,
+            // so a decoy row starting with the p6-53 layout label planted earlier does not end the segment (planted).
             static string WideLines(string text)
             {
                 var rows = text.Split('\n');
                 var from = Array.FindIndex(rows, row => row.TrimStart().StartsWith("var bracePlants" + " = new[]",
                     StringComparison.Ordinal));
-                var to = Array.FindIndex(rows, row => row.TrimStart().StartsWith("\"p6-53 layout" + ": ",
+                var to = Array.FindLastIndex(rows, row => row.TrimStart().StartsWith("\"p6-53 layout" + ": ",
                     StringComparison.Ordinal)) - 1;
                 var named = to > 0
                     && rows[to].TrimStart().StartsWith("C(!selfSource" + ".Contains(", StringComparison.Ordinal);
@@ -2005,6 +2011,13 @@ internal static class PdfType3GlyphListTests
                 + " earlier C(!selfSource.Contains( line does not end it and a 126-column line planted below it is caught",
                 "decoy copy '" + (decoyCopy is null ? "plant not applied" : WideLines(decoyCopy)) + "'; wide line below '"
                 + decoyRow + "'");
+            // P6-92: pins the P6-90 runs, P6-90 red 48148168195 and green 48150832796. LabelHeads reads a p6- head
+            // after any run of spaces and tabs after the opening quote (two spaces and a tab planted), and RunTimeHeads
+            // skips such a literal, so each is read once. A task prefix group may hold one level of nested parentheses
+            // (a call inside the ternary condition, planted); a group nested two levels deep is not read (stated limit,
+            // planted). The naming heuristic stays as P6-90 stated it: a prefix ending in Task is read and an unnamed
+            // prefix is missed (the P6-90 task plants); the read is not tied to the C( label argument. Each stale
+            // sentence the p6-90 wording check names, planted back into a copy of its comment, is named (non-vacuous).
             var (twoSpaced, tabbed) = ("_ = p692Task + \"  p6-92 wording: two spaces after the quote\";",
                 "_ = got + \"\tp6-92 label pin: a tab after the quote\";");
             C(Added(LabelHeads, twoSpaced) == "p6-92 wording" && Added(RunTimeHeads, twoSpaced) == ""
