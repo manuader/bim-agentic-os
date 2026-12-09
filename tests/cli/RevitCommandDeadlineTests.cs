@@ -153,6 +153,12 @@ using Bim.Core;
 //      blank line ends there (stated, control); P175MoveEntry returns the LF text when an anchor is missing (a CRLF
 //      copy planted); the P1-75, P1-76, P1-78, P1-79 and P1-81 header order checks read P179HeaderOrder (one reader,
 //      header only; P1-80's P180HeaderOrder kept); the header lists P1-82 after P1-81 (pinned, moved after P1-80).
+//   P1-83: the P1-80 runs are red 48015669309 and green 48018380753; the 11 FormatClauseSelfTests labels are pinned
+//      by the SHA-256 of their text before the P1-80 wrap (the wrap is layout only; a changed label planted); a
+//      wording's Line counts from the top of its anchored block and is re-pinned when a line is added above (a top
+//      insert planted, re-pinned control); the P1-80 reflow's one-word comment lines are rejoined (pinned, planted);
+//      the P1-77, P1-80 and P1-83 header entries are pinned at 120 columns (a 121-column line planted); the header
+//      lists P1-83 after P1-82 (pinned, moved after P1-80 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -3741,6 +3747,8 @@ internal static class RevitCommandDeadlineTests
     // from its first comment line through its closing brace, are wrapped at 120 columns (WidthProblems).
     // P1-80: the wording positions, the FormatClauseSelfTests width pin, OwnText's self and the header order pin are
     // checks here, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
+    // P1-83: the label hash, the wording offset plants, the one-word line pin and the header width, order and run pins
+    // are checks here, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
     static void FormatClauseCaller(string scan, string self, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
@@ -4193,6 +4201,8 @@ internal static class RevitCommandDeadlineTests
         // P1-77: each stated wording not found in the comment block over its anchor; "" when all are there.
         // P1-80: each wording is read at its stated line of that block (WordingAbove from Line, the wording starting
         // its text), so a wording moved to another line of the same block is flagged too.
+        // P1-83: a wording's Line counts from the top of the comment block over its anchor (0 is its first line), so a
+        // line added above a wording, at the block's top too, moves it and its Line must be re-pinned (planted below).
         static string WordingProblems(string own, (string Anchor, int Line, string Wording)[] wordings) =>
             string.Join("; ", wordings
                 .Where(entry => !WordingAbove(own, entry.Anchor, entry.Line)

@@ -725,15 +725,15 @@ internal static class DeadlineSourceScan
                     + "'"));
 
         // P1-58: the synthetic tail: StripCode ends an unclosed raw hole with a '}' and '"' the source does not hold,
-        // and that '}' does not close the member around it (MemberBody on the StripCode output is null, as raw: true
-        // is).
+        // and that '}' does not close the member around it (MemberBody on the StripCode output is null, as
+        // raw: true is).
         // P1-61: the tail is read from the reader, not from the fixed source text (the dropped !twoDollar.EndsWith
         // clause held for any reader): the strip ends with '}"' while CodeMask is blank from the hole's format colon to
         // the end, so no source character after the colon reaches the strip and the '}"' is the tail. The planted copy
         // without the quote (a closed hole, its code after the literal kept in the mask) fails that assertion.
         // P1-64: the colon is the hole's format colon (FormatColon), not the first ':' of the source: a label or a
-        // ternary before the literal, or a parenthesised ternary inside the hole, comes first in the planted copies
-        // below.
+        // ternary before the literal, or a parenthesised ternary inside the hole, comes first in the planted
+        // copies below.
         static bool TailSynthetic(string source)
         {
             var colon = FormatColon(source);
@@ -745,8 +745,8 @@ internal static class DeadlineSourceScan
         // (a '}' at depth 0) or ends first. Limit: it reads one hole.
         // P1-68: a regular string literal ("..", a backslash escaping the next character) or a char literal ('..')
         // inside the hole's code is skipped whole, so a ':' or a bracket in it is literal text (planted copies below).
-        // Stated limit: a verbatim, raw or interpolated literal inside the hole is not skipped (planted below since
-        // P1-71).
+        // Stated limit: a verbatim, raw or interpolated literal inside the hole is not skipped (planted below
+        // since P1-71).
         // P1-71: that limit, planted and pinned as measured (reader inputs, not compiled; sub-checks of the tail
         // entry): a verbatim literal ending in a backslash (@"x:\") is read as a regular one, its '\' escaping its
         // closing quote, so the walk runs on into the format clause and FormatColon gives -1 (no colon: TailSynthetic
@@ -792,8 +792,8 @@ internal static class DeadlineSourceScan
         var memberStrip = StripCode(quoted);
         var plantedClosed = twoDollar.Replace("a\"b", "ab", StringComparison.Ordinal);
         // P1-64: planted sources holding a ':' before the hole's format colon (a label, a ternary before the literal, a
-        // parenthesised ternary inside the hole): each reads as a synthetic tail, and its closed copy (no quote) does
-        // not.
+        // parenthesised ternary inside the hole): each reads as a synthetic tail, and its closed copy (no quote)
+        // does not.
         var earlierColons = new[]
         {
             "retry:\n" + twoDollar,
