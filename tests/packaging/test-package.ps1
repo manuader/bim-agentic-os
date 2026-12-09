@@ -1507,12 +1507,18 @@ try {
     # ids joined by commas; Failure names the ids of the given header list ($Ids) the paragraph misses and the ids it
     # adds, or the missing opening, or $null when it spells exactly $Ids in the same order (self-tested on a planted copy
     # of the paragraph without one id).
+    # P7-93: a missing opening and a missing end anchor each fail naming that anchor, and a list holding exactly the
+    # header ids in another order fails naming the first id out of order and its position (each planted below).
     function Get-P791ListedIds([string]$Paragraph, [string]$Ids) {
-        $open = "this script's header lists exactly "
+        $open = "this script's header lists exactly "; $close = ' (since P7-51'
         $start = $Paragraph.IndexOf($open, [StringComparison]::Ordinal)
-        $end = if ($start -ge 0) { $Paragraph.IndexOf(' (since P7-51', $start, [StringComparison]::Ordinal) } else { -1 }
+        if ($start -lt 0) {
+            return [pscustomobject]@{ Listed = ''; Failure = "P7-91: the contract paragraph has no header list opening '$open'" }
+        }
+        $end = $Paragraph.IndexOf($close, $start, [StringComparison]::Ordinal)
         if ($end -lt 0) {
-            return [pscustomobject]@{ Listed = ''; Failure = "P7-91: the contract paragraph has no header list after '$open'" }
+            $noEnd = "P7-91: the contract paragraph's header list has no end anchor '$close' after '$open'"
+            return [pscustomobject]@{ Listed = ''; Failure = $noEnd }
         }
         $listed = @([regex]::Matches($Paragraph.Substring($start, $end - $start), '`(P7-[0-9]+)`') | ForEach-Object { $_.Groups[1].Value })
         $want = @($Ids -split ',' | Where-Object { $_ })
@@ -1522,6 +1528,12 @@ try {
         if (($listed -join ',') -cne ($want -join ',')) {
             $failure = "P7-91: the contract paragraph's header list misses '$missing' and adds '$extra' against the header ids"
             $failure += " ($($listed.Count) spelled, $($want.Count) in the header, same order wanted)"
+            if ($missing -ceq '' -and $extra -ceq '' -and $listed.Count -eq $want.Count) {
+                $at = 0
+                while ($listed[$at] -ceq $want[$at]) { $at++ }
+                $failure = "P7-91: the contract paragraph's header list holds the header ids out of order: " +
+                    "'$($listed[$at])' at position $($at + 1) where '$($want[$at])' is wanted"
+            }
         }
         [pscustomobject]@{ Listed = $listed -join ','; Failure = $failure }
     }
@@ -2682,7 +2694,7 @@ try {
                     # so that list has a guard of its own besides the hand-copied sha pin above.
                     $p791Paragraph = if ($p751Paragraphs.Count -eq 1) { $p751Paragraphs[0] } else { '' }
                     $p791Listed = Get-P791ListedIds $p791Paragraph $p751HeaderIds
-                    Assert ($null -eq $p791Listed.Failure) "$($p791Listed.Failure)"
+                    Assert ($null -eq $p791Listed.Failure) "P7-91: the header list spelled out in the contract paragraph fails: $($p791Listed.Failure)"
                     # P7-91 self-test: a planted copy of the paragraph without one id fails naming it.
                     $p791Planted = Get-P791ListedIds $p791Paragraph.Replace('`P7-45`, ', '') $p751HeaderIds
                     $p791PlantWant = "P7-91: the contract paragraph's header list misses 'P7-45' and adds '' against the header ids"
@@ -2736,8 +2748,8 @@ try {
                         @('end anchor', ' (since P7-51', ' (from P7-51',
                             "P7-91: the contract paragraph's header list has no end anchor ' (since P7-51' after '$p793Open'"),
                         @('order of P7-43 and P7-45', '`P7-43`, `P7-45`', '`P7-45`, `P7-43`',
-                            "P7-91: the contract paragraph's header list holds the header ids out of order: " +
-                            "'P7-45' at position 3 where 'P7-43' is wanted")
+                            ("P7-91: the contract paragraph's header list holds the header ids out of order: " +
+                            "'P7-45' at position 3 where 'P7-43' is wanted"))
                     )
                     foreach ($p793Case in $p793Cases) {
                         $p793Copy = & $p793PlantOf $p791Paragraph $p793Case[1] $p793Case[2]
