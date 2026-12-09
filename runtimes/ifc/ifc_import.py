@@ -9,6 +9,7 @@ IfcOpeningElement that voids a wall, and IfcSpace into the existing BIM-IR eleme
 Bodies are read through rigid IfcMappedItem chains (identity MappingOrigin), rectangular
 IfcArbitraryClosedProfileDef polylines (IfcPolyline or connected straight IfcIndexedPolyCurve) and horizontal
 half-space clips (an exact cut of the top or base); a space without a readable Body may give its FootPrint curve.
+An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall.
 Those are exact (status imported). Walls alone may be approximated, with the loss stated: other half-space clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
@@ -196,7 +197,7 @@ class Reader:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{p.is_a()} object placements are not read (local placements only)')
         return _compose(self.placement(p.PlacementRelTo, depth + 1), self.axis_placement(p.RelativePlacement))
 
-    def body(self, product, what, approximate=False, footprint=False):
+    def body(self, product, what, approximate=False, footprint=False, sideways=False):
         """The single extruded rectangle of a product's Body: world frame centred on the profile, sizes, depth.
 
         Read through IfcMappedItem chains (rigid maps, identity MappingOrigin) and rectangular
@@ -204,7 +205,8 @@ class Reader:
         With `approximate`, other half-space clips are ignored (the unclipped extrusion is read) and a non-rectangular
         polygon profile filling at least MIN_PROFILE_FILL of it is read as its bounding rectangle along the longest
         edge; each approximation is recorded in `self.notes`. With `footprint`, a product without a Body, or whose
-        Body is an unsupported representation, falls back to its FootPrint curve."""
+        Body is an unsupported representation, falls back to its FootPrint curve. With `sideways`, an unclipped
+        rectangle extruded horizontally is read too: `sweep` is then its unit extrusion direction, else None."""
         shapes = product.Representation.Representations if product.Representation else ()
         bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
         if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
@@ -213,21 +215,23 @@ class Reader:
         if not bodies and len(prints) == 1:
             return self._footprint(product, prints[0], what)
         try:
-            return self._body(product, bodies, what, approximate)
+            return self._body(product, bodies, what, approximate, sideways)
         except Unmappable as problem:
             if problem.reason != UNSUPPORTED_REPRESENTATION or len(prints) != 1:
                 raise
             return self._footprint(product, prints[0], what)
 
-    def _body(self, product, bodies, what, approximate):
+    def _body(self, product, bodies, what, approximate, sideways):
         if len(bodies) != 1:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} needs exactly one Body representation, found {len(bodies)}')
         solid, frame, cuts = self._solid(bodies[0].Items, self.placement(product.ObjectPlacement), what, approximate, 0)
         profile = solid.SweptArea
         direction = _unit(_ratios(solid.ExtrudedDirection), 'extrusion direction')
-        if abs(direction[0]) > 1e-12 or abs(direction[1]) > 1e-12 or direction[2] <= 0:
-            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is not extruded along its local +Z')
-        frame = _compose(frame, self.axis_placement(solid.Position))
+        position = _compose(frame, self.axis_placement(solid.Position))
+        sideways = sideways and _horizontal(position[2])
+        if abs(direction[0]) > 1e-12 or abs(direction[1]) > 1e-12 or (direction[2] <= 0 and not sideways):
+            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is not extruded along its local {"Z axis" if sideways else "+Z"}')
+        frame = position
         if profile.is_a() == 'IfcRectangleProfileDef' and profile.ProfileType == 'AREA':
             frame = _compose(frame, self.axis_placement(profile.Position))
             xdim, ydim = self.m(profile.XDim), self.m(profile.YDim)
@@ -237,11 +241,15 @@ class Reader:
         else:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body profile is {profile.is_a()}, not an AREA rectangle or rectangular polyline')
         x, y, z, origin = frame
-        if abs(z[0]) > 1e-9 or abs(z[1]) > 1e-9 or z[2] < 1 - 1e-9:
+        if not sideways and (abs(z[0]) > 1e-9 or abs(z[1]) > 1e-9 or z[2] < 1 - 1e-9):
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is not extruded vertically upwards')
         depth = self.m(solid.Depth)
         if xdim <= 0 or ydim <= 0 or depth <= 0:
             raise Unmappable(INVALID_GEOMETRY, f'{what} body has a non-positive size')
+        if sideways:
+            if cuts:
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is extruded horizontally and clipped')
+            return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=z if direction[2] > 0 else (-z[0], -z[1], -z[2]))
         base, top = origin[2], origin[2] + depth
         for side, height in cuts:  # Exact horizontal clips: the prism keeps its plan and loses its top or base.
             if side == 'top':
@@ -251,7 +259,7 @@ class Reader:
         if top - base <= TOLERANCE:
             raise Unmappable(INVALID_GEOMETRY, f'{what} body is clipped away entirely')
         origin, depth = (origin[0], origin[1], base), top - base
-        return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth)
+        return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=None)
 
     def _solid(self, items, frame, what, approximate, depth):
         """Resolve one Body item to (IfcExtrudedAreaSolid, frame of its object coordinates, exact horizontal cuts)."""
@@ -694,28 +702,15 @@ def import_ifc(path):
             reader.notes.append((HOST_APPROXIMATED, f'{kind} is exact relative to its host wall, but the host is approximated ({", ".join(r for r, _ in approximated[host_id])}), so its position in the real wall may differ'))
         if host['level'] != level:
             raise Unmappable(HOST_LEVEL_MISMATCH, f'{kind} is contained in another storey than its host wall; BIM-IR openings share their host level')
-        body = reader.body(opening, f'{kind} opening')
-        x, y, c = body['x'], body['y'], body['origin']
-        if not _horizontal(x) or not _horizontal(y):
-            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{kind} opening profile plane is not horizontal')
+        body = reader.body(opening, f'{kind} opening', sideways=True)
         a, b = host['a'], host['b']
         length = math.hypot(b[0] - a[0], b[1] - a[1])
         u = _unit((b[0] - a[0], b[1] - a[1], 0.0), 'host axis')
-        if abs(abs(_dot(u, x)) - 1) <= 1e-9:
-            along, across = body['xdim'], body['ydim']
-        elif abs(abs(_dot(u, y)) - 1) <= 1e-9:
-            along, across = body['ydim'], body['xdim']
-        else:
-            raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening is not aligned with its host wall axis')
-        rel = (c[0] - a[0], c[1] - a[1])
-        if abs(rel[0] * u[1] - rel[1] * u[0]) > TOLERANCE:
-            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is not centred on its host wall axis')
-        if across < host['thickness'] - TOLERANCE:
-            raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening is thinner than its host wall (a recess, not a through opening)')
-        s = rel[0] * u[0] + rel[1] * u[1]
+        read = opening_in_wall_plane if body['sweep'] else opening_in_plan
+        s, along, base, height = read(kind, body, a, u, host['thickness'])
         start, end = s - along / 2, s + along / 2
-        sill, height = c[2] - elevations[level], body['depth']
-        if start < -TOLERANCE or end > length + TOLERANCE or c[2] + height > host['top'] + TOLERANCE or c[2] < host['base'] - TOLERANCE:
+        sill = base - elevations[level]
+        if start < -TOLERANCE or end > length + TOLERANCE or base + height > host['top'] + TOLERANCE or base < host['base'] - TOLERANCE:
             raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening does not fit inside its host wall')
         if sill < -TOLERANCE:
             raise Unmappable(INVALID_GEOMETRY, f'{kind} sill is below its level')
@@ -727,6 +722,50 @@ def import_ifc(path):
                 raise Unmappable(OPENING_DIMENSION_CONFLICT, f'{kind} {attribute} {reader.m(value)} m differs from its opening ({expected} m)')
         geometry = [_snap(a[0] + start * u[0]), _snap(a[1] + start * u[1]), _snap(a[0] + end * u[0]), _snap(a[1] + end * u[1]), _snap(sill), _snap(height)]
         return geometry, [level, host_id], None
+
+    def opening_in_plan(kind, body, a, u, thickness):
+        """(centre along the host axis, width, base, height) of an opening extruded vertically."""
+        x, y, c = body['x'], body['y'], body['origin']
+        if not _horizontal(x) or not _horizontal(y):
+            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{kind} opening profile plane is not horizontal')
+        if abs(abs(_dot(u, x)) - 1) <= 1e-9:
+            along, across = body['xdim'], body['ydim']
+        elif abs(abs(_dot(u, y)) - 1) <= 1e-9:
+            along, across = body['ydim'], body['xdim']
+        else:
+            raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening is not aligned with its host wall axis')
+        rel = (c[0] - a[0], c[1] - a[1])
+        if abs(rel[0] * u[1] - rel[1] * u[0]) > TOLERANCE:
+            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is not centred on its host wall axis')
+        if across < thickness - TOLERANCE:
+            raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening is thinner than its host wall (a recess, not a through opening)')
+        return rel[0] * u[0] + rel[1] * u[1], along, c[2], body['depth']
+
+    def opening_in_wall_plane(kind, body, a, u, thickness):
+        """The same for a rectangle standing in the wall plane and extruded horizontally through the wall, in either
+        sense; it may stick out of either face."""
+        x, y, c, sweep = body['x'], body['y'], body['origin'], body['sweep']
+        normal = (-u[1], u[0], 0.0)
+        facing = _dot(sweep, normal)
+        if abs(abs(facing) - 1) > 1e-9:
+            raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening is extruded horizontally, but not across its host wall')
+        if _horizontal(x):
+            along, height = body['xdim'], body['ydim']
+        elif _horizontal(y):
+            along, height = body['ydim'], body['xdim']
+        else:
+            raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening profile is turned in the plane of its host wall (its sides are not horizontal and vertical)')
+        rel = (c[0] - a[0], c[1] - a[1], 0.0)
+        first = _dot(rel, normal)
+        near, far = sorted((first, first + body['depth'] * facing))
+        half = thickness / 2
+        if near >= half - TOLERANCE or far <= -half + TOLERANCE:
+            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is beside its host wall')
+        if near > -half + TOLERANCE or far < half - TOLERANCE:
+            raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening does not cross the whole thickness of its host wall (a recess, not a through opening)')
+        # The span is taken where the extrusion crosses the host axis, like the centre of a vertical opening.
+        s = _dot(rel, u) - first / facing * _dot(sweep, u)
+        return s, along, c[2] - height / 2, height
 
     for kind in ('door', 'window'):
         for product in candidates[kind]:
