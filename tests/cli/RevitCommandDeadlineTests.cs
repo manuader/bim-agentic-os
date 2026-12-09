@@ -2289,9 +2289,9 @@ internal static class RevitCommandDeadlineTests
         // now counted); a copy with one alignment ',' planted in a check( call's detail costs one pass more, counted.
         // P1-81: its own mask passes (one CodeMask per argument, one probe per ',' it reads at depth 0) stay outside the
         // measured window: selfAlignments is read after P172Passes returns, so the cost pin counts CheckCalls only.
-        // P1-84: it masks each trimmed argument text again (one CodeMask per argument) and does not reuse CheckCalls'
-        // Mask spans: CheckCalls trims its Text and Mask spans apart (a literal's blanked text trims away), so the two
-        // need not align (measured in the P1-84 part).
+        // P1-84: it masks each trimmed argument text again (one CodeMask per argument) and
+        // does not reuse CheckCalls' Mask spans: CheckCalls trims its Text and Mask spans apart (a literal's blanked
+        // text trims away), so the two need not align (measured in the P1-84 part).
         static int P178Alignments(List<(string[] Text, string[] Mask, int Line)> calls) => calls.Sum(p178Call =>
             p178Call.Text.Sum(p178Arg =>
             {
