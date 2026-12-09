@@ -3320,3 +3320,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay407
 - 2026-12-09T06:52:49Z lock taken (session_014pxpsxFz relay407; was FREE, relay406 released 2026-12-09T06:33:46Z)
+- 2026-12-09T06:53:10Z picked P5-77 (phase 5), P2-82 (phase 2), P10-121 (phase 10) — oldest-touched (relay404 phases 5/2/10); P5-77 over P5-78 (older); disjoint files (tests/mcp/StdoutFailureToolTests.cs P5-41 header + section d; tests/mirror-journal/MirrorDriftLoopChecks.cs macOS helpers; tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section). Heartbeat loop started first.
