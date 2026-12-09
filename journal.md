@@ -3368,3 +3368,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay412
 - 2026-12-09T21:52:57Z lock taken (session_014pxpsSw4vHgKeyfZNBS3FE relay412; was FREE, relay411 released 2026-12-09T21:32:30Z)
+- 2026-12-09T21:54:25Z picked P9-10 (phase 9) and P8-10 (phase 8) — by far the oldest-touched phases. Both had no ⏳ (P9-03 ⛔ ADR0011, P8-03 🔒 Blender), so per step 3 their next roadmap batch is loaded: P9-10, P9-11, P9-12, P8-10. Reason: full git history shows the last product (non-test) commit on 2026-11-25 and the last add-in commit on 2026-11-10, while the parity census still lists 51 of 108 Revit functions as unsupported. No third task: every remaining ⏳ row is a follow-up that only tightens a test of a test. Those rows stay on the board untouched. Heartbeat loop started first.
