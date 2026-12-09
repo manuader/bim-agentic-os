@@ -3248,8 +3248,8 @@ internal static class MinsertEzdxfTests
             // compared with the file header by the P6-46 check, are unchanged); a wide line planted in a copy is counted.
             // P6-89: wrap tidy: the RunJustified head lines are re-wrapped whitespace-only so no line ends after a
             // string.Join separator argument, the Leaf body does not start a line at record.Where, and no and-tail
-            // shorter than 24 characters stands alone (each form planted in a copy); only these forms are pinned, and
-            // the whitespace-only claim is checked when the wrap is made, not here.
+            // shorter than 24 characters stands alone (each form planted in a copy); P6-91 joins a general first-argument
+            // rule to these forms, and the whitespace-only claim is checked when the wrap is made, not here.
             static string LineKey(string line) => string.Join(" ", new string(line.Trim()
                 .Where(ch => ch is not ('"' or '\\' or '@')).ToArray()).Split(' ').Take(5));
             static List<string> ListedKeys(string[] lines) =>
@@ -3324,6 +3324,141 @@ internal static class MinsertEzdxfTests
                 + wideField.ToString(CultureInfo.InvariantCulture) + " planted " + fieldPlanted + "; tidy misses "
                 + tidyMisses.ToString(CultureInfo.InvariantCulture) + " held " + tidyHeld + "; comments missing "
                 + string.Join(" | ", p689ProseAbsent));
+            // P6-91 (P6-46..P6-89 pins only): hole reading: LiteralStarts reads the holes of an interpolated string as
+            // code, so a hole holding a string with an escaped quote or a char literal quote is read through: the $@
+            // verbatim form counts once and the regular $ form not at all, each with a raw literal after it that counts
+            // twice (planted in a copy), and a doubled brace is text (planted); the holes of an interpolated raw literal
+            // are not read (a stated limit: a hole holding three quotes in a row would be read as the raw close; a hole
+            // holding a one-quote string is pinned as read, open and close counted).
+            // P6-91: block comment reading: LiteralStarts skips a /* */ comment itself, on one line or across lines, so a
+            // quote or three quotes in it start nothing (planted in a copy); it does not rest on CodeLines for that.
+            // P6-91: unique keys: the listed one-literal head lines have distinct first-five-words keys (DupKeys, and the
+            // named list is distinct), and a copy of the first listed line planted in the head is reported as the one
+            // duplicate key.
+            // P6-91: first-argument rule: no RunJustified head line ends after a call's first argument when the whole
+            // call, joined to that line with one space per line break, fits in 125 columns (FirstArgBreaks, strings,
+            // char literals and trailing comments blanked first); it joins the three P6-89 forms, two head lines were
+            // re-wrapped whitespace-only for it, and a planted break is counted while a call too wide to join and a
+            // break after a second argument are not.
+            var holeVerbatim = StartsIn(Planted(sourceLines, segStart,
+                "            var d = $@\"a{\"\\\"\"}b\" + \"\"\"", "x", "\"\"\";"), segStart);
+            var holeRegular = StartsIn(Planted(sourceLines, segStart,
+                "            var d = $\"a{\"\\\"\"}b\" + \"\"\"", "x", "\"\"\";"), segStart);
+            var holeChar = StartsIn(Planted(sourceLines, segStart, "            var d = $\"{'\"'}\" + @\"y\";"), segStart);
+            var holeBraces = StartsIn(Planted(sourceLines, segStart, "            var d = $\"{{\" + @\"y\";"), segStart);
+            var holeRaw = StartsIn(Planted(sourceLines, segStart, "            var d = $\"\"\"{\"a\"}\"\"\";"), segStart);
+            var holeRead = holeVerbatim == 3 && holeRegular == 2 && holeChar == 1 && holeBraces == 1 && holeRaw == 2;
+            var blockOne = StartsIn(Planted(sourceLines, segStart,
+                "            var d = 1; /* \" */ var e = @\"y\";"), segStart);
+            var blockLines = StartsIn(Planted(sourceLines, segStart, "            /* \"", "\"\"\" */ var e = 1;"), segStart);
+            var blockRead = blockOne == 1 && blockLines == 0;
+            static List<string> DupKeys(IEnumerable<string> keys) =>
+                keys.GroupBy(key => key).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            var headDups = DupKeys(ListedKeys(headLines));
+            var dupPlant = listedFirst > headAt ? Planted(sourceLines, headAt + 1, sourceLines[listedFirst])
+                : Array.Empty<string>();
+            var dupHeld = listedFirst > headAt && headDups.Count == 0 && DupKeys(namedKeys).Count == 0
+                && DupKeys(ListedKeys(HeadLines(dupPlant))).SequenceEqual(new[] { LineKey(sourceLines[listedFirst]) });
+            static string Blanked(string line)
+            {
+                var o = line.ToCharArray();
+                var i = 0;
+                while (i < o.Length)
+                {
+                    var q = line[i];
+                    if (q == '/' && i + 1 < o.Length && line[i + 1] == '/')
+                    {
+                        Array.Fill(o, ' ', i, o.Length - i);
+                        break;
+                    }
+                    if (q != '"' && q != '\'')
+                    {
+                        i++;
+                        continue;
+                    }
+                    var verbatim = q == '"' && i > 0 && line[i - 1] == '@';
+                    var j = i + 1;
+                    while (j < o.Length)
+                    {
+                        if (verbatim && line[j] == '"' && j + 1 < o.Length && line[j + 1] == '"') j += 2;
+                        else if (line[j] == q) break;
+                        else j += !verbatim && line[j] == '\\' ? 2 : 1;
+                    }
+                    for (var k = i + 1; k < Math.Min(j, o.Length); k++) o[k] = 'x';
+                    i = j + 1;
+                }
+                return new string(o);
+            }
+            static List<int> FirstArgBreaks(string[] lines)
+            {
+                var b = lines.Select(Blanked).ToArray();
+                var found = new List<int>();
+                for (var k = 0; k < b.Length; k++)
+                {
+                    var bt = b[k].TrimEnd();
+                    if (!bt.EndsWith(',')) continue;
+                    var open = new Stack<(char Ch, int At, int Commas)>();
+                    for (var p = 0; p < bt.Length; p++)
+                    {
+                        var ch = bt[p];
+                        if (ch is '(' or '[' or '{') open.Push((ch, p, 0));
+                        else if ((ch is ')' or ']' or '}') && open.Count > 0) open.Pop();
+                        else if (ch == ',' && open.Count > 0)
+                        {
+                            var top = open.Pop();
+                            open.Push((top.Ch, top.At, top.Commas + 1));
+                        }
+                    }
+                    if (open.Count == 0) continue;
+                    var call = open.Peek();
+                    if (call.Ch != '(' || call.Commas != 1 || call.At == 0
+                        || !(char.IsLetterOrDigit(bt[call.At - 1]) || bt[call.At - 1] is '_' or '>')) continue;
+                    var width = bt.Length;
+                    var depth = 1;
+                    for (var m = k + 1; m < b.Length && depth > 0; m++)
+                    {
+                        var next = b[m].Trim();
+                        width++;
+                        for (var p = 0; p < next.Length && depth > 0; p++)
+                        {
+                            if (next[p] is '(' or '[' or '{') depth++;
+                            else if (next[p] is ')' or ']' or '}') depth--;
+                            width++;
+                        }
+                    }
+                    if (depth == 0 && width <= 125) found.Add(k);
+                }
+                return found;
+            }
+            var firstArgs = headLines.Length == 0 ? new List<int> { -1 } : FirstArgBreaks(headLines);
+            static int BreaksIn(string[] lines, int at, params string[] plant) =>
+                FirstArgBreaks(HeadLines(Planted(lines, at + 1, plant))).Count;
+            var firstArgHeld = headAt >= 0 && firstArgs.Count == 0
+                && BreaksIn(sourceLines, headAt, "                var f = Math.Max(a,", "                    b);") == 1
+                && BreaksIn(sourceLines, headAt, "                var f = string.Join(\">\",",
+                    "                    a);") == 1
+                && BreaksIn(sourceLines, headAt, "                var f = Math.Max(" + new string('a', 100) + ",",
+                    "                    b);") == 0
+                && BreaksIn(sourceLines, headAt, "                var f = Math.Clamp(a, b,", "                    c);") == 0;
+            string[] p691Prose =
+            {
+                "P6-91 (P6-46..P6-89 pins only): hole " + "reading: ", "P6-91: block comment " + "reading: ",
+                "P6-91: unique " + "keys: ", "P6-91: first-argument " + "rule: ",
+            };
+            var p691ProseAbsent = p691Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(holeRead && blockRead && dupHeld && firstArgHeld && p691ProseAbsent.Count == 0,
+                "justified: generator: P6-91 interpolation holes and block comments are read by LiteralStarts, the listed"
+                + " head keys are unique, and no head line ends after a call's first argument when the call fits",
+                "P6-91 hole starts verbatim " + holeVerbatim.ToString(CultureInfo.InvariantCulture) + " regular "
+                + holeRegular.ToString(CultureInfo.InvariantCulture) + " char "
+                + holeChar.ToString(CultureInfo.InvariantCulture)
+                + " braces " + holeBraces.ToString(CultureInfo.InvariantCulture) + " raw "
+                + holeRaw.ToString(CultureInfo.InvariantCulture) + "; block comment starts "
+                + blockOne.ToString(CultureInfo.InvariantCulture) + " and "
+                + blockLines.ToString(CultureInfo.InvariantCulture)
+                + "; duplicate keys " + string.Join(" | ", headDups) + " held " + dupHeld + "; first-argument breaks (lines "
+                + string.Join(",", firstArgs.Select(n => (headAt + n + 1).ToString(CultureInfo.InvariantCulture)))
+                + ") held " + firstArgHeld + "; comments missing " + string.Join(" | ", p691ProseAbsent));
         }
         catch (Exception error)
         {
