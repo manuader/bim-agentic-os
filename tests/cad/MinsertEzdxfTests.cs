@@ -3091,6 +3091,7 @@ internal static class MinsertEzdxfTests
                     while (at > 0 && t[at - 1] is '@' or '$') at--;
                     var verbatim = t[at..i].Contains('@', StringComparison.Ordinal);
                     var holes = t[at..i].Contains('$', StringComparison.Ordinal);
+                    var rawDollars = t[at..i].Count(ch => ch == '$');
                     var run = 0;
                     while (i + run < t.Length && t[i + run] == '"') run++;
                     if (verbatim)
@@ -3115,7 +3116,15 @@ internal static class MinsertEzdxfTests
                         {
                             var close = 0;
                             while (i + close < t.Length && t[i + close] == '"') close++;
-                            i += Math.Max(close, 1);
+                            var braceRun = 0;
+                            while (close == 0 && i + braceRun < t.Length && t[i + braceRun] == '{') braceRun++;
+                            if (rawDollars > 0 && braceRun >= rawDollars)
+                            {
+                                i += braceRun;
+                                ReadCode(true);
+                                continue;
+                            }
+                            i += Math.Max(Math.Max(close, braceRun), 1);
                             if (close >= run)
                             {
                                 n++;
@@ -3361,8 +3370,8 @@ internal static class MinsertEzdxfTests
             // code, so a hole holding a string with an escaped quote or a char literal quote is read through: the $@
             // verbatim form counts once and the regular $ form not at all, each with a raw literal after it that counts
             // twice (planted in a copy), and a doubled brace is text (planted); the holes of an interpolated raw literal
-            // are not read (a stated limit: a hole holding three quotes in a row would be read as the raw close; a hole
-            // holding a one-quote string is pinned as read, open and close counted).
+            // were not read until P6-93, which reads them (a hole holding three quotes in a row was read as the raw
+            // close; a hole holding a one-quote string is pinned as read, open and close counted).
             // P6-91: block comment reading: LiteralStarts skips a /* */ comment itself, on one line or across lines, so a
             // quote or three quotes in it start nothing (planted in a copy); it does not rest on CodeLines for that.
             // P6-91: unique keys: the listed one-literal head lines have distinct first-five-words keys (DupKeys, and the
@@ -3390,8 +3399,9 @@ internal static class MinsertEzdxfTests
             var headDups = DupKeys(ListedKeys(headLines));
             var dupPlant = listedFirst > headAt ? Planted(sourceLines, headAt + 1, sourceLines[listedFirst])
                 : Array.Empty<string>();
+            var plantDups = DupKeys(ListedKeys(HeadLines(dupPlant)));
             var dupHeld = listedFirst > headAt && headDups.Count == 0 && DupKeys(namedKeys).Count == 0
-                && DupKeys(ListedKeys(HeadLines(dupPlant))).SequenceEqual(new[] { LineKey(sourceLines[listedFirst]) });
+                && plantDups.SequenceEqual(new[] { LineKey(sourceLines[listedFirst]) });
             static string Blanked(string line)
             {
                 var o = line.ToCharArray();
@@ -3489,7 +3499,8 @@ internal static class MinsertEzdxfTests
                 + holeRaw.ToString(CultureInfo.InvariantCulture) + "; block comment starts "
                 + blockOne.ToString(CultureInfo.InvariantCulture) + " and "
                 + blockLines.ToString(CultureInfo.InvariantCulture)
-                + "; duplicate keys " + string.Join(" | ", headDups) + " held " + dupHeld + "; first-argument breaks (lines "
+                + "; duplicate keys " + string.Join(" | ", headDups) + " planted " + string.Join(" | ", plantDups) + " held "
+                + dupHeld + "; first-argument breaks (lines "
                 + string.Join(",", firstArgs.Select(n => (headAt + n + 1).ToString(CultureInfo.InvariantCulture)))
                 + ") held " + firstArgHeld + "; comments missing " + string.Join(" | ", p691ProseAbsent));
             // P6-93 (P6-46..P6-91 pins only): P6-91 runs: the P6-91 check was proven by P6-91 red 48217344388 and green
