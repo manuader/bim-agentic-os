@@ -4358,8 +4358,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..73 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-74: this script's header lists P4-31..P4-73: $p436Own"
+            $p436OwnWant = @(31..74 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-75: this script's header lists P4-31..P4-74: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -5184,17 +5184,18 @@ try {
             # P4-69: the P4-68 one too (the P4-68 self-tests have their own try).
             # P4-71: the P4-70 one too (the P4-70 self-tests have their own try).
             # P4-73: the P4-72 one too (the P4-72 self-tests have their own try).
-            $p457Ids = @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67', 'P4-68', 'P4-70', 'P4-72')
+            # P4-75: the P4-74 one too (the P4-74 self-tests have their own try).
+            $p457Ids = @('P4-54', 'P4-56', 'P4-58', 'P4-62', 'P4-63', 'P4-65', 'P4-67', 'P4-68', 'P4-70', 'P4-72', 'P4-74')
             $p457Labels = @(foreach ($p457Id in $p457Ids) {
                 $p457Label[$p457Id] = & $p458LabelOf $p457Ast $p457Id
                 $p457Ok = $p457Label[$p457Id].StartsWith($p457Id + ' ', [StringComparison]::Ordinal) -and $p457Label[$p457Id].EndsWith(' self-test threw: ', [StringComparison]::Ordinal)
                 $p457Id + ' ' + $p457Ok
             }) -join ', '
             $p457LabelsWant = 'P4-54 True, P4-56 True, P4-58 True, P4-62 True, P4-63 True, P4-65 True, P4-67 True, P4-68 True'
-            $p457LabelsWant += ', P4-70 True, P4-72 True'
+            $p457LabelsWant += ', P4-70 True, P4-72 True, P4-74 True'
             # P4-70: the assert message is built in two parts (the assert was one 285-column line).
-            $p457LabelsMsg = "P4-57..P4-59/P4-64/P4-66/P4-68/P4-69/P4-71/P4-73: this script's one P4-54, P4-56, P4-58,"
-            $p457LabelsMsg += " P4-62, P4-63, P4-65, P4-67, P4-68, P4-70 and P4-72 try catch have labels derived from the"
+            $p457LabelsMsg = "P4-57..P4-59/P4-64/P4-66/P4-68/P4-69/P4-71/P4-73/P4-75: this script's one P4-54, P4-56, P4-58,"
+            $p457LabelsMsg += " P4-62, P4-63, P4-65, P4-67, P4-68, P4-70, P4-72 and P4-74 try catch have labels derived from the"
             $p457LabelsMsg += " catch AST"
             $p457LabelsMsg += " ('<id> ... self-test threw: ')"
             Assert ($p457Labels -ceq $p457LabelsWant) "${p457LabelsMsg}: $p457Labels (want $p457LabelsWant)"
@@ -5978,7 +5979,7 @@ try {
             # ids (the P4-58 offsets hold: the plant comes after that try).
             $p467Default = & $p462WideOf $p451Script.Text.Insert($p466WideAt, $p466WideLine) -List
             $p467DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 [1]; P4-67 []; P4-68 []; P4-70 []"
-            $p467DefaultWant += '; P4-72 []'
+            $p467DefaultWant += '; P4-72 []; P4-74 []'
             $p467DefaultOk = $p467Default -ceq $p467DefaultWant
             $p467DefaultMsg = "P4-67 self-test: default ids read a wide line planted in the P4-65 try: '$p467Default'"
             Assert $p467DefaultOk "$p467DefaultMsg (want '$p467DefaultWant')"
@@ -6131,8 +6132,9 @@ try {
             $p469Planted = & $p462WideOf $p451Script.Text.Insert($p469WideAt, $p466WideLine) -List
             $p469DefaultGot = "$p469Default | $p469Planted"
             $p469DefaultWant = "P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []; P4-68 []; P4-70 []; P4-72 []"
+            $p469DefaultWant += '; P4-74 []'
             $p469DefaultWant += " | P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []; P4-68 [1]; P4-70 []"
-            $p469DefaultWant += '; P4-72 []'
+            $p469DefaultWant += '; P4-72 []; P4-74 []'
             $p469DefaultOk = $p469DefaultGot -ceq $p469DefaultWant
             Assert $p469DefaultOk "P4-69: default wide ids: '$p469DefaultGot' (want '$p469DefaultWant')"
             # P4-69 self-test: more $p463StringOpsOf readings, planted. $heldBy is flow-blind: every assignment of the
@@ -6222,7 +6224,7 @@ try {
             $p470Derived = & $p462WideOf ($p451Script.Text + (& $p470Plant 99) + (& $p470Plant 57)) -List
             $p470DerivedGot = "ids $($p470IdsParams.Count) default $p470IdsDefault | $p470Derived"
             $p470DerivedWant = "ids 1 default 0 | P4-58 [$p466Wide58]; P4-62 []; P4-63 []; P4-65 []; P4-67 []"
-            $p470DerivedWant += '; P4-68 []; P4-70 []; P4-72 []; P4-99 [1]'
+            $p470DerivedWant += '; P4-68 []; P4-70 []; P4-72 []; P4-74 []; P4-99 [1]'
             $p470DerivedOk = $p470DerivedGot -ceq $p470DerivedWant
             Assert $p470DerivedOk "P4-70: derived default wide ids: '$p470DerivedGot' (want '$p470DerivedWant')"
             # P4-70 self-test: a positional value after a switch (Where-Object Kind -eq -CaseSensitive 'Comment': the
@@ -6571,11 +6573,61 @@ try {
                 "$head; failures $($ran.Count) $labels own added $($failures.Count - $before); P4-72 null $null72"
             }
             $p474DependenceGot = & $p474Dependence 'P4-74 planted throw'
-            $p474DependenceWant = 'names True throws 1 P4-70 1; ran 2 first p470Plant; failures 2 P4-70 1 P4-72 1 own added 0'
-            $p474DependenceWant += '; P4-72 null True'
+            $p474DependenceWant = 'names True throws 1 P4-70 1; ran 2 first p470Plant statement True'
+            $p474DependenceWant += '; failures 2 P4-70 1 P4-72 1 own added 0; P4-72 null True'
             $p474DependenceOk = $p474DependenceGot -ceq $p474DependenceWant
             $p474DependenceMsg = "P4-74 self-test: a throw planted first in the P4-70 try, run with this try"
             Assert $p474DependenceOk "${p474DependenceMsg}: '$p474DependenceGot' (want '$p474DependenceWant')"
+            # P4-75 self-test: a throw planted first in the one P4-74 try maps to P4-74 and its catch adds one failure
+            # starting with the P4-74 label (derived in the P4-56 label loop), not a P4-72 one.
+            $p475Label74 = $p457Label['P4-74']
+            $p475Run74 = & $p457Run 'P4-74' 'P4-75 planted throw'
+            $p475Run74Got = "$p475Run74; label $p475Label74"
+            $p475Run74Want = 'tries 1 throws 1 P4-74 1; ran 1 failures 1 label 1 own added 0; label P4-74 self-test threw: '
+            $p475Run74Ok = $p475Run74Got -ceq $p475Run74Want
+            $p475Run74Msg = "P4-75 self-test: a throw planted first in the one P4-74 try: '$p475Run74Got'"
+            Assert $p475Run74Ok "$p475Run74Msg (want '$p475Run74Want')"
+            # P4-75 self-test: $p474AssignsOf reads child only for a block run in place with & (a child scope); a
+            # dot-sourced block runs in the caller's scope (shared) and a block stored in a variable or a function body
+            # is not run in place (stored); a plain assignment outside any block reads shared (each planted alone).
+            $p475Reach = @(
+                '& { $p457Label = $p473Copy }', '. { $p457Label = $p473Copy }', '$p475Never = { $p457Label = $p473Copy }',
+                'function Get-P475Never { $p457Label = $p473Copy }', '$p457Label = $p473Copy'
+            )
+            $p475ReachGot = @($p475Reach | ForEach-Object { & $p474AssignsOf (Get-P451Parse $_).Ast }) -join ' | '
+            $p475ReachWant = '$p473Copy child | $p473Copy shared | $p473Copy stored | $p473Copy stored | $p473Copy shared'
+            $p475ReachOk = $p475ReachGot -ceq $p475ReachWant
+            Assert $p475ReachOk "P4-75 self-test: planted `$p457Label assignment scopes: '$p475ReachGot' (want '$p475ReachWant')"
+            # P4-75 self-test: $p474Dependence runs the P4-72 copy only when the first statement of its try uses
+            # $p470Plant (so no earlier statement of it runs, with its side effects, before the null invocation); a
+            # statement planted before it reads statement False and the copy is not run.
+            $p475Before = "`n            `$p475Planted = 0"
+            $p475Early = & $p474Dependence 'P4-75 planted throw' $p475Before
+            $p475EarlyWant = 'names True throws 1 P4-70 1; ran 2 first p470Plant statement False (not run)'
+            $p475EarlyOk = $p475Early -ceq $p475EarlyWant
+            $p475EarlyMsg = "P4-75 self-test: a statement planted first in the P4-72 try: '$p475Early'"
+            Assert $p475EarlyOk "$p475EarlyMsg (want '$p475EarlyWant')"
+            # P4-75 self-test: a counts string with both a single and a multi-try P4-54 entry reads the multi-try message
+            # naming the single entry beside it (the plant count is never read from a mixed string).
+            $p475Single = @($p467Counts -split '; ' | Where-Object { $_ -cmatch '^P4-54 \d+$' }) -join ', '
+            $p475MixedGot = & $p473Count54Of "$p467Counts; $p474Entry"
+            $p475MixedWant = "P4-74: `$p467Counts has a multi-try entry '$p474Entry' (want one P4-54 try)"
+            $p475MixedWant += "; P4-75: beside the single entry '$p475Single'"
+            $p475MixedOk = $p475MixedGot -ceq $p475MixedWant -and $p475Single -cmatch '^P4-54 \d+$'
+            Assert $p475MixedOk "P4-75 self-test: a mixed P4-54 count: '$p475MixedGot' (want '$p475MixedWant')"
+            # P4-75 self-test: $p473MutationsOf reads the receiver through its VariablePath: a scope-qualified
+            # $script:p457Label (any case) and a braced ${p457Label} read like $p457Label (each planted alone).
+            $p475Receivers = @(
+                '$script:p457Label.Clear()', '${p457Label}.Clear()', '$SCRIPT:p457Label.P40 = 1',
+                '${script:p457Label}[''P4-0''] = 1'
+            )
+            $p475ReceiversGot = @($p475Receivers | ForEach-Object { & $p473MutationsOf (Get-P451Parse $_).Ast }) -join ' | '
+            $p475ReceiversWant = @(
+                'remove 0 clear 1 add 0 setitem 0 set 0', 'remove 0 clear 1 add 0 setitem 0 set 0',
+                'remove 0 clear 0 add 0 setitem 0 set 1', 'remove 0 clear 0 add 0 setitem 0 set 1'
+            ) -join ' | '
+            $p475ReceiversOk = $p475ReceiversGot -ceq $p475ReceiversWant
+            Assert $p475ReceiversOk "P4-75 self-test: planted receivers: '$p475ReceiversGot' (want '$p475ReceiversWant')"
         } catch { $failures.Add("P4-72 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
