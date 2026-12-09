@@ -3359,3 +3359,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay411
 - 2026-12-09T19:52:59Z lock taken (session_014pxpsZ6CnZ relay411; was FREE, relay410 released 2026-12-09T19:43:53Z)
+- 2026-12-09T19:53:22Z picked P10-123 (phase 10, relay407), P4-77 (phase 4), P3-91 (phase 3; older than P3-92) — oldest-touched; P4-77 alone on test-package.ps1 (P7-95 not running); disjoint files (tests/cli/DeletedCwdPathTests.cs P10_41 + docs/contracts P10 section; tests/packaging/test-package.ps1 P4 section; tests/mcp/GenerateTypologyToolTests.cs section 9 + docs/contracts P3-34 paragraph). Heartbeat loop started first.
