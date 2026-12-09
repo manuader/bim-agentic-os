@@ -1804,8 +1804,9 @@ internal static class GenerateTypologyToolTests
             // ReadCode lists no literal opener in this file's source, while a planted copy of the source holding one
             // interpolated (`$"`, `$@"`, `@$"`) or raw literal is refused, and a verbatim string ending in `$` (as the
             // regex patterns above) is no opener (all self-tested). The P3-66 reader self-test array is pinned at
-            // ReaderSelfTestCount entries; upkeep rule: a reader self-test added to or removed from readerSelfTests updates
-            // this constant and the contract's count of them in the same change.
+            // ReaderSelfTestCount entries (P3-91: the constant and its pin sit right after readerSelfTests, in the P3-66
+            // block above); upkeep rule: a reader self-test added to or removed from readerSelfTests updates
+            // ReaderSelfTestCount and the contract's count of them in the same change.
             var openersFound = ReadCode(source).Openers;
             var literalSelfTests = new (string Name, bool Passed)[]
             {
@@ -1989,8 +1990,8 @@ internal static class GenerateTypologyToolTests
             var labelWording = p366Block.Contains("listed as " + interpolatedRawLabel + " (P3-77)", StringComparison.Ordinal);
             var staleCheckNames = names.Where(n => n.Contains("left to P3-75", StringComparison.Ordinal)).ToList();
             // P3-85: every self-test count pin is read once, through CountPinProblems (the check path), in the check of
-            // the task that added it: the P3-79 check reads rawLabelSelfTests' pin, the P3-81 check followUpSelfTests',
-            // the P3-83 check methodBodySelfTests' and the P3-85 check p383SelfTests' (the direct Length comparisons
+            // the task that added it (P3-91: except the P3-66 reader pin, read in the P3-69 check): the P3-79 check reads
+            // rawLabelSelfTests' pin, the P3-81 check followUpSelfTests', the P3-83 check methodBodySelfTests' and the P3-85 check p383SelfTests' (the direct Length comparisons
             // folded in); a planted mismatch goes through the same function, its pinned value bumped by hand.
             // P3-87: CountPin (moved here from the P3-83 block) sits right before CountPinProblems, which folds it; the
             // pin tuple's first element is Name.
@@ -2054,7 +2055,8 @@ internal static class GenerateTypologyToolTests
             // P3-83: the P3-81 MethodBody self-tests are pinned at MethodBodySelfTestCount entries (upkeep rule: one added
             // to or removed from methodBodySelfTests updates this constant and the contract's count in the same change).
             // CountPin reports a count pin's mismatch with both numbers (a planted FollowUpSelfTestCount mismatch is
-            // self-tested; P3-85: each pin read once, through CountPinProblems, in its own task's check). A copy of MethodBody's comment without its 4-space wording
+            // self-tested; P3-85: each pin read once, through CountPinProblems, in one check; P3-91: the reader pin in the
+            // P3-69 check). A copy of MethodBody's comment without its 4-space wording
             // fails MethodBodyWordingPin, and a copy of the P3-75 comment that adds the old double-dollar phrase back
             // fails DoubleDollarWordingPin (each copy planted above its declaration and read by CommentAbove, an
             // unplanted copy passing); the P3-81 contract sentence names the inner closing-brace line in words, as
@@ -2120,8 +2122,8 @@ internal static class GenerateTypologyToolTests
             // P3-87: the P3-85 self-tests are pinned at P385SelfTestCount entries and the P3-87 self-tests at
             // P387SelfTestCount (upkeep rule: one added to or removed from either array updates its constant and the
             // contract's count in the same change), both read through CountPinProblems in this check (the newest array's
-            // pin is read in its own task's check, so no later check owes it one). The check messages print a pinned
-            // array's count through CountShown (the count-pin result: the pinned count, or the mismatch with both
+            // pin is read in the check of the task that adds it, so no later check owes it one). The check messages print a
+            // pinned array's count through CountShown (the count-pin result: the pinned count, or the mismatch with both
             // numbers) instead of reading the array's Length (no direct display read of a pinned array is left; the P3-79
             // and P3-81 message wording pinned). A copy of the source restoring the pre-P3-81 MethodBody comment outright
             // (the P3-81 sentence taken out, the P3-79 lines left) fails MethodBodyWordingPin, read through CommentAbove.
@@ -2139,9 +2141,12 @@ internal static class GenerateTypologyToolTests
             }
             static List<string> TupleArrayNames(string code)
             {
-                var pinTyped = Regex.Matches(code, @"\(string Name, int Entries, int Pinned\)(?:\[\])? (\w+)").Select(m => m.Groups[1].Value).ToList();
-                var receivers = PinDeclarations(code).Select(p => p.Pin).Concat(pinTyped)
-                    .Concat(Regex.Matches(code, @"\b(\w+)\.Select\((\w+) =>").Where(m => pinTyped.Contains(m.Groups[1].Value)).Select(m => m.Groups[2].Value)).Distinct().ToList();
+                // P3-91: the pin tuple type read with any spacing; foreach variables and lambda parameters of any call on a
+                // pin-typed receiver are receivers too.
+                var pinTyped = Regex.Matches(code, @"\(\s*string\s+Name\s*,\s*int\s+Entries\s*,\s*int\s+Pinned\s*\)(?:\s*\[\s*\])?\s+(\w+)").Select(m => m.Groups[1].Value).ToList();
+                var looped = Regex.Matches(code, @"\bforeach\s*\(\s*var\s+(\w+)\s+in\s+(\w+)\s*\)").Where(m => pinTyped.Contains(m.Groups[2].Value)).Select(m => m.Groups[1].Value);
+                var lambdas = Regex.Matches(code, @"\b(\w+)\.\w+\(\s*\(?\s*(\w+)\s*\)?\s*=>").Where(m => pinTyped.Contains(m.Groups[1].Value)).Select(m => m.Groups[2].Value);
+                var receivers = PinDeclarations(code).Select(p => p.Pin).Concat(pinTyped).Concat(looped).Concat(lambdas).Distinct().ToList();
                 var literals = Regex.Matches(code, @"\([^()\n]*\bEntries\s*:[^()\n]*\bPinned\s*:[^()\n]*\)").Where(m => Regex.IsMatch(m.Value, @"\bArray\s*:"));
                 var types = Regex.Matches(code, @"\(\s*string\s+Array\s*,\s*int\s+Entries\b");
                 var members = receivers.Count == 0 ? Enumerable.Empty<Match>() : Regex.Matches(code, @"\b(?:" + string.Join("|", receivers.Select(r => Regex.Escape(r))) + @")\.Array\b");
