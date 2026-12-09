@@ -3859,6 +3859,9 @@ static class MirrorDriftLoopChecks
     // closes the list (planted); an apostrophe outside a char literal is not read.
     // P2-81: the apostrophe limit is pinned by a plant: a lone one (in a comment inside the list) leaves the holder
     // unread, its name read as an opener's; two of them pair as a char literal, so that list is read (planted).
+    // P2-82: an apostrophe inside a string literal in such a comment (/* "it's" */) is read in that literal, so the
+    // list is read (planted); the two-apostrophe reading (0/1/1) is kept as measured: the reader does not skip
+    // comments, so /* it's, it's */ pairs as a char literal and is held (planted on one line and across lines).
     const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|[^()""']|\([^()]*\))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
@@ -6448,9 +6451,10 @@ static class MirrorDriftLoopChecks
             + " this file's block, the old sentence is found",
             "left=" + MacBool(holderLeft) + " history=" + MacBool(holderHistory) + " planted=" + MacBool(holderFound));
 
-        // P2-80: the run-leg plant (LegCut) removes the P2-78 sentence's comment lines by their text, from its tag up
-        // to the next tagged line or the code, not a fixed count of two. Planted, the sentence wrapped across three
-        // lines with a later tagged line after it: three lines removed, the later line kept, the sentence not found.
+        // P2-80: the run-leg plant (LegCut) removes the P2-78 sentence's comment lines by their text, from its tag on,
+        // not a fixed count of two. P2-82: the cut ends at the next tagged line, the code or after a line ending
+        // in '.' (P2-81 added the '.' stop). Planted, the sentence wrapped across three lines with a later tagged
+        // line after it: three lines removed, the later line kept, the sentence not found.
         var legLive = "also run on core and core-windows (scripts/verify.ps1 runs this project there), not on\n"
             + "        // the macOS leg alone, so a bump is read on all three.\n";
         var legThreeText = raw.Replace("\r\n", "\n");
@@ -6565,6 +6569,8 @@ static class MirrorDriftLoopChecks
 
         // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
         // P2-81: the cut ends at the sentence's last line (one ending in '.'), a tagged line or the code (planted).
+        // P2-82: stated limit: a line inside the sentence ending in '.' (a wrap after 'e.g.') ends the cut there, the
+        // rest of the sentence kept (planted: one line removed).
         static int LegCut(List<string> lines)
         {
             var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
