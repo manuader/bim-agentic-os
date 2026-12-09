@@ -121,8 +121,9 @@ using Bim.Core;
 //      block-split controls) are checks there, sub-checks of the tail entry (FormatClauseSelfTests 11).
 //   P1-75: the P1-72 AlignmentComma comment pin reads the call-site start and each 'Superseded by P1-69' note apart
 //      (P175CallSiteStart, P175Superseded; planted copies without either fail); the CheckCalls cost pin's message names
-//      its no-alignment-',' assumption (pinned); a write through a ref local alias's own name is not read (planted, not
-//      flagged) and a 'ref lineAt' declared elsewhere is the one reset; the header lists P1-71 in order (pinned).
+//      its no-alignment-',' assumption (pinned then; historical: named as counted since P1-81); a write through a ref
+//      local alias's own name is not read (planted, not flagged) and a 'ref lineAt' declared elsewhere is the one
+//      reset; the header lists P1-71 in order (pinned).
 //   P1-76: the P1-73 single-read, stray '1' and ThreeHopAliases miscount plants each check their expected problem text
 //      (controls flagged for an unrelated reason fail); HeaderBoundProblems' continuation reading ('//' plus six
 //      spaces) is stated, five spaces planted; ThreeHopNames reads ThreeHopAliases from the source text (planted).
@@ -159,6 +160,13 @@ using Bim.Core;
 //      insert planted, re-pinned control); the P1-80 reflow's one-word comment lines are rejoined (pinned, planted);
 //      the P1-77, P1-80 and P1-83 header entries are pinned at 120 columns (a 121-column line planted); the header
 //      lists P1-83 after P1-82 (pinned, moved after P1-80 planted).
+//   P1-84: the P1-81 runs are red 48075742124 and green 48079746354; the P1-72 cost message's alignment count is
+//      derived from selfAlignments (P184Today; the P1-78 {x,3} plant reads "1 today"; the hard-coded "none today"
+//      restored is flagged, planted); P178Alignments' separate trimming is stated over it (CheckCalls' Text and Mask
+//      spans are trimmed apart; measured, pinned, planted); the P1-75 entry's no-alignment wording is marked
+//      historical (pinned, planted) and the P1-72 entry is left as is: its cost wording holds no such claim (pinned,
+//      planted); the P1-72 line of the AlignmentComma comment names the alignment ',' as counted (pinned, planted);
+//      the header lists P1-84 after P1-81 and P1-83 (pinned, the P1-84 entry moved after P1-80 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -1292,8 +1300,9 @@ internal static class RevitCommandDeadlineTests
     // position after a separator ','), and text has its comments blanked, so the probe starts as the full scan does; a
     // ',' at hole depth 0 is at the call's depth 0 too (a hole's braces are literal, its brackets code), so no other ','
     // reaches here from a hole.
-    // P1-72: the cost is pinned: CheckCalls on this file is 2 mask passes plus one per separator ',' (no alignment ','
-    // in its check( calls), each probe over the argument's own text only (from the last separator), not the file.
+    // P1-72: the cost is pinned: CheckCalls on this file is 2 mask passes plus one per separator ',' and one per
+    // alignment ',' in its check( calls (counted since P1-78, none today), each probe over the argument's own text
+    // only (from the last separator), not the file.
     static bool AlignmentComma(string text, int comma, int from)
     {
         var probe = DeadlineSourceScan.CodeMask(text[from..comma] + " :");
@@ -2094,7 +2103,7 @@ internal static class RevitCommandDeadlineTests
             "P1-72 AlignmentComma cost: CheckCalls on this file costs 2 mask passes plus one CodeMask per separator ','",
             N(selfPasses) + " passes, " + N(selfSeparators) + " separators, " + N(selfAlignments) + " alignments, "
                 + N(selfCalls.Count) + " calls"
-                + " (alignment ',' counted: each adds one pass, none today)");
+                + " (alignment ',' counted: each adds one pass, " + P184Today(selfAlignments) + ")");
         var samplePasses = P172Passes(() => CheckCalls("check(a, $\"{x,5}\", d);\n"));
         check(samplePasses == 5, "P1-72 AlignmentComma cost self-test: a call with one alignment ',' costs 2 + 2 separators + 1 alignment = 5 passes",
             N(samplePasses) + " passes");
@@ -2280,6 +2289,9 @@ internal static class RevitCommandDeadlineTests
         // now counted); a copy with one alignment ',' planted in a check( call's detail costs one pass more, counted.
         // P1-81: its own mask passes (one CodeMask per argument, one probe per ',' it reads at depth 0) stay outside the
         // measured window: selfAlignments is read after P172Passes returns, so the cost pin counts CheckCalls only.
+        // P1-84: it masks each trimmed argument text again (one CodeMask per argument) and
+        // does not reuse CheckCalls' Mask spans: CheckCalls trims its Text and Mask spans apart (a literal's blanked
+        // text trims away), so the two need not align (measured in the P1-84 part).
         static int P178Alignments(List<(string[] Text, string[] Mask, int Line)> calls) => calls.Sum(p178Call =>
             p178Call.Text.Sum(p178Arg =>
             {
@@ -2419,6 +2431,122 @@ internal static class RevitCommandDeadlineTests
         check(p181Moved != p178Lf && P179HeaderOrder(p181Moved, p181Order).Length > 0,
             "P1-81 header planted self-test: the P1-81 entry moved after the P1-77 entry is flagged",
             p181Moved == p178Lf ? "copy not planted" : "no problem flagged");
+
+        // ---- P1-84: alignment follow-ups ----
+        // The P1-72 cost message's count of alignment ',' is derived from selfAlignments (P184Today: "none today" at
+        // 0, "<n> today" else), no hard-coded "none today" left; the P1-78 {x,3} plant (one alignment) reads "1 today"
+        // through it, so the text changes with the count; a copy restoring the hard-coded claim is flagged (planted).
+        static string P184Today(int p184Count) => p184Count == 0 ? "none today" : N(p184Count) + " today";
+        static string P184DerivedProblem(string source)
+        {
+            var p184Cost = CheckCalls(source).Where(call => call.Text.Length == 3 && call.Text[1].StartsWith(
+                "\"P1-72 AlignmentComma cost: CheckCalls", StringComparison.Ordinal)).ToList();
+            if (p184Cost.Count != 1) return N(p184Cost.Count) + " cost pin calls, not one";
+            return p184Cost[0].Text[2].Contains("P184Today(self" + "Alignments)", StringComparison.Ordinal)
+                && !p184Cost[0].Text[2].Contains("none" + " today", StringComparison.Ordinal)
+                ? "" : "the P1-72 cost message does not derive its count from selfAlignments: " + p184Cost[0].Text[2];
+        }
+        var p184Derived = P184DerivedProblem(self);
+        check(p184Derived.Length == 0 && P184Today(selfAlignments) != P184Today(p178PlantedAlignments)
+                && P184Today(p178PlantedAlignments) == "1 today",
+            "P1-84 stated pins: the P1-72 cost message's alignment count is derived from selfAlignments",
+            p184Derived + " | self " + P184Today(selfAlignments) + ", planted " + P184Today(p178PlantedAlignments));
+        var p184Hard = self.Replace(", \" + P184Today(self" + "Alignments) + \")\");", ", none" + " today)\");",
+            StringComparison.Ordinal);
+        check(p184Hard != self && P184DerivedProblem(p184Hard).Length > 0,
+            "P1-84 cost message planted self-test: a copy restoring the hard-coded 'none today' is flagged",
+            p184Hard == self ? "copy not planted" : "no problem flagged");
+
+        // P178Alignments masks each trimmed argument again: its separate trimming is stated over it (P184Trimming)
+        // and measured: CheckCalls trims its Text and Mask spans apart (a literal's blanked text trims away), so the
+        // spans need not align (arguments whose two lengths differ, counted); a copy without the statement fails.
+        const string P184Trimming = "does not reuse " + "CheckCalls' Mask spans";
+        var p184Misaligned = selfCalls.Sum(call => call.Text.Zip(call.Mask)
+            .Count(pair => pair.First.Length != pair.Second.Length));
+        var p184TrimNote = CommentOver(self, "static int P178Alignments(");
+        check(p184TrimNote.Contains(P184Trimming, StringComparison.Ordinal) && p184Misaligned > 0,
+            "P1-84 stated pins: P178Alignments' separate trimming is stated over it (CheckCalls' spans, measured)",
+            N(p184Misaligned) + " misaligned arguments | " + p184TrimNote);
+        var p184NoTrim = self.Replace(P184Trimming, "reads its own " + "masks", StringComparison.Ordinal);
+        check(p184NoTrim != self && !CommentOver(p184NoTrim, "static int P178Alignments(")
+                .Contains(P184Trimming, StringComparison.Ordinal),
+            "P1-84 trimming planted self-test: a copy without the stated separate trimming fails the pin",
+            p184NoTrim == self ? "copy not planted" : "statement still read");
+
+        // The P1-72 line of the comment over AlignmentComma names the alignment ',' of this file's check( calls as
+        // counted (since P1-78), no longer "(no alignment ','"; copies restoring the old wording beside the new one,
+        // or dropping the new one, are flagged (planted).
+        const string P184Counted = "(counted since " + "P1-78, none today)";
+        static string P184CommaProblem(string source)
+        {
+            var p184Note = CommentOver(source, "static bool AlignmentComma(");
+            return p184Note.Contains(P184Counted, StringComparison.Ordinal)
+                && !p184Note.Contains("(no alignment " + "','", StringComparison.Ordinal)
+                ? "" : "the comment over AlignmentComma does not name its alignment ',' as counted: " + p184Note;
+        }
+        var p184Comma = P184CommaProblem(self);
+        check(p184Comma.Length == 0, "P1-84 stated pins: the comment over AlignmentComma names its alignment ','"
+            + " as counted", p184Comma);
+        foreach (var (p184CommaLabel, p184CommaNew) in new[]
+        {
+            ("the old wording restored beside the new one",
+                P184Counted + " (no alignment " + "',' in its check( calls)"),
+            ("the new wording dropped", "(" + "none today)"),
+        })
+        {
+            var p184CommaCopy = self.Replace(P184Counted, p184CommaNew, StringComparison.Ordinal);
+            check(p184CommaCopy != self && P184CommaProblem(p184CommaCopy).Length > 0,
+                "P1-84 AlignmentComma comment planted self-test: " + p184CommaLabel + " is flagged",
+                p184CommaCopy == self ? "copy not planted" : "no problem flagged");
+        }
+
+        // The P1-75 header entry marks its no-alignment wording as historical (P184Historical); the P1-72 entry is
+        // left as is: its cost wording (one CodeMask per ',' at a call's bracket depth 0) holds no no-alignment
+        // claim (read: no 'no-alignment' or 'no alignment' in it). Planted: the P1-75 mark dropped, and a
+        // no-alignment claim put in the P1-72 entry, are each flagged.
+        const string P184Historical = "historical: named as " + "counted since P1-81";
+        string P184EntryProblems(string text) => string.Join("; ", new[]
+        {
+            P172HeaderEntry(text, "P1-75").Contains(P184Historical, StringComparison.Ordinal)
+                ? "" : "the P1-75 header entry does not mark its no-alignment wording historical",
+            System.Text.RegularExpressions.Regex.IsMatch(P172HeaderEntry(text, "P1-72"), @"\bno[- ]alignment\b")
+                ? "the P1-72 header entry holds a no-alignment claim" : "",
+        }.Where(problem => problem.Length > 0));
+        var p184Entries = self.Length == 0 ? "not read" : P184EntryProblems(self);
+        check(p184Entries.Length == 0, "P1-84 stated pins: the P1-75 header entry's no-alignment wording is marked"
+            + " historical and the P1-72 entry holds none", p184Entries);
+        foreach (var (p184EntryLabel, p184EntryCopy) in new[]
+        {
+            ("the P1-75 historical mark dropped", self.Replace("; " + P184Historical, "", StringComparison.Ordinal)),
+            ("a no-alignment claim in the P1-72 entry", self.Replace("and its cost is " + "pinned",
+                "and its no-alignment cost is " + "pinned", StringComparison.Ordinal)),
+        })
+            check(p184EntryCopy != self && P184EntryProblems(p184EntryCopy).Length > 0,
+                "P1-84 header planted self-test: " + p184EntryLabel + " is flagged",
+                p184EntryCopy == self ? "copy not planted" : "no problem flagged");
+
+        // The file header lists P1-84 after P1-81 and P1-83 and before oracle 3, citing the P1-81 runs (red
+        // 48075742124, green 48079746354) and stating why the P1-72 entry is left as is; a copy moving the P1-84
+        // entry after the P1-80 entry is flagged.
+        const string P184LeftAsIs = "the P1-72 entry is " + "left as is";
+        var p184Entry = P172HeaderEntry(self, "P1-84");
+        var p184Order = new[] { "P1-81", "P1-82", "P1-83", "P1-84", "3. A stalled" };
+        var p184Header = self.Length == 0 ? "not read"
+            : string.Join("; ", new[]
+            {
+                HeaderLineProblems(self, "P1-84"), P179HeaderOrder(self, p184Order),
+                p184Entry.Contains("red 48075742124", StringComparison.Ordinal)
+                    && p184Entry.Contains("green 48079746354", StringComparison.Ordinal)
+                    ? "" : "the P1-84 entry does not cite the P1-81 runs (red 48075742124, green 48079746354)",
+                p184Entry.Contains(P184LeftAsIs, StringComparison.Ordinal)
+                    ? "" : "the P1-84 entry does not state why the P1-72 entry is left as is",
+            }.Where(problem => problem.Length > 0));
+        check(p184Header.Length == 0, "P1-84 stated pins: the file header has the P1-84 line after P1-81, in order,"
+            + " citing the P1-81 runs", p184Header);
+        var p184Moved = P175MoveEntry(self, "P1-84", "P1-80");
+        check(p184Moved != p178Lf && P179HeaderOrder(p184Moved, p184Order).Length > 0,
+            "P1-84 header planted self-test: the P1-84 entry moved after the P1-80 entry is flagged",
+            p184Moved == p178Lf ? "copy not planted" : "no problem flagged");
 
         // ---- P1-82: header order and move entry follow-ups ----
         // P175MoveEntry returns the LF text when an anchor is missing, so its 'copy not planted' check (a copy equal to
