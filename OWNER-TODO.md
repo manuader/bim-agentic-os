@@ -887,3 +887,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - No new owner action. Merged P6-92, P4-76, P3-90 (test-only, CI green). Still open: ADR0010/ADR0011 decisions, 🔒 `-Catalogue` run and 🔒 N21 `-Runs 1` (scripts/owner-native-session.ps1, Load Once); Phase 8 remainder is Blender (owner machine).
 
 - 2026-12-09T17:10:13Z relay409: P7-93, P1-84, P10-122 done and reviewed; merge to main waits only on GitHub's macOS runner capacity (the next relay reruns and fast-forwards). No owner action needed.
+
+## Relay410 (2026-12-09T19:43:53Z, cloud)
+- No new owner action. Landed relay409 (P7-93, P1-84, P10-122) and merged P5-78, P2-83, P6-93 (test-only, CI green). Still open: ADR0010/ADR0011 decisions, 🔒 `-Catalogue` run and 🔒 N21 `-Runs 1` (scripts/owner-native-session.ps1, Load Once); Phase 8 remainder is Blender (owner machine).

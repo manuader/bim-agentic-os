@@ -1,5 +1,6 @@
-# Status (2026-12-09T17:10:13Z, relay409)
-- LOCK FREE (relay409 released). main = 3f516b5d (unchanged). Integration head 88514306 on branch relay409-integration: CI 48343157520 8/9 green, ifc-portable (macos-latest) cancelled 4 times by GitHub macOS arm64 runner capacity ('not acquired by Runner of type hosted') — NOT merged.
-- Relay409 finished 3 tasks on branches (reviewed, approved): P7-93, P1-84, P10-122 (all test-only; 1 failed attempt P1-84). Board on the integration branch: 753/773 (97.4 %); main board still 750/770 until the fast-forward.
-- Phases (after merge): P1 ~97 % (84/87) · P2 ~98 % (81/83) · P3 ~98 % (90/92) · P4 ~99 % (76/77) · P5 ~97 % (77/79) · P6 ~98 % (92/94) · P7 ~98 % (93/95) · P8 ~89 % (🔒 Blender) · P9 ~89 % (ADR0011) · P10 ~98 % (122/124).
-- Owner: ADR0010/ADR0011, one -Catalogue run, N21 run 3. Next relay FIRST: rerun-failed-jobs on 48343157520; when 9/9 green, fast-forward main 3f516b5d..88514306 (git push origin 88514306:main), then P5-78/P5-79, P2-83, P10-123.
+# Status (2026-12-09T19:43:53Z, relay410)
+- LOCK FREE (relay410 released). main = 3d72bc51 (relay409 landed 3f516b5d..88514306 after macOS rerun; relay410 integration CI 48384474416 9/9 green, fast-forwarded 88514306..3d72bc51).
+- Relay410 merged P5-78, P2-83, P6-93 (all test-only, first attempt each, reviewed). Board 756/776 (97.4 %).
+- Phases: P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (90/92) · P4 ~99 % (76/77) · P5 ~98 % (78/80) · P6 ~98 % (93/95) · P7 ~98 % (93/95) · P8 ~89 % (🔒 Blender) · P9 ~89 % (ADR0011) · P10 ~98 % (122/124).
+- Owner: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3 (unchanged). Next: P10-123, P4-77, P3-91/P3-92.
+- No new owner action this relay.
