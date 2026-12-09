@@ -1692,7 +1692,9 @@ internal static class StdoutFailureToolTests
                 + " / mutant: " + JsonSerializer.Serialize(Short(markerMutant)));
 
             // P5-75 c: the P5-41 header cites the P5-73 CI runs, states these rules and drops the redundant P5-69
-            // lead-in (its CI evidence kept as a sentence, as P5-73 did for P5-71).
+            // lead-in (its CI evidence kept as a sentence, as P5-73 did for P5-71). P5-77: the marker mask is pinned by
+            // its whole P5-75 header sentence (MarkerSentence), not a bare "markerMask" (planted in P5-77 a).
+            const string MarkerSentence = "markerMask also masks the CommentWords sentinels";
             Check(p541.Contains("P5-73 red 47982836061 and green 47984439060", StringComparison.Ordinal)
                 && p541.Contains("P5-75: the next five widest section-d lines outside the ranges are wrapped",
                     StringComparison.Ordinal)
@@ -1701,9 +1703,33 @@ internal static class StdoutFailureToolTests
                 && !p541.Contains("47654827212). P5-69:", StringComparison.Ordinal)
                 && !p541.Contains("P5-69 (CI evidence", StringComparison.Ordinal)
                 && p541.Contains("an even run is escaped backslashes", StringComparison.Ordinal)
-                && p541.Contains("markerMask", StringComparison.Ordinal),
+                && p541.Contains(MarkerSentence, StringComparison.Ordinal),
                 "P5-75: the P5-41 header cites the P5-73 runs and states the wrapping, the backslash-run escape read and"
                 + " the marker mask; the P5-69 paragraph has no redundant lead-in | " + Short(p541));
+
+            // P5-77 a: the P5-75 c pin reads the whole markerMask sentence: a copy of the real P5-41 header with that
+            // sentence replaced by a stray markerMask mention is flagged (the bare "markerMask" read, the mutant, passes).
+            const string HeaderFirst = "// P5-41: the 'mcp stdout failed' stderr line falls back";
+            const string HeaderLast = "static void RunP5_41(";
+            var headerStart = here.IndexOf(HeaderFirst, StringComparison.Ordinal);
+            var headerEnd = headerStart < 0 ? -1 : here.IndexOf(HeaderLast, headerStart, StringComparison.Ordinal);
+            var headerRaw = headerEnd < 0 ? "" : here[headerStart..(headerEnd + HeaderLast.Length)];
+            var strayHeader = Plant(headerRaw, MarkerSentence, "markerMask (a stray mention)");
+            var strayWords = CommentWords(strayHeader, HeaderFirst, HeaderLast);
+            Check(headerRaw.Length > 0 && strayHeader.Length > 0 && p541.Contains(MarkerSentence, StringComparison.Ordinal)
+                && !strayWords.Contains(MarkerSentence, StringComparison.Ordinal)
+                && strayWords.Contains("markerMask", StringComparison.Ordinal),
+                "P5-77: the P5-75 c pin reads the whole markerMask sentence; a planted header with a stray markerMask"
+                + " mention and that sentence removed is flagged (the bare read, the mutant, passes it) | "
+                + PlantLabel("stray markerMask header", strayHeader) + ": " + Short(strayWords));
+
+            // P5-77 b: the P5-41 header cites the P5-75 CI runs and states the whole-sentence pin.
+            Check(p541.Contains("CI evidence of P5-75: P5-75 red 48112262644 and green 48117096664.",
+                    StringComparison.Ordinal)
+                && p541.Contains("P5-77: the P5-75 c header check pins the whole markerMask sentence",
+                    StringComparison.Ordinal),
+                "P5-77: the P5-41 header cites the P5-75 runs and states the whole markerMask sentence pin | "
+                + Short(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
