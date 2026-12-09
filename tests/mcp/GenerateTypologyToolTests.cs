@@ -1783,13 +1783,17 @@ internal static class GenerateTypologyToolTests
                 ("historical P3-50 header wording refused", staleP350Header.IsMatch(CommentText("    // treats only a YAML `run: |` line as a block header"))),
             };
             var failedReaderSelfTests = readerSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            // P3-89: the reader self-tests' pin sits right after its array (moved here from the P3-69 block below) and
+            // is read through CountPinProblems in the P3-69 check; both messages print its count through CountShown.
+            const int ReaderSelfTestCount = 8;
+            var readerCountPin = (Name: "readerSelfTests", Entries: readerSelfTests.Length, Pinned: ReaderSelfTestCount);
             var historicalFound = staleP350Header.Matches(comments).Select(m => m.Value).ToList();
             var runHeader = CommentAbove(source, StdioStderrRunDeclaration);
             Check(failedReaderSelfTests.Count == 0 && historicalFound.Count == 0
                 && runHeader.Contains("treats a YAML `run:` block header line as a block header (every header form since P3-54)", StringComparison.Ordinal)
                 && runHeader.Contains("P3-66. The stale-header pattern reads one level of parentheses", StringComparison.Ordinal),
                 "P3-66 tests/mcp/GenerateTypologyToolTests.cs comments: a parenthesised stale-header rewording refused, CommentText's interpolation-hole and raw-literal readings self-tested, the StdioStderrRun header without the historical P3-50 wording ("
-                + N(readerSelfTests.Length) + " self-tests) | historical [" + string.Join(" ; ", historicalFound) + "], failed self-tests ["
+                + CountShown(readerCountPin) + ") | historical [" + string.Join(" ; ", historicalFound) + "], failed self-tests ["
                 + string.Join(" ; ", failedReaderSelfTests) + "], header: " + Short(runHeader));
             // P3-66: the contract states the comment reader's readings (the parenthesis in a stale-header clause, the
             // interpolation hole, the raw literal) and cites the P3-64 runs.
@@ -1802,8 +1806,6 @@ internal static class GenerateTypologyToolTests
             // regex patterns above) is no opener (all self-tested). The P3-66 reader self-test array is pinned at
             // ReaderSelfTestCount entries; upkeep rule: a reader self-test added to or removed from readerSelfTests updates
             // this constant and the contract's count of them in the same change.
-            const int ReaderSelfTestCount = 8;
-            var readerCountPin = (Name: "readerSelfTests", Entries: readerSelfTests.Length, Pinned: ReaderSelfTestCount);
             var openersFound = ReadCode(source).Openers;
             var literalSelfTests = new (string Name, bool Passed)[]
             {
@@ -1815,11 +1817,12 @@ internal static class GenerateTypologyToolTests
                 ("verbatim ending in $ no opener", ReadCode("var v = @\"^a$\"; var s = \"$\";").Openers.Count == 0),
             };
             var failedLiteralSelfTests = literalSelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
-            Check(openersFound.Count == 0 && failedLiteralSelfTests.Count == 0 && readerSelfTests.Length == ReaderSelfTestCount,
+            var readerCountProblems = CountPinProblems(readerCountPin);
+            Check(openersFound.Count == 0 && failedLiteralSelfTests.Count == 0 && readerCountProblems.Count == 0,
                 "P3-69 tests/mcp/GenerateTypologyToolTests.cs source: no interpolated or raw string literal (planted copies refused, "
                 + N(literalSelfTests.Length) + " self-tests), P3-66 reader self-tests pinned at " + N(ReaderSelfTestCount) + " | openers ["
                 + string.Join(" ; ", openersFound) + "], failed self-tests [" + string.Join(" ; ", failedLiteralSelfTests) + "], reader self-tests "
-                + N(readerSelfTests.Length));
+                + CountShown(readerCountPin));
             // P3-69: the contract names the nested-parenthesis limit with its example, states the source pin and the reader
             // self-test count with its upkeep rule, and cites the P3-66 runs.
             Check(paragraph.Contains("a nested parenthesis is not read, so a rewording that nests one (`` " + NestedParenthesisSample + " ``) is not refused (a stated limit, self-tested)", StringComparison.Ordinal)
@@ -2124,7 +2127,6 @@ internal static class GenerateTypologyToolTests
             // (the P3-81 sentence taken out, the P3-79 lines left) fails MethodBodyWordingPin, read through CommentAbove.
             // CountPinProblems sits right after CountPin (placement read from the source lines, a planted gap reported);
             // the pin tuple's first element is Name (an element named Array is reported).
-            const int P387SelfTestCount = 7;
             static string CountShown((string Name, int Entries, int Pinned) pin) =>
                 CountPin(pin.Name, pin.Entries, pin.Pinned) is { Length: > 0 } mismatch ? mismatch : N(pin.Pinned) + " self-tests, pinned";
             static List<string> DisplayReads(string code, IEnumerable<string> arrays) =>
@@ -2135,9 +2137,17 @@ internal static class GenerateTypologyToolTests
                 return (Array.FindIndex(lines, l => l.TrimStart().StartsWith("static string CountPin(", StringComparison.Ordinal)),
                     Array.FindIndex(lines, l => l.TrimStart().StartsWith("static List<string> CountPinProblems(", StringComparison.Ordinal)));
             }
-            static List<string> TupleArrayNames(string code) =>
-                Regex.Matches(code, @"\bArray\s*:|\bstring Array[,)\s]|\.Array[,);\s]").Select(m => m.Value.Trim() + " at line " + N(code[..m.Index].Count(c => c == '\n') + 1)).ToList();
-            var pinnedArrays = new[] { rawLabelCountPin.Name, followUpCountPin.Name, methodBodyCountPin.Name, p383CountPin.Name, p385CountPin.Name, "p387SelfTests" };
+            static List<string> TupleArrayNames(string code)
+            {
+                var pinTyped = Regex.Matches(code, @"\(string Name, int Entries, int Pinned\)(?:\[\])? (\w+)").Select(m => m.Groups[1].Value).ToList();
+                var receivers = PinDeclarations(code).Select(p => p.Pin).Concat(pinTyped)
+                    .Concat(Regex.Matches(code, @"\b(\w+)\.Select\((\w+) =>").Where(m => pinTyped.Contains(m.Groups[1].Value)).Select(m => m.Groups[2].Value)).Distinct().ToList();
+                var literals = Regex.Matches(code, @"\([^()\n]*\bEntries\s*:[^()\n]*\bPinned\s*:[^()\n]*\)").Where(m => Regex.IsMatch(m.Value, @"\bArray\s*:"));
+                var types = Regex.Matches(code, @"\(\s*string\s+Array\s*,\s*int\s+Entries\b");
+                var members = receivers.Count == 0 ? Enumerable.Empty<Match>() : Regex.Matches(code, @"\b(?:" + string.Join("|", receivers.Select(r => Regex.Escape(r))) + @")\.Array\b");
+                return literals.Concat(types).Concat(members).OrderBy(m => m.Index).Select(m => m.Value.Trim() + " at line " + N(code[..m.Index].Count(c => c == '\n') + 1)).ToList();
+            }
+            var pinnedArrays = PinnedArrays(source);
             var sourceLines = source.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
             var preP381 = PreP381(sourceLines, MethodBodyDeclaration);
             var countPinLines = CountPinLines(source);
@@ -2161,6 +2171,7 @@ internal static class GenerateTypologyToolTests
                 ("planted pin tuple element named Array reported", TupleArrayNames(source + "\n    var planted = (" + "Array" + ": \"x\", Entries: 1, Pinned: 1);\n").Count == TupleArrayNames(source).Count + 1),
             };
             var failedP387SelfTests = p387SelfTests.Where(t => !t.Passed).Select(t => t.Name).ToList();
+            const int P387SelfTestCount = 7;
             var p387CountPin = (Name: "p387SelfTests", Entries: p387SelfTests.Length, Pinned: P387SelfTestCount);
             var p387CountProblems = CountPinProblems(p385CountPin, p387CountPin);
             var displayReads = DisplayReads(source, pinnedArrays);
@@ -2245,7 +2256,7 @@ internal static class GenerateTypologyToolTests
                 var at = Array.FindIndex(lines, l => l.Trim() == declaration);
                 var start = at < 0 ? -1 : Array.FindLastIndex(lines, at, l => l.Trim().StartsWith("// P3-81: MethodBody assumes", StringComparison.Ordinal));
                 if (start <= 0) return (false, "");
-                var extent = at - start == 4 ? 4 : -1;
+                var extent = lines.Skip(start).TakeWhile(l => l.Trim().StartsWith("//", StringComparison.Ordinal)).Count();
                 return (start + extent == at, CommentAbove(string.Join("\n", lines[..start].Concat(lines[at..])), declaration));
             }
             var plantedName = "planted" + "SelfTests";
