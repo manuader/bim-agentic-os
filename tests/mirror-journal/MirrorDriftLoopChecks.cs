@@ -6473,19 +6473,19 @@ static class MirrorDriftLoopChecks
         // plant: a lone apostrophe in a comment inside a parameter list ends the list's read, so the holder is not
         // read and its name is read by MacWideNames as an opener (1/0/0), on one line and across lines; two such
         // apostrophes pair as a char literal, so that list is read and its name held (0/1/1).
-        var quotePlants = new[]
+        var aposPlants = new[]
         {
             new[] { "    static string N(int a /* it's */) =>", boundName },
             new[] { "    static string N(int a, // it's", "        int b = 0) =>", boundName },
             new[] { "    static string N(int a /* it's, it's */) =>", boundName },
         };
-        var quoteRead = quotePlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+        var aposRead = aposPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
             MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
-        var quoteStated = listAbove.Contains("P2-81: the apostrophe limit is pinned by a plant", StringComparison.Ordinal);
-        check(quoteStated && quoteRead.SequenceEqual(new[] { "1/0/0", "1/0/0", "0/1/1" }, StringComparer.Ordinal),
+        var aposStated = listAbove.Contains("P2-81: the apostrophe limit is pinned by a plant", StringComparison.Ordinal);
+        check(aposStated && aposRead.SequenceEqual(new[] { "1/0/0", "1/0/0", "0/1/1" }, StringComparer.Ordinal),
             "static pin self-test (P2-81): the stated MacHolderList apostrophe limit is planted: a lone apostrophe in a"
             + " comment inside a parameter list leaves the holder unread (stated limit)",
-            "stated=" + MacBool(quoteStated) + " read=[" + string.Join(",", quoteRead) + "]");
+            "stated=" + MacBool(aposStated) + " read=[" + string.Join(",", aposRead) + "]");
 
         // P2-81: LegCut ends the cut at the P2-78 sentence's last line (one ending in '.'), so an untagged comment line
         // after it is kept. Planted, an untagged line after the live sentence: two lines removed, the untagged one
