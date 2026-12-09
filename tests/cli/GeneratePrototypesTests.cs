@@ -151,6 +151,9 @@ using Bim.Generative;
 //      P7-90: P7-88's runs are cited; the P7-86 plural-name plant search goes through PlantSeen and both plant checks
 //      fail on the unplanted file; the helper callers are listed against P788CallSites (a planted extra loop fails);
 //      HeaderList reports an overflowing entry (planted); one header-entry reader (HeaderEntryStart).
+//      P7-92: P7-90's runs are cited; the P7-88 call-site counts are stated as historical; HeaderEntryStart's widened
+//      reading is stated; the one-reader pin also counts non-verbatim and \s+ readers (planted); the planted-extra-loop
+//      check asserts the holder name alone.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4515,19 +4518,25 @@ internal static class GeneratePrototypesTests
     //       over the full header list built from the planted copy, its entries ordered by number, which flags the moved
     //       entry; the note above BlockReadSection states it spans CommentAbove..ThirteenCall, not all of section 16, and
     //       names the outside-zero pin (section 16 code on both sides of the span, pinned); SentenceRemovedCopy and
-    //       StatementCount have 6 call sites each in section 16 (P7-86's loop added).
+    //       StatementCount have 6 call sites each in section 16 (P7-86's loop added), a count historical since P7-88.
     //   P7-88:
     //   aw. P7-86's runs are cited (red 47805259421, green 47808476988); the P7-84 plant's search for p784wHeld in the
     //       section is a whole word, so the real name p784wHeldIn no longer matches it (a planted absence fails); the
     //       SentenceRemovedCopy and StatementCount call-site checks read one named constant, P788CallSites (7 each with
-    //       P7-88's loop, a planted extra caller failing with it named); av.'s 6 call sites each is text-pinned;
-    //       HeaderList reports a non-numeric header entry instead of throwing (planted).
+    //       P7-88's loop, historical since P7-90, a planted extra caller failing with it named); av.'s 6 call sites
+    //       each is text-pinned; HeaderList reports a non-numeric header entry instead of throwing (planted).
     //   P7-90:
     //   ax. P7-88's runs are cited (red 47967005563, green 47968730519); the P7-86 plural-name plant's search goes
     //       through PlantSeen (BlockReadPlant, shared with P7-84's) and both plant checks fail on the unplanted file;
     //       the SentenceRemovedCopy and StatementCount callers are listed by holder, as many as P788CallSites (8 each
     //       with P7-90's loop; a planted extra loop fails naming it); HeaderList reports P7-99999999999: as not
     //       numbered (planted); HeaderEntryStart is the one header-entry reader (a planted second reader fails).
+    //   P7-92:
+    //   ay. P7-90's runs are cited (red 48076251175, green 48078478337); the P7-88 note's, av.'s and aw.'s call-site
+    //       counts are stated as historical; HeaderEntryStart's widened reading (P7-[^\s:]+:, so P7-8x: is an entry) is
+    //       stated; the one-reader pin also counts a non-verbatim or \s+ header-entry regex (planted); the
+    //       planted-extra-loop check asserts the holder name alone; P788CallSites is 9 with P7-92's loop (ax.'s 8 is
+    //       historical).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -6166,6 +6175,9 @@ internal static class GeneratePrototypesTests
         // whichever header entry is last (and the one above it), so a later entry needs no edit here.
         // P7-90: one header-entry reader: HeaderEntryStart returns a line's P7-<token>: entry start (empty when none);
         // HeaderEntry, HeaderList and the P7-80 header continuation test read through it.
+        // P7-92: HeaderEntryStart reads P7-[^\s:]+: (any token up to the colon, not only digits). So a P7-8x: line
+        // counts as a header entry for the P7-80 continuation test and the P7-82 reads; HeaderList then reports it as
+        // not numbered.
         static string HeaderEntryStart(string line) => System.Text.RegularExpressions.Regex.Match(line, @"^//      P7-[^\s:]+:").Value;
         static bool HeaderEntry(string line) => HeaderEntryStart(line).Length > 0;
         {
@@ -6250,14 +6262,18 @@ internal static class GeneratePrototypesTests
         // copy, its entries ordered by number. P7-88: P7-86 ran red 47805259421 and green 47808476988; the P7-84 plant's
         // planted-in-the-section search is a whole word (PlantSeen), so the real name p784wHeldIn no longer matches
         // p784wHeld (a planted absence fails); SentenceRemovedCopy and StatementCount have 7 call sites each in section
-        // 16 (P7-88's loop added), the count P788CallSites holds (a planted extra caller fails naming it); HeaderList
-        // reports a non-numeric entry instead of throwing (planted above). P7-90: P7-88 ran red 47967005563 and green
-        // 47968730519; the P7-86 plural-name plant's search goes through PlantSeen as well (BlockReadPlant, shared with
-        // the P7-84 plant); both plant checks fail on a copy without the plant (the file itself); the SentenceRemovedCopy
-        // and StatementCount callers in section 16 are listed by holder, as many as P788CallSites, now 8 with P7-90's
-        // loop (P7-88's 7 is historical); each new caller adds its holder to the list and bumps P788CallSites (a planted
-        // extra loop fails naming P788CallSites); HeaderList reports an overflowing entry (P7-99999999999:) as not
-        // numbered (planted above); HeaderEntryStart is the one header-entry reader (a planted second reader fails).
+        // 16 (P7-88's loop added), the count P788CallSites holds (P7-88's count, historical since P7-90, a planted
+        // extra caller fails naming it); HeaderList reports a non-numeric entry instead of throwing (planted above).
+        // P7-90: P7-88 ran red 47967005563 and green 47968730519; the P7-86 plural-name plant's search goes through
+        // PlantSeen as well (BlockReadPlant, shared with the P7-84 plant); both plant checks fail on a copy without the
+        // plant (the file itself); the SentenceRemovedCopy and StatementCount callers in section 16 are listed by
+        // holder, as many as P788CallSites, now 8 with P7-90's loop (P7-88's 7 is historical); each new caller adds its
+        // holder to the list and bumps P788CallSites (a planted extra loop fails naming P788CallSites); HeaderList
+        // reports an overflowing entry (P7-99999999999:) as not numbered (planted above); HeaderEntryStart is the one
+        // header-entry reader (a planted second reader fails). P7-92: P7-90 ran red 48076251175 and green 48078478337;
+        // P788CallSites is 9 with P7-92's loop (P7-90's 8 is historical); the one-reader pin also counts a header-entry
+        // regex written non-verbatim or with \s+ (planted, a second such reader fails); the planted-extra-loop check
+        // asserts the holder name (p790x) alone.
         static (string Section, int BlockReads) BlockReadSection(string code)
         {
             var section = System.Text.RegularExpressions.Regex.Match(code,
