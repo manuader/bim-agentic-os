@@ -151,6 +151,9 @@ using Bim.Core;
 //      P5-76: the P5-74 runs are cited (red 48034797763, green 48038077739); the P5-74 same-gate copy's attempt is
 //      counted through the attempt reader and its shared anchor read once, and the hand-kept-minimum read takes a
 //      Count, Count() and a literal on the left (all pinned from tests/mcp).
+//      P5-78: the P5-76 runs are cited (red 48200991760, diagnostic 48203933435, green 48206416608); the
+//      hand-kept-minimum read takes a Count(predicate) call and a literal after an operand, the same-gate plant follows
+//      the last real attempt, and the three planted attempt copies share one anchor helper (all pinned from tests/mcp).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,

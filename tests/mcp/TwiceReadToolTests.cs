@@ -1733,7 +1733,7 @@ internal static class TwiceReadToolTests
                         .Where(index => System.Text.RegularExpressions.Regex.IsMatch(lines[index], @"^[ ]*// UNREACHABLE (?:AGAIN )?\("))
                         .ToArray();
                     var split = labels
-                        .Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
+                        .Where(index => !dated.IsMatch(lines[index]) || index >= lines.Length - 1 || !labelled.IsMatch(lines[index + 1]))
                         .Select(index => lines[index].Trim()).ToArray();
                     var attempts = labels.Select(index => dated.Match(lines[index])).Where(match => match.Success)
                         .Select(match => (Gate: match.Groups[1].Value,
@@ -1866,14 +1866,15 @@ internal static class TwiceReadToolTests
                         + "(string Gate, int Relay, string Date)[] Attempts) DatedLines" + "Of(string cliText)"));
                     var p570Mask = DeadlineSourceScan.CodeMask(p570Body + "\n" + datedBody);
                     // P5-74: any comparison of a Length with a literal other than 0 (< 4, <= 2 too), on the code mask.
-                    // P5-76: a Count or Count() too, and the literal on the left (3 > x.Length) when no operand or
-                    // arithmetic operator stands before it (index + 1 >= lines.Length is no minimum).
-                    var counted = @"(?:\.Length|\.Count(?:\s*\(\s*\))?)";
+                    // P5-76: a Count or Count() too, and the literal on the left (3 > x.Length).
+                    // P5-78: a Count(predicate) too, and a left literal after an operand or an arithmetic operator
+                    // (x + 3 > y.Length); a digit inside a name (p570Body) is no literal.
+                    var counted = @"(?:\.Length|\.Count\b(?:\s*\((?:[^()]|\([^()]*\))*\))?)";
                     if (p570Body.Length == 0 || datedBody.Length == 0
                         || (p570Body + datedBody).Contains("relay3" + "62", StringComparison.Ordinal)
                         || System.Text.RegularExpressions.Regex.IsMatch(p570Mask, counted + @"\s*(?:<=?|>=?|==|!=)\s*(?!0\b)\d")
                         || System.Text.RegularExpressions.Regex.IsMatch(p570Mask,
-                            @"(?<![\w.)\]+\-*/%]\s*)(?!0\b)\d+\s*(?:<=?|>=?|==|!=)\s*[\w.\[\]]*" + counted))
+                            @"(?<![\w.])(?!0\b)\d+\s*(?:<=?|>=?|==|!=)\s*[\w.\[\]]*" + counted))
                         problems.Add("RealProbeP570Problems still keeps a hand-kept minimum or reads relay362 by name");
                     var words = Words(here);
                     if (!words.Contains("NAME LIST (stated, " + "P5-72): the CheckP548 and CheckP550 name list is hand-kept",
@@ -1939,9 +1940,8 @@ internal static class TwiceReadToolTests
                     cliSource.Replace("relay362 on " + "2026-12-05", "relay361 on 2026-12-05", StringComparison.Ordinal),
                     string.Join("\n", cliSource.Split('\n')
                         .Where(line => !line.Contains("// UNREACHABLE " + "AGAIN (", StringComparison.Ordinal))),
-                    cliSource.Replace("github.com 403; " + "tag unread.\n", "github.com 403; tag unread.\n"
-                        + "        // UNREACHABLE AGAIN (P5-72): relay392 on 2026-12-07: a planted fourth attempt; tag unread.\n",
-                        StringComparison.Ordinal),
+                    WithAttempt(cliSource, // P5-78: through the one shared-anchor helper
+                        "        // UNREACHABLE AGAIN (P5-72): relay392 on 2026-12-07: a planted fourth attempt; tag unread.\n").Planted,
                 };
                 var p572PassingProblems = string.Join(" | ", p572Passing.Select(copy => RealProbeP570Problems(copy))
                     .Where(problem => problem.Length > 0));
@@ -2076,9 +2076,8 @@ internal static class TwiceReadToolTests
                     && p574GenericMessages.Contains("c > d") && p574GenericMessages.Contains("c>d"),
                     "self-test: a CheckP574 call planted with a <string, int> type argument is read by its message, and two "
                     + "comparisons (a < b, c > d spaced and unspaced) are still split | " + string.Join(" / ", p574GenericMessages));
-                var p574SameGate = cliSource.Replace("github.com 403; " + "tag unread.\n", "github.com 403; tag unread.\n"
-                    + "        // UNREACHABLE AGAIN (P5-66): relay375 on 2026-12-06: a planted second attempt; tag unread.\n",
-                    StringComparison.Ordinal);
+                var p574SameGate = WithAttempt(cliSource, // P5-78: through the one shared-anchor helper
+                    "        // UNREACHABLE AGAIN (P5-66): relay375 on 2026-12-06: a planted second attempt; tag unread.\n").Planted;
                 CheckP574(p574SameGate != cliSource && RealProbeP570Problems(p574SameGate).Length == 0,
                     "self-test: a copy with two dated attempts under the P5-66 gate (relay374, relay375) passes the (gate, relay, "
                     + "date) list read | " + RealProbeP570Problems(p574SameGate));
@@ -2135,12 +2134,13 @@ internal static class TwiceReadToolTests
                 // SkillListTests.cs (a doubled anchor is flagged, planted). The hand-kept-minimum pin reads DatedLinesOf
                 // with RealProbeP570Problems, a Count or Count() as a Length, and a literal on the left (3 > x.Length;
                 // planted with Count() and Count). LIMIT (stated, P5-76): a Count(predicate) call, and a literal after an
-                // operand or an arithmetic operator (index + 1 >= x.Length), are not read as a minimum. MEASURED (P5-76,
-                // the P5-74 GenericEndOf limit): a CheckP5NN call whose condition holds a type argument list followed by
-                // a name (x is Dictionary<string, int> map) is split at the comma inside it, its three arguments do not
-                // map, so its message is read empty and the every-message-read pin flags it (planted). Oracle 16 carries
-                // a P5-76 sentence with the two runs. Planted copies: each is flagged by the P5-76 problem it names
-                // (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                // operand or an arithmetic operator (index + 1 >= x.Length), are not read as a minimum (P5-78: both are
+                // read now, below). MEASURED (P5-76, the P5-74 GenericEndOf limit): a CheckP5NN call whose condition
+                // holds a type argument list followed by a name (x is Dictionary<string, int> map) is split at the comma
+                // inside it, its three arguments do not map, so its message is read empty and the every-message-read pin
+                // flags it (planted). Oracle 16 carries a P5-76 sentence with the two runs. Planted copies: each is
+                // flagged by the P5-76 problem it names (which pass on the real sources), the P5-58 and P5-60 problems
+                // still passing.
                 void CheckP576(bool condition, string name) => check(condition, "P5-76 probe follow-ups: " + name);
                 static string HereP576Problems(string here)
                 {
@@ -2167,22 +2167,25 @@ internal static class TwiceReadToolTests
                     return string.Join("; ", problems);
                 }
                 // P5-76: the P5-74 same-gate copy read through a given attempt reader: its shared anchor occurs once and
-                // the copy reads one attempt more, the planted P5-66 relay375 one among them.
+                // the copy reads one attempt more, the planted one among them (P5-78: the last real attempt's gate and
+                // date, the highest relay + 1, planted through WithAttempt).
                 static string SameGateProblems(string cliText, Func<string, (string Gate, int Relay, string Date)[]> attemptsOf)
                 {
                     var problems = new List<string>();
-                    var anchor = "github.com 403; " + "tag unread.\n";
-                    var anchors = AnchorCount(cliText, anchor);
+                    var before = attemptsOf(cliText);
+                    var lastReal = before.Length == 0 ? (Gate: "", Relay: 0, Date: "") : before[^1];
+                    var nextRelay = before.Length == 0 ? 0 : before.Max(attempt => attempt.Relay) + 1;
+                    var (planted, anchors) = WithAttempt(cliText, "        // UNREACHABLE AGAIN (P5-" + lastReal.Gate + "): relay"
+                        + nextRelay.ToString(CultureInfo.InvariantCulture) + " on " + lastReal.Date
+                        + ": a planted second attempt; tag unread.\n");
                     if (anchors != 1)
                         problems.Add("the shared plant anchor 'github.com 403; tag unread.' occurs "
                             + anchors.ToString(CultureInfo.InvariantCulture) + " times, not once");
-                    var planted = cliText.Replace(anchor, anchor
-                        + "        // UNREACHABLE AGAIN (P5-66): relay375 on 2026-12-06: a planted second attempt; tag unread.\n",
-                        StringComparison.Ordinal);
-                    var before = attemptsOf(cliText);
                     var after = attemptsOf(planted);
-                    if (after.Length != before.Length + 1 || !after.Contains(("66", 375, "2026-12-06")))
-                        problems.Add("the planted same-gate attempt (P5-66 relay375) is not read: "
+                    if (before.Length == 0 || after.Length != before.Length + 1
+                        || !after.Contains((lastReal.Gate, nextRelay, lastReal.Date)))
+                        problems.Add("the planted same-gate attempt (P5-" + lastReal.Gate + " relay"
+                            + nextRelay.ToString(CultureInfo.InvariantCulture) + ") is not read: "
                             + before.Length.ToString(CultureInfo.InvariantCulture) + " attempts before the plant, "
                             + after.Length.ToString(CultureInfo.InvariantCulture) + " after");
                     if (RealProbeP570Problems(planted).Length > 0)
@@ -2264,7 +2267,7 @@ internal static class TwiceReadToolTests
                 // core-windows failed on the new P5-76 pins), diagnostic 48203933435 and green 48206416608 (9/9 jobs).
                 // The hand-kept-minimum pin reads a Count(predicate) call as a Length, and a literal after an operand or
                 // an arithmetic operator on the left (x + 3 > y.Length), so the P5-76 LIMIT is lifted (planted); the
-                // DatedLinesOf line-end check reads index >= lines.Length - 1 for that (its old form is flagged, planted).
+                // DatedLinesOf line-end check keeps its 1 on the Length side for that (its old form is flagged, planted).
                 // SameGateProblems derives its planted attempt from the last real one (its gate and date, the highest
                 // relay + 1), so a real attempt that already holds the old hard-coded relay375 passes (planted
                 // collision). The P5-72 fourth-attempt, P5-74 same-gate and P5-76 copies plant their attempt line
@@ -2320,6 +2323,13 @@ internal static class TwiceReadToolTests
                         problems.Add("oracle 16's P5-78 sentence does not cite the P5-76 runs (red 48200991760, diagnostic "
                             + "48203933435, green 48206416608)");
                     return string.Join("; ", problems);
+                }
+                // P5-78: the one holder of the shared plant anchor, the line end 'github.com 403; tag unread.': the copy
+                // with the given attempt line after it, and how often the anchor occurs.
+                static (string Planted, int Anchors) WithAttempt(string cliText, string attemptLine)
+                {
+                    var anchor = "github.com 403; " + "tag unread.\n";
+                    return (cliText.Replace(anchor, anchor + attemptLine, StringComparison.Ordinal), AnchorCount(cliText, anchor));
                 }
                 CheckP578(HereP578Problems(hereText).Length == 0,
                     "the P5-78 comment cites the P5-76 runs and states the measured comma-free reading, SameGateProblems derives "
