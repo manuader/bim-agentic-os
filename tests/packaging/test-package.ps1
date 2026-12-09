@@ -4362,8 +4362,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..74 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-75: this script's header lists P4-31..P4-74: $p436Own"
+            $p436OwnWant = @(31..75 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-76: this script's header lists P4-31..P4-75: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -6673,6 +6673,117 @@ try {
             ) -join ' | '
             $p475ReceiversOk = $p475ReceiversGot -ceq $p475ReceiversWant
             Assert $p475ReceiversOk "P4-75 self-test: planted receivers: '$p475ReceiversGot' (want '$p475ReceiversWant')"
+            # P4-76 self-test: $p474AssignsOf reads the target through its VariablePath like $p473MutationsOf (the name
+            # case-insensitive): a $script: target writes the script's variable from any block (shared), a $global: one
+            # the global scope (global), a $local: one the block's own scope (each planted alone).
+            $p476Targets = @(
+                '$script:p457Label = $p473Copy', '& { $script:p457Label = $p473Copy }',
+                '& { ${SCRIPT:p457Label} = $p473Copy }', '& { $global:p457Label = $p473Copy }',
+                '& { $local:p457Label = $p473Copy }', '& { $P457LABEL = $p473Copy }'
+            )
+            $p476TargetsGot = @($p476Targets | ForEach-Object { & $p474AssignsOf (Get-P451Parse $_).Ast }) -join ' | '
+            $p476TargetsWant = '$p473Copy shared | $p473Copy shared | $p473Copy shared | $p473Copy global'
+            $p476TargetsWant += ' | $p473Copy child | $p473Copy child'
+            $p476TargetsOk = $p476TargetsGot -ceq $p476TargetsWant
+            Assert $p476TargetsOk "P4-76 self-test: planted targets: '$p476TargetsGot' (want '$p476TargetsWant')"
+            # P4-76 self-test: a block run in place with & reads child with arguments and inside a pipeline; a block given
+            # to ForEach-Object (or its % and foreach aliases; positional, after -Process or as -Process:) runs in the
+            # caller's scope (shared). Stated limit: another command that runs a block in the caller's scope
+            # (Where-Object) reads stored (planted).
+            $p476Reach = @(
+                '& { param($x) $p457Label = $x } $p473Copy', '1 | & { $p457Label = $p473Copy }',
+                '& { $p457Label = $p473Copy } | Out-Null', '1 | ForEach-Object { $p457Label = $p473Copy }',
+                '1 | % -Process { $p457Label = $p473Copy }', '1 | foreach -Process:{ $p457Label = $p473Copy }',
+                '1 | Where-Object { $p457Label = $p473Copy }'
+            )
+            $p476ReachGot = @($p476Reach | ForEach-Object { & $p474AssignsOf (Get-P451Parse $_).Ast }) -join ' | '
+            $p476ReachWant = '$x child | $p473Copy child | $p473Copy child | $p473Copy shared | $p473Copy shared'
+            $p476ReachWant += ' | $p473Copy shared | $p473Copy stored'
+            $p476ReachOk = $p476ReachGot -ceq $p476ReachWant
+            Assert $p476ReachOk "P4-76 self-test: planted block scopes: '$p476ReachGot' (want '$p476ReachWant')"
+            # P4-76 self-test: $p473MutationsOf reads a parenthesized receiver ($p457Label) like the bare one (planted).
+            $p476Parens = @(
+                '($p457Label).Clear()', '(($p457Label)).Remove(''P4-0'')', '($p457Label)[''P4-0''] = 1', '($p474Other).Clear()'
+            )
+            $p476ParensGot = @($p476Parens | ForEach-Object { & $p473MutationsOf (Get-P451Parse $_).Ast }) -join ' | '
+            $p476ParensWant = @(
+                'remove 0 clear 1 add 0 setitem 0 set 0', 'remove 1 clear 0 add 0 setitem 0 set 0',
+                'remove 0 clear 0 add 0 setitem 0 set 1', 'remove 0 clear 0 add 0 setitem 0 set 0'
+            ) -join ' | '
+            $p476ParensOk = $p476ParensGot -ceq $p476ParensWant
+            Assert $p476ParensOk "P4-76 self-test: planted parenthesized receivers: '$p476ParensGot' (want '$p476ParensWant')"
+            # P4-76 self-test: -Before with the $p470Plant use nested and placed second in the planted first statement
+            # reads like the real try (it runs; the 0 before the use is evaluated first: within the first statement an
+            # expression before the use still runs, a stated limit); -Empty empties the P4-72 try body (no statement and
+            # no use: not run).
+            $p476Nested = & $p474Dependence 'P4-76 planted throw' "`n            `$p476Planted = @(0, (& `$p470Plant 0))"
+            $p476Empty = & $p474Dependence 'P4-76 planted throw' -Empty
+            $p476BeforeGot = "$($p476Nested -ceq $p474DependenceWant) | $p476Empty"
+            $p476BeforeWant = 'True | names True throws 1 P4-70 1; ran 2 first none statement False (not run)'
+            $p476BeforeOk = $p476BeforeGot -ceq $p476BeforeWant
+            Assert $p476BeforeOk "P4-76 self-test: nested and empty plants: '$p476BeforeGot' (want '$p476BeforeWant')"
+            # P4-76 self-test: the P4-74 try's dependence on the P4-56, P4-67, P4-70 and P4-72 tries, pinned (the
+            # $p474Dependence pattern): a throw planted first in each, run with the P4-74 try of the same planted copy (a
+            # local failure list, every p4<nn> variable that try assigns shadowed by $null), adds one failure of that try
+            # and one P4-74 failure: the guard's (the first statement of the P4-74 try throws naming the missing try and
+            # variable). The copy runs only when that first statement uses the variable; $p474Dependence and
+            # $p476DependenceOf are shadowed too (a recursion guard: a copy reaching either call fails instead).
+            $p476DependenceOf = { param([string]$Id, [string]$Name, [string]$Message)
+                $tries = @(& $p457TriesOf $p457Ast $Id)
+                if ($tries.Count -ne 1) { return "$Id tries $($tries.Count)" }
+                $isAssigned = { param($n)
+                    $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                        $n.Left -is [Management.Automation.Language.VariableExpressionAst]
+                }
+                $names = @($tries[0].Body.FindAll($isAssigned, $true) | ForEach-Object { $_.Left.VariablePath.UserPath } |
+                    Where-Object { $_ -cmatch '^p4\d\d' } | Sort-Object -Unique)
+                $plantedText = $p451Script.Text.Insert($tries[0].Body.Extent.StartOffset + 1, "`n            throw '$Message'")
+                $plantedAst = (Get-P451Parse $plantedText).Ast
+                $isThrow = { param($n)
+                    $n -is [Management.Automation.Language.ThrowStatementAst] -and $null -ne $n.Pipeline -and
+                        $n.Pipeline.Extent.Text -ceq "'$Message'"
+                }
+                $throwLines = @($plantedAst.FindAll($isThrow, $true) | ForEach-Object { $_.Extent.StartLineNumber })
+                $ranTries = @(foreach ($ranId in @($Id, 'P4-74')) { & $p457TriesOf $plantedAst $ranId })
+                $head = "names $($names -ccontains $Name) throws $($throwLines.Count)"
+                $head += " $(Get-P453ReadBlocks $plantedAst $throwLines); ran $($ranTries.Count)"
+                if ($ranTries.Count -ne 2) { return $head }
+                $statements = $ranTries[1].Body.Statements
+                $statementUses = $statements.Count -gt 0 -and @($statements[0].FindAll({ param($n)
+                    $n -is [Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ceq $Name
+                }, $true)).Count -gt 0
+                $head += " statement $statementUses"
+                if (!$statementUses) { return "$head (not run)" }
+                $ranText = @($ranTries | ForEach-Object { $_.Extent.Text }) -join "`n"
+                $before = $failures.Count
+                $ran = @(& {
+                    $failures = [Collections.Generic.List[string]]::new()
+                    $shadows = @($names) + @('p474Dependence', 'p476DependenceOf')
+                    foreach ($shadow in $shadows) { Set-Variable -Name $shadow -Value $null }
+                    & ([scriptblock]::Create($ranText))
+                    $failures
+                })
+                $labels = @(foreach ($ranId in @($Id, 'P4-74')) {
+                    $label = $p457Label[$ranId]
+                    $ranId + ' ' + @($ran | Where-Object { "$_".StartsWith($label, [StringComparison]::Ordinal) }).Count
+                }) -join ' '
+                $guardWant = $p457Label['P4-74'] + "P4-76: missing what the $Id try assigns (`$$Name) at line "
+                $guard = @($ran | Where-Object { "$_".StartsWith($guardWant, [StringComparison]::Ordinal) }).Count -eq 1
+                "$head; failures $($ran.Count) $labels own added $($failures.Count - $before); guard $guard"
+            }
+            $p476Needs = @(
+                @('P4-56', 'p457Run'), @('P4-67', 'p467Counts'), @('P4-70', 'p473Count54Of'), @('P4-72', 'p473MutationsOf')
+            )
+            $p476NeedsGot = @($p476Needs | ForEach-Object { & $p476DependenceOf $_[0] $_[1] 'P4-76 planted throw' })
+            $p476NeedsWant = @($p476Needs | ForEach-Object {
+                $want = "names True throws 1 $($_[0]) 1; ran 2 statement True"
+                "$want; failures 2 $($_[0]) 1 P4-74 1 own added 0; guard True"
+            })
+            $p476NeedsBad = @(0..3 | Where-Object { $p476NeedsGot[$_] -cne $p476NeedsWant[$_] } | ForEach-Object {
+                "$($p476Needs[$_][0]): '$($p476NeedsGot[$_])'"
+            })
+            $p476NeedsMsg = "P4-76 self-test: the P4-74 try dependence (want '...guard True'): $($p476NeedsBad -join '; ')"
+            Assert ($p476NeedsBad.Count -eq 0) $p476NeedsMsg
         } catch { $failures.Add("P4-74 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
