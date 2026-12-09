@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-05",
+  "updated": "2026-12-10",
   "features": [
     {
       "id": "semantic-ir-and-diff",
@@ -567,7 +567,7 @@
         "tests/ifc/test_import.py",
         "docs/ifc.md"
       ],
-      "blocker": "Only own-exporter and worker-authored IFC tested (no third-party authoring-tool files); horizontally extruded openings (typical Revit/ArchiCAD exports), layered/clipped/curved walls and Brep bodies are unmapped; provenance is never carried through IFC (imports are observed).",
+      "blocker": "Only own-exporter and worker-authored IFC tested (no third-party authoring-tool files); layered/clipped/curved walls and Brep bodies are unmapped; provenance is never carried through IFC (imports are observed).",
       "scope": "P8-01: IFC storeys/walls/doors/windows (fill→opening→void to a mapped wall)/spaces read into existing BIM-IR with full placement composition and unit conversion, unmapped list with reasons and dependency cascade, range/precision/size refusals; deterministic validated IFC4 exporter; export→import→export stable (DATA section byte-identical). CI 41588411915 (ifc + ifc-portable on 3 OS)."
     },
     {
@@ -769,8 +769,19 @@
         "tests/ifc/test_import_thirdparty.py",
         "docs/ifc.md"
       ],
-      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD exports in CI); non-identity MappingOrigin, scaled/2D maps, arcs, profiles with voids, non-rectangular or rotated spaces, horizontally extruded openings are unsupported; sloped/bounded clips and non-rectangular wall profiles (fill >= 0.9) are approximated, not exact.",
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD exports in CI); non-identity MappingOrigin, scaled/2D maps, arcs, profiles with voids, non-rectangular or rotated spaces are unsupported; sloped/bounded clips and non-rectangular wall profiles (fill >= 0.9) are approximated, not exact.",
       "scope": "P8-05: per-entity import report (entities/summary, imported/approximated/unsupported with reasons, additive to bim.ifc-import/1) for IFC4 and IFC2X3: polyline/indexed-polycurve rectangular profiles, rigid identity-origin mapped items (Body and Axis), exact horizontal half-space clips, approximated sloped clips and bounding-rectangle profiles with fill-ratio limit, host_approximated on hosted openings, FootPrint space fallback; fixtures generated in CI with ifcopenshell.api and checked against kernel world bounds on ubuntu/windows/macos. CI 41742335649."
+    },
+    {
+      "id": "ifc-import-horizontal-openings",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "runtimes/ifc/ifc_import.py",
+        "tests/ifc/test_import_horizontal_openings.py",
+        "docs/ifc.md"
+      ],
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); directions rounded more coarsely than 1e-9 off vertical are refused; feet units, indexed polycurve outlines and mirrored maps not tested for this form.",
+      "scope": "P8-10: doors and windows whose IfcOpeningElement is one rectangular solid extruded horizontally through the host wall (either sense, quarter-turned profile, mapped, sticking out of the faces) import with the same width, height, sill and position as the vertical form; recesses, oblique, turned or outside openings stay unsupported with typed reasons. CI 48417340309."
     },
     {
       "id": "ifc-export-schema-validation",
@@ -1163,6 +1174,20 @@
       ],
       "blocker": "Executor never run in Revit: which categories DirectShape accepts (topography doubtful), bounding-box padding, SolidOptions material on faces, SetName readback (owner session).",
       "scope": "P9-09: direct_shape.create (MCP revit_direct_shape_create, write-copies, additive) for site/landscape solids: extruded simple polygon (3-256 vertices, closing repeat allowed, top within 9144000 mm) on a level with offset/height, or an axis-aligned box; categories generic_model/site/planting/entourage/topography; optional material; name with forbidden-character check; readback of category, single solid, bbox within 1 mm, volume (1 mm x perimeter x height tolerance), name and material; not associated with the level; command.batch step. Rules unit-tested; executor compiled. CI 41959286079."
+    },
+    {
+      "id": "revit-floor-placement-ceilings",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsFloorPlacement.cs",
+        "core/Bim.Core/RevitCommandsCeiling.cs",
+        "runtimes/revit-native/CommandsExecutorFloorPlacement.cs",
+        "runtimes/revit-native/CommandsExecutorCeiling.cs",
+        "tests/revit-commands/CatalogueFloorPlacement.cs",
+        "tests/revit-commands/CatalogueCeiling.cs"
+      ],
+      "blocker": "Executor never run in Revit: slope number passed as rise/run (inferred, not documented for this overload), arrow tail position, sloped HOST_AREA_COMPUTED and ceiling LevelId need an owner session; an offset without slope is checked through the parameter only (P9-13); no owner -Catalogue steps yet (P9-13).",
+      "scope": "P9-10: floor.create optional height_offset_mm and slope {tail, head, slope_deg} (measured on the created top face, a wrong reading rolls back; requests without them keep their hash and readback); query.ceiling_types and ceiling.create with height offset, copies guard, readback, batch step and MCP tools. Rules unit-tested; executor compiled. CI 48418790588."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
