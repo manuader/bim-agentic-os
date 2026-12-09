@@ -1495,7 +1495,7 @@ internal static class InternalErrorDelegationTests
                     return (Array.Empty<string>(), missing);
                 var comments = string.Join("\n", lines[start..end].Select(l =>
                     l.TrimStart().StartsWith("//", StringComparison.Ordinal) ? l.TrimStart()[2..] : "\0"));
-                return System.Text.RegularExpressions.Regex.Matches(comments, @"\bnamed\s+limit\s+(\w+)",
+                return (System.Text.RegularExpressions.Regex.Matches(comments, @"\bnamed\s+limit\s+(\w+)",
                         System.Text.RegularExpressions.RegexOptions.IgnoreCase).Select(m => m.Groups[1].Value)
                     .Distinct(StringComparer.Ordinal).ToArray(), "");
             }
