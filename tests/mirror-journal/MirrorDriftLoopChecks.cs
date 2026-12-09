@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81", "P2-82" };
+        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81", "P2-82", "P2-83" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -6566,6 +6566,78 @@ static class MirrorDriftLoopChecks
             "static pin (P2-82): the P2-80 comment above legLive names LegCut's '.' stop; planted back into this"
             + " file's block, the old wording is found",
             "left=" + MacBool(legStaleLeft) + " dot=" + MacBool(legDotNamed) + " planted=" + MacBool(legStaleFound));
+
+        // P2-83: the comment above MacHolderList cites the P2-82 runs (red 48247691175, green 48250123610).
+        var runsCited = listAbove.Contains("red 48247691175", StringComparison.Ordinal)
+            && listAbove.Contains("green 48250123610", StringComparison.Ordinal);
+        check(runsCited,
+            "static pin (P2-83): the comment above MacHolderList cites the P2-82 runs, red 48247691175 and green"
+            + " 48250123610",
+            "cited=" + MacBool(runsCited));
+
+        // P2-83: MacHolderList and MacHolder skip comments inside a parameter list (a '/* */' one and a '//' one to the
+        // line's end; stated above MacHolderList), so a lone apostrophe or a parenthesis in a comment leaves the list
+        // read as a plain one: planted, each list is held and its name read once (0/1/1), as are the P2-82
+        // apostrophe-in-string and two-apostrophe plants; a '//' inside a string literal is no comment (planted).
+        var skipPlants = new[]
+        {
+            new[] { "    static string N(int a /* it's */) =>", boundName },
+            new[] { "    static string N(int a, // it's", "        int b = 0) =>", boundName },
+            new[] { "    static string N(int a /* ) */) =>", boundName },
+            new[] { "    static string N(int a, // (", "        int b = 0) =>", boundName },
+            new[] { "    static string N(int a, // )", "        int b = 0) =>", boundName },
+            new[] { "    static string N(string s = \"//\",", "        int b = 0) =>", boundName },
+        }.Concat(strAposPlants).ToArray();
+        var skipRead = skipPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var skipStated = listAbove.Contains("P2-83: comments inside the list are skipped", StringComparison.Ordinal);
+        check(skipStated && skipRead.All(x => x == "0/1/1"),
+            "static pin self-test (P2-83): MacHolderList and MacHolder skip a comment inside a parameter list; planted,"
+            + " a lone apostrophe or a parenthesis in one leaves the list held, its name read once",
+            "stated=" + MacBool(skipStated) + " read=[" + string.Join(",", skipRead) + "]");
+
+        // P2-83: LegCut ends at the P2-78 sentence's real last line: a wrapped line ending in a dotted abbreviation
+        // (e.g., i.e.) is no sentence end, so the whole sentence is removed. Planted after 'e.g.' and 'i.e.': two lines
+        // removed, the sentence not found, the bump rule still read above the char-helper count.
+        var legRealCuts = new[] { "e.g.", "i.e." }.Select(realWrap =>
+        {
+            var realCopy = legThreeText.Replace(legLive, "also run on core and core-windows, " + realWrap + "\n"
+                + "        // under scripts/verify.ps1, not on the macOS leg alone, so a bump is read on all three.\n")
+                .Split('\n').ToList();
+            var realCut = LegCut(realCopy);
+            var realAbove = MacCommentText(MacCommentAbove(string.Join("\n", realCopy),
+                "var (char" + "Helper, charCopies) = "));
+            var realGone = !realAbove.Contains("also run on core", StringComparison.Ordinal)
+                && !realAbove.Contains("so a bump is read on all three", StringComparison.Ordinal)
+                && realAbove.Contains("bump rule", StringComparison.Ordinal);
+            return MacNumber(realCut) + "/" + MacBool(realGone);
+        }).ToArray();
+        check(legRealCuts.SequenceEqual(new[] { "2/True", "2/True" }, StringComparer.Ordinal),
+            "static pin self-test (P2-83): the run-leg plant ends at the P2-78 sentence's real last line; planted, a"
+            + " wrap after 'e.g.' or 'i.e.' keeps no part of the sentence",
+            "read=[" + string.Join(",", legRealCuts) + "]");
+
+        // P2-83: the comment above legLive and the LegCut header name the '.' stop in one wording (legDotWording, on
+        // one line in each), the older wordings gone from both. Planted, another wording above legLive is read as apart.
+        const string legDotWording = "stops after the first line ending in '.' that is not a dotted abbreviation"
+            + " (e.g., i.e.)";
+        static bool LegDotUnified(string dotText)
+        {
+            var dotLive = MacCommentText(MacCommentAbove(dotText, "var leg" + "Live = "));
+            var dotCut = MacCommentText(MacCommentAbove(dotText, "static int Leg" + "Cut("));
+            var dotOld = new[] { "or after a line ending in '.'", "(one ending in '.')" };
+            return dotLive.Contains("P2-83: the cut " + legDotWording, StringComparison.Ordinal)
+                && dotCut.Contains("P2-83: LegCut " + legDotWording, StringComparison.Ordinal)
+                && !dotOld.Any(x => dotLive.Contains(x, StringComparison.Ordinal)
+                    || dotCut.Contains(x, StringComparison.Ordinal));
+        }
+        var dotUnified = LegDotUnified(legThreeText);
+        var dotApart = LegDotUnified(legThreeText.Replace("// P2-83: the cut " + legDotWording,
+            "// P2-83: the cut stops after a line ending in '.'"));
+        check(dotUnified && !dotApart,
+            "static pin (P2-83): the comment above legLive and the LegCut header name the '.' stop in one wording;"
+            + " planted, another wording above legLive is read as apart",
+            "unified=" + MacBool(dotUnified) + " planted=" + MacBool(dotApart));
 
         // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
         // P2-81: the cut ends at the sentence's last line (one ending in '.'), a tagged line or the code (planted).
