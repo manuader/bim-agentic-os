@@ -4243,6 +4243,11 @@ internal static class RevitCommandDeadlineTests
                 + " P1-68 comment no longer says the planted sources hold none"),
             ("static void FormatClauseCaller(", 27, "P1-80: the wording positions, the FormatClauseSelfTests width pin,"
                 + " OwnText's self and the header order pin are checks here, not entries: the pin stays 11"),
+            ("static void FormatClauseCaller(", 29, "P1-83: the label hash, the wording offset plants, the one-word"
+                + " line pin and the header width, order and run pins are checks here, not entries: the pin stays 11"),
+            ("static string WordingProblems(", 3, "P1-83: a wording's Line counts from the top of the comment block"
+                + " over its anchor (0 is its first line), so a line added above a wording, at the block's top too,"
+                + " moves it and its Line must be re-pinned"),
         };
         var own = OwnText(self);
         var ownWording = own.Length == 0 ? "own file not read" : WordingProblems(own, wordings);
@@ -4451,6 +4456,152 @@ internal static class RevitCommandDeadlineTests
         check(above.Contains("intentional", StringComparison.Ordinal),
             "P1-58 stated: the compiled probe's local named global in FormatClauseSelfTests has a comment above it"
             + " saying it is intentional", probeFound ? "comment above: '" + above + "'" : "declaration not found");
+
+        // ---- P1-83: format clause follow-ups ----
+        // The 11 FormatClauseSelfTests runtime labels are pinned by the SHA-256 of their text joined by '\n'
+        // (P183LabelProblems, lowercase hex). The hash was taken from the labels as they stood before the P1-80 wrap
+        // (6ee21d54^), so its holding checks the P1-80 claim that the wrap is layout only; a copy of the labels with
+        // one label changed is flagged (planted).
+        const string P183LabelHash = "f59ee6fab8fb08e39b99fada762fb11d2c46eaafc786ba61431c27c31c8eedb9";
+        static string P183LabelProblems(IEnumerable<string> labels)
+        {
+            var joined = string.Join("\n", labels);
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+                Encoding.UTF8.GetBytes(joined))).ToLowerInvariant();
+            return hash == P183LabelHash ? "" : "labels hash " + hash + ", not the pinned one: " + joined;
+        }
+        var p183Labels = formatTests.Select(entry => entry.Label).ToList();
+        var p183LabelProblems = P183LabelProblems(p183Labels);
+        check(p183Labels.Count == 11 && p183LabelProblems.Length == 0, "P1-83 static: the 11 FormatClauseSelfTests"
+            + " labels hash to their text before the P1-80 wrap (the wrap is layout only)", p183LabelProblems);
+        var p183Changed = p183Labels.Select((entry, k) => k != 4 ? entry
+            : entry.Replace("closing brace run", "closing brace", StringComparison.Ordinal)).ToList();
+        check(p183Labels.Count == 11 && p183Changed[4] != p183Labels[4] && P183LabelProblems(p183Changed).Length > 0,
+            "P1-83 label pin planted self-test: a copy with the fifth label changed is flagged",
+            p183Labels.Count != 11 ? "labels not read" : p183Changed[4] == p183Labels[4] ? "copy not planted"
+                : "no problem flagged");
+
+        // P1-83: a wording's Line counts from the top of the comment block over its anchor (stated over
+        // WordingProblems): a comment line inserted as the first line of this block moves every wording of it, so
+        // the copy is flagged at the P1-74, P1-77 and P1-80 lines, while the block-wide reading still finds each
+        // wording; the same copy with those Lines re-pinned one lower passes (control).
+        var p183Top = own.Replace(WideAnchor, "\n    // P1-83 planted top line." + WideAnchor,
+            StringComparison.Ordinal);
+        var p183TopProblems = WordingProblems(p183Top, wordings);
+        var p183TopWide = wordings.All(entry => WordingAbove(p183Top, entry.Anchor)
+            .Contains(entry.Wording, StringComparison.Ordinal));
+        check(own.Length > 0 && p183Top != own && p183TopWide
+                && new[] { 20, 23, 27 }.All(line => p183TopProblems.Contains("' not at line " + N(line)
+                    + " of the block over static void FormatClauseCaller(", StringComparison.Ordinal)),
+            "P1-83 wording offset planted self-test: a line inserted at the top of FormatClauseCaller's block flags"
+            + " its wordings at their old lines", p183Top == own ? "copy not planted"
+                : !p183TopWide ? "a wording left its block" : "problems '" + p183TopProblems + "'");
+        var p183Repinned = wordings.Select(entry => entry.Anchor != "static void FormatClauseCaller(" ? entry
+            : (Anchor: entry.Anchor, Line: entry.Line + 1, Wording: entry.Wording)).ToArray();
+        var p183RepinnedProblems = WordingProblems(p183Top, p183Repinned);
+        check(p183Top != own && p183RepinnedProblems.Length == 0, "P1-83 wording offset self-test: the top-insert"
+            + " copy with its Lines re-pinned one lower passes (control)", "problems '" + p183RepinnedProblems + "'");
+
+        // P1-83: FormatClauseSelfTests' comment lines (DeadlineSourceScan), from its declaration through its closing
+        // brace, each hold more than one word (P183OneWordProblems: a '//' line whose text has no space is named as
+        // 'line n'); the P1-80 reflow's one-word lines are rejoined, layout only. Planted: a one-word comment line
+        // under the declaration's '{' is flagged; a two-word one there is not (control).
+        static string P183OneWordProblems(string source)
+        {
+            var rows = source.Split('\n');
+            var declaration = Array.FindIndex(rows,
+                row => row.TrimStart().StartsWith(FormatDeclaration, StringComparison.Ordinal));
+            if (declaration < 0) return "FormatClauseSelfTests not found";
+            var last = Array.FindIndex(rows, declaration, row => row == "    }");
+            return last < 0 ? "FormatClauseSelfTests' closing brace not found"
+                : string.Join("; ", Enumerable.Range(declaration, last - declaration + 1)
+                    .Where(k => rows[k].TrimStart().StartsWith("//", StringComparison.Ordinal))
+                    .Select(k => (Line: k, Words: rows[k].Trim().TrimStart('/').Trim()))
+                    .Where(row => row.Words.Length > 0 && !row.Words.Contains(' ', StringComparison.Ordinal))
+                    .Select(row => "line " + N(row.Line + 1) + " ('" + row.Words + "')"));
+        }
+        var p183OneWord = P183OneWordProblems(text);
+        check(p183OneWord.Length == 0, "P1-83 layout: FormatClauseSelfTests' comment lines each hold more than one"
+            + " word", p183OneWord);
+        foreach (var (p183WordLabel, p183WordLine, p183WordFlagged) in new[]
+        {
+            ("a one-word comment line under the declaration's '{' is flagged", "        // below.", true),
+            ("a two-word comment line there is not flagged (control)", "        // see below.", false),
+        })
+        {
+            var p183WordRows = selfTestsRows.ToList();
+            if (selfTestsAt >= 0) p183WordRows.Insert(selfTestsAt + 2, p183WordLine);
+            var p183WordProblems = P183OneWordProblems(string.Join("\n", p183WordRows));
+            check(selfTestsAt >= 0 && (p183WordFlagged
+                    ? p183WordProblems.Contains("line " + N(selfTestsAt + 3) + " ('below.')", StringComparison.Ordinal)
+                    : !p183WordProblems.Contains("see below.", StringComparison.Ordinal)),
+                "P1-83 layout planted self-test: " + p183WordLabel, "problems '" + p183WordProblems + "'");
+        }
+
+        // P1-83: the file header's P1-77, P1-80 and P1-83 entries (the '//   <id>: ' line and the '//      ' lines
+        // under it) are at most 120 columns (P183HeaderWidth, 'the <id> header entry line n (w columns)'); a
+        // 121-column line planted in the P1-80 entry is flagged, a 120-column one is not (control). The P1-83 entry
+        // cites the P1-80 runs (red 48015669309, green 48018380753), and the header lists P1-83 after P1-82 and
+        // before oracle 3 (P179HeaderOrder; the P1-83 entry moved after the P1-80 entry is flagged).
+        static string P183HeaderWidth(string source)
+        {
+            var rows = source.Split('\n');
+            var problems = new List<string>();
+            foreach (var id in new[] { "P1-77", "P1-80", "P1-83" })
+            {
+                var entry = Array.FindIndex(rows, row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+                if (entry < 0)
+                {
+                    problems.Add("no '//   " + id + ": ' header line");
+                    continue;
+                }
+                for (var k = entry; k == entry || (k < rows.Length
+                    && rows[k].StartsWith("//      ", StringComparison.Ordinal)); k++)
+                    if (rows[k].Length > 120)
+                        problems.Add("the " + id + " header entry line " + N(k + 1) + " (" + N(rows[k].Length)
+                            + " columns)");
+            }
+            return string.Join("; ", problems);
+        }
+        var p183Width = own.Length == 0 ? "own file not read" : P183HeaderWidth(own);
+        check(p183Width.Length == 0, "P1-83 width: the P1-77, P1-80 and P1-83 header entries are at most 120"
+            + " columns", p183Width);
+        var p183OwnRows = own.Split('\n');
+        var p183EntryAt = Array.FindIndex(p183OwnRows, row => row.StartsWith("//   P1-80: ", StringComparison.Ordinal));
+        foreach (var (p183WideLabel, p183WideLine, p183WideFlagged) in new[]
+        {
+            ("a 121-column line in the P1-80 entry is flagged", "//      " + new string('x', 113), true),
+            ("a 120-column line there is not flagged (control)", "//      " + new string('x', 112), false),
+        })
+        {
+            var p183WideRows = p183OwnRows.ToList();
+            if (p183EntryAt >= 0) p183WideRows.Insert(p183EntryAt + 1, p183WideLine);
+            var p183WideProblems = P183HeaderWidth(string.Join("\n", p183WideRows));
+            check(p183EntryAt >= 0 && (p183WideFlagged
+                    ? p183WideProblems.Contains("the P1-80 header entry line " + N(p183EntryAt + 2) + " (121 columns)",
+                        StringComparison.Ordinal)
+                    : p183WideProblems == p183Width),
+                "P1-83 width planted self-test: " + p183WideLabel, "problems '" + p183WideProblems + "'");
+        }
+        var p183Order = new[] { "P1-80", "P1-81", "P1-82", "P1-83", "3. A stalled" };
+        var p183EntryRows = p183OwnRows.SkipWhile(row => !row.StartsWith("//   P1-83: ", StringComparison.Ordinal))
+            .Take(1).Concat(p183OwnRows.SkipWhile(row => !row.StartsWith("//   P1-83: ", StringComparison.Ordinal))
+                .Skip(1).TakeWhile(row => row.StartsWith("//      ", StringComparison.Ordinal)));
+        var p183Entry = string.Join(" ", p183EntryRows.Select(row => row.TrimStart('/').Trim()));
+        var p183Header = own.Length == 0 ? "own file not read"
+            : string.Join("; ", new[]
+            {
+                HeaderLineProblems(own, "P1-83"), P179HeaderOrder(own, p183Order),
+                p183Entry.Contains("red 48015669309", StringComparison.Ordinal)
+                    && p183Entry.Contains("green 48018380753", StringComparison.Ordinal)
+                    ? "" : "the P1-83 entry does not cite the P1-80 runs (red 48015669309, green 48018380753)",
+            }.Where(problem => problem.Length > 0));
+        check(p183Header.Length == 0, "P1-83 stated pins: the file header has the P1-83 line after P1-82, in order,"
+            + " citing the P1-80 runs", p183Header);
+        var p183Moved = P180MoveEntry(own, "P1-83", "P1-80");
+        check(p183Moved != own && P179HeaderOrder(p183Moved, p183Order).Length > 0,
+            "P1-83 header planted self-test: the P1-83 entry moved after the P1-80 entry is flagged",
+            p183Moved == own ? "copy not planted" : "no problem flagged");
     }
 
     // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
