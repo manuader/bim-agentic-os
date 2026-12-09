@@ -3918,14 +3918,23 @@ internal static class RepeatedEnvelopeKeyTests
                 + " a colon (colon-less keys planted), the P10-112 exception list and '+' wording current"
                 + "; P10-118: the P10-116 CI runs cited, ColonlessKeys' reach on ranges and lists stated (planted), the"
                 + " P10-112 comment reflowed, the P10-110 stay-listed wording gone, the failing self-test lines first in"
-                + " this message (a planted FAIL line inside its first 200 characters) | ";
+                + " this message (a planted FAIL line inside its first 200 characters)"
+                + "; P10-120: the P10-118 CI runs cited, the annotation-limit wording measured (4096 cut, 3500 tail),"
+                + " the failing line's start derived, parityHead's keys and the wrapped-since lines pinned, the P10-46"
+                + " listings' order stated and their messages bounded, the P10-112 comment at most 130 columns"
+                + " (a planted 131-column line) | ";
             // P10-118: FailingFirst builds the Check message below: the FAIL self-test lines first ("failing first: ",
             // then those lines), then parityHead (what the statement checks), then the ok lines; with no FAIL line the
-            // message is parityHead and the lines in their order, as before. CI annotations show the first 4096
-            // characters of a message (and a later piece of it), not the whole: the FAIL line of the P10-116 attempt
-            // run was cut out of them. Planted: the self-test lines read ok, their middle one FAIL, through the Check
-            // prefix and FailingFirst: that line's first 100 characters sit inside the message's first 200, before
-            // parityHead and every ok line; the lines read ok give parityHead and the lines unchanged.
+            // message is parityHead and the lines in their order, as before. Planted: the self-test lines read ok, their
+            // middle one FAIL, through the Check prefix and FailingFirst: that line starts at the prefix length
+            // plus that of "failing first: " (derived, 54 now), so its first 100 characters sit inside the message's
+            // first 200, before parityHead and every ok line; the lines read ok give parityHead and the lines unchanged.
+            // P10-120: a failed run shows two error annotations (measured): "mcp-contract", carrying
+            // this message cut to its first 4096 characters (the P10-116 attempt run 48078174368 kept 4096 of about
+            // 20,000, its FAIL line cut out), and "verify mcp-contract", carrying the tail of the error output
+            // (scripts/verify.ps1: the failing gate's last 15 log lines, cut to the last 3500 characters of the error output);
+            // red 48182020970 showed both, its 647-character probe message whole in the first and the stack trace
+            // ending the second.
             static string FailingFirst(string ffHead, IReadOnlyList<string> ffLines)
             {
                 var ffFailing = ffLines.Where(ffLine => ffLine.StartsWith("FAIL ", StringComparison.Ordinal)).ToList();
@@ -3977,8 +3986,12 @@ internal static class RepeatedEnvelopeKeyTests
                 + headAt.ToString(CultureInfo.InvariantCulture) + ") and the ok lines: " + failFirst
                 + " (expected True, its first 100 characters inside 200); no FAIL line, the message as before: " + okSame
                 + " (expected True)");
-            // P10-120: the P10-118 runs, the annotation-limit wording, the derived failing-line start, parityHead's
-            // wording and the "wrapped since:" history lines pinned; the P10-112 comment at most 130 columns.
+            // P10-120: the P10-118 CI runs: red 48182020970 and green 48184323918 (pinned).
+            // P10-120: pinned: the annotation-limit wording above and the derived start of the failing line, parityHead's
+            // opening, its "; P10-NN: " keys (P10-54..P10-64, then P10-68..P10-120) and its last entry, and the
+            // "wrapped since:" history lines of the P10-108 and P10-110 comments (each one line, found once). The
+            // comment keyed P10-112 (from its first line to WidePieces) holds no line over 130 columns; planted: a
+            // 131-column line in it is counted.
             var runs118 = Phrase("red 48182020970 " + "and green 48184323918");
             var limitWords = new[]
             {
@@ -4043,6 +4056,9 @@ internal static class RepeatedEnvelopeKeyTests
                 + " no walk of its own");
 
             // P10-46: the RunCases listing (own-counter self-test above) names every case, the passing one too.
+            // P10-120: stated: this listing and the per-case send count below list two cases each, the planted sending
+            // case (S1, the expected FAIL line) first by construction, not through FailingFirst; each message is held
+            // to 4000 characters, inside the 4096 the first annotation keeps (its Check fails past them).
             var measuredMessage = "RunCases lists every case's response and send count, ok and FAIL alike | "
                 + string.Join(" ; ", selfMeasured);
             Check(selfMeasured.Count == 2 && selfMeasured[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal)
