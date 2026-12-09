@@ -3565,9 +3565,9 @@ internal static class DeletedCwdPathTests
     // a reading apart from Tagged105's blank-line scan, so a stale TaggedMembers107 is refused (planted in
     // PlaceholderWiring111), and the P10-109 last-name pin is derived from it.
     // P10-113: a tagged line counts only when CodeEnd47 reads the text before it as code outside any method body
-    // (until P10-117, two closing braces appended closed the class, as in Cuts107), so a tagged header and declaration
-    // inside a multi-line literal are skipped (planted in PlaceholderWiring113); Header55 reads the declaration's own
-    // occurrence.
+    // (until P10-117, two closing braces appended closed the class, as in Cuts107), so a tagged header and
+    // declaration inside a multi-line literal are skipped (planted in PlaceholderWiring113); Header55 reads the
+    // declaration's own occurrence.
     // P10-115: until P10-117, a line inside a method body after the class end read as class level (the two closing
     // braces appended closed that body and then ended the text), so a tag there was counted (in PlaceholderWiring115).
     // P10-117: lifted: a tagged line counts only when MemberLevel117 reads it at member level (depth-aware past the
