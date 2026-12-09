@@ -1713,8 +1713,8 @@ internal static class MinsertEzdxfTests
         var text = JustifiedDrawing();
         {
             var handles = HandlesOf(text);
-            var duplicates = handles.GroupBy(h => h,
-                StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+            var duplicates = handles.GroupBy(h => h, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+                .Select(g => g.Key).ToList();
             c(handles.Count > 10 && duplicates.Count == 0, "justified: JustifiedDrawing() group 5 handles are unique ("
                 + handles.Count.ToString(CultureInfo.InvariantCulture) + ")", "duplicates " + string.Join(",", duplicates));
         }
@@ -2172,8 +2172,8 @@ internal static class MinsertEzdxfTests
             };
             var dupAbsent = dupNeeded.Where(n => !generator.Contains(n, StringComparison.Ordinal)).ToList();
             var kindsAt = generator.IndexOf("\n_DRIFT_KINDS = ", StringComparison.Ordinal);
-            var kindsBefore = kindsAt >= 0 && kindsAt < generator.IndexOf("\ndef _c_ext_failures(",
-                StringComparison.Ordinal);
+            var kindsBefore = kindsAt >= 0
+                && kindsAt < generator.IndexOf("\ndef _c_ext_failures(", StringComparison.Ordinal);
             var hardCoded = generator.Contains("39676.59614009593", StringComparison.Ordinal);
             c(dupAbsent.Count == 0 && kindsBefore && !hardCoded,
                 "justified: generator: P6-54 a pinned drifting row committed twice is classified by a self-test, the drift plants derive their values by regex, the stop-drifting plant states its C-extension-only reach, and _DRIFT_KINDS precedes its use",
@@ -3049,57 +3049,90 @@ internal static class MinsertEzdxfTests
                 var t = CodeLines(string.Join("\n", lines));
                 var n = 0;
                 var i = 0;
-                while (i < t.Length)
+                ReadCode(false);
+                return n;
+                void ReadCode(bool hole)
                 {
-                    if (t[i] == '/' && i + 1 < t.Length && t[i + 1] == '/')
+                    var depth = 0;
+                    while (i < t.Length)
                     {
-                        while (i < t.Length && t[i] != '\n') i++;
+                        if (t[i] == '/' && i + 1 < t.Length && t[i + 1] == '/')
+                        {
+                            while (i < t.Length && t[i] != '\n') i++;
+                        }
+                        else if (t[i] == '/' && i + 1 < t.Length && t[i + 1] == '*')
+                        {
+                            var shut = t.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                            i = shut < 0 ? t.Length : shut + 2;
+                        }
+                        else if (t[i] == '\'')
+                        {
+                            i += i + 1 < t.Length && t[i + 1] == '\\' ? 3 : 2;
+                            while (i < t.Length && t[i] != '\'') i++;
+                            i++;
+                        }
+                        else if (hole && t[i] == '{')
+                        {
+                            depth++;
+                            i++;
+                        }
+                        else if (hole && t[i] == '}')
+                        {
+                            i++;
+                            if (depth-- == 0) return;
+                        }
+                        else if (t[i] != '"') i++;
+                        else ReadQuoted();
                     }
-                    else if (t[i] == '\'')
-                    {
-                        i += i + 1 < t.Length && t[i + 1] == '\\' ? 3 : 2;
-                        while (i < t.Length && t[i] != '\'') i++;
-                        i++;
-                    }
-                    else if (t[i] != '"') i++;
-                    else if (i > 0 && (t[i - 1] == '@' || (i > 1 && t[i - 1] == '$' && t[i - 2] == '@')))
+                }
+                void ReadQuoted()
+                {
+                    var at = i;
+                    while (at > 0 && t[at - 1] is '@' or '$') at--;
+                    var verbatim = t[at..i].Contains('@', StringComparison.Ordinal);
+                    var holes = t[at..i].Contains('$', StringComparison.Ordinal);
+                    var run = 0;
+                    while (i + run < t.Length && t[i + run] == '"') run++;
+                    if (verbatim)
                     {
                         n++;
                         i++;
-                        while (i < t.Length && !(t[i] == '"' && (i + 1 == t.Length || t[i + 1] != '"')))
-                            i += t[i] == '"' ? 2 : 1;
+                        while (i < t.Length && !(t[i] == '"' && (i + 1 == t.Length || t[i + 1] != '"'))) Step('"');
+                        i++;
+                    }
+                    else if (run == 2) i += 2;
+                    else if (run == 1)
+                    {
+                        i++;
+                        while (i < t.Length && t[i] != '"' && t[i] != '\n') Step('\\');
                         i++;
                     }
                     else
                     {
-                        var run = 0;
-                        while (i + run < t.Length && t[i + run] == '"') run++;
-                        if (run == 2) i += 2;
-                        else if (run == 1)
+                        n++;
+                        i += run;
+                        while (i < t.Length)
                         {
-                            i++;
-                            while (i < t.Length && t[i] != '"' && t[i] != '\n') i += t[i] == '\\' ? 2 : 1;
-                            i++;
-                        }
-                        else
-                        {
-                            n++;
-                            i += run;
-                            while (i < t.Length)
+                            var close = 0;
+                            while (i + close < t.Length && t[i + close] == '"') close++;
+                            i += Math.Max(close, 1);
+                            if (close >= run)
                             {
-                                var close = 0;
-                                while (i + close < t.Length && t[i + close] == '"') close++;
-                                i += Math.Max(close, 1);
-                                if (close >= run)
-                                {
-                                    n++;
-                                    break;
-                                }
+                                n++;
+                                break;
                             }
                         }
                     }
+                    void Step(char pair)
+                    {
+                        if (holes && t[i] == '{' && (i + 1 == t.Length || t[i + 1] != '{'))
+                        {
+                            i++;
+                            ReadCode(true);
+                        }
+                        else i += t[i] == pair || (holes && t[i] == '{') ? 2 : 1;
+                    }
                 }
-                return n;
             }
             static int SegEnd(string[] lines, int from) => from < 0 ? -1 : Array.FindIndex(lines, from,
                 l => l.Trim() == "catch (Exception " + "error)");
