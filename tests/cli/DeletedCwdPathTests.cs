@@ -901,6 +901,7 @@ internal static class DeletedCwdPathTests
         PlaceholderWiring117(root, Check);
         PlaceholderWiring119(root, Check);
         PlaceholderWiring121(root, Check);
+        PlaceholderWiring123(root, Check);
         Contract47(root, Check);
         GenericCatch43(scratch, cliDll, Check);
     }
@@ -1199,7 +1200,7 @@ internal static class DeletedCwdPathTests
             "PlaceholderWiring95", "PlaceholderWiring97", "PlaceholderWiring99", "PlaceholderWiring101",
             "PlaceholderWiring103", "PlaceholderWiring105", "PlaceholderWiring107", "PlaceholderWiring109",
             "PlaceholderWiring111", "PlaceholderWiring113", "PlaceholderWiring115", "PlaceholderWiring117",
-            "PlaceholderWiring119", "PlaceholderWiring121" };
+            "PlaceholderWiring119", "PlaceholderWiring121", "PlaceholderWiring123" };
         var own = readers.Where(reader => SelfBody57(source, reader) is var body && (body.Length == 0 || !body.Contains("SelfSource57(root, Check", StringComparison.Ordinal)
             || body.Contains("File.Read" + "AllText(", StringComparison.Ordinal))).ToArray();
         Check(own.Length == 0, Label("RestoreWiring47, LockVerbsSelfTest51, WiringComments55, WiringComments57, "
@@ -1208,7 +1209,8 @@ internal static class DeletedCwdPathTests
             + "PlaceholderWiring95, PlaceholderWiring97, PlaceholderWiring99 and PlaceholderWiring101 and "
             + "PlaceholderWiring103 and PlaceholderWiring105 and PlaceholderWiring107 and PlaceholderWiring109 and "
             + "PlaceholderWiring111 and PlaceholderWiring113 and PlaceholderWiring115 and PlaceholderWiring117 and "
-            + "PlaceholderWiring119 and PlaceholderWiring121 read this file through SelfSource57 only"),
+            + "PlaceholderWiring119 and PlaceholderWiring121 and PlaceholderWiring123 read this file through "
+            + "SelfSource57 only"),
             string.Join(", ", own));
         var path = "\"tests\", \"cli\", \"Deleted" + "CwdPathTests.cs\"";
         var built = System.Text.RegularExpressions.Regex.Matches(source, System.Text.RegularExpressions.Regex.Escape(path)).Count;
@@ -1950,12 +1952,13 @@ internal static class DeletedCwdPathTests
     // P10-117: extended to the P10-115 paragraph (planted in PlaceholderWiring117).
     // P10-119: extended to the P10-117 paragraph (planted in PlaceholderWiring119).
     // P10-121: extended to the P10-119 paragraph (planted in PlaceholderWiring121).
+    // P10-123: extended to the P10-121 paragraph (planted in PlaceholderWiring123).
     static string? PlaceholderWiringProblem71(string contract)
     {
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
             "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105", "p107", "p109",
-            "p111", "p113", "p115", "p117", "p119" };
+            "p111", "p113", "p115", "p117", "p119", "p121" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -2236,9 +2239,10 @@ internal static class DeletedCwdPathTests
     // P10-117: extended to the P10-117 line.
     // P10-119: extended to the P10-119 line.
     // P10-121: extended to the P10-121 line.
+    // P10-123: extended to the P10-123 line.
     static readonly string[] HeaderSteps99 =
         { "75", "77", "79", "81", "83", "85", "87", "89", "91", "93", "95", "97", "99", "101", "103", "105", "107",
-          "109", "111", "113", "115", "117", "119", "121" };
+          "109", "111", "113", "115", "117", "119", "121", "123" };
 
     // P10-87: the code that builds the mutant a PlaceholderWiringProblem71 header line describes right before a
     // '(planted in <method>': a Contract47 body without the P10-NN refusal for 'extended to the P10-NN paragraph', the
@@ -3448,13 +3452,15 @@ internal static class DeletedCwdPathTests
     // P10-117: appends MemberLevel117 and PlaceholderWiring117.
     // P10-119: appends classSpan119, ClassSpan119 and PlaceholderWiring119.
     // P10-121: appends PlaceholderWiring121.
+    // P10-123: appends Unwrapped123, Sequential123, History123 and PlaceholderWiring123.
     static readonly string[] TaggedMembers107 =
         { "HeaderSteps99", "ReturnType101", "SelfBody99", "SelfBody99", "WindowCode99", "Removed99", "PlaceholderWiring99",
           "Readers101", "Cuts107", "Wide101", "PlaceholderWiring101", "PlaceholderWiring103", "Tagged105",
           "PlaceholderWiring105", "TaggedMembers107", "TaggedProblem107", "PlaceholderWiring107",
           "PlaceholderWiring109", "TaggedCross111", "PlaceholderWiring111", "PlaceholderWiring113",
           "ArgumentEnd115", "PlaceholderWiring115", "MemberLevel117", "PlaceholderWiring117", "classSpan119",
-          "ClassSpan119", "PlaceholderWiring119", "PlaceholderWiring121" };
+          "ClassSpan119", "PlaceholderWiring119", "PlaceholderWiring121", "Unwrapped123", "Sequential123",
+          "History123", "PlaceholderWiring123" };
 
     // P10-107: null when the members Tagged105 finds are exactly TaggedMembers107 (the same names in the same order),
     // else what is found. PlaceholderWiring105 requires it, so a member tagged P10-99 or later and not listed, or a
@@ -3957,6 +3963,8 @@ internal static class DeletedCwdPathTests
     // P10-121: stated: the cache is not thread-safe and is used single-threaded (P10_41 runs its checks in sequence, one
     // call after another); it retains the last source read (this file's text or a planted copy of it) until another
     // source is read, for the rest of the run. Header55's occurrence scan reads through it too (PlaceholderWiring121).
+    // P10-123: stated: it holds one source, so alternating sources recompute the span on each switch (TaggedCross111
+    // over copies a, b and a again computes three spans, not two; pinned as a count in PlaceholderWiring123).
     static (string Source, int Open, int End, int Computed) classSpan119 = ("", 0, -1, 0);
 
     // P10-119: the class span of source, computed when source is not the one classSpan119 holds, else read from it, so
@@ -3991,32 +3999,14 @@ internal static class DeletedCwdPathTests
             misnamed == source ? "not planted" : "accepted");
         // The class-level sentences of Cuts107 and TaggedCross111 read as history: neither header states the P10-115
         // class-level reading or the two closing braces closing the class in the present tense, and each stale copy
-        // planted back is found.
-        var readers = new[] { "static (string Assignment, string Read)[] Cuts107(", "static string? TaggedCross111(" };
-        var phrases = new[] { "stated: a line inside a method body after the class end reads as class level",
-            "two closing braces appended close the class" };
-        string[] Stale(string text) => readers.SelectMany(declaration => phrases
-            .Where(phrase => Header55(text, declaration).Contains(phrase, StringComparison.OrdinalIgnoreCase))
-            .Select(phrase => phrase + " (" + declaration + ")")).ToArray();
-        // P10-121: stated: each Now text holds the comment wrap (the line break and the next line's "    // " where the
-        // sentence breaks), so a rewrap of one of these sentences leaves its pair unplanted (planted == source), which
-        // this check reports as not found when planted back: it fails closed (a rewrap is planted in PlaceholderWiring121).
-        var history = new[]
-        {
-            (Now: "(until P10-117, two closing braces appended closed the\n    // class), so such a line inside",
-                Then: "(two closing braces appended close the class), so such a line inside"),
-            (Now: "Until P10-117, a line inside a method body after the class end\n    // read as class level",
-                Then: "Stated: a line inside a method body after the class end reads as class level"),
-            (Now: "(until P10-117, two closing braces appended closed the class, as in Cuts107)",
-                Then: "(two closing braces appended close the class, as in Cuts107)"),
-            (Now: "P10-115: until P10-117, a line inside a method body after the class end read as class level",
-                Then: "P10-115: stated: a line inside a method body after the class end reads as class level"),
-        };
-        var missed = history.Where(pair => source.Replace(pair.Now, pair.Then, StringComparison.Ordinal) is var planted
-            && (planted == source || Stale(planted).Length == 0)).Select(pair => pair.Then).ToArray();
-        Check(Stale(source).Length == 0 && missed.Length == 0,
+        // planted back is found (P10-123: read through History123).
+        // P10-121: until P10-123 each Now text held the comment wrap (the line break and the next line's "    // " where
+        // the sentence breaks), so a rewrap of one of these sentences left its pair unplanted, reported as not found
+        // when planted back: it failed closed. P10-123: History123 reads them unwrapped (planted in PlaceholderWiring123).
+        var history = History123(source);
+        Check(history.Length == 0,
             Label("the class-level sentences of Cuts107 and TaggedCross111 read as history (stale copies planted back)"),
-            "stale: " + string.Join("; ", Stale(source)) + "; not found when planted back: " + string.Join("; ", missed));
+            string.Join("; ", history));
         // Stated limit (MemberLevel117): a second top-level type after the class is not read as a class: its opening
         // brace line reads as an open block, so its member lines are not at member level. Planted after the class end
         // (its tag is skipped, and Cuts107 looks back to the class's last member, so the open assigned in another member
@@ -4095,46 +4085,199 @@ internal static class DeletedCwdPathTests
             "after: '" + Header55(after, Twin) + "'; inside: '" + Header55(inside, Twin) + "'; copied: '"
                 + Header55(copied, Twin) + "'; header: " + scan);
         // Its P10-113 sentence reads as history, read unwrapped (Header55 joins the lines), so a rewrap keeps the pin:
-        // the present-tense wording is not left, and planted back into the reading it is found.
+        // the present-tense wording is not left, and planted back it is found (P10-123: planted on a source copy through
+        // Unwrapped123 and read back through Header55, not on the read string).
         const string Present = "two closing braces appended close the class";
         const string History = "until P10-121, CodeEnd47 read the text before it with two closing braces appended, "
             + "which closed the class";
-        var stale = scan.Replace(History, Present, StringComparison.Ordinal);
+        const string Scanner = "static string Header55(string source, string declaration, out int headerAt)";
+        var stale = Header55(Unwrapped123(source, new[] { Scanner }, History, Present), Scanner);
         Check(!scan.Contains(Present, StringComparison.OrdinalIgnoreCase) && stale != scan
             && stale.Contains(Present, StringComparison.OrdinalIgnoreCase),
             Label("the Header55 P10-113 class-level sentence reads as history (the present tense planted back is found)"),
             "header: " + scan);
         // classSpan119 states that it is used single-threaded (P10_41 runs its checks in sequence: no Parallel, Task or
-        // Thread use in its body, and a planted Parallel.Invoke is found) and the source it retains.
+        // Thread use in its body, and a planted Parallel.Invoke is found; P10-123: read through Sequential123, which
+        // also finds async, await and a Task alias) and the source it retains.
         var span = Header55(source, "static (string Source, int Open, int End, int Computed) classSpan119");
-        bool Sequential(string body) => !System.Text.RegularExpressions.Regex.IsMatch(body,
-            @"\b(?:Parallel|Task|Thread|ThreadPool)\s*\.|\bnew\s+Thread\b");
         var p41 = SelfBody57(source, "P10_41");
         var parallel = p41.Replace("Contract47(root, Check);", "Parallel.Invoke(() => Contract47(root, Check));",
             StringComparison.Ordinal);
         Check(span.Contains("single-threaded", StringComparison.Ordinal)
             && span.Contains("retains the last source", StringComparison.Ordinal)
-            && Sequential(p41) && parallel != p41 && !Sequential(parallel),
+            && Sequential123(source, p41) && parallel != p41 && !Sequential123(source, parallel),
             Label("classSpan119 states its single-threaded use (P10_41 runs in sequence) and the source it retains"),
-            "header: " + span + "; sequential: " + Sequential(p41).ToString(CultureInfo.InvariantCulture));
-        // The P10-119 history pins hold the comment wrap in their Now texts; PlaceholderWiring119 states it (a rewrap
-        // leaves the pair unplanted, reported as not found: it fails closed). Planted: a rewrapped Cuts107 sentence
-        // reads the same through Header55, while the wrapped Now text is no longer in the source.
+            "header: " + span + "; sequential: " + Sequential123(source, p41).ToString(CultureInfo.InvariantCulture));
+        // The P10-119 history pins held the comment wrap in their Now texts until P10-123; PlaceholderWiring119 states
+        // it as history (a rewrap left the pair unplanted, reported as not found: it failed closed). Planted: a
+        // rewrapped Cuts107 sentence reads the same through Header55, while the wrapped text is no longer in the source.
         const string Wrapped = "(until P10-117, two closing braces appended closed the\n    // class), so such a line "
             + "inside";
         var rewrapped = source.Replace(Wrapped, "(until P10-117, two closing braces appended closed\n    // the class), so "
             + "such a line inside", StringComparison.Ordinal);
         const string Reader107 = "static (string Assignment, string Read)[] Cuts107(";
         var w119 = SelfBody57(source, "PlaceholderWiring119");
-        Check(w119.Contains("P10-121: stated: each Now text holds the comment wrap", StringComparison.Ordinal)
-            && w119.Contains("fails closed", StringComparison.Ordinal) && rewrapped != source
+        Check(w119.Contains("P10-121: until P10-123 each Now text held the comment wrap", StringComparison.Ordinal)
+            && w119.Contains("failed closed", StringComparison.Ordinal) && rewrapped != source
             && !rewrapped.Contains(Wrapped, StringComparison.Ordinal)
             && Header55(rewrapped, Reader107) == Header55(source, Reader107),
-            Label("the P10-119 history pins state their comment-wrap sensitivity (a rewrapped sentence is planted)"),
+            Label("the P10-119 history pins state their comment-wrap sensitivity as history (a rewrap is planted)"),
             "stated: " + w119.Contains("comment wrap", StringComparison.Ordinal).ToString(CultureInfo.InvariantCulture)
                 + "; rewrapped: " + (rewrapped == source ? "not planted" : Header55(rewrapped, Reader107)));
         Check(p41.Contains("PlaceholderWiring121(root, Check);", StringComparison.Ordinal),
             Label("PlaceholderWiring121 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
+    }
+
+    // P10-123: source with now replaced by then in the header comment of the first of declarations whose header holds
+    // it (Header55 gives where that header starts), or source itself when no such header holds now. now is read
+    // unwrapped, as Header55 joins the lines: each space in it matches spaces or a comment wrap (a line break and the
+    // next line's // with its indent), so a rewrap keeps the match; then is planted on one line. History123 and
+    // PlaceholderWiring121 plant with it on a source copy, read back through Header55 (planted in PlaceholderWiring123).
+    static string Unwrapped123(string source, string[] declarations, string now, string then)
+    {
+        var pattern = string.Join(@"(?:[ \t]+|[ \t]*\n[ \t]*//[ \t]*)",
+            now.Split(' ').Select(System.Text.RegularExpressions.Regex.Escape));
+        foreach (var declaration in declarations)
+        {
+            _ = Header55(source, declaration, out var at);
+            var end = at < 0 ? -1 : source.IndexOf("\n    " + declaration, at, StringComparison.Ordinal);
+            if (end < 0) continue;
+            var found = System.Text.RegularExpressions.Regex.Match(source[at..end], pattern);
+            if (found.Success) return source[..(at + found.Index)] + then + source[(at + found.Index + found.Length)..];
+        }
+        return source;
+    }
+
+    // P10-123: true when body holds no Parallel, Task, ValueTask, Thread or ThreadPool use (a member access, a generic
+    // argument or a new), no async or await, and no such use of a name that source aliases to System.Threading or a
+    // type in it (a using alias, planted in PlaceholderWiring123); the P10-121 Sequential pin of P10_41 reads through
+    // it. Stated reach: body is read as text (a literal or comment holding one of these words counts), and only body:
+    // a method it calls that starts a thread or awaits is not read, nor a global using alias in another file.
+    static bool Sequential123(string source, string body)
+    {
+        var aliases = System.Text.RegularExpressions.Regex.Matches(source,
+                @"(?m)^[ \t]*(?:global[ \t]+)?using[ \t]+(\w+)[ \t]*=[ \t]*(?:global::)?System\.Threading\b")
+            .Select(alias => alias.Groups[1].Value);
+        var names = string.Join("|", new[] { "Parallel", "Task", "ValueTask", "Thread", "ThreadPool" }.Concat(aliases));
+        return !System.Text.RegularExpressions.Regex.IsMatch(body,
+            @"\b(?:" + names + @")\s*[.<]|\bnew\s+(?:" + names + @")\b|\b(?:async|await)\b");
+    }
+
+    // P10-123: the class-level history pins PlaceholderWiring119 reads, over source: each present-tense sentence left in
+    // the Cuts107 and TaggedCross111 headers (read through Header55), then each history sentence that, planted back to
+    // the present tense, is not found; empty when all hold. The Now texts are unwrapped and planted through
+    // Unwrapped123 on a source copy, so a rewrap keeps the pins; a reworded sentence leaves its pair unplanted,
+    // reported as not found: it fails closed (both planted in PlaceholderWiring123).
+    static string[] History123(string source)
+    {
+        var readers = new[] { "static (string Assignment, string Read)[] Cuts107(", "static string? TaggedCross111(" };
+        var phrases = new[] { "stated: a line inside a method body after the class end reads as class level",
+            "two closing braces appended close the class" };
+        string[] Stale(string text) => readers.SelectMany(declaration => phrases
+            .Where(phrase => Header55(text, declaration).Contains(phrase, StringComparison.OrdinalIgnoreCase))
+            .Select(phrase => "stale: " + phrase + " (" + declaration + ")")).ToArray();
+        var history = new[]
+        {
+            (Now: "(until P10-117, two closing braces appended closed the class), so such a line inside",
+                Then: "(two closing braces appended close the class), so such a line inside"),
+            (Now: "Until P10-117, a line inside a method body after the class end read as class level",
+                Then: "Stated: a line inside a method body after the class end reads as class level"),
+            (Now: "(until P10-117, two closing braces appended closed the class, as in Cuts107)",
+                Then: "(two closing braces appended close the class, as in Cuts107)"),
+            (Now: "P10-115: until P10-117, a line inside a method body after the class end read as class level",
+                Then: "P10-115: stated: a line inside a method body after the class end reads as class level"),
+        };
+        var missed = history.Where(pair => Unwrapped123(source, readers, pair.Now, pair.Then) is var planted
+            && (planted == source || Stale(planted).Length == 0))
+            .Select(pair => "not found when planted back: " + pair.Then);
+        return Stale(source).Concat(missed).ToArray();
+    }
+
+    // P10-123: source pins over this file's placeholder wiring (read through SelfSource57, SelfBody57 and SelfBody99): the
+    // refusal list covers the P10-121 paragraph, the P10-119 history pins read unwrapped text (History123 passes on a
+    // rewrapped copy and still fails closed on a reworded one), the Header55 present-tense plant is made on a source copy
+    // (Unwrapped123), Sequential123 finds async, await and a Task alias, and the classSpan119 recompute on alternating
+    // sources is pinned as a count; each with a plant.
+    static void PlaceholderWiring123(string root, Action<bool, string, string> Check)
+    {
+        string Label(string what) => "P10-123 placeholder wiring: " + what;
+        if (SelfSource57(root, Check, Label("PlaceholderWiring123")) is not { } source) return;
+        var contract = SelfBody57(source, "Contract47");
+        var unlisted = contract.Replace(" && !BoardPlaceholder69(p121),", ",", StringComparison.Ordinal);
+        Check(unlisted != contract && PlaceholderWiringProblem71(unlisted) is not null,
+            Label("PlaceholderWiringProblem71 covers the P10-121 paragraph: a Contract47 body without it is refused"),
+            unlisted == contract ? "not planted" : "accepted");
+        var misnamed = source.Replace("extended to the P10-121 paragraph (planted in PlaceholderWiring" + "123)",
+            "extended to the P10-121 paragraph (planted in PlaceholderWiring" + "121)", StringComparison.Ordinal);
+        Check(misnamed != source && HeaderProblem81(misnamed) != HeaderProblem81(source),
+            Label("the header P10-123 line is covered: naming PlaceholderWiring121 for the P10-121 plant is refused"),
+            misnamed == source ? "not planted" : "accepted");
+        // The P10-119 history pins read unwrapped text: PlaceholderWiring119 reads them through History123, which passes
+        // on this file and on a copy with a Cuts107 sentence rewrapped (the wrapped text gone), while a copy with that
+        // sentence reworded is still reported as not found (it fails closed).
+        const string Wrapped = "(until P10-117, two closing braces appended closed the\n    // class), so such a line "
+            + "inside";
+        var rewrapped = source.Replace(Wrapped, "(until P10-117, two closing braces appended closed\n    // the class), so "
+            + "such a line inside", StringComparison.Ordinal);
+        var reworded = source.Replace(Wrapped, Wrapped.Replace("closed the", "shut the", StringComparison.Ordinal),
+            StringComparison.Ordinal);
+        var w119 = SelfBody57(source, "PlaceholderWiring119");
+        Check(History123(source).Length == 0 && rewrapped != source && !rewrapped.Contains(Wrapped, StringComparison.Ordinal)
+            && History123(rewrapped).Length == 0 && reworded != source && History123(reworded).Length == 1
+            && w119.Contains("History123(source)", StringComparison.Ordinal),
+            Label("the P10-119 history pins read unwrapped text (a rewrapped copy passes, a reworded one fails closed)"),
+            "source: " + string.Join("; ", History123(source)) + "; rewrapped: " + string.Join("; ", History123(rewrapped))
+                + "; reworded: " + string.Join("; ", History123(reworded)));
+        // The Header55 present-tense plant of PlaceholderWiring121 is made on a source copy through Unwrapped123 and read
+        // back through Header55, not on the read string: the history sentence is wrapped in the source, so a plain
+        // Replace leaves the copy unplanted.
+        const string Scan55 = "static string Header55(string source, string declaration, out int headerAt)";
+        const string History55 = "until P10-121, CodeEnd47 read the text before it with two closing braces appended, "
+            + "which closed the class";
+        const string Present55 = "two closing braces appended close the class";
+        var planted55 = Unwrapped123(source, new[] { Scan55 }, History55, Present55);
+        var w121 = SelfBody57(source, "PlaceholderWiring121");
+        Check(planted55 != source && Header55(planted55, Scan55).Contains(Present55, StringComparison.Ordinal)
+            && source.Replace(History55, Present55, StringComparison.Ordinal) == source
+            && w121.Contains("Unwrapped123(source, ", StringComparison.Ordinal)
+            && !w121.Contains("scan.Replace(", StringComparison.Ordinal),
+            Label("the Header55 present-tense plant is made on a source copy (Unwrapped123), read back through Header55"),
+            "planted: " + (planted55 == source ? "not planted" : Header55(planted55, Scan55)) + "; PlaceholderWiring121 "
+                + "plants on the read string: " + w121.Contains("scan.Replace(", StringComparison.Ordinal)
+                .ToString(CultureInfo.InvariantCulture));
+        // Sequential123 (the P10-121 Sequential pin, shared) finds await, an async lambda and a planted Task alias (a
+        // using alias in the source, its use in the body); P10_41's body reads as sequential, and its reach is stated.
+        var p41 = SelfBody57(source, "P10_41");
+        const string Call = "Contract47(root, Check);";
+        var awaited = p41.Replace(Call, "await Contract47Async(root, Check);", StringComparison.Ordinal);
+        var lambda = p41.Replace(Call, "Invoke123(async () => Contract47(root, Check));", StringComparison.Ordinal);
+        var aliased = "using Work123 = System.Threading.Tasks.Task;\n" + source;
+        var aliasRun = p41.Replace(Call, "Work123.Run(() => Contract47(root, Check)).Wait();", StringComparison.Ordinal);
+        var reach = Header55(source, "static bool Sequential123(string source, string body)");
+        Check(Sequential123(source, p41) && Sequential123(aliased, p41) && awaited != p41 && !Sequential123(source, awaited)
+            && !Sequential123(source, lambda) && !Sequential123(aliased, aliasRun) && Sequential123(source, aliasRun)
+            && reach.Contains("Stated reach", StringComparison.Ordinal)
+            && w121.Contains("Sequential123(source, p41)", StringComparison.Ordinal)
+            && !w121.Contains("bool Sequential(", StringComparison.Ordinal),
+            Label("Sequential123 finds a planted await, async lambda and Task alias, and states its reach"),
+            "await: " + Sequential123(source, awaited).ToString(CultureInfo.InvariantCulture) + "; async: "
+                + Sequential123(source, lambda).ToString(CultureInfo.InvariantCulture) + "; alias: "
+                + Sequential123(aliased, aliasRun).ToString(CultureInfo.InvariantCulture) + "; header: " + reach);
+        // classSpan119 holds one source, so alternating sources recompute the span on each switch: TaggedCross111 over
+        // copies a, b and a again computes three spans (not two), with the same readings; its header states it. (Cuts107
+        // reads no span on this file: it reads MemberLevel117 only at a BlockEnd45 read of a name, and none is left.)
+        var first = source + "\n";
+        var second = source + "\n\n";
+        var before = classSpan119.Computed;
+        var readings = new[] { first, second, first }.Select(copy => TaggedCross111(copy, TaggedMembers107)).ToArray();
+        var alternated = classSpan119.Computed - before;
+        var span = Header55(source, "static (string Source, int Open, int End, int Computed) classSpan119");
+        Check(alternated == 3 && readings.All(reading => reading is null)
+            && span.Contains("alternating sources", StringComparison.Ordinal),
+            Label("classSpan119 recomputes on alternating sources (a, b, a: three spans), and its header states it"),
+            "computed: " + alternated.ToString(CultureInfo.InvariantCulture) + "; header: " + span);
+        Check(p41.Contains("PlaceholderWiring123(root, Check);", StringComparison.Ordinal),
+            Label("PlaceholderWiring123 is called from P10_41"), p41.Length == 0 ? "P10_41 body not found" : "");
     }
 
     // P10-47: the contract wording (docs/contracts/module-contracts.md, the P10-35.. section): the P10-45 paragraph cites
@@ -4180,13 +4323,14 @@ internal static class DeletedCwdPathTests
         // P10-91; P10-93 adds P10-93; P10-95 adds P10-95; P10-97 adds P10-97; P10-99 adds P10-99;
         // P10-101 adds P10-101; P10-103 adds P10-103; P10-105 adds P10-105; P10-107 adds P10-107;
         // P10-109 adds P10-109; P10-111 adds P10-111; P10-113 adds P10-113;
-        // P10-115 adds P10-115; P10-117 adds P10-117; P10-119 adds P10-119; P10-121 adds P10-121).
+        // P10-115 adds P10-115; P10-117 adds P10-117; P10-119 adds P10-119; P10-121 adds P10-121;
+        // P10-123 adds P10-123).
         Check(section.Contains("(P10-35, P10-37, P10-39, P10-41, P10-43, P10-45, P10-47, P10-49, P10-51, P10-53, P10-55, "
             + "P10-57, P10-59, P10-61, P10-63, P10-65, P10-67, P10-69, P10-71, P10-73, P10-75, P10-77, P10-79, "
             + "P10-81, P10-83, P10-85, P10-87, P10-89, P10-91, P10-93, P10-95, P10-97, P10-99, P10-101, P10-103, "
-            + "P10-105, P10-107, P10-109, P10-111, P10-113, P10-115, P10-117, P10-119, P10-121)",
+            + "P10-105, P10-107, P10-109, P10-111, P10-113, P10-115, P10-117, P10-119, P10-121, P10-123)",
             StringComparison.Ordinal),
-            "P10-121 contract: the section heading lists P10-47 through P10-121",
+            "P10-123 contract: the section heading lists P10-47 through P10-123",
             section.Length == 0 ? "section not found" : section[..section.IndexOf('\n')]);
         // P10-51: the P10-49 paragraph cites its green run and the P10-51 paragraph states the LockVerbs47 literals, the raw
         // hole brace runs and the hole-only parenthesis count.
@@ -4709,6 +4853,26 @@ internal static class DeletedCwdPathTests
                 + "MemberLevel117, the kept second top-level type limit, the single-threaded class span cache and the "
                 + "wrap-sensitive history pins, and cites its red",
             section.Length == 0 ? "section not found" : p121.Length == 0 ? "P10-121 paragraph not found" : p121);
+        // P10-123: the P10-121 paragraph cites its green run (no board placeholder in any case or wording;
+        // PlaceholderWiringProblem71 covers it).
+        Check(p121.Contains("green 48251411402", StringComparison.Ordinal) && !BoardPlaceholder69(p121),
+            "P10-123 contract: the P10-121 paragraph cites green 48251411402, not the board placeholder (any case or "
+                + "wording)",
+            section.Length == 0 ? "section not found" : p121.Length == 0 ? "P10-121 paragraph not found" : p121);
+        var p123 = Paragraph("P10-123 (test tidy");
+        Check(p123.Contains("green 48251411402", StringComparison.Ordinal)
+            && p123.Contains("`History123`", StringComparison.Ordinal)
+            && p123.Contains("`Unwrapped123`", StringComparison.Ordinal)
+            && p123.Contains("source copy", StringComparison.Ordinal)
+            && p123.Contains("`Sequential123`", StringComparison.Ordinal)
+            && p123.Contains("alias", StringComparison.Ordinal)
+            && p123.Contains("alternating sources", StringComparison.Ordinal)
+            && p123.Contains("second top-level type", StringComparison.Ordinal)
+            && p123.Contains("red 48392447519", StringComparison.Ordinal),
+            "P10-123 contract: the P10-123 paragraph states the P10-121 green pin, the unwrapped history pins, the Header55 "
+                + "plant on a source copy, the Sequential123 reach, the alternating-source recompute count and the kept "
+                + "second top-level type limit, and cites its red",
+            section.Length == 0 ? "section not found" : p123.Length == 0 ? "P10-123 paragraph not found" : p123);
     }
 
     static void McpUnsearchable41(string scratch, Action<bool, string, string> Check, Action<string, string> skip)
