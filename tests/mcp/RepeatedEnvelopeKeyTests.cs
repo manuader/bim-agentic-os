@@ -3729,9 +3729,9 @@ internal static class RepeatedEnvelopeKeyTests
             // and the '+' reading (phrases pinned, the old ones gone).
             // P10-118: the P10-116 CI runs: red 48075830312, a failed attempt 48078174368 (its FAIL line cut out of the
             // annotations, see FailingFirst) and green 48086347509 (pinned).
-            // P10-118: ColonlessKeys' reach: a comment line opening "// P10-", a number of 88 or more and no colon right
-            // after it is found, a range opening P10-88.. and a list opening P10-90/P10-92 included (planted, each found):
-            // ranges and lists keyed that way take a colon like any other key.
+            // P10-118: ColonlessKeys' reach: a comment line opening "// P10-", a number of 88 or more and no colon
+            // right after it is found, a range opening P10-88.. and a list opening P10-90/P10-92 included (planted,
+            // each found): ranges and lists keyed that way take a colon like any other key.
             var floorWalkerAnchor = "selfTest.Add((p" + "iecesFloorOk && walkerOk ?";
             var floorWalkerAt = Array.IndexOf(wrappedAnchors, floorWalkerAnchor);
             var floorWalkerWrapped = floorWalkerAt >= 0 && wrappedRead[floorWalkerAt] == wrappedLines[floorWalkerAt]
@@ -3928,16 +3928,15 @@ internal static class RepeatedEnvelopeKeyTests
                 + " verify.ps1 tail wording read from the script | ";
             // P10-118: FailingFirst builds the Check message below: the FAIL self-test lines first ("failing first: ",
             // then those lines), then parityHead (what the statement checks), then the ok lines; with no FAIL line the
-            // message is parityHead and the lines in their order, as before. Planted: the self-test lines read ok, their
-            // middle one FAIL, through the Check prefix and FailingFirst: that line starts at the prefix length
+            // message is parityHead and the lines in their order, as before. Planted: the self-test lines read ok,
+            // their middle one FAIL, through the Check prefix and FailingFirst: that line starts at the prefix length
             // plus that of "failing first: " (derived, 54 now), so its first 100 characters sit inside the message's
-            // first 200, before parityHead and every ok line; the lines read ok give parityHead and the lines unchanged.
-            // P10-120: a failed run shows two error annotations (measured): "mcp-contract", carrying
-            // this message cut to its first 4096 characters (the P10-116 attempt run 48078174368 kept 4096 of about
-            // 20,000, its FAIL line cut out), and "verify mcp-contract", carrying the tail of the error output
-            // (scripts/verify.ps1: the failing gate's last 15 log lines, cut to the last 3500 characters of the error output);
-            // red 48182020970 showed both, its 647-character probe message whole in the first and the stack trace
-            // ending the second.
+            // first 200, before parityHead and every ok line; read all ok, the lines leave the message as before.
+            // P10-120: a failed run shows two error annotations (measured; red 48182020970 showed both, its
+            // 647-character probe message whole in the first and the stack trace ending the second): "mcp-contract"
+            // carries this message cut to its first 4096 characters (the P10-116 attempt run 48078174368 kept 4096 of
+            // about 20,000, its FAIL line cut out); "verify mcp-contract" carries the last 3500 characters of the tail
+            // that scripts/verify.ps1 builds as the last 15 lines of the failing gate's evidence log joined with ' | '.
             static string FailingFirst(string ffHead, IReadOnlyList<string> ffLines)
             {
                 var ffFailing = ffLines.Where(ffLine => ffLine.StartsWith("FAIL ", StringComparison.Ordinal)).ToList();
@@ -3990,16 +3989,16 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (expected True, its first 100 characters inside 200); no FAIL line, the message as before: " + okSame
                 + " (expected True)");
             // P10-120: the P10-118 CI runs: red 48182020970 and green 48184323918 (pinned).
-            // P10-120: pinned: the annotation-limit wording above and the derived start of the failing line, parityHead's
-            // opening, its "; P10-NN: " keys (P10-54..P10-64, then P10-68..P10-120) and its last entry, and the
-            // "wrapped since:" history lines of the P10-108 and P10-110 comments (each one line, found once). The
-            // comment keyed P10-112 (from its first line to WidePieces) holds no line over 130 columns; planted: a
-            // 131-column line in it is counted.
+            // P10-120: pinned: the annotation-limit wording above and the derived start of the failing line,
+            // parityHead's opening, its "; P10-NN: " keys (P10-54..P10-64, then P10-68..P10-122) and its
+            // last entry, and the "wrapped since:" history lines of the P10-108 and P10-110 comments (each one line,
+            // found once). The comment keyed P10-112 (from its first line to WidePieces) holds no line over 130
+            // columns; planted: a 131-column line in it is counted.
             var runs118 = Phrase("red 48182020970 " + "and green 48184323918");
             var limitWords = new[]
             {
                 Phrase("this message cut to its first " + "4096 characters"),
-                Phrase("last 3500 characters of the " + "error output"), Phrase("red 48182020970 showed " + "both"),
+                Phrase("the last 3500 " + "characters of the tail"), Phrase("red 48182020970 showed " + "both"),
                 Phrase("plus that of \"failing " + "first: \" (derived"),
             };
             var headKeys = System.Text.RegularExpressions.Regex.Matches(parityHead, @"; P10-(\d+): ")
@@ -4031,8 +4030,7 @@ internal static class RepeatedEnvelopeKeyTests
             var measuredFirst = selfMeasured.Count == 2 && selfMeasured[0].StartsWith("FAIL ", StringComparison.Ordinal);
             var p10120Ok = runs118 == 1 && limitWords.All(limitCount => limitCount == 1)
                 && headKeys.SequenceEqual(keysExpected) && headWords && sinceLines.All(sinceCount => sinceCount == 1)
-                && found112 && wide112 == 0 && planted112 == 1 && listingStated == 1 && measuredFirst
-                && realStale.Count == 0 && colonlessReal.Count == 0;
+                && found112 && wide112 == 0 && planted112 == 1 && listingStated == 1 && measuredFirst;
             selfTest.Add((p10120Ok ? "ok" : "FAIL") + " P10-120 the P10-118 runs cited (red and green): "
                 + runs118.ToString(CultureInfo.InvariantCulture) + " (expected 1); the annotation-limit wording (4096 cut,"
                 + " 3500 tail, red run, derived start): " + Figures(limitWords) + " (expected 1 each); parityHead's keys: "
@@ -4043,11 +4041,12 @@ internal static class RepeatedEnvelopeKeyTests
                 + planted112.ToString(CultureInfo.InvariantCulture) + " (expected 1); the P10-46 order stated: "
                 + listingStated.ToString(CultureInfo.InvariantCulture) + " (expected 1), the planted FAIL case first: "
                 + measuredFirst + " (expected True)");
-            // P10-122: the P10-120 CI runs cited; the comment runs keyed P10-118 or P10-120 hold no line over 120
-            // columns (KeyedWide; a planted 121-column line counted); the derived start of the failing line is the text
-            // built from failStart (a moved figure planted); the P10-46 block, from its RunCases listing comment to the
-            // end of this file, holds no line over 120 columns (a planted 121-column line counted); p10120Ok no longer
-            // repeats the realStale/colonlessReal terms p10118Ok holds; the annotation-tail wording is read against
+            // P10-122: the P10-120 CI runs: red 48232378793 and green 48234532732 (pinned).
+            // P10-122: pinned: the comment runs keyed P10-118 or P10-120 hold no line over 120 columns (KeyedWide; a
+            // planted 121-column line counted); the derived start of the failing line is the text built from failStart
+            // (a moved figure planted); the P10-46 block, from its RunCases listing comment to the end of this file,
+            // holds no line over 120 columns (a planted 121-column line counted); p10120Ok no longer repeats the
+            // realStale/colonlessReal terms p10118Ok holds; the annotation-tail wording is read against
             // scripts/verify.ps1 itself (its -Tail 15, ' | ' join and 3500 cut).
             static int KeyedWide(string kwSource, int[] kwKeys, int kwLimit)
             {
@@ -4138,25 +4137,30 @@ internal static class RepeatedEnvelopeKeyTests
             // to 4000 characters, inside the 4096 the first annotation keeps (its Check fails past them).
             var measuredMessage = "RunCases lists every case's response and send count, ok and FAIL alike | "
                 + string.Join(" ; ", selfMeasured);
-            Check(selfMeasured.Count == 2 && selfMeasured[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal)
+            Check(selfMeasured.Count == 2
+                    && selfMeasured[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal)
                     && selfMeasured[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal)
                     && measuredMessage.Length <= 4000,
                 "measured listing (" + measuredMessage.Length.ToString(CultureInfo.InvariantCulture)
                 + " characters, at most 4000): " + measuredMessage);
 
-            // P10-46: the P10-40 cases count sends per case. Self-test on that server: a send planted before the cases fails
-            // none; a case that sends when it expects none fails alone, and the listing names both cases.
+            // P10-46: the P10-40 cases count sends per case. Self-test on that server: a send planted before the cases
+            // fails none; a case that sends when it expects none fails alone, and the listing names both cases.
             sends++;
             var nestedSelf = new List<string>();
             var nestedSelfFailing = RunNested(new (string, string, string)[]
             {
-                ("S1 planted send", Revit("94", """{"category":"OST_Walls"}"""), ToolText("94", RevitFailure("no_response", "pipe_name", "pipe closed without a response line"), true)),
+                ("S1 planted send", Revit("94", """{"category":"OST_Walls"}"""),
+                    ToolText("94", RevitFailure("no_response", "pipe_name", "pipe closed without a response line"),
+                        true)),
                 ("S2 after it", Request("95", "ping", "{}"), Ping("95")),
             }, nestedSelf);
-            var nestedMessage = "a send before the cases fails none, a sending case fails alone, every case listed | failing: "
+            var nestedMessage = "a send before the cases fails none, a sending case fails alone, every case listed"
+                + " | failing: "
                 + string.Join(", ", nestedSelfFailing) + " | " + string.Join(" ; ", nestedSelf);
             Check(nestedSelfFailing.Count == 1 && nestedSelfFailing[0] == "S1 planted send" && nestedSelf.Count == 2
-                    && nestedSelf[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal) && nestedSelf[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal)
+                    && nestedSelf[0].StartsWith("FAIL S1 planted send (sends 1) => ", StringComparison.Ordinal)
+                    && nestedSelf[1].StartsWith("ok S2 after it (sends 0) => ", StringComparison.Ordinal)
                     && nestedMessage.Length <= 4000,
                 "P10-40 per-case send count (" + nestedMessage.Length.ToString(CultureInfo.InvariantCulture)
                 + " characters, at most 4000): " + nestedMessage);
