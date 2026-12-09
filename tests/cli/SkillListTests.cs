@@ -148,6 +148,9 @@ using Bim.Core;
 //      paragraph, and the dated UNREACHABLE lines are read as a (gate, relay, date) list (both pinned from tests/mcp).
 //      P5-74: the P5-72 runs are cited (red 47918129969, green 47920628779); two dated UNREACHABLE attempts under
 //      one gate pass when their relays ascend, and tests/mcp reads type-argument commas in its call reader (pinned there).
+//      P5-76: the P5-74 runs are cited (red 48034797763, green 48038077739); the P5-74 same-gate copy's attempt is
+//      counted through the attempt reader and its shared anchor read once, and the hand-kept-minimum read takes a
+//      Count, Count() and a literal on the left (all pinned from tests/mcp).
 //  17. P5-35 a throwing stdout in jurisdiction-resolve: with a Console.Out whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared RejectingWriter), the success, jurisdiction_unknown
 //      and usage refusals and the internal error (WorkProbe) end with exit 1, nothing escaping Run, one stdout attempt,

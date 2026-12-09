@@ -1861,10 +1861,19 @@ internal static class TwiceReadToolTests
                             + "own-tag reads");
                     var p570Body = DeadlineSourceScan.CommentsBlanked(
                         LocalBodyOf(here, "static string RealProbeP570" + "Problems(string cliText)"));
+                    // P5-76: DatedLinesOf, which reads the lines for RealProbeP570Problems, is read with it.
+                    var datedBody = DeadlineSourceScan.CommentsBlanked(LocalBodyOf(here, "static (int Labels, string[] Split, "
+                        + "(string Gate, int Relay, string Date)[] Attempts) DatedLines" + "Of(string cliText)"));
+                    var p570Mask = DeadlineSourceScan.CodeMask(p570Body + "\n" + datedBody);
                     // P5-74: any comparison of a Length with a literal other than 0 (< 4, <= 2 too), on the code mask.
-                    if (p570Body.Length == 0 || p570Body.Contains("relay3" + "62", StringComparison.Ordinal)
-                        || System.Text.RegularExpressions.Regex.IsMatch(DeadlineSourceScan.CodeMask(p570Body),
-                            @"\.Length\s*(?:<=?|>=?|==|!=)\s*(?!0\b)\d"))
+                    // P5-76: a Count or Count() too, and the literal on the left (3 > x.Length) when no operand or
+                    // arithmetic operator stands before it (index + 1 >= lines.Length is no minimum).
+                    var counted = @"(?:\.Length|\.Count(?:\s*\(\s*\))?)";
+                    if (p570Body.Length == 0 || datedBody.Length == 0
+                        || (p570Body + datedBody).Contains("relay3" + "62", StringComparison.Ordinal)
+                        || System.Text.RegularExpressions.Regex.IsMatch(p570Mask, counted + @"\s*(?:<=?|>=?|==|!=)\s*(?!0\b)\d")
+                        || System.Text.RegularExpressions.Regex.IsMatch(p570Mask,
+                            @"(?<![\w.)\]+\-*/%]\s*)(?!0\b)\d+\s*(?:<=?|>=?|==|!=)\s*[\w.\[\]]*" + counted))
                         problems.Add("RealProbeP570Problems still keeps a hand-kept minimum or reads relay362 by name");
                     var words = Words(here);
                     if (!words.Contains("NAME LIST (stated, " + "P5-72): the CheckP548 and CheckP550 name list is hand-kept",
@@ -2117,6 +2126,21 @@ internal static class TwiceReadToolTests
                         + "the real sources | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
                 }
+                // P5-76: section 16's probe follow-ups after P5-74. The P5-74 runs are cited: red 48034797763 (core and
+                // core-windows failed on the new P5-74 pins) and green 48038077739 (9/9 jobs). RealProbeP570Problems reads
+                // its UNREACHABLE lines through DatedLinesOf, so the P5-74 same-gate plant (a second dated attempt under
+                // P5-66) is also counted: the copy reads one attempt more than the real source, the planted one among
+                // them, and a reader dropping a same-gate attempt is flagged (planted). The plant anchor that copy shares
+                // with the P5-72 fourth-attempt copy, the line end 'github.com 403; tag unread.', occurs once in
+                // SkillListTests.cs (a doubled anchor is flagged, planted). The hand-kept-minimum pin reads DatedLinesOf
+                // with RealProbeP570Problems, a Count or Count() as a Length, and a literal on the left (3 > x.Length;
+                // planted with Count() and Count). LIMIT (stated, P5-76): a Count(predicate) call, and a literal after an
+                // operand or an arithmetic operator (index + 1 >= x.Length), are not read as a minimum. MEASURED (P5-76,
+                // the P5-74 GenericEndOf limit): a CheckP5NN call whose condition holds a type argument list followed by
+                // a name (x is Dictionary<string, int> map) is split at the comma inside it, its three arguments do not
+                // map, so its message is read empty and the every-message-read pin flags it (planted). Oracle 16 carries
+                // a P5-76 sentence with the two runs. Planted copies: each is flagged by the P5-76 problem it names
+                // (which pass on the real sources), the P5-58 and P5-60 problems still passing.
                 void CheckP576(bool condition, string name) => check(condition, "P5-76 probe follow-ups: " + name);
                 static string HereP576Problems(string here)
                 {
@@ -2164,25 +2188,6 @@ internal static class TwiceReadToolTests
                     if (RealProbeP570Problems(planted).Length > 0)
                         problems.Add("the same-gate copy does not pass RealProbeP570Problems: " + RealProbeP570Problems(planted));
                     return string.Join("; ", problems);
-                }
-                {
-                    var d = new List<string>();
-                    d.Add("SAMEGATE-REAL=[" + SameGateProblems(cliSource, text => DatedLinesOf(text).Attempts) + "]");
-                    d.Add("DROPPING=[" + SameGateProblems(cliSource,
-                        text => DatedLinesOf(text).Attempts.DistinctBy(a => a.Gate).ToArray()) + "]");
-                    d.Add("ATTEMPTS=" + DatedLinesOf(cliSource).Attempts.Length.ToString(CultureInfo.InvariantCulture));
-                    var nm = hereText.Replace("                void CheckP576(" + "bool condition, string name)",
-                        "                CheckP576(x is Dictionary<string, int> map && map.Count == 0, \"a typed message\");\n"
-                        + "                void CheckP576(" + "bool condition, string name)", StringComparison.Ordinal);
-                    d.Add("MEASURED=" + string.Join(" / ", CheckMessagesOf(nm, "CheckP576").Select(c => "'" + c.Message + "'")));
-                    foreach (var to in new[] { "if (3 > attempts.Length ||", "if (attempts.Count() < 3 ||", "if (2 >= attempts.Count ||" })
-                        d.Add("MIN[" + to + "]=[" + HereP572Problems(hereText.Replace("if (attempts.Length == 0 " + "||", to,
-                            StringComparison.Ordinal)) + "]");
-                    d.Add("MIN-DATED=[" + HereP572Problems(hereText.Replace("return (labels.Length, " + "split, attempts);",
-                        "return (labels.Length < 3 ? 0 : labels.Length, split, attempts);", StringComparison.Ordinal)) + "]");
-                    d.Add("DOUBLED=[" + SameGateProblems(cliSource.Replace("gave 403; " + "tag unread.\n",
-                        "gave 403, github.com 403; tag unread.\n", StringComparison.Ordinal), text => DatedLinesOf(text).Attempts) + "]");
-                    CheckP576(false, "DIAG " + string.Join(" || ", d));
                 }
                 CheckP576(HereP576Problems(hereText).Length == 0,
                     "the P5-76 comment cites the P5-74 runs and states the minimum-read LIMIT and the measured GenericEndOf "
