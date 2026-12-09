@@ -2165,6 +2165,23 @@ internal static class TwiceReadToolTests
                         problems.Add("the same-gate copy does not pass RealProbeP570Problems: " + RealProbeP570Problems(planted));
                     return string.Join("; ", problems);
                 }
+                {
+                    var d = new List<string>();
+                    d.Add("SAMEGATE-REAL=[" + SameGateProblems(cliSource, text => DatedLinesOf(text).Attempts) + "]");
+                    d.Add("DROPPING=[" + SameGateProblems(cliSource, text => DatedLinesOf(text).Attempts.DistinctBy(a => a.Gate).ToArray()) + "]");
+                    d.Add("ATTEMPTS=" + DatedLinesOf(cliSource).Attempts.Length.ToString(CultureInfo.InvariantCulture));
+                    var nm = hereText.Replace("                void CheckP576(" + "bool condition, string name)",
+                        "                CheckP576(x is Dictionary<string, int> map && map.Count == 0, \"a typed message\");\n"
+                        + "                void CheckP576(" + "bool condition, string name)", StringComparison.Ordinal);
+                    d.Add("MEASURED=" + string.Join(" / ", CheckMessagesOf(nm, "CheckP576").Select(c => "'" + c.Message + "'")));
+                    foreach (var to in new[] { "if (3 > attempts.Length ||", "if (attempts.Count() < 3 ||", "if (2 >= attempts.Count ||" })
+                        d.Add("MIN[" + to + "]=[" + HereP572Problems(hereText.Replace("if (attempts.Length == 0 " + "||", to, StringComparison.Ordinal)) + "]");
+                    d.Add("MIN-DATED=[" + HereP572Problems(hereText.Replace("return (labels.Length, " + "split, attempts);",
+                        "return (labels.Length < 3 ? 0 : labels.Length, split, attempts);", StringComparison.Ordinal)) + "]");
+                    d.Add("DOUBLED=[" + SameGateProblems(cliSource.Replace("gave 403; " + "tag unread.\n", "gave 403, github.com 403; tag unread.\n",
+                        StringComparison.Ordinal), text => DatedLinesOf(text).Attempts) + "]");
+                    CheckP576(false, "DIAG " + string.Join(" || ", d));
+                }
                 CheckP576(HereP576Problems(hereText).Length == 0,
                     "the P5-76 comment cites the P5-74 runs and states the minimum-read LIMIT and the measured GenericEndOf "
                     + "reading | " + HereP576Problems(hereText));
