@@ -1561,11 +1561,12 @@ internal static class PdfType3GlyphListTests
             const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
                 + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-72 ReplaceFirst wording;"
                 + " p6-80 wording (P6-82 pin); p6-84 wording (P6-86 pin); p6-86 wording; p6-88 wording; p6-90 wording;"
-                + " p6-39 contract wording (P6-43 pin)";
+                + " p6-92 wording; p6-39 contract wording (P6-43 pin)";
             const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach;"
                 + " p6-84 label audit run-time heads; p6-84 label class rule; p6-86 label class check;"
                 + " p6-84 label audit verbatim join; p6-84 label audit escaped quote; p6-88 label audit run-time reach;"
-                + " p6-88 label audit run-time limits; p6-90 label audit spaced head; p6-90 label audit task prefix";
+                + " p6-88 label audit run-time limits; p6-90 label audit spaced head; p6-90 label audit task prefix;"
+                + " p6-92 label audit spaced heads; p6-92 label audit nested prefix";
             C(string.Join("; ", wordingHeads) == wantHeads && string.Join("; ", labelPinHeads) == wantLabelHeads
                 && badHeads.Length == 0,
                 "p6-80 label audit: every wording-pin head and every label-pin head in this file is listed by class and"
@@ -1935,8 +1936,11 @@ internal static class PdfType3GlyphListTests
                 + p688Missing + "'");
             // P6-90: the label audit, run-time reach and width pin comments are pinned to today's readings, and the
             // stale P6-82 class sentence and P6-84 segment end are gone.
-            var p690Notes = NotesAbove(selfSource,
-                new[] { "static string[] LabelHeads(", "var (spacedJoin, spacedTask) = ", "static string WideLines(" });
+            var p690Heads = new[]
+            {
+                "static string[] LabelHeads(", "var (spacedJoin, spacedTask) = ", "static string WideLines(",
+            };
+            var p690Notes = NotesAbove(selfSource, p690Heads);
             var p690Missing = Unpinned(p690Notes, new[]
             {
                 (0, "P6-84 narrowed it: the class rule is the word after the task"),
@@ -1948,12 +1952,15 @@ internal static class PdfType3GlyphListTests
                 (2, "through the P6-80..P6-90 blocks"), (2, "the end is the C( line right above the p6-53 layout label"),
                 (2, "not the first C(!selfSource.Contains( line"),
             });
-            var p690Stale = new[]
+            var p690StalePins = new[]
             {
                 (0, "is a label pin, a class of its own pinned in its own list: p6-78 label pin and p6-80 label audit"),
                 (2, "P6-84 blocks to the P6-63 run-time comment below, no line"),
-            }.Where(pin => p690Notes[pin.Item1].Contains(CodePins.Squeeze(pin.Item2), StringComparison.Ordinal))
-                .Select(pin => I(pin.Item1) + ": " + pin.Item2);
+            };
+            static string[] StaleIn(string[] notes, (int, string)[] pins) => pins
+                .Where(pin => notes[pin.Item1].Contains(CodePins.Squeeze(pin.Item2), StringComparison.Ordinal))
+                .Select(pin => I(pin.Item1) + ": " + pin.Item2).ToArray();
+            var p690Stale = StaleIn(p690Notes, p690StalePins);
             C(p690Notes.All(note => note.Length > 0) && p690Missing.Length == 0 && !p690Stale.Any(),
                 "p6-90 wording: the label audit, run-time reach and width pin comments state today's readings, and the"
                 + " stale class and segment end sentences are gone",
@@ -1998,6 +2005,54 @@ internal static class PdfType3GlyphListTests
                 + " earlier C(!selfSource.Contains( line does not end it and a 126-column line planted below it is caught",
                 "decoy copy '" + (decoyCopy is null ? "plant not applied" : WideLines(decoyCopy)) + "'; wide line below '"
                 + decoyRow + "'");
+            var (twoSpaced, tabbed) = ("_ = p692Task + \"  p6-92 wording: two spaces after the quote\";",
+                "_ = got + \"\tp6-92 label pin: a tab after the quote\";");
+            C(Added(LabelHeads, twoSpaced) == "p6-92 wording" && Added(RunTimeHeads, twoSpaced) == ""
+                && Added(LabelHeads, tabbed) == "p6-92 label pin" && Added(RunTimeHeads, tabbed) == "",
+                "p6-92 label audit spaced heads: a planted p6- head after two spaces (after a task prefix) and after a tab"
+                + " (after a join) is read by the literal-head reader only",
+                "two spaces '" + Added(LabelHeads, twoSpaced) + "' and '" + Added(RunTimeHeads, twoSpaced) + "'; a tab '"
+                + Added(LabelHeads, tabbed) + "' and '" + Added(RunTimeHeads, tabbed) + "'");
+            var (nestedPrefix, deepPrefix) = ("_ = (f(x) ? \"p6-92\" : \"p6-93\") + \" label pin: nested parentheses\";",
+                "_ = (g(f(x)) ? \"p6-92\" : \"p6-93\") + \" label pin: two nesting levels\";");
+            C(Added(RunTimeHeads, nestedPrefix) == "label pin" && Added(RunTimeHeads, deepPrefix) == ""
+                && Added(LabelHeads, nestedPrefix) + Added(LabelHeads, deepPrefix) == "",
+                "p6-92 label audit nested prefix: a planted label whose prefix group holds one level of nested"
+                + " parentheses is read, and (stated limit) one nested two levels deep is not",
+                "one level '" + Added(RunTimeHeads, nestedPrefix) + "'; two levels '" + Added(RunTimeHeads, deepPrefix)
+                + "'; literal-head reader '" + Added(LabelHeads, nestedPrefix) + Added(LabelHeads, deepPrefix) + "'");
+            var staleReads = p690StalePins.Select(pin => PlantAbove(selfSource, p690Heads[pin.Item1], "// " + pin.Item2))
+                .Select(copy => copy is null ? "plant not applied"
+                    : string.Join("; ", StaleIn(NotesAbove(copy, p690Heads), p690StalePins))).ToArray();
+            var staleWant = p690StalePins.Select(pin => I(pin.Item1) + ": " + pin.Item2).ToArray();
+            C(p690Stale.Length == 0 && staleReads.SequenceEqual(staleWant),
+                "p6-92 stale sentence plant: each stale sentence the p6-90 wording check names, planted back into a copy"
+                + " of its comment, is named by that check (non-vacuous)",
+                "file '" + string.Join("; ", p690Stale) + "'; planted '" + string.Join("' | '", staleReads) + "'");
+            var layoutDecoy = PlantAbove(selfSource, "var plantTwin = TwinOf(selfSource);",
+                "\"p6-53 lay" + "out: a decoy row\",");
+            var layoutWide = layoutDecoy is null ? null
+                : PlantAbove(layoutDecoy, "var notInTwin = TwinMisses(", "// " + new string('w', 111));
+            var layoutRow = layoutWide is null ? "plant not applied" : WideLines(layoutWide);
+            C(layoutDecoy is not null && WideLines(layoutDecoy) == "" && layoutRow.EndsWith(":126", StringComparison.Ordinal)
+                && !layoutRow.Contains(','),
+                "p6-92 width segment anchor: the segment ends at the last row starting with the p6-53 layout label, so a"
+                + " planted earlier decoy row starting with it does not end the segment and a 126-column line below is"
+                + " caught", "decoy copy '" + (layoutDecoy is null ? "plant not applied" : WideLines(layoutDecoy))
+                + "'; wide line below '" + layoutRow + "'");
+            var p692Notes = NotesAbove(selfSource, new[] { "var (twoSpaced, tabbed) = ", "static string WideLines(" });
+            var p692Missing = Unpinned(p692Notes, new[]
+            {
+                (0, "P6-90 red 48148168195 and green 48150832796"), (0, "after any run of spaces and tabs"),
+                (0, "one level of nested parentheses"), (0, "a group nested two levels deep is not read"),
+                (0, "a prefix ending in Task is read and an unnamed prefix is missed"),
+                (0, "planted back into a copy of its comment"), (1, "P6-92: the end label is the last row starting with it"),
+            });
+            C(p692Notes.All(note => note.Length > 0) && p692Missing.Length == 0,
+                "p6-92 wording: the P6-92 comments cite the P6-90 runs and state the spaced head, nested prefix, naming"
+                + " heuristic, stale plant and segment anchor readings",
+                "comments found " + string.Join(",", p692Notes.Select(note => I(note.Length))) + " chars; missing '"
+                + p692Missing + "'");
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
