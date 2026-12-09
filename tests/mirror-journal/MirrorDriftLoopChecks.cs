@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80" };
+        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -3857,6 +3857,8 @@ static class MirrorDriftLoopChecks
     // parenthesis or a quote, or one nested parenthesized group (default(int)); a second nested level is not read.
     // P2-80: a char literal is read as text too, so a '(' or ')' in a default value (char c = '(') neither opens nor
     // closes the list (planted); an apostrophe outside a char literal is not read.
+    // P2-81: the apostrophe limit is pinned by a plant: a lone one (in a comment inside the list) leaves the holder
+    // unread, its name read as an opener's; two of them pair as a char literal, so that list is read (planted).
     const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|[^()""']|\([^()]*\))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
@@ -6469,14 +6471,49 @@ static class MirrorDriftLoopChecks
             + " across three lines, three are removed and the next tagged line kept",
             "live=" + MacNumber(legLiveCut) + " planted=" + MacNumber(legThreeCut) + " read=" + MacBool(legThreeOk));
 
+        // P2-81: the stated MacHolderList limit (an apostrophe outside a char literal is not read) is pinned by a
+        // plant: a lone apostrophe in a comment inside a parameter list ends the list's read, so the holder is not
+        // read and its name is read by MacWideNames as an opener (1/0/0), on one line and across lines; two such
+        // apostrophes pair as a char literal, so that list is read and its name held (0/1/1).
+        var aposPlants = new[]
+        {
+            new[] { "    static string N(int a /* it's */) =>", boundName },
+            new[] { "    static string N(int a, // it's", "        int b = 0) =>", boundName },
+            new[] { "    static string N(int a /* it's, it's */) =>", boundName },
+        };
+        var aposRead = aposPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var aposStated = listAbove.Contains("P2-81: the apostrophe limit is pinned by a plant", StringComparison.Ordinal);
+        check(aposStated && aposRead.SequenceEqual(new[] { "1/0/0", "1/0/0", "0/1/1" }, StringComparer.Ordinal),
+            "static pin self-test (P2-81): the stated MacHolderList apostrophe limit is planted: a lone apostrophe in a"
+            + " comment inside a parameter list leaves the holder unread (stated limit)",
+            "stated=" + MacBool(aposStated) + " read=[" + string.Join(",", aposRead) + "]");
+
+        // P2-81: LegCut ends the cut at the P2-78 sentence's last line (one ending in '.'), so an untagged comment line
+        // after it is kept. Planted, an untagged line after the live sentence: two lines removed, the untagged one
+        // kept and read above the char-helper count, the sentence not found.
+        var legUntagged = legThreeText.Replace(legLive, legLive + "        // an untagged line after it, kept.\n")
+            .Split('\n').ToList();
+        var legUntaggedCut = LegCut(legUntagged);
+        var legUntaggedAbove = MacCommentText(MacCommentAbove(string.Join("\n", legUntagged),
+            "var (char" + "Helper, charCopies) = "));
+        var legUntaggedOk = !legUntaggedAbove.Contains("also run on core", StringComparison.Ordinal)
+            && legUntaggedAbove.Contains("an untagged line after it, kept.", StringComparison.Ordinal);
+        check(legUntaggedCut == 2 && legUntaggedOk,
+            "static pin self-test (P2-81): the run-leg plant stops at the P2-78 sentence's end; planted, an untagged"
+            + " comment line after it is kept",
+            "cut=" + MacNumber(legUntaggedCut) + " read=" + MacBool(legUntaggedOk));
+
         // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
+        // P2-81: the cut ends at the sentence's last line (one ending in '.'), a tagged line or the code (planted).
         static int LegCut(List<string> lines)
         {
             var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
                 StringComparison.Ordinal));
             var end = at + 1;
             while (at >= 0 && end < lines.Count && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal)
-                && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)) end++;
+                && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)
+                && !lines[end - 1].TrimEnd().EndsWith('.')) end++;
             if (at >= 0) lines.RemoveRange(at, end - at);
             return at < 0 ? -1 : end - at;
         }
