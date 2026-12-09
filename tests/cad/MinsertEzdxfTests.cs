@@ -3091,6 +3091,7 @@ internal static class MinsertEzdxfTests
                     while (at > 0 && t[at - 1] is '@' or '$') at--;
                     var verbatim = t[at..i].Contains('@', StringComparison.Ordinal);
                     var holes = t[at..i].Contains('$', StringComparison.Ordinal);
+                    var rawDollars = t[at..i].Count(ch => ch == '$');
                     var run = 0;
                     while (i + run < t.Length && t[i + run] == '"') run++;
                     if (verbatim)
@@ -3115,7 +3116,15 @@ internal static class MinsertEzdxfTests
                         {
                             var close = 0;
                             while (i + close < t.Length && t[i + close] == '"') close++;
-                            i += Math.Max(close, 1);
+                            var braceRun = 0;
+                            while (close == 0 && i + braceRun < t.Length && t[i + braceRun] == '{') braceRun++;
+                            if (rawDollars > 0 && braceRun >= rawDollars)
+                            {
+                                i += braceRun;
+                                ReadCode(true);
+                                continue;
+                            }
+                            i += Math.Max(Math.Max(close, braceRun), 1);
                             if (close >= run)
                             {
                                 n++;
@@ -3361,8 +3370,8 @@ internal static class MinsertEzdxfTests
             // code, so a hole holding a string with an escaped quote or a char literal quote is read through: the $@
             // verbatim form counts once and the regular $ form not at all, each with a raw literal after it that counts
             // twice (planted in a copy), and a doubled brace is text (planted); the holes of an interpolated raw literal
-            // are not read (a stated limit: a hole holding three quotes in a row would be read as the raw close; a hole
-            // holding a one-quote string is pinned as read, open and close counted).
+            // were not read until P6-93, which reads them (a hole holding three quotes in a row was read as the raw
+            // close; a hole holding a one-quote string is pinned as read, open and close counted).
             // P6-91: block comment reading: LiteralStarts skips a /* */ comment itself, on one line or across lines, so a
             // quote or three quotes in it start nothing (planted in a copy); it does not rest on CodeLines for that.
             // P6-91: unique keys: the listed one-literal head lines have distinct first-five-words keys (DupKeys, and the
@@ -3390,8 +3399,9 @@ internal static class MinsertEzdxfTests
             var headDups = DupKeys(ListedKeys(headLines));
             var dupPlant = listedFirst > headAt ? Planted(sourceLines, headAt + 1, sourceLines[listedFirst])
                 : Array.Empty<string>();
+            var plantDups = DupKeys(ListedKeys(HeadLines(dupPlant)));
             var dupHeld = listedFirst > headAt && headDups.Count == 0 && DupKeys(namedKeys).Count == 0
-                && DupKeys(ListedKeys(HeadLines(dupPlant))).SequenceEqual(new[] { LineKey(sourceLines[listedFirst]) });
+                && plantDups.SequenceEqual(new[] { LineKey(sourceLines[listedFirst]) });
             static string Blanked(string line)
             {
                 var o = line.ToCharArray();
@@ -3489,9 +3499,66 @@ internal static class MinsertEzdxfTests
                 + holeRaw.ToString(CultureInfo.InvariantCulture) + "; block comment starts "
                 + blockOne.ToString(CultureInfo.InvariantCulture) + " and "
                 + blockLines.ToString(CultureInfo.InvariantCulture)
-                + "; duplicate keys " + string.Join(" | ", headDups) + " held " + dupHeld + "; first-argument breaks (lines "
+                + "; duplicate keys " + string.Join(" | ", headDups) + " planted " + string.Join(" | ", plantDups) + " held "
+                + dupHeld + "; first-argument breaks (lines "
                 + string.Join(",", firstArgs.Select(n => (headAt + n + 1).ToString(CultureInfo.InvariantCulture)))
                 + ") held " + firstArgHeld + "; comments missing " + string.Join(" | ", p691ProseAbsent));
+            // P6-93 (P6-46..P6-91 pins only): P6-91 runs: the P6-91 check was proven by P6-91 red 48217344388 and green
+            // 48220959199 (red on core and core-windows on the new P6-91 check only, green on all nine jobs).
+            // P6-93: raw hole reading: LiteralStarts reads the holes of an interpolated raw literal as code (a run of open
+            // braces at least as long as its dollars opens one), so a hole holding a verbatim string that ends in three
+            // quotes in a row is read through, not as the raw close (planted in a copy: the raw open and close, the
+            // verbatim string in the hole and a verbatim string after it, four).
+            // P6-93: prefix look-back: ReadQuoted takes the at-signs and dollars directly before an opening quote as its
+            // prefix; a verbatim identifier (@x) has its name between it and any quote, and a dollar ending a string's
+            // text stands before that string's closing quote, read inside the string, so neither is read as a prefix
+            // (planted in a copy: one start and none); in C# code an at-sign or a dollar directly before an opening
+            // quote is always a prefix, so no stray-prefix form is read otherwise (a stated limit).
+            // P6-93: first-argument limits: FirstArgBreaks reads a call whose open parenthesis is on the line that ends
+            // after its first argument, so a call opened at the end of the line above (Foo( then a, then b)) is not
+            // read, and it stops at the call's closing parenthesis, so text after it on that line is not counted in the
+            // width (both stated, planted: none and one). Blanked reads a quote as verbatim only right after an at-sign,
+            // so an @$ string is read as a regular one (a backslash before its closing quote read as an escape and the
+            // rest of the line blanked) while a $@ string is read as verbatim, and three quotes are read as an empty
+            // string and the start of another, so a raw literal holding a quote leaves its text after that quote
+            // unblanked (stated, planted).
+            // P6-93: code-lines dependence: LiteralStarts reads CodeLines, which drops a line starting with // even
+            // inside a multi-line verbatim or raw literal, so a quote on such a line is not read (a stated limit,
+            // planted: a verbatim literal closed on a dropped // line with a verbatim string after the close is counted
+            // once, not twice).
+            // P6-93: duplicate list: the P6-91 failure message prints the duplicate keys read in the planted copy
+            // (plantDups, declared once and used in the check and the message), so a failing plant check shows them.
+            var holeRawThree = StartsIn(Planted(sourceLines, segStart,
+                "            var d = $\"\"\"{@\"a\"\"\"}\"\"\" + @\"y\";"), segStart);
+            var lookBackRead = StartsIn(Planted(sourceLines, segStart,
+                    "            var @x = \"a\"; var d = @x + @\"b\";"), segStart) == 1
+                && StartsIn(Planted(sourceLines, segStart, "            var d = \"a$\" + \"$\" + \"@\";"), segStart) == 0;
+            var argOpen = BreaksIn(sourceLines, headAt, "                var f = Math.Max(", "                    a,",
+                "                    b);");
+            var argTrail = BreaksIn(sourceLines, headAt, "                var f = Math.Max(a,",
+                "                    b) + " + new string('z', 110) + ";");
+            var blankedRead = !Blanked("x = @$\"a\\\", f(b,").Contains("f(b,", StringComparison.Ordinal)
+                && Blanked("x = $@\"a\\\", f(b,").Contains("f(b,", StringComparison.Ordinal)
+                && Blanked("\"\"\"a\"b(\"\"\"").Contains("b(", StringComparison.Ordinal);
+            var codeLinesDrop = StartsIn(Planted(sourceLines, segStart, "            var d = @\"", "// \" + @\"y", "\";"),
+                segStart);
+            var plantDupsUsed = NameUses(source, "plant" + "Dups") == 3;
+            string[] p693Prose =
+            {
+                "P6-93 (P6-46..P6-91 pins only): P6-91 " + "runs: ", "P6-91 red 48217344388 and green " + "48220959199",
+                "P6-93: raw hole " + "reading: ", "P6-93: prefix " + "look-back: ", "P6-93: first-argument " + "limits: ",
+                "P6-93: code-lines " + "dependence: ", "P6-93: duplicate " + "list: ",
+            };
+            var p693ProseAbsent = p693Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(holeRawThree == 4 && lookBackRead && argOpen == 0 && argTrail == 1 && blankedRead && codeLinesDrop == 1
+                && plantDupsUsed && p693ProseAbsent.Count == 0,
+                "justified: generator: P6-93 raw interpolated holes are read, the look-back, first-argument, Blanked and"
+                + " code-lines limits are planted, and the P6-91 message prints the planted duplicate keys",
+                "P6-93 raw hole starts " + holeRawThree.ToString(CultureInfo.InvariantCulture) + "; look-back read "
+                + lookBackRead + "; first-argument breaks open " + argOpen.ToString(CultureInfo.InvariantCulture)
+                + " trail " + argTrail.ToString(CultureInfo.InvariantCulture) + "; Blanked read " + blankedRead
+                + "; code-lines starts " + codeLinesDrop.ToString(CultureInfo.InvariantCulture) + "; planted list used "
+                + plantDupsUsed + "; comments missing " + string.Join(" | ", p693ProseAbsent));
         }
         catch (Exception error)
         {
