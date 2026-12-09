@@ -230,6 +230,11 @@
 # case-insensitively and member assignments (planted); the plain $p457Label assignments read shared or child
 # ($p474AssignsOf); a multi-try P4-54 count gives its own message and the P4-71 assert carries the P4-54 count; the
 # P4-72 try's dependence on the P4-70 try is pinned ($p474Dependence: one P4-70 and one P4-72 failure, by label).
+# P4-75: the header lists P4-74 and its paragraph; the P4-74 self-tests have their own try (a throw planted first in it
+# is a P4-74 failure); $p474AssignsOf reads child only for a block run in place with & (a dot-sourced block reads shared,
+# a stored block or function body stored; planted); $p474Dependence runs the P4-72 copy only when the first statement
+# of that try uses $p470Plant (a planted earlier statement reads not run); a mixed P4-54 count names the single entry
+# beside the multi-try one; $p473MutationsOf reads the receiver through its VariablePath ($script: and braced planted).
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -6417,8 +6422,15 @@ try {
             # the table and a dynamic member name are not read. P4-75: the receiver is read through its VariablePath (the
             # scope prefix dropped, the name case-insensitive), so a scope-qualified $script:p457Label and a braced
             # ${p457Label} count (planted in the P4-74 try); a parenthesized receiver is not read (a stated limit).
+            # P4-76: a parenthesized receiver ($p457Label) is unwrapped and read like the bare one (planted in the P4-74 try).
             $p473MutationsOf = { param($Ast)
                 $isTable = { param($e)
+                    while ($e -is [Management.Automation.Language.ParenExpressionAst] -and
+                        $e.Pipeline -is [Management.Automation.Language.PipelineAst] -and
+                        $e.Pipeline.PipelineElements.Count -eq 1 -and
+                        $e.Pipeline.PipelineElements[0] -is [Management.Automation.Language.CommandExpressionAst]) {
+                        $e = $e.Pipeline.PipelineElements[0].Expression
+                    }
                     $e -is [Management.Automation.Language.VariableExpressionAst] -and
                         ($e.VariablePath.UserPath -replace '^(script|global|local|private):', '') -eq 'p457Label'
                 }
@@ -6460,8 +6472,14 @@ try {
         # P4-75: the P4-74 self-tests have their own try (a throw in them is a P4-74 failure, not a P4-72 one; its label is
         # derived in the P4-56 label loop). They use what the P4-56, P4-67, P4-70 and P4-72 tries assign ($p457Run,
         # $p467Counts, $p473Count54Of, $p473MutationsOf) in the same script scope; when one of those tries threw first they
-        # are missing and this try fails under its own label. The P4-75 self-tests sit here too.
+        # are missing and this try fails under its own label. The P4-75 self-tests sit here too. P4-76: the first statement
+        # is a guard: it throws naming the first of those tries whose variable is missing, so no later statement runs
+        # without them (pinned for each by a planted throw, $p476DependenceOf). The P4-76 self-tests sit here too.
         try {
+            foreach ($p476Need in @(@('P4-56', 'p457Run', $p457Run), @('P4-67', 'p467Counts', $p467Counts),
+                    @('P4-70', 'p473Count54Of', $p473Count54Of), @('P4-72', 'p473MutationsOf', $p473MutationsOf))) {
+                if ($null -eq $p476Need[2]) { throw "P4-76: missing what the $($p476Need[0]) try assigns (`$$($p476Need[1]))" }
+            }
             # P4-74 self-test: a multi-try 'P4-54 a+b' entry (the P4-54 entry of the real $p467Counts with '+1' added)
             # gives the multi-try message naming it; the P4-71 assert prints the reader's result (its message is an
             # expandable string holding $p472Count54, assigned once from $p473Count54Of; a planted assert without it
@@ -6518,14 +6536,19 @@ try {
             # first element of a command whose invocation operator is &), shared at the script's top level or when it
             # is dot-sourced (. { }: the caller's scope), stored otherwise (a block stored in a variable or a function
             # body: not run in place; planted). Stated limit: a block stored and run later with & still reads stored.
+            # P4-76: the target is read through its VariablePath like $p473MutationsOf (the name case-insensitive): a
+            # $script: target reads shared from any block, a $global: one global, a $local: one by its block; a block
+            # given to ForEach-Object (or its % and foreach aliases) runs in the caller's scope (shared). Stated limit:
+            # another command that runs a block in the caller's scope (Where-Object) reads stored (each planted).
             $p474AssignsOf = { param($Ast)
                 $isAssign = { param($n)
                     $n -is [Management.Automation.Language.AssignmentStatementAst] -and
                         $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
-                        $n.Left.VariablePath.UserPath -ceq 'p457Label'
+                        ($n.Left.VariablePath.UserPath -replace '^(script|global|local|private):', '') -eq 'p457Label'
                 }
                 $ampersand = [Management.Automation.Language.TokenKind]::Ampersand
                 $dot = [Management.Automation.Language.TokenKind]::Dot
+                $callerScope = @('ForEach-Object', '%', 'foreach')
                 @($Ast.FindAll($isAssign, $true) | ForEach-Object {
                     $block = $_.Parent
                     while ($null -ne $block -and $block -isnot [Management.Automation.Language.ScriptBlockAst]) {
@@ -6533,12 +6556,19 @@ try {
                     }
                     $expression = if ($null -ne $block) { $block.Parent }
                     $call = if ($null -ne $expression) { $expression.Parent }
+                    if ($call -is [Management.Automation.Language.CommandParameterAst]) { $call = $call.Parent }
                     $inPlace = $expression -is [Management.Automation.Language.ScriptBlockExpressionAst] -and
                         $call -is [Management.Automation.Language.CommandAst] -and
                         [object]::ReferenceEquals($call.CommandElements[0], $expression)
-                    $reach = if ($null -eq $block -or $null -eq $expression) { 'shared' }
+                    $given = !$inPlace -and $expression -is [Management.Automation.Language.ScriptBlockExpressionAst] -and
+                        $call -is [Management.Automation.Language.CommandAst] -and $callerScope -contains $call.GetCommandName()
+                    $variablePath = $_.Left.VariablePath
+                    $reach = if ($variablePath.IsScript) { 'shared' }
+                        elseif ($variablePath.IsGlobal) { 'global' }
+                        elseif ($null -eq $block -or $null -eq $expression) { 'shared' }
                         elseif ($inPlace -and $call.InvocationOperator -eq $ampersand) { 'child' }
                         elseif ($inPlace -and $call.InvocationOperator -eq $dot) { 'shared' }
+                        elseif ($given) { 'shared' }
                         else { 'stored' }
                     "$($_.Right.Extent.Text) $reach"
                 }) -join '; '
@@ -6558,13 +6588,17 @@ try {
             # the pin sits in the P4-74 try now (the ran P4-72 copy holds no such call; the first-use check stays) and
             # the copy runs only when the first statement of the P4-72 try uses $p470Plant, so no earlier statement of
             # it runs with its side effects; -Before plants a statement first in the P4-72 try (it reads False).
-            $p474Dependence = { param([string]$Message, [string]$Before)
+            # P4-76: -Empty empties the P4-72 try body instead (planted: no statement, so not run).
+            $p474Dependence = { param([string]$Message, [string]$Before, [switch]$Empty)
                 $baseText = $p451Script.Text
                 $baseAst = $p457Ast
-                if ($Before) {
+                if ($Before -or $Empty) {
                     $tries72 = @(& $p457TriesOf $p457Ast 'P4-72')
                     if ($tries72.Count -ne 1) { return "P4-72 tries $($tries72.Count)" }
-                    $baseText = $baseText.Insert($tries72[0].Body.Extent.StartOffset + 1, $Before)
+                    $body72 = $tries72[0].Body.Extent
+                    $baseText = if ($Empty) {
+                        $baseText.Remove($body72.StartOffset + 1, $body72.EndOffset - $body72.StartOffset - 2)
+                    } else { $baseText.Insert($body72.StartOffset + 1, $Before) }
                     $baseAst = (Get-P451Parse $baseText).Ast
                 }
                 $tries70 = @(& $p457TriesOf $baseAst 'P4-70')
