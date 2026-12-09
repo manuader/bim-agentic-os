@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81" };
+        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81", "P2-82" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -6503,6 +6503,65 @@ static class MirrorDriftLoopChecks
             "static pin self-test (P2-81): the run-leg plant stops at the P2-78 sentence's end; planted, an untagged"
             + " comment line after it is kept",
             "cut=" + MacNumber(legUntaggedCut) + " read=" + MacBool(legUntaggedOk));
+
+        // P2-82: an apostrophe inside a string literal in a comment within a parameter list (/* "it's" */) is read in
+        // that literal, so the list is read and its name held (0/1/1), on one line and across lines (stated above
+        // MacHolderList); the two-apostrophe reading (/* it's, it's */ and // it's, it's across lines: 0/1/1) is kept
+        // as measured, the reader not skipping comments (stated there too).
+        var strAposPlants = new[]
+        {
+            new[] { "    static string N(int a /* \"it's\" */) =>", boundName },
+            new[] { "    static string N(int a, // \"it's\"", "        int b = 0) =>", boundName },
+            new[] { "    static string N(int a /* it's, it's */) =>", boundName },
+            new[] { "    static string N(int a, // it's, it's", "        int b = 0) =>", boundName },
+        };
+        var strAposRead = strAposPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var strAposStated = listAbove.Contains("P2-82: an apostrophe inside a string literal",
+            StringComparison.Ordinal);
+        var twoAposStated = listAbove.Contains("the two-apostrophe reading (0/1/1) is kept as measured",
+            StringComparison.Ordinal);
+        check(strAposStated && twoAposStated
+            && strAposRead.SequenceEqual(new[] { "0/1/1", "0/1/1", "0/1/1", "0/1/1" }, StringComparer.Ordinal),
+            "static pin self-test (P2-82): an apostrophe in a string literal in a comment inside a parameter list is"
+            + " read in that literal, the list held; the two-apostrophe reading is kept as measured",
+            "stated=" + MacBool(strAposStated) + "/" + MacBool(twoAposStated) + " read=["
+            + string.Join(",", strAposRead) + "]");
+
+        // P2-82: stated limit of LegCut's '.' end rule: a wrapped line inside the P2-78 sentence ending in '.' (a wrap
+        // after 'e.g.') ends the cut there. Planted, the sentence wrapped after 'e.g.': one line removed, the rest of
+        // the sentence kept and read above the char-helper count.
+        var legDotted = legThreeText.Replace(legLive, "also run on core and core-windows, e.g.\n"
+            + "        // under scripts/verify.ps1, not on the macOS leg alone, so a bump is read on all three.\n")
+            .Split('\n').ToList();
+        var legDottedCut = LegCut(legDotted);
+        var legDottedAbove = MacCommentText(MacCommentAbove(string.Join("\n", legDotted),
+            "var (char" + "Helper, charCopies) = "));
+        var legDottedOk = !legDottedAbove.Contains("also run on core", StringComparison.Ordinal)
+            && legDottedAbove.Contains("so a bump is read on all three.", StringComparison.Ordinal);
+        var legDottedStated = MacCommentText(MacCommentAbove(raw, "static int Leg" + "Cut(")).Contains(
+            "P2-82: stated limit: a line inside the sentence ending in '.'", StringComparison.Ordinal);
+        check(legDottedStated && legDottedCut == 1 && legDottedOk,
+            "static pin self-test (P2-82): the run-leg plant stops at a wrapped sentence line ending in '.' (stated"
+            + " limit); planted after 'e.g.', one line is removed and the rest of the sentence kept",
+            "stated=" + MacBool(legDottedStated) + " cut=" + MacNumber(legDottedCut) + " read=" + MacBool(legDottedOk));
+
+        // P2-82: the P2-80 comment above legLive names the '.' stop P2-81 added; planted back into this file's block,
+        // the old wording (up to the next tagged line or the code) is found by the same reader.
+        var legLiveSignature = "var leg" + "Live = ";
+        const string legStale = "from its tag up to the next tagged line or the code, not a fixed count of two";
+        var legLiveAbove = MacCommentText(MacCommentAbove(raw, legLiveSignature));
+        var legLivePlant = MacCommentText(MacCommentAbove(PlantAbove(legLiveSignature,
+            "        // P2-80: the run-leg plant (LegCut) removes the P2-78 sentence's comment lines by their"
+            + " text, from its tag up\n        // to the next tagged line or the code, not a fixed count of two.\n"),
+            legLiveSignature));
+        var legStaleLeft = legLiveAbove.Contains(legStale, StringComparison.Ordinal);
+        var legDotNamed = legLiveAbove.Contains("or after a line ending in '.'", StringComparison.Ordinal);
+        var legStaleFound = legLivePlant.Contains(legStale, StringComparison.Ordinal);
+        check(!legStaleLeft && legDotNamed && legStaleFound,
+            "static pin (P2-82): the P2-80 comment above legLive names LegCut's '.' stop; planted back into this"
+            + " file's block, the old wording is found",
+            "left=" + MacBool(legStaleLeft) + " dot=" + MacBool(legDotNamed) + " planted=" + MacBool(legStaleFound));
 
         // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
         // P2-81: the cut ends at the sentence's last line (one ending in '.'), a tagged line or the code (planted).
