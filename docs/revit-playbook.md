@@ -148,4 +148,10 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   through three points split on its eave-height contour into two footprint roofs, each with its sloped edge on a
   contour line (the low piece gets a 20 mm contour stub at its lowest corner). The wall under it takes the fold's
   trace as its profile top.
-- Pending: slab on top of an interior block (floor with height offset), negative-slope roof pieces / slope arrows.
+- Slab on top of an interior block, sloped floors and ceilings: added (P9-10, unit-tested, executor compiled only).
+  `floor.create` takes optional `height_offset_mm` (top face above the level, may be negative) and `slope`
+  `{tail: [x, y], head: [x, y], slope_deg}`: the top is at level + offset under the tail and rises towards the head.
+  `query.ceiling_types` and `ceiling.create {level, type, boundary, height_offset_mm}` make flat ceilings. First run in
+  Revit: try a slope of 10 degrees or more, so a wrong reading of Revit's slope number shows (it rolls back). If Revit
+  refuses the arrow, draw its tail on an outline edge.
+- Pending: negative-slope roof pieces / slope arrows on roofs.

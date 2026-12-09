@@ -348,9 +348,24 @@
       "evidence": []
     },
     {
+      "id": "arch.floor.offset_slope",
+      "area": "architecture",
+      "revit_function": "Floor Height Offset From Level and slope arrow",
+      "commands": [
+        "floor.create"
+      ],
+      "state": "compiled",
+      "features": [],
+      "evidence": [
+        "tests/revit-commands/CatalogueFloorPlacement.cs",
+        "runtimes/revit-native/CommandsExecutorFloorPlacement.cs"
+      ],
+      "notes": "height_offset_mm and slope of floor.create (P9-10). Contract and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
+    },
+    {
       "id": "arch.floor.shape_edit",
       "area": "architecture",
-      "revit_function": "Floor shape editing (Modify Sub Elements, slope arrow)",
+      "revit_function": "Floor shape editing (Modify Sub Elements)",
       "commands": [],
       "state": "unsupported",
       "features": [],
@@ -401,11 +416,18 @@
     {
       "id": "arch.ceiling.create",
       "area": "architecture",
-      "revit_function": "Ceiling (Automatic / Sketch)",
-      "commands": [],
-      "state": "unsupported",
+      "revit_function": "Ceiling (Sketch, flat)",
+      "commands": [
+        "ceiling.create",
+        "query.ceiling_types"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": []
+      "evidence": [
+        "tests/revit-commands/CatalogueCeiling.cs",
+        "runtimes/revit-native/CommandsExecutorCeiling.cs"
+      ],
+      "notes": "P9-10; automatic (room-bounded) and sloped ceilings are not offered. Contract and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
       "id": "arch.stair.straight_run",
