@@ -1248,16 +1248,21 @@ internal static class DeletedCwdPathTests
     // before the declaration line when there is no header comment), or -1 when the declaration is not found. Window95
     // reads the LockVerbsUnsearchable41 header through it, so the one header comment loop is this one.
     // P10-113: the declaration's own occurrence is read: when the text occurs again later, an occurrence counts only
-    // when CodeEnd47 reads the text before it as code outside any method body (two closing braces appended close the
-    // class), so a copy inside an earlier multi-line literal is skipped (planted in PlaceholderWiring113). Stated: the
-    // last occurrence is taken without that scan, so a lone copy inside a literal is still read as a declaration.
+    // when it reads as code outside any method body (until P10-121, CodeEnd47 read the text before it with two closing
+    // braces appended, which closed the class), so a copy inside an earlier multi-line literal is skipped (planted in
+    // PlaceholderWiring113). Stated: the last occurrence is taken without that scan, so a lone copy inside a literal is
+    // still read as a declaration.
     // P10-115: the lone-copy limit is pinned: a declaration copy inside a multi-line literal, found nowhere else, is read
     // as the declaration with the header comment above it (planted in PlaceholderWiring115).
+    // P10-121: the occurrence scan reads through MemberLevel117 (depth-aware past the class end, from the line start).
+    // Until P10-121 a copy inside a method body after the class end read as class level, and an occurrence right under
+    // a // line read as not class level (the comment, cut at the line break, read as unclosed), so a later copy was
+    // taken; both are planted in PlaceholderWiring121, with the same pair planted inside the class.
     static string Header55(string source, string declaration, out int headerAt)
     {
         var at = source.IndexOf("\n    " + declaration, StringComparison.Ordinal);
         while (at >= 0 && source.IndexOf("\n    " + declaration, at + 1, StringComparison.Ordinal) >= 0
-            && CodeEnd47(source[..at] + "}}", 0) < 0)
+            && !MemberLevel117(source, at + 1))
             at = source.IndexOf("\n    " + declaration, at + 1, StringComparison.Ordinal);
         headerAt = at;
         if (at < 0) return "";
@@ -1950,7 +1955,7 @@ internal static class DeletedCwdPathTests
         if (contract.Length == 0) return "Contract47 body not found";
         var paragraphs = new[] { "p57", "p59", "p61", "p63", "p65", "p67", "p69", "p71", "p73", "p75", "p77", "p79", "p81",
             "p83", "p85", "p87", "p89", "p91", "p93", "p95", "p97", "p99", "p101", "p103", "p105", "p107", "p109",
-            "p111", "p113", "p115", "p117" };
+            "p111", "p113", "p115", "p117", "p119" };
         var missing = paragraphs.Where(p => !contract.Contains("!BoardPlaceholder69(" + p + ")", StringComparison.Ordinal)).ToArray();
         if (missing.Length > 0) return "no !BoardPlaceholder69 call for " + string.Join(", ", missing);
         var calls = CheckCall73.Matches(contract).Select(call => (Text: call.Value, Condition: Condition73(call.Value[(call.Value.IndexOf('(') + 1)..]))).ToArray();
@@ -3949,6 +3954,9 @@ internal static class DeletedCwdPathTests
     // P10-119: the class span MemberLevel117 reads, cached for the last source read (by reference): the index of the
     // first line holding only '{', where CodeEnd47 reads that body closed (-1 when unclosed), and how many spans were
     // computed (read by PlaceholderWiring119).
+    // P10-121: stated: the cache is not thread-safe and is used single-threaded (P10_41 runs its checks in sequence, one
+    // call after another); it retains the last source read (this file's text or a planted copy of it) until another
+    // source is read, for the rest of the run. Header55's occurrence scan reads through it too (PlaceholderWiring121).
     static (string Source, int Open, int End, int Computed) classSpan119 = ("", 0, -1, 0);
 
     // P10-119: the class span of source, computed when source is not the one classSpan119 holds, else read from it, so
@@ -3990,6 +3998,9 @@ internal static class DeletedCwdPathTests
         string[] Stale(string text) => readers.SelectMany(declaration => phrases
             .Where(phrase => Header55(text, declaration).Contains(phrase, StringComparison.OrdinalIgnoreCase))
             .Select(phrase => phrase + " (" + declaration + ")")).ToArray();
+        // P10-121: stated: each Now text holds the comment wrap (the line break and the next line's "    // " where the
+        // sentence breaks), so a rewrap of one of these sentences leaves its pair unplanted (planted == source), which
+        // this check reports as not found when planted back: it fails closed (a rewrap is planted in PlaceholderWiring121).
         var history = new[]
         {
             (Now: "(until P10-117, two closing braces appended closed the\n    // class), so such a line inside",
@@ -4693,7 +4704,7 @@ internal static class DeletedCwdPathTests
             && p121.Contains("second top-level type", StringComparison.Ordinal)
             && p121.Contains("single-threaded", StringComparison.Ordinal)
             && p121.Contains("wrap", StringComparison.Ordinal)
-            && p121.Contains("red 48000000000", StringComparison.Ordinal),
+            && p121.Contains("red 48248205709", StringComparison.Ordinal),
             "P10-121 contract: the P10-121 paragraph states the P10-119 green pin, the Header55 occurrence scan through "
                 + "MemberLevel117, the kept second top-level type limit, the single-threaded class span cache and the "
                 + "wrap-sensitive history pins, and cites its red",
