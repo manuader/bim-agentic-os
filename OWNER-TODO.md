@@ -882,3 +882,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay407 (2026-12-09T08:56:55Z, cloud)
 - No new owner action. Merged P5-77, P2-82, P10-121 (test-only, CI green). Still open: ADR0010/ADR0011 decisions, 🔒 `-Catalogue` run and 🔒 N21 `-Runs 1` (scripts/owner-native-session.ps1, Load Once); Phase 8 remainder is Blender (owner machine).
+
+## Relay408 (2026-12-09T13:13:40Z, cloud)
+- No new owner action. Merged P6-92, P4-76, P3-90 (test-only, CI green). Still open: ADR0010/ADR0011 decisions, 🔒 `-Catalogue` run and 🔒 N21 `-Runs 1` (scripts/owner-native-session.ps1, Load Once); Phase 8 remainder is Blender (owner machine).
