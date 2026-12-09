@@ -3103,15 +3103,15 @@ internal static class DeletedCwdPathTests
     // in PlaceholderWiring109); a read whose argument is itself an IndexOf of '{' is a cut with an empty assignment
     // (planted). Stated: read as text, such a line inside a multi-line literal starts a member too.
     // P10-111: the member start is found with a literal-aware scan: a candidate line counts only when CodeEnd47 reads
-    // the text before it as code outside any method body (two closing braces appended close the class), so such a line
-    // inside a multi-line literal no longer starts a member; an inline IndexOf start argument holding nested
-    // parentheses is read (both planted in PlaceholderWiring111).
+    // the text before it as code outside any method body (until P10-117, two closing braces appended closed the
+    // class), so such a line inside a multi-line literal no longer starts a member; an inline IndexOf start argument
+    // holding nested parentheses is read (both planted in PlaceholderWiring111).
     // P10-113: that start argument skips char and string literals, so a parenthesis inside one is not counted (a ')'
     // char and a '(' string are planted in PlaceholderWiring113).
     // P10-115: that start argument is read by ArgumentEnd115, so verbatim, raw and interpolated literals in it are
-    // skipped too (planted in PlaceholderWiring115). Stated: a line inside a method body after the class end reads as
-    // class level (the two closing braces appended close that body and then end the text), so such a line starts a
-    // member there (planted in PlaceholderWiring115).
+    // skipped too (planted in PlaceholderWiring115). Until P10-117, a line inside a method body after the class end
+    // read as class level (the two closing braces appended closed that body and then ended the text), so such a line
+    // started a member there (planted in PlaceholderWiring115).
     // P10-117: lifted: the member start is read by MemberLevel117, depth-aware past the class end, so a line inside a
     // method body after the class end no longer starts a member there (the P10-115 plant flips, in PlaceholderWiring117).
     static (string Assignment, string Read)[] Cuts107(string source)
@@ -3564,11 +3564,12 @@ internal static class DeletedCwdPathTests
     // starts with a 'P10-NN:' line, NN of 99 or more (named as Tagged105 names them, in file order), else what is found:
     // a reading apart from Tagged105's blank-line scan, so a stale TaggedMembers107 is refused (planted in
     // PlaceholderWiring111), and the P10-109 last-name pin is derived from it.
-    // P10-113: a tagged line counts only when CodeEnd47 reads the text before it as code outside any method body (two
-    // closing braces appended close the class, as in Cuts107), so a tagged header and declaration inside a multi-line
-    // literal are skipped (planted in PlaceholderWiring113); Header55 reads the declaration's own occurrence.
-    // P10-115: stated: a line inside a method body after the class end reads as class level (the two closing braces
-    // appended close that body and then end the text), so a tag there is counted (planted in PlaceholderWiring115).
+    // P10-113: a tagged line counts only when CodeEnd47 reads the text before it as code outside any method body
+    // (until P10-117, two closing braces appended closed the class, as in Cuts107), so a tagged header and declaration
+    // inside a multi-line literal are skipped (planted in PlaceholderWiring113); Header55 reads the declaration's own
+    // occurrence.
+    // P10-115: until P10-117, a line inside a method body after the class end read as class level (the two closing
+    // braces appended closed that body and then ended the text), so a tag there was counted (in PlaceholderWiring115).
     // P10-117: lifted: a tagged line counts only when MemberLevel117 reads it at member level (depth-aware past the
     // class end), so a tag inside a method body after the class end is skipped (the P10-115 plant flips; planted in
     // PlaceholderWiring117 with the Cuts107 member start).
@@ -3851,11 +3852,16 @@ internal static class DeletedCwdPathTests
     // class end (where plants are appended) when it reads the text between the class end and the line that way. So a
     // line inside a method body after the class end no longer reads as class level, as one inside the class does not
     // (Cuts107 and TaggedCross111 read through it; planted in PlaceholderWiring117).
+    // P10-119: the class span is read through ClassSpan119, computed once per source (cached by reference in
+    // classSpan119), not once per member start; the per-start cost left is the CodeEnd47 read from the class open (or
+    // the class end) to the line. Stated: a second top-level type after the class is not read as a class: its opening
+    // brace line reads as an open block, so its member lines are not at member level (a tag there is skipped, and
+    // Cuts107 looks back to the class's last member, so an open assigned in another member of that type is borrowed;
+    // planted in PlaceholderWiring119).
     static bool MemberLevel117(string source, int at)
     {
-        var classOpen = source.IndexOf("\n{\n", StringComparison.Ordinal) + 1;
+        var (classOpen, classEnd) = ClassSpan119(source);
         if (classOpen <= 0 || at <= classOpen) return false;
-        var classEnd = CodeEnd47(source, classOpen + 1);
         var from = classEnd >= 0 && classEnd < at ? classEnd + 1 : classOpen + 1;
         return CodeEnd47(source[from..at] + "}", 0) == at - from;
     }
@@ -4584,7 +4590,7 @@ internal static class DeletedCwdPathTests
             && p119.Contains("second top-level type", StringComparison.Ordinal)
             && p119.Contains("`ClassSpan119`", StringComparison.Ordinal)
             && p119.Contains("once per source", StringComparison.Ordinal)
-            && p119.Contains("red ", StringComparison.Ordinal),
+            && p119.Contains("red 48200918656", StringComparison.Ordinal),
             "P10-119 contract: the P10-119 paragraph states the P10-117 green pin, the class-level sentences as history, "
                 + "the second top-level type limit and the class span computed once per source, and cites its red",
             section.Length == 0 ? "section not found" : p119.Length == 0 ? "P10-119 paragraph not found" : p119);
