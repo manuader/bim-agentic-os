@@ -6726,9 +6726,11 @@ try {
             # $p474Dependence pattern): a throw planted first in each, run with the P4-74 try of the same planted copy (a
             # local failure list, every p4<nn> variable that try assigns shadowed by $null), adds one failure of that try
             # and one P4-74 failure: the guard's (the first statement of the P4-74 try throws naming the missing try and
-            # variable). The copy runs only when that first statement uses the variable; $p474Dependence and
-            # $p476DependenceOf are shadowed too (a recursion guard: a copy reaching either call fails instead).
+            # variable). The copy runs only when that first statement uses the variable and holds a throw (the guard
+            # form). Recursion guard: the run sets $p476Running in its scope and a nested call (the copy assigns its own
+            # $p476DependenceOf) returns 'nested run' at once.
             $p476DependenceOf = { param([string]$Id, [string]$Name, [string]$Message)
+                if ($null -ne $p476Running) { return 'nested run' }
                 $tries = @(& $p457TriesOf $p457Ast $Id)
                 if ($tries.Count -ne 1) { return "$Id tries $($tries.Count)" }
                 $isAssigned = { param($n)
@@ -6751,6 +6753,8 @@ try {
                 $statements = $ranTries[1].Body.Statements
                 $statementUses = $statements.Count -gt 0 -and @($statements[0].FindAll({ param($n)
                     $n -is [Management.Automation.Language.VariableExpressionAst] -and $n.VariablePath.UserPath -ceq $Name
+                }, $true)).Count -gt 0 -and @($statements[0].FindAll({ param($n)
+                    $n -is [Management.Automation.Language.ThrowStatementAst]
                 }, $true)).Count -gt 0
                 $head += " statement $statementUses"
                 if (!$statementUses) { return "$head (not run)" }
@@ -6758,8 +6762,8 @@ try {
                 $before = $failures.Count
                 $ran = @(& {
                     $failures = [Collections.Generic.List[string]]::new()
-                    $shadows = @($names) + @('p474Dependence', 'p476DependenceOf')
-                    foreach ($shadow in $shadows) { Set-Variable -Name $shadow -Value $null }
+                    Set-Variable -Name p476Running -Value 1
+                    foreach ($shadow in $names) { Set-Variable -Name $shadow -Value $null }
                     & ([scriptblock]::Create($ranText))
                     $failures
                 })
