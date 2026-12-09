@@ -113,6 +113,9 @@ try
         Check(RevitCommandCatalogue.RotateMirror.Any(spec => spec.Name == command && spec.Writes) && RevitCommandCatalogue.IsDestructive(command), "rotate/mirror catalogue has " + command + " (destructive write)");
         Check(PermissionPolicy.RequiredLevel(command, FixturePath, copies) == PermissionLevel.WriteCopies && PermissionPolicy.RequiredLevel(command, RealPath, copies) == PermissionLevel.WriteRealProject, command + " requires write-copies on a copy and write-real-project on a real project");
     }
+    // P9-10: query.ceiling_types is read anywhere; ceiling.create only adds a ceiling: an additive write, copies only.
+    foreach (var (command, onCopy, onReal) in new (string, PermissionLevel, PermissionLevel)[] { ("query.ceiling_types", PermissionLevel.Read, PermissionLevel.Read), ("ceiling.create", PermissionLevel.WriteCopies, PermissionLevel.WriteRealProject) })
+        Check(PermissionPolicy.RequiredLevel(command, FixturePath, copies) == onCopy && PermissionPolicy.RequiredLevel(command, RealPath, copies) == onReal && !RevitCommandCatalogue.IsDestructive(command), command + " requires " + onCopy + " on a copy and " + onReal + " on a real project");
     // chat-materials-types: query.fill_patterns is read anywhere; the material and type writes need copies, and
     // material.set / element.change_type are destructive.
     foreach (var (command, writes, destructive) in new[] { ("query.fill_patterns", false, false), ("material.create", true, false), ("material.set", true, true), ("wall_type.create", true, false), ("floor_type.create", true, false), ("element.change_type", true, true) })

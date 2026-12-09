@@ -36,7 +36,8 @@ namespace Bim.Revit;
 // CommandsExecutorSaveCopy.cs; document.save_as is in CommandsExecutorSaveAs.cs; command.batch is in CommandsExecutorBatch.cs; roof.create_extrusion is in
 // CommandsExecutorRoofExtrusion.cs; direct_shape.create is in CommandsExecutorDirectShape.cs;
 // element.move and element.copy are in CommandsExecutorTransform.cs; element.rotate and element.mirror are in
-// CommandsExecutorRotateMirror.cs.
+// CommandsExecutorRotateMirror.cs; query.ceiling_types and ceiling.create are in CommandsExecutorCeiling.cs, and the
+// height offset and slope arrow of floor.create (P9-10) in CommandsExecutorFloorPlacement.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -84,6 +85,7 @@ internal static partial class CommandExecutor
             WallCreateArgs wall => WallPlan(d, wall),
             OpeningPlaceArgs opening => OpeningPlan(d, opening),
             FloorCreateArgs floor => FloorPlan(d, floor),
+            CeilingCreateArgs ceiling => CeilingWrite(d, ceiling),
             RoomCreateArgs room => RoomPlan(d, room),
             RoofFootprintCreateArgs roof => RoofPlan(d, roof),
             RoofExtrusionCreateArgs extrusion => RoofExtrusionPlan(d, extrusion),
@@ -173,6 +175,7 @@ internal static partial class CommandExecutor
         FamilySymbolQueryArgs symbols =>
             CommandReadback.SymbolsJson(symbols.Category, Symbols(d, symbols.Category).Select(symbol => new SymbolRow(symbol.Family.Name, symbol.Name, symbol.UniqueId, symbol.IsActive, WallHosted(symbol), symbol.Family.FamilyPlacementType.ToString()))),
         EmptyQueryArgs when envelope.Command == "query.toposolid_types" => QuerySite(d),
+        EmptyQueryArgs when envelope.Command == "query.ceiling_types" => QueryCeilingTypes(d),
         FillPatternQueryArgs patterns => QueryFillPatterns(d, patterns),
         // Read-only: writes image files under .bim/exports only; a visual style change is rolled back.
         ViewExportImageArgs export => ExportImage(d, export),
@@ -344,18 +347,26 @@ internal static partial class CommandExecutor
             () => activated ? new[] { host.UniqueId, symbol.UniqueId } : new[] { host.UniqueId });
     }
 
-    static WritePlan FloorPlan(Document d, FloorCreateArgs args)
+    // The one closed outline of a floor or ceiling. Floor.Create ignores the loop elevation; the loop is drawn in the
+    // level plane z (internal units) anyway.
+    static List<CurveLoop> OutlineLoops(IReadOnlyList<Point2> boundary, double z)
     {
-        var level = ResolveLevel(d, args.Level, "args.level");
-        var type = Resolve(FloorTypes(d), floorType => new CommandCandidate(floorType.UniqueId, floorType.Name), args.Type, "args.type", "floor type");
-        // Floor.Create ignores the loop elevation; the loop is drawn in the level plane anyway.
-        var z = level.ProjectElevation;
-        var points = args.Boundary.Select(point => At(point, z)).ToArray();
+        var points = boundary.Select(point => At(point, z)).ToArray();
         var loop = new CurveLoop();
         for (var i = 0; i < points.Length; i++) loop.Append(Line.CreateBound(points[i], points[(i + 1) % points.Length]));
         var loops = new List<CurveLoop> { loop };
         if (!BoundaryValidation.IsValidHorizontalBoundary(loops))
             throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.boundary", "Revit BoundaryValidation.IsValidHorizontalBoundary refused the outline");
+        return loops;
+    }
+
+    static WritePlan FloorPlan(Document d, FloorCreateArgs args)
+    {
+        var level = ResolveLevel(d, args.Level, "args.level");
+        var type = Resolve(FloorTypes(d), floorType => new CommandCandidate(floorType.UniqueId, floorType.Name), args.Type, "args.type", "floor type");
+        var loops = OutlineLoops(args.Boundary, level.ProjectElevation);
+        // height_offset_mm or slope requested: CommandsExecutorFloorPlacement.cs. Without them this path is unchanged.
+        if (args.HeightOffset is not null || args.Slope is not null) return FloorPlacementPlan(d, args, level, type, loops);
         var expectedArea = CommandGeometry.PolygonAreaMm2(args.Boundary);
         Floor? floor = null;
         ObservedFloor Observe(Floor created) => new(created.UniqueId, UniqueIdOf(d, created.LevelId), created.FloorType.UniqueId,

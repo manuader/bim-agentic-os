@@ -433,6 +433,10 @@ try
     CatalogueTransformChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- element.rotate / element.mirror (P1-10): turn about a vertical axis or mirror in a vertical plane, 1 to 100 elements ----
     CatalogueRotateMirrorChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- floor.create height offset and slope (P9-10) ----
+    CatalogueFloorPlacementChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- query.ceiling_types / ceiling.create (P9-10) ----
+    CatalogueCeilingChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();
