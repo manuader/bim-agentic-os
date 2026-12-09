@@ -207,6 +207,8 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["element.copy"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["vector_mm"]=new JsonArray(0,0,3000)},
     ["element.rotate"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["center"]=new JsonArray(0,0),["angle_deg"]=90},
     ["element.mirror"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["axis"]=new JsonObject{["start"]=new JsonArray(0,0),["end"]=new JsonArray(0,1000)},["keep_original"]=true},
+    ["query.ceiling_types"]=()=>new JsonObject(),
+    ["ceiling.create"]=()=>new JsonObject{["level"]="Level 1",["type"]="Compound Ceiling: Plain",["boundary"]=Outline(),["height_offset_mm"]=2600},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -876,6 +878,22 @@ foreach(var (tool,command,invalidArgs,code) in new[]{("revit_element_rotate","el
     Check(IsError(onCopy) && FailureCode(onCopy)==RevitCommandCodes.NoResponse && forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
     var bad=Guarded(tool,invalidArgs,McpCopy);
     Check(IsError(bad) && FailureCode(bad)==code && forwardedLines.Count==before+1,tool+": "+code+" before the pipe");
+}
+// P9-10 query.ceiling_types / ceiling.create and the floor.create placement arguments: generated tools; the write is
+// additive and copies only, and a bad offset or slope is refused before the pipe.
+Check(tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_query_ceiling_types")?["annotations"]?["readOnlyHint"]?.GetValue<bool>()==true
+    && tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_ceiling_create")?["annotations"]?["destructiveHint"]?.GetValue<bool>()==false,"revit_query_ceiling_types is read-only and revit_ceiling_create is an additive write");
+{
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded("revit_ceiling_create",sampleArgs["ceiling.create"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,"revit_ceiling_create on a real project is refused document_not_enabled before the pipe");
+    var floor=sampleArgs["floor.create"]().AsObject();
+    floor["height_offset_mm"]=2400;
+    floor["slope"]=new JsonObject{["tail"]=new JsonArray(0,0),["head"]=new JsonArray(1000,0),["slope_deg"]=0};
+    Check(FailureCode(Guarded("revit_floor_create",floor.DeepClone(),McpCopy))==RevitCommandCodes.AngleInvalid && forwardedLines.Count==before,"revit_floor_create with a zero slope is angle_invalid before the pipe");
+    floor["slope"]!["slope_deg"]=2;
+    Guarded("revit_floor_create",floor,McpCopy);
+    Guarded("revit_ceiling_create",sampleArgs["ceiling.create"](),McpCopy);
+    Check(forwardedLines.Count==before+2 && Node(forwardedLines[^2])["Command"]?["args"]?["slope"]?["slope_deg"]?.GetValue<double>()==2 && Node(forwardedLines[^1])["Command"]?["args"]?["height_offset_mm"]?.GetValue<double>()==2600,"a sloped floor and a ceiling on an enabled copy are forwarded with their placement");
 }
 // chat-materials-types: fill patterns, materials, layered wall/floor types and type changes are generated tools;
 // material.set and element.change_type change existing elements (destructiveHint true), the rest only add.

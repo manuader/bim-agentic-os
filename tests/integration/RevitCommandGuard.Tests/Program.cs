@@ -252,6 +252,16 @@ try
     Check(RevitFamilySourceGuard.Check(LibraryColumn, policy.FamilySourceRoots, noLinks) is not null && RevitFamilySourceGuard.Check(LibraryColumn, libraryPolicy.FamilySourceRoots, noLinks) is null
         && RevitFamilySourceGuard.Check(@"C:\Repo\.bim\families\Stove.rfa", libraryPolicy.FamilySourceRoots, noLinks) is not null
         && RevitFamilySourceGuard.Check(@"C:\Repo\.bim\families\Stove.rfa", (libraryPolicy with { RepositoryDirectory = @"C:\Repo" }).FamilySourceRoots, noLinks) is null, "the executor's family sources come from its own repository policy: listed content libraries, and .bim/families only with a repository");
+    // P9-10: the executor re-binds a sloped floor and a ceiling as writes under the same copies-only admission.
+    JsonArray SlabOutline() => new(Pair(0, 0), Pair(4000, 0), Pair(4000, 3000), Pair(0, 3000));
+    var slabArgs = new JsonObject { ["level"] = LevelUid, ["type"] = TypeUid, ["boundary"] = SlabOutline(), ["height_offset_mm"] = -200, ["slope"] = new JsonObject { ["tail"] = Pair(0, 0), ["head"] = Pair(0, 1000), ["slope_deg"] = 1.5 } };
+    var ceilingArgs = new JsonObject { ["level"] = LevelUid, ["type"] = TypeUid, ["boundary"] = SlabOutline(), ["height_offset_mm"] = 2600 };
+    var boundSlab = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("floor.create", slabArgs.DeepClone()))).Envelope;
+    var boundCeiling = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("ceiling.create", ceilingArgs.DeepClone()))).Envelope;
+    Check(boundSlab.Args is FloorCreateArgs { HeightOffset: { } slabOffset, Slope: { } slabSlope } && slabOffset.Millimetres == -200 && Math.Abs(slabSlope.Slope.Degrees - 1.5) < 1e-9 && boundCeiling.Args is CeilingCreateArgs && Admit(boundSlab, Facts()) is null && Admit(boundCeiling, Facts()) is null,
+        "executor re-binds a sloped floor and a ceiling on an enabled copy");
+    foreach (var (command, commandArgs) in new (string, JsonObject)[] { ("floor.create", slabArgs), ("ceiling.create", ceilingArgs) })
+        Check(Admit(RevitCommandProtocol.Parse(Envelope(command, commandArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, command + " on a production document is document_not_enabled in the add-in too");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 
