@@ -67,8 +67,8 @@ MAX_MESH_CORNERS = 1024
 MAX_MESH_POINTS = 8192
 # More openings than this cannot all be cut in such a mesh: each adds at least two sides of four corners.
 MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
-# An opening that is no box is only bounded: its items and the points and segments of its outlines, where a mesh counts as
-# MAX_MESH_CORNERS, and how many times the shortest side of its three points the radius of an arc may be. The centre of a
+# An opening that is no box is only bounded: its items and the points and segments of its outlines (a point list each time
+# it is used, since it is converted whole), where a mesh counts as MAX_MESH_CORNERS, and how many times the shortest side of its three points the radius of an arc may be. The centre of a
 # flatter arc, or of one with two points close together, is not exact enough.
 MAX_EXTENT_PARTS = 8192
 MAX_ARC_RADIUS = 100
@@ -491,7 +491,9 @@ class Reader:
                 _refuse(f'it has too many parts; at most {MAX_EXTENT_PARTS} are read')
 
         spans = [(math.inf, -math.inf)] * len(lines)
-        for frame, sweep, centre, radii, arc in self._hull(self._listed(bodies[0], 'Items'), self.placement(opening.ObjectPlacement), 0, spend):
+        items = self._listed(bodies[0], 'Items')
+        spend(len(items))
+        for frame, sweep, centre, radii, arc in self._hull(items, self.placement(opening.ObjectPlacement), 0, spend):
             for i, (direction, offset) in enumerate(lines):
                 g = [_dot(direction, axis) for axis in frame[:3]]
                 middle, swept = _dot(direction, frame[3]) + offset + _dot(g, centre), _dot(direction, sweep)
@@ -524,6 +526,7 @@ class Reader:
             kind = item.is_a()
             if kind == 'IfcMappedItem':
                 inner, mapped = self._mapped(item, frame, 'its')
+                spend(len(mapped))
                 yield from self._hull(mapped, inner, depth + 1, spend)
             elif kind in ('IfcBooleanResult', 'IfcBooleanClippingResult'):
                 if item.Operator not in ('UNION', 'DIFFERENCE', 'INTERSECTION'):
@@ -587,6 +590,7 @@ class Reader:
                 yield vertex(self.point(p))
         elif kind == 'IfcIndexedPolyCurve':
             listed = self._listed(curve.Points, 'CoordList')
+            spend(len(listed))  # converted whole on every use
 
             def at(index):
                 if not 1 <= index <= len(listed):
@@ -594,11 +598,14 @@ class Reader:
                 return tuple(self.m(v) for v in (*listed[index - 1], 0.0)[:3])
 
             segments = self._listed(curve, 'Segments') or ()
+            spend(len(segments))
             for segment in segments:
                 if segment.is_a() not in ('IfcLineIndex', 'IfcArcIndex'):
                     _refuse(f'it has an {segment.is_a()}, which is not bounded')
-                points = []
-                for index in segment.wrappedValue:
+                points, indices = [], segment.wrappedValue
+                if segment.is_a('IfcArcIndex') and len(indices) != 3:
+                    _refuse(f'it has an arc of {len(indices)} points; an IfcArcIndex has 3')
+                for index in indices:
                     points.append(at(index))
                     yield vertex(points[-1])
                 if segment.is_a('IfcArcIndex'):
@@ -621,7 +628,9 @@ class Reader:
             for p in points:
                 yield vertex(self.point(p))
         elif kind == 'IfcCompositeCurve':
-            for segment in self._listed(curve, 'Segments'):
+            segments = self._listed(curve, 'Segments')
+            spend(len(segments))
+            for segment in segments:
                 if segment.is_a() != 'IfcCompositeCurveSegment':
                     _refuse(f'it has an {segment.is_a()}, which is not bounded')
                 yield from self._outline(segment.ParentCurve, frame, depth + 1, spend)

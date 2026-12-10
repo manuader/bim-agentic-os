@@ -188,7 +188,7 @@ A wall may have openings that are no box square to it (arched, round, L-shaped, 
 | `IfcPolyline`, `IfcIndexedPolyCurve` with `IfcLineIndex` and `IfcArcIndex` | exactly, arcs with their crown |
 | `IfcCompositeCurve`, `IfcTrimmedCurve` | all the segments; a trimmed circle or ellipse counts whole, so a low arch takes the box of its full circle; a line only between two points |
 
-The extent is not known, and every clipped opening of the wall is refused, with anything else: revolved, swept, tapered, CSG and advanced Brep solids, half-spaces, splines, other profiles, scaled maps or maps with an origin, no Body or several, an arc whose radius is more than 100 times the shortest side of its three points (too flat to find its circle), unreadable data, or more than 8192 parts (items, outline points and segments; a mesh counts as 1024) or 16 levels. Each opening is read once per wall.
+The extent is not known, and every clipped opening of the wall is refused, with anything else: revolved, swept, tapered, CSG and advanced Brep solids, half-spaces, splines, other profiles, scaled maps or maps with an origin, no Body or several, an arc whose radius is more than 100 times the shortest side of its three points (too flat to find its circle), unreadable data, or more than 8192 parts (items, outline points and segments, and the whole point list of an `IfcIndexedPolyCurve` each time it is used; a mesh counts as 1024) or 16 levels. Each opening is read once per wall.
 
 `tests/ifc/test_import_arched_openings.py` builds the fixtures with IfcOpenShell (IFC4 in m and mm, IFC2X3 in mm), and the geometry kernel confirms that each supported form lies in the box it is expected to have; no file exported by Revit or ArchiCAD has been tested.
 
