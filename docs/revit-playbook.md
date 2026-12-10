@@ -62,13 +62,19 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   default; optional `visual_style` realistic/shaded/hidden_line/consistent_colors, rolled back after the export) writes a
   PNG/JPG under `<repo>/.bim/exports/<utc>/` and returns its absolute path, size and sha256; nothing in the model changes.
 - **Elevations**: `view.create_elevation {level, point, sides, type, view_template, scale}` (P9-14, unit-tested, executor
-  compiled only, never run in Revit) puts one marker on the level's first floor plan by name and opens 1 to 4 sides, each
+  compiled only, never run in Revit) puts one marker on the level's first floor plan by name (dependent plans last) and opens 1 to 4 sides, each
   `{looking, name}`. `looking` is where the view LOOKS: for the north facade put the marker north of the building and
   ask `south`. One marker cannot show four outside facades (use one marker per facade); four sides of one marker are for
   the inside of a room. If the reply is `elevation_side_mismatch`, nothing was created and the message says which side
   number looks where: correct `CommandRulesElevation.MarkerIndex`. The owner `-Catalogue` session tries it in its group
   `alzados`. Not known yet: whether the marker's symbol box in the plan always holds its point (if not, it rolls back;
   the message names the floor plan used, so check that the marker is visible in that plan).
+- **Duplicating views**: `view.duplicate {view, mode, name}` (P9-15, unit-tested, executor compiled only, never run in
+  Revit): `duplicate` is the view without annotations, `with_detailing` with a copy of them (a warning says how many Revit did not copy), `as_dependent` a view that
+  shares those of its primary view (the way to split a large plan over several sheets). `view` is a name,
+  `"floor_plan: Level 1"` or a UniqueId; no sheets, schedules or templates. `view_duplicate_mode_not_allowed` means Revit
+  does not offer that mode for that view; the message lists the modes it does. The owner `-Catalogue` session tries it in
+  its group `duplicados`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

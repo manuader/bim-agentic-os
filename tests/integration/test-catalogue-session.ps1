@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -349,7 +349,7 @@ foreach ($m in [regex]::Matches($coreSource, 'new RevitCommandSpec\(\s*(?:"(?<na
 }
 Assert ($catalogue.Count -ge 60 -and $catalogue.Contains('wall.create') -and $catalogue.Contains('element.mirror') -and $catalogue.Contains('document.save_copy') -and $catalogue.Contains('roof.create_extrusion')) "catalogue command names parsed from core/Bim.Core: $($catalogue.Count)"
 $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
+foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
 $clientSide = Get-CoreList 'RevitCommandCodes' 'ClientSide'
 $copyReasons = Get-CoreList 'RevitSaveCopyGuard' 'Reasons'
 $saveAsReasons = Get-CoreList 'RevitSaveAsGuard' 'Reasons'
@@ -768,6 +768,25 @@ foreach ($case in @(
 $p914None = (Invoke-FakeSequence @{ NoElevationTypes = $true } -All).Result
 Assert ($p914None.overall.failed -eq 0 -and (@($p914None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'a-types,a-four,a-one,a-name-taken') "P9-14: a template without an elevation type blocks four steps: $(Get-FailedSteps $p914None)"
 
+# --- P9-15: view duplicates (duplicados, after alzados), of the annotated plan of documentacion and the 3D view of vistas ---
+$p915Outcomes = [ordered]@{ 'u-plain' = 'ok'; 'u-plain-retry' = 'ok'; 'u-detailing' = 'ok'; 'u-dependent' = 'ok'; 'u-3d' = 'ok'; 'u-3d-dependent' = 'view_duplicate_mode_not_allowed'; 'u-name-taken' = 'args_invalid' }
+$p915Order = (@($full.steps | Where-Object { $_.group -eq 'duplicados' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p915Order -eq (@($p915Outcomes.Keys) -join ',')) "P9-15: group duplicados steps in order: got '$p915Order'"
+foreach ($entry in $p915Outcomes.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-15 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+# One wrong effect per check.
+foreach ($case in @(
+        @{ Fault = 'DuplicateAnnotationsLost'; Steps = 'u-detailing'; First = 'u-detailing'; Reason = '*anotaciones*' },
+        @{ Fault = 'DuplicateAnnotationsKept'; Steps = 'u-plain,u-plain-retry'; First = 'u-plain'; Reason = '*anotaciones*0*' },
+        @{ Fault = 'DuplicateNotDependent'; Steps = 'u-dependent'; First = 'u-dependent'; Reason = '*vista principal*' },
+        @{ Fault = 'DuplicateAlwaysDependent'; Steps = 'u-plain,u-plain-retry,u-detailing,u-3d'; First = 'u-detailing'; Reason = '*vista principal*ninguna*' },
+        @{ Fault = 'DuplicateNamesIgnored'; Steps = 'u-plain,u-plain-retry,u-detailing,u-dependent'; First = 'u-dependent'; Reason = '*nombre*dependiente*' },
+        @{ Fault = 'DuplicateAlwaysPlan'; Steps = 'u-3d'; First = 'u-3d'; Reason = '*tipo de vista*ThreeD*FloorPlan*' },
+        @{ Fault = 'DuplicateModeUnchecked'; Steps = 'u-3d-dependent'; First = 'u-3d-dependent'; Reason = '*succeeded*' })) {
+    $p915Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p915Failed = (@($p915Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p915Failed -eq $case.Steps -and [string](Get-StepField $p915Off $case.First 'reason') -like $case.Reason) "P9-15 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p915Off)"
+}
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -984,7 +1003,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },

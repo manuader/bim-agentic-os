@@ -8,8 +8,9 @@ namespace Bim.Revit;
 // millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorSeparatorShaft.cs
 // reads the Revit facts.
 
-// A plan view of the document; LevelUid is the level it was made from (null when it has none).
-public sealed record PlanViewCandidate(string UniqueId, string Name, string ViewType, bool IsTemplate, string? LevelUid);
+// A plan view of the document; LevelUid is the level it was made from (null when it has none). IsDependent: it has a
+// primary view.
+public sealed record PlanViewCandidate(string UniqueId, string Name, string ViewType, bool IsTemplate, string? LevelUid, bool IsDependent = false);
 // One straight line as Revit holds it; Category is the BuiltInCategory name, Z the two end heights in model millimetres.
 public sealed record ObservedSeparatorLine(string UniqueId, string? Category, bool Straight, PlanPoint Start, double StartZ, PlanPoint End, double EndZ);
 // Nullable values are parameters that could not be read. HeightMm: Unconnected Height, which Revit computes for a shaft
@@ -22,11 +23,11 @@ public static class CommandRulesSeparatorShaft
     public const string ShaftCategory = "OST_ShaftOpening";
 
     // NewRoomBoundaryLines (and an elevation marker, P9-14) needs a view: the level's floor plan, the first by name so a
-    // retry picks the same one. Revit gives new separation lines that view's phase.
+    // retry picks the same one, and a dependent view (which may be cropped to a part of the level) only when there is no other. Revit gives new separation lines that view's phase.
     public static int PickPlan(IReadOnlyList<PlanViewCandidate> views, string levelUid)
     {
         var plans = Enumerable.Range(0, views.Count).Where(i => views[i] is { ViewType: "FloorPlan", IsTemplate: false } && views[i].LevelUid == levelUid)
-            .OrderBy(i => views[i].Name, StringComparer.Ordinal).ThenBy(i => views[i].UniqueId, StringComparer.Ordinal).ToArray();
+            .OrderBy(i => views[i].IsDependent).ThenBy(i => views[i].Name, StringComparer.Ordinal).ThenBy(i => views[i].UniqueId, StringComparer.Ordinal).ToArray();
         return plans.Length > 0 ? plans[0] : throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.level", "this level has no floor plan view; create one with view.create_plan");
     }
 

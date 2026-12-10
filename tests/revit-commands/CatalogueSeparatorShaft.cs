@@ -165,6 +165,10 @@ static class CatalogueSeparatorShaftChecks
         };
         int Pick(PlanViewCandidate[] candidates, string level) { try { return CommandRulesSeparatorShaft.PickPlan(candidates, level); } catch (RevitCommandException) { return -1; } }
         Check(Pick(views, LevelUid) == 4 && Pick(views.Reverse().ToArray(), LevelUid) == 2, "room separators are drawn in the level's first floor plan by name, in any document order");
+        // A dependent view (P9-15) may be cropped to a part of the level.
+        PlanViewCandidate Dependent(string uid, string name) => new(uid, name, "FloorPlan", false, LevelUid, IsDependent: true);
+        Check(Pick(new[] { Dependent("a", "A part"), views[3], views[4] }, LevelUid) == 2, "an independent floor plan is picked before a dependent one that is first by name", Pick(new[] { Dependent("a", "A part"), views[3], views[4] }, LevelUid).ToString());
+        Check(Pick(new[] { Dependent("b", "B part"), Dependent("a", "A part") }, LevelUid) == 1, "with only dependent floor plans the first by name is picked");
         Refuses("a level without a floor plan", () => CommandRulesSeparatorShaft.PickPlan(views, PlanUid), RevitCommandCodes.ReferenceNotFound, "args.level");
 
         // Levels at 0 and 4000: from -200 to 4300.

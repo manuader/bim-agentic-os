@@ -27,6 +27,10 @@
 # looks another way as the add-in does, ElevationSidesSwapped reads north and south back swapped, ElevationMarkerFixed
 # reads every marker at (100000,1500), ElevationScaleIgnored every scale as 100, ElevationNamesIgnored keeps Revit's names,
 # ElevationTypeOff another type;
+# P9-15: view.duplicate copies the source's dimensions and tags with_detailing only; DuplicateAnnotationsLost never copies
+# them, DuplicateAnnotationsKept always, DuplicateNotDependent reports no primary view, DuplicateAlwaysDependent the source
+# as primary view, DuplicateNamesIgnored keeps Revit's names, DuplicateAlwaysPlan reads every view as a floor plan,
+# DuplicateModeUnchecked lets a 3D view have a dependent;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -711,10 +715,11 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $name = Get-FakeArg $a 'name'
             if (!$name) { $name = "Fake view $uid" }
             $viewType = switch ($command) { 'view.create_plan' { if ($a.kind -eq 'ceiling_plan') { 'CeilingPlan' } else { 'FloorPlan' } } 'view.create_section' { 'Section' } default { 'ThreeD' } }
-            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name }
+            $type = New-FakeUniqueId $State
+            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $type; ViewLevel = (Get-FakeArg $a 'level') }
             # P4-11: a section's plan marker (its viewer), deleted with the section like Revit's; not in created.
             if ($command -eq 'view.create_section') { Add-FakeElement $State (New-FakeUniqueId $State) 'viewer' @{ References = @($uid) } }
-            $view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = (New-FakeUniqueId $State); scale = 100; view_template_unique_id = $null; level_unique_id = (Get-FakeArg $a 'level') }
+            $view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $type; scale = 100; view_template_unique_id = $null; level_unique_id = (Get-FakeArg $a 'level') }
             if ($command -eq 'view.create_section') {
                 $s = @($a.line.start); $e = @($a.line.end)
                 $dx = [double]$e[0] - [double]$s[0]; $dy = [double]$e[1] - [double]$s[1]; $length = [Math]::Sqrt($dx * $dx + $dy * $dy)
@@ -765,6 +770,26 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             if ($State.Faults.ContainsKey('ElevationMarkerFixed')) { $x = 100000.0; $y = 1500.0 }
             $marker = [ordered]@{ unique_id = $markerUid; point = @(($x + 100), ($y + 50)); point_source = 'plan_box'; box_min = @(($x - 500), ($y - 600)); box_max = @(($x + 700), ($y + 700)) }
             [ordered]@{ elevation = [ordered]@{ level_unique_id = $a.level; plan_view_unique_id = (Get-FakeCached $State 'plan_view' { New-FakeUniqueId $State })[0]; marker = $marker; views = $rows } }
+        }
+        # P9-15: the source by UniqueId, name or kind: name; only a 3D view refuses a mode (as_dependent), as in Revit's menu.
+        'view.duplicate' {
+            $kinds = @{ FloorPlan = 'floor_plan'; CeilingPlan = 'ceiling_plan'; Section = 'section'; Elevation = 'elevation'; ThreeD = '3d' }
+            $reference = [string]$a.view
+            $hit = @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and ($_.UniqueId -eq $reference -or $_['Title'] -ceq $reference -or "$($kinds[[string]$_['ViewType']]): $($_['Title'])" -ceq $reference) })
+            if ($hit.Count -ne 1) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.view' $reference) }
+            $source = $hit[0]; $mode = [string]$a.mode; $viewType = [string]$source['ViewType']
+            if ($viewType -eq 'ThreeD' -and $mode -eq 'as_dependent' -and !$State.Faults.ContainsKey('DuplicateModeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'view_duplicate_mode_not_allowed' 'args.mode' "Revit does not allow as_dependent for 3d: $($source['Title']); it allows duplicate, with_detailing") }
+            $name = Get-FakeArg $a 'name'
+            if ($name -and @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and $_['ViewType'] -eq $viewType } | ForEach-Object { [string]$_['Title'] }) -contains [string]$name) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' 'args.name' "a view or view template named '$name' (ignoring case) already exists") }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            if (!$name -or $State.Faults.ContainsKey('DuplicateNamesIgnored')) { $name = "$($source['Title']) Copy $uid" }
+            $annotations = @($State.Elements.Values | Where-Object { $_.Category -in 'dimension', 'tag' -and $_['View'] -eq $source.UniqueId })
+            $copied = 0
+            if (($mode -eq 'with_detailing' -and !$State.Faults.ContainsKey('DuplicateAnnotationsLost')) -or $State.Faults.ContainsKey('DuplicateAnnotationsKept')) { $copied = $annotations.Count }
+            $primary = if (($mode -eq 'as_dependent' -and !$State.Faults.ContainsKey('DuplicateNotDependent')) -or $State.Faults.ContainsKey('DuplicateAlwaysDependent')) { $source.UniqueId } else { $null }
+            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $source['ViewFamilyType']; ViewLevel = $source['ViewLevel'] }
+            if ($State.Faults.ContainsKey('DuplicateAlwaysPlan')) { $viewType = 'FloorPlan' }
+            [ordered]@{ view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $source['ViewFamilyType']; scale = 100; view_template_unique_id = $null; level_unique_id = $source['ViewLevel']; source_view_unique_id = $source.UniqueId; primary_view_unique_id = $primary; annotations = $copied; source_annotations = $annotations.Count } }
         }
         # --- snapshot and element queries ---
         'query.snapshot' { Get-FakeSnapshot $State }
@@ -848,7 +873,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $face = Get-FakeArg $a 'wall_face'
             if ($first.Category -eq 'wall' -and $second.Category -eq 'wall') { if ($face -eq 'interior') { $value -= 200 } else { $value += 200 } }
             $uid = New-FakeUniqueId $State; $created = @($uid)
-            Add-FakeElement $State $uid 'dimension' @{ References = @([string]$a.first_uid, [string]$a.second_uid) }
+            Add-FakeElement $State $uid 'dimension' @{ References = @([string]$a.first_uid, [string]$a.second_uid); View = [string]$a.view_uid }
             [ordered]@{ dimension = [ordered]@{ unique_id = $uid; view_unique_id = $a.view_uid; reference_unique_ids = @($a.first_uid, $a.second_uid); value_mm = $value; direction = @(1, 0) } }
         }
         'tag.create' {
@@ -858,7 +883,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $orientation = Get-FakeArg $a 'orientation'
             if (!$orientation) { $orientation = 'horizontal' }
             $uid = New-FakeUniqueId $State; $created = @($uid)
-            Add-FakeElement $State $uid 'tag' @{ References = @([string]$a.element_uid) }
+            Add-FakeElement $State $uid 'tag' @{ References = @([string]$a.element_uid); View = [string]$a.view_uid }
             [ordered]@{ tag = [ordered]@{ unique_id = $uid; view_unique_id = $a.view_uid; tagged_unique_ids = @($a.element_uid); has_leader = [bool](Get-FakeArg $a 'leader'); orientation = $orientation; head = $head; orphaned = $false } }
         }
         'schedule.create' {

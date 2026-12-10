@@ -279,6 +279,11 @@ try
     var boundElevation = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("view.create_elevation", elevationArgs.DeepClone()))).Envelope;
     Check(boundElevation.Args is ViewElevationCreateArgs { Options.Scale: 50, Sides: [{ Looking: "south", Name: "Fachada norte" }, { Looking: "east", Name: null }] } && Admit(boundElevation, Facts()) is null
         && Admit(RevitCommandProtocol.Parse(Envelope("view.create_elevation", elevationArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds view.create_elevation on an enabled copy and refuses it on a production document");
+    // P9-15: the executor re-binds a view duplicate as a write under the same copies-only admission.
+    var duplicateArgs = new JsonObject { ["view"] = "floor_plan: Level 1", ["mode"] = "as_dependent", ["name"] = "Sector A" };
+    var boundDuplicate = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("view.duplicate", duplicateArgs.DeepClone()))).Envelope;
+    Check(boundDuplicate.Args is ViewDuplicateArgs { View: "floor_plan: Level 1", Mode: "as_dependent", Name: "Sector A" } && Admit(boundDuplicate, Facts()) is null
+        && Admit(RevitCommandProtocol.Parse(Envelope("view.duplicate", duplicateArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds view.duplicate on an enabled copy and refuses it on a production document");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 
