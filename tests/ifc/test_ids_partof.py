@@ -50,7 +50,7 @@ class Reporting(unittest.TestCase):
                 return next((line for line in lines if not line.startswith(' ') and 'Error' in line), lines[-1])[:200]
             lines = [f'{str(test)[:240]}: {why(trace)}' for test, trace in found[:6]]
             text = f'{len(found)} failed%0A' + '%0A'.join(line.replace('%', '%25') for line in lines)
-            print(f'\n::error title=P10-127 {type(self).__name__}.{self._testMethodName}::{text}', flush=True)
+            print(f'\n::error title=IDS {type(self).__name__}.{self._testMethodName}::{text}', flush=True)
         return result
 
 

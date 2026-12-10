@@ -1,7 +1,7 @@
 """Deterministic checker for a documented subset of buildingSMART IDS 1.0.
 
 Supported: entity (name, predefinedType; one per applicability), attribute,
-property (propertySet, baseName, value, dataType), classification (value,
+property (propertySet, baseName, value, dataType; property and quantity sets), classification (value,
 system), material (value) and partOf (relation, parent entity) facets; ids:simpleValue, xs:enumeration, xs:pattern,
 numeric bounds and text length restrictions on xs:string or numeric bases; SI
 unit conversion for length/area/volume properties; specification cardinality required/optional/prohibited and facet
@@ -116,6 +116,14 @@ def _whole(actual):
     return nearest if abs(actual - nearest) <= 1e-6 else None
 
 
+def _exactly(literal, actual):
+    """Whether a numeric literal, whole or real (42, 42.0, 4.2e1), is exactly the integer `actual`."""
+    try:
+        return Decimal(literal) == actual
+    except InvalidOperation:  # exponent beyond what Decimal can represent
+        return float(literal) == actual
+
+
 _BOUNDS = {'minInclusive': '>=', 'minExclusive': '>', 'maxInclusive': '<=', 'maxExclusive': '<'}
 _LENGTHS = ('length', 'minLength', 'maxLength')
 _LENGTH_LITERAL = re.compile(r'\+?[0-9]+|-0+')
@@ -179,9 +187,10 @@ class Restriction:
             return any(_num_equal(n, actual) for n in self._numbers)
         if self.base == 'xs:string':
             return isinstance(actual, str) and actual in self.values
-        # simpleValue: numeric literal compares numerically with numeric values, otherwise exact text.
+        # simpleValue: a numeric literal compares exactly with integers and within the tolerance with reals, otherwise exact text.
         if _is_number(actual):
-            return any(_NUMBER.fullmatch(v) is not None and _num_equal(float(v), actual) for v in self.values)
+            return any(_NUMBER.fullmatch(v) is not None and (_exactly(v, actual) if isinstance(actual, int) else _num_equal(float(v), actual))
+                       for v in self.values)
         return actual in self.values
 
     def describe(self):
@@ -515,7 +524,7 @@ def _parse_facet(element, in_requirements):
     if kind == 'entity':
         parts['name'] = Restriction(parts['name'].kind, [v.upper() for v in parts['name'].values])
     data_type = element.get('dataType')
-    return Facet(kind, cardinality, parts, data_type.upper() if data_type else None)
+    return Facet(kind, cardinality, parts, None if data_type is None else data_type.upper())
 
 
 def _occurs(element):
@@ -639,28 +648,77 @@ _SCALED_MEASURES = {
 }
 _UNITLESS = {'IFCREAL', 'IFCINTEGER', 'IFCNUMERICMEASURE', 'IFCCOUNTMEASURE', 'IFCRATIOMEASURE', 'IFCPOSITIVERATIOMEASURE',
              'IFCNORMALISEDRATIOMEASURE', 'IFCPARAMETERVALUE', 'IFCMONETARYMEASURE', 'IFCPOSITIVEINTEGER'}
+# Measures that no mass unit enters, so a project in grams leaves them alone; a measure not listed is taken to hold mass.
+# Ratios to mass (heating value, specific heat, dose, vapour permeability) are left out on purpose.
+_MASS_FREE = {
+    'IFCPLANEANGLEMEASURE', 'IFCPOSITIVEPLANEANGLEMEASURE', 'IFCSOLIDANGLEMEASURE', 'IFCTIMEMEASURE', 'IFCTHERMODYNAMICTEMPERATUREMEASURE',
+    'IFCELECTRICCURRENTMEASURE', 'IFCELECTRICCHARGEMEASURE', 'IFCLUMINOUSINTENSITYMEASURE', 'IFCLUMINOUSFLUXMEASURE', 'IFCILLUMINANCEMEASURE',
+    'IFCAMOUNTOFSUBSTANCEMEASURE', 'IFCRADIOACTIVITYMEASURE', 'IFCFREQUENCYMEASURE', 'IFCROTATIONALFREQUENCYMEASURE', 'IFCLINEARVELOCITYMEASURE',
+    'IFCANGULARVELOCITYMEASURE', 'IFCACCELERATIONMEASURE', 'IFCVOLUMETRICFLOWRATEMEASURE', 'IFCKINEMATICVISCOSITYMEASURE', 'IFCMOISTUREDIFFUSIVITYMEASURE',
+    'IFCINTEGERCOUNTRATEMEASURE', 'IFCCURVATUREMEASURE', 'IFCMOMENTOFINERTIAMEASURE', 'IFCSECTIONMODULUSMEASURE', 'IFCWARPINGCONSTANTMEASURE',
+    'IFCTEMPERATUREGRADIENTMEASURE', 'IFCTEMPERATURERATEOFCHANGEMEASURE', 'IFCTHERMALEXPANSIONCOEFFICIENTMEASURE', 'IFCPHMEASURE',
+}
+
+
+def _may_hold_mass(kind):
+    return kind.endswith('MEASURE') and kind not in _SCALED_MEASURES and kind not in _UNITLESS and kind not in _MASS_FREE
+
+
+# IfcPhysicalSimpleQuantity -> (attribute with its value, measure type of that attribute, type of a unit of its own)
+_QUANTITIES = {
+    'IfcQuantityLength': ('LengthValue', 'IfcLengthMeasure', 'LENGTHUNIT'),
+    'IfcQuantityArea': ('AreaValue', 'IfcAreaMeasure', 'AREAUNIT'),
+    'IfcQuantityVolume': ('VolumeValue', 'IfcVolumeMeasure', 'VOLUMEUNIT'),
+    'IfcQuantityCount': ('CountValue', 'IfcCountMeasure', None),
+    'IfcQuantityWeight': ('WeightValue', 'IfcMassMeasure', 'MASSUNIT'),
+    'IfcQuantityTime': ('TimeValue', 'IfcTimeMeasure', 'TIMEUNIT'),
+}
+
+
+class _QuantityValue:
+    """The value of a simple quantity in the form of a property's NominalValue: a number that knows its measure type."""
+
+    def __init__(self, quantity):
+        attribute, self._measure, self.unit_type = _QUANTITIES[quantity.is_a()]
+        self.wrappedValue = _attr(quantity, attribute)
+        self.unit = _attr(quantity, 'Unit')
+
+    def is_a(self):
+        return self._measure
+
+
+def _project_units(model):
+    for project in model.by_type('IfcProject'):
+        assignment = _attr(project, 'UnitsInContext')
+        return list(_attr(assignment, 'Units') or ()) if assignment is not None else []
+    return []
 
 
 class _Units:
     """IDS 1.0 compares numeric measures in SI units; convert or fail closed."""
 
-    def __init__(self, model):
-        units = []
-        for project in model.by_type('IfcProject'):
-            assignment = _attr(project, 'UnitsInContext')
-            units = list(_attr(assignment, 'Units') or ()) if assignment is not None else []
-            break
+    def __init__(self, units):
         self.units = units
-        self.si_base = all(self._is_si_base(u) for u in units)
+        self.si_base = all(self._is_si_base(u) for u in units)  # apart from grams, which only concern measures that hold mass
+        self.kilograms = not any(self._in_grams(u) for u in units)
 
     @staticmethod
     def _is_si_base(unit):
         if unit.is_a('IfcSIUnit'):
-            prefix = _attr(unit, 'Prefix')
-            return prefix is None or (prefix == 'KILO' and _attr(unit, 'Name') == 'GRAM')
+            return _attr(unit, 'Prefix') is None or _attr(unit, 'Name') == 'GRAM'
         if unit.is_a('IfcDerivedUnit'):
             return all(_Units._is_si_base(e.Unit) for e in _attr(unit, 'Elements') or ())
         return unit.is_a('IfcMonetaryUnit')
+
+    @staticmethod
+    def _in_grams(unit):
+        """Whether a unit is, or is derived from, any gram but the kilogram, the SI unit of mass."""
+        if unit.is_a('IfcDerivedUnit'):
+            return any(_Units._in_grams(e.Unit) for e in _attr(unit, 'Elements') or ())
+        return unit.is_a('IfcSIUnit') and _attr(unit, 'Name') == 'GRAM' and _attr(unit, 'Prefix') != 'KILO'
+
+    def _in_plain_metres(self):
+        return any(u.is_a('IfcSIUnit') and _attr(u, 'Name') == 'METRE' and _attr(u, 'Prefix') is None for u in self.units)
 
     def _scale(self, unit_type, base_name, power, label):
         for unit in self.units:
@@ -669,21 +727,34 @@ class _Units:
             if unit.is_a('IfcSIUnit') and _attr(unit, 'Name') == base_name:
                 return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} cannot be converted to SI')
+        if self.units and not self._in_plain_metres():
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the project assigns units but no {unit_type}, and its length unit is not the metre')
         return 1.0
+
+    def quantity_value(self, quantity, label):
+        """As property_value, in the quantity's own unit when it has one (a count has none to convert)."""
+        if quantity.unit is None or quantity.unit_type is None:
+            return self.property_value(quantity, label)
+        if _attr(quantity.unit, 'UnitType') != quantity.unit_type:
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the unit of the quantity is not a {quantity.unit_type}')
+        return _Units([quantity.unit]).property_value(quantity, label)
 
     def property_value(self, nominal, label):
         raw = getattr(nominal, 'wrappedValue', None)
         if not _is_number(raw) or not hasattr(nominal, 'is_a'):
             return nominal
         kind = nominal.is_a().upper()
+        if kind == 'IFCCOUNTMEASURE' and isinstance(raw, float) and raw.is_integer() and abs(raw) < 2 ** 53:
+            return int(raw)  # a NUMBER before IFC4X3, so whole counts are stored as reals there
         if kind in _SCALED_MEASURES:
             return raw * self._scale(*_SCALED_MEASURES[kind], label)
-        if kind in _UNITLESS or not kind.endswith('MEASURE') or self.si_base:
+        if kind in _UNITLESS or not kind.endswith('MEASURE') or (self.si_base and (self.kilograms or not _may_hold_mass(kind))):
             return raw
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} compared in a model whose units are not SI base units')
 
-    def attribute_value(self, raw, label):
-        if isinstance(raw, float) and not self.si_base:
+    def attribute_value(self, raw, kind, label):
+        """`kind` gives the declared type of the attribute; it is only asked for when the project has grams."""
+        if isinstance(raw, float) and not (self.si_base and (self.kilograms or not _may_hold_mass(kind()))):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: numeric attribute compared in a model whose units are not SI base units')
         return raw
 
@@ -702,23 +773,52 @@ def _property_sets(element):
                 yield definition
 
 
+def _quantity_names(quantity):
+    """The name of a quantity and, for an IfcPhysicalComplexQuantity, of everything it holds."""
+    pending, seen = [quantity], set()
+    while pending:
+        item = pending.pop()
+        if item.id() not in seen:
+            seen.add(item.id())
+            yield item.Name
+            pending += _attr(item, 'HasQuantities') or ()
+
+
+def _quantities(definition, name_rule):
+    """Yield (name, value) for the quantities of an IfcElementQuantity whose name matches."""
+    for quantity in _attr(definition, 'Quantities') or ():
+        if not any(name_rule.matches(name) for name in _quantity_names(quantity)):
+            continue
+        if quantity.is_a() not in _QUANTITIES:
+            raise IdsError('IFC_UNSUPPORTED_PROPERTY_KIND', f'{quantity.is_a()} {definition.Name}.{quantity.Name} matched; only {list(_QUANTITIES)} are supported')
+        yield quantity.Name, _QuantityValue(quantity)
+
+
+def _single_values(definition, name_rule):
+    """Yield (name, value) for the properties of an IfcPropertySet whose name matches."""
+    for prop in definition.HasProperties or ():
+        if not name_rule.matches(prop.Name):
+            continue
+        if not prop.is_a('IfcPropertySingleValue'):
+            raise IdsError('IFC_UNSUPPORTED_PROPERTY_KIND', f'{prop.is_a()} {definition.Name}.{prop.Name} matched; only IfcPropertySingleValue is supported')
+        yield prop.Name, prop.NominalValue
+
+
 def _properties(element, facet):
-    """Return {(pset, name): nominal value entity} for names matching the facet."""
+    """Return {(reader, set, name): value} for the properties and quantities whose names match the facet."""
     found = {}
     for definition in _property_sets(element):
-        pset_name = _attr(definition, 'Name')
-        if not facet.parts['propertySet'].matches(pset_name):
+        set_name = _attr(definition, 'Name')
+        if not facet.parts['propertySet'].matches(set_name):
             continue
         if definition.is_a('IfcElementQuantity'):
-            raise IdsError('IFC_UNSUPPORTED_PROPERTY_KIND', f'quantity set {pset_name!r} matched; quantities are not supported')
-        if not definition.is_a('IfcPropertySet'):
-            raise IdsError('IFC_UNSUPPORTED_PROPERTY_KIND', f'{definition.is_a()} {pset_name!r} matched; only IfcPropertySet is supported')
-        for prop in definition.HasProperties or ():
-            if not facet.parts['baseName'].matches(prop.Name):
-                continue
-            if not prop.is_a('IfcPropertySingleValue'):
-                raise IdsError('IFC_UNSUPPORTED_PROPERTY_KIND', f'{prop.is_a()} {pset_name}.{prop.Name} matched; only IfcPropertySingleValue is supported')
-            found[(pset_name, prop.Name)] = prop.NominalValue
+            read = _quantities
+        elif definition.is_a('IfcPropertySet'):
+            read = _single_values
+        else:
+            raise IdsError('IFC_UNSUPPORTED_PROPERTY_KIND', f'{definition.is_a()} {set_name!r} matched; only IfcPropertySet and IfcElementQuantity are supported')
+        for name, value in read(definition, facet.parts['baseName']):
+            found[(read, set_name, name)] = value  # a property and a quantity of one name do not replace each other
     return {k: v for k, v in found.items() if _normalise(v) is not None}
 
 
@@ -830,20 +930,57 @@ class _Wholes:
         return self._ancestors[key]
 
 
-def _check_parent_names(model, facet):
-    """Refuse parent entities that can never be found: a prohibition on them would pass without checking anything."""
+def _declaration(schema_name, name):
+    """What an IFC schema declares under `name` (an entity, a defined type, ...), or None."""
     import ifcopenshell
-    schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(getattr(model, 'schema_identifier', model.schema))
-    for name in facet.parts['name'].values:
-        try:
-            declaration = schema.declaration_by_name(name)
-        except Exception:  # as in _candidates
-            declaration = None
-        entity = declaration.as_entity() if declaration else None  # None for a type such as IfcLabel
-        if not entity:
-            raise IdsError('IDS_UNKNOWN_ENTITY', f'{name} is not an entity of schema {model.schema}')
-        if entity.is_abstract():
-            raise IdsError('IDS_UNSUPPORTED_FACET', f'<partOf> {name} is abstract and subtypes are not matched')
+    schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(schema_name)
+    try:
+        return schema.declaration_by_name(name)
+    except Exception:  # ifcopenshell signals unknown names with varying types
+        return None
+
+
+def _entity(schema_name, name):
+    declaration = _declaration(schema_name, name)
+    return declaration.as_entity() or None if declaration else None  # None for a type such as IfcLabel
+
+
+def _defined_type(schema_name, name):
+    declaration = _declaration(schema_name, name)
+    return declaration.as_type_declaration() or None if declaration else None  # None for entities, enumerations and selects
+
+
+def _schema_name(model):
+    return getattr(model, 'schema_identifier', model.schema)
+
+
+def _attribute_type(model, element, name):
+    """The declared type of an attribute in upper case, or '' when it is a plain number such as REAL."""
+    for attribute in _entity(_schema_name(model), element.is_a()).all_attributes():
+        if attribute.name() == name:
+            named = attribute.type_of_attribute().as_named_type()
+            return named.declared_type().name().upper() if named else ''
+    return 'UNKNOWN MEASURE'
+
+
+def _check_names(model, spec):
+    """Refuse entity names and data types that can never be found: a prohibited or optional rule on them would pass without
+    checking anything. One that only another listed IFC version has is fine: the file cannot hold any, so finding none is exact."""
+    others = [v for v in spec.ifc_versions if v != normalise_schema(model.schema)]
+
+    def declared(find, name, code, what):
+        own = find(_schema_name(model), name)
+        found = [own] if own else [d for d in (find(v, name) for v in others) if d]
+        if not found:
+            raise IdsError(code, f'{name or repr(name)} is not {what} of schema {model.schema}' + (f' nor of {others}' if others else ''))
+        return found
+
+    for facet in spec.applicability + spec.requirements:
+        for name in facet.parts['name'].values if facet.kind in ('entity', 'partOf') else ():
+            if all(e.is_abstract() for e in declared(_entity, name, 'IDS_UNKNOWN_ENTITY', 'an entity')):
+                raise IdsError('IDS_UNSUPPORTED_FACET', f'<{facet.kind}> {name} is abstract and subtypes are not matched')
+        if facet.data_type is not None:
+            declared(_defined_type, facet.data_type, 'IDS_UNKNOWN_DATA_TYPE', 'a defined type')
 
 
 def _is_parent(facet, whole):
@@ -856,21 +993,26 @@ def _is_parent(facet, whole):
     return facet.parts['predefinedType'].matches(_predefined_type(whole))
 
 
-def _evaluate(facet, element, units, wholes):
-    """Return (present, satisfied, description) for one facet on one element."""
+def _evaluate(facet, element, model, units, wholes, prohibited):
+    """Return (present, satisfied, description) for one facet on one element.
+
+    Of several matching properties or attributes all must satisfy the facet, but one is enough to break a prohibition."""
     parts = facet.parts
+    enough = any if prohibited else all
     if facet.kind == 'entity':
         name_ok = parts['name'].matches(element.is_a().upper())
         type_ok = 'predefinedType' not in parts or parts['predefinedType'].matches(_predefined_type(element))
         text = f"entity {parts['name'].describe()}" + (f" with predefinedType {parts['predefinedType'].describe()}" if 'predefinedType' in parts else '')
         return True, name_ok and type_ok, text
     if facet.kind == 'attribute':
-        raw = [_attr(element, n) for n in parts['name'].values]
-        present = [v for v in raw if v is not None and v != '' and v != ()]
+        raw = [(n, _attr(element, n)) for n in parts['name'].values]
+        present = [(n, v) for n, v in raw if v is not None and v != '' and v != ()]
         text = f"attribute {parts['name'].describe()}" + (f" = {parts['value'].describe()}" if 'value' in parts else '')
         if not present:
             return False, False, text
-        ok = all('value' not in parts or parts['value'].matches(units.attribute_value(v, text)) for v in present)
+        # Lists, not generators: every value is converted, so one that cannot be is always refused.
+        ok = enough(['value' not in parts or parts['value'].matches(units.attribute_value(v, lambda: _attribute_type(model, element, n), text))
+                     for n, v in present])
         return True, ok, text
     if facet.kind == 'property':
         found = _properties(element, facet)
@@ -881,13 +1023,14 @@ def _evaluate(facet, element, units, wholes):
             text += f' ({facet.data_type})'
         if not found:
             return False, False, text
-        ok = True
+        results = []
         for nominal in found.values():
-            if facet.data_type and (not hasattr(nominal, 'is_a') or nominal.is_a().upper() != facet.data_type):
-                ok = False
-            if 'value' in parts and not parts['value'].matches(units.property_value(nominal, text)):
-                ok = False
-        return True, ok, text
+            ok = not facet.data_type or (hasattr(nominal, 'is_a') and nominal.is_a().upper() == facet.data_type)
+            if 'value' in parts:
+                convert = units.quantity_value if isinstance(nominal, _QuantityValue) else units.property_value
+                ok = parts['value'].matches(convert(nominal, text)) and ok
+            results.append(ok)
+        return True, enough(results), text
     if facet.kind == 'material':
         materials = _materials(element)
         text = 'material' + (f" {parts['value'].describe()}" if 'value' in parts else '')
@@ -910,8 +1053,8 @@ def _evaluate(facet, element, units, wholes):
     return True, ok, text
 
 
-def _requirement_failure(facet, element, units, wholes):
-    present, satisfied, text = _evaluate(facet, element, units, wholes)
+def _requirement_failure(facet, element, model, units, wholes):
+    present, satisfied, text = _evaluate(facet, element, model, units, wholes, facet.cardinality == 'prohibited')
     if facet.cardinality == 'required' and not satisfied:
         return f'required {text} ' + ('not satisfied' if present else 'missing')
     if facet.cardinality == 'prohibited' and satisfied:
@@ -925,12 +1068,9 @@ def _candidates(model, facets):
     entity = next(f for f in facets if f.kind == 'entity')
     found = {}
     for name in entity.parts['name'].values:
-        try:
-            items = model.by_type(name, include_subtypes=False)
-        except Exception:  # ifcopenshell signals unknown schema entities with varying types
-            raise IdsError('IDS_UNKNOWN_ENTITY', f'{name} is not an entity of schema {model.schema}') from None
-        for item in items:
-            found[item.id()] = item
+        if _entity(_schema_name(model), name):  # otherwise a class of another listed version, see _check_names
+            for item in model.by_type(name, include_subtypes=False):
+                found[item.id()] = item
     return [found[k] for k in sorted(found)]
 
 
@@ -941,7 +1081,7 @@ def _failure(element, reason):
 def evaluate(document, model):
     """Evaluate a parsed IdsDocument against an open ifcopenshell model."""
     schema = normalise_schema(model.schema)
-    units = _Units(model)
+    units = _Units(_project_units(model))
     wholes = _Wholes(model)
     results = []
     for spec in document.specifications:
@@ -951,11 +1091,9 @@ def evaluate(document, model):
         if not any(v.upper() == schema for v in spec.ifc_versions):
             entry.update(status='skipped', reason=f'ifcVersion {spec.ifc_versions} does not include {schema}')
             continue
-        for facet in spec.applicability + spec.requirements:
-            if facet.kind == 'partOf':
-                _check_parent_names(model, facet)
+        _check_names(model, spec)
         applicable = [e for e in _candidates(model, spec.applicability)
-                      if all(_evaluate(f, e, units, wholes)[1] for f in spec.applicability)]
+                      if all(_evaluate(f, e, model, units, wholes, spec.cardinality == 'prohibited')[1] for f in spec.applicability)]
         entry['applicable_count'] = len(applicable)
         failures = []
         if spec.cardinality == 'prohibited':
@@ -963,7 +1101,7 @@ def evaluate(document, model):
         else:
             for element in applicable:
                 for facet in spec.requirements:
-                    reason = _requirement_failure(facet, element, units, wholes)
+                    reason = _requirement_failure(facet, element, model, units, wholes)
                     if reason:
                         failures.append(_failure(element, reason))
             if spec.cardinality == 'required' and not applicable:
