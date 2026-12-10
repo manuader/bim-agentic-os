@@ -3424,3 +3424,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay418
 - 2026-12-10T20:52:49Z lock taken (session_014pxpsTEvxS9KQVe9RELUF2; was FREE, relay417 released 2026-12-10T20:34:35Z).
+- 2026-12-10T20:53:37Z picked P9-16 (phase 9), P8-16 (phase 8) and P6-96 (phase 6, new product row: the DXF reader drops classic POLYLINE/VERTEX entities whole, the only polylines of R12 files; phase 6 was last touched by relay410 and its ready rows only retouch tests). P10-130 stays ready for the next relay. OWNER.md still has no answer to the relay412 question. Disjoint files. Heartbeat loop running.
