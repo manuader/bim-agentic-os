@@ -23,6 +23,10 @@
 # sha256, PdfModelChanged a changed model, PdfElsewhere writes next to the document, PdfViewsSwapped lists views reversed,
 # PdfReportsUnsaved always reports unsaved changes before the export, PdfDirtiesDocument leaves unsaved changes: refused as
 # the add-in does, so only when there were none before (writes set them, save_copy and save_as clear them);
+# P9-14: view.create_elevation; NoElevationTypes lists no elevation view type, ElevationSideMismatch refuses a side that
+# looks another way as the add-in does, ElevationSidesSwapped reads north and south back swapped, ElevationMarkerFixed
+# reads every marker at (100000,1500), ElevationScaleIgnored every scale as 100, ElevationNamesIgnored keeps Revit's names,
+# ElevationTypeOff another type;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -365,6 +369,10 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
             $references = @($Arguments.views | ForEach-Object { [string]$_ })
             for ($i = 1; $i -lt $references.Count; $i++) { if (@($references[0..($i - 1)]) -ccontains $references[$i]) { return New-FakeFailure 'args_invalid' "args.views[$i]" "$($references[$i]) is listed twice" } }
         }
+        'view.create_elevation' {
+            $looking = @($Arguments.sides | ForEach-Object { [string]$_.looking })
+            for ($i = 1; $i -lt $looking.Count; $i++) { if (@($looking[0..($i - 1)]) -ccontains $looking[$i]) { return New-FakeFailure 'args_invalid' "args.sides[$i].looking" "$($looking[$i]) is given twice; a marker has one side per direction" } }
+        }
         'shaft.create' {
             if ([string]$Arguments.base_level -ceq [string]$Arguments.top_level) { return New-FakeFailure 'levels_not_distinct' 'args.top_level' 'base_level and top_level must name different levels' }
         }
@@ -692,7 +700,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         # --- views ---
         'query.view_family_types' {
             $names = @{ floor_plan = 'FloorPlan'; ceiling_plan = 'CeilingPlan'; section = 'Section'; three_d = 'ThreeDimensional' }
-            $rows = Get-FakeCached $State 'view_family_types' { foreach ($family in 'FloorPlan', 'CeilingPlan', 'Section', 'ThreeDimensional') { [ordered]@{ name = "Fake $family"; unique_id = (New-FakeUniqueId $State); view_family = $family; is_default = $true } } }
+            $rows = Get-FakeCached $State 'view_family_types' { foreach ($family in @('FloorPlan', 'CeilingPlan', 'Section', 'ThreeDimensional') + @(if (!$State.Faults.ContainsKey('NoElevationTypes')) { 'Elevation' })) { [ordered]@{ name = "Fake $family"; unique_id = (New-FakeUniqueId $State); view_family = $family; is_default = $true } } }
             $family = Get-FakeArg $a 'family'
             $wanted = if ($null -ne $family) { $names[[string]$family] } else { $null }
             [ordered]@{ view_family_types = @($rows | Where-Object { $null -eq $wanted -or $_.view_family -eq $wanted }) }
@@ -720,6 +728,43 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 $view['three_d'] = [ordered]@{ perspective = $false; section_box_active = ($null -ne $box); section_box = $sectionBox; forward_direction = @(-0.5774, 0.5774, -0.5774); up_direction = @(-0.4082, 0.4082, 0.8165) }
             }
             [ordered]@{ view = $view }
+        }
+        # P9-14: the marker is reported by its box in the plan, not centred on the point (its arrows make it asymmetric).
+        'view.create_elevation' {
+            $toward = @{ north = @(0, -1, 0); east = @(-1, 0, 0); south = @(0, 1, 0); west = @(1, 0, 0) }
+            $opposite = @{ north = 'south'; south = 'north'; east = 'west'; west = 'east' }
+            $sides = @($a.sides)
+            $titles = @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and $_['ViewType'] -eq 'Elevation' } | ForEach-Object { [string]$_['Title'] })
+            for ($i = 0; $i -lt $sides.Count; $i++) {
+                $name = Get-FakeArg $sides[$i] 'name'
+                if ($name -and $titles -contains [string]$name) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' "args.sides[$i].name" "a view or view template named '$name' (ignoring case) already exists") }
+            }
+            if ($State.Faults.ContainsKey('ElevationSideMismatch')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'elevation_side_mismatch' 'args.sides[0].looking' "the marker looks $($opposite[[string]$sides[0].looking]), not $($sides[0].looking); nothing was created") }
+            $type = Get-FakeArg $a 'type'
+            if (!$type) {
+                $listed = @($State.Cache['view_family_types'] | Where-Object { $_.view_family -eq 'Elevation' })
+                if (!$listed.Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' 'the document has no Elevation view family type') }
+                $type = $listed[0].unique_id
+            }
+            if ($State.Faults.ContainsKey('ElevationTypeOff')) { $type = New-FakeUniqueId $State }
+            $scale = Get-FakeArg $a 'scale'
+            if ($null -eq $scale -or $State.Faults.ContainsKey('ElevationScaleIgnored')) { $scale = 100 }
+            $markerUid = New-FakeUniqueId $State
+            $rows = @(foreach ($side in $sides) {
+                $uid = New-FakeUniqueId $State; $created += $uid
+                $name = Get-FakeArg $side 'name'
+                if (!$name -or $State.Faults.ContainsKey('ElevationNamesIgnored')) { $name = "Elevation $uid" }
+                $looking = [string]$side.looking
+                if ($State.Faults.ContainsKey('ElevationSidesSwapped') -and $looking -in 'north', 'south') { $looking = $opposite[$looking] }
+                Add-FakeElement $State $uid 'view' @{ ViewType = 'Elevation'; Title = $name }
+                [ordered]@{ unique_id = $uid; name = $name; view_type = 'Elevation'; type_unique_id = $type; scale = $scale; view_template_unique_id = $null; level_unique_id = $null; looking = $looking; view_direction = $toward[$looking]; up_direction = @(0, 0, 1) }
+            })
+            $created += $markerUid
+            Add-FakeElement $State $markerUid 'elevation_marker' @{}
+            $x = [double]$a.point[0]; $y = [double]$a.point[1]
+            if ($State.Faults.ContainsKey('ElevationMarkerFixed')) { $x = 100000.0; $y = 1500.0 }
+            $marker = [ordered]@{ unique_id = $markerUid; point = @(($x + 100), ($y + 50)); point_source = 'plan_box'; box_min = @(($x - 500), ($y - 600)); box_max = @(($x + 700), ($y + 700)) }
+            [ordered]@{ elevation = [ordered]@{ level_unique_id = $a.level; plan_view_unique_id = (Get-FakeCached $State 'plan_view' { New-FakeUniqueId $State })[0]; marker = $marker; views = $rows } }
         }
         # --- snapshot and element queries ---
         'query.snapshot' { Get-FakeSnapshot $State }
@@ -848,7 +893,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         }
         # --- P9-12 PDF export ---
         'view.export_pdf' {
-            $kinds = @{ FloorPlan = 'floor_plan'; CeilingPlan = 'ceiling_plan'; Section = 'section'; ThreeD = '3d' }
+            $kinds = @{ FloorPlan = 'floor_plan'; CeilingPlan = 'ceiling_plan'; Section = 'section'; Elevation = 'elevation'; ThreeD = '3d' }
             $rows = [Collections.Generic.List[object]]::new()
             $references = @($a.views | ForEach-Object { [string]$_ })
             for ($i = 0; $i -lt $references.Count; $i++) {
