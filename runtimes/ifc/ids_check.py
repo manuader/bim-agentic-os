@@ -12,7 +12,7 @@ Usage: python ids_check.py SPEC.ids MODEL.ifc [--output report.json]
 Exit codes: 0 pass, 1 fail, 2 invalid/unsupported IDS or unreadable IFC.
 """
 import argparse
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import math
@@ -105,7 +105,16 @@ def _is_number(actual):
 
 
 def _num_equal(expected, actual):
-    return abs(float(actual) - expected) <= 1e-6 * max(1.0, abs(expected))
+    # An overflowed literal is infinite and would otherwise equal every number.
+    return math.isfinite(expected) and abs(float(actual) - expected) <= 1e-6 * max(1.0, abs(expected))
+
+
+def _whole(actual):
+    """Return the whole number `actual` stands for, or None; unit conversion leaves noise such as 15.000000000000002."""
+    if isinstance(actual, int):
+        return actual
+    nearest = round(actual)
+    return nearest if abs(actual - nearest) <= 1e-6 else None
 
 
 _BOUNDS = {'minInclusive': '>=', 'minExclusive': '>', 'maxInclusive': '<=', 'maxExclusive': '<'}
@@ -158,8 +167,10 @@ class Restriction:
         if self.base in NUMERIC_BASES:
             if not _is_number(actual):
                 return False
-            if self.base == 'xs:integer' and float(actual) != int(actual):
-                return False
+            if self.base == 'xs:integer':
+                actual = _whole(actual)
+                if actual is None:
+                    return False
             if self.kind == 'bounds':
                 return all(_within(name, bound, actual) for name, bound in self._limits.items())
             return any(_num_equal(n, actual) for n in self._numbers)
@@ -297,19 +308,21 @@ def _parse_bounds(facets, base):
     bad = [v for v in literals.values() if _LITERAL[base].fullmatch(v) is None or not math.isfinite(float(v))]
     if bad:
         raise IdsError('IDS_INVALID', f'{bad} are not finite {base} literals')
-    exact = {name: Decimal(v) for name, v in literals.items()}
+    try:
+        exact = {name: Decimal(v) for name, v in literals.items()}
+    except InvalidOperation:  # exponent beyond what Decimal can represent
+        raise IdsError('IDS_INVALID', f'{list(literals.values())} are outside the supported exponent range') from None
     limits = {name: int(v) if base == 'xs:integer' else float(v) for name, v in exact.items()}
     low = next((name for name in literals if name.startswith('min')), None)
     high = next((name for name in literals if name.startswith('max')), None)
     if low and high:
-        gap = limits[high] - limits[low] if base == 'xs:integer' else exact[high] - exact[low]
         open_ends = low.endswith('Exclusive') + high.endswith('Exclusive')
         if base == 'xs:integer':
-            empty = gap < open_ends
+            empty = limits[high] - limits[low] < open_ends
         else:
             # An open end also excludes values within the comparison tolerance of the bound.
             margin = sum(1e-6 * max(1.0, abs(limits[name])) for name in (low, high) if name.endswith('Exclusive'))
-            empty = gap < 0 or (open_ends > 0 and float(gap) <= margin)
+            empty = exact[high] < exact[low] or (open_ends > 0 and float(exact[high] - exact[low]) <= margin)
         if empty:
             raise IdsError('IDS_INVALID', f'no value satisfies xs:{low} {literals[low]} and xs:{high} {literals[high]}')
     return Restriction('bounds', literals.values(), base=base, limits=limits)
@@ -377,9 +390,9 @@ def parse_value(element):
             raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'xs:pattern is only supported with base xs:string, not {base!r}')
         return Restriction('pattern', values, [_translate_pattern(v) for v in values], base)
     if base in NUMERIC_BASES:
-        bad = [v for v in values if _LITERAL[base].fullmatch(v.strip()) is None]
+        bad = [v for v in values if _LITERAL[base].fullmatch(v.strip()) is None or not math.isfinite(float(v))]
         if bad:
-            raise IdsError('IDS_INVALID', f'{bad} are not valid {base} literals')
+            raise IdsError('IDS_INVALID', f'{bad} are not finite {base} literals')
         values = [v.strip() for v in values]
     return Restriction('enumeration', values, base=base)
 
@@ -417,6 +430,14 @@ _FACET_PARTS = {
     'classification': ((), ('value', 'system')),
     'material': ((), ('value',)),
 }
+# Parts whose IFC value is always text: a numeric base could never match, so prohibited/optional facets would pass silently.
+_TEXT_PARTS = {
+    'entity': ('name', 'predefinedType'),
+    'attribute': ('name',),
+    'property': ('propertySet', 'baseName'),
+    'classification': ('value', 'system'),
+    'material': ('value',),
+}
 _FACET_ATTRIBUTES = {
     'entity': set(),
     'attribute': {'cardinality'},
@@ -451,6 +472,9 @@ def _parse_facet(element, in_requirements):
     missing = [p for p in required if p not in parts]
     if missing:
         raise IdsError('IDS_INVALID', f'<{kind}> is missing {missing}')
+    for name in _TEXT_PARTS[kind]:
+        if name in parts and parts[name].base in NUMERIC_BASES:
+            raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'<{name}> of <{kind}> is text; base {parts[name].base!r} can never match it')
     if kind in ('entity', 'attribute') and parts['name'].kind not in ('simpleValue', 'enumeration'):
         raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f"{kind} name {parts['name'].kind} restrictions are not supported (use simpleValue or enumeration)")
     if kind == 'entity':
