@@ -3415,3 +3415,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay417
 - 2026-12-10T14:52:48Z lock taken (session_014pxpsSZKE19VhiDpo1GPc4).
 - 2026-12-10T14:53:15Z picked P9-15 (phase 9), P8-15 (phase 8), P10-129 (phase 10). OWNER.md still has no answer to the relay412 question: test-of-test follow-up rows untouched. Disjoint files (docs/ifc.md: separate sections). Heartbeat loop running.
+- 2026-12-10T16:04:14Z workers green: P9-15 f3b0d382 (red 48574329668; green 48574728481), P8-15 20c96fbb (red 48574761822; green 48577033425), P10-129 478a622c (red 48574054593; green 48581933049); 0 failed attempts each. Trial merge next, then review.
