@@ -9,7 +9,7 @@ import unittest
 
 import test_import_horizontal_openings as horizontal
 from test_import_horizontal_openings import ACROSS, ALONG, DOOR, HEIGHT, LENGTH, ROOT, START, THICKNESS, WALL, WINDOW, kernel_bounds
-from test_import_thirdparty import Annotated, derived, load
+from test_import_thirdparty import Annotated, derived, load, world_box
 
 REVERSED = [*WALL[2:4], *WALL[:2], *WALL[4:]]
 # Axis -> why it still describes the body. Half the thickness is 0.15 m, one thickness 0.3 m.
@@ -151,6 +151,43 @@ class WallOffset(Annotated):
         report, outcome = self.read(m)
         self.assertEqual({name: ['wall_axis_body_mismatch'] for name in made}, {name: outcome(wall) for name, wall in made.items()})
         self.assertEqual({'imported': 1, 'approximated': 0, 'unsupported': len(made)}, report['summary'])
+
+    def test_vertical_openings_need_not_be_centred_on_the_body(self):
+        m = self.model('IFC4')
+
+        def face_aligned():
+            return m.wall(m.extrusion(m.rectangle((3, 0.15), LENGTH, THICKNESS), HEIGHT), [(0, 0), (LENGTH, 0)])  # body at d 0 to 0.3
+
+        def vertical(wall, near, far):
+            middle, depth = (near + far) / 2, far - near
+            return (m.fill(wall, [m.extrusion(m.rectangle((3.45, middle), 0.9, depth), 2.1)], 'IfcDoor', OverallWidth=0.9, OverallHeight=2.1)[0],
+                    m.fill(wall, [m.extrusion(m.rectangle((1.6, middle), 1.2, depth), 1.5, base=0.9)], OverallWidth=1.2, OverallHeight=1.5)[0])
+
+        through = {}
+        for name, near, far in (('centred', 0, 0.3), ('centred on the Axis', -0.4, 0.4), ('up to the far face', -0.3, 0.3), ('from the Axis outwards', 0, 1)):
+            wall = face_aligned()
+            through[name] = wall, vertical(wall, near, far)
+        wall = face_aligned()
+        through['horizontal'] = wall, (m.fill(wall, [m.through(3.0, 0, 0.9, 2.1, -0.4, 0.4)], 'IfcDoor')[0], m.fill(wall, [m.through(1.0, 0.9, 1.2, 1.5, -0.4, 0.4)])[0])
+        blocked = {name: (vertical(face_aligned(), near, far), reason) for name, near, far, reason in (
+            ('recess centred on the Axis', -0.15, 0.15, 'opening_partial_depth'), ('0.1 mm short of the far face', -0.4, 0.2999, 'opening_partial_depth'),
+            ('recess inside the wall', 0.1, 0.2, 'opening_partial_depth'),
+            ('beside the wall', -0.5, -0.1, 'opening_outside_host'), ('touching a face', -0.3, 0, 'opening_outside_host'))}
+        _, outcome = self.read(m)
+        self.assertEqual({name: [[3.51, 12.68, 2.79, 13.22, 0, 2.1], [5.11, 11.48, 4.15, 12.2, 0.9, 1.5]] for name in through},
+                         {name: [outcome(fill) for fill in fills] for name, (_, fills) in through.items()})
+        self.assertEqual({name: [[reason]] * 2 for name, (_, reason) in blocked.items()}, {name: [outcome(fill) for fill in fills] for name, (fills, _) in blocked.items()})
+        for name, (wall, _) in through.items():  # The kernel cuts the same full-thickness holes in every form.
+            self.assertAlmostEqual((LENGTH * HEIGHT - 0.9 * 2.1 - 1.2 * 1.5) * THICKNESS, world_box(wall)[2], places=6, msg=name)
+
+    def test_mismatch_detail_states_the_limit_that_applies(self):
+        m = self.model('IFC4')
+        long = m.wall(axis=[(0, 0), (5, 0)])
+        stub = m.wall(m.extrusion(m.rectangle((0.1, 0), 0.2, THICKNESS), HEIGHT), [(0, 0.15), (0.5, 0.15)])
+        report, _ = self.read(m)
+        details = {u['global_id']: (u['reason'], u['detail']) for u in report['unmapped']}
+        for wall, limit in ((long, 'its thickness, 0.3 m'), (stub, 'its length, 0.2 m')):
+            self.assertEqual(('wall_axis_body_mismatch', f'wall body ends more than {limit}, before or after its Axis'), details[wall.GlobalId])
 
 
 if __name__ == '__main__':
