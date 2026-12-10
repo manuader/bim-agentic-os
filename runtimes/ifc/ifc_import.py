@@ -9,9 +9,11 @@ IfcOpeningElement that voids a wall, and IfcSpace into the existing BIM-IR eleme
 Bodies are read through rigid IfcMappedItem chains (identity MappingOrigin), rectangular
 IfcArbitraryClosedProfileDef polylines (IfcPolyline or connected straight IfcIndexedPolyCurve) and horizontal
 half-space clips (an exact cut of the top or base); a space without a readable Body may give its FootPrint curve.
-A wall is the prism of its body, whose centreline may lie beside the IFC Axis (reference line on a face).
+A wall is the prism of its body, whose centreline may lie beside the IFC Axis (reference line on a face). A
+rectangle standing upright and extruded horizontally (across the wall, or along it when the Axis says so) is that
+prism too.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall.
-Those are exact (status imported). Walls alone may be approximated, with the loss stated: other half-space clips
+Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
 windows in an approximated wall are approximated too (host_approximated). Anything else that cannot be
@@ -198,7 +200,7 @@ class Reader:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{p.is_a()} object placements are not read (local placements only)')
         return _compose(self.placement(p.PlacementRelTo, depth + 1), self.axis_placement(p.RelativePlacement))
 
-    def body(self, product, what, approximate=False, footprint=False, sideways=False):
+    def body(self, product, what, approximate=False, footprint=False, sideways=False, upright=False):
         """The single extruded rectangle of a product's Body: world frame centred on the profile, sizes, depth.
 
         Read through IfcMappedItem chains (rigid maps, identity MappingOrigin) and rectangular
@@ -207,7 +209,9 @@ class Reader:
         polygon profile filling at least MIN_PROFILE_FILL of it is read as its bounding rectangle along the longest
         edge; each approximation is recorded in `self.notes`. With `footprint`, a product without a Body, or whose
         Body is an unsupported representation, falls back to its FootPrint curve. With `sideways`, an unclipped
-        rectangle extruded horizontally is read too: `sweep` is then its unit extrusion direction, else None."""
+        rectangle extruded horizontally is read too: `sweep` is then its unit extrusion direction, else None. With
+        `upright` such a solid is given as the vertical prism it also is (x along the rectangle, y along `sweep`);
+        horizontal clips cut it exactly, and nothing about it is approximated."""
         shapes = product.Representation.Representations if product.Representation else ()
         bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
         if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
@@ -216,20 +220,20 @@ class Reader:
         if not bodies and len(prints) == 1:
             return self._footprint(product, prints[0], what)
         try:
-            return self._body(product, bodies, what, approximate, sideways)
+            return self._body(product, bodies, what, approximate, sideways, upright)
         except Unmappable as problem:
             if problem.reason != UNSUPPORTED_REPRESENTATION or len(prints) != 1:
                 raise
             return self._footprint(product, prints[0], what)
 
-    def _body(self, product, bodies, what, approximate, sideways):
+    def _body(self, product, bodies, what, approximate, sideways, upright):
         if len(bodies) != 1:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} needs exactly one Body representation, found {len(bodies)}')
         solid, frame, cuts = self._solid(bodies[0].Items, self.placement(product.ObjectPlacement), what, approximate, 0)
         profile = solid.SweptArea
         direction = _unit(_ratios(solid.ExtrudedDirection), 'extrusion direction')
         position = _compose(frame, self.axis_placement(solid.Position))
-        sideways = sideways and _horizontal(position[2])
+        sideways = (sideways or upright) and _horizontal(position[2])
         if abs(direction[0]) > 1e-12 or abs(direction[1]) > 1e-12 or (direction[2] <= 0 and not sideways):
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is not extruded along its local {"Z axis" if sideways else "+Z"}')
         frame = position
@@ -237,7 +241,7 @@ class Reader:
             frame = _compose(frame, self.axis_placement(profile.Position))
             xdim, ydim = self.m(profile.XDim), self.m(profile.YDim)
         elif profile.is_a() == 'IfcArbitraryClosedProfileDef' and profile.ProfileType == 'AREA':
-            local, xdim, ydim = self._polygon_rectangle(self.curve_points(profile.OuterCurve, what), what, approximate)
+            local, xdim, ydim = self._polygon_rectangle(self.curve_points(profile.OuterCurve, what), what, approximate and not sideways)
             frame = _compose(frame, local)
         else:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body profile is {profile.is_a()}, not an AREA rectangle or rectangular polyline')
@@ -247,10 +251,21 @@ class Reader:
         depth = self.m(solid.Depth)
         if xdim <= 0 or ydim <= 0 or depth <= 0:
             raise Unmappable(INVALID_GEOMETRY, f'{what} body has a non-positive size')
+        sweep = None
         if sideways:
-            if cuts:
-                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is extruded horizontally and clipped')
-            return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=z if direction[2] > 0 else (-z[0], -z[1], -z[2]))
+            sweep = z if direction[2] > 0 else (-z[0], -z[1], -z[2])
+            if not upright:
+                if cuts:
+                    raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is extruded horizontally and clipped')
+                return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=sweep)
+            if self.notes:  # Only ignored clips can have left a note by now.
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is extruded horizontally and clipped by a non-horizontal or bounded half-space')
+            if _horizontal(y):
+                x, xdim, ydim = y, ydim, xdim
+            elif not _horizontal(x):
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is extruded horizontally, but its profile sides are not horizontal and vertical')
+            origin = (origin[0] + sweep[0] * depth / 2, origin[1] + sweep[1] * depth / 2, origin[2] - ydim / 2)
+            y, ydim, depth = sweep, depth, ydim
         base, top = origin[2], origin[2] + depth
         for side, height in cuts:  # Exact horizontal clips: the prism keeps its plan and loses its top or base.
             if side == 'top':
@@ -260,7 +275,7 @@ class Reader:
         if top - base <= TOLERANCE:
             raise Unmappable(INVALID_GEOMETRY, f'{what} body is clipped away entirely')
         origin, depth = (origin[0], origin[1], base), top - base
-        return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=None)
+        return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=sweep)
 
     def _solid(self, items, frame, what, approximate, depth):
         """Resolve one Body item to (IfcExtrudedAreaSolid, frame of its object coordinates, exact horizontal cuts)."""
@@ -644,7 +659,7 @@ def import_ifc(path):
         level = _storey_of(wall, levels)
         if level is None:
             raise Unmappable(LEVEL_UNKNOWN, 'wall is not contained in exactly one mapped storey')
-        body = reader.body(wall, 'wall', approximate=True)
+        body = reader.body(wall, 'wall', approximate=True, upright=True)
         x, y, c = body['x'], body['y'], body['origin']
         if not _horizontal(x) or not _horizontal(y):
             raise Unmappable(UNSUPPORTED_REPRESENTATION, 'wall profile plane is not horizontal')
@@ -652,6 +667,8 @@ def import_ifc(path):
         if ends is None:
             if abs(body['xdim'] - body['ydim']) <= TOLERANCE:
                 raise Unmappable(WALL_AXIS_AMBIGUOUS, 'square wall footprint without an Axis representation: the axis direction cannot be told from the thickness')
+            if body['sweep'] and body['ydim'] > body['xdim']:
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, 'wall body is extruded horizontally over more than the width of its profile, without an Axis to tell a wall extruded along its length from one shorter than it is thick')
             direction, length, thickness = (x, body['xdim'], body['ydim']) if body['xdim'] > body['ydim'] else (y, body['ydim'], body['xdim'])
             half = length / 2
             ends = [(c[0] - half * direction[0], c[1] - half * direction[1]), (c[0] + half * direction[0], c[1] + half * direction[1])]

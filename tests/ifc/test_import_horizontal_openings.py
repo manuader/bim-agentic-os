@@ -231,7 +231,7 @@ class HorizontalOpenings(Annotated):
         wanted['another OverallWidth'] = ['opening_dimension_conflict']
         made['raised door'] = m.fill(m.wall(), [m.through(1.0, 0.2, 0.9, 2.1)], 'IfcDoor')[0]
         wanted['raised door'] = ['invalid_geometry']
-        # Only openings are read in this form: a wall extruded along its length is still not a vertical prism.
+        # A wall extruded along its length needs an Axis saying so (P8-12).
         made['wall extruded along its length'] = m.wall(m.solid(m.rectangle((0, 1.5), THICKNESS, HEIGHT), LENGTH, (0, 0, 0), (1, 0, 0), (0, 1, 0)))
         wanted['wall extruded along its length'] = ['unsupported_representation']
         report, outcome = self.read(m)
