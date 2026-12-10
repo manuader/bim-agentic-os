@@ -1126,12 +1126,12 @@ def import_ifc(path):
         take something from it: not one beside it, nor one with only a Reference shape when the wall is not cut. A
         recess counts, because it changes the hole it overlaps on one face, or on both with another recess."""
         if wall.id() not in drawn_in:
-            found = drawn_in[wall.id()] = []
+            found = []
             for opening in (r.RelatedOpeningElement for r in wall.HasOpenings or ()):
-                if reader.only_reference(opening) and not host['cut']:
-                    continue
                 drawn = problem = None
                 try:
+                    if reader.only_reference(opening) and not host['cut']:
+                        continue
                     drawn = rectangle(opening, 'other', host, u, recess=True)
                 except Unmappable as refusal:
                     if refusal.reason == OPENING_OUTSIDE_HOST:
@@ -1140,6 +1140,7 @@ def import_ifc(path):
                 except (AttributeError, TypeError, ValueError, IndexError, ZeroDivisionError) as error:
                     problem = f'{type(error).__name__}: {error}'
                 found.append((opening.id(), opening.GlobalId, drawn, problem))
+            drawn_in[wall.id()] = found
         return drawn_in[wall.id()]
 
     def within(lo, hi, first, last):
