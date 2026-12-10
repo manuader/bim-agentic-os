@@ -62,6 +62,8 @@ public static partial class RevitCommandCatalogue
         var tail = Coordinates(element, "tail", "args.slope.tail");
         var head = Coordinates(element, "head", "args.slope.head");
         RevitCommandGeometry.CheckLine(tail.X, tail.Y, head.X, head.Y, "args.slope");
+        if (RevitCommandGeometry.Distance(tail.X, tail.Y, head.X, head.Y) > RevitCommandGeometry.MaxRevitLengthMm)
+            throw new RevitCommandException(RevitCommandCodes.LengthInvalid, "args.slope", "slope arrow longer than 9144000 mm (Revit's 30000 ft limit); its length does not change the slope");
         var slope = new FloorSlope(ToPoint(tail), ToPoint(head), RevitFloorPlacementRules.SlopeAngle(Number(element.GetProperty("slope_deg")), "args.slope.slope_deg"));
         RevitFloorPlacementRules.CheckExtent(slope, heightOffset?.Millimetres ?? 0, boundary, "args.slope.slope_deg");
         return (heightOffset, slope);

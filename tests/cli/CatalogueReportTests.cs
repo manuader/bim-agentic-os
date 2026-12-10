@@ -1175,7 +1175,7 @@ internal static class CatalogueReportTests
         var steps = Items(clean.Record, "steps").Length;
         Check(clean.Result.Exit == 0 && Raw(clean.Report, "all_passed") == "true" && Raw(clean.Report, "overall") == Counts(null, steps, steps, 0, 0, 0) && steps > 90,
             "end to end (clean): every step of the real one-run sequence passed", D(clean.Result));
-        Check(GroupKeys(clean.Report) == "v1,v2,vistas,snapshot,consultas,estructura,documentacion,diario,formas,extrusion,transformar,copia,modificar" && SameGroups(clean.Report, clean.Record),
+        Check(GroupKeys(clean.Report) == "v1,v2,vistas,snapshot,consultas,estructura,documentacion,diario,formas,extrusion,suelos,transformar,copia,modificar" && SameGroups(clean.Report, clean.Record),
             "end to end (clean): the groups and their counts equal the real writer's", GroupKeys(clean.Report));
         var cleanCopy = Member(clean.Report, "copy");
         var cleanFile = Str(cleanCopy, "file");

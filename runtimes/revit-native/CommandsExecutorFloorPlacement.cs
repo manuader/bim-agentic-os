@@ -40,7 +40,7 @@ internal static partial class CommandExecutor
         var elevation = Mm(level.ProjectElevation);
         Floor? floor = null;
         ObservedFloor Observe(Floor created) => new(created.UniqueId, UniqueIdOf(d, created.LevelId), created.FloorType.UniqueId, AreaParameter(created));
-        ObservedFloorPlacement Placement(Floor created) => new(LengthParameter(created, BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM), args.Slope is null ? Array.Empty<PlaneMm?>() : TopPlanes(created));
+        ObservedFloorPlacement Placement(Floor created) => new(LengthParameter(created, BuiltInParameter.FLOOR_HEIGHTABOVELEVEL_PARAM), TopPlanes(created));
         return new WritePlan(
             () =>
             {
