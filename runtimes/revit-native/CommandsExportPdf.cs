@@ -123,8 +123,11 @@ public static class PdfFile
         return match.Success && tail.IndexOf("%%EOF"u8) >= 0 ? match.Groups[1].Value : null;
     }
 
-    // Page count, only when it is certain: the page objects are all readable (no compressed object streams) and as many
-    // as the largest /Count of the page tree (its root). Otherwise null, never a guess.
+    // Page count when the file states it plainly: the page objects are all readable (no compressed object streams) and as
+    // many as the largest /Count of the page tree (its root). Otherwise null. Limit: the cross-reference table is not
+    // followed, so in a file with an incremental update (objects replaced by appending) superseded pages and page trees
+    // are counted too; usually the two then disagree (null), but pages removed by an update can still be counted. Revit is
+    // expected to write each export in one go.
     public static int? Pages(byte[] bytes)
     {
         var text = Encoding.Latin1.GetString(bytes);

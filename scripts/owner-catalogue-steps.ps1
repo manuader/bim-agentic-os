@@ -1808,7 +1808,9 @@ function Get-CatalogueExportsRoot([string]$Path) {
 }
 
 # $Views: the UniqueIds requested, in order. An unknown page count (null) is recorded, not failed: the file may hide it.
-function Test-CataloguePdf($Response, [string[]]$Views, [string]$FileName) {
+# model_changed is what the add-in states; it refuses an export that leaves unsaved changes only when there were none
+# before, so only a -Clean export (step c-pdf-clean, after a save) proves that the model did not change.
+function Test-CataloguePdf($Response, [string[]]$Views, [string]$FileName, [switch]$Clean) {
     $export = Get-CataloguePath $Response 'readback.export'
     $files = Get-CatalogueList $export 'files'
     $file = Get-CatalogueFirst $files
@@ -1829,7 +1831,8 @@ function Test-CataloguePdf($Response, [string[]]$Views, [string]$FileName) {
         (Test-CatalogueSame 'bytes leídos = tamaño en disco' $bytes.Length (Get-CatalogueMember $file 'bytes')),
         (Test-CatalogueSame 'sha256 leído = sha256 del archivo en disco' $(if ($exists) { Get-CatalogueFileSha256 $path } else { 'sin archivo' }) (Get-CatalogueMember $file 'sha256')),
         (Test-CatalogueCondition 'páginas (una por vista; null = el archivo no lo dice)' $Views.Count $pages ($null -eq $pages -or $pages -eq $Views.Count)),
-        (Test-CatalogueSame 'modelo sin cambios' $false (Get-CatalogueMember $export 'model_changed')))
+        (Test-CatalogueSame 'modelo sin cambios' $false (Get-CatalogueMember $export 'model_changed')),
+        $(if ($Clean) { Test-CatalogueSame 'documento sin cambios pendientes antes de exportar' $false (Get-CatalogueMember $export 'had_unsaved_changes') }))
 }
 
 function Get-CataloguePdfSteps {
@@ -2096,6 +2099,11 @@ function Get-CatalogueSaveCopySteps {
     $steps.Add(@{ Key = 'c-levels-source'; Es = 'Consultar niveles nombrando el modelo de origen (debe responder document_conflict)'; Command = 'query.levels'; UseSourceDocument = $true; Expect = @{ Status = 'failed'; Code = 'document_conflict' }
         Build = { Need 'document_path'; [ordered]@{} }
         Check = { param($r) Test-CatalogueRefusal $r 'document.path' '*not the saved document*' } })
+    # P9-12: the copy was just saved and only queries followed, so the document has no unsaved changes: an export that
+    # modified the model would be refused here (Document.IsModified). It prints the sheet of group pdf, which the copy has.
+    $steps.Add(@{ Key = 'c-pdf-clean'; Es = 'Exportar la lámina a PDF con la copia recién guardada: no debe dejar cambios pendientes en el modelo'; Command = 'view.export_pdf'; Expect = @{ Status = 'succeeded'; Created = 0 }
+        Build = { Need 'document_path'; [ordered]@{ views = @(, (Created 'e-sheet')); output_name = "C04-r$Run-sin-cambios" } }
+        Check = { param($r) Test-CataloguePdf $r @(, (Created 'e-sheet')) "C04-r$Run-sin-cambios.pdf" -Clean } })
     foreach ($step in (Get-CatalogueSaveAsSteps)) { $steps.Add($step) }
     return , $steps.ToArray()
 }

@@ -62,7 +62,8 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   default; optional `visual_style` realistic/shaded/hidden_line/consistent_colors, rolled back after the export) writes a
   PNG/JPG under `<repo>/.bim/exports/<utc>/` and returns its absolute path, size and sha256; nothing in the model changes.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
-  Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, in the order given
+  Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
+  for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF
   (`"A101 - Planta"`, `"floor_plan: Level 1"` or UniqueIds). For one file per sheet, send one command per sheet. A
   schedule prints only on a sheet. If any view fails nothing is kept. The reply has path, size, sha256 and the page count
   (`null` when the file does not state it). The owner `-Catalogue` session tries it in its group `pdf`.
