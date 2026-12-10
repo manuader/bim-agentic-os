@@ -3406,3 +3406,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay416
 - 2026-12-10T09:52:58Z lock taken (session_014pxpsSHvkukvzTR3DLYx2f relay416; was FREE, relay415 released 2026-12-10T09:37:32Z)
 - 2026-12-10T09:53:31Z picked P9-14 (phase 9), P8-14 (phase 8) and P10-128 (phase 10, new product row: two IDS rules that can pass without checking, named in relay415 NEXT STEP). OWNER.md has no answer yet to the relay412 question, so the test-of-test follow-up rows stay untouched. Disjoint files (docs/ifc.md: separate sections). Heartbeat loop running.
+- 2026-12-10T11:12:29Z workers green: P9-14 264d15a6 (red 48520623539, green 48525583239; 1 failed attempt: exact compare of a millimetre value in its own new test), P8-14 05945d89 (red 48521209626, green 48522656944), P10-128 83f82ce1 (red 48520071390, green 48527265723). Review next.
