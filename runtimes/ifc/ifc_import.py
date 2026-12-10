@@ -11,7 +11,8 @@ IfcArbitraryClosedProfileDef polylines (IfcPolyline or connected straight IfcInd
 half-space clips (an exact cut of the top or base); a space without a readable Body may give its FootPrint curve.
 A wall is the prism of its body, whose centreline may lie beside the IFC Axis (reference line on a face). A
 rectangle standing upright and extruded horizontally (across the wall, or along it when the Axis says so) is that
-prism too.
+prism too. A wall, opening or space whose Body is one faceted solid (IfcFacetedBrep, IfcPolygonalFaceSet or
+IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces is read as that vertical prism.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
@@ -29,6 +30,7 @@ Usage:
 Failures print one JSON object {"error": code, "detail": text} on stderr and exit 1.
 """
 import hashlib
+import itertools
 import json
 import math
 import os
@@ -54,6 +56,9 @@ RANK = {kind: index for index, kind in enumerate(KINDS)}
 ARITY = {'level': 1, 'wall': 6, 'door': 6, 'window': 6, 'space': 4}
 # Metres. Structural checks only (alignment, containment, consistency); never used to accept other geometry.
 TOLERANCE = 1e-6
+# Solids given by their faces, and how many face corners one of them may have (a box cut into triangles has 36).
+MESHES = ('IfcFacetedBrep', 'IfcPolygonalFaceSet', 'IfcTriangulatedFaceSet')
+MAX_MESH_CORNERS = 1024
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
 DECIMALS = 9
@@ -165,6 +170,7 @@ class Reader:
     def __init__(self, f):
         self.f = f
         self.notes = []  # (reason, detail) approximations recorded while reading the current element
+        self.lists = {}  # (entity id, attribute) -> mesh lists already read: many solids may share a long one
         self.divisor, self.factor = _length_unit(f)
 
     def m(self, value):
@@ -211,7 +217,8 @@ class Reader:
         Body is an unsupported representation, falls back to its FootPrint curve. With `sideways`, an unclipped
         rectangle extruded horizontally is read too: `sweep` is then its unit extrusion direction, else None. With
         `upright` such a solid is given as the vertical prism it also is (x along the rectangle, y along `sweep`);
-        horizontal clips cut it exactly, and nothing about it is approximated."""
+        horizontal clips cut it exactly, and nothing about it is approximated. A faceted solid that is exactly an
+        upright box is given as its vertical prism, x along the longer side of its plan."""
         shapes = product.Representation.Representations if product.Representation else ()
         bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
         if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
@@ -230,6 +237,8 @@ class Reader:
         if len(bodies) != 1:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} needs exactly one Body representation, found {len(bodies)}')
         solid, frame, cuts = self._solid(bodies[0].Items, self.placement(product.ObjectPlacement), what, approximate, 0)
+        if solid.is_a() in MESHES:
+            return self._mesh_box(solid, frame, what)
         profile = solid.SweptArea
         direction = _unit(_ratios(solid.ExtrudedDirection), 'extrusion direction')
         position = _compose(frame, self.axis_placement(solid.Position))
@@ -278,7 +287,8 @@ class Reader:
         return dict(x=x, y=y, origin=origin, xdim=xdim, ydim=ydim, depth=depth, sweep=sweep)
 
     def _solid(self, items, frame, what, approximate, depth):
-        """Resolve one Body item to (IfcExtrudedAreaSolid, frame of its object coordinates, exact horizontal cuts)."""
+        """Resolve one Body item to (IfcExtrudedAreaSolid, frame of its object coordinates, exact horizontal cuts),
+        or to (one of MESHES, frame, []), which is never clipped."""
         if depth > 16:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body nests more than 16 mapped or boolean items')
         if len(items) != 1:
@@ -304,10 +314,100 @@ class Reader:
             if ignored:
                 self.notes.append((BOOLEAN_CLIPPING_IGNORED, f'{what} body is an IfcBooleanClippingResult: {ignored} non-horizontal or bounded half-space clip(s) ignored and the unclipped extrusion imported (BIM-IR walls are prisms of one height), so the BIM-IR height is the unclipped maximum'))
             solid, inner, more = self._solid([item], frame, what, approximate, depth + 1)
+            if solid.is_a() in MESHES:
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is a clipped {solid.is_a()}; faceted boxes are read without clips')
             return solid, inner, more + cuts
-        if item.is_a() != 'IfcExtrudedAreaSolid':
-            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is {item.is_a()}, not an IfcExtrudedAreaSolid')
+        if item.is_a() != 'IfcExtrudedAreaSolid' and item.is_a() not in MESHES:
+            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is {item.is_a()}, not an IfcExtrudedAreaSolid or a faceted box')
         return item, frame, []
+
+    def _mesh_box(self, item, frame, what):
+        """The vertical prism of a faceted solid that is exactly an upright box, in the form `body` gives.
+
+        Every refusal is UNSUPPORTED_REPRESENTATION, unreadable data included, so that a space keeps its FootPrint."""
+        try:
+            u, size, centre = _upright_box(*self._mesh(item, frame))
+        except Unmappable as problem:
+            detail = problem.detail
+        except (AttributeError, TypeError, ValueError, IndexError, ArithmeticError) as error:
+            detail = f'it is unreadable: {type(error).__name__}: {error}'
+        else:
+            # A mesh has no profile to give its direction: its length runs towards +x of the mesh coordinates, or
+            # towards +y (then +z) when it is square to x. Never by the order of vertices or faces.
+            along = next((d for d in (_dot(u, axis) for axis in frame[:3]) if abs(d) > 1e-6), 1.0)
+            if along < 0:
+                u = (-u[0], -u[1], 0.0)
+            return dict(x=u, y=(-u[1], u[0], 0.0), origin=(centre[0], centre[1], centre[2] - size[2] / 2), xdim=size[0], ydim=size[1], depth=size[2], sweep=None)
+        raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is an {item.is_a()} that cannot be read as a box: {detail}')
+
+    def _mesh(self, item, frame):
+        """(world points, faces as lists of point indices) of one of MESHES, at most MAX_MESH_CORNERS corners.
+        Points within TOLERANCE are one. The Closed flag, the IfcClosedShell class and the sense of the faces (with
+        IfcFaceBound.Orientation) are not relied upon: `_upright_box` takes closedness and sense from the faces."""
+        def read(entity, name):
+            key = entity.id(), name
+            if key not in self.lists:
+                self.lists[key] = getattr(entity, name)
+            return self.lists[key]
+
+        def refuse(detail):
+            raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
+
+        kind = item.is_a()
+        if kind == 'IfcFacetedBrep':
+            faces = read(item.Outer, 'CfsFaces')
+        else:
+            faces = read(item, 'Faces' if kind == 'IfcPolygonalFaceSet' else 'CoordIndex')
+            coordinates, indirect = read(item.Coordinates, 'CoordList'), read(item, 'PnIndex')
+
+        def corners_of(face):
+            if kind == 'IfcTriangulatedFaceSet':
+                return face
+            if kind == 'IfcPolygonalFaceSet':
+                return read(face, 'CoordIndex') if face.is_a() == 'IfcIndexedPolygonalFace' else refuse(f'it has an {face.is_a()}; only faces without holes are read')
+            bounds = read(face, 'Bounds')
+            if face.is_a() != 'IfcFace' or len(bounds) != 1 or bounds[0].Bound.is_a() != 'IfcPolyLoop':
+                refuse('it has a face that is not a plane polygon with one bound; only faces without holes are read')
+            return read(bounds[0].Bound, 'Polygon')
+
+        def entry(values, index, name):
+            return values[index - 1] if 1 <= index <= len(values) else refuse(f'index {index} is outside its {name} (1 to {len(values)})')
+
+        points, cells, known, cell = [], {}, {}, 4 * TOLERANCE
+
+        def weld(p):
+            """Index of the point within TOLERANCE of `p` (the first one seen), found through a grid."""
+            near = [{math.floor((c - TOLERANCE) / cell), math.floor((c + TOLERANCE) / cell)} for c in p]
+            for key in itertools.product(*near):
+                for i in cells.get(key, ()):
+                    if math.dist(points[i], p) <= TOLERANCE:
+                        return i
+            points.append(p)
+            cells.setdefault(tuple(math.floor(c / cell) for c in p), []).append(len(points) - 1)
+            return len(points) - 1
+
+        def vertex(corner):
+            if kind == 'IfcFacetedBrep':
+                key = corner.id()
+            else:
+                key = corner if indirect is None else entry(indirect, corner, 'PnIndex')
+            if key not in known:
+                local = self.point(corner) if kind == 'IfcFacetedBrep' else tuple(self.m(v) for v in entry(coordinates, key, 'point list'))
+                known[key] = weld(_apply(frame, local))
+            return known[key]
+
+        loops, count = [], 3 * len(faces)
+        if count <= MAX_MESH_CORNERS:
+            count = 0
+            for face in faces:
+                corners = corners_of(face)
+                count += len(corners)
+                if count > MAX_MESH_CORNERS:
+                    break
+                loops.append([vertex(c) for c in corners])
+        if count > MAX_MESH_CORNERS:
+            refuse(f'it is too large; at most {MAX_MESH_CORNERS} face corners are read')
+        return points, loops
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
@@ -455,6 +555,88 @@ class Reader:
 
 def _area(points):
     return sum(points[i - 1][0] * points[i][1] - points[i][0] * points[i - 1][1] for i in range(len(points))) / 2
+
+
+def _upright_box(points, loops):
+    """(unit direction of the longer plan side, (longer side, shorter side, height), centre) of a mesh that is exactly
+    the surface of a box with two horizontal faces, every vertex within TOLERANCE of it; anything else is refused.
+
+    It is that surface when its faces lie on the sides of the box and, all turned to look outwards, use every edge
+    once in each direction: such a closed skin covers every point of the box surface equally often, and the total
+    area says that is once. Runs in time linear in the number of face corners."""
+    def refuse(detail):
+        raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
+
+    rings, uses = [], {}
+    for loop in loops:
+        ring = [v for i, v in enumerate(loop) if v != loop[i - 1]]
+        if len(ring) < 3 or len(set(ring)) != len(ring):
+            refuse('it has a face with fewer than three distinct vertices, or through the same vertex twice')
+        rings.append(ring)
+        for i, v in enumerate(ring):
+            edge = min(ring[i - 1], v), max(ring[i - 1], v)
+            uses[edge] = uses.get(edge, 0) + 1
+    loose = sum(1 for n in uses.values() if n != 2)
+    if loose or not rings:
+        refuse(f'it is not one closed shell ({loose} of its {len(uses)} edges are not shared by exactly two faces)')
+
+    # The point farthest from any point of a box is a corner, and the farthest from that is the opposite one; a third
+    # corner is the farthest from the line between both. All in plan; what follows checks every vertex against it.
+    def farthest(p):
+        return max(points, key=lambda q: math.hypot(q[0] - p[0], q[1] - p[1]))
+
+    a = farthest(points[0])
+    c = farthest(a)
+    b = max(points, key=lambda q: abs((c[0] - a[0]) * (q[1] - a[1]) - (c[1] - a[1]) * (q[0] - a[0])))
+    short, long = sorted(((b[0] - a[0], b[1] - a[1]), (c[0] - b[0], c[1] - b[1])), key=lambda side: math.hypot(*side))
+    low, high = min(p[2] for p in points), max(p[2] for p in points)
+    length = math.hypot(*long)
+    if length <= 2 * TOLERANCE:
+        refuse('it has no volume')
+    u = (long[0] / length, long[1] / length, 0.0)
+    size = (length, abs(short[1] * u[0] - short[0] * u[1]), high - low)
+    if min(size) <= 2 * TOLERANCE:
+        refuse('it has no volume')
+    centre = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (low + high) / 2)
+
+    placed, sides = [], []  # box coordinates from the centre, and the sides (a bit each) every vertex lies on
+    for p in points:
+        x, y, z = p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]
+        at, on = [x * u[0] + y * u[1], y * u[0] - x * u[1], z], 0
+        for axis in range(3):
+            half = size[axis] / 2
+            if abs(at[axis]) > half + TOLERANCE:
+                refuse('it is not a rectangular box with two horizontal faces (a vertex lies outside the box of its corners)')
+            if abs(at[axis]) >= half - TOLERANCE:
+                on |= 1 << (2 * axis + (at[axis] > 0))
+                at[axis] = math.copysign(half, at[axis])
+        placed.append(at)
+        sides.append(on)
+
+    directed, covered = set(), 0.0
+    for ring in rings:
+        on = 63
+        for v in ring:
+            on &= sides[v]
+        if not on:
+            refuse('it is not a rectangular box with two horizontal faces (a face does not lie on one side of it)')
+        axis, outwards = divmod(on.bit_length() - 1, 2)
+        j, k = (axis + 1) % 3, (axis + 2) % 3
+        edges = [(ring[i - 1], v) for i, v in enumerate(ring)]
+        origin = placed[ring[0]]
+        area = sum((placed[p][j] - origin[j]) * (placed[q][k] - origin[k]) - (placed[q][j] - origin[j]) * (placed[p][k] - origin[k]) for p, q in edges) / 2
+        if abs(area) <= TOLERANCE * sum(math.dist(placed[p], placed[q]) for p, q in edges) / 2:
+            refuse('it has a face with no area')
+        if (area > 0) != bool(outwards):
+            edges = [(q, p) for p, q in edges]
+        if not directed.isdisjoint(edges):
+            refuse('its faces overlap')
+        directed.update(edges)
+        covered += abs(area)
+    surface = 2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])
+    if covered > 1.5 * surface:
+        refuse('its faces overlap')
+    return u, size, centre
 
 
 def _ratios(direction):
