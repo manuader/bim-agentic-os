@@ -477,7 +477,7 @@ def _parse_part_of(element, cardinality):
         raise IdsError('IDS_UNSUPPORTED_ATTRIBUTE', f'<entity> attributes {sorted(children[0].attrib)} are not supported in <partOf>')
     parts = _parse_facet(children[0], False).parts
     predefined = parts.get('predefinedType')
-    if predefined is not None and predefined.kind != 'pattern' and 'USERDEFINED' in predefined.values:
+    if predefined is not None and 'USERDEFINED' in predefined.values:
         raise IdsError('IDS_UNSUPPORTED_RESTRICTION', 'USERDEFINED stands for the text in ObjectType or ElementType; ask for that text')
     return Facet('partOf', cardinality, parts, relation=relation)
 
@@ -803,7 +803,7 @@ class _Wholes:
             edges = {}
             for rel in self._model.by_type(relationship):
                 whole, parts = _attr(rel, whole_name), _attr(rel, parts_name)
-                if whole is None or parts is None:
+                if whole is None or not parts:
                     raise IdsError('IFC_INVALID_RELATION', f'{rel.is_a()} #{rel.id()} lacks {whole_name if whole is None else parts_name}')
                 for part in parts if isinstance(parts, (list, tuple)) else (parts,):
                     edges.setdefault(part.id(), []).append(whole)
