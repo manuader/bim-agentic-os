@@ -9,6 +9,7 @@ IfcOpeningElement that voids a wall, and IfcSpace into the existing BIM-IR eleme
 Bodies are read through rigid IfcMappedItem chains (identity MappingOrigin), rectangular
 IfcArbitraryClosedProfileDef polylines (IfcPolyline or connected straight IfcIndexedPolyCurve) and horizontal
 half-space clips (an exact cut of the top or base); a space without a readable Body may give its FootPrint curve.
+A wall is the prism of its body, whose centreline may lie beside the IFC Axis (reference line on a face).
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall.
 Those are exact (status imported). Walls alone may be approximated, with the loss stated: other half-space clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
@@ -662,15 +663,23 @@ def import_ifc(path):
             length = _norm(span)
             direction = _unit(span, 'wall axis')
             if abs(abs(_dot(direction, x)) - 1) <= 1e-9:
-                along, thickness = body['xdim'], body['ydim']
+                side, along, thickness = x, body['xdim'], body['ydim']
             elif abs(abs(_dot(direction, y)) - 1) <= 1e-9:
-                along, thickness = body['ydim'], body['xdim']
+                side, along, thickness = y, body['ydim'], body['xdim']
             else:
                 raise Unmappable(WALL_AXIS_BODY_MISMATCH, 'wall body is not aligned with its Axis')
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
-            if abs(along - length) > TOLERANCE or math.hypot(mid[0] - c[0], mid[1] - c[1]) > TOLERANCE:
-                raise Unmappable(WALL_AXIS_BODY_MISMATCH, 'wall body is not centred on its Axis or has another length')
-            ends = [(a[0], a[1]), (b[0], b[1])]
+            rel = (c[0] - mid[0], c[1] - mid[1])
+            if abs(along - length) <= TOLERANCE and math.hypot(*rel) <= TOLERANCE:
+                ends = [(a[0], a[1]), (b[0], b[1])]
+            else:  # The Axis is a reference line on a face or between layers, or the body is trimmed at a joined wall.
+                half = along / 2 if _dot(direction, side) > 0 else -along / 2
+                if abs(rel[0] * side[1] - rel[1] * side[0]) > thickness / 2 + TOLERANCE:
+                    raise Unmappable(WALL_AXIS_BODY_MISMATCH, 'wall body lies beside its Axis')
+                # The larger of the two end differences; the thickness is the shorter side, so an Axis across the body is refused.
+                if abs(rel[0] * side[0] + rel[1] * side[1]) + abs(along - length) / 2 > min(along, thickness) + TOLERANCE:
+                    raise Unmappable(WALL_AXIS_BODY_MISMATCH, 'wall body ends more than one wall thickness before or after its Axis')
+                ends = [(c[0] - half * side[0], c[1] - half * side[1]), (c[0] + half * side[0], c[1] + half * side[1])]
         if abs(c[2] - elevations[level]) > TOLERANCE:
             raise Unmappable(WALL_BASE_OFFSET, f'wall base {c[2]} m is not at its storey elevation {elevations[level]} m; BIM-IR walls start at their level')
         geometry = [_snap(ends[0][0]), _snap(ends[0][1]), _snap(ends[1][0]), _snap(ends[1][1]), _snap(body['depth']), _snap(thickness)]
