@@ -106,6 +106,10 @@ static class CatalogueViewDuplicateChecks
         foreach (var viewType in new[] { "DrawingSheet", "Schedule", "ProjectBrowser" })
             Refuses("a " + viewType, () => CommandRulesViewDuplicate.CheckSource(viewType, false), RevitCommandCodes.ArgsInvalid, "args.view", viewType);
 
+        foreach (var hidden in new[] { "OST_Constraints", "OST_WeakDims" })
+            Check(!CommandRulesViewDuplicate.CountsAsAnnotation(true, hidden), "a dimension of " + hidden + " (a lock or an automatic sketch dimension) is not an annotation");
+        Check(CommandRulesViewDuplicate.CountsAsAnnotation(true, "OST_Dimensions") && CommandRulesViewDuplicate.CountsAsAnnotation(true, "OST_DoorTags") && CommandRulesViewDuplicate.CountsAsAnnotation(true, null) && !CommandRulesViewDuplicate.CountsAsAnnotation(false, "OST_Dimensions"), "other elements of the annotation classes count, and only those");
+
         Check(Thrown(() => CommandRulesViewDuplicate.CheckMode("as_dependent", new[] { "duplicate", "as_dependent" }, "floor_plan: Level 1")) is null, "a mode Revit allows passes");
         Refuses("a mode the view does not allow names the view and what it allows", () => CommandRulesViewDuplicate.CheckMode("as_dependent", new[] { "duplicate", "with_detailing" }, "3d: {3D}"), RevitViewDuplicateCodes.ModeNotAllowed, "args.mode", "as_dependent for 3d: {3D}; it allows duplicate, with_detailing");
         Refuses("a view that allows no mode", () => CommandRulesViewDuplicate.CheckMode("duplicate", Array.Empty<string>(), "legend: L"), RevitViewDuplicateCodes.ModeNotAllowed, "args.mode", "no mode");
@@ -128,7 +132,15 @@ static class CatalogueViewDuplicateChecks
 
         Differs("the source itself is not a duplicate", Compare("duplicate", Copy() with { View = Source }, name: null), "source view");
         Differs("a plain duplicate with annotations is a mismatch", Compare("duplicate", Copy(detailing: 3)), "3 annotations");
-        Differs("with_detailing that copied nothing is a mismatch", Compare("with_detailing", Copy()), "none of the 3 annotations");
+        // What Revit does not copy cannot be copied by asking again: the view is kept and the reply warns.
+        foreach (var copied in new[] { 0, 2 })
+        {
+            Matches("with_detailing that copied " + copied + " of 3 annotations keeps the view", Compare("with_detailing", Copy(detailing: copied)));
+            var warnings = CommandReadbackViewDuplicate.Warnings("with_detailing", 3, copied);
+            Check(warnings.Count == 1 && warnings[0].Contains(copied + " of the 3 annotations", StringComparison.Ordinal), "and warns with both counts", string.Join("; ", warnings));
+        }
+        foreach (var (mode, had, has) in new[] { ("with_detailing", 3, 3), ("with_detailing", 0, 0), ("duplicate", 3, 0), ("as_dependent", 3, 0) })
+            Check(CommandReadbackViewDuplicate.Warnings(mode, had, has).Count == 0, mode + " with " + has + " of " + had + " annotations has nothing to warn about");
         foreach (var mode in new[] { "duplicate", "with_detailing" })
             Differs(mode + " that made a dependent view is a mismatch", Compare(mode, Copy(SourceUid, mode == "duplicate" ? 0 : 3)), "dependent");
         Differs("as_dependent without a primary view is a mismatch", Compare("as_dependent", Copy()), "primary view is none");

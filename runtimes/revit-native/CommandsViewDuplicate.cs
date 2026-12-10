@@ -24,6 +24,9 @@ public static class CommandRulesViewDuplicate
     // duplicates with another call. Null: not a source of this command.
     public static string? Kind(string revitViewType) => CommandRulesExportPdf.PdfKind(revitViewType) is { } kind && kind != "sheet" ? kind : null;
 
+    // annotationClass: the element is of one of the annotation classes the executor looks for.
+    public static bool CountsAsAnnotation(bool annotationClass, string? category) => annotationClass;
+
     public static void CheckSource(string revitViewType, bool isTemplate)
     {
         if (isTemplate) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.view", "a view template is not duplicated by this command; pick a view");
@@ -54,6 +57,8 @@ public static class CommandReadbackViewDuplicate
         // Some annotations may have no copy; the reply gives both counts.
         return observed.Annotations > 0 || sourceAnnotations == 0 ? null : "the new view has none of the " + sourceAnnotations + " annotations of its source";
     }
+
+    public static IReadOnlyList<string> Warnings(string mode, int sourceAnnotations, int annotations) => Array.Empty<string>();
 
     public static string DuplicateJson(string sourceUid, int sourceAnnotations, ObservedViewDuplicate observed)
     {

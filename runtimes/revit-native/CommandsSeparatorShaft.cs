@@ -8,8 +8,9 @@ namespace Bim.Revit;
 // millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorSeparatorShaft.cs
 // reads the Revit facts.
 
-// A plan view of the document; LevelUid is the level it was made from (null when it has none).
-public sealed record PlanViewCandidate(string UniqueId, string Name, string ViewType, bool IsTemplate, string? LevelUid);
+// A plan view of the document; LevelUid is the level it was made from (null when it has none). IsDependent: it has a
+// primary view.
+public sealed record PlanViewCandidate(string UniqueId, string Name, string ViewType, bool IsTemplate, string? LevelUid, bool IsDependent = false);
 // One straight line as Revit holds it; Category is the BuiltInCategory name, Z the two end heights in model millimetres.
 public sealed record ObservedSeparatorLine(string UniqueId, string? Category, bool Straight, PlanPoint Start, double StartZ, PlanPoint End, double EndZ);
 // Nullable values are parameters that could not be read. HeightMm: Unconnected Height, which Revit computes for a shaft
