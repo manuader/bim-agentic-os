@@ -7,7 +7,7 @@ namespace Bim.Cad;
 // closed region came from, and notes on what was assumed; the uncertainty report lists what could not be resolved.
 
 // Where a fact came from. Format is "dxf" or "pdf". DXF: Handle (null when the file has none), effective Layer,
-// EntityType (TEXT, MTEXT, ATTRIB, ATTDEF, LWPOLYLINE), Line = the 1-based DXF line of the entity's "0" group, InsertPath = enclosing
+// EntityType (TEXT, MTEXT, ATTRIB, ATTDEF, LWPOLYLINE, POLYLINE), Line = the 1-based DXF line of the entity's "0" group, InsertPath = enclosing
 // INSERT handles (outermost first). PDF: Page, Handle "p{page}:o{object}:i{operator}" (see PdfPage.ToDxfEntities),
 // Layer "PDF-P{page}", EntityType PDF-TEXT or PDF-PATH, Line = operator index + 1. At is the text insertion point, or
 // the centre of a region's vertex bounding box, in drawing units (PDF: calibrated millimetres when a calibration was

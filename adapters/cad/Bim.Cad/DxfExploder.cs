@@ -8,7 +8,8 @@ namespace Bim.Cad;
 // and bulged polyline segments are tessellated into straight polylines with an arc-tessellated warning. Missing
 // blocks and block cycles are skipped with warnings; nesting deeper than MaxDepth or more than MaxEntities output
 // entities raise explode-limit. Every visited entity or INSERT and every warning also counts against MaxWork, so
-// exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks.
+// exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks. P6-96:
+// so do the vertices of every classic POLYLINE (VERTEX entities in the file; LWPOLYLINE vertices are not charged).
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -54,9 +55,10 @@ public static class DxfExploder
         public List<DxfEntity> Output { get; } = new();
         public List<DxfWarning> Warnings { get; } = new();
 
-        private void Spend(int line)
+        private void Spend(int line, int units = 1)
         {
-            if (++work > options.MaxWork)
+            work += units;
+            if (work > options.MaxWork)
                 throw new DxfFormatException("explode-limit", line, "exploding inserts needs more than " + options.MaxWork.ToString(CultureInfo.InvariantCulture) + " work units (entities, inserts and warnings)");
         }
 
@@ -70,6 +72,7 @@ public static class DxfExploder
         {
             var source = entity.Provenance;
             Spend(source.Line);
+            if (entity is DxfPolyline { Provenance.EntityType: "POLYLINE" } classic) Spend(source.Line, classic.Vertices.Count);
             var layer = inheritedLayer is not null && source.Layer == "0" ? inheritedLayer : source.Layer;
             var paper = source.PaperSpace || inheritedPaper;
             var invisible = source.Invisible || inheritedInvisible;
@@ -265,7 +268,7 @@ public static class DxfExploder
 
         private DxfPolyline TessellatePolyline(DxfProvenance p, Affine m, DxfPolyline polyline)
         {
-            Warn("arc-tessellated", p.Line, "LWPOLYLINE bulges under a non-uniform insert scale tessellated");
+            Warn("arc-tessellated", p.Line, p.EntityType + " bulges under a non-uniform insert scale tessellated");
             var points = new List<Point2>();
             var segments = polyline.Segments();
             foreach (var segment in segments)

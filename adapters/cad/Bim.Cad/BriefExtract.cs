@@ -20,7 +20,7 @@ namespace Bim.Cad;
 //    a label (the rest,
 //    minus an area prefix Sup., Superficie, Surface, Área/Area or S:, that has a letter other than units, at most
 //    MaxLabelLength characters and MaxLabelWords words). Areas outside (0, MaxAreaSquareMetres] are area-invalid.
-// 2. Regions. Closed LWPOLYLINEs (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
+// 2. Regions. Closed LWPOLYLINEs and POLYLINEs (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
 //    and, unless IncludeBlockRegions, not drawn through a block insert or Form XObject; bulges tessellated for
 //    containment and integrated exactly for area (gross: holes are not subtracted). Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,

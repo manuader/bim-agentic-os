@@ -77,9 +77,10 @@ using Point2 = Bim.Cad.Point2;
 // and midpoints, insertion points, polyline vertices) equals ezdxf 1.4.2 (generator section P6-38 leaf_main: composed
 // Insert.matrix44() applied to the leaf point; the entity's own transform() and, for the ATTRIB, virtual_entities()
 // agree within 1e-9) within 1e-6. Since P6-96 that includes the heavy POLYLINE (closed, elevation 800), which was pinned
-// as not modelled before. Documented limits pinned: the explode consumes the z members (every placed copy has StartZ/EndZ/Elevation 0, model-space
-// entities keep theirs); CadToBimIr's candidate copies drop them (same draft bytes at any z). INSERT group 43 = 0 is
-// refused entity-invalid like 41/42 = 0; a negative 43 is kept. A z group that is not a finite number reads as 0.
+// as not modelled before. Documented limits pinned: the explode consumes the z members (every placed copy has
+// StartZ/EndZ/Elevation 0, model-space entities keep theirs); CadToBimIr's candidate copies drop them (same draft bytes
+// at any z). INSERT group 43 = 0 is refused entity-invalid like 41/42 = 0; a negative 43 is kept. A z group that is
+// not a finite number reads as 0.
 //
 // P6-43 (RunCli, reader-options pin): InProcessDocument reads the drawing with CliDxfReadOptions, the in-process copy of
 // CadCommand's DXF reader options, and that copy is pinned against interfaces/cli/CadCommand.cs: the source names
@@ -936,8 +937,8 @@ internal static class MinsertEzdxfTests
         ("Q1", "LK", "insert", 50325.59735516724, 20323.954543849297),
         ("Q1", "LP", "v0", 49586.04970894535, 19979.098370268894),
         ("Q1", "LP", "v1", 48977.47941203885, 21284.181583601643),
-        ("Q1", "LH", "v0", 49941.28341879853, 20012.341103769366),
-        ("Q1", "LH", "v1", 51028.852763242496, 20519.483017858194),
+        ("Q1", "LH", "v0", 49941.283418798535, 20012.34110376937),
+        ("Q1", "LH", "v1", 51028.852763242496, 20519.483017858198),
         ("Q1", "LH", "v2", 50724.567614789245, 21172.024624524573),
         ("Q2", "LA", "start", 39825.57707486626, 30123.86041380241),
         ("Q2", "LA", "end", 39245.09897338471, 29695.52566476846),
@@ -961,8 +962,8 @@ internal static class MinsertEzdxfTests
         ("Q2", "LK", "insert", 39676.59614009593, 29881.363669306338),
         ("Q2", "LP", "v0", 40145.41484728474, 30274.749932434497),
         ("Q2", "LP", "v1", 39451.204228823306, 31102.07793100299),
-        ("Q2", "LH", "v0", 40010.22263449055, 30043.823403912782),
-        ("Q2", "LH", "v1", 39320.78263568347, 29465.3145551949),
+        ("Q2", "LH", "v0", 40010.22263449054, 30043.823403912782),
+        ("Q2", "LH", "v1", 39320.78263568346, 29465.3145551949),
         ("Q2", "LH", "v2", 38973.67732645275, 29878.978554479145),
         ("Q3", "ROOM", "insert", -21879.39020079522, -48622.722753071364),
     };
