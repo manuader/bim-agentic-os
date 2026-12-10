@@ -899,3 +899,8 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - [ ] 🔒 P9-10 en Revit, solo sobre una copia BIM-Agentic-Test*.rvt: los pasos automáticos todavía no existen (los agrega P9-13), así que conviene esperar a esa tarea y hacer una sola corrida: `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once). A confirmar: losa con altura, losa con pendiente de 10° o más (la unidad de la pendiente está inferida; si está mal, el comando deshace el cambio) y cielorraso.
 - [ ] Opcional: un IFC exportado desde Revit o ArchiCAD que se pueda compartir, para probar P8-10 con un archivo real (hasta ahora solo archivos generados por nosotros).
 - Siguen abiertos: ADR0010, ADR0011, una corrida -Catalogue, 🔒 N21 `-Runs 1`, Blender (fase 8).
+
+## Relay413 (2026-12-10T02:49:58Z, cloud)
+- [ ] 🔒 P9-10/P9-13 en Revit (reemplaza el "conviene esperar" de relay412: los pasos ya están). Es solo sobre la copia de prueba: `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Tiene que decir `suelos 4/4` y, si nada queda bloqueado, `total 126/126`. En el modelo: una losa 500 mm sobre el nivel, una losa que sube 2309 mm hacia +x y un cielorraso a 2600 mm. Si la plantilla no tiene tipos de cielorraso, los dos últimos pasos salen bloqueados, no fallidos.
+- [ ] Opcional: un IFC exportado desde Revit o ArchiCAD que se pueda compartir; serviría para P8-10 y P8-11, probados solo con archivos generados por nosotros.
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
