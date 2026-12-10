@@ -209,6 +209,8 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["element.mirror"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["axis"]=new JsonObject{["start"]=new JsonArray(0,0),["end"]=new JsonArray(0,1000)},["keep_original"]=true},
     ["query.ceiling_types"]=()=>new JsonObject(),
     ["ceiling.create"]=()=>new JsonObject{["level"]="Level 1",["type"]="Compound Ceiling: Plain",["boundary"]=Outline(),["height_offset_mm"]=2600},
+    ["room_separator.create"]=()=>new JsonObject{["level"]="Level 1",["points"]=Outline(),["closed"]=true},
+    ["shaft.create"]=()=>new JsonObject{["base_level"]="Level 1",["top_level"]="Level 2",["base_offset_mm"]=-200,["top_offset_mm"]=300,["boundary"]=Outline()},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -894,6 +896,20 @@ Check(tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_query_ceil
     Guarded("revit_floor_create",floor,McpCopy);
     Guarded("revit_ceiling_create",sampleArgs["ceiling.create"](),McpCopy);
     Check(forwardedLines.Count==before+2 && Node(forwardedLines[^2])["Command"]?["args"]?["slope"]?["slope_deg"]?.GetValue<double>()==2 && Node(forwardedLines[^1])["Command"]?["args"]?["height_offset_mm"]?.GetValue<double>()==2600,"a sloped floor and a ceiling on an enabled copy are forwarded with their placement");
+}
+// P9-11 room_separator.create / shaft.create: generated tools, additive writes on copies only; a crossed outline or one
+// level given twice is refused before the pipe.
+foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNode,string)[]{("revit_room_separator_create","room_separator.create","points",new JsonArray(new JsonArray(0,0),new JsonArray(2000,2000),new JsonArray(2000,0),new JsonArray(0,2000)),RevitCommandCodes.BoundarySelfIntersecting),("revit_shaft_create","shaft.create","top_level","Level 1",RevitCommandCodes.LevelsNotDistinct)})
+{
+    var hints=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool)?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs[command](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    var bad=sampleArgs[command]().AsObject();
+    bad[member]=value;
+    Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": "+code+" before the pipe");
+    Guarded(tool,sampleArgs[command](),McpCopy);
+    Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
 }
 // chat-materials-types: fill patterns, materials, layered wall/floor types and type changes are generated tools;
 // material.set and element.change_type change existing elements (destructiveHint true), the rest only add.

@@ -262,6 +262,15 @@ try
         "executor re-binds a sloped floor and a ceiling on an enabled copy");
     foreach (var (writeName, commandArgs) in new (string, JsonObject)[] { ("floor.create", slabArgs), ("ceiling.create", ceilingArgs) })
         Check(Admit(RevitCommandProtocol.Parse(Envelope(writeName, commandArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, writeName + " on a production document is document_not_enabled in the add-in too");
+    // P9-11: the executor re-binds room separators and a shaft as writes under the same copies-only admission.
+    var separatorArgs = new JsonObject { ["level"] = LevelUid, ["points"] = SlabOutline(), ["closed"] = true };
+    var shaftArgs = new JsonObject { ["base_level"] = LevelUid, ["top_level"] = "Level 2", ["base_offset_mm"] = -200, ["top_offset_mm"] = 300, ["boundary"] = SlabOutline() };
+    var boundSeparator = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("room_separator.create", separatorArgs.DeepClone()))).Envelope;
+    var boundShaft = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("shaft.create", shaftArgs.DeepClone()))).Envelope;
+    Check(boundSeparator.Args is RoomSeparatorCreateArgs { Closed: true, Points.Count: 4 } && boundShaft.Args is ShaftCreateArgs { BaseOffset.Millimetres: -200, TopOffset.Millimetres: 300 } && Admit(boundSeparator, Facts()) is null && Admit(boundShaft, Facts()) is null,
+        "executor re-binds room separators and a shaft on an enabled copy");
+    foreach (var (writeName, commandArgs) in new (string, JsonObject)[] { ("room_separator.create", separatorArgs), ("shaft.create", shaftArgs) })
+        Check(Admit(RevitCommandProtocol.Parse(Envelope(writeName, commandArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, writeName + " on a production document is document_not_enabled in the add-in too");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 
