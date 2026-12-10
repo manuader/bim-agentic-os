@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -1928,6 +1928,59 @@ function Get-CatalogueElevationSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-15: view.duplicate of the plan of documentacion, which has dimensions (and tags), in the three modes; then the
+# 3D view of vistas, which is another kind of view and cannot have dependents. ---
+# $SourceKey: the step that made the source view. $Name '' when Revit names the view. $Annotations: 'ninguna', 'todas' or
+# '' (not checked: a dependent view shows those of its primary view).
+function Test-CatalogueDuplicate($Response, [string]$SourceKey, [string]$ViewType, [string]$Name, [bool]$Dependent, [string]$Annotations) {
+    $view = Get-CataloguePath $Response 'readback.view'
+    $source = Get-CataloguePath (Response $SourceKey) 'readback.view'
+    $uid = [string](Get-CatalogueMember $view 'unique_id')
+    $sourceUid = Created $SourceKey
+    $seen = [string](Get-CatalogueMember $view 'name')
+    $primary = if ($null -eq $view -or $null -eq $view.PSObject.Properties['primary_view_unique_id']) { 'sin leer' } elseif ($null -eq $view.primary_view_unique_id) { 'ninguna' } else { [string]$view.primary_view_unique_id }
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueSame 'vista = elemento creado' (Get-CatalogueFirstCreated $Response) $uid))
+    $reasons.Add((Test-CatalogueCondition 'vista nueva' "distinta de $sourceUid" $uid ($uid -and $uid -ne $sourceUid)))
+    $reasons.Add((Test-CatalogueSame 'vista de origen' $sourceUid (Get-CatalogueMember $view 'source_view_unique_id')))
+    $reasons.Add((Test-CatalogueSame 'vista principal' $(if ($Dependent) { $sourceUid } else { 'ninguna' }) $primary))
+    $reasons.Add((Test-CatalogueSame 'tipo de vista' $ViewType (Get-CatalogueMember $view 'view_type')))
+    $reasons.Add((Test-CatalogueSame 'tipo de familia de vista' (Get-CatalogueMember $source 'type_unique_id') (Get-CatalogueMember $view 'type_unique_id')))
+    if ($Name) { $reasons.Add((Test-CatalogueSame 'nombre' $Name $seen)) }
+    else { $reasons.Add((Test-CatalogueCondition 'nombre puesto por Revit' 'uno distinto del de origen' $seen ($seen -and $seen -ne [string](Get-CatalogueMember $source 'name')))) }
+    if ($Annotations) {
+        $had = Get-CatalogueMember $view 'source_annotations'
+        $reasons.Add((Test-CatalogueCondition 'anotaciones de la vista de origen' '>= 1' $had ($null -ne $had -and $had -ge 1)))
+        $reasons.Add((Test-CatalogueSame 'anotaciones de la vista nueva' $(if ($Annotations -eq 'todas') { $had } else { 0 }) (Get-CatalogueMember $view 'annotations')))
+    }
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+function Get-CatalogueDuplicateSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $plain = { [ordered]@{ view = (Created 'doc-plan'); mode = 'duplicate'; name = (Get-CatalogueViewName 'duplicada') } }
+    $steps.Add(@{ Key = 'u-plain'; Es = 'Duplicar la planta de documentación sin sus anotaciones'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = $plain; Check = { param($r) Test-CatalogueDuplicate $r 'doc-plan' 'FloorPlan' (Get-CatalogueViewName 'duplicada') $false 'ninguna' } })
+    $steps.Add(@{ Key = 'u-plain-retry'; Es = 'Repetir el duplicado con el mismo identificador (no debe hacer otra vista)'; Command = 'view.duplicate'; ReuseOf = 'u-plain'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
+        Build = $plain; Check = { param($r) Test-CatalogueSame 'misma vista que la primera vez' (Created 'u-plain') (Get-CatalogueFirstCreated $r) } })
+    $steps.Add(@{ Key = 'u-detailing'; Es = 'Duplicar la misma planta con sus anotaciones, pedida como floor_plan: nombre'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { $null = Created 'doc-plan'; [ordered]@{ view = "floor_plan: $(Get-CatalogueViewName 'documentacion')"; mode = 'with_detailing'; name = (Get-CatalogueViewName 'duplicada con anotaciones') } }
+        Check = { param($r) Test-CatalogueDuplicate $r 'doc-plan' 'FloorPlan' (Get-CatalogueViewName 'duplicada con anotaciones') $false 'todas' } })
+    $steps.Add(@{ Key = 'u-dependent'; Es = 'Duplicar la misma planta como vista dependiente'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { [ordered]@{ view = (Created 'doc-plan'); mode = 'as_dependent'; name = (Get-CatalogueViewName 'dependiente') } }
+        Check = { param($r) Test-CatalogueDuplicate $r 'doc-plan' 'FloorPlan' (Get-CatalogueViewName 'dependiente') $true '' } })
+    $steps.Add(@{ Key = 'u-3d'; Es = 'Duplicar la vista 3D sin dar nombre'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { [ordered]@{ view = (Created 'views-3d'); mode = 'duplicate' } }
+        Check = { param($r) Test-CatalogueDuplicate $r 'views-3d' 'ThreeD' '' $false '' } })
+    $steps.Add(@{ Key = 'u-3d-dependent'; Es = 'Vista 3D como dependiente: Revit no lo permite y debe rechazarse sin crear nada'; Command = 'view.duplicate'; Expect = @{ Status = 'failed'; Code = 'view_duplicate_mode_not_allowed' }
+        Build = { [ordered]@{ view = (Created 'views-3d'); mode = 'as_dependent' } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.mode' '*as_dependent*it allows duplicate*' } })
+    $steps.Add(@{ Key = 'u-name-taken'; Es = 'Duplicado con un nombre ya usado, en mayúsculas: debe rechazarse sin crear nada'; Command = 'view.duplicate'; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { [ordered]@{ view = (Created 'doc-plan'); mode = 'duplicate'; name = (Get-CatalogueViewName 'documentacion').ToUpperInvariant() } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.name' '*already exists*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2359,6 +2412,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'recintos'; Es = 'Separadores de habitación y huecos de shaft (P9-11)'; Steps = (Get-CatalogueSeparatorShaftSteps) })
         $groups.Add(@{ Key = 'pdf'; Es = 'Láminas y vistas a un solo PDF en .bim/exports (P9-12)'; Steps = (Get-CataloguePdfSteps) })
         $groups.Add(@{ Key = 'alzados'; Es = 'Alzados (P9-14): marcador con cuatro lados y marcador con uno, nombre repetido y lado repetido'; Steps = (Get-CatalogueElevationSteps) })
+        $groups.Add(@{ Key = 'duplicados'; Es = 'Duplicar vistas (P9-15): sola, con anotaciones y dependiente; modo no permitido y nombre repetido'; Steps = (Get-CatalogueDuplicateSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })
