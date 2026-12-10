@@ -3377,3 +3377,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay413
 - 2026-12-10T00:53:00Z lock taken (session_014pxpsTuSTyRMtBfKsmqfEe relay413; was FREE, relay412 released 2026-12-10T00:17:54Z)
+- 2026-12-10T00:54:13Z picked P9-13 (phase 9) and P8-11 (phase 8). P9-13 first per relay412 NEXT STEP; phase 8 had no ready row, so its next batch from docs/ifc.md Known gaps is loaded (P8-11, P8-12). No third task: the remaining ready rows of other phases are the test-of-test follow-ups the owner was asked about (no answer yet). Disjoint files. Heartbeat loop running.
