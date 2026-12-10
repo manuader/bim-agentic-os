@@ -39,7 +39,8 @@ namespace Bim.Revit;
 // CommandsExecutorRotateMirror.cs; query.ceiling_types and ceiling.create are in CommandsExecutorCeiling.cs, and the
 // height offset and slope arrow of floor.create (P9-10) in CommandsExecutorFloorPlacement.cs; room_separator.create and
 // shaft.create are in CommandsExecutorSeparatorShaft.cs; view.export_pdf is in CommandsExecutorExportPdf.cs;
-// view.create_elevation is in CommandsExecutorElevation.cs; view.duplicate is in CommandsExecutorViewDuplicate.cs.
+// view.create_elevation is in CommandsExecutorElevation.cs; view.duplicate is in CommandsExecutorViewDuplicate.cs;
+// text_note.create, detail_line.create and filled_region.create are in CommandsExecutorDetailItems.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -105,6 +106,9 @@ internal static partial class CommandExecutor
             View3DCreateArgs view => View3DWrite(d, view),
             ViewElevationCreateArgs view => ViewElevationWrite(d, view),
             ViewDuplicateArgs view => ViewDuplicateWrite(d, view),
+            TextNoteCreateArgs note => TextNoteWrite(d, note),
+            DetailLineCreateArgs line => DetailLineWrite(d, line),
+            FilledRegionCreateArgs region => FilledRegionWrite(d, region),
             GridCreateArgs grid => GridWrite(d, grid),
             StructuralColumnCreateArgs column => ColumnWrite(d, column),
             StructuralBeamCreateArgs beam => BeamWrite(d, beam),

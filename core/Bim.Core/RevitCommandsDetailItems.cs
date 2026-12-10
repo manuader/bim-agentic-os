@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 namespace Bim.Core;
 
 // Detail items (P9-16): text_note.create, detail_line.create and filled_region.create draw in one named view. Same
@@ -99,5 +100,77 @@ public static class RevitDetailItemCodes
 
 public static partial class RevitCommandCatalogue
 {
-    public static IReadOnlyList<RevitCommandSpec> DetailItems => Array.Empty<RevitCommandSpec>();
+    // Built on first use, after every static field of every part exists (the v1 schema helpers are reused).
+    static readonly Lazy<IReadOnlyList<RevitCommandSpec>> DetailItemSpecs = new(BuildDetailItems);
+
+    public static IReadOnlyList<RevitCommandSpec> DetailItems => DetailItemSpecs.Value;
+
+    static IReadOnlyList<RevitCommandSpec> BuildDetailItems()
+    {
+        const string ViewPoint = """{"type":"array","description":"[x, y] in a plan, drafting view or legend; [x, y, z] in a section, elevation or vertical detail view; millimetres","items":{"type":"number"},"minItems":2,"maxItems":3}""";
+        const string Mapping = "Points are model millimetres: [x, y] in a plan (a drafting view or legend uses its own coordinates), [x, y, z] in a section, elevation or vertical detail view (z as a level's project elevation), moved straight onto the view's plane. ";
+        static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
+        var view = Reference("View to draw in: name, kind: name (for example section: Corte A) or UniqueId; plans, sections, elevations, detail and drafting views and legends; not 3D views, sheets, schedules, view templates or dependent views");
+        var text = Fill("""{"type":"object","properties":{"view":@0@,"point":@1@,"text":{"type":"string","description":"The text, 1 to @2@ characters; \\n starts a new line; no white space at either end","minLength":1,"maxLength":@2@,"pattern":"^[^\\u0000-\\u0009\\u000b\\u000c\\u000e-\\u001f\\u007f]+$"},"type":@3@},"required":["view","point","text"],"additionalProperties":false}""",
+            view, ViewPoint, Count(RevitDetailItemRules.MaxTextLength), Reference("Text type: name or UniqueId; optional, default: the document's default text type"));
+        var lines = Fill("""{"type":"object","properties":{"view":@0@,"points":{"type":"array","description":"The lines as points in order, at most @2@ lines; each line at least 1.2 mm long as seen in the view; lines must not cross or touch each other (draw a crossing line as a second command)","items":@1@,"minItems":2,"maxItems":@3@},"closed":{"type":"boolean","description":"Also draw the line from the last point back to the first, for a loop of at least 3 points (repeating the first point at the end is then allowed); default false"},"line_style":@4@},"required":["view","points"],"additionalProperties":false}""",
+            view, ViewPoint, Count(RevitDetailItemRules.MaxLines), Count(RevitDetailItemRules.MaxLines + 1), Reference("Line style, as in Revit's Line Styles list: name or UniqueId; optional, default: the one Revit gives"));
+        var region = Fill("""{"type":"object","properties":{"view":@0@,"boundary":{"type":"array","description":"One closed outline of at most @2@ distinct vertices; the closing edge is implicit; must not self-intersect as seen in the view; no holes","items":@1@,"minItems":3,"maxItems":@3@},"type":@4@},"required":["view","boundary"],"additionalProperties":false}""",
+            view, ViewPoint, Count(RevitDetailItemRules.MaxVertices), Count(RevitDetailItemRules.MaxVertices + 1), Reference("Filled region type: name or UniqueId; optional, default: the document's default filled region type"));
+        return new[]
+        {
+            new RevitCommandSpec("text_note.create", true, "Place a text note, one line or several, with its top left corner at a point of a view, with an optional text type. "
+                + Mapping + "The view, type, point and text are read back. Allowed only on enabled test copies.", text, BindTextNote),
+            new RevitCommandSpec("detail_line.create", true, "Draw straight detail lines along a polyline or closed loop in one view (they show only there), with an optional line style. "
+                + Mapping + "The view, style and ends of every line are read back. Allowed only on enabled test copies.", lines, BindDetailLine),
+            new RevitCommandSpec("filled_region.create", true, "Create a filled region (hatch or solid fill) from a closed, non-self-intersecting outline in one view, with an optional filled region type. "
+                + Mapping + "The view, type and outline are read back. Allowed only on enabled test copies.", region, BindFilledRegion),
+        };
+    }
+
+    static DetailPoint BindDetailPoint(JsonElement point, string field)
+    {
+        var (x, y) = Coordinates(point, field);
+        return new DetailPoint(Length.FromMillimetres(x), Length.FromMillimetres(y),
+            point.GetArrayLength() > 2 ? RevitUnits.Millimetres(Number(point[2]), field + "[2]", allowNegative: true, allowZero: true) : null);
+    }
+
+    static DetailPoint[] BindDetailPoints(JsonElement args, string name)
+    {
+        var points = new List<DetailPoint>();
+        foreach (var item in args.GetProperty(name).EnumerateArray())
+        {
+            var field = "args." + name + "[" + points.Count.ToString(CultureInfo.InvariantCulture) + "]";
+            var point = BindDetailPoint(item, field);
+            if (points.Count > 0 && (points[0].Z is null) != (point.Z is null))
+                throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "all points are [x, y] or all are [x, y, z]");
+            points.Add(point);
+        }
+        return points.ToArray();
+    }
+
+    static (double X, double Y)[] Flat(IEnumerable<DetailPoint> points) => points.Select(point => (point.X.Millimetres, point.Y.Millimetres)).ToArray();
+
+    static RevitCommandArgs BindTextNote(JsonElement args) =>
+        new TextNoteCreateArgs(args.GetProperty("view").GetString()!, BindDetailPoint(args.GetProperty("point"), "args.point"),
+            RevitDetailItemRules.CheckText(args.GetProperty("text").GetString()!, "args.text"), OptionalText(args, "type"));
+
+    static RevitCommandArgs BindDetailLine(JsonElement args)
+    {
+        IReadOnlyList<DetailPoint> points = BindDetailPoints(args, "points");
+        var closed = args.TryGetProperty("closed", out var flag) && flag.GetBoolean();
+        points = points[0].Z is null
+            ? points.Take(RevitDetailItemRules.CheckLines(Flat(points), closed, "args.points").Count).ToArray()
+            : RevitDetailItemRules.CheckInSpace(points, closed, RevitDetailItemRules.MaxLines, "lines", "args.points");
+        return new DetailLineCreateArgs(args.GetProperty("view").GetString()!, points, closed, OptionalText(args, "line_style"));
+    }
+
+    static RevitCommandArgs BindFilledRegion(JsonElement args)
+    {
+        IReadOnlyList<DetailPoint> boundary = BindDetailPoints(args, "boundary");
+        boundary = boundary[0].Z is null
+            ? boundary.Take(RevitDetailItemRules.CheckRegion(Flat(boundary), "args.boundary").Count).ToArray()
+            : RevitDetailItemRules.CheckInSpace(boundary, closed: true, RevitDetailItemRules.MaxVertices, "distinct vertices", "args.boundary");
+        return new FilledRegionCreateArgs(args.GetProperty("view").GetString()!, boundary, OptionalText(args, "type"));
+    }
 }
