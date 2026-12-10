@@ -65,7 +65,7 @@ internal static partial class CommandExecutor
     }
 
     // The view family type, the resolved template (or null) and the name check shared by every view creator.
-    sealed record ViewSetup(ViewFamilyType Type, View? Template, string ViewType);
+    sealed record ViewSetup(ViewFamilyType Type, View? Template, string ViewType, bool TypeHasDefaultTemplate);
 
     static ViewSetup PrepareView(Document d, string family, ViewOptions options)
     {
@@ -79,9 +79,10 @@ internal static partial class CommandExecutor
             template = Resolve(ViewTemplates(d), candidate => new CommandCandidate(candidate.UniqueId, candidate.Name), reference, "args.view_template", "view template");
             CommandRulesViews.CheckTemplate(template.ViewType.ToString(), viewType);
         }
-        CommandRulesViews.CheckScaleAllowed(type.DefaultTemplateId != ElementId.InvalidElementId && d.GetElement(type.DefaultTemplateId) is View, options.Scale);
+        var hasDefaultTemplate = type.DefaultTemplateId != ElementId.InvalidElementId && d.GetElement(type.DefaultTemplateId) is View;
+        CommandRulesViews.CheckScaleAllowed(hasDefaultTemplate, options.Scale);
         CommandRulesViews.CheckNameFree(options.Name, TakenViewNames(d, viewType));
-        return new ViewSetup(type, template, viewType);
+        return new ViewSetup(type, template, viewType, hasDefaultTemplate);
     }
 
     // Names a new view of that Revit ViewType cannot take.

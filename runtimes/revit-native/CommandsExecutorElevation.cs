@@ -60,7 +60,7 @@ internal static partial class CommandExecutor
                 }
             },
             () => marker is { IsValidObject: true } created && views.All(view => view.IsValidObject)
-                ? CommandReadbackElevation.Elevation(args, setup.Type.UniqueId, setup.Template?.UniqueId, ObserveMarker(created), ObserveViews(created))
+                ? CommandReadbackElevation.Elevation(args, setup.Type.UniqueId, setup.Template?.UniqueId, setup.TypeHasDefaultTemplate, plan.Name, ObserveMarker(created), ObserveViews(created))
                 : "the elevation marker or one of its views no longer exists",
             () => CommandReadbackElevation.ElevationJson(level.UniqueId, plan.UniqueId, ObserveMarker(marker!), ObserveViews(marker!)),
             // The views in request order, then the marker.

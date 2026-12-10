@@ -10,6 +10,7 @@ static class CatalogueElevationChecks
     const string Uid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b";
     const string LevelUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-00000137";
     const string PlanUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-00000e11";
+    const string PlanName = "Planta baja - obra";
     const string TypeUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-00000906";
     const string TemplateUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-00000a02";
     const string MarkerUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0003f100";
@@ -149,6 +150,9 @@ static class CatalogueElevationChecks
         Check(Thrown(() => CommandRulesElevation.CheckSide(side, Toward("south"), "args.sides[0]"))?.Detail is { } detail && detail.Contains("looks south", StringComparison.Ordinal) && detail.Contains("not north", StringComparison.Ordinal), "the refusal says where the view looks and what was asked");
         Refuses("a view along no axis", () => CommandRulesElevation.CheckSide(side, slanted, "args.sides[0]"), RevitElevationCodes.SideMismatch, "args.sides[0].looking");
 
+        var notCreated = CommandRulesElevation.NotCreated(side, PlanName, "The marker is not visible.");
+        Check(notCreated.Code == RevitCommandCodes.TransactionFailed && new[] { "north", "'" + PlanName + "'", "The marker is not visible." }.All(text => notCreated.Detail!.Contains(text, StringComparison.Ordinal)), "a side Revit does not create names the side, the floor plan used and Revit's reason", notCreated.Detail ?? "");
+
         var sides = new[] { new ElevationSide("north", null), new ElevationSide("south", "Fachada") };
         Refuses("a name an elevation already has, ignoring case", () => CommandRulesElevation.CheckNamesFree(sides, new[] { "Norte", "FACHADA" }), RevitCommandCodes.ArgsInvalid, "args.sides[1].name");
         Check(Thrown(() => CommandRulesElevation.CheckNamesFree(sides, new[] { "Norte", "Sur" })) is null, "free names pass");
@@ -169,7 +173,7 @@ static class CatalogueElevationChecks
 
     static void Readback()
     {
-        string? Compare(ObservedElevationMarker? marker = null, ObservedElevation? first = null) => CommandReadbackElevation.Elevation(Request, TypeUid, null, marker ?? AtPoint, new[] { first ?? Seen[0], Seen[1] });
+        string? Compare(ObservedElevationMarker? marker = null, ObservedElevation? first = null) => CommandReadbackElevation.Elevation(Request, TypeUid, null, false, PlanName, marker ?? AtPoint, new[] { first ?? Seen[0], Seen[1] });
         void Differs(string name, string? mismatch, string text) => Check(mismatch is not null && mismatch.Contains(text, StringComparison.Ordinal), name, mismatch ?? "matched");
         Check(Compare() is null, "a marker and views read back as requested match", Compare() ?? "");
 
@@ -179,6 +183,8 @@ static class CatalogueElevationChecks
         Differs("a box beside the point is a mismatch", Compare(InBox with { BoxMin = new PlanPoint(1100, 1300) }), "1100");
         Differs("a box above the point is a mismatch", Compare(InBox with { BoxMin = new PlanPoint(400, 2100) }), "2100");
         Differs("a marker whose position cannot be read is a mismatch", Compare(InBox with { BoxMin = null, BoxMax = null }), "cannot be read");
+        Differs("the unreadable position names the floor plan to fix", Compare(InBox with { BoxMin = null, BoxMax = null }), "'" + PlanName + "'");
+        Differs("a box beside the point names the floor plan it was read in", Compare(InBox with { BoxMin = new PlanPoint(1100, 1300) }), "'" + PlanName + "'");
         Differs("a marker with another number of views is a mismatch", Compare(AtPoint with { ViewCount = 3 }), "3 views");
 
         Differs("a view that looks another way is a mismatch", Compare(first: Seen[0] with { ViewDirection = Toward("north") }), "view direction");
@@ -188,11 +194,17 @@ static class CatalogueElevationChecks
         Differs("another scale is a mismatch", Compare(first: Seen[0] with { View = Seen[0].View with { Scale = 100 } }), "1:50");
         Differs("another view family type is a mismatch", Compare(first: Seen[0] with { View = Seen[0].View with { TypeUid = Uid } }), "type");
         Differs("a section is a mismatch", Compare(first: Seen[0] with { View = Seen[0].View with { ViewType = "Section" } }), "Elevation");
-        Differs("a lost view is a mismatch", CommandReadbackElevation.Elevation(Request, TypeUid, null, AtPoint, Seen[..1]), "expected 2");
-        Differs("swapped views are a mismatch", CommandReadbackElevation.Elevation(Request, TypeUid, null, AtPoint, new[] { Seen[1], Seen[0] }), "elevation 0");
+        Differs("a lost view is a mismatch", CommandReadbackElevation.Elevation(Request, TypeUid, null, false, PlanName, AtPoint, Seen[..1]), "expected 2");
+        Differs("swapped views are a mismatch", CommandReadbackElevation.Elevation(Request, TypeUid, null, false, PlanName, AtPoint, new[] { Seen[1], Seen[0] }), "elevation 0");
+        // Without a scale in the request the documented 1:100 must hold, unless a template may control it.
+        var unscaled = Request with { Options = new ViewOptions(null, null, null, null) };
+        string? Scaled(int scale, bool typeHasDefaultTemplate) => CommandReadbackElevation.Elevation(unscaled, TypeUid, null, typeHasDefaultTemplate, PlanName, AtPoint, Seen.Select(view => view with { View = view.View with { Scale = scale } }).ToArray());
+        Differs("another scale than the default is a mismatch when none was requested", Scaled(50, false), "expected 1:100");
+        Check(Scaled(100, false) is null, "the default scale matches when none was requested", Scaled(100, false) ?? "");
+        Check(Scaled(50, true) is null, "a view family type with a default template may set another scale", Scaled(50, true) ?? "");
         var template = Request with { Options = new ViewOptions(null, null, TemplateUid, null) };
-        Differs("a template Revit did not apply is a mismatch", CommandReadbackElevation.Elevation(template, TypeUid, TemplateUid, AtPoint, Seen), "template");
-        Check(CommandReadbackElevation.Elevation(template, TypeUid, TemplateUid, AtPoint, Seen.Select(view => view with { View = view.View with { TemplateUid = TemplateUid, Scale = 200 } }).ToArray()) is null, "with a template any scale it sets is accepted");
+        Differs("a template Revit did not apply is a mismatch", CommandReadbackElevation.Elevation(template, TypeUid, TemplateUid, false, PlanName, AtPoint, Seen), "template");
+        Check(CommandReadbackElevation.Elevation(template, TypeUid, TemplateUid, false, PlanName, AtPoint, Seen.Select(view => view with { View = view.View with { TemplateUid = TemplateUid, Scale = 200 } }).ToArray()) is null, "with a template any scale it sets is accepted");
     }
 
     static void Json()

@@ -49,6 +49,9 @@ public static class CommandRulesElevation
             + (looking ?? "along no project axis") + " (View.ViewDirection " + CommandReadbackViews.F(viewDirection) + "), not " + side.Looking + "; nothing was created");
     }
 
+    // ElevationMarker.CreateElevation threw.
+    public static RevitCommandException NotCreated(ElevationSide side, string planName, string reason) => new(RevitCommandCodes.TransactionFailed, null, reason);
+
     // existing: names of the document's elevations and view templates.
     public static void CheckNamesFree(IReadOnlyList<ElevationSide> sides, IReadOnlyCollection<string> existing)
     {
@@ -62,7 +65,7 @@ public static class CommandReadbackElevation
 
     // Null when the marker is where it was asked and every view is as requested, else a plain-English mismatch.
     // observed: in request order.
-    public static string? Elevation(ViewElevationCreateArgs args, string typeUid, string? templateUid, ObservedElevationMarker marker, IReadOnlyList<ObservedElevation> observed)
+    public static string? Elevation(ViewElevationCreateArgs args, string typeUid, string? templateUid, bool typeHasDefaultTemplate, string planName, ObservedElevationMarker marker, IReadOnlyList<ObservedElevation> observed)
     {
         if (observed.Count != args.Sides.Count) return observed.Count + " elevation views, expected " + args.Sides.Count;
         if (marker.ViewCount != args.Sides.Count) return "the marker holds " + marker.ViewCount + " views, expected " + args.Sides.Count;
