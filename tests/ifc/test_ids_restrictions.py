@@ -27,9 +27,10 @@ class RestrictionCase(unittest.TestCase):
                 self.assertFalse(rule.matches(actual), f'{rule.describe()} must reject {actual!r}')
 
     def assertRefused(self, code, *args):
-        with self.subTest(restriction=args), self.assertRaises(self.ids.IdsError) as caught:
-            base.value(restriction(*args))
-        self.assertEqual(code, caught.exception.code, f'{args}: {caught.exception}')
+        with self.subTest(restriction=str(args)[:200]):
+            with self.assertRaises(self.ids.IdsError) as caught:
+                base.value(restriction(*args))
+            self.assertEqual(code, caught.exception.code, str(caught.exception)[:400])
 
 
 class Bounds(RestrictionCase):
@@ -79,6 +80,72 @@ class Bounds(RestrictionCase):
         self.assertRefused('IDS_INVALID', 'xs:decimal', ('maxInclusive', '1e3'))
         for name in ['minInclusive', 'maxInclusive', 'minExclusive', 'maxExclusive']:
             self.assertRefused('IDS_INVALID', 'xs:string', (name, '1'))
+
+
+    def test_extreme_exponents_are_invalid_not_internal(self):
+        for literal in ['1e-99999999999999999999', '0e99999999999999999999999']:
+            self.assertRefused('IDS_INVALID', 'xs:double', ('minInclusive', literal))
+            self.assertRefused('IDS_INVALID', 'xs:float', ('minExclusive', '0'), ('maxInclusive', literal))
+
+    def test_integer_bounds_use_the_whole_number(self):
+        self.assertMatches(base.value(restriction('xs:integer', ('minInclusive', '0'))), [2 ** 53 + 1], [])
+        self.assertMatches(base.value(restriction('xs:integer', ('minExclusive', str(2 ** 53)))), [2 ** 53 + 1], [2 ** 53])
+        self.assertMatches(base.value(restriction('xs:integer', ('maxInclusive', '15'))), [15.000000000000002, 14.999999999999998], [15.00001, 16])
+        self.assertMatches(base.value(restriction('xs:integer', ('minInclusive', '15'))), [14.999999999999998], [14.99999])
+        self.assertMatches(base.value(restriction('xs:integer', ('maxExclusive', '15'))), [14], [14.999999999999998])
+        self.assertMatches(base.value(restriction('xs:integer', ('enumeration', '15'))), [15, 15.000000000000002], [15.00001])
+
+
+class NonFiniteLiterals(RestrictionCase):
+    def test_overflowing_enumerations_are_invalid(self):
+        for args in [('xs:double', '1e999'), ('xs:float', '-1e999'), ('xs:integer', '9' * 400), ('xs:decimal', '9' * 400 + '.5')]:
+            self.assertRefused('IDS_INVALID', args[0], ('enumeration', '1'), ('enumeration', args[1]))
+
+    def test_overflowing_simple_value_is_only_text(self):
+        for literal in ['1e999', '-1e999']:
+            rule = base.value(f'<ids:simpleValue>{literal}</ids:simpleValue>')
+            self.assertMatches(rule, [literal], [0, 1, 42.0, -1e308, 1e308])
+
+
+class NumericRulesOnText(RestrictionCase):
+    """Parts that are always text can never satisfy a numeric base: refuse instead of passing prohibited/optional facets."""
+
+    def test_refused_with_exit_code_2(self):
+        def part(name, value):
+            return f'<ids:{name}>{value}</ids:{name}>'
+        text = '<ids:simpleValue>A</ids:simpleValue>'
+        (ROOT / '.bim/ifc-tests').mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=ROOT / '.bim/ifc-tests') as directory:
+            path = pathlib.Path(directory) / 'case.ids'
+            for rule in [restriction('xs:double', ('minInclusive', '1')), restriction('xs:integer', ('enumeration', '1'))]:
+                facets = {
+                    'material value': part('material', part('value', rule)),
+                    'classification value': part('classification', part('value', rule)),
+                    'classification system': part('classification', part('system', rule)),
+                    'propertySet': part('property', part('propertySet', rule) + part('baseName', text)),
+                    'baseName': part('property', part('propertySet', text) + part('baseName', rule)),
+                    'attribute name': part('attribute', part('name', rule)),
+                    'predefinedType': part('entity', part('name', '<ids:simpleValue>IFCWALL</ids:simpleValue>') + part('predefinedType', rule)),
+                    'entity name': part('entity', part('name', rule)),
+                }
+                for label, facet in facets.items():
+                    documents = [base.spec(base.requirement(facet))]
+                    if not label.startswith('entity') and label != 'predefinedType':
+                        documents += [base.spec(base.requirement(facet.replace('>', f' cardinality="{c}">', 1))) for c in ('optional', 'prohibited')]
+                        documents.append(base.spec('', applicability=base.door_applicability(facet)))
+                    else:
+                        documents.append(base.spec('', applicability=f'<ids:applicability minOccurs="0" maxOccurs="unbounded">{facet}</ids:applicability>'))
+                    for document in documents:
+                        with self.subTest(part=label, document=document):
+                            path.write_text(document, encoding='utf-8')
+                            report = self.ids.check(path, path)  # refused before the IFC is opened
+                            self.assertEqual('IDS_UNSUPPORTED_RESTRICTION', (report['error'] or {}).get('code'), json.dumps(report))
+                            self.assertEqual(2, self.ids.EXIT_CODES[report['status']])
+
+    def test_numeric_rules_stay_allowed_on_values(self):
+        rule = restriction('xs:double', ('minInclusive', '1'))
+        self.ids.parse_ids(base.spec(base.requirement(
+            f'<ids:attribute><ids:name><ids:simpleValue>Name</ids:simpleValue></ids:name><ids:value>{rule}</ids:value></ids:attribute>')))
 
 
 class Lengths(RestrictionCase):
@@ -143,7 +210,7 @@ def build(path, schema, prefix):
         if width is None:
             continue
         values = [('Width', 'IfcLengthMeasure', width * scale), ('Area', 'IfcAreaMeasure', area * scale ** 2),
-                  ('Count', 'IfcInteger', count), ('Code', 'IfcLabel', code)]
+                  ('Volume', 'IfcVolumeMeasure', (14.0 + count) * scale ** 3), ('Count', 'IfcInteger', count), ('Code', 'IfcLabel', code)]
         props = [f.create_entity('IfcPropertySingleValue', Name=n, NominalValue=f.create_entity(k, v)) for n, k, v in values]
         pset = f.create_entity('IfcPropertySet', GlobalId=gid(), Name='Pset_T', HasProperties=props)
         f.create_entity('IfcRelDefinesByProperties', GlobalId=gid(), RelatedObjects=[wall], RelatingPropertyDefinition=pset)
@@ -184,6 +251,11 @@ class RestrictionsOnModels(unittest.TestCase):
         self.assertFailing(['w0', 'w2', 'w3'], 'Width', restriction('xs:double', ('minExclusive', '0.2'), ('maxExclusive', '0.5')))
         self.assertFailing(['w0', 'w3'], 'Area', restriction('xs:double', ('minInclusive', '2')))
         self.assertFailing(['w2', 'w3'], 'Count', restriction('xs:integer', ('maxExclusive', '3')))
+
+    def test_integer_bound_on_a_converted_volume(self):
+        rule = restriction('xs:integer', ('maxInclusive', '15'))
+        self.assertFailing(['w1', 'w2', 'w3'], 'Volume', rule)
+        self.assertFailing(['w0'], 'Volume', rule, 'prohibited')
 
     def test_cardinality(self):
         rule = restriction('xs:double', ('minInclusive', '0.3'))

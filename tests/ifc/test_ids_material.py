@@ -76,6 +76,9 @@ def build(path, schema, prefix=None):
             new('IfcMaterialProfile', Name='Flange', Material=steel, Profile=outline, Category='Rolled')])
         wall('profiles', profiles)
         wall('profile-usage', new('IfcMaterialProfileSetUsage', ForProfileSet=profiles))
+        start, end = (new('IfcMaterialProfileSet', Name=n, MaterialProfiles=[
+            new('IfcMaterialProfile', Material=new('IfcMaterial', Name=m), Profile=outline)]) for n, m in (('Root', 'Zinc'), ('Tip', 'Copper')))
+        wall('tapering', new('IfcMaterialProfileSetUsageTapering', ForProfileSet=start, ForProfileEndSet=end))
     f.write(str(path))
     return names
 
@@ -108,6 +111,37 @@ class MaterialParsing(unittest.TestCase):
         with self.assertRaises(self.ids.IdsError) as caught:
             self.ids.parse_ids(base.spec('', applicability=applicability))
         self.assertEqual('IDS_UNSUPPORTED_ATTRIBUTE', caught.exception.code)
+
+
+class Stub:
+    """Minimal stand-in for an IFC entity of a kind that no supported schema lets a file associate as material."""
+
+    def __init__(self, kind, **attributes):
+        self.kind = kind
+        self.__dict__.update(attributes)
+
+    def is_a(self, name=None):
+        return self.kind if name is None else self.kind == name
+
+    def id(self):
+        return 1
+
+
+class UnknownMaterialKind(unittest.TestCase):
+    def test_fails_closed(self):
+        ids = base.load('bim_ids_check', base.CHECKER)
+        relation = Stub('IfcRelAssociatesMaterial', RelatingMaterial=Stub('IfcMaterialFuture', Name='Brick'))
+        wall = Stub('IfcWall', GlobalId='w', HasAssociations=(relation,))
+
+        class Model:
+            schema = 'IFC4'
+
+            def by_type(self, name, include_subtypes=True):
+                return [wall] if name.upper() == 'IFCWALL' else []
+        for cardinality in ['required', 'optional', 'prohibited']:
+            with self.subTest(cardinality=cardinality), self.assertRaises(ids.IdsError) as caught:
+                ids.evaluate(ids.parse_ids(base.spec(base.requirement(material_facet(simple('Brick'), cardinality)))), Model())
+            self.assertEqual('IFC_UNSUPPORTED_MATERIAL_KIND', caught.exception.code)
 
 
 class MaterialOnModels(unittest.TestCase):
@@ -170,6 +204,10 @@ class MaterialOnModels(unittest.TestCase):
                             ('Flange', ['profiles', 'profile-usage']), ('Rolled', ['profiles', 'profile-usage'])]:
             self.assertHolding(self.IFC4, simple(value), want)
         self.assertHolding(['IFC2X3'], simple('LoadBearing'), [])
+
+    def test_tapering_usage_reads_both_profile_sets(self):
+        for text in ['Root', 'Zinc', 'Tip', 'Copper']:
+            self.assertHolding(self.IFC4, simple(text), ['tapering'])
 
     def test_restrictions(self):
         self.assertHolding(['IFC2X3'], strings(('enumeration', 'Wool'), ('enumeration', 'Steel')), ['list', 'layers', 'override'])
