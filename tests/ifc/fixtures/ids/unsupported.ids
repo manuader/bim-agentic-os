@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <ids:ids xmlns:ids="http://standards.buildingsmart.org/IDS" xmlns:xs="http://www.w3.org/2001/XMLSchema">
   <ids:info>
-    <ids:title>Unsupported partOf facet must fail closed</ids:title>
+    <ids:title>Applicability without an entity facet must fail closed</ids:title>
   </ids:info>
   <ids:specifications>
-    <ids:specification name="Doors are part of a storey" ifcVersion="IFC4">
+    <ids:specification name="Everything made of concrete has a name" ifcVersion="IFC4">
       <ids:applicability minOccurs="1" maxOccurs="unbounded">
-        <ids:entity><ids:name><ids:simpleValue>IFCDOOR</ids:simpleValue></ids:name></ids:entity>
+        <ids:material><ids:value><ids:simpleValue>Concrete</ids:simpleValue></ids:value></ids:material>
       </ids:applicability>
       <ids:requirements>
-        <ids:partOf relation="IFCRELCONTAINEDINSPATIALSTRUCTURE" cardinality="required">
-          <ids:entity><ids:name><ids:simpleValue>IFCBUILDINGSTOREY</ids:simpleValue></ids:name></ids:entity>
-        </ids:partOf>
+        <ids:attribute cardinality="required"><ids:name><ids:simpleValue>Name</ids:simpleValue></ids:name></ids:attribute>
       </ids:requirements>
     </ids:specification>
   </ids:specifications>
