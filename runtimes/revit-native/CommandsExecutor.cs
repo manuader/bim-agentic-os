@@ -38,7 +38,7 @@ namespace Bim.Revit;
 // element.move and element.copy are in CommandsExecutorTransform.cs; element.rotate and element.mirror are in
 // CommandsExecutorRotateMirror.cs; query.ceiling_types and ceiling.create are in CommandsExecutorCeiling.cs, and the
 // height offset and slope arrow of floor.create (P9-10) in CommandsExecutorFloorPlacement.cs; room_separator.create and
-// shaft.create are in CommandsExecutorSeparatorShaft.cs.
+// shaft.create are in CommandsExecutorSeparatorShaft.cs; view.export_pdf is in CommandsExecutorExportPdf.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -182,6 +182,8 @@ internal static partial class CommandExecutor
         FillPatternQueryArgs patterns => QueryFillPatterns(d, patterns),
         // Read-only: writes image files under .bim/exports only; a visual style change is rolled back.
         ViewExportImageArgs export => ExportImage(d, export),
+        // Read-only: writes one PDF under .bim/exports only, no transaction.
+        ViewExportPdfArgs pdf => ExportPdf(d, pdf),
         JournalQueryArgs journal => QueryJournal(d, journal),
         _ => QueryV2(d, envelope),
     };

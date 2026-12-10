@@ -295,6 +295,8 @@ public sealed class McpServer
     ToolSpec RevitTool(RevitCommandSpec spec) => new(spec.ToolName,
         spec.Description + " Forwards to the Revit add-in on the explicit process pipe; " + (spec.Writes
             ? "write: refused unless the document is under the repository .bim/native-runs or a directory root listed in .bim/revit-enabled-roots.txt (no per-document or per-actor check)."
+            : spec.Name == "view.export_pdf"
+                ? "read-only for the model: allowed on any document, writing one PDF file only under the repository .bim/exports."
             : RevitCommandCatalogue.WritesFiles(spec.Name)
                 ? "read-only for the model: allowed on any document, writing image files only under the repository .bim/exports; with visual_style it gets the write rule (document under .bim/native-runs or a directory root listed in .bim/revit-enabled-roots.txt)."
                 : "read-only: allowed on any document."),
@@ -571,7 +573,7 @@ public sealed class McpServer
             // receipt, but a repeat is refused target_exists without writing, so they are idempotent too); they are additive (not destructive) except the
             // P1-05 commands, wall.set_profile, material.set and element.change_type, which change or delete existing elements,
             // and document.save, which overwrites the saved file (RevitCommandCatalogue.IsDestructive).
-            // view.export_image needs only read on the model but writes new image files on every call: readOnlyHint
+            // view.export_image and view.export_pdf need only read on the model but write new files on every call: readOnlyHint
             // false, destructiveHint false, idempotentHint false.
             var annotations = new JsonObject { ["readOnlyHint"] = level == PermissionLevel.Read && !tool.WritesFiles };
             if (level != PermissionLevel.Read)

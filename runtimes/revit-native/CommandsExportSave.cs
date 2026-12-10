@@ -111,7 +111,7 @@ public static class CommandRulesExportSave
 
 // The export folder: every image goes to a new <repository>/.bim/exports/<utc> folder and is collected from there
 // only; nothing outside .bim/exports is created, renamed or deleted. Links on the way are refused.
-public static class CommandExportFiles
+public static partial class CommandExportFiles
 {
     public const int MaxFolderAttempts = 99;
     public const int MaxFiles = 8;
@@ -136,7 +136,7 @@ public static class CommandExportFiles
     // A new, empty folder .bim/exports/<yyyyMMddTHHmmssfffZ>, with -2, -3, ... when that name exists.
     public static string CreateDirectory(string? repositoryRoot, DateTime utcNow)
     {
-        if (repositoryRoot is null) throw Failed("no repository folder (global.json) above the add-in; images are written only under its " + RevitExportRules.ExportsDirectory);
+        if (repositoryRoot is null) throw Failed("no repository folder (global.json) above the add-in; exports are written only under its " + RevitExportRules.ExportsDirectory);
         var bim = Path.Combine(repositoryRoot, ".bim");
         var exports = ExportsRoot(repositoryRoot);
         RefuseLink(bim);

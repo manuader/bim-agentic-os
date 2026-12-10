@@ -52,8 +52,8 @@ public static partial class RevitCommandCatalogue
     // document.save overwrites the saved file (MCP destructiveHint).
     static bool ExportSaveDestructive(string command) => command == "document.save";
 
-    // Read-only for the model but writes files (image exports under .bim/exports): MCP lists it readOnlyHint false.
-    public static bool WritesFiles(string? command) => command == "view.export_image";
+    // Read-only for the model but write files (exports under .bim/exports): MCP lists them readOnlyHint false.
+    public static bool WritesFiles(string? command) => command is "view.export_image" or "view.export_pdf";
 
     // Whether a request gets the write admission (copies-only and link guards on the client; the same plus read-only,
     // family, workshared and open-transaction checks in the add-in). Every write does, and so does view.export_image

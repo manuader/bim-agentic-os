@@ -271,6 +271,9 @@ try
         "executor re-binds room separators and a shaft on an enabled copy");
     foreach (var (writeName, commandArgs) in new (string, JsonObject)[] { ("room_separator.create", separatorArgs), ("shaft.create", shaftArgs) })
         Check(Admit(RevitCommandProtocol.Parse(Envelope(writeName, commandArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, writeName + " on a production document is document_not_enabled in the add-in too");
+    // P9-12: the executor re-binds a PDF export; it writes no model, so it is admitted on a production document.
+    var pdfEnvelope = CommandWire.Bind(RealPath, Uid, null, false, Canonical(Envelope("view.export_pdf", new JsonObject { ["views"] = new JsonArray("A101 - Planta", LevelUid) }, RealPath))).Envelope;
+    Check(pdfEnvelope.Args is ViewExportPdfArgs { Views.Count: 2, OutputName: "export" } && Admit(pdfEnvelope, Facts(RealPath)) is null, "executor re-binds view.export_pdf and admits it on a production document");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 

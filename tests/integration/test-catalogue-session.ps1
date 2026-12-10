@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -390,14 +390,14 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
     formas = @('f-box', 'f-extrusion', 'f-bowtie')
     extrusion = @('x-roof-types', 'x-barrel', 'x-barrel-reversed', 'x-barrel-diagonal', 'x-closed')
     transformar = @('t-wall', 't-move', 't-move-retry', 't-move-zero', 't-copy', 't-rotate', 't-rotate-door', 't-rotate-full', 't-mirror')
-    copia = @('c-outside', 'c-save', 'c-save-again', 'c-levels-copy', 'c-levels-source', 'c-as-outside', 'c-as-save', 'c-as-save-again', 'c-as-levels-new', 'c-as-levels-previous')
+    copia = @('c-outside', 'c-save', 'c-save-again', 'c-levels-copy', 'c-levels-source', 'c-pdf-clean', 'c-as-outside', 'c-as-save', 'c-as-save-again', 'c-as-levels-new', 'c-as-levels-previous')
 }
 foreach ($entry in $p111Groups.GetEnumerator()) {
     $inGroup = (@($full.steps | Where-Object { $_.group -eq $entry.Key } | ForEach-Object { $_.key }) -join ',')
@@ -407,7 +407,7 @@ $p111Outcomes = [ordered]@{
     'f-box' = 'ok'; 'f-extrusion' = 'ok'; 'f-bowtie' = 'boundary_self_intersecting'
     'x-roof-types' = 'ok'; 'x-barrel' = 'ok'; 'x-barrel-reversed' = 'ok'; 'x-barrel-diagonal' = 'ok'; 'x-closed' = 'args_invalid'
     't-wall' = 'ok'; 't-move' = 'ok'; 't-move-retry' = 'ok'; 't-move-zero' = 'length_invalid'; 't-copy' = 'ok'; 't-rotate' = 'ok'; 't-rotate-door' = 'element_not_rotatable'; 't-rotate-full' = 'angle_invalid'; 't-mirror' = 'ok'
-    'c-outside' = 'save_copy_refused'; 'c-save' = 'ok'; 'c-save-again' = 'save_copy_refused'; 'c-levels-copy' = 'ok'; 'c-levels-source' = 'document_conflict'
+    'c-outside' = 'save_copy_refused'; 'c-save' = 'ok'; 'c-save-again' = 'save_copy_refused'; 'c-levels-copy' = 'ok'; 'c-levels-source' = 'document_conflict'; 'c-pdf-clean' = 'ok'
     'c-as-outside' = 'save_as_refused'; 'c-as-save' = 'ok'; 'c-as-save-again' = 'save_as_refused'; 'c-as-levels-new' = 'ok'; 'c-as-levels-previous' = 'document_conflict'
 }
 foreach ($entry in $p111Outcomes.GetEnumerator()) {
@@ -503,7 +503,7 @@ foreach ($notCopy in @([IO.Path]::GetFullPath((Join-Path $root 'Proyectos/Client
     $otherInvoke = { param($index, $key, $json) $text = Invoke-FakeRevitCommand $otherFake $json; @{ output = $text; exit_code = $(if (($text | ConvertFrom-Json).status -eq 'succeeded') { 0 } else { 1 }); timed_out = $false } }
     $other = Invoke-CatalogueSequence -Stamp $stamp -Run 1 -DocumentPath $notCopy -DocumentUid $documentUid -Invoke $otherInvoke
     $copySteps = @($other.steps | Where-Object { $_.group -eq 'copia' })
-    Assert ($copySteps.Count -eq 10 -and @($copySteps | Where-Object { $null -ne $_.request }).Count -eq 0 -and [string](Get-StepField $other 'c-save' 'reason') -like '*no es una copia de prueba*' -and [string](Get-StepField $other 'c-as-outside' 'reason') -like '*no es una copia de prueba*' -and [string](Get-StepField $other 'c-as-save' 'reason') -like '*no es una copia de prueba*') "no save_copy or save_as for $notCopy : $(@($copySteps | ForEach-Object { "$($_.key)=$($_.reason)" }) -join '; ')"
+    Assert ($copySteps.Count -eq 11 -and @($copySteps | Where-Object { $null -ne $_.request }).Count -eq 0 -and [string](Get-StepField $other 'c-save' 'reason') -like '*no es una copia de prueba*' -and [string](Get-StepField $other 'c-as-outside' 'reason') -like '*no es una copia de prueba*' -and [string](Get-StepField $other 'c-as-save' 'reason') -like '*no es una copia de prueba*') "no save_copy or save_as for $notCopy : $(@($copySteps | ForEach-Object { "$($_.key)=$($_.reason)" }) -join '; ')"
 }
 
 # Faults the checks must notice.
@@ -709,6 +709,39 @@ foreach ($case in @(
 }
 # One level: the floor, the shaft and what reads them are blocked, the separators still run.
 Assert ((@($oneLevel.steps | Where-Object { $_.group -eq 'recintos' -and $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'r-floor,r-shaft,r-floor-cut' -and (Get-GroupField $oneLevel 'recintos' 'failed') -eq 0) "P9-11: one level blocks the shaft steps only: $(Get-FailedSteps $oneLevel)"
+
+# --- P9-12: sheets and views to PDF (pdf, after recintos) ---
+$p912Keys = @('e-plan', 'e-sheet', 'e-place', 'e-pdf', 'e-pdf-one', 'e-pdf-repeated', 'e-pdf-same-sheet')
+$p912Order = (@($full.steps | Where-Object { $_.group -eq 'pdf' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p912Order -eq ($p912Keys -join ',')) "P9-12: group pdf steps in order: got '$p912Order'"
+foreach ($key in $p912Keys) { Assert ((Get-StepField $full $key 'passed') -eq $true) "P9-12 step $key must pass in the clean run: $(Get-StepField $full $key 'reason')" }
+$p912Sheet = Get-CatalogueFirstCreated (Get-StepField $full 'e-sheet' 'response')
+$p912Plan = Get-CatalogueFirstCreated (Get-StepField $full 'e-plan' 'response')
+Assert ($p912Sheet -and $p912Plan -and (@(Get-RequestValue $full 'e-pdf' 'args.views') -join ',') -eq "$p912Sheet,$p912Plan" -and (@(Get-RequestValue $full 'e-pdf-one' 'args.views') -join ',') -eq $p912Sheet -and $null -eq (Get-RequestValue $full 'e-pdf-one' 'args.output_name')) 'P9-12: one export of the sheet and the plan, one of the sheet alone with the default name'
+foreach ($pair in @(@('e-pdf-repeated', 'args.views[1]'), @('e-pdf-same-sheet', 'args.views[1]'))) { Assert ([string](Get-CataloguePath (Get-StepField $full $pair[0] 'response') 'code') -eq 'args_invalid' -and [string](Get-CataloguePath (Get-StepField $full $pair[0] 'response') 'field') -eq $pair[1]) "P9-12 $($pair[0]) is refused args_invalid at $($pair[1])" }
+$p912Exports = [IO.Path]::Combine($inProcessBim, 'exports')
+$p912Files = @(foreach ($key in 'e-pdf', 'e-pdf-one') { [string](Get-CatalogueMember (Get-CatalogueFirst (Get-CatalogueArray (Get-StepField $full $key 'response') 'readback.export.files')) 'path') })
+Assert (@($p912Files | Where-Object { $_ -and $_.StartsWith($p912Exports + [IO.Path]::DirectorySeparatorChar, [StringComparison]::Ordinal) -and (Test-Path -LiteralPath $_ -PathType Leaf) }).Count -eq 2 -and (@($p912Files | ForEach-Object { [IO.Path]::GetFileName($_) }) -join ',') -eq 'C04-r1-laminas.pdf,export.pdf') "P9-12: both PDF files are under .bim/exports: $($p912Files -join ' | ')"
+# One wrong effect per check: a page missing, another hash, a changed model, a file outside .bim/exports, pages swapped; an unreadable page count passes.
+foreach ($case in @(
+        @{ Fault = 'PdfPageLost'; Steps = 'e-pdf,e-pdf-one,c-pdf-clean'; Reason = '*páginas*2*se observó 1*' },
+        @{ Fault = 'PdfHashOff'; Steps = 'e-pdf,e-pdf-one,c-pdf-clean'; Reason = '*sha256*' },
+        @{ Fault = 'PdfModelChanged'; Steps = 'e-pdf,e-pdf-one,c-pdf-clean'; Reason = '*modelo sin cambios*' },
+        @{ Fault = 'PdfElsewhere'; Steps = 'e-pdf,e-pdf-one,c-pdf-clean'; Reason = '*.bim/exports*' },
+        @{ Fault = 'PdfViewsSwapped'; Steps = 'e-pdf'; Reason = '*vistas*' },
+        @{ Fault = 'PdfPagesUnknown'; Steps = ''; Reason = '' })) {
+    $p912Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p912Failed = (@($p912Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p912Failed -eq $case.Steps -and (!$case.Steps -or [string](Get-StepField $p912Off 'e-pdf' 'reason') -like $case.Reason)) "P9-12 $($case.Fault) fails exactly '$($case.Steps)': $(Get-FailedSteps $p912Off)"
+}
+# The unchanged-model check needs a document without unsaved changes: c-pdf-clean exports right after the save_copy, before
+# any other write. An export that dirties the document is refused there and nowhere else (group pdf runs after unsaved
+# writes, where the add-in cannot see it), and an export that already started with unsaved changes proves nothing: it fails.
+Assert ((Get-RequestValue $full 'c-pdf-clean' 'document.path') -eq $copyPath -and (@(Get-RequestValue $full 'c-pdf-clean' 'args.views') -join ',') -eq $p912Sheet -and (Get-CataloguePath (Get-StepField $full 'c-pdf-clean' 'response') 'readback.export.had_unsaved_changes') -eq $false -and (Get-CataloguePath (Get-StepField $full 'e-pdf' 'response') 'readback.export.had_unsaved_changes') -eq $true) "P9-12: c-pdf-clean exports the saved copy without unsaved changes, e-pdf runs with them: $(Get-StepField $full 'c-pdf-clean' 'reason')"
+foreach ($case in @(@{ Fault = 'PdfDirtiesDocument'; Reason = '*transaction_failed*unsaved changes that were not there before*' }, @{ Fault = 'PdfReportsUnsaved'; Reason = '*sin cambios pendientes antes de exportar*se pidió false*se observó true*' })) {
+    $p912Dirty = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    Assert ((@($p912Dirty.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',') -eq 'c-pdf-clean' -and [string](Get-StepField $p912Dirty 'c-pdf-clean' 'reason') -like $case.Reason) "P9-12 $($case.Fault) fails exactly c-pdf-clean: $(Get-FailedSteps $p912Dirty)"
+}
 
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
@@ -926,7 +959,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },
@@ -1216,6 +1249,14 @@ try {
     Assert ($received -notcontains $invalid) 'the collinear arc reached the pipe'
     $forwardedIds = @($real.steps | Where-Object { $_.key -notin $clientKeys } | ForEach-Object { $_.operation_id })
     foreach ($step in $clientSteps) { if ($forwardedIds -notcontains $step.operation_id) { Assert ($received -notcontains $step.operation_id) "client-side refusal $($step.key) reached the pipe" } }
+    # P9-12: the fake add-in wrote the three PDF exports into the repository's own .bim/exports: checked, then removed.
+    $realExports = [IO.Path]::GetFullPath((Join-Path $root '.bim/exports'))
+    foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') {
+        $realFolder = [string](Get-CataloguePath (Get-StepField $real $key 'response') 'readback.export.directory')
+        $realOwn = $realFolder -and [IO.Path]::GetDirectoryName($realFolder) -eq $realExports -and [IO.Path]::GetFileName($realFolder) -cmatch '\A[0-9]{8}T[0-9]{9}Z(-[0-9]+)?\z'
+        Assert ($realOwn -and (Test-Path -LiteralPath $realFolder -PathType Container)) "P9-12 real CLI: $key exports into a new .bim/exports folder: $realFolder"
+        if ($realOwn -and (Test-Path -LiteralPath $realFolder -PathType Container)) { Remove-Item -LiteralPath $realFolder -Recurse -Force }
+    }
     $realCopy = [IO.Path]::Combine([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($document)), "BIM-Agentic-Test-c04-$stamp-r7-copia.rvt")
     Assert ((Test-Path -LiteralPath $realCopy -PathType Leaf) -and [string](Get-CataloguePath (Get-StepField $real 'c-save-again' 'response') 'detail') -like 'target_exists:*' -and [string](Get-CataloguePath (Get-StepField $real 'c-outside' 'response') 'detail') -like 'outside_copies_root:*') 'the real CLI refuses the repeat (target_exists) and the outside target (outside_copies_root)'
     Assert (@($received | Where-Object { $_ -eq 'journal.read' }).Count -eq 5) 'the five journal reads reached the pipe as wire lines'

@@ -439,6 +439,8 @@ try
     CatalogueCeilingChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- room_separator.create / shaft.create (P9-11) ----
     CatalogueSeparatorShaftChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- view.export_pdf (P9-12) ----
+    CatalogueExportPdfChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();
