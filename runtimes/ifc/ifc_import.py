@@ -12,7 +12,8 @@ half-space clips (an exact cut of the top or base); a space without a readable B
 A wall is the prism of its body, whose centreline may lie beside the IFC Axis (reference line on a face). A
 rectangle standing upright and extruded horizontally (across the wall, or along it when the Axis says so) is that
 prism too. A wall, opening or space whose Body is one faceted solid (IfcFacetedBrep, IfcPolygonalFaceSet or
-IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces is read as that vertical prism.
+IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces is read as that vertical prism; so is
+a wall whose solid is exactly that box already cut by all the openings (IfcOpeningElement) of the wall.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
@@ -61,6 +62,8 @@ MESHES = ('IfcFacetedBrep', 'IfcPolygonalFaceSet', 'IfcTriangulatedFaceSet')
 MAX_MESH_CORNERS = 1024
 # How many entries its point list and its PnIndex may have: several solids may share one list.
 MAX_MESH_POINTS = 8192
+# More openings than this cannot all be cut in such a mesh: each adds at least two sides of four corners.
+MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
 DECIMALS = 9
@@ -220,7 +223,8 @@ class Reader:
         rectangle extruded horizontally is read too: `sweep` is then its unit extrusion direction, else None. With
         `upright` such a solid is given as the vertical prism it also is (x along the rectangle, y along `sweep`);
         horizontal clips cut it exactly, and nothing about it is approximated. A faceted solid that is exactly an
-        upright box is given as its vertical prism, x along the longer side of its plan."""
+        upright box is given as its vertical prism, x along the longer side of its plan; with `upright` also one that
+        is that box cut by all the openings of the product."""
         shapes = product.Representation.Representations if product.Representation else ()
         bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
         if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
@@ -240,7 +244,7 @@ class Reader:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} needs exactly one Body representation, found {len(bodies)}')
         solid, frame, cuts = self._solid(bodies[0].Items, self.placement(product.ObjectPlacement), what, approximate, 0)
         if solid.is_a() in MESHES:
-            return self._mesh_box(solid, frame, what)
+            return self._mesh_box(solid, frame, what, [r.RelatedOpeningElement for r in product.HasOpenings or ()] if upright else ())
         profile = solid.SweptArea
         direction = _unit(_ratios(solid.ExtrudedDirection), 'extrusion direction')
         position = _compose(frame, self.axis_placement(solid.Position))
@@ -323,12 +327,22 @@ class Reader:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is {item.is_a()}, not an IfcExtrudedAreaSolid or a faceted box')
         return item, frame, []
 
-    def _mesh_box(self, item, frame, what):
-        """The vertical prism of a faceted solid that is exactly an upright box, in the form `body` gives.
+    def _mesh_box(self, item, frame, what, openings=()):
+        """The vertical prism of a faceted solid that is exactly an upright box, or that box cut by all of `openings`
+        (elements), in the form `body` gives.
 
         Every refusal is UNSUPPORTED_REPRESENTATION, unreadable data included, so that a space keeps its FootPrint."""
         try:
-            u, size, centre = _upright_box(*self._mesh(item, frame))
+            points, faces = self._mesh(item, frame)
+            try:
+                u, size, centre = _upright_box(points, faces)
+            except Unmappable as plain:
+                if not openings:
+                    raise
+                try:
+                    u, size, centre = _upright_box(points, faces, self._opening_corners(openings))
+                except Unmappable as cut:
+                    raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{plain.detail}, nor is it one cut by the {len(openings)} opening(s) of the {what}: {cut.detail}') from None
         except Unmappable as problem:
             detail = problem.detail
         except (AttributeError, TypeError, ValueError, IndexError, ArithmeticError) as error:
@@ -344,44 +358,67 @@ class Reader:
             return dict(x=u, y=(-u[1], u[0], 0.0), origin=(centre[0], centre[1], centre[2] - size[2] / 2), xdim=size[0], ydim=size[1], depth=size[2], sweep=None)
         raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is an {item.is_a()} that cannot be read as a box: {detail}')
 
+    def _opening_corners(self, openings):
+        """The eight world corners of the box of each opening, in either form `body` reads."""
+        if len(openings) > MAX_CUT_OPENINGS:
+            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'there are too many; at most {MAX_CUT_OPENINGS} are read')
+        boxes = []
+        for opening in openings:
+            if not opening.is_a('IfcOpeningElement'):
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{opening.is_a()} {opening.GlobalId} is not an IfcOpeningElement')
+            try:
+                body = self.body(opening, 'opening', sideways=True)
+            except Unmappable as problem:
+                raise Unmappable(UNSUPPORTED_REPRESENTATION, f'opening {opening.GlobalId} cannot be read ({problem.detail})') from None
+            ends = [(-body['xdim'] / 2, body['xdim'] / 2), (-body['ydim'] / 2, body['ydim'] / 2), (0.0, body['depth'])]
+            frame = body['x'], body['y'], body['sweep'] or (0.0, 0.0, 1.0), body['origin']
+            boxes.append([_apply(frame, corner) for corner in itertools.product(*ends)])
+        return boxes
+
     def _mesh(self, item, frame):
-        """(world points, faces as lists of point indices) of one of MESHES, at most MAX_MESH_CORNERS corners.
+        """(world points, faces as lists of rings of point indices) of one of MESHES, at most MAX_MESH_CORNERS corners.
+        A face has one ring, and one more for each of its holes, in any order.
         Points within TOLERANCE are one. The Closed flag, the IfcClosedShell class and the sense of the faces (with
         IfcFaceBound.Orientation) are not relied upon: `_upright_box` takes closedness and sense from the faces."""
-        def refuse(detail):
-            raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
-
-        def read(entity, name, limit=MAX_MESH_CORNERS, said=f'{MAX_MESH_CORNERS} face corners'):
-            """A list attribute of at most `limit` entries. IfcOpenShell converts a list whole to tell its length, so
-            one that is too long is converted once for the whole file; no list is kept."""
+        def read(entity, name, limit=MAX_MESH_CORNERS, said=f'{MAX_MESH_CORNERS} face corners', size=len):
+            """A list attribute of at most `limit` entries (by `size`). IfcOpenShell converts a list whole to tell its
+            length, so one that is too long is converted once for the whole file; no list is kept."""
             if (entity.id(), name) not in self.too_long:
                 values = getattr(entity, name)
-                if values is None or len(values) <= limit:
+                if values is None or size(values) <= limit:
                     return values
                 self.too_long.add((entity.id(), name))
-            refuse(f'it is too large; at most {said} are read')
+            _refuse(f'it is too large; at most {said} are read')
 
-        def corners_of(face):
+        def rings_of(face):
             if kind == 'IfcTriangulatedFaceSet':
-                return face
-            if kind == 'IfcPolygonalFaceSet':
-                return read(face, 'CoordIndex') if face.is_a() == 'IfcIndexedPolygonalFace' else refuse(f'it has an {face.is_a()}; only faces without holes are read')
-            bounds = read(face, 'Bounds')
-            if face.is_a() != 'IfcFace' or len(bounds) != 1 or bounds[0].Bound.is_a() != 'IfcPolyLoop':
-                refuse('it has a face that is not a plane polygon with one bound; only faces without holes are read')
-            return read(bounds[0].Bound, 'Polygon')
+                yield face
+            elif kind == 'IfcPolygonalFaceSet':
+                if face.is_a() not in ('IfcIndexedPolygonalFace', 'IfcIndexedPolygonalFaceWithVoids'):
+                    _refuse(f'it has an {face.is_a()}; only plane polygons are read')
+                yield read(face, 'CoordIndex')
+                if face.is_a() == 'IfcIndexedPolygonalFaceWithVoids':
+                    yield from read(face, 'InnerCoordIndices', size=lambda rings: sum(map(len, rings)))
+            else:
+                bounds = read(face, 'Bounds')
+                if face.is_a() != 'IfcFace' or not bounds or any(b.Bound.is_a() != 'IfcPolyLoop' for b in bounds):
+                    _refuse('it has a face that is not a plane polygon')
+                for bound in bounds:
+                    yield read(bound.Bound, 'Polygon')
 
         def entry(values, index, name):
-            return values[index - 1] if 1 <= index <= len(values) else refuse(f'index {index} is outside its {name} (1 to {len(values)})')
+            return values[index - 1] if 1 <= index <= len(values) else _refuse(f'index {index} is outside its {name} (1 to {len(values)})')
 
         # Faces first: no coordinate is converted for a mesh that has too many of them.
-        kind, loops, count = item.is_a(), [], 0
+        kind, faces, count = item.is_a(), [], 0
         source, name = (item.Outer, 'CfsFaces') if kind == 'IfcFacetedBrep' else (item, 'Faces' if kind == 'IfcPolygonalFaceSet' else 'CoordIndex')
         for face in read(source, name, MAX_MESH_CORNERS // 3):
-            loops.append(corners_of(face))
-            count += len(loops[-1])
-            if count > MAX_MESH_CORNERS:
-                refuse(f'it is too large; at most {MAX_MESH_CORNERS} face corners are read')
+            faces.append([])
+            for ring in rings_of(face):
+                faces[-1].append(ring)
+                count += len(ring)
+                if count > MAX_MESH_CORNERS:
+                    _refuse(f'it is too large; at most {MAX_MESH_CORNERS} face corners are read')
         if kind != 'IfcFacetedBrep':
             indirect = read(item, 'PnIndex', MAX_MESH_POINTS, f'{MAX_MESH_POINTS} PnIndex entries')
             coordinates = read(item.Coordinates, 'CoordList', MAX_MESH_POINTS, f'{MAX_MESH_POINTS} points in its list')
@@ -409,7 +446,7 @@ class Reader:
                 known[key] = weld(_apply(frame, local))
             return known[key]
 
-        return points, [[vertex(c) for c in corners] for corners in loops]
+        return points, [[[vertex(c) for c in ring] for ring in rings] for rings in faces]
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
@@ -559,28 +596,35 @@ def _area(points):
     return sum(points[i - 1][0] * points[i][1] - points[i][0] * points[i - 1][1] for i in range(len(points))) / 2
 
 
-def _upright_box(points, loops):
+def _refuse(detail):
+    raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
+
+
+def _upright_box(points, faces, openings=()):
     """(unit direction of the longer plan side, (longer side, shorter side, height), centre) of a mesh that is exactly
     the surface of a box with two horizontal faces, every vertex within TOLERANCE of it; anything else is refused.
+    With `openings` (the eight corners of each) the surface is that of the box minus all of them, each a hole or a
+    notch through the shorter side.
 
-    It is that surface when its faces lie on the sides of the box and, all turned to look outwards, use every edge
-    once in each direction: such a closed skin covers every point of the box surface equally often, and the total
-    area says that is once. Runs in time linear in the number of face corners."""
-    def refuse(detail):
-        raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
-
+    It is that surface when its faces lie on it and, all turned to look outwards, use every edge once in each
+    direction: such a closed skin covers every point of a connected surface equally often, and the total area says
+    that is once. Runs in time linear in the number of face corners, times the number of openings."""
     rings, uses = [], {}
-    for loop in loops:
-        ring = [v for i, v in enumerate(loop) if v != loop[i - 1]]
-        if len(ring) < 3 or len(set(ring)) != len(ring):
-            refuse('it has a face with fewer than three distinct vertices, or through the same vertex twice')
-        rings.append(ring)
-        for i, v in enumerate(ring):
-            edge = min(ring[i - 1], v), max(ring[i - 1], v)
-            uses[edge] = uses.get(edge, 0) + 1
+    for loops in faces:
+        if len(loops) > 1 and not openings:
+            _refuse('it has a face with a hole; a box has none')
+        rings.append([])
+        for loop in loops:
+            ring = [v for i, v in enumerate(loop) if v != loop[i - 1]]
+            if len(ring) < 3 or len(set(ring)) != len(ring):
+                _refuse('it has a face with fewer than three distinct vertices, or through the same vertex twice')
+            rings[-1].append(ring)
+            for i, v in enumerate(ring):
+                edge = min(ring[i - 1], v), max(ring[i - 1], v)
+                uses[edge] = uses.get(edge, 0) + 1
     loose = sum(1 for n in uses.values() if n != 2)
     if loose or not rings:
-        refuse(f'it is not one closed shell ({loose} of its {len(uses)} edges are not shared by exactly two faces)')
+        _refuse(f'it is not one closed shell ({loose} of its {len(uses)} edges are not shared by exactly two faces)')
 
     # The point farthest from any point of a box is a corner, and the farthest from that is the opposite one; a third
     # corner is the farthest from the line between both. All in plan; what follows checks every vertex against it.
@@ -594,51 +638,150 @@ def _upright_box(points, loops):
     low, high = min(p[2] for p in points), max(p[2] for p in points)
     length = math.hypot(*long)
     if length <= 2 * TOLERANCE:
-        refuse('it has no volume')
+        _refuse('it has no volume')
     u = (long[0] / length, long[1] / length, 0.0)
     size = (length, abs(short[1] * u[0] - short[0] * u[1]), high - low)
     if min(size) <= 2 * TOLERANCE:
-        refuse('it has no volume')
+        _refuse('it has no volume')
     centre = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2, (low + high) / 2)
+    half = tuple(v / 2 for v in size)
 
-    placed, sides = [], []  # box coordinates from the centre, and the sides (a bit each) every vertex lies on
-    for p in points:
+    def local(p):
+        """Box coordinates from its centre."""
         x, y, z = p[0] - centre[0], p[1] - centre[1], p[2] - centre[2]
-        at, on = [x * u[0] + y * u[1], y * u[0] - x * u[1], z], 0
-        for axis in range(3):
-            half = size[axis] / 2
-            if abs(at[axis]) > half + TOLERANCE:
-                refuse('it is not a rectangular box with two horizontal faces (a vertex lies outside the box of its corners)')
-            if abs(at[axis]) >= half - TOLERANCE:
-                on |= 1 << (2 * axis + (at[axis] > 0))
-                at[axis] = math.copysign(half, at[axis])
-        placed.append(at)
-        sides.append(on)
+        return [x * u[0] + y * u[1], y * u[0] - x * u[1], z]
 
+    placed = []
+    for p in points:
+        at = local(p)
+        for axis in range(3):
+            if abs(at[axis]) > half[axis] + TOLERANCE:
+                _refuse('it is not a rectangular box with two horizontal faces (a vertex lies outside the box of its corners)')
+            if abs(at[axis]) >= half[axis] - TOLERANCE:
+                at[axis] = math.copysign(half[axis], at[axis])
+        placed.append(at)
+
+    holes = _holes([[local(p) for p in corners] for corners in openings], half)
+    sides = _sides(half, holes)
     directed, covered = set(), 0.0
-    for ring in rings:
-        on = 63
-        for v in ring:
-            on &= sides[v]
-        if not on:
-            refuse('it is not a rectangular box with two horizontal faces (a face does not lie on one side of it)')
-        axis, outwards = divmod(on.bit_length() - 1, 2)
-        j, k = (axis + 1) % 3, (axis + 2) % 3
-        edges = [(ring[i - 1], v) for i, v in enumerate(ring)]
-        origin = placed[ring[0]]
-        area = sum((placed[p][j] - origin[j]) * (placed[q][k] - origin[k]) - (placed[q][j] - origin[j]) * (placed[p][k] - origin[k]) for p, q in edges) / 2
-        if abs(area) <= TOLERANCE * sum(math.dist(placed[p], placed[q]) for p, q in edges) / 2:
-            refuse('it has a face with no area')
-        if (area > 0) != bool(outwards):
-            edges = [(q, p) for p, q in edges]
-        if not directed.isdisjoint(edges):
-            refuse('its faces overlap')
-        directed.update(edges)
-        covered += abs(area)
-    surface = 2 * (size[0] * size[1] + size[1] * size[2] + size[2] * size[0])
+    for face in rings:
+        used = [placed[v] for ring in face for v in ring]
+        side = next((s for s in sides if all(lo - TOLERANCE <= p[axis] <= hi + TOLERANCE for p in used for axis, (lo, hi) in enumerate(s[2]))), None)
+        if side is None:
+            _refuse('a face lies neither on a side of its box nor on a side of one of the openings' if holes
+                    else 'it is not a rectangular box with two horizontal faces (a face does not lie on one side of it)')
+        axis, outwards, _ = side
+        measured = [_ring_area(placed, ring, axis) for ring in face]
+        outer = max(range(len(face)), key=lambda i: abs(measured[i][0]))  # the other rings are holes in it
+        total, noise, turned = 0.0, 0.0, []
+        for i, (ring, (area, perimeter)) in enumerate(zip(face, measured)):
+            noise += TOLERANCE * perimeter / 2
+            total += abs(area) if i == outer else -abs(area)
+            if abs(area) <= TOLERANCE * perimeter / 2:
+                _refuse('it has a face with no area')
+            same = (area > 0) == (outwards == (i == outer))
+            turned += [(ring[j - 1], v) if same else (v, ring[j - 1]) for j, v in enumerate(ring)]
+        if total <= noise:
+            _refuse('it has a face with no area')
+        if axis == 1 and any(_covers(placed, turned, hole) for hole in holes):
+            _refuse('a face covers one of the openings, which is not cut through there')
+        if not directed.isdisjoint(turned):
+            _refuse('its faces overlap')
+        directed.update(turned)
+        covered += total
+    surface = 2 * size[0] * size[2] - 2 * sum((s1 - s0) * (h1 - h0) for (s0, s1), (h0, h1) in holes)
+    surface += sum(size[1] * max(hi - lo for lo, hi in (ranges[0], ranges[2])) for axis, _, ranges in sides if axis != 1)
     if covered > 1.5 * surface:
-        refuse('its faces overlap')
+        _refuse('its faces overlap')
     return u, size, centre
+
+
+def _ring_area(placed, ring, axis):
+    """(signed area seen against `axis`, perimeter) of a ring of indices into `placed`."""
+    j, k = (axis + 1) % 3, (axis + 2) % 3
+    origin, area, perimeter = placed[ring[0]], 0.0, 0.0
+    for i, v in enumerate(ring):
+        p, q = placed[ring[i - 1]], placed[v]
+        area += ((p[j] - origin[j]) * (q[k] - origin[k]) - (q[j] - origin[j]) * (p[k] - origin[k])) / 2
+        perimeter += math.dist(p, q)
+    return area, perimeter
+
+
+def _holes(openings, half):
+    """((along, along), (up, up)) of each opening given by its corners, in the coordinates of a box of half sizes
+    `half`: upright rectangles through its whole thickness, apart from each other, that leave the box in one piece.
+    What is closer than `gap` to an end, the top or the base reaches it (a door stands on the base)."""
+    gap, holes = 4 * TOLERANCE, []
+    for corners in openings:
+        across = [p[1] for p in corners]
+        if min(across) > TOLERANCE - half[1] or max(across) < half[1] - TOLERANCE:
+            _refuse('an opening does not cross the whole thickness')
+        hole = []
+        for axis in (0, 2):
+            values = [p[axis] for p in corners]
+            lo, hi = min(values), max(values)
+            if any(min(v - lo, hi - v) > TOLERANCE for v in values):
+                _refuse('an opening is not a rectangle with horizontal and vertical sides square to the wall')
+            lo, hi = (-half[axis] if abs(lo + half[axis]) <= gap else lo), (half[axis] if abs(hi - half[axis]) <= gap else hi)
+            if lo < -half[axis] or hi > half[axis]:
+                _refuse('an opening reaches outside the box of the mesh')
+            if hi - lo <= gap:
+                _refuse('an opening has no size')
+            if hi - lo == 2 * half[axis]:
+                _refuse('an opening is as long or as high as the box and divides it')
+            hole.append((lo, hi))
+        if any(all(a[0] - b[1] <= gap and b[0] - a[1] <= gap for a, b in zip(hole, other)) for other in holes):
+            _refuse('two openings touch or overlap')
+        holes.append(tuple(hole))
+    return holes
+
+
+def _sides(half, holes):
+    """The plane rectangles that bound a box (half sizes `half`) cut by `holes`: (axis they are square to, whether
+    they look towards its positive sense, range on every axis). The two pierced ones are given whole."""
+    whole = [(-h, h) for h in half]
+    sides = [(1, outwards, (whole[0], (value, value), whole[2])) for outwards, value in zip((False, True), whole[1])]
+
+    def add(axis, outwards, value, span):
+        ranges = [span, whole[1], span]
+        ranges[axis] = value, value
+        sides.append((axis, outwards, tuple(ranges)))
+
+    for n, axis in enumerate((0, 2)):
+        for end, value in enumerate(whole[axis]):
+            start, last = whole[2 - axis]
+            for hole in sorted(holes, key=lambda hole: hole[1 - n]):
+                if hole[n][end] == value:  # It opens this side of the box from `lo` to `hi`.
+                    lo, hi = hole[1 - n]
+                    if lo > start:
+                        add(axis, bool(end), value, (start, lo))
+                    start = hi
+                else:
+                    add(axis, not end, hole[n][end], hole[1 - n])
+            if last > start:
+                add(axis, bool(end), value, (start, last))
+    return sides
+
+
+def _covers(placed, edges, hole):
+    """Whether the polygon with these directed edges, on a pierced side, covers any part of `hole`: an edge enters it,
+    or the polygon winds around its centre."""
+    (s0, s1), (h0, h1) = [(lo + TOLERANCE, hi - TOLERANCE) for lo, hi in hole]
+    s, h, turns = (s0 + s1) / 2, (h0 + h1) / 2, 0
+    for a, b in edges:
+        (p, _, r), (q, _, t) = placed[a], placed[b]
+        first, last = 0.0, 1.0  # the part of the edge strictly inside
+        for start, step, lo, hi in ((p, q - p, s0, s1), (r, t - r, h0, h1)):
+            if step:
+                near, far = sorted(((lo - start) / step, (hi - start) / step))
+                first, last = max(first, near), min(last, far)
+            elif not lo < start < hi:
+                last = -1.0
+        if first < last:
+            return True
+        if (r > h) != (t > h) and p + (h - r) / (t - r) * (q - p) > s:
+            turns += 1 if t > r else -1
+    return turns != 0
 
 
 def _ratios(direction):
