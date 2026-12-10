@@ -146,7 +146,7 @@ internal static class PolylineTests
                     var got = Safe(() => of(b));
                     var at = Enumerable.Range(0, Math.Min(want.Length, got.Length)).FirstOrDefault(k => want[k] != got[k], Math.Min(want.Length, got.Length));
                     string Around(string s) => s.Substring(Math.Max(0, Math.Min(at, s.Length) - 60), Math.Min(120, s.Length - Math.Max(0, Math.Min(at, s.Length) - 60)));
-                    C(count > 0 && (expected < 0 || (count == expected && !want.StartsWith("E-", StringComparison.Ordinal))) && want == got, name + " " + output + " equals the LWPOLYLINE form", I(count) + " polylines; at " + I(at) + " want ..." + Around(want) + "... got ..." + Around(got));
+                    C(count > 0 && (expected < 0 || count == expected) && !want.StartsWith("E-", StringComparison.Ordinal) && want == got, name + " " + output + " equals the LWPOLYLINE form", I(count) + " polylines; at " + I(at) + " want ..." + Around(want) + "... got ..." + Around(got));
                 }
             }
             var generated = DxfReader.Parse(Twin(Generated()).Heavy, "generated.dxf");
@@ -243,8 +243,12 @@ internal static class PolylineTests
             var text = Doc(Head("V", "0", 0) + Many(1000) + Seqend());
             C(Code(() => DxfReader.Parse(text, "v.dxf", new DxfReadOptions(MaxBytes: text.Length - 1))) == "too-large" && Code(() => DxfReader.Parse(text, "v.dxf", new DxfReadOptions(MaxBytes: text.Length))) is null, "MaxBytes bounds the vertices");
             // 100 cells of a 1000-vertex POLYLINE: 100 entities, 100000 vertices.
+            // A model-space POLYLINE is not placed, so its vertices are not charged (nor are an LWPOLYLINE's).
+            var flat = Read(Head("V", "0", 0) + Many(1000) + Seqend());
+            C(Code(() => flat.Explode(new DxfExplodeOptions(MaxWork: 500))) is null, "a model-space POLYLINE of 1000 vertices explodes under MaxWork 500, like its LWPOLYLINE twin",
+                Code(() => flat.Explode(new DxfExplodeOptions(MaxWork: 500))) ?? "no error");
             var array = Read(G("0 INSERT|5 I|8 0|2 B|10 0|20 0|70 10|71 10|44 1|45 1"), G("0 BLOCK|2 B|10 0|20 0") + Head("V", "0", 0) + Many(1000) + Seqend() + G("0 ENDBLK"));
-            C(Code(() => array.Explode(new DxfExplodeOptions(MaxWork: 50_000))) == "explode-limit" && array.Explode(new DxfExplodeOptions(MaxWork: 150_000)).Entities.Count == 100, "MaxWork counts the vertices of every placed POLYLINE",
+            C(Code(() => array.Explode(new DxfExplodeOptions(MaxWork: 50_000))) == "explode-limit" && array.Explode(new DxfExplodeOptions(MaxWork: 150_000)).Entities.Count == 100, "MaxWork counts the vertices of every POLYLINE placed by an INSERT",
                 Code(() => array.Explode(new DxfExplodeOptions(MaxWork: 50_000))) ?? "no error");
 
             var lines = Doc(Head("F1", "W", 1) + Vertex(0, 0, "42 0.5") + Vertex(5, 0) + Vertex(5, 5) + Seqend() + Head("F2", "W", 8) + Vertex(0, 0) + Vertex(1, 1) + Seqend() + Line("L"),
