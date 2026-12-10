@@ -3387,3 +3387,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay414
 - 2026-12-10T02:52:56Z lock taken (session_014pxpsRzCuMAXsHQgsCuTuM relay414; was FREE, relay413 released 2026-12-10T02:49:58Z)
 - 2026-12-10T02:53:43Z picked P9-11 (phase 9), P8-12 (phase 8) and P10-126 (phase 10, new product row from docs/ifc.md IDS Known gaps; P10-127 queued). The ready rows of the other phases are the test-of-test follow-ups the owner was asked about in relay412 (still no answer): left untouched. Disjoint files (docs/ifc.md: separate sections). Heartbeat loop running.
+- 2026-12-10T03:44:41Z workers green: P9-11 2773b29d (red 48461071057, 48461681423; green 48462908668), P8-12 68e6a28d (red 48460722020; green 48461720053), P10-126 a5ce90ae (red 48460581041; green 48461592539); 0 failed attempts each. Review next.
