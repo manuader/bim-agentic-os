@@ -199,6 +199,23 @@ class ClippedOpenings(Annotated):
             if said:
                 self.assertIn(said, details[made[name].GlobalId], name)
 
+    def test_an_opening_without_shapes_leaves_every_clipped_hole_of_the_wall_unknown(self):
+        m = self.model('IFC4')
+        wall = m.wall()
+
+        def bare(items):
+            fill, opening = m.fill(wall, items)
+            m.f.remove(fill.FillsVoids[0])
+            return opening
+        bare([lying(m, 2, 0.5, 1, 1)]).Representation = m.f.create_entity('IfcProductDefinitionShape')  # Representations is $
+        windows = {}
+        for name in ('before the start', 'past the end'):
+            s, h = EDGES[name][1]
+            windows[name], _ = m.fill(wall, [lying(m, s[0], s[1] - s[0], h[0], h[1] - h[0])])
+            bare([lying(m, max(s[0], 0), 0.2, h[0], 0.5)])
+        _, outcome = self.read(m)
+        self.assertOutcomes(dict.fromkeys(windows, OUTSIDE), {name: outcome(fill) for name, fill in windows.items()})
+
     def test_a_sill_within_tolerance_of_the_level_is_on_it_and_exports(self):
         for offset_of_the_wall in (-5e-7, 5e-7):
             m = self.model('IFC4')
