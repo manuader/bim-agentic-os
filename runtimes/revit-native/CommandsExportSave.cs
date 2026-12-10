@@ -136,7 +136,7 @@ public static partial class CommandExportFiles
     // A new, empty folder .bim/exports/<yyyyMMddTHHmmssfffZ>, with -2, -3, ... when that name exists.
     public static string CreateDirectory(string? repositoryRoot, DateTime utcNow)
     {
-        if (repositoryRoot is null) throw Failed("no repository folder (global.json) above the add-in; images are written only under its " + RevitExportRules.ExportsDirectory);
+        if (repositoryRoot is null) throw Failed("no repository folder (global.json) above the add-in; exports are written only under its " + RevitExportRules.ExportsDirectory);
         var bim = Path.Combine(repositoryRoot, ".bim");
         var exports = ExportsRoot(repositoryRoot);
         RefuseLink(bim);

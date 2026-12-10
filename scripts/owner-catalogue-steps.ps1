@@ -1,13 +1,13 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
 # "revit-command" verb against the child Revit's pipe, a wire invoker for journal.read and a doc-update invoker) and by
 # tests/integration/test-catalogue-session.ps1 (which passes fakes). Everything here except Invoke-CatalogueCli,
-# Invoke-CatalogueDocUpdate and Invoke-CatalogueWire is pure (the save_copy and save_as checks read the saved file to hash it, and the save_as steps
+# Invoke-CatalogueDocUpdate and Invoke-CatalogueWire is pure (the save_copy, save_as and PDF export checks read the written file to hash it, and the save_as steps
 # read .bim/revit-enabled-roots.txt); nothing here starts or stops Revit, and the only saves are the document.save_copy
 # step, a new BIM-Agentic-Test-c04-*-copia.rvt next to the test copy, and the document.save_as step, a new
 # BIM-Agentic-Test-c04-*-guardado.rvt next to it (the save_as into an owner folder is refused by the CLI before the pipe).
@@ -1798,6 +1798,66 @@ function Get-CatalogueSeparatorShaftSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-12: view.export_pdf of a sheet and a plan of this group (the plan is placed on the sheet, so no page is empty).
+# The add-in runs from this repository, so the file is expected under the .bim/exports next to .bim/native-runs; it is
+# read back from disk (hash, size, header). Nothing in the model depends on it. ---
+function Get-CatalogueExportsRoot([string]$Path) {
+    $runs = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($Path)))
+    if (!$runs -or [IO.Path]::GetFileName($runs) -cne 'native-runs') { throw "el documento abierto no está en .bim/native-runs: $Path" }
+    return [IO.Path]::Combine([IO.Path]::GetDirectoryName($runs), 'exports')
+}
+
+# $Views: the UniqueIds requested, in order. An unknown page count (null) is recorded, not failed: the file may hide it.
+function Test-CataloguePdf($Response, [string[]]$Views, [string]$FileName) {
+    $export = Get-CataloguePath $Response 'readback.export'
+    $files = Get-CatalogueList $export 'files'
+    $file = Get-CatalogueFirst $files
+    $path = [string](Get-CatalogueMember $file 'path')
+    $listed = @(Get-CatalogueArray $export 'views' | ForEach-Object { $_ } | ForEach-Object { [string](Get-CatalogueMember $_ 'unique_id') }) -join ','
+    $folder = if ($path) { [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($path)) } else { $null }
+    $parent = if ($folder) { [IO.Path]::GetDirectoryName($folder) } else { $null }
+    $exists = $path -and (Test-Path -LiteralPath $path -PathType Leaf)
+    $bytes = if ($exists) { [IO.File]::ReadAllBytes($path) } else { [byte[]]@() }
+    $header = if ($bytes.Length -ge 5) { [Text.Encoding]::ASCII.GetString($bytes, 0, 5) } else { '' }
+    $pages = Get-CatalogueMember $file 'pages'
+    Join-CatalogueReasons @(
+        (Test-CatalogueSame 'vistas, en el orden pedido' ($Views -join ',') $listed),
+        (Test-CatalogueCondition 'un solo archivo PDF' 1 $files.Count ($files.Count -eq 1)),
+        (Test-CatalogueSame 'carpeta nueva dentro de .bim/exports' (Get-CatalogueExportsRoot $DocumentPath) $parent),
+        (Test-CatalogueSame 'nombre del archivo' $FileName $(if ($path) { [IO.Path]::GetFileName($path) })),
+        (Test-CatalogueSame 'empieza con %PDF-' '%PDF-' $header),
+        (Test-CatalogueSame 'bytes leídos = tamaño en disco' $bytes.Length (Get-CatalogueMember $file 'bytes')),
+        (Test-CatalogueSame 'sha256 leído = sha256 del archivo en disco' $(if ($exists) { Get-CatalogueFileSha256 $path } else { 'sin archivo' }) (Get-CatalogueMember $file 'sha256')),
+        (Test-CatalogueCondition 'páginas (una por vista; null = el archivo no lo dice)' $Views.Count $pages ($null -eq $pages -or $pages -eq $Views.Count)),
+        (Test-CatalogueSame 'modelo sin cambios' $false (Get-CatalogueMember $export 'model_changed')))
+}
+
+function Get-CataloguePdfSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'e-plan'; Es = 'Planta para exportar a PDF'; Command = 'view.create_plan'; Expect = @{ Status = 'succeeded' }
+        Build = { Need 'level'; [ordered]@{ level = $picked['level']; kind = 'floor_plan'; name = (Get-CatalogueViewName 'pdf') } }
+        Check = { param($r) Test-CatalogueSame 'nivel de la planta' $picked['level'] (Get-CataloguePath $r 'readback.view.level_unique_id') } })
+    $steps.Add(@{ Key = 'e-sheet'; Es = 'Lámina para exportar a PDF'; Command = 'sheet.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { [ordered]@{ number = "C04-r$Run-P101"; name = 'PDF' } }
+        Check = { param($r) Test-CatalogueSame 'número' "C04-r$Run-P101" (Get-CataloguePath $r 'readback.sheet.number') } })
+    $steps.Add(@{ Key = 'e-place'; Es = 'Colocar la planta en esa lámina'; Command = 'sheet.place_view'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{ sheet_uid = (Created 'e-sheet'); view_uid = (Created 'e-plan'); center = @(420, 297) } }
+        Check = { param($r) Test-CatalogueSame 'vista' (Created 'e-plan') (Get-CataloguePath $r 'readback.placement.view_unique_id') } })
+    $steps.Add(@{ Key = 'e-pdf'; Es = 'Exportar la lámina y la planta a un solo PDF en .bim/exports (hash leído = hash del archivo)'; Command = 'view.export_pdf'; Expect = @{ Status = 'succeeded'; Created = 0 }
+        Build = { [ordered]@{ views = @((Created 'e-sheet'), (Created 'e-plan')); output_name = "C04-r$Run-laminas" } }
+        Check = { param($r) Test-CataloguePdf $r @((Created 'e-sheet'), (Created 'e-plan')) "C04-r$Run-laminas.pdf" } })
+    $steps.Add(@{ Key = 'e-pdf-one'; Es = 'Exportar solo la lámina, con el nombre de archivo por defecto'; Command = 'view.export_pdf'; Expect = @{ Status = 'succeeded'; Created = 0 }
+        Build = { [ordered]@{ views = @(, (Created 'e-sheet')) } }
+        Check = { param($r) Test-CataloguePdf $r @(, (Created 'e-sheet')) 'export.pdf' } })
+    $steps.Add(@{ Key = 'e-pdf-repeated'; Es = 'Pedido inválido: la misma lámina dos veces; debe rechazarse sin tocar Revit'; Command = 'view.export_pdf'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { [ordered]@{ views = @((Created 'e-sheet'), (Created 'e-sheet')) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.views[1]' '*listed twice*' } })
+    $steps.Add(@{ Key = 'e-pdf-same-sheet'; Es = 'La misma lámina por identificador y por número y nombre: Revit debe rechazarla sin exportar'; Command = 'view.export_pdf'; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { [ordered]@{ views = @((Created 'e-sheet'), "C04-r$Run-P101 - PDF") } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.views[1]' '*same view as args.views*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2222,6 +2282,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'extrusion'; Es = 'Techos por extrusión (P9-07): bóveda en plano alineado, invertido y diagonal; perfil cerrado'; Steps = (Get-CatalogueRoofExtrusionSteps) })
         $groups.Add(@{ Key = 'suelos'; Es = 'Suelos elevados e inclinados y cielorrasos (P9-10)'; Steps = (Get-CatalogueFloorPlacementSteps) })
         $groups.Add(@{ Key = 'recintos'; Es = 'Separadores de habitación y huecos de shaft (P9-11)'; Steps = (Get-CatalogueSeparatorShaftSteps) })
+        $groups.Add(@{ Key = 'pdf'; Es = 'Láminas y vistas a un solo PDF en .bim/exports (P9-12)'; Steps = (Get-CataloguePdfSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

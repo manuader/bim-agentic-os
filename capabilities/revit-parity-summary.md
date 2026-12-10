@@ -13,8 +13,8 @@ Generated from [revit-parity-census.json](revit-parity-census.json) by `dotnet r
 | content | 0 | 9 | 0 | 0 | 1 | 0 | 3 | 0 | 13 |
 | modify | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
 | query | 0 | 1 | 3 | 0 | 1 | 0 | 0 | 0 | 5 |
-| file | 0 | 4 | 0 | 0 | 0 | 0 | 3 | 0 | 7 |
+| file | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
 | collaboration | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
-| all | 0 | 47 | 4 | 0 | 10 | 0 | 49 | 0 | 110 |
+| all | 0 | 48 | 4 | 0 | 10 | 0 | 49 | 0 | 111 |
 
-Entries: 110. Catalogue commands referenced: 66 of 66.
+Entries: 111. Catalogue commands referenced: 67 of 67.

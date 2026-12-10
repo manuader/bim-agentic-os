@@ -61,6 +61,11 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
 - **Reviewing from the phone**: `view.export_image` (a 3D view, plan, section, elevation or sheet; `pixel_size` 1600 by
   default; optional `visual_style` realistic/shaded/hidden_line/consistent_colors, rolled back after the export) writes a
   PNG/JPG under `<repo>/.bim/exports/<utc>/` and returns its absolute path, size and sha256; nothing in the model changes.
+- **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
+  Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, in the order given
+  (`"A101 - Planta"`, `"floor_plan: Level 1"` or UniqueIds). For one file per sheet, send one command per sheet. A
+  schedule prints only on a sheet. If any view fails nothing is kept. The reply has path, size, sha256 and the page count
+  (`null` when the file does not state it). The owner `-Catalogue` session tries it in its group `pdf`.
 
 ## Lessons (2026-11-04, cabin redesign on the real project)
 - **Change a wall/roof type** without a dedicated command: `element.set_parameter` `ELEM_TYPE_PARAM` = the new type's
