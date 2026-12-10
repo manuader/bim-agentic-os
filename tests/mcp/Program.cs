@@ -214,6 +214,9 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["view.export_pdf"]=()=>new JsonObject{["views"]=new JsonArray("A101 - Planta","floor_plan: Level 1"),["output_name"]="entrega"},
     ["view.create_elevation"]=()=>new JsonObject{["level"]="Level 1",["point"]=new JsonArray(1000,-5000),["sides"]=new JsonArray(new JsonObject{["looking"]="north",["name"]="Fachada sur"},new JsonObject{["looking"]="west"}),["scale"]=50},
     ["view.duplicate"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["mode"]="with_detailing",["name"]="Planta cotas"},
+    ["text_note.create"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["point"]=new JsonArray(1000,2000),["text"]="Ver detalle 3\nLosa 15 cm",["type"]="3 mm Arial"},
+    ["detail_line.create"]=()=>new JsonObject{["view"]="section: Corte A",["points"]=new JsonArray(new JsonArray(0,0,500),new JsonArray(3000,0,500)),["line_style"]="<Hidden>"},
+    ["filled_region.create"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["boundary"]=Outline()},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -937,6 +940,21 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Check(FailureCode(Guarded("revit_view_duplicate",unknown,McpCopy))==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before,"revit_view_duplicate: an unknown mode is args_invalid before the pipe");
     Guarded("revit_view_duplicate",sampleArgs["view.duplicate"](),McpCopy);
     Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["args"]?["mode"]?.GetValue<string>()=="with_detailing","revit_view_duplicate on an enabled copy is forwarded with its mode");
+}
+// P9-16 detail items: generated additive write tools; a blank text and a crossed outline are refused before the pipe.
+foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNode,string)[]{
+    ("revit_text_note_create","text_note.create","text"," ",RevitCommandCodes.ArgsInvalid),
+    ("revit_detail_line_create","detail_line.create","points",new JsonArray(new JsonArray(0,0),new JsonArray(0,1)),RevitCommandCodes.BoundaryEdgeTooShort),
+    ("revit_filled_region_create","filled_region.create","boundary",new JsonArray(new JsonArray(0,0),new JsonArray(2000,2000),new JsonArray(2000,0),new JsonArray(0,2000)),RevitCommandCodes.BoundarySelfIntersecting)}) {
+    var hints=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool)?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs[command](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    var bad=sampleArgs[command]().AsObject();
+    bad[member]=value;
+    Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": a bad "+member+" is "+code+" before the pipe");
+    Guarded(tool,sampleArgs[command](),McpCopy);
+    Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
 }
 // P9-12 view.export_pdf: a generated read tool that writes files; forwarded on any document, a repeated view or a path as
 // output name is refused before the pipe.

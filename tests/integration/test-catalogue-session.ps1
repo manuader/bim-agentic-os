@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -349,7 +349,7 @@ foreach ($m in [regex]::Matches($coreSource, 'new RevitCommandSpec\(\s*(?:"(?<na
 }
 Assert ($catalogue.Count -ge 60 -and $catalogue.Contains('wall.create') -and $catalogue.Contains('element.mirror') -and $catalogue.Contains('document.save_copy') -and $catalogue.Contains('roof.create_extrusion')) "catalogue command names parsed from core/Bim.Core: $($catalogue.Count)"
 $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
+foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
 $clientSide = Get-CoreList 'RevitCommandCodes' 'ClientSide'
 $copyReasons = Get-CoreList 'RevitSaveCopyGuard' 'Reasons'
 $saveAsReasons = Get-CoreList 'RevitSaveAsGuard' 'Reasons'
@@ -390,7 +390,7 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
@@ -787,6 +787,28 @@ foreach ($case in @(
     Assert ($p915Failed -eq $case.Steps -and [string](Get-StepField $p915Off $case.First 'reason') -like $case.Reason) "P9-15 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p915Off)"
 }
 
+# --- P9-16: text, detail lines and filled regions (detalle, after duplicados), in the plan of documentacion and the section of vistas ---
+$p916Outcomes = [ordered]@{ 'n-text' = 'ok'; 'n-text-retry' = 'ok'; 'n-text-section' = 'ok'; 'n-lines' = 'ok'; 'n-lines-section' = 'ok'; 'n-region' = 'ok'; 'n-region-section' = 'ok'; 'n-3d' = 'view_cannot_hold_detail_items'; 'n-flat-point' = 'point_not_mapped_in_view'; 'n-type-missing' = 'reference_not_found'; 'n-region-crossed' = 'boundary_self_intersecting' }
+$p916Order = (@($full.steps | Where-Object { $_.group -eq 'detalle' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p916Order -eq (@($p916Outcomes.Keys) -join ',')) "P9-16: group detalle steps in order: got '$p916Order'"
+foreach ($entry in $p916Outcomes.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-16 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+# Every item in the section is asked off its plane (y = 0), so reading the request back does not pass.
+Assert ([double]@(Get-RequestValue $full 'n-text-section' 'args.point')[1] -ne 0 -and [double]@(Get-RequestValue $full 'n-lines-section' 'args.points')[0][1] -ne 0 -and [double]@(Get-RequestValue $full 'n-region-section' 'args.boundary')[0][1] -ne 0) 'P9-16: the section items are asked off the section plane'
+# One wrong effect per check.
+foreach ($case in @(
+        @{ Fault = 'DetailBreakLost'; Steps = 'n-text,n-text-retry'; First = 'n-text'; Reason = '*contenido*' },
+        @{ Fault = 'DetailViewFixed'; Steps = 'n-text-section,n-lines-section,n-region-section'; First = 'n-lines-section'; Reason = '*vista*' },
+        @{ Fault = 'DetailPointNotProjected'; Steps = 'n-text-section,n-lines-section,n-region-section'; First = 'n-text-section'; Reason = '*posici*2000*' },
+        @{ Fault = 'DetailLineLost'; Steps = 'n-lines,n-lines-section'; First = 'n-lines'; Reason = '*3*se observ* 2*' },
+        @{ Fault = 'DetailRegionMoved'; Steps = 'n-region,n-region-section'; First = 'n-region'; Reason = '*-8995*' },
+        @{ Fault = 'DetailTypeIgnored'; Steps = 'n-type-missing'; First = 'n-type-missing'; Reason = '*succeeded*' },
+        @{ Fault = 'DetailViewUnchecked'; Steps = 'n-3d'; First = 'n-3d'; Reason = '*succeeded*' },
+        @{ Fault = 'DetailPointUnchecked'; Steps = 'n-flat-point'; First = 'n-flat-point'; Reason = '*succeeded*' })) {
+    $p916Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p916Failed = (@($p916Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p916Failed -eq $case.Steps -and [string](Get-StepField $p916Off $case.First 'reason') -like $case.Reason) "P9-16 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p916Off)"
+}
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -1003,7 +1025,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },

@@ -31,6 +31,11 @@
 # them, DuplicateAnnotationsKept always, DuplicateNotDependent reports no primary view, DuplicateAlwaysDependent the source
 # as primary view, DuplicateNamesIgnored keeps Revit's names, DuplicateAlwaysPlan reads every view as a floor plan,
 # DuplicateModeUnchecked lets a 3D view have a dependent;
+# P9-16: text_note.create, detail_line.create and filled_region.create in a plan ([x, y]) or a section ([x, y, z] moved
+# onto its plane); DetailBreakLost joins the lines of a text, DetailViewFixed reads every item in the plan of documentacion,
+# DetailPointNotProjected leaves section points where they were asked, DetailLineLost reports one line less,
+# DetailRegionMoved moves a region 5 mm, DetailTypeIgnored takes the default type whatever is asked, DetailViewUnchecked
+# draws in a 3D view, DetailPointUnchecked takes [x, y] in a section;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -366,6 +371,16 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                 for ($j = $i + 2; $j -lt $lines; $j++) {
                     if ($i -eq 0 -and $j -eq $n - 1) { continue }
                     if (Test-FakeSegmentsCross $outline[$i] $outline[($i + 1) % $n] $outline[$j] $outline[($j + 1) % $n]) { return New-FakeFailure 'boundary_self_intersecting' "args.points[$i]" "lines $i and $j intersect, overlap or come within 1.2 mm" }
+                }
+            }
+        }
+        'filled_region.create' {
+            $outline = @($Arguments.boundary)
+            $n = $outline.Count
+            for ($i = 0; $i -lt $n -and @($outline[0]).Count -eq 2; $i++) {
+                for ($j = $i + 2; $j -lt $n; $j++) {
+                    if ($i -eq 0 -and $j -eq $n - 1) { continue }
+                    if (Test-FakeSegmentsCross $outline[$i] $outline[($i + 1) % $n] $outline[$j] $outline[($j + 1) % $n]) { return New-FakeFailure 'boundary_self_intersecting' "args.boundary[$i]" "edges $i and $j intersect, overlap or come within 1.2 mm" }
                 }
             }
         }
@@ -716,7 +731,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             if (!$name) { $name = "Fake view $uid" }
             $viewType = switch ($command) { 'view.create_plan' { if ($a.kind -eq 'ceiling_plan') { 'CeilingPlan' } else { 'FloorPlan' } } 'view.create_section' { 'Section' } default { 'ThreeD' } }
             $type = New-FakeUniqueId $State
-            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $type; ViewLevel = (Get-FakeArg $a 'level') }
+            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $type; ViewLevel = (Get-FakeArg $a 'level'); Line = $(if ($command -eq 'view.create_section') { $a.line } else { $null }) }
             # P4-11: a section's plan marker (its viewer), deleted with the section like Revit's; not in created.
             if ($command -eq 'view.create_section') { Add-FakeElement $State (New-FakeUniqueId $State) 'viewer' @{ References = @($uid) } }
             $view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $type; scale = 100; view_template_unique_id = $null; level_unique_id = (Get-FakeArg $a 'level') }
@@ -790,6 +805,66 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $source['ViewFamilyType']; ViewLevel = $source['ViewLevel'] }
             if ($State.Faults.ContainsKey('DuplicateAlwaysPlan')) { $viewType = 'FloorPlan' }
             [ordered]@{ view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $source['ViewFamilyType']; scale = 100; view_template_unique_id = $null; level_unique_id = $source['ViewLevel']; source_view_unique_id = $source.UniqueId; primary_view_unique_id = $primary; annotations = $copied; source_annotations = $annotations.Count } }
+        }
+        # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
+        { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {
+            $reference = [string]$a.view
+            $hit = @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and ($_.UniqueId -eq $reference -or $_['Title'] -ceq $reference -or ($_['ViewType'] -eq 'Section' -and "section: $($_['Title'])" -ceq $reference)) })
+            if ($hit.Count -ne 1) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.view' $reference) }
+            $flat = $hit[0]['ViewType'] -ne 'Section'
+            if ($hit[0]['ViewType'] -eq 'ThreeD' -and !$State.Faults.ContainsKey('DetailViewUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'view_cannot_hold_detail_items' 'args.view' 'a ThreeD view takes no detail items from this command; pick a plan, section, elevation, detail or drafting view or legend') }
+            $member = switch ($command) { 'text_note.create' { 'point' } 'detail_line.create' { 'points' } default { 'boundary' } }
+            $asked = [Collections.Generic.List[object]]::new()
+            if ($member -eq 'point') { $asked.Add(@($a.point)) } else { foreach ($item in @($a.$member)) { $asked.Add(@($item)) } }
+            $shown = [Collections.Generic.List[object]]::new()
+            for ($i = 0; $i -lt $asked.Count; $i++) {
+                $p = @($asked[$i] | ForEach-Object { [double]$_ })
+                $field = if ($member -eq 'point') { 'args.point' } else { "args.$member[$i]" }
+                if (($p.Count -eq 2) -ne $flat) {
+                    if (!$State.Faults.ContainsKey('DetailPointUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'point_not_mapped_in_view' $field $(if ($flat) { 'this view is seen from above: give [x, y]' } else { "this view is not seen from above: give [x, y, z], z as a level's project elevation" })) }
+                    $p = @($p[0], $p[1], 0.0)
+                }
+                if (!$flat -and !$State.Faults.ContainsKey('DetailPointNotProjected')) {
+                    $s = @($hit[0]['Line'].start | ForEach-Object { [double]$_ }); $e = @($hit[0]['Line'].end | ForEach-Object { [double]$_ })
+                    $along = (($p[0] - $s[0]) * ($e[0] - $s[0]) + ($p[1] - $s[1]) * ($e[1] - $s[1])) / (($e[0] - $s[0]) * ($e[0] - $s[0]) + ($e[1] - $s[1]) * ($e[1] - $s[1]))
+                    $p = @(($s[0] + $along * ($e[0] - $s[0])), ($s[1] + $along * ($e[1] - $s[1])), $p[2])
+                }
+                if ($command -eq 'filled_region.create' -and $State.Faults.ContainsKey('DetailRegionMoved')) { $p[0] += 5 }
+                $shown.Add($p)
+            }
+            $viewUid = if ($State.Faults.ContainsKey('DetailViewFixed')) { @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and [string]$_['Title'] -like '* documentacion' })[0].UniqueId } else { $hit[0].UniqueId }
+            $type = (Get-FakeCached $State "detail_type:$command" { New-FakeUniqueId $State })[0]
+            $askedType = Get-FakeArg $a 'type'
+            if ($askedType -and $askedType -ne $type -and !$State.Faults.ContainsKey('DetailTypeIgnored')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no type named $askedType") }
+            if ($command -eq 'detail_line.create') {
+                $closed = [bool](Get-FakeArg $a 'closed')
+                $rows = [Collections.Generic.List[object]]::new()
+                $length = 0.0
+                for ($i = 0; $i -lt $(if ($closed) { $shown.Count } else { $shown.Count - 1 }); $i++) {
+                    $from = $shown[$i]; $to = $shown[($i + 1) % $shown.Count]
+                    $uid = New-FakeUniqueId $State; $created += $uid
+                    Add-FakeElement $State $uid 'detail_line' @{ View = $viewUid }
+                    $square = 0.0
+                    for ($k = 0; $k -lt $from.Count; $k++) { $square += ($to[$k] - $from[$k]) * ($to[$k] - $from[$k]) }
+                    $length += [Math]::Sqrt($square)
+                    $rows.Add([ordered]@{ unique_id = $uid; line_style_unique_id = $type; line_style = 'Fake lines'; start = $from; end = $to })
+                }
+                if ($State.Faults.ContainsKey('DetailLineLost')) { $rows.RemoveAt($rows.Count - 1) }
+                [ordered]@{ detail_line = [ordered]@{ view_unique_id = $viewUid; closed = $closed; length_mm = $length; lines = $rows.ToArray() } }
+            }
+            elseif ($command -eq 'text_note.create') {
+                $uid = New-FakeUniqueId $State; $created = @($uid)
+                Add-FakeElement $State $uid 'text_note' @{ View = $viewUid }
+                $words = [string]$a.text
+                if ($State.Faults.ContainsKey('DetailBreakLost')) { $words = $words.Replace("`n", ' ') }
+                [ordered]@{ text_note = [ordered]@{ unique_id = $uid; view_unique_id = $viewUid; type_unique_id = $type; text = $words; point = $shown[0] } }
+            }
+            else {
+                $uid = New-FakeUniqueId $State; $created = @($uid)
+                Add-FakeElement $State $uid 'filled_region' @{ View = $viewUid }
+                $edges = @(for ($i = 0; $i -lt $shown.Count; $i++) { [ordered]@{ start = $shown[$i]; end = $shown[($i + 1) % $shown.Count] } })
+                [ordered]@{ filled_region = [ordered]@{ unique_id = $uid; view_unique_id = $viewUid; type_unique_id = $type; edges = $edges } }
+            }
         }
         # --- snapshot and element queries ---
         'query.snapshot' { Get-FakeSnapshot $State }
