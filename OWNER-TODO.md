@@ -893,3 +893,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay411 (2026-12-09T21:32:30Z, cloud)
 - No new owner action. Merged P10-123, P4-77, P3-91 (test-only, CI green). Still open: ADR0010/ADR0011 decisions, 🔒 `-Catalogue` run and 🔒 N21 `-Runs 1` (scripts/owner-native-session.ps1, Load Once); Phase 8 remainder is Blender (owner machine).
+
+## Relay412 (2026-12-10T00:17:54Z, cloud)
+- [ ] **Decisión (contestar en OWNER.md):** quedan 15 tareas ⏳ en las fases 1–7 y 10 que solo retocan tests de otros tests, y cada una que se cerraba abría otra igual. ¿Las damos por descartadas y dedicamos los relays a funciones nuevas (Revit e IFC)? Recomendado: sí. Faltan 50 de las 109 funciones de Revit del censo.
+- [ ] 🔒 P9-10 en Revit, solo sobre una copia BIM-Agentic-Test*.rvt: los pasos automáticos todavía no existen (los agrega P9-13), así que conviene esperar a esa tarea y hacer una sola corrida: `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once). A confirmar: losa con altura, losa con pendiente de 10° o más (la unidad de la pendiente está inferida; si está mal, el comando deshace el cambio) y cielorraso.
+- [ ] Opcional: un IFC exportado desde Revit o ArchiCAD que se pueda compartir, para probar P8-10 con un archivo real (hasta ahora solo archivos generados por nosotros).
+- Siguen abiertos: ADR0010, ADR0011, una corrida -Catalogue, 🔒 N21 `-Runs 1`, Blender (fase 8).

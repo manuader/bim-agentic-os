@@ -1,6 +1,6 @@
-# Status (2026-12-09T21:32:30Z, relay411)
-- LOCK FREE (relay411 released). main = 57b70261 (relay411 integration CI 48404511880 9/9 green first attempt, fast-forwarded 3d72bc51..57b70261).
-- Relay411 merged P10-123, P4-77, P3-91 (all test-only, reviewed; P10-123 one failed attempt, premise corrected). Board 759/779 (97.4 %).
-- Phases: P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (91/93) · P4 ~99 % (77/78) · P5 ~98 % (78/80) · P6 ~98 % (93/95) · P7 ~98 % (93/95) · P8 ~89 % (🔒 Blender) · P9 ~89 % (ADR0011) · P10 ~98 % (123/125).
-- Owner: ADR0010/ADR0011 decisions, one -Catalogue run, N21 run 3 (unchanged). Next: P7-94/P7-95, one of P1-85/86/87, P10-124.
-- No new owner action this relay.
+# Status (2026-12-10T00:17:54Z, relay412)
+- LOCK FREE (relay412 released). main = 193cae1b (CI 48434480265 9/9 green first attempt).
+- Relay412 merged P9-10 (floor height offset and slope, ceilings; compiled + unit-tested rules, never run in Revit) and P8-10 (IFC doors/windows with horizontally extruded openings; integration-tested (ifc), own fixtures only). Board 761/784 (97.1 %).
+- Phases (board rows): P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (91/93) · P4 ~99 % (77/78) · P5 ~98 % (78/80) · P6 ~98 % (93/95) · P7 ~98 % (93/95) · P8 90 % (9/10, 🔒 Blender) · P9 ~69 % (9/13) · P10 ~98 % (123/125). Rows are not coverage: 50 of 109 Revit functions in the parity census are still unsupported.
+- Owner: decide whether to drop the 15 test-of-test follow-ups (OWNER-TODO relay412); ADR0010/ADR0011, one -Catalogue run, N21 run 3 (unchanged).
+- Next: P9-13, then P9-11, P9-12; next phase 8 batch.
