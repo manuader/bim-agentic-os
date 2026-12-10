@@ -143,7 +143,7 @@ static class CatalogueBatchChecks
         Rejects("51 steps are args_invalid at args.steps", Envelope(Steps(fifty.Append(Step("s-50", "wall.create", Wall())).ToArray())), RevitCommandCodes.ArgsInvalid, "args.steps");
         Rejects("missing steps is args_invalid", Envelope(new JsonObject()), RevitCommandCodes.ArgsInvalid, "args.steps");
         Rejects("an unknown step command is args_invalid at its command", Envelope(Steps(Step("s-0", "wall.create", Wall()), Step("s-1", "wall.delete", Wall()))), RevitCommandCodes.ArgsInvalid, "args.steps[1].command");
-        foreach (var command in new[] { "query.levels", "query.elements", "view.export_image", "command.batch", "document.save" })
+        foreach (var command in new[] { "query.levels", "query.elements", "view.export_image", "view.export_pdf", "command.batch", "document.save" })
             Rejects(command + " cannot be a step", Envelope(Steps(Step("s-0", command, new JsonObject()))), RevitCommandCodes.ArgsInvalid, "args.steps[0].command");
         Rejects("a nested batch with steps cannot be a step", Envelope(Steps(Step("s-0", "command.batch", Three()))), RevitCommandCodes.ArgsInvalid, "args.steps[0].command");
         var noHeight = Wall(); noHeight.Remove("height_mm");

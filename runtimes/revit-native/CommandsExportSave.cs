@@ -111,7 +111,7 @@ public static class CommandRulesExportSave
 
 // The export folder: every image goes to a new <repository>/.bim/exports/<utc> folder and is collected from there
 // only; nothing outside .bim/exports is created, renamed or deleted. Links on the way are refused.
-public static class CommandExportFiles
+public static partial class CommandExportFiles
 {
     public const int MaxFolderAttempts = 99;
     public const int MaxFiles = 8;
