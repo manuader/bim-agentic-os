@@ -192,7 +192,7 @@ if (real is JsonObject checkedIn)
         "content.family.load", "content.component.place", "content.material.create", "content.material.edit", "content.type.change",
         "content.type.wall_layers", "site.toposolid.create", "views.plan.create", "views.section.create", "views.3d.create",
         "doc.dimension.linear", "doc.tag.category", "doc.schedule.create", "doc.sheet.create", "doc.sheet.place_view",
-        "file.save", "file.export_image", "mep.duct.create", "mep.pipe.create", "mep.systems.create",
+        "file.save", "file.export_image", "file.export_pdf", "mep.duct.create", "mep.pipe.create", "mep.systems.create",
     };
     var ids = (checkedIn["entries"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().Select(entry => ParityCensus.Str(entry["id"])).OfType<string>().ToHashSet(StringComparer.Ordinal);
     var missing = required.Where(id => !ids.Contains(id)).ToArray();

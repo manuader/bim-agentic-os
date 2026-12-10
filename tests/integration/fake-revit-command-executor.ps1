@@ -18,6 +18,9 @@
 # P9-11: SeparatorsNotBounding leaves a room inside a separator loop unbounded (23 m2, as any other room),
 # SeparatorLineLost reports one line less than requested, ShaftOffsetsIgnored reads both shaft offsets back as 0,
 # ShaftCutsNothing leaves the floors inside a shaft whole;
+# P9-12: view.export_pdf writes a small text PDF (one page per view) into a new <bim>/exports/<utc> folder next to the
+# document's native-runs; PdfPageLost drops its last page, PdfPagesUnknown reports no page count, PdfHashOff a wrong
+# sha256, PdfModelChanged a changed model, PdfElsewhere writes next to the document, PdfViewsSwapped lists views reversed;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -356,6 +359,10 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                 }
             }
         }
+        'view.export_pdf' {
+            $references = @($Arguments.views | ForEach-Object { [string]$_ })
+            for ($i = 1; $i -lt $references.Count; $i++) { if (@($references[0..($i - 1)]) -ccontains $references[$i]) { return New-FakeFailure 'args_invalid' "args.views[$i]" "$($references[$i]) is listed twice" } }
+        }
         'shaft.create' {
             if ([string]$Arguments.base_level -ceq [string]$Arguments.top_level) { return New-FakeFailure 'levels_not_distinct' 'args.top_level' 'base_level and top_level must name different levels' }
         }
@@ -497,7 +504,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
     if ($null -ne $State.DocumentPath -and ![string]::Equals([string]$envelope.document.path, $State.DocumentPath, [StringComparison]::OrdinalIgnoreCase)) {
         return ConvertTo-FakeResponseJson (New-FakeFailure 'document_conflict' 'document.path' 'the active document is not the saved document the envelope names')
     }
-    $writes = $command -notlike 'query.*'
+    $writes = $command -notlike 'query.*' -and $command -ne 'view.export_pdf'
     $dry = [bool](Get-FakeArg $a 'dry_run')
     if ($writes -and $State.Receipts.ContainsKey($operationId)) {
         $stored = $State.Receipts[$operationId]
@@ -694,7 +701,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $name = Get-FakeArg $a 'name'
             if (!$name) { $name = "Fake view $uid" }
             $viewType = switch ($command) { 'view.create_plan' { if ($a.kind -eq 'ceiling_plan') { 'CeilingPlan' } else { 'FloorPlan' } } 'view.create_section' { 'Section' } default { 'ThreeD' } }
-            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType }
+            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name }
             # P4-11: a section's plan marker (its viewer), deleted with the section like Revit's; not in created.
             if ($command -eq 'view.create_section') { Add-FakeElement $State (New-FakeUniqueId $State) 'viewer' @{ References = @($uid) } }
             $view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = (New-FakeUniqueId $State); scale = 100; view_template_unique_id = $null; level_unique_id = (Get-FakeArg $a 'level') }
@@ -821,7 +828,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $number = [string]$a.number
             if (@(@($State.Elements.Values) | Where-Object { $_.Category -eq 'sheet' -and $_['Number'] -eq $number }).Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' 'args.number' "a sheet numbered '$number' (ignoring case) already exists") }
             $uid = New-FakeUniqueId $State; $created = @($uid)
-            Add-FakeElement $State $uid 'sheet' @{ Number = $number }
+            Add-FakeElement $State $uid 'sheet' @{ Number = $number; Title = "$number - $($a.name)" }
             $titleBlocks = @()
             $titleBlock = Get-FakeArg $a 'title_block'
             if ($titleBlock) { $titleBlocks = @($titleBlock) }
@@ -836,6 +843,37 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'placement' @{ References = @($viewUid, [string]$a.sheet_uid) }
             [ordered]@{ placement = [ordered]@{ unique_id = $uid; kind = $(if ($schedule) { 'schedule' } else { 'viewport' }); sheet_unique_id = $a.sheet_uid; view_unique_id = $viewUid; center = @($a.center) } }
+        }
+        # --- P9-12 PDF export ---
+        'view.export_pdf' {
+            $kinds = @{ FloorPlan = 'floor_plan'; CeilingPlan = 'ceiling_plan'; Section = 'section'; ThreeD = '3d' }
+            $rows = [Collections.Generic.List[object]]::new()
+            $references = @($a.views | ForEach-Object { [string]$_ })
+            for ($i = 0; $i -lt $references.Count; $i++) {
+                $hit = @(@($State.Elements.Values) | Where-Object { $_.Category -in 'sheet', 'view' -and ($_.UniqueId -eq $references[$i] -or $_['Title'] -ceq $references[$i]) })
+                if ($hit.Count -ne 1) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' "args.views[$i]" "no view or sheet named $($references[$i])") }
+                for ($j = 0; $j -lt $rows.Count; $j++) { if ($rows[$j].unique_id -eq $hit[0].UniqueId) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' "args.views[$i]" "the same view as args.views[$j]") } }
+                $rows.Add([ordered]@{ unique_id = $hit[0].UniqueId; name = $hit[0]['Title']; kind = $(if ($hit[0].Category -eq 'sheet') { 'sheet' } else { $kinds[[string]$hit[0]['ViewType']] }) })
+            }
+            $pages = $rows.Count
+            if ($State.Faults.ContainsKey('PdfPageLost')) { $pages-- }
+            if ($State.Faults.ContainsKey('PdfViewsSwapped')) { $rows.Reverse() }
+            $runFolder = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath([string]$envelope.document.path))
+            $exports = [IO.Path]::Combine([IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($runFolder)), 'exports')
+            if ($State.Faults.ContainsKey('PdfElsewhere')) { $exports = $runFolder }
+            $utc = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture)
+            $directory = [IO.Path]::Combine($exports, $utc)
+            for ($i = 2; [IO.Directory]::Exists($directory); $i++) { $directory = [IO.Path]::Combine($exports, "$utc-$i") }
+            $null = [IO.Directory]::CreateDirectory($directory)
+            $outputName = Get-FakeArg $a 'output_name'
+            if (!$outputName) { $outputName = 'export' }
+            $target = [IO.Path]::Combine($directory, "$outputName.pdf")
+            $bytes = [Text.Encoding]::ASCII.GetBytes("%PDF-1.7`n1 0 obj`n<< /Type /Pages /Count $pages >>`nendobj`n" + ("2 0 obj`n<< /Type /Page >>`nendobj`n" * $pages) + "%%EOF`n")
+            [IO.File]::WriteAllBytes($target, $bytes)
+            $pdfSha = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+            if ($State.Faults.ContainsKey('PdfHashOff')) { $pdfSha = '0' * 64 }
+            $pageCount = if ($State.Faults.ContainsKey('PdfPagesUnknown')) { $null } else { $pages }
+            [ordered]@{ export = [ordered]@{ format = 'pdf'; views = $rows.ToArray(); directory = $directory; had_unsaved_changes = $true; model_changed = $State.Faults.ContainsKey('PdfModelChanged'); files = @([ordered]@{ path = $target; bytes = $bytes.Length; pdf_version = '1.7'; pages = $pageCount; sha256 = $pdfSha }) } }
         }
         # --- modify and delete ---
         'element.set_parameter' {

@@ -211,6 +211,7 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["ceiling.create"]=()=>new JsonObject{["level"]="Level 1",["type"]="Compound Ceiling: Plain",["boundary"]=Outline(),["height_offset_mm"]=2600},
     ["room_separator.create"]=()=>new JsonObject{["level"]="Level 1",["points"]=Outline(),["closed"]=true},
     ["shaft.create"]=()=>new JsonObject{["base_level"]="Level 1",["top_level"]="Level 2",["base_offset_mm"]=-200,["top_offset_mm"]=300,["boundary"]=Outline()},
+    ["view.export_pdf"]=()=>new JsonObject{["views"]=new JsonArray("A101 - Planta","floor_plan: Level 1"),["output_name"]="entrega"},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -911,6 +912,18 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Guarded(tool,sampleArgs[command](),McpCopy);
     Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
 }
+// P9-12 view.export_pdf: a generated read tool that writes files; forwarded on any document, a repeated view or a path as
+// output name is refused before the pipe.
+{
+    var pdfTool=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_view_export_pdf");
+    Check(RevitCommandCatalogue.WritesFiles("view.export_pdf") && pdfTool?["annotations"]?["readOnlyHint"]?.GetValue<bool>()==false && pdfTool?["annotations"]?["destructiveHint"]?.GetValue<bool>()==false && pdfTool?["annotations"]?["idempotentHint"]?.GetValue<bool>()==false && pdfTool?["_meta"]?["bim-agentic-os/permission_level"]?.GetValue<string>()=="read","revit_view_export_pdf has permission level read and is listed as writing new files");
+    var pdfText=pdfTool?["description"]?.GetValue<string>() ?? "";
+    Check(pdfText.Contains("allowed on any document, writing one PDF file only under the repository .bim/exports",StringComparison.Ordinal) && !pdfText.Contains("visual_style",StringComparison.Ordinal),"revit_view_export_pdf says where it writes");
+    var before=forwardedLines.Count;
+    var pdfReal=Guarded("revit_view_export_pdf",sampleArgs["view.export_pdf"](),McpReal);
+    Check(FailureCode(pdfReal)==RevitCommandCodes.NoResponse && forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["args"]?["views"]?.AsArray().Count==2,"revit_view_export_pdf is forwarded on a real project with its views");
+    Check(FailureCode(Guarded("revit_view_export_pdf",new JsonObject{["views"]=new JsonArray("A101","A101")},McpCopy))==RevitCommandCodes.ArgsInvalid && FailureCode(Guarded("revit_view_export_pdf",new JsonObject{["views"]=new JsonArray("A101"),["output_name"]="../fuera"},McpCopy))==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before+1,"a repeated view and an output name with a path are args_invalid before the pipe");
+}
 // chat-materials-types: fill patterns, materials, layered wall/floor types and type changes are generated tools;
 // material.set and element.change_type change existing elements (destructiveHint true), the rest only add.
 Check(RevitCommandCatalogue.MaterialTypes.Select(spec=>spec.Name).SequenceEqual(new[]{"query.fill_patterns","material.create","material.set","wall_type.create","floor_type.create","element.change_type"}) && RevitCommandCatalogue.MaterialTypes.All(spec=>sampleArgs.ContainsKey(spec.Name) && RevitCommandCatalogue.All.Contains(spec)),"sample arguments cover the material type commands, all in the catalogue enumeration");
@@ -937,7 +950,7 @@ Check(RevitCommandCatalogue.ExportSave.Select(spec=>spec.Name).SequenceEqual(new
 {
     var exportTool=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_view_export_image");
     Check(exportTool?["annotations"]?["readOnlyHint"]?.GetValue<bool>()==false && exportTool?["_meta"]?["bim-agentic-os/permission_level"]?.GetValue<string>()=="read","revit_view_export_image keeps permission level read but is not listed readOnlyHint (it writes image files)");
-    Check(RevitCommandCatalogue.WritesFiles("view.export_image") && !RevitCommandCatalogue.WritesFiles("document.save") && !RevitCommandCatalogue.WritesFiles("query.levels") && !RevitCommandCatalogue.WritesFiles(null),"only view.export_image writes files besides the model");
+    Check(RevitCommandCatalogue.WritesFiles("view.export_image") && !RevitCommandCatalogue.WritesFiles("document.save") && !RevitCommandCatalogue.WritesFiles("query.levels") && !RevitCommandCatalogue.WritesFiles(null),"view.export_image writes files besides the model; document.save and queries do not");
     var saveTool=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_document_save");
     Check(saveTool?["annotations"]?["readOnlyHint"]?.GetValue<bool>()==false && saveTool?["annotations"]?["destructiveHint"]?.GetValue<bool>()==true && saveTool?["_meta"]?["bim-agentic-os/permission_level"]?.GetValue<string>()=="write-copies","revit_document_save is listed as a destructive write with permission level write-copies");
     var before=forwardedLines.Count;
