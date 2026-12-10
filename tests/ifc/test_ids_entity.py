@@ -107,6 +107,57 @@ class EntityNames(EntityCase):
         self.assertEqual((None, 'skipped'), (report['error'], report['specifications'][0]['status']), json.dumps(report))
 
 
+class DataTypes(EntityCase):
+    def usages(self, data_type, name='IfcReal'):
+        """Every place of a property facet, on an entity the models hold and on one they do not."""
+        def facet(cardinality=''):
+            return (f'<ids:property{cardinality} dataType="{data_type}"><ids:propertySet>{names("P")}</ids:propertySet>'
+                    f'<ids:baseName>{names(name)}</ids:baseName></ids:property>')
+        found = {'applicability': ('', partof.applicability(extra=facet()))}
+        for applicable in ('IFCWALL', 'IFCDOOR'):
+            for c in ('required', 'optional', 'prohibited'):
+                found[f'{c} on {applicable}'] = base.requirement(facet(f' cardinality="{c}"')), applies(applicable)
+        return found
+
+    def assertTypeRefused(self, *data_types, schemas=SCHEMAS, versions=None):
+        for schema in schemas:
+            for data_type in data_types:
+                for usage, (body, applicability) in self.usages(data_type).items():
+                    with self.subTest(schema=schema, versions=versions, data_type=data_type, usage=usage):
+                        report = self.check(schema, body, applicability, versions)
+                        self.assertEqual('IDS_UNKNOWN_DATA_TYPE', (report['error'] or {}).get('code'), json.dumps(report))
+                        self.assertEqual(2, self.ids.EXIT_CODES[report['status']])
+
+    def test_names_that_are_no_defined_type_are_refused(self):
+        self.assertTypeRefused('IFCLENGHTMEASURE', 'IFCWEIGHTMEASURE', 'IFCWALL', 'REAL', '')
+        self.assertTypeRefused('IFCLENGHTMEASURE', 'IFCWEIGHTMEASURE', versions=SCHEMAS)
+        self.assertTypeRefused('IFCDATETIME', schemas=['IFC2X3'])  # new in IFC4, which the specification does not list
+
+    def test_a_type_of_another_listed_version_finds_nothing(self):
+        for usage, want in [('applicability', 'pass'), ('required on IFCWALL', 'fail'), ('optional on IFCWALL', 'fail'), ('prohibited on IFCWALL', 'pass')]:
+            with self.subTest(usage=usage):
+                report = self.check('IFC2X3', *self.usages('IFCDATETIME')[usage], ['IFC2X3', 'IFC4'])
+                self.assertEqual((None, want), (report['error'], report['status']), json.dumps(report))
+
+    def test_defined_types_are_compared_in_any_case(self):
+        for schema in SCHEMAS:
+            for data_type, want in [('IFCREAL', 'pass'), ('IfcReal', 'pass'), ('IFCLABEL', 'fail')]:
+                with self.subTest(schema=schema, data_type=data_type):
+                    report = self.check(schema, *self.usages(data_type)['required on IFCWALL'])
+                    self.assertEqual((None, want), (report['error'], report['status']), json.dumps(report))
+
+
+class ProhibitedAttributes(EntityCase):
+    def test_one_of_several_names_breaks_a_prohibition(self):
+        for schema, (_, found) in self.models.items():
+            for literal, want in [('exact', ['exact']), ('other', [])]:
+                facet = (f'<ids:attribute cardinality="prohibited"><ids:name>{names("Name", "GlobalId")}</ids:name>'
+                         f'<ids:value>{names(literal)}</ids:value></ids:attribute>')
+                with self.subTest(schema=schema, value=literal):
+                    report = self.check(schema, base.requirement(facet), applies('IFCWALL'))
+                    self.assertEqual(want, [found[f['global_id']] for f in report['specifications'][0]['failures']], json.dumps(report))
+
+
 class IntegersOnModels(EntityCase):
     def assertFailing(self, want, entity_name, facet):
         for schema, (_, found) in self.models.items():
