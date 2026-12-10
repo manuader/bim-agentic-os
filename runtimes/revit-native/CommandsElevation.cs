@@ -49,6 +49,9 @@ public static class CommandRulesElevation
             + (looking ?? "along no project axis") + " (View.ViewDirection " + CommandReadbackViews.F(viewDirection) + "), not " + side.Looking + "; nothing was created");
     }
 
+    // The scale set on every new view and checked in the readback.
+    public static int? EffectiveScale(int? requested, bool templateRequested, bool typeHasDefaultTemplate) => requested;
+
     // ElevationMarker.CreateElevation threw: the request does not choose the plan, so the detail names it.
     public static RevitCommandException NotCreated(ElevationSide side, string planName, string reason) =>
         new(RevitCommandCodes.TransactionFailed, null, "Revit did not create the elevation looking " + side.Looking + " from floor plan '" + planName + "' (the level's first by name; the marker must be visible in it): " + reason);
