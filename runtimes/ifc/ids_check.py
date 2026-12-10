@@ -2,7 +2,7 @@
 
 Supported: entity (name, predefinedType; one per applicability), attribute,
 property (propertySet, baseName, value, dataType), classification (value,
-system) and material (value) facets; ids:simpleValue, xs:enumeration, xs:pattern,
+system), material (value) and partOf (relation, parent entity) facets; ids:simpleValue, xs:enumeration, xs:pattern,
 numeric bounds and text length restrictions on xs:string or numeric bases; SI
 unit conversion for length/area/volume properties; specification cardinality required/optional/prohibited and facet
 cardinality required/optional/prohibited. Everything else fails closed with a
@@ -25,8 +25,7 @@ REPORT_SCHEMA = 'bim.ids-report/1'
 IDS_NS = 'http://standards.buildingsmart.org/IDS'
 XS_NS = 'http://www.w3.org/2001/XMLSchema'
 MAX_IDS_BYTES = 4 * 1024 * 1024
-SUPPORTED_FACETS = ('entity', 'attribute', 'property', 'classification', 'material')
-KNOWN_UNSUPPORTED_FACETS = ('partOf',)
+SUPPORTED_FACETS = ('entity', 'attribute', 'property', 'classification', 'material', 'partOf')
 CARDINALITIES = ('required', 'optional', 'prohibited')
 IFC_VERSIONS = ('IFC2X3', 'IFC4', 'IFC4X3_ADD2')
 SPECIFICATION_ATTRIBUTES = {'name', 'ifcVersion', 'identifier', 'description', 'instructions'}
@@ -146,7 +145,7 @@ class Restriction:
         self.base = base
         self._regex = regex
         self._limits = dict(limits or {})  # facet name -> number, for kinds bounds and length
-        self._numbers = tuple(float(v) for v in values) if base in NUMERIC_BASES else None
+        self._numbers = tuple(int(Decimal(v)) if base == 'xs:integer' else float(v) for v in values) if base in NUMERIC_BASES else None
 
     def matches(self, actual):
         is_boolean = isinstance(getattr(actual, 'wrappedValue', actual), bool)
@@ -167,12 +166,16 @@ class Restriction:
         if self.base in NUMERIC_BASES:
             if not _is_number(actual):
                 return False
+            raw = actual
             if self.base == 'xs:integer':
                 actual = _whole(actual)
                 if actual is None:
                     return False
             if self.kind == 'bounds':
                 return all(_within(name, bound, actual) for name, bound in self._limits.items())
+            if self.base == 'xs:integer':
+                # Exact; a float beyond 2**53 may not hold the literal, so its nearest float counts as it.
+                return any(n == actual or (isinstance(raw, float) and float(n) == raw) for n in self._numbers)
             return any(_num_equal(n, actual) for n in self._numbers)
         if self.base == 'xs:string':
             return isinstance(actual, str) and actual in self.values
@@ -400,11 +403,12 @@ def parse_value(element):
 # --------------------------------------------------------------------------- IDS model
 
 class Facet:
-    def __init__(self, kind, cardinality, parts, data_type=None):
+    def __init__(self, kind, cardinality, parts, data_type=None, relation=None):
         self.kind = kind
         self.cardinality = cardinality
         self.parts = parts
         self.data_type = data_type
+        self.relation = relation  # partOf only; None means any relation
 
 
 class Specification:
@@ -444,13 +448,42 @@ _FACET_ATTRIBUTES = {
     'property': {'cardinality', 'dataType', 'uri'},
     'classification': {'cardinality', 'uri'},
     'material': {'cardinality', 'uri'},
+    'partOf': {'cardinality', 'relation'},
 }
+# IDS relation -> (IFC relationship, attribute of the whole, attribute of the parts) it walks.
+_PART_OF = {
+    'IFCRELAGGREGATES': (('IfcRelAggregates', 'RelatingObject', 'RelatedObjects'),),
+    'IFCRELASSIGNSTOGROUP': (('IfcRelAssignsToGroup', 'RelatingGroup', 'RelatedObjects'),),
+    'IFCRELCONTAINEDINSPATIALSTRUCTURE': (('IfcRelContainedInSpatialStructure', 'RelatingStructure', 'RelatedElements'),),
+    'IFCRELNESTS': (('IfcRelNests', 'RelatingObject', 'RelatedObjects'),),
+    'IFCRELVOIDSELEMENT IFCRELFILLSELEMENT': (('IfcRelVoidsElement', 'RelatingBuildingElement', 'RelatedOpeningElement'),
+                                              ('IfcRelFillsElement', 'RelatingOpeningElement', 'RelatedBuildingElement')),
+}
+MAX_PART_OF_DEPTH = 64
+
+
+def _parse_part_of(element, cardinality):
+    relation = element.get('relation')
+    if relation is not None and relation not in _PART_OF:
+        raise IdsError('IDS_UNSUPPORTED_FACET', f'<partOf> relation {relation!r} is not one of {list(_PART_OF)}')
+    if cardinality == 'optional':
+        raise IdsError('IDS_UNSUPPORTED_CARDINALITY', '<partOf> is either required or prohibited')
+    children = _children(element)
+    if not children:
+        raise IdsError('IDS_UNSUPPORTED_FACET', '<partOf> without a parent <entity> is not supported')
+    if len(children) != 1 or children[0].tag != _ids('entity'):
+        raise IdsError('IDS_INVALID', '<partOf> must contain exactly one <entity>')
+    if children[0].attrib:
+        raise IdsError('IDS_UNSUPPORTED_ATTRIBUTE', f'<entity> attributes {sorted(children[0].attrib)} are not supported in <partOf>')
+    parts = _parse_facet(children[0], False).parts
+    predefined = parts.get('predefinedType')
+    if predefined is not None and 'USERDEFINED' in predefined.values:
+        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', 'USERDEFINED stands for the text in ObjectType or ElementType; ask for that text')
+    return Facet('partOf', cardinality, parts, relation=relation)
 
 
 def _parse_facet(element, in_requirements):
     kind = _local(element) if element.tag.startswith(f'{{{IDS_NS}}}') else None
-    if kind in KNOWN_UNSUPPORTED_FACETS:
-        raise IdsError('IDS_UNSUPPORTED_FACET', f'IDS facet <{kind}> is not supported by this checker')
     if kind not in SUPPORTED_FACETS:
         raise IdsError('IDS_INVALID', f'unexpected element <{_local(element)}> where a facet was expected')
     allowed = set(_FACET_ATTRIBUTES[kind]) | {'instructions'}
@@ -462,6 +495,8 @@ def _parse_facet(element, in_requirements):
     cardinality = element.get('cardinality', 'required')
     if cardinality not in CARDINALITIES:
         raise IdsError('IDS_INVALID', f'<{kind}> cardinality {cardinality!r} is not one of {CARDINALITIES}')
+    if kind == 'partOf':
+        return _parse_part_of(element, cardinality)
     required, optional = _FACET_PARTS[kind]
     parts = {}
     for child in _children(element):
@@ -754,7 +789,74 @@ def _materials(element):
     return []
 
 
-def _evaluate(facet, element, units):
+class _Wholes:
+    """What each entity is part of. Read from the relationship entities, so inverse attribute names, which differ
+    between IFC2X3 and IFC4, play no role."""
+
+    def __init__(self, model):
+        self._model = model
+        self._direct = {}  # IFC relationship -> {part id: [whole]}
+        self._ancestors = {}  # (relation, element id) -> [ancestor]
+
+    def _edges(self, relationship, whole_name, parts_name):
+        if relationship not in self._direct:
+            edges = {}
+            for rel in self._model.by_type(relationship):
+                whole, parts = _attr(rel, whole_name), _attr(rel, parts_name)
+                if whole is None or not parts:
+                    raise IdsError('IFC_INVALID_RELATION', f'{rel.is_a()} #{rel.id()} lacks {whole_name if whole is None else parts_name}')
+                for part in parts if isinstance(parts, (list, tuple)) else (parts,):
+                    edges.setdefault(part.id(), []).append(whole)
+            self._direct[relationship] = edges
+        return self._direct[relationship]
+
+    def ancestors(self, element, relation):
+        """Every entity reached by following `relation` (None: any mix of relations) upwards, never the element itself."""
+        key = relation, element.id()
+        if key not in self._ancestors:
+            walked = _PART_OF[relation] if relation else [step for steps in _PART_OF.values() for step in steps]
+            edges = [self._edges(*step) for step in walked]
+            seen, found, level = {element.id()}, [], [element]
+            for depth in range(MAX_PART_OF_DEPTH + 1):
+                above = {whole.id(): whole for part in level for e in edges for whole in e.get(part.id(), ()) if whole.id() not in seen}
+                if not above:
+                    break
+                if depth == MAX_PART_OF_DEPTH:
+                    raise IdsError('IFC_RELATION_TOO_DEEP', f'#{element.id()} is part of more than {MAX_PART_OF_DEPTH} nested levels')
+                seen.update(above)
+                level = list(above.values())
+                found += level
+            self._ancestors[key] = found
+        return self._ancestors[key]
+
+
+def _check_parent_names(model, facet):
+    """Refuse parent entities that can never be found: a prohibition on them would pass without checking anything."""
+    import ifcopenshell
+    schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(getattr(model, 'schema_identifier', model.schema))
+    for name in facet.parts['name'].values:
+        try:
+            declaration = schema.declaration_by_name(name)
+        except Exception:  # as in _candidates
+            declaration = None
+        entity = declaration.as_entity() if declaration else None  # None for a type such as IfcLabel
+        if not entity:
+            raise IdsError('IDS_UNKNOWN_ENTITY', f'{name} is not an entity of schema {model.schema}')
+        if entity.is_abstract():
+            raise IdsError('IDS_UNSUPPORTED_FACET', f'<partOf> {name} is abstract and subtypes are not matched')
+
+
+def _is_parent(facet, whole):
+    if not facet.parts['name'].matches(whole.is_a().upper()):
+        return False
+    if 'predefinedType' not in facet.parts:
+        return True
+    if not any(hasattr(item, 'PredefinedType') for item in (whole, _type_object(whole)) if item is not None):
+        raise IdsError('IFC_UNSUPPORTED_PREDEFINED_TYPE', f'{whole.is_a()} has no PredefinedType in this schema')
+    return facet.parts['predefinedType'].matches(_predefined_type(whole))
+
+
+def _evaluate(facet, element, units, wholes):
     """Return (present, satisfied, description) for one facet on one element."""
     parts = facet.parts
     if facet.kind == 'entity':
@@ -793,6 +895,11 @@ def _evaluate(facet, element, units):
             return False, False, text
         ok = 'value' not in parts or any(parts['value'].matches(label) for m in materials for label in _material_labels(m))
         return True, ok, text
+    if facet.kind == 'partOf':
+        ancestors = wholes.ancestors(element, facet.relation)
+        text = (f"partOf entity {parts['name'].describe()}" + (f" with predefinedType {parts['predefinedType'].describe()}" if 'predefinedType' in parts else '')
+                + (f' through {facet.relation}' if facet.relation else ''))
+        return bool(ancestors), any([_is_parent(facet, whole) for whole in ancestors]), text
     refs = _classifications(element)
     if 'system' in parts:
         refs = [r for r in refs if parts['system'].matches(r[1])]
@@ -803,8 +910,8 @@ def _evaluate(facet, element, units):
     return True, ok, text
 
 
-def _requirement_failure(facet, element, units):
-    present, satisfied, text = _evaluate(facet, element, units)
+def _requirement_failure(facet, element, units, wholes):
+    present, satisfied, text = _evaluate(facet, element, units, wholes)
     if facet.cardinality == 'required' and not satisfied:
         return f'required {text} ' + ('not satisfied' if present else 'missing')
     if facet.cardinality == 'prohibited' and satisfied:
@@ -835,6 +942,7 @@ def evaluate(document, model):
     """Evaluate a parsed IdsDocument against an open ifcopenshell model."""
     schema = normalise_schema(model.schema)
     units = _Units(model)
+    wholes = _Wholes(model)
     results = []
     for spec in document.specifications:
         entry = {'name': spec.name, 'identifier': spec.identifier, 'cardinality': spec.cardinality,
@@ -843,8 +951,11 @@ def evaluate(document, model):
         if not any(v.upper() == schema for v in spec.ifc_versions):
             entry.update(status='skipped', reason=f'ifcVersion {spec.ifc_versions} does not include {schema}')
             continue
+        for facet in spec.applicability + spec.requirements:
+            if facet.kind == 'partOf':
+                _check_parent_names(model, facet)
         applicable = [e for e in _candidates(model, spec.applicability)
-                      if all(_evaluate(f, e, units)[1] for f in spec.applicability)]
+                      if all(_evaluate(f, e, units, wholes)[1] for f in spec.applicability)]
         entry['applicable_count'] = len(applicable)
         failures = []
         if spec.cardinality == 'prohibited':
@@ -852,7 +963,7 @@ def evaluate(document, model):
         else:
             for element in applicable:
                 for facet in spec.requirements:
-                    reason = _requirement_failure(facet, element, units)
+                    reason = _requirement_failure(facet, element, units, wholes)
                     if reason:
                         failures.append(_failure(element, reason))
             if spec.cardinality == 'required' and not applicable:

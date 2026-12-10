@@ -95,6 +95,13 @@ class Bounds(RestrictionCase):
         self.assertMatches(base.value(restriction('xs:integer', ('maxExclusive', '15'))), [14], [14.999999999999998])
         self.assertMatches(base.value(restriction('xs:integer', ('enumeration', '15'))), [15, 15.000000000000002], [15.00001])
 
+    def test_integer_enumerations_are_exact(self):
+        rule = base.value(restriction('xs:integer', ('enumeration', '5000000'), ('enumeration', '-7000000')))
+        self.assertMatches(rule, [5000000, 5000000.0, 5000000.000000001, -7000000], [5000001, 5000001.0, 4999999, -7000001, 5000000.5])
+        self.assertMatches(base.value(restriction('xs:integer', ('enumeration', str(2 ** 53)))), [2 ** 53], [2 ** 53 + 1])
+        # A float this large cannot hold the literal exactly; its nearest float still reads as it.
+        self.assertMatches(base.value(restriction('xs:integer', ('enumeration', '1' + '0' * 23))), [1e23], [1.1e23])
+
 
 class NonFiniteLiterals(RestrictionCase):
     def test_overflowing_enumerations_are_invalid(self):
