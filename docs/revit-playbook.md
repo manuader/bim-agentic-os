@@ -156,4 +156,12 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   refuses the arrow, draw its tail on an outline edge. A raised floor's top face is measured too: if it is not at level +
   offset the floor rolls back (P9-13). The owner `-Catalogue` session tries all four in its group `suelos` (30 degree
   slope, arrow edge to edge); not run yet.
+- Room separators and shafts: added (P9-11, unit-tested, executor compiled only, never run in Revit).
+  `room_separator.create {level, points, closed}` draws up to 100 room separation lines on the level, in its first floor
+  plan by name (none: `view.create_plan` first); `closed: true` adds the last line of a loop. Lines of one request must
+  not touch each other: draw a T junction with a second command. The new lines take that plan's phase.
+  `shaft.create {base_level, top_level, base_offset_mm, top_offset_mm, boundary}` cuts every floor, roof and ceiling
+  between its two ends. A floor's top face is at its level, so without offsets the floor of the top level is cut and the
+  one of the base level is not: give a negative `base_offset_mm` larger than its thickness to cut that one too. For a hole
+  in one floor only use `floor.create_opening`. The owner `-Catalogue` session tries both in its group `recintos`.
 - Pending: negative-slope roof pieces / slope arrows on roofs.
