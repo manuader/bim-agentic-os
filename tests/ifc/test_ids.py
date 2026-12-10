@@ -84,8 +84,8 @@ class IdsRestrictionParsing(unittest.TestCase):
         self.assertFalse(r.matches('EI300'))
 
     def test_unsupported_restrictions_fail_closed(self):
-        for xml in ['<xs:restriction base="xs:double"><xs:minInclusive value="1"/></xs:restriction>',
-                    '<xs:restriction base="xs:string"><xs:length value="2"/></xs:restriction>',
+        for xml in ['<xs:restriction base="xs:double"><xs:totalDigits value="1"/></xs:restriction>',
+                    '<xs:restriction base="xs:string"><xs:whiteSpace value="collapse"/></xs:restriction>',
                     '<xs:restriction base="xs:string"><xs:pattern value="\\p{L}+"/></xs:restriction>',
                     '<xs:restriction base="xs:string"><xs:pattern value="^A$"/></xs:restriction>',
                     '<xs:restriction base="xs:string"><xs:pattern value="(?i)a"/></xs:restriction>',
@@ -111,7 +111,7 @@ class IdsRestrictionParsing(unittest.TestCase):
         self.assertCode('IDS_INVALID', ids_document(''))
         self.assertCode('IDS_UNSUPPORTED_FACET', ids_document(
             '<ids:specification name="s" ifcVersion="IFC4">' + WALL_APPLICABILITY +
-            '<ids:requirements><ids:material cardinality="required"/></ids:requirements></ids:specification>'))
+            '<ids:requirements><ids:partOf cardinality="required"/></ids:requirements></ids:specification>'))
         self.assertCode('IDS_UNSUPPORTED_CARDINALITY', ids_document(
             '<ids:specification name="s" ifcVersion="IFC4"><ids:applicability minOccurs="2" maxOccurs="unbounded">'
             '<ids:entity><ids:name><ids:simpleValue>IFCWALL</ids:simpleValue></ids:name></ids:entity></ids:applicability></ids:specification>'))
