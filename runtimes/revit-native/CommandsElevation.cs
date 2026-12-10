@@ -49,8 +49,10 @@ public static class CommandRulesElevation
             + (looking ?? "along no project axis") + " (View.ViewDirection " + CommandReadbackViews.F(viewDirection) + "), not " + side.Looking + "; nothing was created");
     }
 
-    // The scale set on every new view and checked in the readback.
-    public static int? EffectiveScale(int? requested, bool templateRequested, bool typeHasDefaultTemplate) => requested;
+    // The scale set on every new view and checked in the readback; null (neither set nor checked) when a template may
+    // control it. Set explicitly because a new elevation may inherit the plan's scale instead of the marker's.
+    public static int? EffectiveScale(int? requested, bool templateRequested, bool typeHasDefaultTemplate) =>
+        templateRequested || typeHasDefaultTemplate ? null : requested ?? RevitElevationRules.DefaultScale;
 
     // ElevationMarker.CreateElevation threw: the request does not choose the plan, so the detail names it.
     public static RevitCommandException NotCreated(ElevationSide side, string planName, string reason) =>
@@ -75,8 +77,7 @@ public static class CommandReadbackElevation
         if (observed.Count != args.Sides.Count) return observed.Count + " elevation views, expected " + args.Sides.Count;
         if (marker.ViewCount != args.Sides.Count) return "the marker holds " + marker.ViewCount + " views, expected " + args.Sides.Count;
         if (Marker(new PlanPoint(args.Point.X.Millimetres, args.Point.Y.Millimetres), marker, planName) is { } misplaced) return misplaced;
-        // No scale requested: the marker's default one must hold, unless a template may have set another.
-        var scale = args.Options.Scale ?? (templateUid is null && !typeHasDefaultTemplate ? (int?)RevitElevationRules.DefaultScale : null);
+        var scale = CommandRulesElevation.EffectiveScale(args.Options.Scale, templateUid is not null, typeHasDefaultTemplate);
         for (var i = 0; i < observed.Count; i++)
         {
             var view = observed[i];

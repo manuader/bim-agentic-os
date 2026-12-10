@@ -33,6 +33,7 @@ internal static partial class CommandExecutor
         var plan = LevelFloorPlan(d, level);
         var setup = PrepareView(d, "elevation", args.Options);
         CommandRulesElevation.CheckNamesFree(args.Sides, TakenViewNames(d, setup.ViewType));
+        var scale = CommandRulesElevation.EffectiveScale(args.Options.Scale, setup.Template is not null, setup.TypeHasDefaultTemplate);
         ElevationMarker? marker = null;
         var views = new List<ViewSection>();
 
@@ -48,7 +49,7 @@ internal static partial class CommandExecutor
         return new WritePlan(
             () =>
             {
-                var created = ElevationMarker.CreateElevationMarker(d, setup.Type.Id, At(args.Point, level.ProjectElevation), args.Options.Scale ?? RevitElevationRules.DefaultScale);
+                var created = ElevationMarker.CreateElevationMarker(d, setup.Type.Id, At(args.Point, level.ProjectElevation), scale ?? RevitElevationRules.DefaultScale);
                 marker = created;
                 foreach (var side in args.Sides)
                 {
@@ -60,7 +61,7 @@ internal static partial class CommandExecutor
                 {
                     // Before naming: a view that looks another way never gets the requested name.
                     CommandRulesElevation.CheckSide(args.Sides[i], Direction(views[i].ViewDirection), "args.sides[" + i + "]");
-                    ApplyOptions(views[i], setup, args.Options with { Name = args.Sides[i].Name });
+                    ApplyOptions(views[i], setup, args.Options with { Name = args.Sides[i].Name, Scale = scale });
                 }
             },
             () => marker is { IsValidObject: true } created && views.All(view => view.IsValidObject)

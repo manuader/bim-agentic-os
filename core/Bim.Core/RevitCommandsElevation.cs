@@ -15,7 +15,8 @@ public sealed record ViewElevationCreateArgs(string Level, Point2 Point, IReadOn
 
 public static class RevitElevationRules
 {
-    // Revit needs a scale to create a marker; it is the new views' scale when the request gives none.
+    // Revit needs a scale to create a marker; it is also the new views' scale when the request gives none and no template
+    // may control it.
     public const int DefaultScale = 100;
     // Schema order; a marker has four sides.
     public static IReadOnlyList<string> Directions { get; } = new[] { "north", "east", "south", "west" };
