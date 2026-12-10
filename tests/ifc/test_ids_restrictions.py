@@ -103,6 +103,30 @@ class Bounds(RestrictionCase):
         self.assertMatches(base.value(restriction('xs:integer', ('enumeration', '1' + '0' * 23))), [1e23], [1.1e23])
 
 
+class SimpleValueOnNumbers(RestrictionCase):
+    """P10-128: exact on an integer value, the IDS tolerance on a real one."""
+
+    def rule(self, literal):
+        return base.value(f'<ids:simpleValue>{literal}</ids:simpleValue>')
+
+    def test_integer_values_are_exact(self):
+        self.assertMatches(self.rule('5000000'), [5000000], [5000001, 4999999])
+        self.assertMatches(self.rule('-7000000'), [-7000000], [-7000001, 7000000])
+        self.assertMatches(self.rule(str(2 ** 53)), [2 ** 53], [2 ** 53 + 1])
+        self.assertMatches(self.rule('0'), [0], [1, -1])
+
+    def test_real_values_keep_the_tolerance(self):
+        self.assertMatches(self.rule('5000000'), [5000000.0, 5000001.0, 4999996.0], [5000010.0])
+        self.assertMatches(self.rule('0.3'), [0.1 + 0.2], [0.30001])
+
+    def test_real_literals_on_integer_values(self):
+        for literal in ['42', '42.', '42.0', '+42', '4.2e1', '420E-1']:
+            self.assertMatches(self.rule(literal), [42, 42.0], [41, 43, '42.00'])
+        self.assertMatches(self.rule('5000000.5'), [5000000.5, 5000000.0], [5000000, 5000001])
+        self.assertMatches(self.rule('42.0000001'), [42.0], [42])
+        self.assertMatches(self.rule('1e99999999999999999999'), [], [0, 5, 5.0])
+
+
 class NonFiniteLiterals(RestrictionCase):
     def test_overflowing_enumerations_are_invalid(self):
         for args in [('xs:double', '1e999'), ('xs:float', '-1e999'), ('xs:integer', '9' * 400), ('xs:decimal', '9' * 400 + '.5')]:
