@@ -49,8 +49,9 @@ public static class CommandRulesElevation
             + (looking ?? "along no project axis") + " (View.ViewDirection " + CommandReadbackViews.F(viewDirection) + "), not " + side.Looking + "; nothing was created");
     }
 
-    // ElevationMarker.CreateElevation threw.
-    public static RevitCommandException NotCreated(ElevationSide side, string planName, string reason) => new(RevitCommandCodes.TransactionFailed, null, reason);
+    // ElevationMarker.CreateElevation threw: the request does not choose the plan, so the detail names it.
+    public static RevitCommandException NotCreated(ElevationSide side, string planName, string reason) =>
+        new(RevitCommandCodes.TransactionFailed, null, "Revit did not create the elevation looking " + side.Looking + " from floor plan '" + planName + "' (the level's first by name; the marker must be visible in it): " + reason);
 
     // existing: names of the document's elevations and view templates.
     public static void CheckNamesFree(IReadOnlyList<ElevationSide> sides, IReadOnlyCollection<string> existing)
@@ -64,18 +65,21 @@ public static class CommandReadbackElevation
     static string F(PlanPoint point) => "(" + point.X.ToString("R", CultureInfo.InvariantCulture) + ", " + point.Y.ToString("R", CultureInfo.InvariantCulture) + ")";
 
     // Null when the marker is where it was asked and every view is as requested, else a plain-English mismatch.
-    // observed: in request order.
+    // observed: in request order. planName: the floor plan used. typeHasDefaultTemplate: the view family type applies a
+    // template to new views, which may control the scale.
     public static string? Elevation(ViewElevationCreateArgs args, string typeUid, string? templateUid, bool typeHasDefaultTemplate, string planName, ObservedElevationMarker marker, IReadOnlyList<ObservedElevation> observed)
     {
         if (observed.Count != args.Sides.Count) return observed.Count + " elevation views, expected " + args.Sides.Count;
         if (marker.ViewCount != args.Sides.Count) return "the marker holds " + marker.ViewCount + " views, expected " + args.Sides.Count;
-        if (Marker(new PlanPoint(args.Point.X.Millimetres, args.Point.Y.Millimetres), marker) is { } misplaced) return misplaced;
+        if (Marker(new PlanPoint(args.Point.X.Millimetres, args.Point.Y.Millimetres), marker, planName) is { } misplaced) return misplaced;
+        // No scale requested: the marker's default one must hold, unless a template may have set another.
+        var scale = args.Options.Scale ?? (templateUid is null && !typeHasDefaultTemplate ? (int?)RevitElevationRules.DefaultScale : null);
         for (var i = 0; i < observed.Count; i++)
         {
             var view = observed[i];
             var side = args.Sides[i];
             var what = "elevation " + i + " (" + side.Looking + "): ";
-            if (CommandReadbackViews.View(CommandRulesViews.ViewType("elevation"), typeUid, args.Options with { Name = side.Name }, templateUid, null, view.View) is { } mismatch) return what + mismatch;
+            if (CommandReadbackViews.View(CommandRulesViews.ViewType("elevation"), typeUid, args.Options with { Name = side.Name, Scale = scale }, templateUid, null, view.View) is { } mismatch) return what + mismatch;
             if (!view.OnMarker) return what + "the view is not on the new marker";
             if (CommandRulesElevation.Looking(view.ViewDirection) != side.Looking) return what + "view direction is " + CommandReadbackViews.F(view.ViewDirection) + ", expected " + CommandReadbackViews.F(CommandRulesElevation.ViewDirection(side.Looking));
             if (!CommandReadbackViews.SameDirection(view.Up, new Vec3(0, 0, 1))) return what + "up direction is " + CommandReadbackViews.F(view.Up) + ", expected vertical";
@@ -85,12 +89,12 @@ public static class CommandReadbackElevation
 
     // With a location point the marker must be exactly there. Its box in the plan only has to hold the point: the symbol
     // is as large as its family and the plan's scale make it, and its arrows may make it asymmetric.
-    static string? Marker(PlanPoint requested, ObservedElevationMarker marker)
+    static string? Marker(PlanPoint requested, ObservedElevationMarker marker, string planName)
     {
         if (marker.Point is { } point) return CommandGeometry.Near(point, requested) ? null : "the marker is at " + F(point) + " mm, expected " + F(requested);
-        if (marker.BoxMin is not { } min || marker.BoxMax is not { } max) return "the position of the marker cannot be read: it has no location point and no box in the floor plan (is it visible there?)";
+        if (marker.BoxMin is not { } min || marker.BoxMax is not { } max) return "the position of the marker cannot be read: it has no location point and no box in floor plan '" + planName + "' (is it visible there?)";
         bool Holds(double low, double value, double high) => (low < value || CommandGeometry.Near(low, value)) && (value < high || CommandGeometry.Near(high, value));
-        return Holds(min.X, requested.X, max.X) && Holds(min.Y, requested.Y, max.Y) ? null : "the marker covers " + F(min) + " to " + F(max) + " mm in the floor plan, expected to hold " + F(requested);
+        return Holds(min.X, requested.X, max.X) && Holds(min.Y, requested.Y, max.Y) ? null : "the marker covers " + F(min) + " to " + F(max) + " mm in floor plan '" + planName + "', expected to hold " + F(requested);
     }
 
     // ---- Readback JSON (snake_case, millimetres), only what was read from Revit ----

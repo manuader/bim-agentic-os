@@ -50,7 +50,11 @@ internal static partial class CommandExecutor
             {
                 var created = ElevationMarker.CreateElevationMarker(d, setup.Type.Id, At(args.Point, level.ProjectElevation), args.Options.Scale ?? RevitElevationRules.DefaultScale);
                 marker = created;
-                foreach (var side in args.Sides) views.Add(created.CreateElevation(d, plan.Id, CommandRulesElevation.MarkerIndex(side.Looking)));
+                foreach (var side in args.Sides)
+                {
+                    try { views.Add(created.CreateElevation(d, plan.Id, CommandRulesElevation.MarkerIndex(side.Looking))); }
+                    catch (Autodesk.Revit.Exceptions.ApplicationException error) { throw CommandRulesElevation.NotCreated(side, plan.Name, error.Message); }
+                }
                 d.Regenerate();
                 for (var i = 0; i < views.Count; i++)
                 {
