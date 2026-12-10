@@ -24,8 +24,10 @@ public static class CommandRulesViewDuplicate
     // duplicates with another call. Null: not a source of this command.
     public static string? Kind(string revitViewType) => CommandRulesExportPdf.PdfKind(revitViewType) is { } kind && kind != "sheet" ? kind : null;
 
-    // annotationClass: the element is of one of the annotation classes the executor looks for.
-    public static bool CountsAsAnnotation(bool annotationClass, string? category) => annotationClass;
+    // annotationClass: the element is of one of the annotation classes the executor looks for. category: its
+    // BuiltInCategory name. Locks and automatic sketch dimensions are Dimension elements too, but nobody placed them as
+    // annotations and Revit need not copy them.
+    public static bool CountsAsAnnotation(bool annotationClass, string? category) => annotationClass && category is not ("OST_Constraints" or "OST_WeakDims");
 
     public static void CheckSource(string revitViewType, bool isTemplate)
     {
@@ -42,9 +44,8 @@ public static class CommandRulesViewDuplicate
 
 public static class CommandReadbackViewDuplicate
 {
-    // Null when the new view is as requested, else a plain-English mismatch. source, sourceAnnotations: read before the
-    // write. A view Revit gave a template its source does not have may take that template's scale.
-    public static string? Duplicate(ViewDuplicateArgs args, ObservedView source, int sourceAnnotations, ObservedViewDuplicate observed)
+    // Null when the new view is as requested, else a plain-English mismatch. source: read before the write. A view Revit gave a template its source does not have may take that template's scale.
+    public static string? Duplicate(ViewDuplicateArgs args, ObservedView source, ObservedViewDuplicate observed)
     {
         bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         var view = observed.View;
@@ -53,12 +54,15 @@ public static class CommandReadbackViewDuplicate
         if (CommandReadbackViews.View(source.ViewType, source.TypeUid, options, source.TemplateUid, source.LevelUid, view) is { } mismatch) return mismatch;
         if (args.Mode == "as_dependent") return Same(observed.PrimaryUid, source.UniqueId) ? null : "the primary view is " + (observed.PrimaryUid ?? "none") + ", expected " + source.UniqueId;
         if (observed.PrimaryUid is { } primary) return "the new view is a dependent view of " + primary + ", expected an independent view";
-        if (args.Mode == "duplicate") return observed.Annotations == 0 ? null : "the new view has " + observed.Annotations + " annotations, expected none";
-        // Some annotations may have no copy; the reply gives both counts.
-        return observed.Annotations > 0 || sourceAnnotations == 0 ? null : "the new view has none of the " + sourceAnnotations + " annotations of its source";
+        // with_detailing: fewer annotations than the source is a warning (Warnings), not a mismatch.
+        return args.Mode == "duplicate" && observed.Annotations != 0 ? "the new view has " + observed.Annotations + " annotations, expected none" : null;
     }
 
-    public static IReadOnlyList<string> Warnings(string mode, int sourceAnnotations, int annotations) => Array.Empty<string>();
+    // Annotations Revit did not copy would not be copied by asking again either, so the view is kept and the reply warns.
+    public static IReadOnlyList<string> Warnings(string mode, int sourceAnnotations, int annotations) =>
+        mode == "with_detailing" && annotations < sourceAnnotations
+            ? new[] { "the new view has " + annotations + " of the " + sourceAnnotations + " annotations of its source; Revit did not copy the others" }
+            : Array.Empty<string>();
 
     public static string DuplicateJson(string sourceUid, int sourceAnnotations, ObservedViewDuplicate observed)
     {

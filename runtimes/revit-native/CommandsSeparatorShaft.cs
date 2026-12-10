@@ -23,11 +23,11 @@ public static class CommandRulesSeparatorShaft
     public const string ShaftCategory = "OST_ShaftOpening";
 
     // NewRoomBoundaryLines (and an elevation marker, P9-14) needs a view: the level's floor plan, the first by name so a
-    // retry picks the same one. Revit gives new separation lines that view's phase.
+    // retry picks the same one, and a dependent view (which may be cropped to a part of the level) only when there is no other. Revit gives new separation lines that view's phase.
     public static int PickPlan(IReadOnlyList<PlanViewCandidate> views, string levelUid)
     {
         var plans = Enumerable.Range(0, views.Count).Where(i => views[i] is { ViewType: "FloorPlan", IsTemplate: false } && views[i].LevelUid == levelUid)
-            .OrderBy(i => views[i].Name, StringComparer.Ordinal).ThenBy(i => views[i].UniqueId, StringComparer.Ordinal).ToArray();
+            .OrderBy(i => views[i].IsDependent).ThenBy(i => views[i].Name, StringComparer.Ordinal).ThenBy(i => views[i].UniqueId, StringComparer.Ordinal).ToArray();
         return plans.Length > 0 ? plans[0] : throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.level", "this level has no floor plan view; create one with view.create_plan");
     }
 

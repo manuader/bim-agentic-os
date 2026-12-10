@@ -118,8 +118,8 @@ static class CatalogueViewDuplicateChecks
     static readonly ObservedView Source = new(SourceUid, "FloorPlan", TypeUid, "Level 1", 50, null, false, LevelUid);
     static ObservedViewDuplicate Copy(string? primary = null, int detailing = 0) => new(Source with { UniqueId = CopyUid, Name = "Planta cotas" }, primary, detailing);
 
-    static string? Compare(string mode, ObservedViewDuplicate observed, ObservedView? source = null, int sourceDetailing = 3, string? name = "Planta cotas") =>
-        CommandReadbackViewDuplicate.Duplicate(new ViewDuplicateArgs("Level 1", mode, name), source ?? Source, sourceDetailing, observed);
+    static string? Compare(string mode, ObservedViewDuplicate observed, ObservedView? source = null, string? name = "Planta cotas") =>
+        CommandReadbackViewDuplicate.Duplicate(new ViewDuplicateArgs("Level 1", mode, name), source ?? Source, observed);
 
     static void Readback()
     {
@@ -128,7 +128,6 @@ static class CatalogueViewDuplicateChecks
         Matches("a plain duplicate without annotations matches", Compare("duplicate", Copy()));
         Matches("a duplicate with the annotations of its source matches", Compare("with_detailing", Copy(detailing: 3)));
         Matches("a dependent view of the source matches", Compare("as_dependent", Copy(SourceUid)));
-        Matches("with_detailing of a view without annotations matches", Compare("with_detailing", Copy(), sourceDetailing: 0));
 
         Differs("the source itself is not a duplicate", Compare("duplicate", Copy() with { View = Source }, name: null), "source view");
         Differs("a plain duplicate with annotations is a mismatch", Compare("duplicate", Copy(detailing: 3)), "3 annotations");

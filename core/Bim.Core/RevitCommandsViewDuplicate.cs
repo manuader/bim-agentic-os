@@ -38,7 +38,7 @@ public static partial class RevitCommandCatalogue
         return new[]
         {
             new RevitCommandSpec("view.duplicate", true, "Duplicate a view: alone (duplicate), with its annotations (with_detailing) or as a dependent view of it (as_dependent), with an optional name. "
-                + "A mode Revit does not allow for that view (for example a 3D view as_dependent) is refused naming the modes it allows. The new view, its primary view and how many annotations it has are read back. Allowed only on enabled test copies.", schema, BindViewDuplicate),
+                + "A mode Revit does not allow for that view (for example a 3D view as_dependent) is refused naming the modes it allows. The new view, its primary view and how many annotations it owns are read back (a dependent view shows those its primary view owns); annotations Revit did not copy with_detailing are reported as a warning. Allowed only on enabled test copies.", schema, BindViewDuplicate),
         };
     }
 

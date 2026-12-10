@@ -1963,7 +1963,7 @@ function Get-CatalogueDuplicateSteps {
         Build = $plain; Check = { param($r) Test-CatalogueDuplicate $r 'doc-plan' 'FloorPlan' (Get-CatalogueViewName 'duplicada') $false 'ninguna' } })
     $steps.Add(@{ Key = 'u-plain-retry'; Es = 'Repetir el duplicado con el mismo identificador (no debe hacer otra vista)'; Command = 'view.duplicate'; ReuseOf = 'u-plain'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
         Build = $plain; Check = { param($r) Test-CatalogueSame 'misma vista que la primera vez' (Created 'u-plain') (Get-CatalogueFirstCreated $r) } })
-    $steps.Add(@{ Key = 'u-detailing'; Es = 'Duplicar la misma planta con sus anotaciones, pedida como floor_plan: nombre'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }
+    $steps.Add(@{ Key = 'u-detailing'; Es = 'Duplicar la misma planta con sus anotaciones, pedida como floor_plan: nombre'; Note = 'si solo difieren las cantidades de anotaciones, la sesión no está rota: es un dato sobre lo que copia Revit; péguenos esta línea'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }
         Build = { $null = Created 'doc-plan'; [ordered]@{ view = "floor_plan: $(Get-CatalogueViewName 'documentacion')"; mode = 'with_detailing'; name = (Get-CatalogueViewName 'duplicada con anotaciones') } }
         Check = { param($r) Test-CatalogueDuplicate $r 'doc-plan' 'FloorPlan' (Get-CatalogueViewName 'duplicada con anotaciones') $false 'todas' } })
     $steps.Add(@{ Key = 'u-dependent'; Es = 'Duplicar la misma planta como vista dependiente'; Command = 'view.duplicate'; Expect = @{ Status = 'succeeded'; Created = 1 }

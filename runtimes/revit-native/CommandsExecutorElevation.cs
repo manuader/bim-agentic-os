@@ -20,11 +20,11 @@ namespace Bim.Revit;
 //   plan; they are neither set nor reported.
 internal static partial class CommandExecutor
 {
-    // The level's first floor plan by name (shared with room_separator.create).
+    // The level's first floor plan by name, independent views first (shared with room_separator.create).
     static ViewPlan LevelFloorPlan(Document d, Level level)
     {
         var views = new FilteredElementCollector(d).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().ToArray();
-        return views[CommandRulesSeparatorShaft.PickPlan(views.Select(plan => new PlanViewCandidate(plan.UniqueId, plan.Name, plan.ViewType.ToString(), plan.IsTemplate, plan.GenLevel?.UniqueId)).ToArray(), level.UniqueId)];
+        return views[CommandRulesSeparatorShaft.PickPlan(views.Select(plan => new PlanViewCandidate(plan.UniqueId, plan.Name, plan.ViewType.ToString(), plan.IsTemplate, plan.GenLevel?.UniqueId, !plan.IsTemplate && plan.GetPrimaryViewId() != ElementId.InvalidElementId)).ToArray(), level.UniqueId)];
     }
 
     static WritePlan ViewElevationWrite(Document d, ViewElevationCreateArgs args)

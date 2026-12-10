@@ -36,15 +36,17 @@ internal static partial class CommandExecutor
                 copy = (View)d.GetElement(source.Duplicate(Option(args.Mode)));
                 if (args.Name is { } name) copy.Name = name;
             },
-            () => copy is { IsValidObject: true } created ? CommandReadbackViewDuplicate.Duplicate(args, before, sourceAnnotations, Observe(created)) : "the new view no longer exists",
+            () => copy is { IsValidObject: true } created ? CommandReadbackViewDuplicate.Duplicate(args, before, Observe(created)) : "the new view no longer exists",
             () => CommandReadbackViewDuplicate.DuplicateJson(before.UniqueId, sourceAnnotations, Observe(copy!)),
             // Only the view: the copied annotations are counted in the readback.
             () => new[] { copy!.UniqueId },
-            Array.Empty<string>);
+            Array.Empty<string>,
+            Warnings: () => CommandReadbackViewDuplicate.Warnings(args.Mode, sourceAnnotations, Annotations(d, copy!)));
     }
 
-    // Dimensions, tags, text, filled regions, detail components and symbols the view owns. Detail lines are left out: the
+    // Dimensions, tags, text, filled regions, detail components and symbols the view owns, without
+    // locks and automatic sketch dimensions (CountsAsAnnotation). Detail lines are left out: the
     // sketch of a crop region may be made of view lines too, and a plain duplicate would then look annotated.
     static int Annotations(Document d, View view) => new FilteredElementCollector(d).WherePasses(new ElementOwnerViewFilter(view.Id)).WhereElementIsNotElementType()
-        .Count(element => element is Dimension or IndependentTag or SpatialElementTag or TextElement or FilledRegion or FamilyInstance);
+        .Count(element => CommandRulesViewDuplicate.CountsAsAnnotation(element is Dimension or IndependentTag or SpatialElementTag or TextElement or FilledRegion or FamilyInstance, element.Category?.BuiltInCategory.ToString()));
 }
