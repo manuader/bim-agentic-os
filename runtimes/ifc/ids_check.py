@@ -1,10 +1,10 @@
 """Deterministic checker for a documented subset of buildingSMART IDS 1.0.
 
 Supported: entity (name, predefinedType; one per applicability), attribute,
-property (propertySet, baseName, value, dataType) and classification (value,
-system) facets; ids:simpleValue, xs:enumeration and xs:pattern restrictions on
-xs:string or numeric bases; SI unit conversion for length/area/volume
-properties; specification cardinality required/optional/prohibited and facet
+property (propertySet, baseName, value, dataType), classification (value,
+system) and material (value) facets; ids:simpleValue, xs:enumeration, xs:pattern,
+numeric bounds and text length restrictions on xs:string or numeric bases; SI
+unit conversion for length/area/volume properties; specification cardinality required/optional/prohibited and facet
 cardinality required/optional/prohibited. Everything else fails closed with a
 stable error code (exit 2) instead of passing silently. See docs/ifc.md.
 
@@ -12,6 +12,7 @@ Usage: python ids_check.py SPEC.ids MODEL.ifc [--output report.json]
 Exit codes: 0 pass, 1 fail, 2 invalid/unsupported IDS or unreadable IFC.
 """
 import argparse
+from decimal import Decimal, InvalidOperation
 import hashlib
 import json
 import math
@@ -24,8 +25,8 @@ REPORT_SCHEMA = 'bim.ids-report/1'
 IDS_NS = 'http://standards.buildingsmart.org/IDS'
 XS_NS = 'http://www.w3.org/2001/XMLSchema'
 MAX_IDS_BYTES = 4 * 1024 * 1024
-SUPPORTED_FACETS = ('entity', 'attribute', 'property', 'classification')
-KNOWN_UNSUPPORTED_FACETS = ('partOf', 'material')
+SUPPORTED_FACETS = ('entity', 'attribute', 'property', 'classification', 'material')
+KNOWN_UNSUPPORTED_FACETS = ('partOf',)
 CARDINALITIES = ('required', 'optional', 'prohibited')
 IFC_VERSIONS = ('IFC2X3', 'IFC4', 'IFC4X3_ADD2')
 SPECIFICATION_ATTRIBUTES = {'name', 'ifcVersion', 'identifier', 'description', 'instructions'}
@@ -104,7 +105,30 @@ def _is_number(actual):
 
 
 def _num_equal(expected, actual):
-    return abs(float(actual) - expected) <= 1e-6 * max(1.0, abs(expected))
+    # An overflowed literal is infinite and would otherwise equal every number.
+    return math.isfinite(expected) and abs(float(actual) - expected) <= 1e-6 * max(1.0, abs(expected))
+
+
+def _whole(actual):
+    """Return the whole number `actual` stands for, or None; unit conversion leaves noise such as 15.000000000000002."""
+    if isinstance(actual, int):
+        return actual
+    nearest = round(actual)
+    return nearest if abs(actual - nearest) <= 1e-6 else None
+
+
+_BOUNDS = {'minInclusive': '>=', 'minExclusive': '>', 'maxInclusive': '<=', 'maxExclusive': '<'}
+_LENGTHS = ('length', 'minLength', 'maxLength')
+_LENGTH_LITERAL = re.compile(r'\+?[0-9]+|-0+')
+MAX_LENGTH_DIGITS = 18
+
+
+def _within(name, bound, actual):
+    """Compare with one bound; a value numerically equal to it (same tolerance as _num_equal) is on the bound."""
+    on_bound = actual == bound if isinstance(bound, int) else _num_equal(bound, actual)
+    if on_bound:
+        return name.endswith('Inclusive')
+    return actual > bound if name.startswith('min') else actual < bound
 
 
 def _as_text(actual):
@@ -114,16 +138,18 @@ def _as_text(actual):
 
 
 class Restriction:
-    """One IDS value constraint: simpleValue, enumeration or pattern (alternatives)."""
+    """One IDS value constraint: simpleValue, enumeration, pattern (alternatives), bounds or length (all must hold)."""
 
-    def __init__(self, kind, values, regex=None, base=None):
+    def __init__(self, kind, values, regex=None, base=None, limits=None):
         self.kind = kind
         self.values = tuple(values)
         self.base = base
         self._regex = regex
+        self._limits = dict(limits or {})  # facet name -> number, for kinds bounds and length
         self._numbers = tuple(float(v) for v in values) if base in NUMERIC_BASES else None
 
     def matches(self, actual):
+        is_boolean = isinstance(getattr(actual, 'wrappedValue', actual), bool)
         actual = _normalise(actual)
         if actual is None:
             return False
@@ -132,11 +158,21 @@ class Restriction:
         if self.kind == 'pattern':
             # Sibling xs:pattern facets are alternatives (XSD 1.0 section 4.3.4.3).
             return isinstance(actual, str) and any(r.fullmatch(actual) is not None for r in self._regex)
+        if self.kind == 'length':
+            if is_boolean or not isinstance(actual, str):
+                return False
+            size = len(actual)  # code points, as XSD counts characters
+            return all(size == n if name == 'length' else size >= n if name == 'minLength' else size <= n
+                       for name, n in self._limits.items())
         if self.base in NUMERIC_BASES:
             if not _is_number(actual):
                 return False
-            if self.base == 'xs:integer' and float(actual) != int(actual):
-                return False
+            if self.base == 'xs:integer':
+                actual = _whole(actual)
+                if actual is None:
+                    return False
+            if self.kind == 'bounds':
+                return all(_within(name, bound, actual) for name, bound in self._limits.items())
             return any(_num_equal(n, actual) for n in self._numbers)
         if self.base == 'xs:string':
             return isinstance(actual, str) and actual in self.values
@@ -150,6 +186,10 @@ class Restriction:
             return repr(self.values[0])
         if self.kind == 'enumeration':
             return 'one of ' + ', '.join(repr(v) for v in self.values)
+        if self.kind == 'bounds':
+            return ' and '.join(f'{_BOUNDS[name]} {v}' for name, v in zip(self._limits, self.values))
+        if self.kind == 'length':
+            return ' and '.join(f'{name} {v}' for name, v in zip(self._limits, self.values))
         return 'pattern ' + ' or '.join(repr(v) for v in self.values)
 
 
@@ -247,6 +287,66 @@ def _translate_pattern(pattern):
         raise IdsError('IDS_INVALID', f'invalid pattern {pattern!r}: {exc}') from None
 
 
+def _single_facets(facets):
+    """Return {facet name: literal} in a stable order, refusing repeats (XSD allows each bound/length facet once)."""
+    found = {}
+    for facet in facets:
+        name = _local(facet)
+        if name in found:
+            raise IdsError('IDS_INVALID', f'xs:{name} appears more than once in one restriction')
+        found[name] = facet.get('value').strip()
+    return {name: found[name] for name in (*_BOUNDS, *_LENGTHS) if name in found}
+
+
+def _parse_bounds(facets, base):
+    if base not in NUMERIC_BASES:
+        raise IdsError('IDS_INVALID', f'numeric bounds do not apply to base {base!r}')
+    literals = _single_facets(facets)
+    for pair in (('minInclusive', 'minExclusive'), ('maxInclusive', 'maxExclusive')):
+        if all(name in literals for name in pair):
+            raise IdsError('IDS_INVALID', f'xs:{pair[0]} and xs:{pair[1]} cannot be combined')
+    bad = [v for v in literals.values() if _LITERAL[base].fullmatch(v) is None or not math.isfinite(float(v))]
+    if bad:
+        raise IdsError('IDS_INVALID', f'{bad} are not finite {base} literals')
+    try:
+        exact = {name: Decimal(v) for name, v in literals.items()}
+    except InvalidOperation:  # exponent beyond what Decimal can represent
+        raise IdsError('IDS_INVALID', f'{list(literals.values())} are outside the supported exponent range') from None
+    limits = {name: int(v) if base == 'xs:integer' else float(v) for name, v in exact.items()}
+    low = next((name for name in literals if name.startswith('min')), None)
+    high = next((name for name in literals if name.startswith('max')), None)
+    if low and high:
+        open_ends = low.endswith('Exclusive') + high.endswith('Exclusive')
+        if base == 'xs:integer':
+            empty = limits[high] - limits[low] < open_ends
+        else:
+            # An open end also excludes values within the comparison tolerance of the bound.
+            margin = sum(1e-6 * max(1.0, abs(limits[name])) for name in (low, high) if name.endswith('Exclusive'))
+            empty = exact[high] < exact[low] or (open_ends > 0 and float(exact[high] - exact[low]) <= margin)
+        if empty:
+            raise IdsError('IDS_INVALID', f'no value satisfies xs:{low} {literals[low]} and xs:{high} {literals[high]}')
+    return Restriction('bounds', literals.values(), base=base, limits=limits)
+
+
+def _parse_lengths(facets, base):
+    if base != 'xs:string':
+        raise IdsError('IDS_INVALID', f'text lengths do not apply to base {base!r}')
+    literals = _single_facets(facets)
+    if 'length' in literals and len(literals) > 1:
+        raise IdsError('IDS_INVALID', 'xs:length cannot be combined with xs:minLength or xs:maxLength')
+    bad = [v for v in literals.values() if _LENGTH_LITERAL.fullmatch(v) is None]
+    if bad:
+        raise IdsError('IDS_INVALID', f'{bad} are not non-negative integers')
+    if any(len(v) > MAX_LENGTH_DIGITS for v in literals.values()):
+        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'text length literals are limited to {MAX_LENGTH_DIGITS} characters')
+    limits = {name: int(v) for name, v in literals.items()}
+    if 'minLength' in limits and 'maxLength' in limits and limits['minLength'] > limits['maxLength']:
+        raise IdsError('IDS_INVALID', 'xs:minLength is greater than xs:maxLength')
+    if limits.get('length', limits.get('maxLength')) == 0:
+        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', 'only empty text has length 0, and empty text counts as absent')
+    return Restriction('length', literals.values(), base=base, limits=limits)
+
+
 def parse_value(element):
     """Parse an IDS idsValue element (e.g. ids:name, ids:value) into a Restriction."""
     children = _children(element)
@@ -268,26 +368,31 @@ def parse_value(element):
     if not facets:
         raise IdsError('IDS_INVALID', f'empty xs:restriction in {_local(element)}')
     kinds = {_local(f) if f.tag.startswith(f'{{{XS_NS}}}') else f.tag for f in facets}
-    unsupported = sorted(k for k in kinds if k not in ('enumeration', 'pattern'))
+    unsupported = sorted(k for k in kinds if k not in ('enumeration', 'pattern', *_BOUNDS, *_LENGTHS))
     if unsupported:
-        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'xs:restriction facets {unsupported} are not supported (only xs:enumeration or xs:pattern)')
-    if len(kinds) != 1:
-        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', 'mixing xs:enumeration and xs:pattern in one restriction is not supported')
+        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'xs:restriction facets {unsupported} are not supported')
+    families = {'bounds' if k in _BOUNDS else 'length' if k in _LENGTHS else k for k in kinds}
+    if len(families) != 1:
+        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'mixing {sorted(families)} in one restriction is not supported')
     values = []
     for facet in facets:
         v = facet.get('value')
         if v is None:
             raise IdsError('IDS_INVALID', f'xs:{_local(facet)} without value attribute')
         values.append(v)
-    kind = kinds.pop()
+    kind = families.pop()
+    if kind == 'bounds':
+        return _parse_bounds(facets, base)
+    if kind == 'length':
+        return _parse_lengths(facets, base)
     if kind == 'pattern':
         if base != 'xs:string':
             raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'xs:pattern is only supported with base xs:string, not {base!r}')
         return Restriction('pattern', values, [_translate_pattern(v) for v in values], base)
     if base in NUMERIC_BASES:
-        bad = [v for v in values if _LITERAL[base].fullmatch(v.strip()) is None]
+        bad = [v for v in values if _LITERAL[base].fullmatch(v.strip()) is None or not math.isfinite(float(v))]
         if bad:
-            raise IdsError('IDS_INVALID', f'{bad} are not valid {base} literals')
+            raise IdsError('IDS_INVALID', f'{bad} are not finite {base} literals')
         values = [v.strip() for v in values]
     return Restriction('enumeration', values, base=base)
 
@@ -323,12 +428,22 @@ _FACET_PARTS = {
     'attribute': (('name',), ('value',)),
     'property': (('propertySet', 'baseName'), ('value',)),
     'classification': ((), ('value', 'system')),
+    'material': ((), ('value',)),
+}
+# Parts whose IFC value is always text: a numeric base could never match, so prohibited/optional facets would pass silently.
+_TEXT_PARTS = {
+    'entity': ('name', 'predefinedType'),
+    'attribute': ('name',),
+    'property': ('propertySet', 'baseName'),
+    'classification': ('value', 'system'),
+    'material': ('value',),
 }
 _FACET_ATTRIBUTES = {
     'entity': set(),
     'attribute': {'cardinality'},
     'property': {'cardinality', 'dataType', 'uri'},
     'classification': {'cardinality', 'uri'},
+    'material': {'cardinality', 'uri'},
 }
 
 
@@ -357,10 +472,11 @@ def _parse_facet(element, in_requirements):
     missing = [p for p in required if p not in parts]
     if missing:
         raise IdsError('IDS_INVALID', f'<{kind}> is missing {missing}')
-    if kind == 'entity' and parts['name'].kind == 'pattern':
-        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', 'entity name patterns are not supported (use simpleValue or enumeration)')
-    if kind == 'attribute' and parts['name'].kind == 'pattern':
-        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', 'attribute name patterns are not supported (use simpleValue or enumeration)')
+    for name in _TEXT_PARTS[kind]:
+        if name in parts and parts[name].base in NUMERIC_BASES:
+            raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f'<{name}> of <{kind}> is text; base {parts[name].base!r} can never match it')
+    if kind in ('entity', 'attribute') and parts['name'].kind not in ('simpleValue', 'enumeration'):
+        raise IdsError('IDS_UNSUPPORTED_RESTRICTION', f"{kind} name {parts['name'].kind} restrictions are not supported (use simpleValue or enumeration)")
     if kind == 'entity':
         parts['name'] = Restriction(parts['name'].kind, [v.upper() for v in parts['name'].values])
     data_type = element.get('dataType')
@@ -593,6 +709,51 @@ def _classifications(element):
     return refs
 
 
+# Set entity -> (set name attribute, items attribute). Items carry Name/Category from IFC4 on.
+_MATERIAL_SETS = {
+    'IfcMaterialLayerSet': ('LayerSetName', 'MaterialLayers'),
+    'IfcMaterialConstituentSet': ('Name', 'MaterialConstituents'),
+    'IfcMaterialProfileSet': ('Name', 'MaterialProfiles'),
+}
+_MATERIAL_ITEMS = ('IfcMaterial', 'IfcMaterialLayer', 'IfcMaterialConstituent', 'IfcMaterialProfile')
+_MATERIAL_USAGES = {
+    'IfcMaterialLayerSetUsage': ('ForLayerSet',),
+    'IfcMaterialProfileSetUsage': ('ForProfileSet', 'ForProfileEndSet'),  # the end set only exists on the tapering subtype
+}
+
+
+def _material_labels(material):
+    """Names and categories of an IfcMaterialSelect and of everything it is made of."""
+    for usage, attributes in _MATERIAL_USAGES.items():
+        if material.is_a(usage):
+            sets = [_attr(material, name) for name in attributes]
+            return [label for s in sets if s is not None for label in _material_labels(s)]
+    if material.is_a('IfcMaterialList'):
+        labels, items = [], _attr(material, 'Materials')
+    elif any(material.is_a(item) for item in _MATERIAL_ITEMS):
+        # A layer, constituent or profile refers to its IfcMaterial; an IfcMaterial has no Material attribute.
+        labels = [_attr(material, 'Name'), _attr(material, 'Category')]
+        items = [_attr(material, 'Material')]
+    else:
+        for kind, (name, members) in _MATERIAL_SETS.items():
+            if material.is_a(kind):
+                labels, items = [_attr(material, name)], _attr(material, members)
+                break
+        else:
+            raise IdsError('IFC_UNSUPPORTED_MATERIAL_KIND', f'{material.is_a()} is not a supported material definition')
+    return labels + [label for item in items or () if item is not None for label in _material_labels(item)]
+
+
+def _materials(element):
+    """Material definitions of the occurrence or, only when it has none, of its type."""
+    for source in (element, _type_object(element)):
+        found = [rel.RelatingMaterial for rel in (_attr(source, 'HasAssociations') or () if source is not None else ())
+                 if rel.is_a('IfcRelAssociatesMaterial') and rel.RelatingMaterial is not None]
+        if found:
+            return found
+    return []
+
+
 def _evaluate(facet, element, units):
     """Return (present, satisfied, description) for one facet on one element."""
     parts = facet.parts
@@ -624,6 +785,13 @@ def _evaluate(facet, element, units):
                 ok = False
             if 'value' in parts and not parts['value'].matches(units.property_value(nominal, text)):
                 ok = False
+        return True, ok, text
+    if facet.kind == 'material':
+        materials = _materials(element)
+        text = 'material' + (f" {parts['value'].describe()}" if 'value' in parts else '')
+        if not materials:
+            return False, False, text
+        ok = 'value' not in parts or any(parts['value'].matches(label) for m in materials for label in _material_labels(m))
         return True, ok, text
     refs = _classifications(element)
     if 'system' in parts:
