@@ -1086,10 +1086,17 @@ def import_ifc(path):
                 base, height = heights[0], heights[1] - heights[0]
             if along >= length - TOLERANCE and height >= host['top'] - host['base'] - TOLERANCE:
                 raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is larger than its host wall and leaves nothing of it')
-            for other, (t, width, low, rise) in rectangles(voids[0].RelatingBuildingElement, host, u).items():
-                if other != opening.id() and min(end, t + width / 2) - max(start, t - width / 2) > 4 * TOLERANCE and min(base + height, low + rise) - max(base, low) > 4 * TOLERANCE:
+            for other, name, drawn, problem in rectangles(voids[0].RelatingBuildingElement, host, u):
+                if other == opening.id():
+                    continue
+                if problem:
+                    raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening sticks out of its host wall, and what is left of it is not known because opening {name} of that wall cannot be read ({problem})')
+                t, width, low, rise = drawn
+                if min(end, t + width / 2) - max(start, t - width / 2) > 4 * TOLERANCE and min(base + height, low + rise) - max(base, low) > 4 * TOLERANCE:
                     raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening sticks out of its host wall and its part inside overlaps another opening, so the hole there is not that part')
         sill = base - elevations[level]
+        if abs(sill) <= TOLERANCE:
+            sill = 0.0  # the base of the wall may be that far from its level
         if sill < -TOLERANCE:
             raise Unmappable(INVALID_GEOMETRY, f'{kind} sill is below its level')
         if kind == 'door' and abs(sill) > TOLERANCE:
@@ -1103,25 +1110,36 @@ def import_ifc(path):
         geometry = [_snap(a[0] + start * u[0]), _snap(a[1] + start * u[1]), _snap(a[0] + end * u[0]), _snap(a[1] + end * u[1]), _snap(sill), _snap(height)]
         return geometry, [level, host_id], None
 
-    def rectangle(opening, kind, host, u):
-        """(centre along the host axis, width, base, height) of an opening box through the host, as it is drawn."""
+    def rectangle(opening, kind, host, u, recess=False):
+        """(centre along the host axis, width, base, height) of an opening box through the host, as it is drawn; with
+        `recess` also of one that does not cross the whole thickness."""
         if reader.only_reference(opening) and not host['cut']:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{kind} opening has only a Reference representation, which stands for a hole already in the Body of its host wall, and that Body is not cut')
         body = reader.body(opening, f'{kind} opening', sideways=True, reference=True)
         read = opening_in_wall_plane if body['sweep'] else opening_in_plan
-        return read(kind, body, host['a'], u, host['thickness'])
+        return read(kind, body, host['a'], u, host['thickness'], recess)
 
     drawn_in = {}  # wall -> rectangles of its openings
 
     def rectangles(wall, host, u):
-        """The rectangle of every opening of a wall that has one, filled or not, by entity id."""
+        """(entity id, GlobalId, rectangle, why it cannot be read) of every opening of a wall, filled or not, that can
+        take something from it: not one beside it, nor one with only a Reference shape when the wall is not cut. A
+        recess counts, because it changes the hole it overlaps on one face, or on both with another recess."""
         if wall.id() not in drawn_in:
-            found = drawn_in[wall.id()] = {}
+            found = drawn_in[wall.id()] = []
             for opening in (r.RelatedOpeningElement for r in wall.HasOpenings or ()):
+                if reader.only_reference(opening) and not host['cut']:
+                    continue
+                drawn = problem = None
                 try:
-                    found[opening.id()] = rectangle(opening, 'other', host, u)
-                except (Unmappable, AttributeError, TypeError, ValueError, IndexError, ZeroDivisionError):
-                    continue  # No box through the wall: its own door or window is refused for it.
+                    drawn = rectangle(opening, 'other', host, u, recess=True)
+                except Unmappable as refusal:
+                    if refusal.reason == OPENING_OUTSIDE_HOST:
+                        continue
+                    problem = refusal.detail
+                except (AttributeError, TypeError, ValueError, IndexError, ZeroDivisionError) as error:
+                    problem = f'{type(error).__name__}: {error}'
+                found.append((opening.id(), opening.GlobalId, drawn, problem))
         return drawn_in[wall.id()]
 
     def within(lo, hi, first, last):
@@ -1133,15 +1151,16 @@ def import_ifc(path):
             raise Unmappable(OPENING_OUTSIDE_HOST, 'opening lies outside its host wall')
         return lo, hi
 
-    def crosses_host(kind, near, far, thickness):
-        """Refuse an opening whose span across the wall, measured from the host axis, does not cover the thickness."""
+    def crosses_host(kind, near, far, thickness, recess):
+        """Refuse an opening whose span across the wall, measured from the host axis, does not cover the thickness;
+        with `recess`, only one beside the wall."""
         half = thickness / 2
         if near >= half - TOLERANCE or far <= -half + TOLERANCE:
             raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is beside its host wall')
-        if near > -half + TOLERANCE or far < half - TOLERANCE:
+        if not recess and (near > -half + TOLERANCE or far < half - TOLERANCE):
             raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening does not cross the whole thickness of its host wall (a recess, not a through opening)')
 
-    def opening_in_plan(kind, body, a, u, thickness):
+    def opening_in_plan(kind, body, a, u, thickness, recess):
         """(centre along the host axis, width, base, height) of an opening extruded vertically."""
         x, y, c = body['x'], body['y'], body['origin']
         if not _horizontal(x) or not _horizontal(y):
@@ -1154,10 +1173,10 @@ def import_ifc(path):
             raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening is not aligned with its host wall axis')
         rel = (c[0] - a[0], c[1] - a[1])
         offset = rel[1] * u[0] - rel[0] * u[1]
-        crosses_host(kind, offset - across / 2, offset + across / 2, thickness)
+        crosses_host(kind, offset - across / 2, offset + across / 2, thickness, recess)
         return rel[0] * u[0] + rel[1] * u[1], along, c[2], body['depth']
 
-    def opening_in_wall_plane(kind, body, a, u, thickness):
+    def opening_in_wall_plane(kind, body, a, u, thickness, recess):
         """The same for a rectangle standing in the wall plane and extruded horizontally through the wall, in either
         sense; it may stick out of either face."""
         x, y, c, sweep = body['x'], body['y'], body['origin'], body['sweep']
@@ -1173,7 +1192,7 @@ def import_ifc(path):
             raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening profile is turned in the plane of its host wall (its sides are not horizontal and vertical)')
         rel = (c[0] - a[0], c[1] - a[1], 0.0)
         first = _dot(rel, normal)
-        crosses_host(kind, *sorted((first, first + body['depth'] * facing)), thickness)
+        crosses_host(kind, *sorted((first, first + body['depth'] * facing)), thickness, recess)
         # The span is taken where the extrusion crosses the host axis, like the centre of a vertical opening.
         s = _dot(rel, u) - first / facing * _dot(sweep, u)
         return s, along, c[2] - height / 2, height
