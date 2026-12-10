@@ -283,9 +283,9 @@ class PartOfOnModels(ModelCase):
         for rule in [strings(('pattern', 'TR.*')), strings(('enumeration', 'ARCH'), ('enumeration', 'TRUSS')), strings(('length', '5'))]:
             self.assertWalls(['part'], 'IFCELEMENTASSEMBLY', None, rule)
         self.assertWalls([], 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'TR')))
-        # Wider patterns see the effective type: the user's text, not USERDEFINED.
+        # Wider patterns see the effective type, the user's text; one that only finds the word USERDEFINED is refused.
         self.assertWalls(['part'], 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'Mega.*')))
-        self.assertWalls([], 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'USER.*')))
+        self.assertWallsRefused('IDS_UNSUPPORTED_RESTRICTION', 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'USER.*')))
 
     def test_parent_predefined_type_follows_its_type_object(self):
         self.assertWalls(['filler'], 'IFCSLAB', VOIDS_FILLS, 'ROOF')
