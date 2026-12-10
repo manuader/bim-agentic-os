@@ -676,9 +676,10 @@ def import_ifc(path):
                 half = along / 2 if _dot(direction, side) > 0 else -along / 2
                 if abs(rel[0] * side[1] - rel[1] * side[0]) > thickness / 2 + TOLERANCE:
                     raise Unmappable(WALL_AXIS_BODY_MISMATCH, 'wall body lies beside its Axis')
-                # The larger of the two end differences; the thickness is the shorter side, so an Axis across the body is refused.
-                if abs(rel[0] * side[0] + rel[1] * side[1]) + abs(along - length) / 2 > min(along, thickness) + TOLERANCE:
-                    raise Unmappable(WALL_AXIS_BODY_MISMATCH, 'wall body ends more than one wall thickness before or after its Axis')
+                # One thickness, or the length of a wall shorter than that, so an Axis across the body is refused.
+                limit, name = min((thickness, 'thickness'), (along, 'length'))
+                if abs(rel[0] * side[0] + rel[1] * side[1]) + abs(along - length) / 2 > limit + TOLERANCE:  # the larger end difference
+                    raise Unmappable(WALL_AXIS_BODY_MISMATCH, f'wall body ends more than its {name}, {limit:.6g} m, before or after its Axis')
                 ends = [(c[0] - half * side[0], c[1] - half * side[1]), (c[0] + half * side[0], c[1] + half * side[1])]
         if abs(c[2] - elevations[level]) > TOLERANCE:
             raise Unmappable(WALL_BASE_OFFSET, f'wall base {c[2]} m is not at its storey elevation {elevations[level]} m; BIM-IR walls start at their level')
@@ -732,6 +733,14 @@ def import_ifc(path):
         geometry = [_snap(a[0] + start * u[0]), _snap(a[1] + start * u[1]), _snap(a[0] + end * u[0]), _snap(a[1] + end * u[1]), _snap(sill), _snap(height)]
         return geometry, [level, host_id], None
 
+    def crosses_host(kind, near, far, thickness):
+        """Refuse an opening whose span across the wall, measured from the host axis, does not cover the thickness."""
+        half = thickness / 2
+        if near >= half - TOLERANCE or far <= -half + TOLERANCE:
+            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is beside its host wall')
+        if near > -half + TOLERANCE or far < half - TOLERANCE:
+            raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening does not cross the whole thickness of its host wall (a recess, not a through opening)')
+
     def opening_in_plan(kind, body, a, u, thickness):
         """(centre along the host axis, width, base, height) of an opening extruded vertically."""
         x, y, c = body['x'], body['y'], body['origin']
@@ -744,10 +753,8 @@ def import_ifc(path):
         else:
             raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening is not aligned with its host wall axis')
         rel = (c[0] - a[0], c[1] - a[1])
-        if abs(rel[0] * u[1] - rel[1] * u[0]) > TOLERANCE:
-            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is not centred on its host wall axis')
-        if across < thickness - TOLERANCE:
-            raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening is thinner than its host wall (a recess, not a through opening)')
+        offset = rel[1] * u[0] - rel[0] * u[1]
+        crosses_host(kind, offset - across / 2, offset + across / 2, thickness)
         return rel[0] * u[0] + rel[1] * u[1], along, c[2], body['depth']
 
     def opening_in_wall_plane(kind, body, a, u, thickness):
@@ -766,12 +773,7 @@ def import_ifc(path):
             raise Unmappable(OPENING_NOT_ALIGNED, f'{kind} opening profile is turned in the plane of its host wall (its sides are not horizontal and vertical)')
         rel = (c[0] - a[0], c[1] - a[1], 0.0)
         first = _dot(rel, normal)
-        near, far = sorted((first, first + body['depth'] * facing))
-        half = thickness / 2
-        if near >= half - TOLERANCE or far <= -half + TOLERANCE:
-            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is beside its host wall')
-        if near > -half + TOLERANCE or far < half - TOLERANCE:
-            raise Unmappable(OPENING_PARTIAL_DEPTH, f'{kind} opening does not cross the whole thickness of its host wall (a recess, not a through opening)')
+        crosses_host(kind, *sorted((first, first + body['depth'] * facing)), thickness)
         # The span is taken where the extrusion crosses the host axis, like the centre of a vertical opening.
         s = _dot(rel, u) - first / facing * _dot(sweep, u)
         return s, along, c[2] - height / 2, height
