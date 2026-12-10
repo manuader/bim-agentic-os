@@ -20,6 +20,8 @@ static class CatalogueElevationChecks
 
     static Action<bool, string, string> check = (_, _, _) => { };
     static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
+    // Lengths are held in metres.
+    static bool Near(double a, double b) => Math.Abs(a - b) <= 1e-6;
 
     static JsonObject Envelope(JsonNode args, string command = Command, string path = FixturePath) => new()
     {
@@ -89,7 +91,7 @@ static class CatalogueElevationChecks
     static void Binding()
     {
         var one = Accepts("one side accepted", Args(Side("north")));
-        Check(one is { Level: "Level 1", Sides: [{ Looking: "north", Name: null }] } && one.Options == new ViewOptions(null, null, null, null) && one.Point.X.Millimetres == 1000 && one.Point.Y.Millimetres == -2000.5, "level, point in millimetres and side bind with no options");
+        Check(one is { Level: "Level 1", Sides: [{ Looking: "north", Name: null }] } && one.Options == new ViewOptions(null, null, null, null) && Near(one.Point.X.Millimetres, 1000) && Near(one.Point.Y.Millimetres, -2000.5), "level, point in millimetres and side bind with no options");
         var full = Args(Side("south", "Fachada norte"), Side("west"), Side("north", "Fachada sur"), Side("east", "Fachada oeste"));
         full["type"] = "Building Elevation";
         full["scale"] = 50;
