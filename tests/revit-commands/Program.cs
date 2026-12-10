@@ -443,6 +443,8 @@ try
     CatalogueExportPdfChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- view.create_elevation (P9-14) ----
     CatalogueElevationChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- view.duplicate (P9-15) ----
+    CatalogueViewDuplicateChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();
