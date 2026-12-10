@@ -535,11 +535,12 @@
         "tests/ifc/test_ids_partof.py",
         "tests/ifc/test_ids_entity.py",
         "tests/ifc/test_ids_quantities.py",
+        "tests/ifc/test_ids_property_units.py",
         "tests/ifc/fixtures/ids/passing.ids",
         "docs/ifc.md"
       ],
-      "blocker": "Subset of IDS 1.0 only (no mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; optional partOf refused, only a literal USERDEFINED pattern is caught; the own unit of a property and USERDEFINED in an entity facet are not handled (P10-129); in gram projects measures that may hold mass are refused; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
-      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383. P10-127: partOf (five relations, walked to any ancestor up to 64 levels, parent class and predefinedType, required and prohibited); unknown relations, classes absent from the schema and damaged relationships refused; xs:integer enumerations exact. CI 48493961609. P10-128: abstract or unknown entity names and unknown data types refused, integers exact in simpleValue, a prohibition fails on any match, quantity sets evaluated with their units. CI 48535737942."
+      "blocker": "Subset of IDS 1.0 only (no mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; optional partOf refused; mass, time, temperature, conversion-based and currency units are refused, not converted; attribute facets on the value of a property or quantity entity are compared without a unit check (P10-130); in gram projects measures that may hold mass are refused; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
+      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383. P10-127: partOf (five relations, walked to any ancestor up to 64 levels, parent class and predefinedType, required and prohibited); unknown relations, classes absent from the schema and damaged relationships refused; xs:integer enumerations exact. CI 48493961609. P10-128: abstract or unknown entity names and unknown data types refused, integers exact in simpleValue, a prohibition fails on any match, quantity sets evaluated with their units. CI 48535737942. P10-129: the own unit of a property replaces the project unit or is refused, rules that only match the word USERDEFINED refused, nested properties refused, dataType limited to IfcValue, degrees Celsius refused. CI 48616545275."
     },
     {
       "id": "revit-element-query",
@@ -817,10 +818,11 @@
         "runtimes/ifc/ifc_import.py",
         "tests/ifc/test_import_faceted_boxes.py",
         "tests/ifc/test_import_cut_walls.py",
+        "tests/ifc/test_import_clipped_openings.py",
         "docs/ifc.md"
       ],
-      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); openings that stick out of a cut wall mesh or have only a Reference shape are refused (P8-15); meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
-      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112. P8-14: wall meshes that are exactly the box minus all their openings import equal to the uncut wall with its doors and windows; any other hole, recess or missing opening refused. CI 48522656944."
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); an opening that sticks out of its wall is refused when another opening of the wall is not a box (P8-16); meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
+      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112. P8-14: wall meshes that are exactly the box minus all their openings import equal to the uncut wall with its doors and windows; any other hole, recess or missing opening refused. CI 48522656944. P8-15: openings that stick out of their wall import as their visible part, in extruded walls and cut meshes; Reference-only openings read when the mesh is cut by them. CI 48628961473."
     },
     {
       "id": "ifc-export-schema-validation",
@@ -1260,6 +1262,17 @@
       ],
       "blocker": "Executor never run in Revit: which side each marker index looks at, the marker position readback and the view extents taken from the floor plan are unverified; a wrong side rolls back. The owner -Catalogue group alzados exists and has not been run.",
       "scope": "P9-14: view.create_elevation places one marker on a level's first floor plan with one to four named sides, scale (1:100 by default) or template, and reads back marker point, direction, name and scale. Rules unit-tested; executor compiled; owner steps (147 in the headless run) unit-tested on the fake pipe. CI 48551932724."
+    },
+    {
+      "id": "revit-view-duplicate",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsViewDuplicate.cs",
+        "runtimes/revit-native/CommandsExecutorViewDuplicate.cs",
+        "tests/revit-commands/CatalogueViewDuplicate.cs"
+      ],
+      "blocker": "Executor never run in Revit: that a real duplicate keeps type, level, template and scale, which annotations Revit copies, and that a 3D view refuses a dependent copy are unverified. The executor's own warning wiring is compiled only. The owner -Catalogue group duplicados exists and has not been run.",
+      "scope": "P9-15: view.duplicate copies a view alone, with its annotations or as a dependent view, refuses a mode the view does not allow, and reads back the new view, primary view, type, name and annotation counts; fewer annotations than the source is a warning. Rules unit-tested; executor compiled; owner steps (154 in the headless run) unit-tested on the fake pipe. CI 48592632301."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
