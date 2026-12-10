@@ -49,9 +49,13 @@ def circle(m, centre, radius):
     return m.f.create_entity('IfcCircle', Position=m.f.create_entity('IfcAxis2Placement2D', Location=m.pt(*centre)), Radius=radius * m.scale)
 
 
-def line(m, start, end):
-    towards = m.f.create_entity('IfcVector', Orientation=m.direction(end[0] - start[0], end[1] - start[1]), Magnitude=1.0)
-    return trimmed(m, m.f.create_entity('IfcLine', Pnt=m.pt(*start), Dir=towards), start, end)
+def line(m, start, end, against=False):
+    """A line trimmed from start to end; `against` its own sense, which then points from end to start."""
+    sense = -1 if against else 1
+    towards = m.f.create_entity('IfcVector', Orientation=m.direction(sense * (end[0] - start[0]), sense * (end[1] - start[1])), Magnitude=1.0)
+    made = trimmed(m, m.f.create_entity('IfcLine', Pnt=m.pt(*start), Dir=towards), start, end)
+    made.SenseAgreement = not against
+    return made
 
 
 def composite(m, *curves):
@@ -69,9 +73,21 @@ def prism(points, d0=-0.2, d1=0.2):
     return [near, far[::-1], *([near[i - 1], far[i - 1], far[i], near[i]] for i in range(len(points)))]
 
 
+def arch(m):
+    """The profile of an arch in any schema: an IfcCompositeCurve with half a circle."""
+    return m.polygon(composite(m, m.polyline([(0, 0.5), (0, 0), (1, 0), (1, 0.5)], closed=False), trimmed(m, circle(m, (0.5, 0.5), 0.5), (1, 0.5), (0, 0.5))))
+
+
 def arched(m, s=0.0, h=0.0, **depth):
-    """An arch in any schema: an IfcCompositeCurve with half a circle."""
-    return across(m, m.polygon(composite(m, m.polyline([(0, 0.5), (0, 0), (1, 0), (1, 0.5)], closed=False), trimmed(m, circle(m, (0.5, 0.5), 0.5), (1, 0.5), (0, 0.5)))), s, h, **depth)
+    """That arch extruded across the wall."""
+    return across(m, arch(m), s, h, **depth)
+
+
+def mirrored(m, item, origin):
+    """`item` mapped with x along the wall, y up and z across: a left-handed map."""
+    made = m.mapped(item, origin, (1, 0, 0), (0, 1, 0))
+    made.MappingTarget.Axis2 = m.direction(0, 0, 1)
+    return made
 
 
 def forms(m):
@@ -96,6 +112,9 @@ def forms(m):
         'arch less a block': lambda s, h: [boolean(m, 'DIFFERENCE', arched(m, s, h), lying(m, s + 0.4, 0.2, h, 0.2, -0.3, 0.3))],
         'what an arch and a block share': lambda s, h: [boolean(m, 'INTERSECTION', arched(m, s, h), lying(m, s - 1, 3, h - 1, 3, -0.1, 0.4))],
         'with a sloping top': lambda s, h: [clipped(m, standing(m, s, 1, h, 1, -0.2, 0.2), (s + 1, 0, h + 1), (-0.5, 0, 1))],
+        'arch extruded backwards': lambda s, h: [m.solid(arch(m), 0.4, (s, -0.2, h), (0, -1, 0), (1, 0, 0), (0, 0, -1))],
+        'arch in a mirrored map': lambda s, h: [mirrored(m, m.extrusion(arch(m), 0.4, base=-0.2), (s, 0, h))],
+        'arch with a line trimmed against its sense': outlined(lambda: composite(m, line(m, (0, 0), (1, 0), against=True), line(m, (1, 0), (1, 0.5)), trimmed(m, circle(m, (0.5, 0.5), 0.5), (1, 0.5), (0, 0.5)), line(m, (0, 0.5), (0, 0), against=True))),
         'mapped arch': lambda s, h: [m.mapped(arched(m, -1, 2), (s + 1, 0, h - 2), (1, 0, 0), (0, 0, 1))],
         'turned square': lambda s, h: [across(m, m.rectangle((0.5, 0.5), SIDE, SIDE, ref=(1, 1)), s, h)],
         'square turned by the placement of the opening': lambda s, h: ([m.extrusion(m.rectangle((0, 0), SIDE, SIDE), 0.4, base=-0.2)], ((s + 0.5, 0, h + 0.5), (0, 1, 0), (1, 0, 1))),
@@ -290,6 +309,9 @@ class ArchedOpenings(Annotated):
             'arc that is almost straight': (outlined(arc_index(m, [(0, 0), (1, 0), (0.5, 1e-5), (0.5, 1)], (1, 3, 2), [2, 4, 1])), 'arc'),
             'index outside the list': (outlined(arc_index(m, ELL, [1, 2, 3], (3, 4, 9), [5, 1])), 'index'),
             'index 0': (outlined(arc_index(m, ELL, [1, 2, 3], (3, 4, 0), [5, 1])), 'index'),
+            'arc of two points': (outlined(arc_index(m, ELL, [1, 2, 3], (3, 4), [4, 5, 6, 1])), 'arc of 2 points'),
+            'arc of four points': (outlined(arc_index(m, ELL, [1, 2, 3], (3, 4, 5, 6), [6, 1])), 'arc of 4 points'),
+            'arc out of the plane': (outlined(raised(m, arc_index(m, ARCH, [1, 2, 3], (3, 4, 5), [5, 1]))), 'outside the plane'),
             'mesh of 1200 side corners': ([faceted.brep(m, prism(ring))], 'too large'),
             'outlines in outlines': (outlined(nested(m.polyline(ELL), 8, 12)), 'too many'),
             'solids in solids': ([nested_union(m, arched(m, 2, 1), 14)], 'too many'),
@@ -305,6 +327,30 @@ class ArchedOpenings(Annotated):
         for name, (_, said) in cases.items():
             extent = details[made[name].GlobalId].partition('its extent is not known')
             self.assertTrue(extent[1] and said in extent[2], (name, details[made[name].GlobalId]))
+
+    def test_a_long_point_list_used_many_times_is_read_once(self):
+        m = self.model('IFC4')
+        many = [(0.5 + 0.5 * math.cos(math.tau * i / 8000), 0.5 + 0.5 * math.sin(math.tau * i / 8000)) for i in range(8000)]
+        shared = arc_index(m, many, [1, 2, 3])
+        window = self.beside(m, [across(m, m.polygon(composite(m, *[shared] * 5000)), s=2, h=1)])
+        reader, seen = self.ifc.Reader, []
+        original = reader._list
+
+        def counted(self, entity, name, *rest, **options):
+            seen.append(name)
+            return original(self, entity, name, *rest, **options)
+        reader._list = counted
+        self.addCleanup(setattr, reader, '_list', original)
+        report, outcome = self.read(m)
+        self.assertEqual(OUTSIDE, outcome(window))
+        self.assertIn('too many', self.details(report)[window.GlobalId])
+        self.assertLessEqual(seen.count('CoordList'), 2, 'the list of 8000 points is converted once for each use')
+
+
+def raised(m, curve):
+    """The same curve with its points in 3D, lifted off its plane."""
+    curve.Points = m.f.create_entity('IfcCartesianPointList3D', CoordList=[[*p, 0.1 * m.scale] for p in curve.Points.CoordList])
+    return curve
 
 
 def nested_union(m, item, levels):
