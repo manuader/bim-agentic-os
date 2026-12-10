@@ -166,6 +166,8 @@ class PartOfParsing(Reporting):
         # USERDEFINED resolves to the user's own text, so the literal never matches and a prohibition would always pass.
         self.assertCode('IDS_UNSUPPORTED_RESTRICTION', part_of('IFCSLAB', predefined='USERDEFINED'))
         self.assertCode('IDS_UNSUPPORTED_RESTRICTION', part_of('IFCSLAB', predefined=strings(('enumeration', 'FLOOR'), ('enumeration', 'USERDEFINED'))))
+        self.assertCode('IDS_UNSUPPORTED_RESTRICTION', part_of('IFCSLAB', predefined=strings(('pattern', 'USERDEFINED'))))
+        self.assertCode('IDS_UNSUPPORTED_RESTRICTION', part_of('IFCSLAB', predefined=strings(('pattern', 'FL.*'), ('pattern', 'USERDEFINED'))))
 
     def test_applicability_still_needs_its_own_entity(self):
         with self.assertRaises(self.ids.IdsError) as caught:
@@ -281,6 +283,9 @@ class PartOfOnModels(ModelCase):
         for rule in [strings(('pattern', 'TR.*')), strings(('enumeration', 'ARCH'), ('enumeration', 'TRUSS')), strings(('length', '5'))]:
             self.assertWalls(['part'], 'IFCELEMENTASSEMBLY', None, rule)
         self.assertWalls([], 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'TR')))
+        # Wider patterns see the effective type: the user's text, not USERDEFINED.
+        self.assertWalls(['part'], 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'Mega.*')))
+        self.assertWalls([], 'IFCELEMENTASSEMBLY', None, strings(('pattern', 'USER.*')))
 
     def test_parent_predefined_type_follows_its_type_object(self):
         self.assertWalls(['filler'], 'IFCSLAB', VOIDS_FILLS, 'ROOF')
@@ -363,7 +368,8 @@ class DamagedRelations(ModelCase):
 
     def test_a_relation_without_its_ends_is_refused(self):
         for schema in ['IFC2X3', 'IFC4']:
-            for label, ends in [('whole', lambda w: {'RelatedObjects': [w]}), ('parts', lambda w: {'RelatingObject': w})]:
+            for label, ends in [('whole', lambda w: {'RelatedObjects': [w]}), ('parts', lambda w: {'RelatingObject': w}),
+                                ('members', lambda w: {'RelatingObject': w, 'RelatedObjects': []})]:
                 def fill(a):
                     wall = a.new('IfcWall', 'w')
                     a.new('IfcRelAggregates', **ends(wall))
