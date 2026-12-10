@@ -532,11 +532,12 @@
         "tests/ifc/test_ids.py",
         "tests/ifc/test_ids_restrictions.py",
         "tests/ifc/test_ids_material.py",
+        "tests/ifc/test_ids_partof.py",
         "tests/ifc/fixtures/ids/passing.ids",
         "docs/ifc.md"
       ],
-      "blocker": "Subset of IDS 1.0 only (no partOf facet (P10-127), quantities, mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
-      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383."
+      "blocker": "Subset of IDS 1.0 only (no quantities, mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; optional partOf refused, only a literal USERDEFINED pattern is caught; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
+      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383. P10-127: partOf (five relations, walked to any ancestor up to 64 levels, parent class and predefinedType, required and prohibited); unknown relations, classes absent from the schema and damaged relationships refused; xs:integer enumerations exact. CI 48493961609."
     },
     {
       "id": "revit-element-query",
@@ -806,6 +807,17 @@
       ],
       "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); gables, sloped tops and notches are refused, not approximated; without an Axis a wall no longer than its thickness is refused in this form.",
       "scope": "P8-12: walls whose Body is one upright rectangle extruded horizontally through the thickness (or along the wall, with an Axis) import equal to the vertical form, with their doors and windows; horizontal clips exact, other clips and tilted, turned or skewed solids refused with typed reasons. CI 48461720053."
+    },
+    {
+      "id": "ifc-import-faceted-boxes",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "runtimes/ifc/ifc_import.py",
+        "tests/ifc/test_import_faceted_boxes.py",
+        "docs/ifc.md"
+      ],
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); wall meshes already cut by their openings are refused (P8-14); meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
+      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112."
     },
     {
       "id": "ifc-export-schema-validation",
@@ -1223,6 +1235,17 @@
       ],
       "blocker": "Executor never run in Revit: shaft level/offset parameters, separator line category, height and phase are inferred; a shaft rectangle turned in plan may be reported by Revit as an axis-aligned rectangle and would then roll back. The owner -Catalogue group recintos exists and has not been run.",
       "scope": "P9-11: room_separator.create (1-100 straight lines in the level's floor plan) and shaft.create (one closed outline between two levels with offsets), copies guard, full readback, batch steps and MCP tools. Rules unit-tested; executor compiled; -Catalogue group recintos (8 steps, 134 in the headless run) unit-tested on the fake pipe. CI 48462908668."
+    },
+    {
+      "id": "revit-export-pdf",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsExportPdf.cs",
+        "runtimes/revit-native/CommandsExecutorExportPdf.cs",
+        "tests/revit-commands/CatalogueExportPdf.cs"
+      ],
+      "blocker": "Executor never run in Revit: page order, a complete file when Export returns, paper size of views that are not sheets, a readable page count and Document.IsModified staying false are unverified. The owner -Catalogue group pdf and step c-pdf-clean exist and have not been run.",
+      "scope": "P9-12: view.export_pdf prints 1 to 50 sheets or views into one combined PDF under .bim/exports/<utc>, with the view.export_image path guards, typed refusals before anything is written, and readback of path, size, sha256, PDF version and page count when the file states it. Rules unit-tested; executor compiled; owner steps (142 in the headless run) unit-tested on the fake pipe. CI 48504949719."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
