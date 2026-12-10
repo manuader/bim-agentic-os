@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -390,7 +390,7 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
@@ -686,6 +686,30 @@ Assert ($p913Radians.overall.failed -eq 1 -and [string](Get-StepField $p913Radia
 $noCeilings = (Invoke-FakeSequence @{ NoCeilingTypes = $true } -All).Result
 Assert ($noCeilings.overall.failed -eq 0 -and (@($noCeilings.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'p-ceiling-types,p-ceiling' -and (Format-CatalogueSummary $noCeilings) -like '*suelos 2/4 (2 bloqueados)*resultado: OK con bloqueados: suelos (2)') "P9-13: a template without ceiling types blocks the two ceiling steps: $(Format-CatalogueSummary $noCeilings) $(Get-FailedSteps $noCeilings)"
 
+# --- P9-11: room separators and shafts (recintos, after suelos) ---
+$p911Keys = @('r-separator', 'r-room', 'r-separator-open', 'r-separator-crossed', 'r-floor', 'r-shaft', 'r-floor-cut', 'r-shaft-one-level')
+$p911Order = (@($full.steps | Where-Object { $_.group -eq 'recintos' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p911Order -eq ($p911Keys -join ',')) "P9-11: group recintos steps in order: got '$p911Order'"
+foreach ($key in $p911Keys) { Assert ((Get-StepField $full $key 'passed') -eq $true) "P9-11 step $key must pass in the clean run: $(Get-StepField $full $key 'reason')" }
+foreach ($pair in @(@('r-separator-crossed', 'boundary_self_intersecting'), @('r-shaft-one-level', 'levels_not_distinct'))) { Assert ([string](Get-CatalogueMember (Get-StepField $full $pair[0] 'response') 'code') -eq $pair[1]) "P9-11 $($pair[0]) is refused $($pair[1])" }
+Assert ((Get-RequestValue $full 'r-separator' 'args.closed') -eq $true -and $null -eq (Get-RequestValue $full 'r-separator-open' 'args.closed') -and @(Get-RequestValue $full 'r-separator-open' 'args.points').Count -eq 3) 'P9-11: one loop and one open polyline of three points'
+Assert ([double](Get-RequestValue $full 'r-shaft' 'args.base_offset_mm') -lt 0 -and [double](Get-RequestValue $full 'r-shaft' 'args.top_offset_mm') -gt 0 -and [string](Get-RequestValue $full 'r-floor' 'args.level') -eq [string](Get-RequestValue $full 'r-shaft' 'args.top_level') -and [string](Get-RequestValue $full 'r-shaft' 'args.base_level') -ne [string](Get-RequestValue $full 'r-shaft' 'args.top_level')) 'P9-11: the shaft passes both levels and the floor it cuts is on its top level'
+# Clear of every other group (x up to 76000) and of each other.
+$p911X = (@(foreach ($pair in @(@('r-separator', 'args.points'), @('r-separator-open', 'args.points'), @('r-floor', 'args.boundary'), @('r-shaft', 'args.boundary'))) { @(Get-RequestValue $full $pair[0] $pair[1] | ForEach-Object { if ($null -ne $_) { [string]$_[0] } }) -join ',' }) -join ' ')
+Assert ($p911X -eq '80000,84000,84000,80000 86000,88000,88000 90000,94000,94000,90000 91000,92000,92000,91000') "P9-11: separators, floor and shaft are clear of the other groups: x $p911X"
+# One wrong effect per check: a lost line, a room the loop does not bound, ignored offsets, a floor left whole.
+foreach ($case in @(
+        @{ Fault = 'SeparatorLineLost'; Steps = 'r-separator,r-separator-open'; Reason = '*líneas*4*se observó 3*' },
+        @{ Fault = 'SeparatorsNotBounding'; Steps = 'r-room'; Reason = '*área*12000000*se observó 23000000*' },
+        @{ Fault = 'ShaftOffsetsIgnored'; Steps = 'r-shaft,r-floor-cut'; Reason = '*desfase inferior*-200*se observó 0*desfase superior*300*se observó 0*altura*4500*se observó 4000*' },
+        @{ Fault = 'ShaftCutsNothing'; Steps = 'r-floor-cut'; Reason = '*área*11*se observó 12*' })) {
+    $p911Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p911Failed = (@($p911Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p911Failed -eq $case.Steps -and [string](Get-StepField $p911Off (@($case.Steps -split ',')[0]) 'reason') -like $case.Reason) "P9-11 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p911Off)"
+}
+# One level: the floor, the shaft and what reads them are blocked, the separators still run.
+Assert ((@($oneLevel.steps | Where-Object { $_.group -eq 'recintos' -and $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'r-floor,r-shaft,r-floor-cut' -and (Get-GroupField $oneLevel 'recintos' 'failed') -eq 0) "P9-11: one level blocks the shaft steps only: $(Get-FailedSteps $oneLevel)"
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -902,7 +926,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },

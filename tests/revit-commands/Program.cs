@@ -437,6 +437,8 @@ try
     CatalogueFloorPlacementChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- query.ceiling_types / ceiling.create (P9-10) ----
     CatalogueCeilingChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- room_separator.create / shaft.create (P9-11) ----
+    CatalogueSeparatorShaftChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();

@@ -37,7 +37,8 @@ namespace Bim.Revit;
 // CommandsExecutorRoofExtrusion.cs; direct_shape.create is in CommandsExecutorDirectShape.cs;
 // element.move and element.copy are in CommandsExecutorTransform.cs; element.rotate and element.mirror are in
 // CommandsExecutorRotateMirror.cs; query.ceiling_types and ceiling.create are in CommandsExecutorCeiling.cs, and the
-// height offset and slope arrow of floor.create (P9-10) in CommandsExecutorFloorPlacement.cs.
+// height offset and slope arrow of floor.create (P9-10) in CommandsExecutorFloorPlacement.cs; room_separator.create and
+// shaft.create are in CommandsExecutorSeparatorShaft.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -87,6 +88,8 @@ internal static partial class CommandExecutor
             FloorCreateArgs floor => FloorPlan(d, floor),
             CeilingCreateArgs ceiling => CeilingWrite(d, ceiling),
             RoomCreateArgs room => RoomPlan(d, room),
+            RoomSeparatorCreateArgs separator => RoomSeparatorWrite(d, separator),
+            ShaftCreateArgs shaft => ShaftWrite(d, shaft),
             RoofFootprintCreateArgs roof => RoofPlan(d, roof),
             RoofExtrusionCreateArgs extrusion => RoofExtrusionPlan(d, extrusion),
             DirectShapeCreateArgs directShape => DirectShapeWrite(d, directShape),

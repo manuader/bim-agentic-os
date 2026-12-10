@@ -120,6 +120,26 @@ public static class RevitCommandGeometry
         return original.ToArray();
     }
 
+    // Open path through the points: lines of at least 1.2 mm that do not cross, touch or come within 1.2 mm of each other
+    // (neighbours share their common point). Same rules and codes as CheckBoundary without the closing edge.
+    public static void CheckOpenPath(IReadOnlyList<(double X, double Y)> points, string field)
+    {
+        if (points.Count < 2) throw new RevitCommandException(RevitCommandCodes.BoundaryTooFewPoints, field, "at least 2 points");
+        var p = points.Select(point => (X: point.X - points[0].X, Y: point.Y - points[0].Y)).ToArray();
+        for (var i = 0; i + 1 < p.Length; i++)
+            if (!(Distance(p[i].X, p[i].Y, p[i + 1].X, p[i + 1].Y) >= MinSegmentMm)) throw new RevitCommandException(RevitCommandCodes.BoundaryEdgeTooShort, field + "[" + i + "]", "line shorter than 1.2 mm");
+        for (var i = 0; i + 1 < p.Length; i++)
+        {
+            for (var j = i + 1; j + 1 < p.Length; j++)
+            {
+                var tooClose = j == i + 1
+                    ? Backtracks(p[i], p[j], p[j + 1]) || AdjacentTooClose(p[i], p[j], p[j + 1])
+                    : SegmentsIntersect(p[i], p[i + 1], p[j], p[j + 1]) || !(SegmentDistance(p[i], p[i + 1], p[j], p[j + 1]) >= MinSegmentMm);
+                if (tooClose) throw new RevitCommandException(RevitCommandCodes.BoundarySelfIntersecting, field + "[" + i + "]", "lines " + i + " and " + j + " intersect, overlap or come within 1.2 mm");
+            }
+        }
+    }
+
     // Edges (a,q) and (q,r): the far end of either lies within 1.2 mm of the other edge.
     static bool AdjacentTooClose((double X, double Y) a, (double X, double Y) q, (double X, double Y) r) =>
         !(PointSegmentDistance(a, q, r) >= MinSegmentMm) || !(PointSegmentDistance(r, a, q) >= MinSegmentMm);

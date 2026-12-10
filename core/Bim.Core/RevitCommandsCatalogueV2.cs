@@ -144,7 +144,11 @@ public static partial class RevitCommandCatalogue
         };
     }
 
-    static IReadOnlyList<Point2> BindOutline(JsonElement args, string name)
+    static IReadOnlyList<Point2> BindOutline(JsonElement args, string name) =>
+        RevitCommandGeometry.CheckBoundary(OutlinePoints(args, name), "args." + name).Select(ToPoint).ToArray();
+
+    // The [x, y] vertices of args.<name>, each coordinate finite and within range; the shape is not checked yet.
+    static IReadOnlyList<(double X, double Y)> OutlinePoints(JsonElement args, string name)
     {
         var points = new List<(double X, double Y)>();
         var index = 0;
@@ -153,7 +157,7 @@ public static partial class RevitCommandCatalogue
             points.Add(Coordinates(vertex, "args." + name + "[" + index + "]"));
             index++;
         }
-        return RevitCommandGeometry.CheckBoundary(points, "args." + name).Select(ToPoint).ToArray();
+        return points;
     }
 
     static RevitCommandArgs BindRoof(JsonElement args)

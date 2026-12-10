@@ -116,6 +116,9 @@ try
     // P9-10: query.ceiling_types is read anywhere; ceiling.create only adds a ceiling: an additive write, copies only.
     foreach (var (command, onCopy, onReal) in new (string, PermissionLevel, PermissionLevel)[] { ("query.ceiling_types", PermissionLevel.Read, PermissionLevel.Read), ("ceiling.create", PermissionLevel.WriteCopies, PermissionLevel.WriteRealProject) })
         Check(PermissionPolicy.RequiredLevel(command, FixturePath, copies) == onCopy && PermissionPolicy.RequiredLevel(command, RealPath, copies) == onReal && !RevitCommandCatalogue.IsDestructive(command), command + " requires " + onCopy + " on a copy and " + onReal + " on a real project");
+    // P9-11: room_separator.create and shaft.create only add elements: additive writes, copies only.
+    foreach (var command in new[] { "room_separator.create", "shaft.create" })
+        Check(RevitCommandCatalogue.Find(command) is { Writes: true } && PermissionPolicy.RequiredLevel(command, FixturePath, copies) == PermissionLevel.WriteCopies && PermissionPolicy.RequiredLevel(command, RealPath, copies) == PermissionLevel.WriteRealProject && !RevitCommandCatalogue.IsDestructive(command), command + " is an additive write: write-copies on a copy, write-real-project on a real project");
     // chat-materials-types: query.fill_patterns is read anywhere; the material and type writes need copies, and
     // material.set / element.change_type are destructive.
     foreach (var (command, writes, destructive) in new[] { ("query.fill_patterns", false, false), ("material.create", true, false), ("material.set", true, true), ("wall_type.create", true, false), ("floor_type.create", true, false), ("element.change_type", true, true) })

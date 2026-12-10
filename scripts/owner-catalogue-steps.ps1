@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -1733,6 +1733,71 @@ function Get-CatalogueFloorPlacementSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-11: room_separator.create and shaft.create, each followed by what it must do in Revit: the separator loop bounds a
+# room of exactly its area, and the shaft takes its area out of a floor of its top level. ---
+# Loop at x 80000, open polyline at 86000, floor at 90000 with the shaft inside it, clear of every other group.
+function Get-CatalogueSeparatorShaftSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $separatorCheck = {
+        param($r)
+        $separator = Get-CataloguePath $r 'readback.room_separator'
+        $lines = Get-CatalogueList $separator 'lines'
+        $first = Get-CatalogueFirst $lines
+        Join-CatalogueReasons @(
+            (Test-CatalogueSame 'nivel' $picked['level'] (Get-CatalogueMember $separator 'level_unique_id')),
+            (Test-CatalogueNumber 'altura de las líneas (mm)' (Get-CatalogueLevelElevation (Response 'query-levels') $picked['level']) (Get-CatalogueMember $separator 'elevation_mm') 0.01),
+            (Test-CatalogueCondition 'líneas' $spec.Lines $lines.Count ($lines.Count -eq $spec.Lines)),
+            (Test-CatalogueContains 'primera línea entre los elementos creados' (Get-CatalogueMember $first 'unique_id') (Get-CatalogueList $r 'created')),
+            (Test-CatalogueNumber 'largo total (mm)' $spec.TotalMm (Get-CatalogueMember $separator 'length_mm') 0.01))
+    }
+    $steps.Add(@{ Key = 'r-separator'; Es = 'Separadores de habitación: rectángulo cerrado de (80000,0) a (84000,3000)'; Command = 'room_separator.create'; Expect = @{ Status = 'succeeded'; Created = 4 }; Lines = 4; TotalMm = 14000
+        Build = { Need 'level'; [ordered]@{ level = $picked['level']; points = (Get-CatalogueBay 80000); closed = $true } }
+        Check = $separatorCheck })
+    $steps.Add(@{ Key = 'r-room'; Es = 'Habitación dentro de los separadores: su área debe ser la del rectángulo (12 m2)'; Command = 'room.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level'; [ordered]@{ level = $picked['level']; point = @(82000, 1500); name = 'Recinto' } }
+        Check = { param($r) Test-CatalogueNumber 'área (mm2)' 12000000 (Get-CataloguePath $r 'readback.room.area_mm2') 12 } })
+    $steps.Add(@{ Key = 'r-separator-open'; Es = 'Separadores de habitación: línea quebrada abierta (86000,0), (88000,0), (88000,2000)'; Command = 'room_separator.create'; Expect = @{ Status = 'succeeded'; Created = 2 }; Lines = 2; TotalMm = 4000
+        Build = { Need 'level'; [ordered]@{ level = $picked['level']; points = @(@(86000, 0), @(88000, 0), @(88000, 2000)) } }
+        Check = $separatorCheck })
+    $steps.Add(@{ Key = 'r-separator-crossed'; Es = 'Pedido inválido: separadores que se cruzan; debe rechazarse sin tocar Revit'; Command = 'room_separator.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'boundary_self_intersecting' }
+        Build = { Need 'level'; [ordered]@{ level = $picked['level']; points = @(@(86000, 5000), @(87000, 6000), @(87000, 5000), @(86000, 6000)); closed = $true } }
+        Check = { param($r) Test-CatalogueSame 'campo rechazado' 'args.points[0]' (Get-CatalogueMember $r 'field') } })
+    $steps.Add(@{ Key = 'r-floor'; Es = 'Suelo en el nivel superior, de (90000,0) a (94000,3000), para el hueco de shaft'; Command = 'floor.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level_high', 'floor_type'; [ordered]@{ level = $picked['level_high']; type = $picked['floor_type']; boundary = (Get-CatalogueBay 90000) } }
+        Check = { param($r) Test-CatalogueNumber 'área antes del shaft (mm2)' 12000000 (Get-CataloguePath $r 'readback.floor.area_mm2') 12 } })
+    $steps.Add(@{ Key = 'r-shaft'; Es = 'Hueco de shaft de 1000 x 1000 mm en (91000,1000), del nivel base -200 mm al superior +300 mm'; Command = 'shaft.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level_low', 'level_high'; [ordered]@{ base_level = $picked['level_low']; top_level = $picked['level_high']; base_offset_mm = -200; top_offset_mm = 300; boundary = @(@(91000, 1000), @(92000, 1000), @(92000, 2000), @(91000, 2000)) } }
+        Check = {
+            param($r)
+            $shaft = Get-CataloguePath $r 'readback.shaft'
+            $levels = Response 'query-levels'
+            $height = (Get-CatalogueLevelElevation $levels $picked['level_high']) - (Get-CatalogueLevelElevation $levels $picked['level_low']) + 500
+            # Reported when the shaft carries Unconnected Height; the executor checks it the same way.
+            $readHeight = Get-CatalogueMember $shaft 'height_mm'
+            Join-CatalogueReasons @(
+                (Test-CatalogueSame 'shaft = elemento creado' (Get-CatalogueFirstCreated $r) (Get-CatalogueMember $shaft 'unique_id')),
+                (Test-CatalogueSame 'nivel base' $picked['level_low'] (Get-CatalogueMember $shaft 'base_level_unique_id')),
+                (Test-CatalogueSame 'nivel superior' $picked['level_high'] (Get-CatalogueMember $shaft 'top_level_unique_id')),
+                (Test-CatalogueNumber 'desfase inferior (mm)' -200 (Get-CatalogueMember $shaft 'base_offset_mm') 0.01),
+                (Test-CatalogueNumber 'desfase superior (mm)' 300 (Get-CatalogueMember $shaft 'top_offset_mm') 0.01),
+                (Test-CatalogueCondition 'altura calculada por Revit (mm)' $height $readHeight ($null -eq $readHeight -or (Test-CatalogueNear $readHeight $height 0.01))),
+                (Test-CatalogueCondition 'bordes del contorno' 4 (Get-CatalogueList $shaft 'edges').Count ((Get-CatalogueList $shaft 'edges').Count -eq 4)))
+        } })
+    $steps.Add(@{ Key = 'r-floor-cut'; Es = 'Inspeccionar el suelo: el shaft le quitó 1 m2 (quedan 11 m2)'; Command = 'query.inspect'; Expect = @{ Status = 'succeeded' }
+        Build = { $null = Created 'r-shaft'; [ordered]@{ unique_id = (Created 'r-floor') } }
+        Check = {
+            param($r)
+            $area = Find-CatalogueParameter $r 'HOST_AREA_COMPUTED'
+            Join-CatalogueReasons @(
+                (Test-CatalogueNumber 'área con el hueco (m2)' 11 (Get-CatalogueMember $area 'value') 0.0001),
+                (Test-CatalogueSame 'unidad del área' 'm2' (Get-CatalogueMember $area 'unit')))
+        } })
+    $steps.Add(@{ Key = 'r-shaft-one-level'; Es = 'Pedido inválido: shaft con el mismo nivel abajo y arriba; debe rechazarse sin tocar Revit'; Command = 'shaft.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'levels_not_distinct' }
+        Build = { Need 'level'; [ordered]@{ base_level = $picked['level']; top_level = $picked['level']; boundary = (Get-CatalogueBay 90000) } }
+        Check = { param($r) Test-CatalogueSame 'campo rechazado' 'args.top_level' (Get-CatalogueMember $r 'field') } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2156,6 +2221,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'formas'; Es = 'Formas DirectShape (P9-09): caja, extrusión y contorno cruzado'; Steps = (Get-CatalogueDirectShapeSteps) })
         $groups.Add(@{ Key = 'extrusion'; Es = 'Techos por extrusión (P9-07): bóveda en plano alineado, invertido y diagonal; perfil cerrado'; Steps = (Get-CatalogueRoofExtrusionSteps) })
         $groups.Add(@{ Key = 'suelos'; Es = 'Suelos elevados e inclinados y cielorrasos (P9-10)'; Steps = (Get-CatalogueFloorPlacementSteps) })
+        $groups.Add(@{ Key = 'recintos'; Es = 'Separadores de habitación y huecos de shaft (P9-11)'; Steps = (Get-CatalogueSeparatorShaftSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

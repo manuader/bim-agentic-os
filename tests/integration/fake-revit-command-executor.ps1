@@ -15,6 +15,9 @@
 # P9-13: FloorOffsetIgnored and CeilingOffsetIgnored read a requested height offset back as 0, FloorSlopeUnit =
 # 'degrees' | 'radians' slopes the floor as if Revit took the rise/run number in that unit, CeilingReferenceOff lists
 # ceiling types without their family in the reference, NoCeilingTypes lists none;
+# P9-11: SeparatorsNotBounding leaves a room inside a separator loop unbounded (23 m2, as any other room),
+# SeparatorLineLost reports one line less than requested, ShaftOffsetsIgnored reads both shaft offsets back as 0,
+# ShaftCutsNothing leaves the floors inside a shaft whole;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -194,6 +197,17 @@ function Get-FakeArea($Points) {
     return [Math]::Abs($twice) / 2
 }
 
+# Is the plan point strictly inside the polygon (even-odd rule)?
+function Test-FakeInside($Point, $Polygon) {
+    $list = @($Polygon)
+    $inside = $false
+    for ($i = 0; $i -lt $list.Count; $i++) {
+        $p = $list[$i]; $q = $list[($i + 1) % $list.Count]
+        if ((([double]$p[1] -gt [double]$Point[1]) -ne ([double]$q[1] -gt [double]$Point[1])) -and [double]$Point[0] -lt [double]$p[0] + ([double]$q[0] - [double]$p[0]) * ([double]$Point[1] - [double]$p[1]) / ([double]$q[1] - [double]$p[1])) { $inside = !$inside }
+    }
+    return $inside
+}
+
 # Distance from point P to the line through A and B (millimetres).
 function Get-FakeLineDistance($P, $A, $B) {
     $dx = [double]$B[0] - [double]$A[0]; $dy = [double]$B[1] - [double]$A[1]
@@ -225,6 +239,11 @@ function Get-FakeParameters($Element) {
     if ($Element.Category -eq 'wall') {
         New-FakeLengthParameter 'Unconnected Height' 'WALL_USER_HEIGHT_PARAM' ([double]$Element['HeightMm']) $false
         New-FakeLengthParameter 'Length' 'CURVE_ELEM_LENGTH' 1000 $true
+    }
+    # Revit reports areas in m2 (RevitParameterUnits.SquareMetres).
+    if ($Element.Category -eq 'floor') {
+        $area = [double]$Element['AreaMm2'] / 1e6
+        [ordered]@{ name = 'Area'; id = -3; built_in = 'HOST_AREA_COMPUTED'; source = 'instance'; storage_type = 'double'; spec = 'autodesk.spec.aec:area-2.0.0'; has_value = $true; read_only = $true; shared = $false; value = $area; unit = 'm2'; value_unique_id = $null; display = "$area m2"; value_truncated = $false }
     }
 }
 
@@ -325,6 +344,20 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
             if ($null -ne $first -and $null -ne $last -and [Math]::Sqrt([Math]::Pow([double]$first[0] - [double]$last[0], 2) + [Math]::Pow([double]$first[1] - [double]$last[1], 2)) -lt 1.2) {
                 return New-FakeFailure 'args_invalid' 'args.profile' 'the profile is closed (its last segment ends where the first starts); an extrusion roof takes an open profile'
             }
+        }
+        'room_separator.create' {
+            $outline = @($Arguments.points)
+            $n = $outline.Count
+            $lines = if (Get-FakeArg $Arguments 'closed') { $n } else { $n - 1 }
+            for ($i = 0; $i -lt $lines; $i++) {
+                for ($j = $i + 2; $j -lt $lines; $j++) {
+                    if ($i -eq 0 -and $j -eq $n - 1) { continue }
+                    if (Test-FakeSegmentsCross $outline[$i] $outline[($i + 1) % $n] $outline[$j] $outline[($j + 1) % $n]) { return New-FakeFailure 'boundary_self_intersecting' "args.points[$i]" "lines $i and $j intersect, overlap or come within 1.2 mm" }
+                }
+            }
+        }
+        'shaft.create' {
+            if ([string]$Arguments.base_level -ceq [string]$Arguments.top_level) { return New-FakeFailure 'levels_not_distinct' 'args.top_level' 'base_level and top_level must name different levels' }
         }
         'direct_shape.create' {
             if ($Arguments.shape.kind -eq 'extrusion') {
@@ -522,7 +555,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         }
         'floor.create' {
             $uid = New-FakeUniqueId $State; $created = @($uid)
-            Add-FakeElement $State $uid 'floor' @{ Level = [string]$a.level }
+            Add-FakeElement $State $uid 'floor' @{ Level = [string]$a.level; Outline = @($a.boundary); AreaMm2 = (Get-FakeArea $a.boundary) }
             $floorRow = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; type_unique_id = $a.type; area_mm2 = (Get-FakeArea $a.boundary) }
             $floorOffset = Get-FakeArg $a 'height_offset_mm'
             $floorSlope = Get-FakeArg $a 'slope'
@@ -562,7 +595,47 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         'room.create' {
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'room' @{ Level = [string]$a.level }
-            [ordered]@{ room = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; name = $a.name; number = '1'; area_mm2 = 23000000 } }
+            # P9-11: a room inside a loop of separation lines has the loop's area.
+            $roomArea = 23000000
+            if (!$State.Faults.ContainsKey('SeparatorsNotBounding')) {
+                foreach ($loop in @($State.Elements.Values | Where-Object { $_.Category -eq 'room_separator' -and $_['Loop'] -and $_['Level'] -eq [string]$a.level })) { if (Test-FakeInside $a.point $loop['Loop']) { $roomArea = Get-FakeArea $loop['Loop'] } }
+            }
+            [ordered]@{ room = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; name = $a.name; number = '1'; area_mm2 = $roomArea } }
+        }
+        # --- P9-11 room separators and shafts ---
+        'room_separator.create' {
+            $points = @($a.points)
+            $closed = [bool](Get-FakeArg $a 'closed')
+            $count = if ($closed) { $points.Count } else { $points.Count - 1 }
+            $rows = [Collections.Generic.List[object]]::new()
+            $length = 0.0
+            for ($i = 0; $i -lt $count; $i++) {
+                $uid = New-FakeUniqueId $State; $created += $uid
+                $from = $points[$i]; $to = $points[($i + 1) % $points.Count]
+                Add-FakeElement $State $uid 'room_separator' @{ Level = [string]$a.level; Loop = $(if ($closed -and $i -eq 0) { $points } else { $null }) }
+                $length += [Math]::Sqrt([Math]::Pow([double]$to[0] - [double]$from[0], 2) + [Math]::Pow([double]$to[1] - [double]$from[1], 2))
+                $rows.Add([ordered]@{ unique_id = $uid; start = @($from); end = @($to) })
+            }
+            if ($State.Faults.ContainsKey('SeparatorLineLost')) { $rows.RemoveAt($rows.Count - 1) }
+            $planUid = (Get-FakeCached $State 'plan_view' { New-FakeUniqueId $State })[0]
+            [ordered]@{ room_separator = [ordered]@{ level_unique_id = $a.level; elevation_mm = (Get-FakeLevelElevation $State $a.level); plan_view_unique_id = $planUid; closed = $closed; length_mm = $length; lines = $rows.ToArray() } }
+        }
+        'shaft.create' {
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            $outline = @($a.boundary)
+            $bottom = Get-FakeArg $a 'base_offset_mm'; $top = Get-FakeArg $a 'top_offset_mm'
+            if ($null -eq $bottom -or $State.Faults.ContainsKey('ShaftOffsetsIgnored')) { $bottom = 0 }
+            if ($null -eq $top -or $State.Faults.ContainsKey('ShaftOffsetsIgnored')) { $top = 0 }
+            Add-FakeElement $State $uid 'shaft' @{ Level = [string]$a.base_level }
+            # The floors with every corner of the outline inside lose its area.
+            if (!$State.Faults.ContainsKey('ShaftCutsNothing')) {
+                foreach ($floor in @($State.Elements.Values | Where-Object { $_.Category -eq 'floor' })) {
+                    if (@($outline | Where-Object { !(Test-FakeInside $_ $floor['Outline']) }).Count -eq 0) { $floor['AreaMm2'] = [double]$floor['AreaMm2'] - (Get-FakeArea $outline) }
+                }
+            }
+            $height = (Get-FakeLevelElevation $State $a.top_level) + [double]$top - (Get-FakeLevelElevation $State $a.base_level) - [double]$bottom
+            $edges = @(for ($i = 0; $i -lt $outline.Count; $i++) { [ordered]@{ start = @($outline[$i]); end = @($outline[($i + 1) % $outline.Count]) } })
+            [ordered]@{ shaft = [ordered]@{ unique_id = $uid; base_level_unique_id = $a.base_level; top_level_unique_id = $a.top_level; base_offset_mm = $bottom; top_offset_mm = $top; height_mm = $height; area_mm2 = (Get-FakeArea $outline); edges = $edges } }
         }
         # --- catalogue v2 ---
         'query.roof_types' { [ordered]@{ roof_types = (Get-FakeCached $State 'roof_types' { [ordered]@{ name = 'Generic - 400mm'; unique_id = (New-FakeUniqueId $State); width_mm = 400 } }) } }
