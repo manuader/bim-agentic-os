@@ -784,6 +784,17 @@
       "scope": "P8-10: doors and windows whose IfcOpeningElement is one rectangular solid extruded horizontally through the host wall (either sense, quarter-turned profile, mapped, sticking out of the faces) import with the same width, height, sill and position as the vertical form; recesses, oblique, turned or outside openings stay unsupported with typed reasons. CI 48417340309."
     },
     {
+      "id": "ifc-import-offset-walls",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "runtimes/ifc/ifc_import.py",
+        "tests/ifc/test_import_wall_offset.py",
+        "docs/ifc.md"
+      ],
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); the reference line and material layers are not kept (no BIM-IR field); an Axis across a wall about as long as its thickness imports with length and thickness swapped.",
+      "scope": "P8-11: walls whose body is shifted sideways from their Axis (up to a face) or ends up to one wall thickness before or after it import as the exact prism of the body, with their doors and windows; vertically extruded openings need only cross the whole wall, not be centred on it; other disagreements stay wall_axis_body_mismatch. CI 48451303208."
+    },
+    {
       "id": "ifc-export-schema-validation",
       "status": "integration-tested (ifc)",
       "evidence": [
@@ -1186,8 +1197,8 @@
         "tests/revit-commands/CatalogueFloorPlacement.cs",
         "tests/revit-commands/CatalogueCeiling.cs"
       ],
-      "blocker": "Executor never run in Revit: slope number passed as rise/run (inferred, not documented for this overload), arrow tail position, sloped HOST_AREA_COMPUTED and ceiling LevelId need an owner session; an offset without slope is checked through the parameter only (P9-13); no owner -Catalogue steps yet (P9-13).",
-      "scope": "P9-10: floor.create optional height_offset_mm and slope {tail, head, slope_deg} (measured on the created top face, a wrong reading rolls back; requests without them keep their hash and readback); query.ceiling_types and ceiling.create with height offset, copies guard, readback, batch step and MCP tools. Rules unit-tested; executor compiled. CI 48418790588."
+      "blocker": "Executor never run in Revit: slope number passed as rise/run (inferred, not documented for this overload), arrow tail position, sloped HOST_AREA_COMPUTED and ceiling LevelId need an owner session; the owner -Catalogue steps exist (group suelos, P9-13) but have not been run.",
+      "scope": "P9-10: floor.create optional height_offset_mm and slope {tail, head, slope_deg} (measured on the created top face, a wrong reading rolls back; requests without them keep their hash and readback); query.ceiling_types and ceiling.create with height offset, copies guard, readback, batch step and MCP tools. Rules unit-tested; executor compiled. CI 48418790588. P9-13: a raised flat floor is measured on its top face (0.1 mm) and rolls back on a mismatch; a slope arrow over 9144000 mm is refused before the pipe; -Catalogue group suelos (4 steps, 126 in the headless run) unit-tested on the fake pipe. CI 48445884367."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
