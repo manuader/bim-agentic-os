@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -390,7 +390,7 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
@@ -743,6 +743,31 @@ foreach ($case in @(@{ Fault = 'PdfDirtiesDocument'; Reason = '*transaction_fail
     Assert ((@($p912Dirty.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',') -eq 'c-pdf-clean' -and [string](Get-StepField $p912Dirty 'c-pdf-clean' 'reason') -like $case.Reason) "P9-12 $($case.Fault) fails exactly c-pdf-clean: $(Get-FailedSteps $p912Dirty)"
 }
 
+# --- P9-14: elevation views (alzados, after pdf) ---
+$p914Keys = @('a-types', 'a-four', 'a-one', 'a-name-taken', 'a-side-repeated')
+$p914Order = (@($full.steps | Where-Object { $_.group -eq 'alzados' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p914Order -eq ($p914Keys -join ',')) "P9-14: group alzados steps in order: got '$p914Order'"
+foreach ($key in $p914Keys) { Assert ((Get-StepField $full $key 'passed') -eq $true) "P9-14 step $key must pass in the clean run: $(Get-StepField $full $key 'reason')" }
+foreach ($pair in @(@('a-name-taken', 'args.sides[1].name'), @('a-side-repeated', 'args.sides[1].looking'))) { Assert ([string](Get-CataloguePath (Get-StepField $full $pair[0] 'response') 'code') -eq 'args_invalid' -and [string](Get-CataloguePath (Get-StepField $full $pair[0] 'response') 'field') -eq $pair[1]) "P9-14 $($pair[0]) is refused args_invalid at $($pair[1])" }
+Assert ((@(Get-RequestValue $full 'a-four' 'args.sides' | ForEach-Object { $_.looking } | Sort-Object) -join ',') -eq 'east,north,south,west' -and @(Get-RequestValue $full 'a-one' 'args.sides').Count -eq 1 -and $null -eq (Get-RequestValue $full 'a-one' 'args.scale') -and $null -eq (Get-RequestValue $full 'a-one' 'args.type')) 'P9-14: one marker opens the four sides, the other one side with every default'
+$p914A = @(Get-RequestValue $full 'a-four' 'args.point'); $p914B = @(Get-RequestValue $full 'a-one' 'args.point')
+Assert ($p914A.Count -eq 2 -and [Math]::Abs($p914A[0] - $p914B[0]) -gt $script:CatalogueMarkerToleranceMm -and [Math]::Abs($p914A[1] - $p914B[1]) -gt $script:CatalogueMarkerToleranceMm -and $p914A[0] - $script:CatalogueMarkerToleranceMm -gt 94000) 'P9-14: the two markers are farther apart than the position tolerance and clear of the other groups'
+# One wrong effect per check; a-name-taken needs the view a-four made, so it is not sent when a-four fails.
+foreach ($case in @(
+        @{ Fault = 'ElevationSidesSwapped'; Steps = 'a-four,a-name-taken'; First = 'a-four'; Reason = '*south: dirección de vista*north: dirección de vista*' },
+        @{ Fault = 'ElevationSideMismatch'; Steps = 'a-four,a-one,a-name-taken'; First = 'a-one'; Reason = '*elevation_side_mismatch*looks west, not east*' },
+        @{ Fault = 'ElevationMarkerFixed'; Steps = 'a-one'; First = 'a-one'; Reason = '*posición del marcador*106000*100100*' },
+        @{ Fault = 'ElevationScaleIgnored'; Steps = 'a-four,a-name-taken'; First = 'a-four'; Reason = '*escala*50*se observó 100*' },
+        @{ Fault = 'ElevationNamesIgnored'; Steps = 'a-four,a-name-taken'; First = 'a-four'; Reason = '*nombre*alzado south*' },
+        @{ Fault = 'ElevationTypeOff'; Steps = 'a-four,a-one,a-name-taken'; First = 'a-one'; Reason = '*tipo de alzado*' })) {
+    $p914Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p914Failed = (@($p914Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p914Failed -eq $case.Steps -and [string](Get-StepField $p914Off $case.First 'reason') -like $case.Reason) "P9-14 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p914Off)"
+}
+# No elevation view type in the template: the steps that need it are blocked, not failed.
+$p914None = (Invoke-FakeSequence @{ NoElevationTypes = $true } -All).Result
+Assert ($p914None.overall.failed -eq 0 -and (@($p914None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'a-types,a-four,a-one,a-name-taken') "P9-14: a template without an elevation type blocks four steps: $(Get-FailedSteps $p914None)"
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -959,7 +984,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },

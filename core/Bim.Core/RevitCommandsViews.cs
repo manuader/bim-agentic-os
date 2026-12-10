@@ -103,14 +103,7 @@ public static partial class RevitCommandCatalogue
     {
         string? Optional(string name) => args.TryGetProperty(name, out var value) ? value.GetString() : null;
         var name = Optional("name");
-        if (name is not null)
-        {
-            var at = name.IndexOfAny(RevitViewRules.ForbiddenNameCharacters.ToCharArray());
-            if (at >= 0)
-                throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.name", "Revit view names cannot contain '" + name[at] + "' (none of " + RevitViewRules.ForbiddenNameCharacters + ")");
-            if (name.Trim().Length == 0 || name.Trim().Length != name.Length)
-                throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.name", "view name must not be blank or start or end with white space");
-        }
+        if (name is not null) CheckViewName(name, "args.name");
         var template = Optional("view_template");
         int? scale = null;
         if (args.TryGetProperty("scale", out var scaleElement))
@@ -122,6 +115,15 @@ public static partial class RevitCommandCatalogue
             scale = denominator;
         }
         return new ViewOptions(Optional("type"), name, template, scale);
+    }
+
+    static void CheckViewName(string name, string field)
+    {
+        var at = name.IndexOfAny(RevitViewRules.ForbiddenNameCharacters.ToCharArray());
+        if (at >= 0)
+            throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "Revit view names cannot contain '" + name[at] + "' (none of " + RevitViewRules.ForbiddenNameCharacters + ")");
+        if (name.Trim().Length == 0 || name.Trim().Length != name.Length)
+            throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "view name must not be blank or start or end with white space");
     }
 
     static RevitCommandArgs BindViewPlan(JsonElement args) =>

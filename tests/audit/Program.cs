@@ -119,6 +119,8 @@ try
     // P9-11: room_separator.create and shaft.create only add elements: additive writes, copies only.
     foreach (var command in new[] { "room_separator.create", "shaft.create" })
         Check(RevitCommandCatalogue.Find(command) is { Writes: true } && PermissionPolicy.RequiredLevel(command, FixturePath, copies) == PermissionLevel.WriteCopies && PermissionPolicy.RequiredLevel(command, RealPath, copies) == PermissionLevel.WriteRealProject && !RevitCommandCatalogue.IsDestructive(command), command + " is an additive write: write-copies on a copy, write-real-project on a real project");
+    // P9-14: view.create_elevation only adds a marker and its views.
+    Check(RevitCommandCatalogue.Find("view.create_elevation") is { Writes: true } && PermissionPolicy.RequiredLevel("view.create_elevation", FixturePath, copies) == PermissionLevel.WriteCopies && PermissionPolicy.RequiredLevel("view.create_elevation", RealPath, copies) == PermissionLevel.WriteRealProject && !RevitCommandCatalogue.IsDestructive("view.create_elevation"), "view.create_elevation is an additive write: write-copies on a copy, write-real-project on a real project");
     // P9-12: view.export_pdf is read anywhere: it writes a PDF under .bim/exports, never the model.
     Check(RevitCommandCatalogue.Find("view.export_pdf") is { Writes: false } && PermissionPolicy.RequiredLevel("view.export_pdf", FixturePath, copies) == PermissionLevel.Read && PermissionPolicy.RequiredLevel("view.export_pdf", RealPath, copies) == PermissionLevel.Read && !RevitCommandCatalogue.IsDestructive("view.export_pdf"), "view.export_pdf requires read on a copy and on a real project");
     // chat-materials-types: query.fill_patterns is read anywhere; the material and type writes need copies, and

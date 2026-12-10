@@ -30,8 +30,7 @@ internal static partial class CommandExecutor
     {
         var level = ResolveLevel(d, args.Level, "args.level");
         var elevation = Mm(level.ProjectElevation);
-        var views = new FilteredElementCollector(d).OfClass(typeof(ViewPlan)).Cast<ViewPlan>().ToArray();
-        var view = views[CommandRulesSeparatorShaft.PickPlan(views.Select(plan => new PlanViewCandidate(plan.UniqueId, plan.Name, plan.ViewType.ToString(), plan.IsTemplate, plan.GenLevel?.UniqueId)).ToArray(), level.UniqueId)];
+        var view = LevelFloorPlan(d, level);
         var curves = new CurveArray();
         for (var i = 0; i + 1 < args.Points.Count; i++) curves.Append(Line.CreateBound(At(args.Points[i], level.ProjectElevation), At(args.Points[i + 1], level.ProjectElevation)));
         if (args.Closed) curves.Append(Line.CreateBound(At(args.Points[^1], level.ProjectElevation), At(args.Points[0], level.ProjectElevation)));

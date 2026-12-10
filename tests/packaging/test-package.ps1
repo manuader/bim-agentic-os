@@ -2170,7 +2170,7 @@ try {
                 $p737RankedSha256 = 'eb8720c1a98a749048df6ac69f1794b965e833efc963eb9ddfe58db0ae886f4e'
                 $p737RankedLength = 92013
                 # The full tools/list name catalogue of the packaged server, in listed order: the 17 core tools, then one revit_<command>
-                # per RevitCommandCatalogue entry (84 names; the P9-10 ceiling commands, the P9-11 separator and shaft commands and the P9-12 PDF export precede command.batch).
+                # per RevitCommandCatalogue entry (85 names; the P9-10 ceiling commands, the P9-11 separator and shaft commands, the P9-12 PDF export and the P9-14 elevation views precede command.batch).
                 $p733Catalogue = [string[]]@(
                     'diff', 'validate', 'room', 'plan', 'mirror_drift', 'mirror_drift_select',
                     'mirror_drift_adopt', 'skills_lock_verify', 'audit_verify', 'diff_intent', 'generate_typology', 'doc_update',
@@ -2185,7 +2185,7 @@ try {
                     'revit_toposolid_create_subdivision', 'revit_wall_set_profile', 'revit_query_fill_patterns', 'revit_material_create', 'revit_material_set', 'revit_wall_type_create',
                     'revit_floor_type_create', 'revit_element_change_type', 'revit_view_export_image', 'revit_document_save', 'revit_document_save_copy', 'revit_document_save_as',
                     'revit_roof_create_extrusion', 'revit_direct_shape_create', 'revit_element_move', 'revit_element_copy', 'revit_element_rotate', 'revit_element_mirror',
-                    'revit_query_ceiling_types', 'revit_ceiling_create', 'revit_room_separator_create', 'revit_shaft_create', 'revit_view_export_pdf', 'revit_command_batch'
+                    'revit_query_ceiling_types', 'revit_ceiling_create', 'revit_room_separator_create', 'revit_shaft_create', 'revit_view_export_pdf', 'revit_view_create_elevation', 'revit_command_batch'
                 )
                 $p733Prototypes = '{"typology":3,"lot":{"width_m":3,"depth_m":3},"alternatives":2,"seed":0,"pack":"' + $p733Caba + '"}'
                 $p733PrototypesPath = Join-Path $p733Io 'prototypes.json'

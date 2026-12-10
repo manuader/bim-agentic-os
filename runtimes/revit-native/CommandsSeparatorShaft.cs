@@ -21,13 +21,13 @@ public static class CommandRulesSeparatorShaft
     public const string SeparatorCategory = "OST_RoomSeparationLines";
     public const string ShaftCategory = "OST_ShaftOpening";
 
-    // NewRoomBoundaryLines needs a view: the level's floor plan, the first by name so a retry picks the same one. Revit
-    // gives the new lines that view's phase.
+    // NewRoomBoundaryLines (and an elevation marker, P9-14) needs a view: the level's floor plan, the first by name so a
+    // retry picks the same one. Revit gives new separation lines that view's phase.
     public static int PickPlan(IReadOnlyList<PlanViewCandidate> views, string levelUid)
     {
         var plans = Enumerable.Range(0, views.Count).Where(i => views[i] is { ViewType: "FloorPlan", IsTemplate: false } && views[i].LevelUid == levelUid)
             .OrderBy(i => views[i].Name, StringComparer.Ordinal).ThenBy(i => views[i].UniqueId, StringComparer.Ordinal).ToArray();
-        return plans.Length > 0 ? plans[0] : throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.level", "this level has no floor plan view to draw room separators in; create one with view.create_plan");
+        return plans.Length > 0 ? plans[0] : throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.level", "this level has no floor plan view; create one with view.create_plan");
     }
 
     // After level resolution (two references may name one level). Elevations are project elevations in millimetres.
