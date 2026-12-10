@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -1861,6 +1861,73 @@ function Get-CataloguePdfSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-14: view.create_elevation: a marker with its four sides, then another marker elsewhere with one side, so neither a
+# fixed position nor a fixed direction in the readback can pass both. Plan points clear of every other group. ---
+# Where View.ViewDirection points (toward the viewer) for a view that looks to each side.
+$script:CatalogueElevationDirections = @{ north = @(0, -1, 0); east = @(-1, 0, 0); south = @(0, 1, 0); west = @(1, 0, 0) }
+# Revit may report the marker only by its symbol's box in the plan, whose centre is not exactly the point: 25 mm of paper
+# at 1:100. The two markers are farther apart than this on both axes.
+$script:CatalogueMarkerToleranceMm = 2500
+
+function Get-CatalogueElevationTypes($Response) { return , @(Get-CatalogueArray $Response 'readback.view_family_types' | ForEach-Object { $_ } | Where-Object { (Get-CatalogueMember $_ 'view_family') -ceq 'Elevation' } | ForEach-Object { [string](Get-CatalogueMember $_ 'unique_id') }) }
+
+function Select-CatalogueElevationType($Response) {
+    $types = Get-CatalogueElevationTypes $Response
+    if (!$types.Count) { throw (New-CatalogueBlocked 'un tipo de vista de alzado') }
+    return $types[0]
+}
+
+# $Looking: the sides requested, in order. $Names: their names in the same order ('' when Revit names the view).
+function Test-CatalogueElevation($Response, [string[]]$Looking, [string[]]$Names, [double[]]$Point, [int]$Scale, [string[]]$Types) {
+    $elevation = Get-CataloguePath $Response 'readback.elevation'
+    $marker = Get-CatalogueMember $elevation 'marker'
+    $views = Get-CatalogueList $elevation 'views'
+    $created = Get-CatalogueList $Response 'created'
+    $read = (@($views | ForEach-Object { [string](Get-CatalogueMember $_ 'unique_id') }) + @([string](Get-CatalogueMember $marker 'unique_id'))) -join ','
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueCondition 'vistas' $Looking.Count $views.Count ($views.Count -eq $Looking.Count)))
+    $reasons.Add((Test-CatalogueSame 'elementos creados = las vistas y el marcador' $read ($created -join ',')))
+    $reasons.Add((Test-CatalogueSame 'nivel' $picked['level'] (Get-CatalogueMember $elevation 'level_unique_id')))
+    $reasons.Add((Test-CataloguePoint 'posición del marcador (mm)' $Point (Get-CatalogueMember $marker 'point') $script:CatalogueMarkerToleranceMm))
+    for ($i = 0; $i -lt $Looking.Count; $i++) {
+        $view = Get-CatalogueFirst $views $i
+        $side = $Looking[$i]
+        $reasons.Add((Test-CatalogueSame "${side}: tipo de vista" 'Elevation' (Get-CatalogueMember $view 'view_type')))
+        $reasons.Add((Test-CatalogueContains "${side}: tipo de alzado" (Get-CatalogueMember $view 'type_unique_id') $Types))
+        $reasons.Add((Test-CataloguePoint "${side}: dirección de vista (hacia el observador)" $script:CatalogueElevationDirections[$side] (Get-CatalogueMember $view 'view_direction') 0.000001))
+        if ($Names[$i]) { $reasons.Add((Test-CatalogueSame "${side}: nombre" $Names[$i] (Get-CatalogueMember $view 'name'))) }
+        $reasons.Add((Test-CatalogueSame "${side}: escala 1:N" $Scale (Get-CatalogueMember $view 'scale')))
+    }
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+function Get-CatalogueElevationSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'a-types'; Es = 'Consultar tipos de vista: debe haber uno de alzado'; Command = 'query.view_family_types'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{} }
+        Check = {
+            param($r)
+            $picked['elevation_type'] = Guard @('elevation_type') { Select-CatalogueElevationType $r }
+            Test-CatalogueCondition 'tipos de vista de alzado' '>= 1' (Get-CatalogueElevationTypes $r).Count $true
+        } })
+    $steps.Add(@{ Key = 'a-four'; Es = 'Marcador de alzado en (100000,1500) con sus cuatro lados, con nombre y escala 1:50'; Command = 'view.create_elevation'; Expect = @{ Status = 'succeeded'; Created = 5 }
+        Build = {
+            Need 'level', 'elevation_type'
+            [ordered]@{ level = $picked['level']; point = @(100000, 1500); sides = @('south', 'west', 'north', 'east' | ForEach-Object { [ordered]@{ looking = $_; name = (Get-CatalogueViewName "alzado $_") } }); type = $picked['elevation_type']; scale = 50 }
+        }
+        Check = { param($r) $looking = 'south', 'west', 'north', 'east'; Test-CatalogueElevation $r $looking @($looking | ForEach-Object { Get-CatalogueViewName "alzado $_" }) @(100000, 1500) 50 @($picked['elevation_type']) } })
+    $steps.Add(@{ Key = 'a-one'; Es = 'Otro marcador en (106000,6500) que solo mira al este, sin tipo, nombre ni escala (1:100)'; Command = 'view.create_elevation'; Expect = @{ Status = 'succeeded'; Created = 2 }
+        Build = { Need 'level', 'elevation_type'; [ordered]@{ level = $picked['level']; point = @(106000, 6500); sides = @(, [ordered]@{ looking = 'east' }) } }
+        Check = { param($r) Test-CatalogueElevation $r @('east') @('') @(106000, 6500) 100 (Get-CatalogueElevationTypes (Response 'a-types')) } })
+    $steps.Add(@{ Key = 'a-name-taken'; Es = 'Alzado con un nombre ya usado, en mayúsculas: Revit debe rechazarlo sin crear nada'; Command = 'view.create_elevation'; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { $null = Created 'a-four'; [ordered]@{ level = $picked['level']; point = @(100000, 6500); sides = @([ordered]@{ looking = 'north' }, [ordered]@{ looking = 'south'; name = (Get-CatalogueViewName 'alzado south').ToUpperInvariant() }) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.sides[1].name' '*already exists*' } })
+    $steps.Add(@{ Key = 'a-side-repeated'; Es = 'Pedido inválido: el mismo lado dos veces; debe rechazarse sin tocar Revit'; Command = 'view.create_elevation'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { Need 'level'; [ordered]@{ level = $picked['level']; point = @(100000, 6500); sides = @([ordered]@{ looking = 'north' }, [ordered]@{ looking = 'north' }) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.sides[1].looking' '*given twice*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2291,6 +2358,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'suelos'; Es = 'Suelos elevados e inclinados y cielorrasos (P9-10)'; Steps = (Get-CatalogueFloorPlacementSteps) })
         $groups.Add(@{ Key = 'recintos'; Es = 'Separadores de habitación y huecos de shaft (P9-11)'; Steps = (Get-CatalogueSeparatorShaftSteps) })
         $groups.Add(@{ Key = 'pdf'; Es = 'Láminas y vistas a un solo PDF en .bim/exports (P9-12)'; Steps = (Get-CataloguePdfSteps) })
+        $groups.Add(@{ Key = 'alzados'; Es = 'Alzados (P9-14): marcador con cuatro lados y marcador con uno, nombre repetido y lado repetido'; Steps = (Get-CatalogueElevationSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

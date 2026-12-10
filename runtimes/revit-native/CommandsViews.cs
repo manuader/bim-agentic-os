@@ -35,6 +35,7 @@ public static class CommandRulesViews
         "floor_plan" => "FloorPlan",
         "ceiling_plan" => "CeilingPlan",
         "section" => "Section",
+        "elevation" => "Elevation",
         "three_d" => "ThreeDimensional",
         _ => throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.family", "unknown view family " + family),
     };
@@ -45,6 +46,7 @@ public static class CommandRulesViews
         "floor_plan" => "FloorPlan",
         "ceiling_plan" => "CeilingPlan",
         "section" => "Section",
+        "elevation" => "Elevation",
         "three_d" => "ThreeD",
         _ => throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.family", "unknown view family " + family),
     };
@@ -77,9 +79,9 @@ public static class CommandRulesViews
 
     // Names of existing views of the same ViewType and of every view template. Revit refuses a duplicate; the check is
     // case-insensitive (stricter than any Revit rule) so a collision fails closed here instead of as a Revit throw.
-    public static void CheckNameFree(string? name, IEnumerable<string> existing)
+    public static void CheckNameFree(string? name, IEnumerable<string> existing, string field = "args.name")
     {
-        if (name is not null && existing.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.name", "a view or view template named '" + name + "' (ignoring case) already exists");
+        if (name is not null && existing.Contains(name, StringComparer.OrdinalIgnoreCase)) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "a view or view template named '" + name + "' (ignoring case) already exists");
     }
 
     // A view family type with a default template (ViewFamilyType.DefaultTemplateId) applies it to new views, and the
@@ -163,8 +165,8 @@ public static class CommandReadbackViews
     public const double DirectionTolerance = 1e-6;
 
     static string F(double value) => value.ToString("R", CultureInfo.InvariantCulture);
-    static string F(Vec3 v) => "(" + F(v.X) + ", " + F(v.Y) + ", " + F(v.Z) + ")";
-    static bool SameDirection(Vec3 a, Vec3 b) => Math.Abs(a.X - b.X) <= DirectionTolerance && Math.Abs(a.Y - b.Y) <= DirectionTolerance && Math.Abs(a.Z - b.Z) <= DirectionTolerance;
+    internal static string F(Vec3 v) => "(" + F(v.X) + ", " + F(v.Y) + ", " + F(v.Z) + ")";
+    internal static bool SameDirection(Vec3 a, Vec3 b) => Math.Abs(a.X - b.X) <= DirectionTolerance && Math.Abs(a.Y - b.Y) <= DirectionTolerance && Math.Abs(a.Z - b.Z) <= DirectionTolerance;
     static bool Near(double a, double b) => CommandGeometry.Near(a, b);
     static bool Near(Vec3 a, Vec3 b) => Near(a.X, b.X) && Near(a.Y, b.Y) && Near(a.Z, b.Z);
     static double Dot(Vec3 a, Vec3 b) => a.X * b.X + a.Y * b.Y + a.Z * b.Z;
@@ -237,13 +239,13 @@ public static class CommandReadbackViews
         return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
-    static void Text(Utf8JsonWriter writer, string name, string? value)
+    internal static void Text(Utf8JsonWriter writer, string name, string? value)
     {
         if (value is null) writer.WriteNull(name);
         else writer.WriteString(name, value);
     }
 
-    static void Vector(Utf8JsonWriter writer, string name, Vec3? value)
+    internal static void Vector(Utf8JsonWriter writer, string name, Vec3? value)
     {
         if (value is null) { writer.WriteNull(name); return; }
         writer.WriteStartArray(name);
@@ -286,7 +288,7 @@ public static class CommandReadbackViews
         writer.WriteEndObject();
     });
 
-    static void ViewMembers(Utf8JsonWriter writer, ObservedView view)
+    internal static void ViewMembers(Utf8JsonWriter writer, ObservedView view)
     {
         writer.WriteString("unique_id", view.UniqueId);
         writer.WriteString("name", view.Name);

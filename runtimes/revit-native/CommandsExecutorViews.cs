@@ -11,7 +11,7 @@ namespace Bim.Revit;
 //
 // Revit 2025 API used (https://www.revitapidocs.com/2025/):
 //   ViewFamilyType.ViewFamily / DefaultTemplateId, Document.GetDefaultElementTypeId(ElementTypeGroup.ViewTypeFloorPlan / ViewTypeCeilingPlan /
-//     ViewTypeSection / ViewType3D), View.IsTemplate / ViewType / Name / Scale / ViewTemplateId / IsValidViewTemplate
+//     ViewTypeSection / ViewTypeElevation / ViewType3D), View.IsTemplate / ViewType / Name / Scale / ViewTemplateId / IsValidViewTemplate
 //   ViewPlan.Create(Document, ElementId viewFamilyTypeId, ElementId levelId), ViewPlan.GenLevel
 //   ViewSection.CreateSection(Document, ElementId viewFamilyTypeId, BoundingBoxXYZ sectionBox), View.RightDirection /
 //     UpDirection / ViewDirection / Origin / CropBox / CropBoxActive, BuiltInParameter.VIEWER_BOUND_OFFSET_FAR
@@ -37,6 +37,7 @@ internal static partial class CommandExecutor
         "floor_plan" => ElementTypeGroup.ViewTypeFloorPlan,
         "ceiling_plan" => ElementTypeGroup.ViewTypeCeilingPlan,
         "section" => ElementTypeGroup.ViewTypeSection,
+        "elevation" => ElementTypeGroup.ViewTypeElevation,
         _ => ElementTypeGroup.ViewType3D,
     };
 
@@ -56,7 +57,7 @@ internal static partial class CommandExecutor
 
     static string ViewFamilyTypesQuery(Document d, string? family)
     {
-        var defaults = new HashSet<string>(RevitViewRules.Families.Select(name => DefaultTypeUid(d, name)).OfType<string>(), StringComparer.OrdinalIgnoreCase);
+        var defaults = new HashSet<string>(RevitViewRules.Families.Append("elevation").Select(name => DefaultTypeUid(d, name)).OfType<string>(), StringComparer.OrdinalIgnoreCase);
         var wanted = family is null ? null : CommandRulesViews.ViewFamily(family);
         return CommandReadbackViews.ViewFamilyTypesJson(ViewFamilyTypes(d)
             .Where(type => wanted is null || type.ViewFamily.ToString() == wanted)
@@ -79,9 +80,12 @@ internal static partial class CommandExecutor
             CommandRulesViews.CheckTemplate(template.ViewType.ToString(), viewType);
         }
         CommandRulesViews.CheckScaleAllowed(type.DefaultTemplateId != ElementId.InvalidElementId && d.GetElement(type.DefaultTemplateId) is View, options.Scale);
-        CommandRulesViews.CheckNameFree(options.Name, AllViews(d).Where(view => view.IsTemplate || view.ViewType.ToString() == viewType).Select(view => view.Name));
+        CommandRulesViews.CheckNameFree(options.Name, TakenViewNames(d, viewType));
         return new ViewSetup(type, template, viewType);
     }
+
+    // Names a new view of that Revit ViewType cannot take.
+    static string[] TakenViewNames(Document d, string viewType) => AllViews(d).Where(view => view.IsTemplate || view.ViewType.ToString() == viewType).Select(view => view.Name).ToArray();
 
     // Name, template or scale, inside the write transaction.
     static void ApplyOptions(View view, ViewSetup setup, ViewOptions options)
