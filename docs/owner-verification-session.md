@@ -27,7 +27,7 @@ line, because it is not a catalogue command). Do not touch the child Revit until
 The last lines are:
 
 ```
->>> Ejecución 1: Catálogo: 17/17 pasos OK; grupos: v2 6/6, vistas 5/5, snapshot 2/2, consultas 7/7, estructura 12/12, documentacion 35/35, diario 6/6, formas 3/3, extrusion 5/5, suelos 4/4, transformar 9/9, copia 10/10, modificar 12/12; total 133/133; resultado: TODO OK
+>>> Ejecución 1: Catálogo: 17/17 pasos OK; grupos: v2 6/6, vistas 5/5, snapshot 2/2, consultas 7/7, estructura 12/12, documentacion 28/28, diario 6/6, formas 3/3, extrusion 5/5, suelos 4/4, transformar 9/9, copia 10/10, modificar 12/12; total 126/126; resultado: TODO OK
 >>> Sesión terminada. Catálogo: 17/17 pasos OK; grupos: ...; resultado: TODO OK
 ```
 
