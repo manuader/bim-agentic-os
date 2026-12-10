@@ -48,7 +48,8 @@ internal static class PolylineTests
         ("reader JSON", DxfJson.Serialize),
         ("elevations", d => Elevations(d.Entities) + "/" + string.Join("/", d.Blocks.Select(b => Elevations(b.Entities)))),
         ("exploded JSON", d => { var x = d.Explode(); return DxfJson.Serialize(d with { Entities = x.Entities, Warnings = x.Warnings }); }),
-        ("cad-draft", d => JsonSerializer.Serialize(CadToBimIr.FromDxf(d, new CadToBimIrOptions(Guid.Parse("6f0c6a52-4d3b-4a8e-9b51-2f6f9d0e7a11")) { WallsFromUnmatchedBlocks = true }))),
+        // A drawing without units (blocks.dxf) is drafted at 1 mm per unit, so no output is an error.
+        ("cad-draft", d => JsonSerializer.Serialize(CadToBimIr.FromDxf(d, new CadToBimIrOptions(Guid.Parse("6f0c6a52-4d3b-4a8e-9b51-2f6f9d0e7a11")) { WallsFromUnmatchedBlocks = true, MillimetresPerUnit = d.MetresPerUnit is null ? 1 : null }))),
         ("cad-brief", d => JsonSerializer.Serialize(BriefExtract.FromDxf(d, new BriefExtractOptions { IncludeBlockRegions = true }))),
     };
 

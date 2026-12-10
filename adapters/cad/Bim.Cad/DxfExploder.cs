@@ -9,7 +9,8 @@ namespace Bim.Cad;
 // blocks and block cycles are skipped with warnings; nesting deeper than MaxDepth or more than MaxEntities output
 // entities raise explode-limit. Every visited entity or INSERT and every warning also counts against MaxWork, so
 // exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks. P6-96:
-// so do the vertices of every classic POLYLINE (VERTEX entities in the file; LWPOLYLINE vertices are not charged).
+// so do the vertices of every classic POLYLINE placed by an INSERT (VERTEX entities in the file; a model-space POLYLINE,
+// which is not placed, and LWPOLYLINE vertices are not charged).
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -72,7 +73,7 @@ public static class DxfExploder
         {
             var source = entity.Provenance;
             Spend(source.Line);
-            if (entity is DxfPolyline { Provenance.EntityType: "POLYLINE" } classic) Spend(source.Line, classic.Vertices.Count);
+            if (depth > 0 && entity is DxfPolyline { Provenance.EntityType: "POLYLINE" } classic) Spend(source.Line, classic.Vertices.Count);
             var layer = inheritedLayer is not null && source.Layer == "0" ? inheritedLayer : source.Layer;
             var paper = source.PaperSpace || inheritedPaper;
             var invisible = source.Invisible || inheritedInvisible;

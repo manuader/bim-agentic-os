@@ -217,7 +217,7 @@ public sealed record DxfDrawing(
 }
 
 // MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
-// every emitted classic POLYLINE (each a VERTEX entity in the file) all count.
+// every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.
