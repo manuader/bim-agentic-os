@@ -59,6 +59,8 @@ TOLERANCE = 1e-6
 # Solids given by their faces, and how many face corners one of them may have (a box cut into triangles has 36).
 MESHES = ('IfcFacetedBrep', 'IfcPolygonalFaceSet', 'IfcTriangulatedFaceSet')
 MAX_MESH_CORNERS = 1024
+# How many entries its point list and its PnIndex may have: several solids may share one list.
+MAX_MESH_POINTS = 8192
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
 DECIMALS = 9
@@ -170,7 +172,7 @@ class Reader:
     def __init__(self, f):
         self.f = f
         self.notes = []  # (reason, detail) approximations recorded while reading the current element
-        self.lists = {}  # (entity id, attribute) -> mesh lists already read: many solids may share a long one
+        self.too_long = set()  # (entity id, attribute) of mesh lists over their limit, not to convert them again
         self.divisor, self.factor = _length_unit(f)
 
     def m(self, value):
@@ -334,7 +336,9 @@ class Reader:
         else:
             # A mesh has no profile to give its direction: its length runs towards +x of the mesh coordinates, or
             # towards +y (then +z) when it is square to x. Never by the order of vertices or faces.
-            along = next((d for d in (_dot(u, axis) for axis in frame[:3]) if abs(d) > 1e-6), 1.0)
+            # Square to x is as exact as the points are: both ends of the length may be off by TOLERANCE.
+            noise = 2 * TOLERANCE / size[0]
+            along = next((d for d in (_dot(u, axis) for axis in frame[:3]) if abs(d) > noise), 1.0)
             if along < 0:
                 u = (-u[0], -u[1], 0.0)
             return dict(x=u, y=(-u[1], u[0], 0.0), origin=(centre[0], centre[1], centre[2] - size[2] / 2), xdim=size[0], ydim=size[1], depth=size[2], sweep=None)
@@ -344,21 +348,18 @@ class Reader:
         """(world points, faces as lists of point indices) of one of MESHES, at most MAX_MESH_CORNERS corners.
         Points within TOLERANCE are one. The Closed flag, the IfcClosedShell class and the sense of the faces (with
         IfcFaceBound.Orientation) are not relied upon: `_upright_box` takes closedness and sense from the faces."""
-        def read(entity, name):
-            key = entity.id(), name
-            if key not in self.lists:
-                self.lists[key] = getattr(entity, name)
-            return self.lists[key]
-
         def refuse(detail):
             raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
 
-        kind = item.is_a()
-        if kind == 'IfcFacetedBrep':
-            faces = read(item.Outer, 'CfsFaces')
-        else:
-            faces = read(item, 'Faces' if kind == 'IfcPolygonalFaceSet' else 'CoordIndex')
-            coordinates, indirect = read(item.Coordinates, 'CoordList'), read(item, 'PnIndex')
+        def read(entity, name, limit=MAX_MESH_CORNERS, said=f'{MAX_MESH_CORNERS} face corners'):
+            """A list attribute of at most `limit` entries. IfcOpenShell converts a list whole to tell its length, so
+            one that is too long is converted once for the whole file; no list is kept."""
+            if (entity.id(), name) not in self.too_long:
+                values = getattr(entity, name)
+                if values is None or len(values) <= limit:
+                    return values
+                self.too_long.add((entity.id(), name))
+            refuse(f'it is too large; at most {said} are read')
 
         def corners_of(face):
             if kind == 'IfcTriangulatedFaceSet':
@@ -372,6 +373,18 @@ class Reader:
 
         def entry(values, index, name):
             return values[index - 1] if 1 <= index <= len(values) else refuse(f'index {index} is outside its {name} (1 to {len(values)})')
+
+        # Faces first: no coordinate is converted for a mesh that has too many of them.
+        kind, loops, count = item.is_a(), [], 0
+        source, name = (item.Outer, 'CfsFaces') if kind == 'IfcFacetedBrep' else (item, 'Faces' if kind == 'IfcPolygonalFaceSet' else 'CoordIndex')
+        for face in read(source, name, MAX_MESH_CORNERS // 3):
+            loops.append(corners_of(face))
+            count += len(loops[-1])
+            if count > MAX_MESH_CORNERS:
+                refuse(f'it is too large; at most {MAX_MESH_CORNERS} face corners are read')
+        if kind != 'IfcFacetedBrep':
+            indirect = read(item, 'PnIndex', MAX_MESH_POINTS, f'{MAX_MESH_POINTS} PnIndex entries')
+            coordinates = read(item.Coordinates, 'CoordList', MAX_MESH_POINTS, f'{MAX_MESH_POINTS} points in its list')
 
         points, cells, known, cell = [], {}, {}, 4 * TOLERANCE
 
@@ -396,18 +409,7 @@ class Reader:
                 known[key] = weld(_apply(frame, local))
             return known[key]
 
-        loops, count = [], 3 * len(faces)
-        if count <= MAX_MESH_CORNERS:
-            count = 0
-            for face in faces:
-                corners = corners_of(face)
-                count += len(corners)
-                if count > MAX_MESH_CORNERS:
-                    break
-                loops.append([vertex(c) for c in corners])
-        if count > MAX_MESH_CORNERS:
-            refuse(f'it is too large; at most {MAX_MESH_CORNERS} face corners are read')
-        return points, loops
+        return points, [[vertex(c) for c in corners] for corners in loops]
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
