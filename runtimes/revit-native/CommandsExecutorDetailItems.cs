@@ -47,7 +47,7 @@ internal static partial class CommandExecutor
         var point = CommandRulesDetailItems.OnPlane(frame, args.Point, "args.point");
         var type = DetailType<TextNoteType>(d, args.Type, ElementTypeGroup.TextNoteType, "text type");
         TextNote? note = null;
-        ObservedTextNote Observe(TextNote created) => new(created.UniqueId, UniqueIdOf(d, created.OwnerViewId), UniqueIdOf(d, created.GetTypeId()), created.Text, Position(created.Coord));
+        ObservedTextNote Observe(TextNote created) => new(created.UniqueId, UniqueIdOf(d, created.OwnerViewId), UniqueIdOf(d, created.GetTypeId()), created.Text, Position(created.Coord), created.HorizontalAlignment.ToString(), created.VerticalAlignment.ToString());
         return new WritePlan(
             () => note = TextNote.Create(d, view.Id, At(point), args.Text, type.Id),
             () => note is { IsValidObject: true } created ? CommandReadbackDetailItems.Text(view.UniqueId, type.UniqueId, args.Text, frame, point, Observe(created)) : "the text note no longer exists",

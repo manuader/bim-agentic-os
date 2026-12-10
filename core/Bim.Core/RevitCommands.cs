@@ -29,6 +29,8 @@ public static class RevitCommandCodes
     public const string BoundaryEdgeTooShort = "boundary_edge_too_short";
     public const string BoundaryZeroArea = "boundary_zero_area";
     public const string BoundarySelfIntersecting = "boundary_self_intersecting";
+    // P9-16 filled_region.create: a vertex on the line through its two neighbours (Revit may merge the two edges).
+    public const string BoundaryCollinearVertices = "boundary_collinear_vertices";
     // Catalogue v2: a stair's base and top level must differ (the executor also requires top above base).
     public const string LevelsNotDistinct = "levels_not_distinct";
     // Copies-only guard.
@@ -72,7 +74,7 @@ public static class RevitCommandCodes
     {
         EnvelopeInvalid, ProtocolVersionUnsupported, OperationIdInvalid, DocumentPathInvalid, DocumentIdentityInvalid, CommandUnknown,
         ArgsInvalid, LengthInvalid, AngleInvalid, CurveTooShort, ArcCollinear, ArcRadiusInvalid, ArcSweepInvalid,
-        BoundaryTooFewPoints, BoundaryEdgeTooShort, BoundaryZeroArea, BoundarySelfIntersecting, LevelsNotDistinct,
+        BoundaryTooFewPoints, BoundaryEdgeTooShort, BoundaryZeroArea, BoundarySelfIntersecting, BoundaryCollinearVertices, LevelsNotDistinct,
         DocumentNotEnabled, DocumentLinkRefused, AllowlistInvalid, FamilySourceRefused, SaveCopyRefused, SaveAsRefused,
         CursorMalformed, CursorTampered, CursorStale, CursorForeignDocument, CursorFilterMismatch, ExplicitProcessPipeRequired, RequestTooLarge, PipeConnectTimeout, PipeIoError, PipeReadTimeout, NoResponse, ResponseInvalid,
         ReadTimeoutInvalid, McpOptionUnknown,

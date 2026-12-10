@@ -798,6 +798,7 @@ Assert ([double]@(Get-RequestValue $full 'n-text-section' 'args.point')[1] -ne 0
 # One wrong effect per check.
 foreach ($case in @(
         @{ Fault = 'DetailBreakLost'; Steps = 'n-text,n-text-retry'; First = 'n-text'; Reason = '*contenido*' },
+        @{ Fault = 'DetailTextNewline'; Steps = 'n-text,n-text-retry'; First = 'n-text'; Reason = '*contenido*\r*\n*' },
         @{ Fault = 'DetailViewFixed'; Steps = 'n-text-section,n-lines-section,n-region-section'; First = 'n-lines-section'; Reason = '*vista*' },
         @{ Fault = 'DetailPointNotProjected'; Steps = 'n-text-section,n-lines-section,n-region-section'; First = 'n-text-section'; Reason = '*posici*2000*' },
         @{ Fault = 'DetailLineLost'; Steps = 'n-lines,n-lines-section'; First = 'n-lines'; Reason = '*3*se observ* 2*' },

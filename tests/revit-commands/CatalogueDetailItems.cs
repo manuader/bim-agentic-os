@@ -97,6 +97,7 @@ static class CatalogueDetailItemsChecks
         }
         Check(RevitDetailItemCodes.ViewNotDetailCapable == "view_cannot_hold_detail_items" && RevitDetailItemCodes.PointNotMapped == "point_not_mapped_in_view"
             && !RevitCommandCodes.ClientSide.Contains(RevitDetailItemCodes.ViewNotDetailCapable) && !RevitCommandCodes.ClientSide.Contains(RevitDetailItemCodes.PointNotMapped), "a view without detail items and an unmapped point have codes of their own, never answered by the client");
+        Check(RevitCommandCodes.BoundaryCollinearVertices == "boundary_collinear_vertices" && RevitCommandCodes.ClientSide.Contains(RevitCommandCodes.BoundaryCollinearVertices), "a vertex on the line of its neighbours has a client-side code of its own");
     }
 
     static void TextBinding()
@@ -151,6 +152,11 @@ static class CatalogueDetailItemsChecks
         Rejects("two distinct vertices in space", Region, Fill(Points(new double[] { 0, 0, 0 }, new double[] { 2000, 0, 0 }, new double[] { 0, 0, 0 })), RevitCommandCodes.BoundaryTooFewPoints, "args.boundary");
         Rejects("a crossed outline", Region, Fill(Points(new double[] { 0, 0 }, new double[] { 2000, 2000 }, new double[] { 2000, 0 }, new double[] { 0, 2000 })), RevitCommandCodes.BoundarySelfIntersecting, "args.boundary[0]");
         Rejects("a flat outline", Region, Fill(Points(new double[] { 0, 0 }, new double[] { 1000, 0 }, new double[] { 2000, 0 })), RevitCommandCodes.BoundarySelfIntersecting, "args.boundary[0]");
+        Rejects("a vertex in the middle of an edge", Region, Fill(Points(new double[] { 0, 0 }, new double[] { 1000, 0 }, new double[] { 2000, 0 }, new double[] { 2000, 2000 }, new double[] { 0, 2000 })), RevitCommandCodes.BoundaryCollinearVertices, "args.boundary[1]");
+        Rejects("a closing vertex in the middle of an edge", Region, Fill(Points(new double[] { 0, 1000 }, new double[] { 0, 0 }, new double[] { 2000, 0 }, new double[] { 2000, 2000 }, new double[] { 0, 2000 })), RevitCommandCodes.BoundaryCollinearVertices, "args.boundary[0]");
+        Rejects("a vertex 0.4 mm off the line of its neighbours", Region, Fill(Points(new double[] { 0, 0 }, new double[] { 1000, 0.4 }, new double[] { 2000, 0 }, new double[] { 2000, 2000 }, new double[] { 0, 2000 })), RevitCommandCodes.BoundaryCollinearVertices, "args.boundary[1]");
+        Accepts<FilledRegionCreateArgs>("a vertex 0.6 mm off the line of its neighbours is accepted", Region, Fill(Points(new double[] { 0, 0 }, new double[] { 1000, 0.6 }, new double[] { 2000, 0 }, new double[] { 2000, 2000 }, new double[] { 0, 2000 })));
+        Accepts<DetailLineCreateArgs>("detail lines may have collinear points", Line, Lines(Points(new double[] { 0, 0 }, new double[] { 1000, 0 }, new double[] { 2000, 0 }, new double[] { 2000, 2000 }), true));
         Rejects("a repeated vertex", Region, Fill(Points(new double[] { 0, 0 }, new double[] { 1000, 0 }, new double[] { 1000, 0 }, new double[] { 0, 1000 })), RevitCommandCodes.BoundaryEdgeTooShort, "args.boundary[1]");
         JsonArray Ring(int count) => Points(Enumerable.Range(0, count).Select(i => new[] { 50000 * Math.Cos(2 * Math.PI * i / count), 50000 * Math.Sin(2 * Math.PI * i / count) }).ToArray());
         Check(Accepts<FilledRegionCreateArgs>("256 vertices are accepted", Region, Fill(Ring(256))) is { Boundary.Count: 256 }, "256 vertices bind");
@@ -242,6 +248,7 @@ static class CatalogueDetailItemsChecks
 
         var region = CommandRulesDetailItems.RegionOnPlane(Oblique, RegionArgs(P(1000, 0, 0), P(3000, 0, 0), P(3000, 0, 500)));
         Check(region.Count == 3 && Near(region[2], new Vec3(2000, 1000, 500)), "every vertex of the outline is moved onto the plane");
+        Refuses("an outline with a vertex on its neighbours' line only as seen in the view", () => CommandRulesDetailItems.RegionOnPlane(Section, RegionArgs(P(0, 0, 0), P(1000, 3000, 0), P(2000, 0, 0), P(2000, 0, 1000), P(0, 0, 1000))), RevitCommandCodes.BoundaryCollinearVertices, "args.boundary[1]");
         Refuses("an outline seen edge on", () => CommandRulesDetailItems.RegionOnPlane(Section, RegionArgs(P(0, 0, 0), P(1000, 0, 0), P(500, 800, 0))), RevitCommandCodes.BoundarySelfIntersecting, "args.boundary[0]");
         Refuses("an outline crossed as seen in the view", () => CommandRulesDetailItems.RegionOnPlane(Section, RegionArgs(P(0, 0, 0), P(1000, 0, 1000), P(1000, 500, 0), P(0, 500, 1000))), RevitCommandCodes.BoundarySelfIntersecting, "args.boundary[0]");
         Check(CommandRulesDetailItems.RegionOnPlane(Plan, RegionArgs(P(0, 0), P(1000, 0), P(0, 1000))).Count == 3, "a plan outline passes the same checks");
@@ -253,10 +260,15 @@ static class CatalogueDetailItemsChecks
     static void TextReadback()
     {
         var point = new Vec3(1500, 700, 2500);
-        var good = new ObservedTextNote(ItemUid, ViewUid, TypeUid, "uno\rdos", point);
+        var good = new ObservedTextNote(ItemUid, ViewUid, TypeUid, "uno\rdos", point, "Left", "Top");
         string? Compare(ObservedTextNote observed, string text = "uno\ndos") => CommandReadbackDetailItems.Text(ViewUid, TypeUid, text, Section, point, observed);
         Matches("a text note with Revit's paragraph breaks matches", Compare(good));
-        foreach (var stored in new[] { "uno\ndos", "uno\r\ndos", "uno\rdos\r" }) Matches("a text stored as " + JsonSerializer.Serialize(stored) + " matches", Compare(good with { Text = stored }));
+        Check(CommandRulesDetailItems.RevitText("uno\n\ndos") == "uno\r\rdos", "a text goes to Revit with its paragraph separator, \\r");
+        Matches("one paragraph end Revit adds is dropped", Compare(good with { Text = "uno\rdos\r" }));
+        foreach (var stored in new[] { "uno\ndos", "uno\r\ndos", "uno\ndos\r", "uno\rdos\r\r" }) Differs("a text stored as " + JsonSerializer.Serialize(stored) + " is a mismatch", Compare(good with { Text = stored }), "text");
+        Differs("another horizontal alignment is a mismatch", Compare(good with { HorizontalAlignment = "Center" }), "Center");
+        Differs("another vertical alignment is a mismatch", Compare(good with { VerticalAlignment = "Middle" }), "Middle");
+        Differs("an unreadable alignment is a mismatch", Compare(good with { HorizontalAlignment = null }), "alignment");
         Differs("a lost line break is a mismatch", Compare(good with { Text = "uno dos" }), "uno dos");
         Differs("an added blank line is a mismatch", Compare(good with { Text = "uno\r\rdos" }), "text");
         Differs("a text in another case is a mismatch", Compare(good with { Text = "UNO\rdos" }), "UNO");
@@ -268,7 +280,7 @@ static class CatalogueDetailItemsChecks
         Matches("depth does not count: the view does not show it", Compare(good with { Point = point with { Y = 0 } }));
 
         var json = JsonNode.Parse(CommandReadbackDetailItems.TextJson(Section, good with { Text = "uno\rdos\r" }))!["text_note"]!;
-        Check((string?)json["unique_id"] == ItemUid && (string?)json["view_unique_id"] == ViewUid && (string?)json["type_unique_id"] == TypeUid && (string?)json["text"] == "uno\ndos" && json["point"]!.ToJsonString() == "[1500,700,2500]", "readback JSON of a text note in a section", json.ToJsonString());
+        Check((string?)json["unique_id"] == ItemUid && (string?)json["view_unique_id"] == ViewUid && (string?)json["type_unique_id"] == TypeUid && (string?)json["text"] == "uno\rdos" && (string?)json["horizontal_alignment"] == "Left" && (string?)json["vertical_alignment"] == "Top" && json["point"]!.ToJsonString() == "[1500,700,2500]", "readback JSON of a text note in a section", json.ToJsonString());
         Check(JsonNode.Parse(CommandReadbackDetailItems.TextJson(Plan, good))!["text_note"]!["point"]!.ToJsonString() == "[1500,700]", "a point in a plan is [x, y]");
     }
 

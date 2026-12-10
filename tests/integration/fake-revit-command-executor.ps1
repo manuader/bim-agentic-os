@@ -32,7 +32,8 @@
 # as primary view, DuplicateNamesIgnored keeps Revit's names, DuplicateAlwaysPlan reads every view as a floor plan,
 # DuplicateModeUnchecked lets a 3D view have a dependent;
 # P9-16: text_note.create, detail_line.create and filled_region.create in a plan ([x, y]) or a section ([x, y, z] moved
-# onto its plane); DetailBreakLost joins the lines of a text, DetailViewFixed reads every item in the plan of documentacion,
+# onto its plane); the text read back has its lines separated by `r, as Revit keeps them; DetailTextNewline keeps `n,
+# DetailBreakLost joins the lines of a text, DetailViewFixed reads every item in the plan of documentacion,
 # DetailPointNotProjected leaves section points where they were asked, DetailLineLost reports one line less,
 # DetailRegionMoved moves a region 5 mm, DetailTypeIgnored takes the default type whatever is asked, DetailViewUnchecked
 # draws in a 3D view, DetailPointUnchecked takes [x, y] in a section;

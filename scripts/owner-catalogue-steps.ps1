@@ -2006,7 +2006,8 @@ function Get-CatalogueDetailSection { $null = Created 'views-section'; "section:
 
 function Get-CatalogueDetailSteps {
     $steps = [Collections.Generic.List[hashtable]]::new()
-    # $spec.Text and $spec.Point: what must be read. $spec.ViewKey: the step that made the view.
+    # $spec.Text: what is asked; $spec.Stored: the text as Revit keeps it, its lines separated by `r (the readback drops one
+    # `r Revit may add at the end). $spec.Point: where it must be read. $spec.ViewKey: the step that made the view.
     $textCheck = {
         param($r)
         $note = Get-CataloguePath $r 'readback.text_note'
@@ -2016,16 +2017,16 @@ function Get-CatalogueDetailSteps {
         Join-CatalogueReasons @(
             (Test-CatalogueSame 'texto = elemento creado' (Get-CatalogueFirstCreated $r) (Get-CatalogueMember $note 'unique_id')),
             (Test-CatalogueSame 'vista' (Created $spec.ViewKey) (Get-CatalogueMember $note 'view_unique_id')),
-            (Test-CatalogueCondition 'contenido' $spec.Text $seen ($seen -ceq $spec.Text)),
+            (Test-CatalogueCondition 'contenido' $spec.Stored $seen ($seen -ceq $spec.Stored)),
             (Test-CatalogueCondition 'tipo de texto' $(if ($asked) { $asked } else { 'el predeterminado' }) $type ($type -and (!$asked -or $asked -eq $type))),
             (Test-CataloguePoint 'posición (mm)' $spec.Point (Get-CatalogueMember $note 'point') $script:CatalogueDetailToleranceMm))
     }
     $note = { [ordered]@{ view = (Created 'doc-plan'); point = @(-9000, 9000); text = $spec.Text } }
-    $steps.Add(@{ Key = 'n-text'; Es = 'Texto de dos líneas en la planta de documentación'; Command = 'text_note.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'doc-plan'; Text = "Nota C04`nsegunda línea"; Point = @(-9000, 9000)
+    $steps.Add(@{ Key = 'n-text'; Es = 'Texto de dos líneas en la planta de documentación'; Command = 'text_note.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'doc-plan'; Text = "Nota C04`nsegunda línea"; Stored = "Nota C04`rsegunda línea"; Point = @(-9000, 9000)
         Build = $note; Check = $textCheck })
     $steps.Add(@{ Key = 'n-text-retry'; Es = 'Repetir el texto con el mismo identificador (no debe hacer otro)'; Command = 'text_note.create'; ReuseOf = 'n-text'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }; Text = "Nota C04`nsegunda línea"
         Build = $note; Check = { param($r) Test-CatalogueSame 'mismo texto que la primera vez' (Created 'n-text') (Get-CatalogueFirstCreated $r) } })
-    $steps.Add(@{ Key = 'n-text-section'; Es = 'Texto en el corte, pedido 2000 mm detrás de su plano y con el tipo del primero'; Command = 'text_note.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'views-section'; Text = 'Nota en corte'; Point = @(1500, 0, 3500)
+    $steps.Add(@{ Key = 'n-text-section'; Es = 'Texto en el corte, pedido 2000 mm detrás de su plano y con el tipo del primero'; Command = 'text_note.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'views-section'; Text = 'Nota en corte'; Stored = 'Nota en corte'; Point = @(1500, 0, 3500)
         Build = { [ordered]@{ view = (Get-CatalogueDetailSection); point = @(1500, 2000, 3500); text = $spec.Text; type = [string](Get-CataloguePath (Response 'n-text') 'readback.text_note.type_unique_id') } }
         Check = $textCheck })
     $steps.Add(@{ Key = 'n-lines'; Es = 'Líneas de detalle: triángulo cerrado en la planta (6000 mm en total)'; Command = 'detail_line.create'; Expect = @{ Status = 'succeeded'; Created = 3 }

@@ -13,13 +13,21 @@ public sealed record DetailViewCandidate(string UniqueId, string Name, string Vi
 // View.Origin (mm), RightDirection, UpDirection and ViewDirection (unit vectors, the last one toward the viewer).
 public sealed record DetailViewFrame(Vec3 Origin, Vec3 Right, Vec3 Up, Vec3 Direction);
 // What Revit holds. ViewUid: OwnerViewId. Points in model millimetres.
-public sealed record ObservedTextNote(string UniqueId, string? ViewUid, string? TypeUid, string Text, Vec3 Point);
+// Text: TextNote.Text as Revit stores it. HorizontalAlignment / VerticalAlignment: the TextNote members' names, null when unread.
+public sealed record ObservedTextNote(string UniqueId, string? ViewUid, string? TypeUid, string Text, Vec3 Point, string? HorizontalAlignment, string? VerticalAlignment);
 public sealed record ObservedDetailLine(string UniqueId, string? ViewUid, string? StyleUid, string? StyleName, bool Straight, Vec3 Start, Vec3 End);
 public sealed record ObservedRegionEdge(bool Straight, Vec3 Start, Vec3 End);
 public sealed record ObservedFilledRegion(string UniqueId, string? ViewUid, string? TypeUid, IReadOnlyList<IReadOnlyList<ObservedRegionEdge>> Loops);
 
 public static class CommandRulesDetailItems
 {
+    // The anchor set on every text note (TextNoteOptions) and read back: the point is the text's top left corner.
+    public const string HorizontalAlignment = "Left";
+    public const string VerticalAlignment = "Top";
+
+    // The text as handed to TextNote.Create.
+    public static string RevitText(string text) => text;
+
     // Revit ViewType member name -> kind in a "kind: name" reference, for the views that take detail items here: those of
     // view.export_pdf but 3D views, which Revit gives none, and sheets, whose points are paper, not model, millimetres.
     public static string? Kind(string revitViewType) => CommandRulesExportPdf.PdfKind(revitViewType) is { } kind && kind is not ("3d" or "sheet") ? kind : null;
