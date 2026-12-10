@@ -99,5 +99,5 @@ public static class RevitDetailItemCodes
 
 public static partial class RevitCommandCatalogue
 {
-    public static IReadOnlyList<RevitCommandSpec> DetailItems { get; } = Array.Empty<RevitCommandSpec>();
+    public static IReadOnlyList<RevitCommandSpec> DetailItems => Array.Empty<RevitCommandSpec>();
 }

@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -1981,6 +1981,101 @@ function Get-CatalogueDuplicateSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-16: a text note, detail lines and a filled region in the plan of documentacion ([x, y]) and in the section of
+# vistas, whose plane is y = 0 ([x, y, z], asked off that plane: they must be read on it). ---
+$script:CatalogueDetailToleranceMm = 0.5
+$script:CatalogueDetailTriangle = @(@(-9000, 6000), @(-7000, 6000), @(-7000, 7500))
+$script:CatalogueDetailOutline = @(@(-9000, 3000), @(-7000, 3000), @(-7000, 3600), @(-8200, 3600), @(-8200, 4600), @(-9000, 4600))
+
+# Read segments against the points they join, in order; the last one back to the first point when $Closed.
+function Test-CatalogueDetailSegments($Rows, [object[]]$Points, [bool]$Closed) {
+    $rowList = @($Rows)
+    $count = if ($Closed) { $Points.Count } else { $Points.Count - 1 }
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueCondition 'líneas' $count $rowList.Count ($rowList.Count -eq $count)))
+    for ($i = 0; $i -lt $count; $i++) {
+        $row = Get-CatalogueFirst $rowList $i
+        $reasons.Add((Test-CataloguePoint "línea $($i + 1): inicio (mm)" $Points[$i] (Get-CatalogueMember $row 'start') $script:CatalogueDetailToleranceMm))
+        $reasons.Add((Test-CataloguePoint "línea $($i + 1): fin (mm)" $Points[($i + 1) % $Points.Count] (Get-CatalogueMember $row 'end') $script:CatalogueDetailToleranceMm))
+    }
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+# The section of vistas as kind: name.
+function Get-CatalogueDetailSection { $null = Created 'views-section'; "section: $(Get-CatalogueViewName 'corte')" }
+
+function Get-CatalogueDetailSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    # $spec.Text and $spec.Point: what must be read. $spec.ViewKey: the step that made the view.
+    $textCheck = {
+        param($r)
+        $note = Get-CataloguePath $r 'readback.text_note'
+        $seen = [string](Get-CatalogueMember $note 'text')
+        $type = [string](Get-CatalogueMember $note 'type_unique_id')
+        $asked = [string](Get-CatalogueMember $stepArgs 'type')
+        Join-CatalogueReasons @(
+            (Test-CatalogueSame 'texto = elemento creado' (Get-CatalogueFirstCreated $r) (Get-CatalogueMember $note 'unique_id')),
+            (Test-CatalogueSame 'vista' (Created $spec.ViewKey) (Get-CatalogueMember $note 'view_unique_id')),
+            (Test-CatalogueCondition 'contenido' $spec.Text $seen ($seen -ceq $spec.Text)),
+            (Test-CatalogueCondition 'tipo de texto' $(if ($asked) { $asked } else { 'el predeterminado' }) $type ($type -and (!$asked -or $asked -eq $type))),
+            (Test-CataloguePoint 'posición (mm)' $spec.Point (Get-CatalogueMember $note 'point') $script:CatalogueDetailToleranceMm))
+    }
+    $note = { [ordered]@{ view = (Created 'doc-plan'); point = @(-9000, 9000); text = $spec.Text } }
+    $steps.Add(@{ Key = 'n-text'; Es = 'Texto de dos líneas en la planta de documentación'; Command = 'text_note.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'doc-plan'; Text = "Nota C04`nsegunda línea"; Point = @(-9000, 9000)
+        Build = $note; Check = $textCheck })
+    $steps.Add(@{ Key = 'n-text-retry'; Es = 'Repetir el texto con el mismo identificador (no debe hacer otro)'; Command = 'text_note.create'; ReuseOf = 'n-text'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }; Text = "Nota C04`nsegunda línea"
+        Build = $note; Check = { param($r) Test-CatalogueSame 'mismo texto que la primera vez' (Created 'n-text') (Get-CatalogueFirstCreated $r) } })
+    $steps.Add(@{ Key = 'n-text-section'; Es = 'Texto en el corte, pedido 2000 mm detrás de su plano y con el tipo del primero'; Command = 'text_note.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'views-section'; Text = 'Nota en corte'; Point = @(1500, 0, 3500)
+        Build = { [ordered]@{ view = (Get-CatalogueDetailSection); point = @(1500, 2000, 3500); text = $spec.Text; type = [string](Get-CataloguePath (Response 'n-text') 'readback.text_note.type_unique_id') } }
+        Check = $textCheck })
+    $steps.Add(@{ Key = 'n-lines'; Es = 'Líneas de detalle: triángulo cerrado en la planta (6000 mm en total)'; Command = 'detail_line.create'; Expect = @{ Status = 'succeeded'; Created = 3 }
+        Build = { [ordered]@{ view = (Created 'doc-plan'); points = $script:CatalogueDetailTriangle; closed = $true } }
+        Check = {
+            param($r)
+            $lines = Get-CataloguePath $r 'readback.detail_line'
+            Join-CatalogueReasons @(
+                (Test-CatalogueSame 'vista' (Created 'doc-plan') (Get-CatalogueMember $lines 'view_unique_id')),
+                (Test-CatalogueNumber 'largo total (mm)' 6000 (Get-CatalogueMember $lines 'length_mm') $script:CatalogueDetailToleranceMm),
+                (Test-CatalogueDetailSegments (Get-CatalogueList $lines 'lines') $script:CatalogueDetailTriangle $true))
+        } })
+    $steps.Add(@{ Key = 'n-lines-section'; Es = 'Línea de detalle en el corte, pedida con un extremo delante y otro detrás de su plano'; Command = 'detail_line.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { [ordered]@{ view = (Get-CatalogueDetailSection); points = @(@(1000, 700, 500), @(4000, -200, 500)) } }
+        Check = {
+            param($r)
+            $lines = Get-CataloguePath $r 'readback.detail_line'
+            Join-CatalogueReasons @(
+                (Test-CatalogueSame 'vista' (Created 'views-section') (Get-CatalogueMember $lines 'view_unique_id')),
+                (Test-CatalogueDetailSegments (Get-CatalogueList $lines 'lines') @(@(1000, 0, 500), @(4000, 0, 500)) $false))
+        } })
+    $regionCheck = {
+        param($r)
+        $region = Get-CataloguePath $r 'readback.filled_region'
+        Join-CatalogueReasons @(
+            (Test-CatalogueSame 'región = elemento creado' (Get-CatalogueFirstCreated $r) (Get-CatalogueMember $region 'unique_id')),
+            (Test-CatalogueSame 'vista' (Created $spec.ViewKey) (Get-CatalogueMember $region 'view_unique_id')),
+            (Test-CatalogueDetailSegments (Get-CatalogueList $region 'edges') $spec.Outline $true))
+    }
+    $steps.Add(@{ Key = 'n-region'; Es = 'Región rellena en L (6 lados) en la planta'; Command = 'filled_region.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'doc-plan'; Outline = $script:CatalogueDetailOutline
+        Build = { [ordered]@{ view = (Created 'doc-plan'); boundary = $spec.Outline } }
+        Check = $regionCheck })
+    $steps.Add(@{ Key = 'n-region-section'; Es = 'Región rellena de 1000 x 1000 mm en el corte, pedida 300 mm detrás de su plano'; Command = 'filled_region.create'; Expect = @{ Status = 'succeeded'; Created = 1 }; ViewKey = 'views-section'; Outline = @(@(4500, 0, 1000), @(5500, 0, 1000), @(5500, 0, 2000), @(4500, 0, 2000))
+        Build = { [ordered]@{ view = (Get-CatalogueDetailSection); boundary = @(@(4500, 300, 1000), @(5500, 300, 1000), @(5500, 300, 2000), @(4500, 300, 2000)) } }
+        Check = $regionCheck })
+    $steps.Add(@{ Key = 'n-3d'; Es = 'Texto en la vista 3D: debe rechazarse sin crear nada'; Command = 'text_note.create'; Expect = @{ Status = 'failed'; Code = 'view_cannot_hold_detail_items' }
+        Build = { [ordered]@{ view = (Created 'views-3d'); point = @(0, 0); text = 'No debe quedar' } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.view' '*ThreeD*' } })
+    $steps.Add(@{ Key = 'n-flat-point'; Es = 'Texto en el corte con un punto [x, y]: debe rechazarse sin crear nada'; Command = 'text_note.create'; Expect = @{ Status = 'failed'; Code = 'point_not_mapped_in_view' }
+        Build = { [ordered]@{ view = (Get-CatalogueDetailSection); point = @(1500, 2500); text = 'No debe quedar' } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.point' '*x, y, z*' } })
+    $steps.Add(@{ Key = 'n-type-missing'; Es = 'Región rellena con un tipo que no existe: debe rechazarse sin crear nada'; Command = 'filled_region.create'; Expect = @{ Status = 'failed'; Code = 'reference_not_found' }
+        Build = { [ordered]@{ view = (Created 'doc-plan'); boundary = $script:CatalogueDetailOutline; type = 'C04 tipo inexistente' } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.type' '*C04 tipo inexistente*' } })
+    $steps.Add(@{ Key = 'n-region-crossed'; Es = 'Pedido inválido: región rellena que se cruza; debe rechazarse sin tocar Revit'; Command = 'filled_region.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'boundary_self_intersecting' }
+        Build = { [ordered]@{ view = (Created 'doc-plan'); boundary = @(@(-9000, 0), @(-8000, 1000), @(-8000, 0), @(-9000, 1000)) } }
+        Check = { param($r) Test-CatalogueSame 'campo rechazado' 'args.boundary[0]' (Get-CatalogueMember $r 'field') } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2413,6 +2508,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'pdf'; Es = 'Láminas y vistas a un solo PDF en .bim/exports (P9-12)'; Steps = (Get-CataloguePdfSteps) })
         $groups.Add(@{ Key = 'alzados'; Es = 'Alzados (P9-14): marcador con cuatro lados y marcador con uno, nombre repetido y lado repetido'; Steps = (Get-CatalogueElevationSteps) })
         $groups.Add(@{ Key = 'duplicados'; Es = 'Duplicar vistas (P9-15): sola, con anotaciones y dependiente; modo no permitido y nombre repetido'; Steps = (Get-CatalogueDuplicateSteps) })
+        $groups.Add(@{ Key = 'detalle'; Es = 'Textos, líneas de detalle y regiones rellenas (P9-16) en una planta y un corte; vista 3D, punto, tipo y contorno rechazados'; Steps = (Get-CatalogueDetailSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })
