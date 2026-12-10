@@ -164,6 +164,27 @@ def forms(m):
     return result
 
 
+class Watched:
+    """An entity that writes down which of its attributes, and of its point list, are converted."""
+
+    def __init__(self, entity, log):
+        self._entity, self._log = entity, log
+
+    def __getattr__(self, name):
+        value = getattr(self._entity, name)
+        if name in ('is_a', 'id'):
+            return value
+        self._log.append(name)
+        return Watched(value, self._log) if name == 'Coordinates' else value
+
+
+def held(value):
+    """How many leaves the lists and dictionaries of a value hold."""
+    if isinstance(value, dict):
+        return sum(map(held, value.values()))
+    return sum(map(held, value)) if isinstance(value, (list, tuple, set)) else 1
+
+
 class FacetedBoxes(Annotated):
     maxDiff = None
     setUp, model, read = horizontal.HorizontalOpenings.setUp, horizontal.HorizontalOpenings.model, horizontal.HorizontalOpenings.read
@@ -250,6 +271,20 @@ class FacetedBoxes(Annotated):
         _, outcome = self.read(m)
         self.assertOutcomes({name: wanted for name, (_, wanted) in made.items()}, {name: outcome(wall) for name, (wall, _) in made.items()})
 
+    def test_coordinate_noise_does_not_turn_a_short_wall_round(self):
+        """Half a metre along +y of the mesh, its far end off by up to 0.001 mm: the sense is that of the exact mesh."""
+        m = self.model('IFC4')
+        made = {}
+        for kind in KINDS:
+            for noise in (-1e-6, -6e-7, 0, 6e-7, 1e-6):
+                faces = moved(box((0, 0.5), (-0.1, 0.1), BODY[2]), lambda s, d, h: (-d + noise * s / 0.5, s, h))
+                made[kind, noise] = m.wall(written(m, kind, faces))
+                made[kind, noise].ObjectPlacement = m.local(m.level, (10, -4, 0), ref=(0.8, -0.6, 0))
+        _, outcome = self.read(m)
+        for name, wall in made.items():
+            for wanted, actual in zip([6, 11, 5.6, 11.3, 3, 0.2], outcome(wall)):
+                self.assertAlmostEqual(wanted, actual, delta=3e-6, msg=name)
+
     def test_same_outcome_as_the_extruded_form(self):
         """The same box and Axis in both forms: same geometry, or same reason."""
         m = self.model('IFC4', 1000)
@@ -322,6 +357,13 @@ class FacetedBoxes(Annotated):
             for name, faces in (('L-shaped', ell), ('open', without(room, 2)), ('flat', moved(room, lambda x, y, z: (x, y, 0)))):
                 # As before: a Body that is not read leaves the FootPrint, which is.
                 made[kind, name, 'FootPrint'], wanted[kind, name, 'FootPrint'] = self.space(m, m.representation([written(m, kind, faces)]), footprint()), [-3, 2, 3, 4]
+            # A box Body is read, so its own rules decide: the FootPrint does not stand in for a raised or rotated one.
+            for name, placement in (('raised', dict(location=(1, 2, 0.1))), ('rotated', dict(ref=(0.6, 0.8, 0)))):
+                made[kind, name, 'FootPrint'] = self.space(m, m.representation([written(m, kind, room)]), footprint(), **placement)
+                wanted[kind, name, 'FootPrint'] = wanted[kind, name]
+        for name, placement in (('raised', dict(location=(1, 2, 0.1))), ('rotated', dict(ref=(0.6, 0.8, 0)))):
+            made['extruded', name, 'FootPrint'] = self.space(m, m.representation([forms(m)['extruded']((0, 4), (0, 3), (0, 2.5))]), footprint(), **placement)
+            wanted['extruded', name, 'FootPrint'] = wanted[KINDS[0], name]
         broken = polygonal(m, room)
         broken.Faces[0].CoordIndex = (1, 2, 99)
         made['bad index', 'FootPrint'], wanted['bad index', 'FootPrint'] = self.space(m, m.representation([broken]), footprint()), [-3, 2, 3, 4]
@@ -442,6 +484,57 @@ class FacetedBoxes(Annotated):
         self.assertOutcomes({kind: WALL for kind in largest}, {kind: outcome(wall) for kind, wall in largest.items()})
         self.assertOutcomes({name: UNSUPPORTED for name in beyond}, {name: outcome(wall) for name, wall in beyond.items()})
         self.assertEqual([True] * len(beyond), ['at most 1024' in u['detail'] for u in report['unmapped']])
+
+    def test_counts_are_checked_before_coordinates_and_lists_are_not_kept(self):
+        m = self.model('IFC4')
+        reader, plain = self.ifc.Reader(m.f), box(*BODY)
+        before = held({k: v for k, v in vars(reader).items() if k != 'f'})
+
+        def attempt(item):
+            log = []
+            try:
+                reader._mesh_box(Watched(item, log), self.ifc.IDENTITY, 'wall')
+                said = 'read'
+            except self.ifc.Unmappable as problem:
+                said = problem.detail
+            return said, log
+
+        def padded(item, **lists):
+            """Points that no face uses, and a PnIndex when asked for."""
+            points = [list(p) for p in item.Coordinates.CoordList]
+            item.Coordinates.CoordList = points + [[0.0, 0.0, 0.0]] * (lists.get('points', len(points)) - len(points))
+            if 'indirect' in lists:
+                item.PnIndex = [*range(1, 9), *[1] * (lists['indirect'] - 8)]
+            return item
+
+        many = box([6 * i / 40 for i in range(41)], BODY[1], [3 * i / 40 for i in range(41)])
+        long = plain
+        for _ in range(6):
+            long = halved(long)
+        for make in (polygonal, triangulated):
+            for name, faces in (('faces', many), ('corners', long)):
+                said, log = attempt(make(m, faces, indirect=True))
+                self.assertIn('at most 1024 face corners', said, (make.__name__, name))
+                self.assertEqual([], [a for a in log if a in ('Coordinates', 'CoordList', 'PnIndex')], (make.__name__, name))
+            said, log = attempt(padded(make(m, plain), indirect=8193))
+            self.assertIn('at most 8192', said)
+            self.assertNotIn('CoordList', log)
+            self.assertEqual('read', attempt(padded(make(m, plain), points=8192, indirect=8192))[0])
+            long_list = padded(make(m, plain), points=8193)
+            said, log = attempt(long_list)
+            self.assertIn('at most 8192', said)
+            self.assertEqual(1, log.count('CoordList'))
+            # Its length is remembered, not its points: no other solid that shares the list converts it again.
+            again, log = attempt(long_list)
+            self.assertEqual((said, 0), (again, log.count('CoordList')))
+            self.assertEqual('read', attempt(make(m, plain))[0])
+            beyond = make(m, plain)
+            beyond.PnIndex = [1, 2, 3, 4, 5, 6, 7, 9]
+            self.assertIn('outside its point list', attempt(beyond)[0])
+        for faces in (many, long):
+            self.assertIn('at most 1024 face corners', attempt(brep(m, faces))[0])
+        self.assertEqual('read', attempt(brep(m, plain))[0])
+        self.assertLess(held({k: v for k, v in vars(reader).items() if k != 'f'}) - before, 64)
 
 
 if __name__ == '__main__':
