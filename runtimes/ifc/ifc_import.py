@@ -14,7 +14,9 @@ rectangle standing upright and extruded horizontally (across the wall, or along 
 prism too. A wall, opening or space whose Body is one faceted solid (IfcFacetedBrep, IfcPolygonalFaceSet or
 IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces is read as that vertical prism; so is
 a wall whose solid is exactly that box already cut by all the openings (IfcOpeningElement) of the wall.
-An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall.
+An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall. What
+sticks out past the base, the top or an end of the wall is clipped. One with only a Reference shape is read when the
+wall's Body is already cut by it.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
@@ -211,7 +213,7 @@ class Reader:
             raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{p.is_a()} object placements are not read (local placements only)')
         return _compose(self.placement(p.PlacementRelTo, depth + 1), self.axis_placement(p.RelativePlacement))
 
-    def body(self, product, what, approximate=False, footprint=False, sideways=False, upright=False):
+    def body(self, product, what, approximate=False, footprint=False, sideways=False, upright=False, reference=False):
         """The single extruded rectangle of a product's Body: world frame centred on the profile, sizes, depth.
 
         Read through IfcMappedItem chains (rigid maps, identity MappingOrigin) and rectangular
@@ -224,11 +226,14 @@ class Reader:
         `upright` such a solid is given as the vertical prism it also is (x along the rectangle, y along `sweep`);
         horizontal clips cut it exactly, and nothing about it is approximated. A faceted solid that is exactly an
         upright box is given as its vertical prism, x along the longer side of its plan; with `upright` also one that
-        is that box cut by all the openings of the product."""
+        is that box cut by all the openings of the product (`cut` is then True). With `reference`, an opening that
+        has only a Reference shape is read from it: IFC4 keeps that form for a hole already in the host's Body."""
         shapes = product.Representation.Representations if product.Representation else ()
         bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
         if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
             bodies = list(shapes)
+        if reference and self.only_reference(product):
+            bodies = [r for r in shapes if r.RepresentationIdentifier == 'Reference']
         prints = [r for r in shapes if r.RepresentationIdentifier == 'FootPrint'] if footprint else []
         if not bodies and len(prints) == 1:
             return self._footprint(product, prints[0], what)
@@ -238,6 +243,12 @@ class Reader:
             if problem.reason != UNSUPPORTED_REPRESENTATION or len(prints) != 1:
                 raise
             return self._footprint(product, prints[0], what)
+
+    @staticmethod
+    def only_reference(opening):
+        """Whether an opening has a Reference representation and no Body."""
+        named = {r.RepresentationIdentifier for r in (opening.Representation.Representations if opening.Representation else ())}
+        return 'Reference' in named and 'Body' not in named
 
     def _body(self, product, bodies, what, approximate, sideways, upright):
         if len(bodies) != 1:
@@ -332,6 +343,7 @@ class Reader:
         (elements), in the form `body` gives.
 
         Every refusal is UNSUPPORTED_REPRESENTATION, unreadable data included, so that a space keeps its FootPrint."""
+        pierced = False
         try:
             points, faces = self._mesh(item, frame)
             try:
@@ -341,6 +353,7 @@ class Reader:
                     raise
                 try:
                     u, size, centre = _upright_box(points, faces, self._opening_corners(openings))
+                    pierced = True
                 except Unmappable as cut:
                     raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{plain.detail}, nor is it one cut by the {len(openings)} opening(s) of the {what}: {cut.detail}') from None
         except Unmappable as problem:
@@ -355,7 +368,7 @@ class Reader:
             along = next((d for d in (_dot(u, axis) for axis in frame[:3]) if abs(d) > noise), 1.0)
             if along < 0:
                 u = (-u[0], -u[1], 0.0)
-            return dict(x=u, y=(-u[1], u[0], 0.0), origin=(centre[0], centre[1], centre[2] - size[2] / 2), xdim=size[0], ydim=size[1], depth=size[2], sweep=None)
+            return dict(x=u, y=(-u[1], u[0], 0.0), origin=(centre[0], centre[1], centre[2] - size[2] / 2), xdim=size[0], ydim=size[1], depth=size[2], sweep=None, cut=pierced)
         raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{what} body is an {item.is_a()} that cannot be read as a box: {detail}')
 
     def _opening_corners(self, openings):
@@ -367,7 +380,7 @@ class Reader:
             if not opening.is_a('IfcOpeningElement'):
                 raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{opening.is_a()} {opening.GlobalId} is not an IfcOpeningElement')
             try:
-                body = self.body(opening, 'opening', sideways=True)
+                body = self.body(opening, 'opening', sideways=True, reference=True)
             except Unmappable as problem:
                 raise Unmappable(UNSUPPORTED_REPRESENTATION, f'opening {opening.GlobalId} cannot be read ({problem.detail})') from None
             ends = [(-body['xdim'] / 2, body['xdim'] / 2), (-body['ydim'] / 2, body['ydim'] / 2), (0.0, body['depth'])]
@@ -710,7 +723,7 @@ def _ring_area(placed, ring, axis):
 def _holes(openings, half):
     """((along, along), (up, up)) of each opening given by its corners, in the coordinates of a box of half sizes
     `half`: upright rectangles through its whole thickness, apart from each other, that leave the box in one piece.
-    What is closer than `gap` to an end, the top or the base reaches it (a door stands on the base)."""
+    What is past an end, the top or the base, or closer than `gap` to it, ends there (a door stands on the base)."""
     gap, holes = 4 * TOLERANCE, []
     for corners in openings:
         across = [p[1] for p in corners]
@@ -722,9 +735,9 @@ def _holes(openings, half):
             lo, hi = min(values), max(values)
             if any(min(v - lo, hi - v) > TOLERANCE for v in values):
                 _refuse('an opening is not a rectangle with horizontal and vertical sides square to the wall')
-            lo, hi = (-half[axis] if abs(lo + half[axis]) <= gap else lo), (half[axis] if abs(hi - half[axis]) <= gap else hi)
-            if lo < -half[axis] or hi > half[axis]:
-                _refuse('an opening reaches outside the box of the mesh')
+            if hi <= gap - half[axis] or lo >= half[axis] - gap:
+                _refuse('an opening lies outside the box of the mesh')
+            lo, hi = (-half[axis] if lo <= gap - half[axis] else lo), (half[axis] if hi >= half[axis] - gap else hi)
             if hi - lo <= gap:
                 _refuse('an opening has no size')
             if hi - lo == 2 * half[axis]:
@@ -1030,7 +1043,7 @@ def import_ifc(path):
         geometry = [_snap(ends[0][0]), _snap(ends[0][1]), _snap(ends[1][0]), _snap(ends[1][1]), _snap(body['depth']), _snap(thickness)]
         if geometry[4] <= 0 or geometry[5] <= 0 or (geometry[0] == geometry[2] and geometry[1] == geometry[3]):
             raise Unmappable(INVALID_GEOMETRY, 'wall axis has zero length or height or thickness is not positive')
-        extra = dict(a=ends[0], b=ends[1], thickness=thickness, base=c[2], top=c[2] + body['depth'], level=level)
+        extra = dict(a=ends[0], b=ends[1], thickness=thickness, base=c[2], top=c[2] + body['depth'], level=level, cut=body.get('cut', False))
         return geometry, [level], extra
 
     for wall in candidates['wall']:
@@ -1056,26 +1069,69 @@ def import_ifc(path):
             reader.notes.append((HOST_APPROXIMATED, f'{kind} is exact relative to its host wall, but the host is approximated ({", ".join(r for r, _ in approximated[host_id])}), so its position in the real wall may differ'))
         if host['level'] != level:
             raise Unmappable(HOST_LEVEL_MISMATCH, f'{kind} is contained in another storey than its host wall; BIM-IR openings share their host level')
-        body = reader.body(opening, f'{kind} opening', sideways=True)
         a, b = host['a'], host['b']
         length = math.hypot(b[0] - a[0], b[1] - a[1])
         u = _unit((b[0] - a[0], b[1] - a[1], 0.0), 'host axis')
-        read = opening_in_wall_plane if body['sweep'] else opening_in_plan
-        s, along, base, height = read(kind, body, a, u, host['thickness'])
+        s, along, base, height = whole = rectangle(opening, kind, host, u)
         start, end = s - along / 2, s + along / 2
+        ends, heights = within(start, end, 0.0, length), within(base, base + height, host['base'], host['top'])
+        if ends or heights:  # It sticks out: only its part in the wall is a hole.
+            losses = {reason for reason, _ in approximated.get(host_id, ())}
+            if BOOLEAN_CLIPPING_IGNORED in losses or (ends and losses):
+                raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening reaches past a side of its host wall that is approximated, so what is left of it there is not known')
+            if ends:
+                start, end = ends
+                along = end - start
+            if heights:
+                base, height = heights[0], heights[1] - heights[0]
+            if along >= length - TOLERANCE and height >= host['top'] - host['base'] - TOLERANCE:
+                raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is larger than its host wall and leaves nothing of it')
+            for other, (t, width, low, rise) in rectangles(voids[0].RelatingBuildingElement, host, u).items():
+                if other != opening.id() and min(end, t + width / 2) - max(start, t - width / 2) > 4 * TOLERANCE and min(base + height, low + rise) - max(base, low) > 4 * TOLERANCE:
+                    raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening sticks out of its host wall and its part inside overlaps another opening, so the hole there is not that part')
         sill = base - elevations[level]
-        if start < -TOLERANCE or end > length + TOLERANCE or base + height > host['top'] + TOLERANCE or base < host['base'] - TOLERANCE:
-            raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening does not fit inside its host wall')
         if sill < -TOLERANCE:
             raise Unmappable(INVALID_GEOMETRY, f'{kind} sill is below its level')
         if kind == 'door' and abs(sill) > TOLERANCE:
             raise Unmappable(INVALID_GEOMETRY, 'door sill is not 0; BIM-IR doors sit on their level')
-        for attribute, expected in (('OverallWidth', along), ('OverallHeight', height)):
+        for attribute, expected, drawn in (('OverallWidth', along, whole[1]), ('OverallHeight', height, whole[3])):
             value = getattr(product, attribute, None)
             if value is not None and abs(reader.m(value) - expected) > TOLERANCE:
+                if abs(reader.m(value) - drawn) <= TOLERANCE:
+                    raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} {attribute} {reader.m(value)} m is that of its whole opening, which sticks out of its host wall ({expected} m of it are inside)')
                 raise Unmappable(OPENING_DIMENSION_CONFLICT, f'{kind} {attribute} {reader.m(value)} m differs from its opening ({expected} m)')
         geometry = [_snap(a[0] + start * u[0]), _snap(a[1] + start * u[1]), _snap(a[0] + end * u[0]), _snap(a[1] + end * u[1]), _snap(sill), _snap(height)]
         return geometry, [level, host_id], None
+
+    def rectangle(opening, kind, host, u):
+        """(centre along the host axis, width, base, height) of an opening box through the host, as it is drawn."""
+        if reader.only_reference(opening) and not host['cut']:
+            raise Unmappable(UNSUPPORTED_REPRESENTATION, f'{kind} opening has only a Reference representation, which stands for a hole already in the Body of its host wall, and that Body is not cut')
+        body = reader.body(opening, f'{kind} opening', sideways=True, reference=True)
+        read = opening_in_wall_plane if body['sweep'] else opening_in_plan
+        return read(kind, body, host['a'], u, host['thickness'])
+
+    drawn_in = {}  # wall -> rectangles of its openings
+
+    def rectangles(wall, host, u):
+        """The rectangle of every opening of a wall that has one, filled or not, by entity id."""
+        if wall.id() not in drawn_in:
+            found = drawn_in[wall.id()] = {}
+            for opening in (r.RelatedOpeningElement for r in wall.HasOpenings or ()):
+                try:
+                    found[opening.id()] = rectangle(opening, 'other', host, u)
+                except (Unmappable, AttributeError, TypeError, ValueError, IndexError, ZeroDivisionError):
+                    continue  # No box through the wall: its own door or window is refused for it.
+        return drawn_in[wall.id()]
+
+    def within(lo, hi, first, last):
+        """The part of lo..hi in first..last, or None when nothing sticks out; refused when it is (almost) all outside."""
+        if lo >= first - TOLERANCE and hi <= last + TOLERANCE:
+            return None
+        lo, hi = max(lo, first), min(hi, last)
+        if hi - lo <= 4 * TOLERANCE:  # as close as a hole in a mesh may come to a side
+            raise Unmappable(OPENING_OUTSIDE_HOST, 'opening lies outside its host wall')
+        return lo, hi
 
     def crosses_host(kind, near, far, thickness):
         """Refuse an opening whose span across the wall, measured from the host axis, does not cover the thickness."""
