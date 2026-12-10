@@ -202,6 +202,16 @@ static class CatalogueElevationChecks
         Differs("another scale than the default is a mismatch when none was requested", Scaled(50, false), "expected 1:100");
         Check(Scaled(100, false) is null, "the default scale matches when none was requested", Scaled(100, false) ?? "");
         Check(Scaled(50, true) is null, "a view family type with a default template may set another scale", Scaled(50, true) ?? "");
+        // One rule says which scale the views get and which one is checked.
+        foreach (var (requested, templateUid, typeHasDefaultTemplate, effective) in new (int?, string?, bool, int?)[] { (null, null, false, 100), (50, null, false, 50), (null, TemplateUid, false, null), (null, null, true, null), (null, TemplateUid, true, null) })
+        {
+            var what = "scale " + (requested?.ToString() ?? "none") + ", view template " + (templateUid is null ? "none" : "requested") + ", type default template " + typeHasDefaultTemplate;
+            var got = CommandRulesElevation.EffectiveScale(requested, templateUid is not null, typeHasDefaultTemplate);
+            Check(got == effective, what + ": the effective scale is " + (effective?.ToString() ?? "left to the template"), got?.ToString() ?? "null");
+            var scaled = Request with { Options = new ViewOptions(null, null, templateUid, requested) };
+            string? At(int scale) => CommandReadbackElevation.Elevation(scaled, TypeUid, templateUid, typeHasDefaultTemplate, PlanName, AtPoint, Seen.Select(view => view with { View = view.View with { Scale = scale, TemplateUid = templateUid } }).ToArray());
+            Check(At(effective ?? 75) is null && (At(20) is null) == (effective is null), what + ": the readback checks the effective scale", At(effective ?? 75) ?? "matched");
+        }
         var template = Request with { Options = new ViewOptions(null, null, TemplateUid, null) };
         Differs("a template Revit did not apply is a mismatch", CommandReadbackElevation.Elevation(template, TypeUid, TemplateUid, false, PlanName, AtPoint, Seen), "template");
         Check(CommandReadbackElevation.Elevation(template, TypeUid, TemplateUid, false, PlanName, AtPoint, Seen.Select(view => view with { View = view.View with { TemplateUid = TemplateUid, Scale = 200 } }).ToArray()) is null, "with a template any scale it sets is accepted");
