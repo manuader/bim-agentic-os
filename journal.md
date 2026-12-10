@@ -3396,3 +3396,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay415
 - 2026-12-10T05:53:02Z lock taken (session_014pxpsUJn relay415; was FREE, relay414 released 2026-12-10T05:00:27Z)
+- 2026-12-10T05:54:28Z picked P9-12 (phase 9), P10-127 (phase 10) and P8-13 (phase 8, new product row: faceted box bodies, the only solids IFC4 Reference View files use). OWNER.md has no answer yet to the relay412 question, so the test-of-test follow-up rows of the other phases stay untouched. Disjoint files (docs/ifc.md: separate sections). Heartbeat loop running.
