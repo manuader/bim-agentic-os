@@ -12,6 +12,9 @@
 # RotateWrongWay turns clockwise, SaveCopyHashOff reports a wrong copy sha256, SaveCopyFailsAfterSave re-points the
 # document to the copy and then answers transaction_failed; P1-14: SaveAsHashOff reports a wrong sha256 for the new
 # file, SaveAsFailsAfterSave re-points the document to the new file and then answers transaction_failed,
+# P9-13: FloorOffsetIgnored and CeilingOffsetIgnored read a requested height offset back as 0, FloorSlopeUnit =
+# 'degrees' | 'radians' slopes the floor as if Revit took the rise/run number in that unit, CeilingReferenceOff lists
+# ceiling types without their family in the reference, NoCeilingTypes lists none;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -520,7 +523,41 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         'floor.create' {
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'floor' @{ Level = [string]$a.level }
-            [ordered]@{ floor = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; type_unique_id = $a.type; area_mm2 = 24000000 } }
+            $floorRow = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; type_unique_id = $a.type; area_mm2 = (Get-FakeArea $a.boundary) }
+            $floorOffset = Get-FakeArg $a 'height_offset_mm'
+            $floorSlope = Get-FakeArg $a 'slope'
+            # P9-10: the members CommandReadbackFloorPlacement.FloorJson adds only when an offset or a slope was requested.
+            if ($null -ne $floorOffset -or $null -ne $floorSlope) {
+                if ($null -eq $floorOffset -or $State.Faults.ContainsKey('FloorOffsetIgnored')) { $floorOffset = 0 }
+                $floorRow['height_offset_mm'] = $floorOffset
+            }
+            if ($null -ne $floorSlope) {
+                $slopeAngle = [double]$floorSlope.slope_deg * [Math]::PI / 180
+                # Fault: the number passed to Floor.Create (the tangent) taken as an angle in that unit.
+                if ($State.Faults.ContainsKey('FloorSlopeUnit')) { $slopeAngle = [Math]::Tan($slopeAngle) * $(if ($State.Faults['FloorSlopeUnit'] -eq 'degrees') { [Math]::PI / 180 } else { 1 }) }
+                $arrowTail = @($floorSlope.tail); $arrowHead = @($floorSlope.head)
+                $arrowRun = [Math]::Sqrt([Math]::Pow([double]$arrowHead[0] - [double]$arrowTail[0], 2) + [Math]::Pow([double]$arrowHead[1] - [double]$arrowTail[1], 2))
+                $topAtTail = (Get-FakeLevelElevation $State $a.level) + [double]$floorOffset
+                $floorRow['area_mm2'] = $floorRow['area_mm2'] / [Math]::Cos($slopeAngle)
+                $floorRow['slope'] = [ordered]@{ slope_deg = $slopeAngle * 180 / [Math]::PI; top_at_tail_mm = $topAtTail; top_at_head_mm = $topAtTail + [Math]::Tan($slopeAngle) * $arrowRun }
+            }
+            [ordered]@{ floor = $floorRow }
+        }
+        # --- P9-10 ceilings ---
+        'query.ceiling_types' {
+            $ceilingTypes = @()
+            if (!$State.Faults.ContainsKey('NoCeilingTypes')) {
+                $ceilingTypes = Get-FakeCached $State 'ceiling_types' {
+                    foreach ($ceilingType in @(@('Basic Ceiling', 'Generic', $null), @('Compound Ceiling', 'Plain', 57))) {
+                        [ordered]@{ family = $ceilingType[0]; name = $ceilingType[1]; reference = $(if ($State.Faults.ContainsKey('CeilingReferenceOff')) { $ceilingType[1] } else { "$($ceilingType[0]): $($ceilingType[1])" }); unique_id = (New-FakeUniqueId $State); width_mm = $ceilingType[2] }
+                    } }
+            }
+            [ordered]@{ ceiling_types = $ceilingTypes }
+        }
+        'ceiling.create' {
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            Add-FakeElement $State $uid 'ceiling' @{ Level = [string]$a.level }
+            [ordered]@{ ceiling = [ordered]@{ unique_id = $uid; level_unique_id = $a.level; type_unique_id = $a.type; area_mm2 = (Get-FakeArea $a.boundary); height_offset_mm = $(if ($State.Faults.ContainsKey('CeilingOffsetIgnored')) { 0 } else { $a.height_offset_mm }) } }
         }
         'room.create' {
             $uid = New-FakeUniqueId $State; $created = @($uid)

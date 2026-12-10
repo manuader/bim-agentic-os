@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -1660,6 +1660,79 @@ function Get-CatalogueRoofExtrusionSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-13: floor.create height_offset_mm and slope, query.ceiling_types and ceiling.create (P9-10) ---
+# Three 4000 x 3000 mm outlines at x 60000, 66000 and 72000, clear of every other group. One floor asks only an offset
+# and the other only a slope, so a failure names its cause. The slope arrow crosses its floor from edge to edge (its tail
+# on an outline edge) at 30 degrees: were the rise/run number read as radians the floor would rise at 33.08 degrees.
+$script:CatalogueRaisedFloorMm = 500
+$script:CatalogueFloorSlopeDeg = 30
+$script:CatalogueCeilingOffsetMm = 2600
+function Get-CatalogueBay([int]$X) { return , @(@($X, 0), @(($X + 4000), 0), @(($X + 4000), 3000), @($X, 3000)) }
+
+# The document's first ceiling type; the default metric template has some, another template may have none.
+function Select-CatalogueCeilingType($Response) {
+    $types = Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'ceiling_types'
+    if (!$types.Count) { throw (New-CatalogueBlocked 'un tipo de cielorraso') }
+    return $types[0]
+}
+
+# The created element, its level and its type of a floor or ceiling readback.
+function Test-CatalogueBayElement($Response, $Element, [string]$TypePick) {
+    return Join-CatalogueReasons @(
+        (Test-CatalogueSame 'elemento leído = elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $Element 'unique_id')),
+        (Test-CatalogueSame 'nivel' $picked['level'] (Get-CatalogueMember $Element 'level_unique_id')),
+        (Test-CatalogueSame 'tipo' $picked[$TypePick] (Get-CatalogueMember $Element 'type_unique_id')))
+}
+
+function Get-CatalogueFloorPlacementSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'p-floor-raised'; Es = 'Suelo elevado 500 mm sobre el nivel, de (60000,0) a (64000,3000)'; Command = 'floor.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'floor_type'; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; boundary = (Get-CatalogueBay 60000); height_offset_mm = $script:CatalogueRaisedFloorMm } }
+        Check = {
+            param($r)
+            $floor = Get-CataloguePath $r 'readback.floor'
+            Join-CatalogueReasons @(
+                (Test-CatalogueBayElement $r $floor 'floor_type'),
+                (Test-CatalogueNumber 'desfase de altura desde el nivel (mm)' $script:CatalogueRaisedFloorMm (Get-CatalogueMember $floor 'height_offset_mm') 0.01),
+                (Test-CatalogueNumber 'área (mm2)' 12000000 (Get-CatalogueMember $floor 'area_mm2') 12))
+        } })
+    $steps.Add(@{ Key = 'p-floor-sloped'; Es = 'Suelo inclinado 30 grados de (66000,0) a (70000,3000): nace en el nivel y sube 2309 mm hacia +x'; Command = 'floor.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'floor_type'; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; boundary = (Get-CatalogueBay 66000); slope = [ordered]@{ tail = @(66000, 1500); head = @(70000, 1500); slope_deg = $script:CatalogueFloorSlopeDeg } } }
+        Check = {
+            param($r)
+            $floor = Get-CataloguePath $r 'readback.floor'
+            $slope = Get-CatalogueMember $floor 'slope'
+            $z = Get-CatalogueLevelElevation (Response 'query-levels') $picked['level']
+            $angle = $script:CatalogueFloorSlopeDeg * [Math]::PI / 180
+            # Heights measured on the top face within 0.1 mm, as the executor.
+            Join-CatalogueReasons @(
+                (Test-CatalogueBayElement $r $floor 'floor_type'),
+                (Test-CatalogueNumber 'pendiente medida en la cara superior (grados)' $script:CatalogueFloorSlopeDeg (Get-CatalogueMember $slope 'slope_deg') 0.01),
+                (Test-CatalogueNumber 'altura de la cara superior al pie de la flecha (mm)' $z (Get-CatalogueMember $slope 'top_at_tail_mm') 0.1),
+                (Test-CatalogueNumber 'altura de la cara superior en la punta de la flecha (mm)' ($z + 4000 * [Math]::Tan($angle)) (Get-CatalogueMember $slope 'top_at_head_mm') 0.1),
+                (Test-CatalogueNumber 'área inclinada (mm2)' (12000000 / [Math]::Cos($angle)) (Get-CatalogueMember $floor 'area_mm2') 20))
+        } })
+    $steps.Add(@{ Key = 'p-ceiling-types'; Es = 'Consultar tipos de cielorraso'; Command = 'query.ceiling_types'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{} }
+        Check = {
+            param($r)
+            $type = Guard @('ceiling_type') { Select-CatalogueCeilingType $r }
+            $picked['ceiling_type'] = [string](Get-CatalogueMember $type 'unique_id')
+            Test-CatalogueSame 'referencia "Familia: Tipo" del primer tipo' "$(Get-CatalogueMember $type 'family'): $(Get-CatalogueMember $type 'name')" (Get-CatalogueMember $type 'reference')
+        } })
+    $steps.Add(@{ Key = 'p-ceiling'; Es = 'Cielorraso a 2600 mm del nivel, de (72000,0) a (76000,3000)'; Command = 'ceiling.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'ceiling_type'; [ordered]@{ level = $picked['level']; type = $picked['ceiling_type']; boundary = (Get-CatalogueBay 72000); height_offset_mm = $script:CatalogueCeilingOffsetMm } }
+        Check = {
+            param($r)
+            $ceiling = Get-CataloguePath $r 'readback.ceiling'
+            Join-CatalogueReasons @(
+                (Test-CatalogueBayElement $r $ceiling 'ceiling_type'),
+                (Test-CatalogueNumber 'desfase de altura desde el nivel (mm)' $script:CatalogueCeilingOffsetMm (Get-CatalogueMember $ceiling 'height_offset_mm') 0.01),
+                (Test-CatalogueNumber 'área (mm2)' 12000000 (Get-CatalogueMember $ceiling 'area_mm2') 12))
+        } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2082,6 +2155,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'diario'; Es = 'Diario de cambios (P2-03): journal.read'; Steps = (Get-CatalogueJournalSteps) })
         $groups.Add(@{ Key = 'formas'; Es = 'Formas DirectShape (P9-09): caja, extrusión y contorno cruzado'; Steps = (Get-CatalogueDirectShapeSteps) })
         $groups.Add(@{ Key = 'extrusion'; Es = 'Techos por extrusión (P9-07): bóveda en plano alineado, invertido y diagonal; perfil cerrado'; Steps = (Get-CatalogueRoofExtrusionSteps) })
+        $groups.Add(@{ Key = 'suelos'; Es = 'Suelos elevados e inclinados y cielorrasos (P9-10)'; Steps = (Get-CatalogueFloorPlacementSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

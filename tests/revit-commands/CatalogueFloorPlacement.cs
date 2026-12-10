@@ -82,6 +82,7 @@ static class CatalogueFloorPlacementChecks
         Check(sloped is { HeightOffset: { } offset, Slope: { } slope } && Near(offset.Millimetres, 100) && Near(slope.Slope.Degrees, 2) && Near(slope.Tail.X.Millimetres, 0) && Near(slope.Head.X.Millimetres, 1000), "tail, head, slope and offset bind together");
         Accepts("a slope of 85 degrees is accepted", Sloped(85));
         Accepts("an arrow of 1.2 mm is accepted", With(Floor(), "slope", Arrow(2, 1.2)));
+        Accepts("an arrow at Revit's length limit is accepted", With(Floor(), "slope", Arrow(2, 9_144_000)));
     }
 
     static void Refusals()
@@ -96,6 +97,13 @@ static class CatalogueFloorPlacementChecks
         RejectsText("slope overflowing to infinity", Envelope(Sloped(77)).ToJsonString().Replace(":77", ":1e400"), RevitCommandCodes.AngleInvalid, "args.slope.slope_deg");
         Rejects("arrow without length", With(Floor(), "slope", Arrow(2, 0)), RevitCommandCodes.CurveTooShort, "args.slope");
         Rejects("arrow under 1.2 mm", With(Floor(), "slope", Arrow(2, 1.1)), RevitCommandCodes.CurveTooShort, "args.slope");
+        Rejects("arrow just over Revit's length limit", With(Floor(), "slope", Arrow(2, 9_144_001)), RevitCommandCodes.LengthInvalid, "args.slope");
+        // 9899495 mm from tail to head; each coordinate alone is under the limit.
+        Rejects("diagonal arrow over Revit's length limit", With(Floor(), "slope", Arrow(2, 7_000_000, 7_000_000)), RevitCommandCodes.LengthInvalid, "args.slope");
+        var forwarded = 0;
+        string? Transport(string pipe, string line) { forwarded++; return null; }
+        var overlong = RevitCommandService.Run("bim-agentic-os-2025-4242", Envelope(With(Floor(), "slope", Arrow(2, 9_144_001))).ToJsonString(), new RevitCommandPolicy(new[] { @"C:\Repo\.bim\native-runs" }), Transport, new RevitFileSystemProbe(_ => false, _ => null));
+        Check(overlong.IsError && !overlong.Forwarded && forwarded == 0 && (string?)JsonNode.Parse(overlong.Line)!["code"] == RevitCommandCodes.LengthInvalid, "an overlong slope arrow is refused before the pipe", overlong.Line);
         Rejects("arrow head beyond 1e8 mm", With(Floor(), "slope", Arrow(2, 0, 2e8)), RevitCommandCodes.LengthInvalid, "args.slope.head[1]");
         Rejects("slope without head", With(Floor(), "slope", With(Arrow(2), "head", null)), RevitCommandCodes.ArgsInvalid, "args.slope.head");
         Rejects("slope with an unknown member", With(Floor(), "slope", With(Arrow(2), "rise", 1)), RevitCommandCodes.ArgsInvalid, "args.slope.rise");
@@ -131,11 +139,20 @@ static class CatalogueFloorPlacementChecks
     static void Readback()
     {
         var raised = Parsed(With(Floor(), "height_offset_mm", 2400));
-        string? Raised(ObservedFloor observed, double? offset) => CommandReadbackFloorPlacement.Placed(LevelUid, TypeUid, 3000, raised, observed, At(offset));
+        // Level at 3000, offset 2400: the flat top face is at 5400.
+        string? RaisedTop(ObservedFloor observed, double? offset, params PlaneMm?[] faces) => CommandReadbackFloorPlacement.Placed(LevelUid, TypeUid, 3000, raised, observed, At(offset, faces));
+        string? Raised(ObservedFloor observed, double? offset) => RaisedTop(observed, offset, Rising(0, 5400));
         Check(Raised(Seen(12e6), 2400) is null, "a raised floor read back as requested matches");
         Check(Raised(Seen(12e6), 0) is { } ignored && ignored.Contains("height offset", StringComparison.Ordinal), "an offset Revit ignored is a mismatch");
         Check(Raised(Seen(12e6), null) is not null, "an unreadable requested offset is a mismatch");
         Check(Raised(Seen(11.9e6), 2400) is not null && Raised(Seen(12e6) with { LevelUid = TypeUid }, 2400) is not null && Raised(Seen(12e6) with { TypeUid = LevelUid }, 2400) is not null, "area, level and type are still checked with an offset");
+        Check(RaisedTop(Seen(12e6), 2400, Rising(0, 3000)) is { } atLevel && atLevel.Contains("3000", StringComparison.Ordinal) && atLevel.Contains("5400", StringComparison.Ordinal), "a top face left at the level where an offset was requested is a mismatch naming both heights, whatever the parameter says");
+        Check(RaisedTop(Seen(12e6), 2400, Rising(0, 5400.09)) is null && RaisedTop(Seen(12e6), 2400, Rising(0, 5400.11)) is not null, "the measured top of a raised floor is compared within 0.1 mm");
+        Check(RaisedTop(Seen(12e6), 2400, Rising(1, 5400)) is not null, "a tilted top face where a flat raised floor was requested is a mismatch");
+        Check(RaisedTop(Seen(12e6), 2400, Rising(0, 5400), Rising(0, 3000)) is not null, "every top face of a raised floor must be at the requested height");
+        Check(RaisedTop(Seen(12e6), 2400) is not null && RaisedTop(Seen(12e6), 2400, (PlaneMm?)null) is not null, "a raised floor without a readable, planar top face is a mismatch");
+        string? Lowered(double offset, double top) => CommandReadbackFloorPlacement.Placed(LevelUid, TypeUid, 3000, Parsed(With(Floor(), "height_offset_mm", offset)), Seen(12e6), At(offset, Rising(0, top)));
+        Check(Lowered(-150, 2850) is null && Lowered(-150, 3150) is not null && Lowered(0, 3000) is null && Lowered(0, 3150) is not null, "a lowered floor's top is below its level and an explicit zero offset is measured at the level");
 
         var sloped = Parsed(Sloped(Degrees345, 100));
         string? Sloping(ObservedFloor observed, ObservedFloorPlacement placement) => CommandReadbackFloorPlacement.Placed(LevelUid, TypeUid, 3000, sloped, observed, placement);

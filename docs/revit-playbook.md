@@ -153,5 +153,7 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `{tail: [x, y], head: [x, y], slope_deg}`: the top is at level + offset under the tail and rises towards the head.
   `query.ceiling_types` and `ceiling.create {level, type, boundary, height_offset_mm}` make flat ceilings. First run in
   Revit: try a slope of 10 degrees or more, so a wrong reading of Revit's slope number shows (it rolls back). If Revit
-  refuses the arrow, draw its tail on an outline edge.
+  refuses the arrow, draw its tail on an outline edge. A raised floor's top face is measured too: if it is not at level +
+  offset the floor rolls back (P9-13). The owner `-Catalogue` session tries all four in its group `suelos` (30 degree
+  slope, arrow edge to edge); not run yet.
 - Pending: negative-slope roof pieces / slope arrows on roofs.

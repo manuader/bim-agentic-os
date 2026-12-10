@@ -11,7 +11,7 @@ namespace Bim.Revit;
 // A plane as Revit reports a planar face: a point in model millimetres and the outward unit normal.
 public sealed record PlaneMm(double X, double Y, double Z, double NormalX, double NormalY, double NormalZ);
 // HeightOffsetMm: the floor's Height Offset From Level parameter, null when unreadable. TopFaces: every top face of the
-// created solid, null for one that is not planar; read only when a slope was requested.
+// created solid, null for one that is not planar.
 public sealed record ObservedFloorPlacement(double? HeightOffsetMm, IReadOnlyList<PlaneMm?> TopFaces);
 
 public static class CommandRulesFloorPlacement
@@ -59,32 +59,34 @@ public static class CommandReadbackFloorPlacement
 
     public static string? Placed(string levelUid, string typeUid, double levelElevationMm, FloorCreateArgs args, ObservedFloor observed, ObservedFloorPlacement placement)
     {
-        // A requested offset must read back; without one the parameter is only reported (the slope check pins heights).
+        // A requested offset must read back; without one the parameter is only reported. Either way the measured top face
+        // pins the heights (P9-13: also for a flat floor, so a parameter that did not move the floor is a mismatch).
         if (args.HeightOffset is { } offset && (placement.HeightOffsetMm is not { } actual || !CommandGeometry.Near(actual, offset.Millimetres)))
             return "floor height offset is " + (placement.HeightOffsetMm is { } o ? F(o) : "unreadable") + " mm, expected " + F(offset.Millimetres);
-        if (args.Slope is not { } slope) return CommandReadback.Floor(levelUid, typeUid, CommandRulesFloorPlacement.ExpectedAreaMm2(args), observed);
+        if (args.Slope is null)
+            return CommandReadback.Floor(levelUid, typeUid, CommandRulesFloorPlacement.ExpectedAreaMm2(args), observed) ?? TopFace(levelElevationMm, args, placement.TopFaces);
         if (observed.LevelUid != levelUid) return "floor level is " + observed.LevelUid + ", expected " + levelUid;
         if (observed.TypeUid != typeUid) return "floor type is " + observed.TypeUid + ", expected " + typeUid;
-        if (TopFace(levelElevationMm, args, slope, placement.TopFaces) is { } mismatch) return mismatch;
+        if (TopFace(levelElevationMm, args, placement.TopFaces) is { } mismatch) return mismatch;
         var expected = CommandRulesFloorPlacement.ExpectedAreaMm2(args);
         if (observed.AreaMm2 is not { } area || !(Math.Abs(area - expected) <= 1 + CommandRulesFloorPlacement.SlopedAreaRelativeTolerance * expected))
             return "floor area is " + (observed.AreaMm2 is { } a ? F(a) : "unreadable") + " mm2, expected " + F(expected) + " (the plan area over the cosine of the slope)";
         return null;
     }
 
-    static string? TopFace(double levelElevationMm, FloorCreateArgs args, FloorSlope slope, IReadOnlyList<PlaneMm?> faces)
+    static string? TopFace(double levelElevationMm, FloorCreateArgs args, IReadOnlyList<PlaneMm?> faces)
     {
-        if (faces.Count == 0) return "the sloped floor has no readable top face";
-        var points = args.Boundary.Append(slope.Tail).Append(slope.Head).Select(point => (X: point.X.Millimetres, Y: point.Y.Millimetres)).ToArray();
+        if (faces.Count == 0) return "the floor has no readable top face";
+        var points = (args.Slope is { } slope ? args.Boundary.Append(slope.Tail).Append(slope.Head) : args.Boundary).Select(point => (X: point.X.Millimetres, Y: point.Y.Millimetres)).ToArray();
         foreach (var face in faces)
         {
-            if (face is null) return "the top face of the sloped floor is not planar";
+            if (face is null) return "the top face of the floor is not planar";
             foreach (var (x, y) in points)
             {
                 double expected = CommandRulesFloorPlacement.ExpectedTopMm(args, levelElevationMm, x, y), actual = CommandRulesFloorPlacement.HeightAtMm(face, x, y);
                 if (!(Math.Abs(actual - expected) <= CommandRulesFloorPlacement.HeightToleranceMm))
                     return "the floor's top face slopes " + R(CommandRulesFloorPlacement.SlopeDegrees(face)) + " degrees and is at " + R(actual) + " mm at (" + F(x) + ", " + F(y) + "), expected "
-                        + F(slope.Slope.Degrees) + " degrees rising from tail to head and " + R(expected) + " mm";
+                        + (args.Slope is { } requested ? F(requested.Slope.Degrees) + " degrees rising from tail to head" : "a flat floor") + " and " + R(expected) + " mm";
             }
         }
         return null;
