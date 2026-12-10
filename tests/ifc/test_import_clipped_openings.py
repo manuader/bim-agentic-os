@@ -15,7 +15,7 @@ from test_import_cut_walls import THROUGH, WINDOW_VOID, carved, merged
 from test_import_faceted_boxes import BODY, UNSUPPORTED, box
 from test_import_horizontal_openings import ALONG, LENGTH, ROOT, START, WALL
 from test_import_thirdparty import Annotated, derived, load, world_box
-from test_import_wall_elevation import CENTRED, ON_A_FACE, clipped, lying, standing
+from test_import_wall_elevation import CENTRED, ON_A_FACE, clipped, lying, outline, standing
 
 OUTSIDE = ['opening_outside_host']
 # name -> (class, the opening's s and h, the s and h of what is in the wall)
@@ -162,6 +162,55 @@ class ClippedOpenings(Annotated):
         _, outcome = self.read(m)
         inside = hole(*EDGES['past the end'][2])
         self.assertOutcomes({'overlapping': OUTSIDE, 'overlapping a bare opening': OUTSIDE, 'side by side': inside, 'apart': inside}, {name: outcome(fill) for name, fill in made.items()})
+
+    def test_another_opening_that_cannot_be_read_leaves_the_hole_unknown(self):
+        m = self.model('IFC4', 1000)
+        s, h = EDGES['past the end'][1]
+        ell = [(5, 1), (5.9, 1), (5.9, 1.5), (5.4, 1.5), (5.4, 2), (5, 2)]
+        round_profile = m.f.create_entity('IfcCircleProfileDef', ProfileType='AREA', Position=m.f.create_entity('IfcAxis2Placement2D', Location=m.pt(0, 0)), Radius=300.0)
+        over = 5, 0.9, 1, 1  # s, length, h, height of an opening over the part of the window in the wall
+        cases = {  # name -> (items of the bare opening, what the refusal says, None when it is harmless)
+            'L-shaped': ([outline(m, ell)], 'cannot be read'),
+            'round': ([m.solid(round_profile, 0.4, (5.6, -0.2, 1.5), (0, 1, 0), (1, 0, 0))], 'cannot be read'),
+            'two solids': ([lying(m, 5, 0.6, 1, 0.5), lying(m, 5, 0.9, 1.5, 0.5)], 'cannot be read'),
+            'recess over it': ([standing(m, *over, -0.15, 0.05)], 'overlaps'),
+            'recess apart': ([standing(m, 4, 1, 1, 1, -0.15, 0.05)], None),
+            'beside the wall': ([standing(m, *over, 0.5, 1)], None),
+            'Reference of an uncut wall': ([lying(m, *over)], None),
+        }
+        made = {}
+        for name, (items, _) in cases.items():
+            wall = m.wall()
+            made[name], _ = m.fill(wall, [lying(m, s[0], s[1] - s[0], h[0], h[1] - h[0])])
+            fill, opening = m.fill(wall, items)
+            m.f.remove(fill.FillsVoids[0])
+            if name.startswith('Reference'):
+                only_reference(opening)
+        # A window that does not stick out reads as before, whatever the other openings are.
+        wall = m.wall()
+        whole, _ = m.fill(wall, [lying(m, 1, 1.2, 0.9, 1.5)])
+        m.fill(wall, cases['L-shaped'][0])
+        report, outcome = self.read(m)
+        inside = hole(*EDGES['past the end'][2])
+        self.assertOutcomes({name: OUTSIDE if said else inside for name, (_, said) in cases.items()}, {name: outcome(fill) for name, fill in made.items()})
+        self.assertEqual(hole(*WINDOW_VOID[::2]), outcome(whole))
+        details = {u['global_id']: u['detail'] for u in report['unmapped']}
+        for name, (_, said) in cases.items():
+            if said:
+                self.assertIn(said, details[made[name].GlobalId], name)
+
+    def test_a_sill_within_tolerance_of_the_level_is_on_it_and_exports(self):
+        for offset_of_the_wall in (-5e-7, 5e-7):
+            m = self.model('IFC4')
+            wall = m.wall()
+            wall.ObjectPlacement = m.local(m.level, (10, -4, offset_of_the_wall), ref=(0.6, 0.8, 0))
+            window, _ = m.fill(wall, [lying(m, 1, 1.2, -0.3, 1.5)])
+            door, _ = m.fill(wall, [lying(m, 3, 0.9, -0.1, 2.2)], 'IfcDoor')
+            report, outcome = self.read(m)
+            self.assertEqual((WALL, hole((1, 2.2), (0, 1.2)), hole((3, 3.9), (0, 2.1))), (outcome(wall), outcome(window), outcome(door)))
+            first = self.dir / f'sill {offset_of_the_wall}.ifc'
+            self.ifc.export_project(report['project'], first)
+            self.assertEqual(report['project'], self.ifc.import_ifc(first)['project'])
 
     def test_approximated_walls_clip_only_at_the_sides_they_really_have(self):
         m = self.model('IFC4')
