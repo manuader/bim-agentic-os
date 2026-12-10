@@ -1,6 +1,8 @@
 """The own Unit of an IDS property value, and complex properties (P10-129), on models authored with IfcOpenShell."""
+import json
 import unittest
 
+import test_ids as base
 import test_ids_partof as partof
 import test_ids_quantities as quantities
 
@@ -100,6 +102,27 @@ class OwnUnits(PropertyCase):
                     self.assertUnitRefused(model, name, literal)
                     self.assertCompared(model, name, None)  # no value, nothing to convert
 
+    def test_every_measure_names_its_unit_as_the_schema_does(self):
+        """Counts, ratios and the like have no unit type; a descriptive measure is a text."""
+        import ifcopenshell
+        for version in self.ids.IFC_VERSIONS:
+            schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(version)
+            units = {item for name in ('IfcUnitEnum', 'IfcDerivedUnitEnum') for item in schema.declaration_by_name(name).as_enumeration_type().enumeration_items()}
+            measures = {d.name().upper() for d in schema.declarations() if d.as_type_declaration() and d.name().endswith('Measure')}
+            wrong = sorted(m for m in measures - self.ids._UNITLESS - {'IFCDESCRIPTIVEMEASURE', 'IFCCONTEXTDEPENDENTMEASURE'} if self.ids._unit_type(m) not in units)
+            with self.subTest(schema=version):
+                if wrong:
+                    self.fail(' '.join(m[3:-7] for m in wrong) + ' | ' + ' '.join(sorted(u for u in units - {self.ids._unit_type(m) for m in measures})))
+
+    def test_thermal_conductivity_in_its_own_unit(self):
+        def fill(a):
+            elements = [a.file.create_entity('IfcDerivedUnitElement', Unit=unit, Exponent=exponent) for unit, exponent in [
+                (a.unit('POWERUNIT', 'WATT'), 1), (a.unit('LENGTHUNIT', 'METRE'), -1), (a.unit('THERMODYNAMICTEMPERATUREUNIT', 'KELVIN'), -1)]]
+            unit = a.file.create_entity('IfcDerivedUnit', Elements=elements, UnitType='THERMALCONDUCTANCEUNIT')
+            a.wall('w', a.props(a.single('IfcThermalConductivityMeasure', 0.5, unit, 'lambda')))
+        for schema in SCHEMAS:
+            self.assertCompared(self.author('conductivity', fill, schema, milli=True), 'lambda', '0.5', '0.6')
+
     def test_a_count_in_a_unit_of_its_own_is_refused(self):
         def fill(a):
             a.wall('w', a.props(a.single('IfcCountMeasure', 2 if a.schema == 'IFC4X3' else 2.0, a.percent(), 'Layers')),
@@ -137,6 +160,26 @@ class OwnUnits(PropertyCase):
             self.assertUnitRefused(model, 'plain', '20')
             self.assertCompared(model, 'kelvin', '293', '20')
             self.assertCompared(model, 'time', '60', '61')
+
+    def test_temperature_attributes_are_refused_in_a_project_in_degrees_celsius(self):
+        def fill(scale):
+            def author(a):
+                a.assign(a.unit('THERMODYNAMICTEMPERATUREUNIT', scale))
+                a.new('IfcDoor', 'd', OverallHeight=2.1)
+                if a.schema == 'IFC2X3':
+                    a.file.create_entity('IfcThermalMaterialProperties', Material=a.file.create_entity('IfcMaterial', Name='water'), BoilingPoint=100.0)
+                else:
+                    a.file.create_entity('IfcStructuralLoadTemperature', DeltaTConstant=100.0)
+            return author
+        for schema in SCHEMAS:
+            kind, name = ('IFCTHERMALMATERIALPROPERTIES', 'BoilingPoint') if schema == 'IFC2X3' else ('IFCSTRUCTURALLOADTEMPERATURE', 'DeltaTConstant')
+            for scale, want in [('KELVIN', None), ('DEGREE_CELSIUS', 'IFC_UNSUPPORTED_UNIT')]:
+                model = self.author(f'attribute-{scale}', fill(scale), schema)
+                for entity, attribute, literal, code in [(kind, name, '100', want), ('IFCDOOR', 'OverallHeight', '2.1', None)]:
+                    facet = f'<ids:attribute><ids:name>{partof.simple(attribute)}</ids:name><ids:value>{partof.simple(literal)}</ids:value></ids:attribute>'
+                    with self.subTest(schema=schema, scale=scale, attribute=attribute):
+                        report = self.report(*model[:2], base.requirement(facet), partof.applicability(entity, occurs='minOccurs="1" maxOccurs="unbounded"'))
+                        self.assertEqual((code, 'invalid' if code else 'pass'), ((report['error'] or {}).get('code'), report['status']), json.dumps(report))
 
 
 class ComplexProperties(PropertyCase):

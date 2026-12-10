@@ -125,11 +125,83 @@ class PredefinedTypes(EntityCase):
         for predefined in [names('USERDEFINED'), names('STRAIGHT', 'USERDEFINED'), partof.strings(('pattern', 'ST.*'), ('pattern', 'USERDEFINED'))]:
             self.assertTypeRefused('IDS_UNSUPPORTED_RESTRICTION', 'IFCSTAIRFLIGHT', predefined)
 
-    def test_a_class_without_a_predefined_type_is_refused(self):
-        self.assertTypeRefused('IFC_UNSUPPORTED_PREDEFINED_TYPE', 'IFCWALL', names('SOLIDWALL'), schemas=['IFC2X3'])
-        for schema in ['IFC4', 'IFC4X3']:
-            report = self.check(schema, '', applies('IFCWALL', predefined=names('SOLIDWALL')))
-            self.assertEqual((None, 0), (report['error'], report['specifications'][0]['applicable_count']), json.dumps(report))
+
+class PredefinedTypesOnModels(partof.ModelCase):
+    """Each model holds only what a test is about, because one refusal invalidates the whole report."""
+
+    def author(self, label, schema, *items):
+        """`items` = (class, Name, attributes, type class or None, attributes of the type). A footing is part of each item."""
+        a = partof.Author(schema)
+        for kind, name, attributes, type_class, type_attributes in items:
+            item = a.new(kind, name, **attributes)
+            a.aggregate(item, a.new('IfcFooting', f'part of {name}'))
+            if type_class:
+                a.new('IfcRelDefinesByType', RelatedObjects=[item], RelatingType=a.new(type_class, f'{name}-type', **type_attributes))
+        path = self.dir / f'{label}-{schema}.ifc'
+        a.file.write(str(path))
+        return schema, path, a.names
+
+    def usages(self, name, predefined):
+        usages = {occurs: ('', applies(name, occurs=occurs, predefined=predefined)) for occurs in (OPTIONAL, PROHIBITED)}
+        usages['requirement'] = base.requirement(entity(name, predefined=predefined)), applies(name)
+        return usages
+
+    def parents(self, name, predefined):
+        return {c: (base.requirement(partof.part_of(name, None, predefined, c)), applies('IFCFOOTING')) for c in ('required', 'prohibited')}
+
+    def assertCode(self, code, model, usages):
+        for usage, rule in usages.items():
+            with self.subTest(schema=model[0], usage=usage, rule=rule):
+                report = self.report(*model[:2], *rule)
+                self.assertEqual(code, (report['error'] or {}).get('code'), json.dumps(report))
+
+    def assertFound(self, want, model, name, predefined, everyone):
+        for usage, rule in self.usages(name, predefined).items():
+            with self.subTest(schema=model[0], usage=usage, predefined=predefined):
+                report = self.report(*model[:2], *rule)
+                self.assertIsNone(report['error'], json.dumps(report))
+                entry = report['specifications'][0]
+                if usage == OPTIONAL:
+                    self.assertEqual(len(want), entry['applicable_count'])
+                else:
+                    failing = want if usage == PROHIBITED else sorted(set(everyone) - set(want))
+                    self.assertEqual(failing, sorted(model[2][f['global_id']] for f in entry['failures']))
+
+    def test_patterns_that_only_find_the_word_userdefined_are_refused(self):
+        pattern = lambda text: partof.strings(('pattern', text))
+        for schema in SCHEMAS:
+            own = self.author('own', schema, ('IfcElementAssembly', 'curved', {'PredefinedType': 'USERDEFINED', 'ObjectType': 'Curved'}, None, {}),
+                              ('IfcElementAssembly', 'truss', {'PredefinedType': 'TRUSS'}, None, {}))
+            typed = self.author('typed', schema, ('IfcSlab', 'curved', {'PredefinedType': 'FLOOR'}, 'IfcSlabType', {'PredefinedType': 'USERDEFINED', 'ElementType': 'Curved'}))
+            blank = self.author('blank', schema, ('IfcElementAssembly', 'blank', {'PredefinedType': 'USERDEFINED'}, None, {}))
+            for model, name in [(own, 'IFCELEMENTASSEMBLY'), (typed, 'IFCSLAB'), (blank, 'IFCELEMENTASSEMBLY')]:
+                for text in ['USERDEFINED|TRUSS', '(USERDEFINED)', 'USER.*', '[U]SERDEFINED'] + (['.*'] if model is blank else []):
+                    self.assertCode('IDS_UNSUPPORTED_RESTRICTION', model, self.usages(name, pattern(text)))
+                    self.assertCode('IDS_UNSUPPORTED_RESTRICTION', model, self.parents(name, pattern(text)))
+            for text, want in [('.*', ['curved', 'truss']), ('Cur.*', ['curved']), ('Curved|USERDEFINED', ['curved']), ('TR.*', ['truss'])]:
+                self.assertFound(want, own, 'IFCELEMENTASSEMBLY', pattern(text), ['curved', 'truss'])
+            self.assertFound(['curved'], typed, 'IFCSLAB', pattern('.*'), ['curved'])
+            self.assertFound([], blank, 'IFCELEMENTASSEMBLY', names('TRUSS'), ['blank'])
+
+    def test_an_element_without_a_type_does_not_match_where_its_class_can_have_one(self):
+        """In IFC2X3 the predefined type of a wall is only in its IfcWallType, that of a pipe in a subtype of IfcFlowSegmentType."""
+        for kind, type_class, value in [('IfcWall', 'IfcWallType', 'SHEAR'), ('IfcWallStandardCase', 'IfcWallType', 'SHEAR'), ('IfcFlowSegment', 'IfcPipeSegmentType', 'GUTTER')]:
+            model = self.author(kind, 'IFC2X3', (kind, 'plain', {}, None, {}), (kind, 'typed', {}, type_class, {'PredefinedType': value}))
+            self.assertFound(['typed'], model, kind.upper(), names(value), ['plain', 'typed'])
+            self.assertFound([], model, kind.upper(), names('OTHER'), ['plain', 'typed'])
+
+    def test_a_class_that_can_never_have_a_predefined_type_is_refused(self):
+        door = {'OperationType': 'SINGLE_SWING_LEFT', 'ConstructionType': 'STEEL', 'ParameterTakesPrecedence': False, 'Sizeable': False}
+        for schema, item in [('IFC2X3', ('IfcDoor', 'd', {}, None, {})), ('IFC2X3', ('IfcDoor', 'd', {}, 'IfcDoorStyle', door)), ('IFC2X3', ('IfcStair', 's', {}, None, {})),
+                             *((schema, ('IfcBuildingStorey', 's', {}, None, {})) for schema in SCHEMAS)]:
+            model = self.author(f'never-{item[0]}-{item[3]}', schema, item)
+            self.assertCode('IFC_UNSUPPORTED_PREDEFINED_TYPE', model, self.usages(item[0].upper(), names('DOOR')))
+
+    def test_a_space_takes_its_predefined_type_from_its_type_in_ifc2x3(self):
+        """The schema has an IfcSpaceType with a PredefinedType, whose only values are USERDEFINED and NOTDEFINED."""
+        model = self.author('space', 'IFC2X3', ('IfcSpace', 'plain', {}, None, {}),
+                            ('IfcSpace', 'typed', {}, 'IfcSpaceType', {'PredefinedType': 'USERDEFINED', 'ElementType': 'Lobby'}))
+        self.assertFound(['typed'], model, 'IFCSPACE', names('Lobby'), ['plain', 'typed'])
 
 
 class DataTypes(EntityCase):
