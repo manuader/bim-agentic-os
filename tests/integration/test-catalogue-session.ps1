@@ -660,6 +660,32 @@ Assert ((Get-GroupField $shapeOff 'formas' 'failed') -eq 2 -and $shapeOff.overal
 $rotateOff = (Invoke-FakeSequence @{ RotateWrongWay = $true } -All).Result
 Assert (!(Get-StepField $rotateOff 't-rotate' 'passed') -and $rotateOff.overall.failed -eq 1) "a clockwise turn must fail t-rotate: $(Get-FailedSteps $rotateOff)"
 
+# --- P9-13: raised and sloped floors and ceilings (suelos, after extrusion) ---
+$p913Keys = @('p-floor-raised', 'p-floor-sloped', 'p-ceiling-types', 'p-ceiling')
+$p913Order = (@($full.steps | Where-Object { $_.group -eq 'suelos' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p913Order -eq ($p913Keys -join ',')) "P9-13: group suelos steps in order: got '$p913Order'"
+foreach ($key in $p913Keys) { Assert ((Get-StepField $full $key 'passed') -eq $true) "P9-13 step $key must pass in the clean run: $(Get-StepField $full $key 'reason')" }
+Assert ((Get-RequestValue $full 'p-floor-raised' 'args.height_offset_mm') -eq 500 -and $null -eq (Get-RequestValue $full 'p-floor-raised' 'args.slope') -and $null -eq (Get-RequestValue $full 'p-floor-sloped' 'args.height_offset_mm') -and [double](Get-RequestValue $full 'p-floor-sloped' 'args.slope.slope_deg') -ge 10) 'P9-13: one floor asks only an offset, the other only a slope of at least 10 degrees'
+Assert ((Get-RequestValue $full 'p-ceiling' 'args.type') -and (Get-RequestValue $full 'p-ceiling' 'args.type') -eq [string](Get-CatalogueMember (Get-CatalogueFirst (Get-CatalogueArray (Get-StepField $full 'p-ceiling-types' 'response') 'readback.ceiling_types')) 'unique_id')) 'P9-13: the ceiling uses a type the query listed'
+# 4000 mm of arrow at 30 degrees rises 2309.401 mm; 4000 x 3000 mm over cos 30 is 13856406.46 mm2.
+$slopeRows = @(Get-StepField $full 'p-floor-sloped' 'comparisons' | Where-Object { $null -ne $_ })
+Assert (@($slopeRows | Where-Object { $_.ok -and [Math]::Abs([double]($_.requested -as [double]) - 2309.401) -lt 0.001 }).Count -eq 1 -and @($slopeRows | Where-Object { $_.ok -and [Math]::Abs([double]($_.requested -as [double]) - 13856406.46) -lt 0.01 }).Count -eq 1) "P9-13: the sloped floor is checked against the height at the arrow head and the sloped area: $(ConvertTo-CatalogueText $slopeRows)"
+# Clear of every other group (x up to 55000) and of each other.
+$p913X = (@(foreach ($key in 'p-floor-raised', 'p-floor-sloped', 'p-ceiling') { @(Get-RequestValue $full $key 'args.boundary' | ForEach-Object { if ($null -ne $_) { [string]$_[0] } }) -join ',' }) -join ' ')
+Assert ($p913X -eq '60000,64000,64000,60000 66000,70000,70000,66000 72000,76000,76000,72000') "P9-13: the two floors and the ceiling are clear of the other groups and of each other: x $p913X"
+# One wrong readback per check, all in one run: exactly these four steps fail, each naming what was read.
+$p913Off = (Invoke-FakeSequence @{ FloorOffsetIgnored = $true; FloorSlopeUnit = 'degrees'; CeilingReferenceOff = $true; CeilingOffsetIgnored = $true } -All).Result
+$p913Failed = (@($p913Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+Assert ($p913Failed -eq ($p913Keys -join ',')) "P9-13: wrong readbacks fail the four steps and nothing else: $(Get-FailedSteps $p913Off)"
+foreach ($pair in @(@('p-floor-raised', '*desfase*500*se observó 0*'), @('p-floor-sloped', '*pendiente*30*se observó 0.577*'), @('p-ceiling-types', '*referencia*Basic Ceiling: Generic*'), @('p-ceiling', '*desfase*2600*se observó 0*'))) {
+    Assert ([string](Get-StepField $p913Off $pair[0] 'reason') -like $pair[1]) "P9-13 $($pair[0]) names the wrong readback: $(Get-StepField $p913Off $pair[0] 'reason')"
+}
+$p913Radians = (Invoke-FakeSequence @{ FloorSlopeUnit = 'radians' } -All).Result
+Assert ($p913Radians.overall.failed -eq 1 -and [string](Get-StepField $p913Radians 'p-floor-sloped' 'reason') -like '*pendiente*30*se observó 33.07*') "P9-13: a slope number read as radians fails the sloped floor only: $(Get-FailedSteps $p913Radians)"
+# No ceiling type in the template: the query and the ceiling are blocked, not failed, and the run goes on.
+$noCeilings = (Invoke-FakeSequence @{ NoCeilingTypes = $true } -All).Result
+Assert ($noCeilings.overall.failed -eq 0 -and (@($noCeilings.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'p-ceiling-types,p-ceiling' -and (Format-CatalogueSummary $noCeilings) -like '*suelos 2/4 (2 bloqueados)*resultado: OK con bloqueados: suelos (2)') "P9-13: a template without ceiling types blocks the two ceiling steps: $(Format-CatalogueSummary $noCeilings) $(Get-FailedSteps $noCeilings)"
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
