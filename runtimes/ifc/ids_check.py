@@ -116,6 +116,14 @@ def _whole(actual):
     return nearest if abs(actual - nearest) <= 1e-6 else None
 
 
+def _exactly(literal, actual):
+    """Whether a numeric literal, whole or real (42, 42.0, 4.2e1), is exactly the integer `actual`."""
+    try:
+        return Decimal(literal) == actual
+    except InvalidOperation:  # exponent beyond what Decimal can represent
+        return float(literal) == actual
+
+
 _BOUNDS = {'minInclusive': '>=', 'minExclusive': '>', 'maxInclusive': '<=', 'maxExclusive': '<'}
 _LENGTHS = ('length', 'minLength', 'maxLength')
 _LENGTH_LITERAL = re.compile(r'\+?[0-9]+|-0+')
@@ -179,9 +187,10 @@ class Restriction:
             return any(_num_equal(n, actual) for n in self._numbers)
         if self.base == 'xs:string':
             return isinstance(actual, str) and actual in self.values
-        # simpleValue: numeric literal compares numerically with numeric values, otherwise exact text.
+        # simpleValue: a numeric literal compares exactly with integers and within the tolerance with reals, otherwise exact text.
         if _is_number(actual):
-            return any(_NUMBER.fullmatch(v) is not None and _num_equal(float(v), actual) for v in self.values)
+            return any(_NUMBER.fullmatch(v) is not None and (_exactly(v, actual) if isinstance(actual, int) else _num_equal(float(v), actual))
+                       for v in self.values)
         return actual in self.values
 
     def describe(self):
@@ -676,6 +685,8 @@ class _Units:
         if not _is_number(raw) or not hasattr(nominal, 'is_a'):
             return nominal
         kind = nominal.is_a().upper()
+        if kind == 'IFCCOUNTMEASURE' and isinstance(raw, float) and raw.is_integer() and abs(raw) < 2 ** 53:
+            return int(raw)  # a NUMBER before IFC4X3, so whole counts are stored as reals there
         if kind in _SCALED_MEASURES:
             return raw * self._scale(*_SCALED_MEASURES[kind], label)
         if kind in _UNITLESS or not kind.endswith('MEASURE') or self.si_base:
@@ -830,20 +841,34 @@ class _Wholes:
         return self._ancestors[key]
 
 
-def _check_parent_names(model, facet):
-    """Refuse parent entities that can never be found: a prohibition on them would pass without checking anything."""
+def _entity(schema_name, name):
+    """The declaration of entity `name` in an IFC schema, or None (also for a type such as IfcLabel)."""
     import ifcopenshell
-    schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(getattr(model, 'schema_identifier', model.schema))
-    for name in facet.parts['name'].values:
-        try:
-            declaration = schema.declaration_by_name(name)
-        except Exception:  # as in _candidates
-            declaration = None
-        entity = declaration.as_entity() if declaration else None  # None for a type such as IfcLabel
-        if not entity:
-            raise IdsError('IDS_UNKNOWN_ENTITY', f'{name} is not an entity of schema {model.schema}')
-        if entity.is_abstract():
-            raise IdsError('IDS_UNSUPPORTED_FACET', f'<partOf> {name} is abstract and subtypes are not matched')
+    schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(schema_name)
+    try:
+        declaration = schema.declaration_by_name(name)
+    except Exception:  # ifcopenshell signals unknown names with varying types
+        return None
+    return declaration.as_entity() or None
+
+
+def _entity_in_model(model, name):
+    return _entity(getattr(model, 'schema_identifier', model.schema), name)
+
+
+def _check_entity_names(model, spec):
+    """Refuse entity names that can never be found: a prohibited or optional rule on them would pass without checking
+    anything. A class that only another listed IFC version has is fine: the file cannot hold any, so finding none is exact."""
+    others = [v for v in spec.ifc_versions if v != normalise_schema(model.schema)]
+    for facet in spec.applicability + spec.requirements:
+        for name in facet.parts['name'].values if facet.kind in ('entity', 'partOf') else ():
+            own = _entity_in_model(model, name)
+            declared = [own] if own else [e for e in (_entity(v, name) for v in others) if e]
+            if not declared:
+                raise IdsError('IDS_UNKNOWN_ENTITY', f'{name} is not an entity of schema {model.schema}'
+                               + (f' nor of {others}' if others else ''))
+            if all(e.is_abstract() for e in declared):
+                raise IdsError('IDS_UNSUPPORTED_FACET', f'<{facet.kind}> {name} is abstract and subtypes are not matched')
 
 
 def _is_parent(facet, whole):
@@ -925,12 +950,9 @@ def _candidates(model, facets):
     entity = next(f for f in facets if f.kind == 'entity')
     found = {}
     for name in entity.parts['name'].values:
-        try:
-            items = model.by_type(name, include_subtypes=False)
-        except Exception:  # ifcopenshell signals unknown schema entities with varying types
-            raise IdsError('IDS_UNKNOWN_ENTITY', f'{name} is not an entity of schema {model.schema}') from None
-        for item in items:
-            found[item.id()] = item
+        if _entity_in_model(model, name):  # otherwise a class of another listed version, see _check_entity_names
+            for item in model.by_type(name, include_subtypes=False):
+                found[item.id()] = item
     return [found[k] for k in sorted(found)]
 
 
@@ -951,9 +973,7 @@ def evaluate(document, model):
         if not any(v.upper() == schema for v in spec.ifc_versions):
             entry.update(status='skipped', reason=f'ifcVersion {spec.ifc_versions} does not include {schema}')
             continue
-        for facet in spec.applicability + spec.requirements:
-            if facet.kind == 'partOf':
-                _check_parent_names(model, facet)
+        _check_entity_names(model, spec)
         applicable = [e for e in _candidates(model, spec.applicability)
                       if all(_evaluate(f, e, units, wholes)[1] for f in spec.applicability)]
         entry['applicable_count'] = len(applicable)
