@@ -14,6 +14,8 @@ from test_import_thirdparty import Annotated, load, world_box
 
 CENTRED, ON_A_FACE = [(0, 0), (LENGTH, 0)], [(0, 0.15), (LENGTH, 0.15)]
 ALONG_THE_WALL = 'extruded along the wall'
+# Without an Axis a wall runs in the sense its profile is drawn, in both forms. These two are drawn from s 6 to s 0.
+DRAWN_BACKWARDS = ('profile Position offset and turned, no Axis', 'polyline profile, no Axis')
 
 
 def standing(m, s=0.0, length=LENGTH, h=0.0, height=HEIGHT, d0=-0.15, d1=0.15, **changes):
@@ -31,9 +33,9 @@ def outline(m, points):
     return m.solid(m.polygon(m.polyline(points)), THICKNESS, (0, 0.15, 0), (0, -1, 0), (1, 0, 0))
 
 
-def clipped(m, body, location, normal=None):
+def clipped(m, body, location, normal=None, ref=None):
     """`body` without what lies on the side of the plane its normal (up by default) points to."""
-    space = m.f.create_entity('IfcHalfSpaceSolid', BaseSurface=m.f.create_entity('IfcPlane', Position=m.placement3(location, normal)), AgreementFlag=False)
+    space = m.f.create_entity('IfcHalfSpaceSolid', BaseSurface=m.f.create_entity('IfcPlane', Position=m.placement3(location, normal, ref)), AgreementFlag=False)
     return m.f.create_entity('IfcBooleanClippingResult', Operator='DIFFERENCE', FirstOperand=body, SecondOperand=space)
 
 
@@ -81,7 +83,9 @@ class WallElevation(Annotated):
             self.assertPrism(WALL, wall, name)
             self.assertAlmostEqual((LENGTH * HEIGHT - 0.9 * 2.1 - 1.2 * 1.5) * THICKNESS, world_box(wall)[2], places=6, msg=name)
         report, outcome = self.read(m)
-        self.assertEqual({name: [WALL, DOOR, WINDOW] for name in made}, {name: [outcome(p) for p in products] for name, products in made.items()})
+        forwards = [WALL, DOOR, WINDOW]
+        backwards = [[*g[2:4], *g[:2], *g[4:]] for g in forwards]
+        self.assertEqual({name: backwards if name in DRAWN_BACKWARDS else forwards for name in made}, {name: [outcome(p) for p in products] for name, products in made.items()})
         self.assertEqual([], report['unmapped'])
 
     def test_ifc4_metre_forms_import_like_the_vertical_one(self):
@@ -131,7 +135,7 @@ class WallElevation(Annotated):
         m = self.model('IFC4')
         # A swept side longer than the rectangle is a wall shorter than thick, or one extruded along its length.
         made = {'shorter than thick': m.wall(standing(m, length=0.2)), 'along': m.wall(forms(m)[ALONG_THE_WALL])}
-        named = m.wall(forms(m)[ALONG_THE_WALL], [(0, 0), (0, 0.3)])
+        named = m.wall(forms(m)[ALONG_THE_WALL], [(3, -3), (3, 3)])
         report, outcome = self.read(m)
         self.assertEqual({name: ['unsupported_representation'] for name in made}, {name: outcome(wall) for name, wall in made.items()})
         self.assertEqual(['wall_axis_body_mismatch'], outcome(named))
@@ -167,7 +171,7 @@ class WallElevation(Annotated):
         refused = {name: m.wall(body, CENTRED) for name, body in {
             'sloped top': clipped(m, standing(m), (0, 0, 2.5), (-0.05, 0, 1)),
             'sloped top over an exact cut': clipped(m, clipped(m, standing(m), (0, 0, 2.8)), (0, 0, 2.5), (-0.05, 0, 1)),
-            'end cut upright': clipped(m, standing(m), (5.5, 0, 0), (1, 0, 0)),
+            'end cut upright': clipped(m, standing(m), (5.5, 0, 0), (1, 0, 0), (0, 1, 0)),
         }.items()}
         report, outcome = self.read(m)
         low = [*WALL[:4], 2.5, 0.3]
