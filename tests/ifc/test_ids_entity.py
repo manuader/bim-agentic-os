@@ -17,12 +17,14 @@ def names(*values):
     return partof.simple(values[0]) if len(values) == 1 else partof.strings(*(('enumeration', v) for v in values))
 
 
-def entity(*values):
-    return f'<ids:entity><ids:name>{names(*values)}</ids:name></ids:entity>'
+def entity(*values, predefined=None):
+    """`predefined` is the XML of the restriction on predefinedType."""
+    predefined = f'<ids:predefinedType>{predefined}</ids:predefinedType>' if predefined else ''
+    return f'<ids:entity><ids:name>{names(*values)}</ids:name>{predefined}</ids:entity>'
 
 
-def applies(*values, occurs=OPTIONAL):
-    return f'<ids:applicability {occurs}>{entity(*values)}</ids:applicability>'
+def applies(*values, occurs=OPTIONAL, predefined=None):
+    return f'<ids:applicability {occurs}>{entity(*values, predefined=predefined)}</ids:applicability>'
 
 
 def places(*values):
@@ -107,6 +109,29 @@ class EntityNames(EntityCase):
         self.assertEqual((None, 'skipped'), (report['error'], report['specifications'][0]['status']), json.dumps(report))
 
 
+class PredefinedTypes(EntityCase):
+    def assertTypeRefused(self, code, name, predefined, schemas=SCHEMAS):
+        usages = {occurs: ('', applies(name, occurs=occurs, predefined=predefined)) for occurs in (OPTIONAL, REQUIRED, PROHIBITED)}
+        usages['requirement'] = base.requirement(entity(name, predefined=predefined)), applies(name)
+        for schema in schemas:
+            for usage, rule in usages.items():
+                with self.subTest(schema=schema, predefined=predefined, usage=usage):
+                    report = self.check(schema, *rule)
+                    self.assertEqual(code, (report['error'] or {}).get('code'), json.dumps(report))
+                    self.assertEqual(2, self.ids.EXIT_CODES[report['status']])
+
+    def test_userdefined_is_refused(self):
+        """It stands for the text in ObjectType or ElementType, so the literal would find nothing."""
+        for predefined in [names('USERDEFINED'), names('STRAIGHT', 'USERDEFINED'), partof.strings(('pattern', 'ST.*'), ('pattern', 'USERDEFINED'))]:
+            self.assertTypeRefused('IDS_UNSUPPORTED_RESTRICTION', 'IFCSTAIRFLIGHT', predefined)
+
+    def test_a_class_without_a_predefined_type_is_refused(self):
+        self.assertTypeRefused('IFC_UNSUPPORTED_PREDEFINED_TYPE', 'IFCWALL', names('SOLIDWALL'), schemas=['IFC2X3'])
+        for schema in ['IFC4', 'IFC4X3']:
+            report = self.check(schema, '', applies('IFCWALL', predefined=names('SOLIDWALL')))
+            self.assertEqual((None, 0), (report['error'], report['specifications'][0]['applicable_count']), json.dumps(report))
+
+
 class DataTypes(EntityCase):
     def usages(self, data_type, name='IfcReal'):
         """Every place of a property facet, on an entity the models hold and on one they do not."""
@@ -132,6 +157,17 @@ class DataTypes(EntityCase):
         self.assertTypeRefused('IFCLENGHTMEASURE', 'IFCWEIGHTMEASURE', 'IFCWALL', 'REAL', '')
         self.assertTypeRefused('IFCLENGHTMEASURE', 'IFCWEIGHTMEASURE', versions=SCHEMAS)
         self.assertTypeRefused('IFCDATETIME', schemas=['IFC2X3'])  # new in IFC4, which the specification does not list
+
+    def test_types_no_property_value_can_have_are_refused(self):
+        self.assertTypeRefused('IFCGLOBALLYUNIQUEID', 'IFCDIMENSIONCOUNT', 'IFCVALUE')
+        self.assertTypeRefused('IFCGLOBALLYUNIQUEID', versions=SCHEMAS)
+
+    def test_every_kind_of_property_value_type_is_accepted(self):
+        for schema in SCHEMAS:
+            for data_type in ['IFCBOOLEAN', 'IFCIDENTIFIER', 'IFCMASSMEASURE', 'IFCPOSITIVELENGTHMEASURE', 'IFCPRESSUREMEASURE', 'IFCMONETARYMEASURE']:
+                with self.subTest(schema=schema, data_type=data_type):
+                    report = self.check(schema, *self.usages(data_type)['prohibited on IFCWALL'])
+                    self.assertEqual((None, 'pass'), (report['error'], report['status']), json.dumps(report))
 
     def test_a_type_of_another_listed_version_finds_nothing(self):
         for usage, want in [('applicability', 'pass'), ('required on IFCWALL', 'fail'), ('optional on IFCWALL', 'fail'), ('prohibited on IFCWALL', 'pass')]:
