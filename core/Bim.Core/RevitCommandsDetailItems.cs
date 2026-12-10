@@ -30,6 +30,9 @@ public static class RevitDetailItemRules
     // Every detail line is an element of its own, listed in the reply and the stored receipt.
     public const int MaxLines = 100;
     public const int MaxVertices = 256;
+    // A filled region vertex this close to the line through its two neighbours is refused: Revit may merge the two edges,
+    // and the readback, at 0.5 mm, could not tell.
+    public const double CollinearToleranceMm = 0.5;
 
     // \r\n and \r become \n: one form to compare with what Revit stores.
     public static string LineBreaks(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
@@ -58,6 +61,14 @@ public static class RevitDetailItemRules
     {
         var checkedPoints = RevitCommandGeometry.CheckBoundary(boundary, field);
         CheckCount(checkedPoints.Length, MaxVertices, "distinct vertices", field);
+        var n = checkedPoints.Length;
+        for (var i = 0; i < n; i++)
+        {
+            var (a, b, c) = (checkedPoints[(i + n - 1) % n], checkedPoints[i], checkedPoints[(i + 1) % n]);
+            double cx = c.X - a.X, cy = c.Y - a.Y, bx = b.X - a.X, by = b.Y - a.Y;
+            if (Math.Abs(cx * by - cy * bx) / Math.Sqrt(cx * cx + cy * cy) <= CollinearToleranceMm)
+                throw new RevitCommandException(RevitCommandCodes.BoundaryCollinearVertices, field + "[" + i.ToString(CultureInfo.InvariantCulture) + "]", "the vertex lies on the line through its two neighbours (within 0.5 mm); leave it out");
+        }
         RevitSeparatorShaftRules.CheckSpan(checkedPoints, field);
         return checkedPoints;
     }

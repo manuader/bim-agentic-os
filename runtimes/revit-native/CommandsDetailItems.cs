@@ -25,8 +25,8 @@ public static class CommandRulesDetailItems
     public const string HorizontalAlignment = "Left";
     public const string VerticalAlignment = "Top";
 
-    // The text as handed to TextNote.Create.
-    public static string RevitText(string text) => text;
+    // The text as handed to TextNote.Create: Revit separates paragraphs with \r (the request's \n).
+    public static string RevitText(string text) => text.Replace('\n', '\r');
 
     // Revit ViewType member name -> kind in a "kind: name" reference, for the views that take detail items here: those of
     // view.export_pdf but 3D views, which Revit gives none, and sheets, whose points are paper, not model, millimetres.
@@ -119,19 +119,18 @@ public static class CommandReadbackDetailItems
 
     static string? Owner(string what, string? observed, string viewUid) => Same(observed, viewUid) ? null : "the " + what + " is in view " + (observed ?? "none") + ", expected " + viewUid;
 
-    // Revit separates paragraphs with \r and may end the text with one more.
-    public static string StoredText(string text)
-    {
-        var lines = RevitDetailItemRules.LineBreaks(text);
-        return lines.EndsWith('\n') ? lines[..^1] : lines;
-    }
+    // The text as Revit stores it, without the one paragraph end (\r) Revit may add. Nothing else is rewritten, so a \n
+    // Revit kept is a mismatch, not a line break.
+    public static string StoredText(string text) => text.EndsWith('\r') ? text[..^1] : text;
 
     // point: CommandRulesDetailItems.OnPlane of the request. typeUid: the type resolved before the write.
     public static string? Text(string viewUid, string typeUid, string text, DetailViewFrame frame, Vec3 point, ObservedTextNote observed)
     {
         if (Owner("text note", observed.ViewUid, viewUid) is { } elsewhere) return elsewhere;
         if (!Same(observed.TypeUid, typeUid)) return "the text type is " + (observed.TypeUid ?? "none") + ", expected " + typeUid;
-        if (StoredText(observed.Text) != text) return "the text is " + JsonSerializer.Serialize(StoredText(observed.Text)) + ", expected " + JsonSerializer.Serialize(text);
+        if (StoredText(observed.Text) != CommandRulesDetailItems.RevitText(text)) return "the text is " + JsonSerializer.Serialize(StoredText(observed.Text)) + ", expected " + JsonSerializer.Serialize(CommandRulesDetailItems.RevitText(text));
+        if (observed.HorizontalAlignment != CommandRulesDetailItems.HorizontalAlignment || observed.VerticalAlignment != CommandRulesDetailItems.VerticalAlignment)
+            return "the text alignment is " + (observed.HorizontalAlignment ?? "unreadable") + "/" + (observed.VerticalAlignment ?? "unreadable") + ", expected " + CommandRulesDetailItems.HorizontalAlignment + "/" + CommandRulesDetailItems.VerticalAlignment;
         PlanPoint at = CommandRulesDetailItems.InView(frame, observed.Point), expected = CommandRulesDetailItems.InView(frame, point);
         return Near(at, expected) ? null : "the text note is at " + F(at) + " in the view, expected " + F(expected);
     }
@@ -217,6 +216,8 @@ public static class CommandReadbackDetailItems
         writer.WriteString("view_unique_id", observed.ViewUid);
         writer.WriteString("type_unique_id", observed.TypeUid);
         writer.WriteString("text", StoredText(observed.Text));
+        writer.WriteString("horizontal_alignment", observed.HorizontalAlignment);
+        writer.WriteString("vertical_alignment", observed.VerticalAlignment);
         Point(writer, "point", frame, observed.Point);
     });
 

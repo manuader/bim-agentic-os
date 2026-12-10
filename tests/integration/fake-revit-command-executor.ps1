@@ -860,7 +860,8 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 Add-FakeElement $State $uid 'text_note' @{ View = $viewUid }
                 $words = [string]$a.text
                 if ($State.Faults.ContainsKey('DetailBreakLost')) { $words = $words.Replace("`n", ' ') }
-                [ordered]@{ text_note = [ordered]@{ unique_id = $uid; view_unique_id = $viewUid; type_unique_id = $type; text = $words; point = $shown[0] } }
+                if (!$State.Faults.ContainsKey('DetailTextNewline')) { $words = $words.Replace("`n", "`r") }
+                [ordered]@{ text_note = [ordered]@{ unique_id = $uid; view_unique_id = $viewUid; type_unique_id = $type; text = $words; horizontal_alignment = 'Left'; vertical_alignment = 'Top'; point = $shown[0] } }
             }
             else {
                 $uid = New-FakeUniqueId $State; $created = @($uid)

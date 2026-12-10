@@ -9,13 +9,15 @@ namespace Bim.Revit;
 //
 // Revit 2025 API used (https://www.revitapidocs.com/2025/):
 //   View.Origin / RightDirection / UpDirection / ViewDirection, View.GetPrimaryViewId
-//   TextNote.Create(Document, ElementId viewId, XYZ, string, ElementId typeId), TextElement.Coord / Text
+//   TextNote.Create(Document, ElementId viewId, XYZ, string, TextNoteOptions) with Left / Top alignment,
+//     TextElement.Coord / Text / HorizontalAlignment / VerticalAlignment
 //   Document.Create.NewDetailCurve(View, Curve), CurveElement.LineStyle / GetLineStyleIds, GraphicsStyle.GraphicsStyleCategory
 //   FilledRegion.Create(Document, ElementId typeId, ElementId viewId, IList<CurveLoop>), FilledRegion.GetBoundaries
 //   Document.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType / FilledRegionType), Element.OwnerViewId
 // Unverified in Revit (owner session required): that View.Origin lies on the plane Revit draws a plan's detail items in;
-//   that TextNote.Create anchors the text at its top left corner, takes \n as a line break and reads Coord back where it
-//   was asked; that a filled region keeps every edge of the outline (collinear vertices included). Each is read back and
+//   that Coord is the top left corner of a Left / Top text (both alignments are read back); that Revit keeps the \r
+//   paragraph separators it is given and reads Coord back where it was asked; that a filled region keeps every edge of
+//   the outline (vertices on the line of their neighbours are refused before). Each is read back and
 //   rolls back on a difference. Points outside the crop region are not refused: the item exists but may not show.
 internal static partial class CommandExecutor
 {
@@ -49,7 +51,8 @@ internal static partial class CommandExecutor
         TextNote? note = null;
         ObservedTextNote Observe(TextNote created) => new(created.UniqueId, UniqueIdOf(d, created.OwnerViewId), UniqueIdOf(d, created.GetTypeId()), created.Text, Position(created.Coord), created.HorizontalAlignment.ToString(), created.VerticalAlignment.ToString());
         return new WritePlan(
-            () => note = TextNote.Create(d, view.Id, At(point), args.Text, type.Id),
+            () => note = TextNote.Create(d, view.Id, At(point), CommandRulesDetailItems.RevitText(args.Text),
+                new TextNoteOptions(type.Id) { HorizontalAlignment = HorizontalTextAlignment.Left, VerticalAlignment = VerticalTextAlignment.Top }),
             () => note is { IsValidObject: true } created ? CommandReadbackDetailItems.Text(view.UniqueId, type.UniqueId, args.Text, frame, point, Observe(created)) : "the text note no longer exists",
             () => CommandReadbackDetailItems.TextJson(frame, Observe(note!)),
             () => new[] { note!.UniqueId },

@@ -80,7 +80,8 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   never run in Revit) draw in one view only. Points are model millimetres: `[x, y]` in a plan; `[x, y, z]` in a section or
   elevation, where they are moved straight onto the view's plane, so the coordinates of a wall or window can be used as they are.
   `point_not_mapped_in_view` means the other form is needed; `view_cannot_hold_detail_items` that the view is a 3D view,
-  sheet, schedule, template or dependent view (draw in its primary view). `\n` starts a new line of text. Nothing warns
+  sheet, schedule, template or dependent view (draw in its primary view). `\n` starts a new line of text (Revit stores it as `\r`). A filled region vertex on the line of its neighbours is refused
+  (`boundary_collinear_vertices`): leave it out. Nothing warns
   when a point falls outside the crop region. The owner `-Catalogue` session tries them in its group `detalle`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
