@@ -530,11 +530,13 @@
       "evidence": [
         "runtimes/ifc/ids_check.py",
         "tests/ifc/test_ids.py",
+        "tests/ifc/test_ids_restrictions.py",
+        "tests/ifc/test_ids_material.py",
         "tests/ifc/fixtures/ids/passing.ids",
         "docs/ifc.md"
       ],
-      "blocker": "Subset of IDS 1.0 only (no partOf/material facets, quantities, bounds/length restrictions, subtype matching); not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
-      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable)."
+      "blocker": "Subset of IDS 1.0 only (no partOf facet (P10-127), quantities, mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
+      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383."
     },
     {
       "id": "revit-element-query",
@@ -793,6 +795,17 @@
       ],
       "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); the reference line and material layers are not kept (no BIM-IR field); an Axis across a wall about as long as its thickness imports with length and thickness swapped.",
       "scope": "P8-11: walls whose body is shifted sideways from their Axis (up to a face) or ends up to one wall thickness before or after it import as the exact prism of the body, with their doors and windows; vertically extruded openings need only cross the whole wall, not be centred on it; other disagreements stay wall_axis_body_mismatch. CI 48451303208."
+    },
+    {
+      "id": "ifc-import-elevation-walls",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "runtimes/ifc/ifc_import.py",
+        "tests/ifc/test_import_wall_elevation.py",
+        "docs/ifc.md"
+      ],
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); gables, sloped tops and notches are refused, not approximated; without an Axis a wall no longer than its thickness is refused in this form.",
+      "scope": "P8-12: walls whose Body is one upright rectangle extruded horizontally through the thickness (or along the wall, with an Axis) import equal to the vertical form, with their doors and windows; horizontal clips exact, other clips and tilted, turned or skewed solids refused with typed reasons. CI 48461720053."
     },
     {
       "id": "ifc-export-schema-validation",
@@ -1199,6 +1212,17 @@
       ],
       "blocker": "Executor never run in Revit: slope number passed as rise/run (inferred, not documented for this overload), arrow tail position, sloped HOST_AREA_COMPUTED and ceiling LevelId need an owner session; the owner -Catalogue steps exist (group suelos, P9-13) but have not been run.",
       "scope": "P9-10: floor.create optional height_offset_mm and slope {tail, head, slope_deg} (measured on the created top face, a wrong reading rolls back; requests without them keep their hash and readback); query.ceiling_types and ceiling.create with height offset, copies guard, readback, batch step and MCP tools. Rules unit-tested; executor compiled. CI 48418790588. P9-13: a raised flat floor is measured on its top face (0.1 mm) and rolls back on a mismatch; a slope arrow over 9144000 mm is refused before the pipe; -Catalogue group suelos (4 steps, 126 in the headless run) unit-tested on the fake pipe. CI 48445884367."
+    },
+    {
+      "id": "revit-room-separators-shafts",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsSeparatorShaft.cs",
+        "runtimes/revit-native/CommandsExecutorSeparatorShaft.cs",
+        "tests/revit-commands/CatalogueSeparatorShaft.cs"
+      ],
+      "blocker": "Executor never run in Revit: shaft level/offset parameters, separator line category, height and phase are inferred; a shaft rectangle turned in plan may be reported by Revit as an axis-aligned rectangle and would then roll back. The owner -Catalogue group recintos exists and has not been run.",
+      "scope": "P9-11: room_separator.create (1-100 straight lines in the level's floor plan) and shaft.create (one closed outline between two levels with offsets), copies guard, full readback, batch steps and MCP tools. Rules unit-tested; executor compiled; -Catalogue group recintos (8 steps, 134 in the headless run) unit-tested on the fake pipe. CI 48462908668."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",

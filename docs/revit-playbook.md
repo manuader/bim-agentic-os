@@ -164,4 +164,5 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   between its two ends. A floor's top face is at its level, so without offsets the floor of the top level is cut and the
   one of the base level is not: give a negative `base_offset_mm` larger than its thickness to cut that one too. For a hole
   in one floor only use `floor.create_opening`. The owner `-Catalogue` session tries both in its group `recintos`.
+  Not known yet: how Revit reports a rectangular shaft turned in plan; if it gives an axis-aligned box the command rolls back.
 - Pending: negative-slope roof pieces / slope arrows on roofs.
