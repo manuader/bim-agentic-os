@@ -159,7 +159,9 @@ function Add-FakeJournalEntry($State, [string]$DocumentPath, [string]$Transactio
 
 function New-FakeUniqueId($State) { $State.Next++; '{0}-{1:x8}' -f $State.Episode, (4096 + $State.Next) }
 
-function ConvertTo-FakeResponseJson($Response) { $Response | ConvertTo-Json -Depth 20 -Compress }
+# Non-ASCII text is escaped, as the add-in's Utf8JsonWriter does: the reply crosses the CLI's stdout, which on Windows is
+# not UTF-8.
+function ConvertTo-FakeResponseJson($Response) { $Response | ConvertTo-Json -Depth 20 -Compress -EscapeHandling EscapeNonAscii }
 
 function New-FakeFailure([string]$Code, [string]$Field, [string]$Detail) {
     [ordered]@{ status = 'failed'; code = $Code; field = $Field; detail = $Detail; created = @(); modified = @(); deleted = @(); readback = $null; receipt = $null; warnings = @() }
