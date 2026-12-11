@@ -1,7 +1,7 @@
 namespace Bim.Cad;
 
 // Wall-pair detection options, all lengths in drawing units. A pair is two straight segments (LINEs or straight
-// LWPOLYLINE segments, after exploding INSERTs) that are parallel within AngleToleranceDegrees, whose perpendicular
+// LWPOLYLINE/POLYLINE segments, after exploding INSERTs) that are parallel within AngleToleranceDegrees, whose perpendicular
 // separation lies in [MinThickness, MaxThickness] and whose overlap along the first segment's direction is at least
 // MinOverlap. Layers, when set, restricts candidates to those layer names (case-insensitive).
 // Paper-space (group 67) and invisible (group 60) entities are skipped unless IncludePaperSpace / IncludeInvisible;

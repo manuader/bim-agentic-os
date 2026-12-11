@@ -7,7 +7,7 @@ namespace Bim.Cad;
 // P6-04: a calibrated DXF drawing or PDF page to a draft of BIM-IR wall and door/window proposals (see CadDraft).
 // Nothing is persisted and the BIM-IR schema is unchanged; the result is a proposal with an uncertainty report.
 //
-// 1. Candidates. Straight segments (LINE, straight LWPOLYLINE segments, PDF subpaths) in millimetres, after exploding
+// 1. Candidates. Straight segments (LINE, straight LWPOLYLINE/POLYLINE segments, PDF subpaths) in millimetres, after exploding
 //    INSERTs, filtered like WallPairDetector (WallLayers, paper space, invisible, hidden layers); points that are not
 //    finite after scaling are dropped. An entity drawn through INSERTs (DXF insert path) or Form XObjects (PDF Do path)
 //    belongs to the outermost insert/form on that path whose block name / form object is a door or window; geometry of

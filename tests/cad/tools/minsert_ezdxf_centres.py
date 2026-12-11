@@ -478,8 +478,8 @@ def z_main():
 # non-zero z: LINE LA (z 1500 / -700), CIRCLE LC (+Z OCS, elevation 1100) and LD (exact -Z OCS, elevation 600), ARC LE
 # (+Z, 900), LF (exact -Z, 700) and LG (its own near -Z OCS (1e-7,-1e-7,-1), 500), TEXT LT (+Z, 1300) and LU (exact -Z,
 # 400), MTEXT LM (WCS z -1600), a constant ATTDEF LK (z 2100), the tilted LWPOLYLINE LP (extrusion (0.6,0,0.8), group
-# 38 200, straight along Ax = (0,1,0), world z 0.6 * 500 + 0.8 * 200 = 460) and a heavy POLYLINE LH (elevation 800;
-# not modelled by DxfReader, printed for the record only). Block TAG holds a LINE; block LHOLD (base (10, 20, 0)) holds
+# 38 200, straight along Ax = (0,1,0), world z 0.6 * 500 + 0.8 * 200 = 460) and a closed heavy POLYLINE LH (elevation
+# 800; read by DxfReader and committed since P6-96). Block TAG holds a LINE; block LHOLD (base (10, 20, 0)) holds
 # INSERT TI of TAG at z 1200 carrying ATTRIB ROOM at z 1900 (in LHOLD coordinates). Model space: Q1 (LZ under near +Z,
 # scale 1.2), Q2 (LZ under near -Z, scale 0.9, Z scale -1.5: a negative group 43, accepted like a negative 41/42) and
 # Q3 (LHOLD under near -Z). Expected WCS points: ezdxf's composed Insert.matrix44() applied to each leaf point taken to
@@ -985,9 +985,8 @@ LABELS = {"insert", "end", "start", "center", "mid", "v0", "v1", "v2", "v3"}
 DECOYS = {"T1", "T2[0,0]", "T3[1,1]"}
 # P6-48: the generated row each label TEXT of Drawing() sits on, by handle: L1-L4 at placed cell centres, L5-L7 decoys.
 LABEL_ROWS = {"L1": "R1[1,2]", "L2": "S1[2,0]", "L3": "M1[1,1]", "L4": "N1[0,1]", "L5": "T1", "L6": "T2[0,0]", "L7": "T3[1,1]"}
-# Not committed: the tilted T2/T3 cells other than the decoy label positions, and the heavy POLYLINE LH (not modelled
-# by DxfReader; MinsertEzdxfTests pins that nothing of it is placed).
-UNUSED = {"T2[0,1]", "T2[1,0]", "T2[1,1]", "T3[0,0]", "T3[0,1]", "T3[1,0]", "LH"}
+# Not committed: the tilted T2/T3 cells other than the decoy label positions (P6-96: the heavy POLYLINE LH is committed).
+UNUSED = {"T2[0,1]", "T2[1,0]", "T2[1,1]", "T3[0,0]", "T3[0,1]", "T3[1,0]"}
 # follow_main prints the top insert J3 for the ATTRIBs of the nested INSERT JI in J3's block JHOLD; FollowPoints writes
 # the insert path J3>JI.
 NESTED = {"J3": "J3>JI"}

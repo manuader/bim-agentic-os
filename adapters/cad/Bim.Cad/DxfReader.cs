@@ -6,7 +6,9 @@ namespace Bim.Cad;
 // (group code, value) pairs up to "0 EOF", grouped into sections and code-0 records, and turned into the drawing model.
 // It reads $INSUNITS from HEADER, the LAYER table from TABLES, BLOCKS and ENTITIES; other sections are skipped.
 // Entities with a non-default extrusion direction are placed through their OCS (OcsFrame); those left out of the
-// plan by it are listed in Unsupported with a reason. MINSERT counts and spacings are kept on the DxfInsert.
+// plan by it are listed in Unsupported with a reason. A classic POLYLINE (P6-96, the only polyline of R12) is read with
+// its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. MINSERT counts and
+// spacings are kept on the DxfInsert.
 // Every refusal is a DxfFormatException with a stable code; every step is linear in the input, so it never hangs.
 // Text is decoded as UTF-8 (AutoCAD 2007+), falling back to Latin-1 when the bytes are not valid UTF-8.
 public static class DxfReader
@@ -170,7 +172,7 @@ public static class DxfReader
 
         public void Warn(string code, int line, string message) => warnings.Add(new DxfWarning(code, line, message));
 
-        // A modelled entity rejected for its extrusion direction (provenance carries the reason).
+        // A modelled entity rejected for its extrusion direction or POLYLINE kind (provenance carries the reason).
         public void AddUnsupported(DxfProvenance provenance) => unsupported.Add(provenance);
 
         public void ReadHeader(List<DxfPair> groups)
@@ -252,8 +254,8 @@ public static class DxfReader
             }
         }
 
-        // Builds records[i]; for an INSERT also the ATTRIBs that follow it up to SEQEND, leaving i on the last record
-        // consumed. Every record is visited once, so malformed sequences cannot loop.
+        // Builds records[i]; for an INSERT also the ATTRIBs and for a POLYLINE the VERTEX records that follow it up to
+        // SEQEND, leaving i on the last record consumed. Every record is visited once, so malformed sequences cannot loop.
         private DxfEntity? Next(List<DxfRecord> records, ref int i)
         {
             var record = records[i];
@@ -262,6 +264,12 @@ public static class DxfReader
                 Warn("attrib-orphan", record.Line, "ATTRIB not following an INSERT ignored");
                 return null;
             }
+            if (record.Type == "VERTEX")
+            {
+                Warn("vertex-orphan", record.Line, "VERTEX not following a POLYLINE ignored");
+                return null;
+            }
+            if (record.Type == "POLYLINE") return NextPolyline(records, ref i);
             var entity = Build(record);
             if (record.Type != "INSERT") return entity;
             var follows = record.First(66) is { } flag && DxfValues.Int(flag) == 1;
@@ -282,7 +290,27 @@ public static class DxfReader
             return entity is DxfInsert insert && attributes.Count > 0 ? insert with { Attributes = attributes.ToArray() } : entity;
         }
 
-        private DxfEntity? Build(DxfRecord record)
+        // P6-96: a POLYLINE and the VERTEX records right after it. The chain ends at its SEQEND or, with a warning, at the
+        // first other record, which is then read as usual. Before P6-96 these numbers were not read, so one that is not a
+        // number still does not fail the file: the polyline alone is skipped as entity-invalid.
+        private DxfEntity? NextPolyline(List<DxfRecord> records, ref int i)
+        {
+            var record = records[i];
+            var j = i + 1;
+            while (j < records.Count && records[j].Type == "VERTEX") j++;
+            var vertices = records.GetRange(i + 1, j - i - 1);
+            if (j < records.Count && records[j].Type == "SEQEND") j++;
+            else Warn("polyline-unterminated", record.Line, "POLYLINE vertex sequence has no SEQEND; it ends at the next entity");
+            i = j - 1;
+            try { return Build(record, vertices); }
+            catch (DxfFormatException error) when (error.Code == "bad-number")
+            {
+                Warn("entity-invalid", record.Line, "POLYLINE " + error.Message + "; entity skipped");
+                return null;
+            }
+        }
+
+        private DxfEntity? Build(DxfRecord record, List<DxfRecord>? vertices = null)
         {
             var layerGroup = record.First(8)?.Value.Trim();
             var layer = string.IsNullOrEmpty(layerGroup) ? "0" : layerGroup;
@@ -291,9 +319,9 @@ public static class DxfReader
                 PaperSpace = record.First(67) is { } space && DxfValues.Int(space) == 1,
                 Invisible = record.First(60) is { } visibility && DxfValues.Int(visibility) == 1,
             };
-            if (record.Type is "VERTEX" or "SEQEND") return null;
+            if (record.Type == "SEQEND") return null;
             usedLayers.Add(layer);
-            var entity = DxfEntityBuilder.Build(record, provenance, this);
+            var entity = vertices is null ? DxfEntityBuilder.Build(record, provenance, this) : DxfEntityBuilder.BuildPolyline(record, vertices, provenance, this);
             if (entity is null && !DxfEntityBuilder.IsModelled(record.Type)) unsupported.Add(provenance);
             return entity;
         }
@@ -338,7 +366,7 @@ public static class DxfReader
 
     private static class DxfEntityBuilder
     {
-        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "LWPOLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
+        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
 
         public static DxfEntity? Build(DxfRecord r, DxfProvenance p, ParseState state)
         {
@@ -395,29 +423,10 @@ public static class DxfReader
                             }
                         }
                         if (open) vertices.Add(new DxfVertex(new Point2(x, y), bulge));
-                        if (vertices.Count < 2) return Invalid(r, state, "LWPOLYLINE needs at least two vertices");
-                        if (vertices.Any(v => Math.Abs(v.Bulge) > DxfGeometry.MaxBulge)) return Invalid(r, state, "LWPOLYLINE bulge magnitude above " + DxfGeometry.MaxBulge.ToString(CultureInfo.InvariantCulture));
+                        if (InvalidVertices(r, vertices, state)) return null;
                         if (declared is { } count && count != vertices.Count)
                             state.Warn("vertex-count-mismatch", r.Line, "LWPOLYLINE declares " + count.ToString(CultureInfo.InvariantCulture) + " vertices but has " + vertices.Count.ToString(CultureInfo.InvariantCulture));
-                        var frame = OcsFrame.Read(r);
-                        // P6-36: the plane's world height, used only under an enclosing near +-Z insert.
-                        var planeZ = frame.IsHorizontal ? frame.ToWorld(0, 0, r.First(38) is { } pz ? DxfValues.Number(pz) : 0).Z : 0;
-                        if (frame.Kind == OcsKind.Mirrored) vertices = vertices.Select(v => new DxfVertex(frame.Place(v.Point, r, 38), -v.Bulge)).ToList();
-                        else if (frame.Kind == OcsKind.World && !frame.Exact) vertices = vertices.Select(v => new DxfVertex(frame.Place(v.Point, r, 38), v.Bulge)).ToList();
-                        else if (frame.Kind == OcsKind.Tilted)
-                        {
-                            // Straight segments in a tilted plane stay a plan polyline only when every vertex lands at the
-                            // same world height (the polyline runs along the plane's horizontal direction).
-                            if (vertices.Any(v => v.Bulge != 0)) return NotPlanar(p, state, frame);
-                            var elevation = r.First(38) is { } el ? DxfValues.Number(el) : 0;
-                            var world = vertices.Select(v => frame.ToWorld(v.Point.X, v.Point.Y, elevation)).ToArray();
-                            var size = Math.Max(1, world.Max(w => Math.Max(Math.Abs(w.X), Math.Max(Math.Abs(w.Y), Math.Abs(w.Z)))));
-                            if (world.Any(w => !(Math.Abs(w.Z - world[0].Z) <= OcsFrame.Tolerance * size))) return NotPlanar(p, state, frame);
-                            vertices = world.Select(w => new DxfVertex(new Point2(w.X, w.Y), 0)).ToList();
-                            planeZ = world[0].Z;
-                        }
-                        else if (frame.Kind == OcsKind.Invalid) return NotPlanar(p, state, frame);
-                        return new DxfPolyline(p, vertices.ToArray(), (flags & 1) != 0) { Elevation = planeZ };
+                        return PlanarPolyline(r, p, state, vertices, (flags & 1) != 0, 38);
                     }
                 case "TEXT":
                 case "MTEXT":
@@ -557,6 +566,82 @@ public static class DxfReader
                 default:
                     return null;
             }
+        }
+
+        // True, with the entity-invalid warning, when an LWPOLYLINE or 2D POLYLINE has too few vertices or an absurd bulge.
+        private static bool InvalidVertices(DxfRecord r, List<DxfVertex> vertices, ParseState state)
+        {
+            if (vertices.Count < 2) Invalid(r, state, r.Type + " needs at least two vertices");
+            else if (vertices.Any(v => Math.Abs(v.Bulge) > DxfGeometry.MaxBulge)) Invalid(r, state, r.Type + " bulge magnitude above " + DxfGeometry.MaxBulge.ToString(CultureInfo.InvariantCulture));
+            else return false;
+            return true;
+        }
+
+        // An LWPOLYLINE or 2D POLYLINE from its OCS vertices; elevationCode is the group of r with its OCS elevation.
+        private static DxfEntity? PlanarPolyline(DxfRecord r, DxfProvenance p, ParseState state, List<DxfVertex> vertices, bool closed, int elevationCode)
+        {
+            var frame = OcsFrame.Read(r);
+            // P6-36: the plane's world height, used only under an enclosing near +-Z insert.
+            var planeZ = frame.IsHorizontal ? frame.ToWorld(0, 0, r.First(elevationCode) is { } pz ? DxfValues.Number(pz) : 0).Z : 0;
+            if (frame.Kind == OcsKind.Mirrored) vertices = vertices.Select(v => new DxfVertex(frame.Place(v.Point, r, elevationCode), -v.Bulge)).ToList();
+            else if (frame.Kind == OcsKind.World && !frame.Exact) vertices = vertices.Select(v => new DxfVertex(frame.Place(v.Point, r, elevationCode), v.Bulge)).ToList();
+            else if (frame.Kind == OcsKind.Tilted)
+            {
+                // Straight segments in a tilted plane stay a plan polyline only when every vertex lands at the
+                // same world height (the polyline runs along the plane's horizontal direction).
+                if (vertices.Any(v => v.Bulge != 0)) return NotPlanar(p, state, frame);
+                var elevation = r.First(elevationCode) is { } el ? DxfValues.Number(el) : 0;
+                var world = vertices.Select(v => frame.ToWorld(v.Point.X, v.Point.Y, elevation)).ToArray();
+                if (!Level(world)) return NotPlanar(p, state, frame);
+                vertices = world.Select(w => new DxfVertex(new Point2(w.X, w.Y), 0)).ToList();
+                planeZ = world[0].Z;
+            }
+            else if (frame.Kind == OcsKind.Invalid) return NotPlanar(p, state, frame);
+            return new DxfPolyline(p, vertices.ToArray(), closed) { Elevation = planeZ };
+        }
+
+        // Whether world points share one height, within OcsFrame.Tolerance of their size.
+        private static bool Level(OcsVector[] world)
+        {
+            var size = Math.Max(1, world.Max(w => Math.Max(Math.Abs(w.X), Math.Max(Math.Abs(w.Y), Math.Abs(w.Z)))));
+            return world.All(w => Math.Abs(w.Z - world[0].Z) <= OcsFrame.Tolerance * size);
+        }
+
+        // P6-96: a classic POLYLINE from its VERTEX records. Group 70 of the POLYLINE: 1 closed, 2 curve-fit, 4 spline-fit,
+        // 8 3D polyline, 16 polygon mesh, 64 polyface mesh. A 2D polyline's vertices are OCS points at the POLYLINE's own
+        // group 30 (a VERTEX's group 30 is not read); a 3D one's are world points joined by straight segments (no OCS, no
+        // bulges). Fitted polylines also store their spline frame control points (VERTEX 70 bit 16), not on the curve.
+        public static DxfEntity? BuildPolyline(DxfRecord r, List<DxfRecord> records, DxfProvenance p, ParseState state)
+        {
+            var flags = r.First(70) is { } f ? DxfValues.Int(f) : 0;
+            if ((flags & 16) != 0) return NotPlan(p, state, "polyline-mesh", "is a polygon mesh");
+            if ((flags & 64) != 0) return NotPlan(p, state, "polyline-polyface", "is a polyface mesh");
+            var spatial = (flags & 8) != 0;
+            var vertices = new List<DxfVertex>(records.Count);
+            var heights = new List<double>();
+            foreach (var record in records)
+            {
+                var kind = record.First(70) is { } k ? DxfValues.Int(k) : 0;
+                if ((flags & 6) != 0 && (kind & 16) != 0) continue;
+                if (record.First(10) is not { } x || record.First(20) is not { } y) return Invalid(r, state, "POLYLINE with a VERTEX without a point");
+                var bulge = record.First(42) is { } b ? DxfValues.Number(b) : 0;
+                vertices.Add(new DxfVertex(new Point2(DxfValues.Number(x), DxfValues.Number(y)), spatial ? 0 : bulge));
+                if (spatial) heights.Add(record.First(30) is { } z ? DxfValues.Number(z) : 0);
+            }
+            if (InvalidVertices(r, vertices, state)) return null;
+            var closed = (flags & 1) != 0;
+            if (!spatial) return PlanarPolyline(r, p, state, vertices, closed, 30);
+            if (!Level(vertices.Select((v, k) => new OcsVector(v.Point.X, v.Point.Y, heights[k])).ToArray()))
+                return NotPlan(p, state, "polyline-3d", "is a 3D polyline whose vertices do not share one height");
+            return new DxfPolyline(p, vertices.ToArray(), closed) { Elevation = heights[0] };
+        }
+
+        // Records a POLYLINE of a kind that is not a plan polyline as typed unsupported, once, with a warning.
+        private static DxfEntity? NotPlan(DxfProvenance p, ParseState state, string code, string what)
+        {
+            state.Warn(code, p.Line, p.EntityType + " " + what + "; typed unsupported");
+            state.AddUnsupported(p with { Reason = code });
+            return null;
         }
 
         // Records an entity whose extrusion direction leaves it out of the plan as typed unsupported, with a warning.

@@ -12,7 +12,7 @@ namespace Bim.Cad;
 public readonly record struct CadDraftPoint(double X, double Y);
 
 // Where a proposal came from. Format is "dxf" or "pdf". DXF: Handle, Layer (effective), EntityType, Line (1-based DXF
-// line of the entity), InsertPath (enclosing INSERT handles, outermost first) and SegmentIndex (LWPOLYLINE segment;
+// line of the entity), InsertPath (enclosing INSERT handles, outermost first) and SegmentIndex (LWPOLYLINE/POLYLINE segment;
 // null for a LINE). PDF: Page, ObjectNumber (content stream or Form XObject holding the operator), OperatorIndex (the
 // painting operator of the path, or the Do operator for a form placement), Handle "p{page}:o{object}:i{operator}",
 // Layer "PDF-P{page}", EntityType PDF-PATH or PDF-DO, InsertPath = the Do invocation chain, SegmentIndex the polyline

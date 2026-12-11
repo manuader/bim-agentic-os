@@ -29,7 +29,8 @@ public sealed record DxfProvenance(string SourceFile, string? Handle, string Lay
     public bool Invisible { get; init; }
 
     // Why an entry of DxfDrawing.Unsupported is unsupported when its type is otherwise modelled: "ocs-non-planar" (its
-    // extrusion direction puts it in a plane that is not horizontal) or "ocs-invalid" (zero extrusion vector). Null
+    // extrusion direction puts it in a plane that is not horizontal), "ocs-invalid" (zero extrusion vector) or, for a
+    // POLYLINE (P6-96), "polyline-mesh", "polyline-polyface" or "polyline-3d" (vertices at different heights). Null
     // for entities of unmodelled types and for every modelled entity.
     public string? Reason { get; init; }
 }
@@ -62,15 +63,17 @@ public sealed record DxfCircle(DxfProvenance Provenance, Point2 Center, double R
     public double Elevation { get; init; }
 }
 
-// LWPOLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at this
-// vertex (0 straight, positive counter-clockwise, 1 a semicircle).
+// LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
+// this vertex (0 straight, positive counter-clockwise, 1 a semicircle).
 public readonly record struct DxfVertex(Point2 Point, double Bulge);
 
+// An LWPOLYLINE or (P6-96) a classic POLYLINE with its VERTEX records; Provenance.EntityType says which.
 public sealed record DxfPolyline(DxfProvenance Provenance, IReadOnlyList<DxfVertex> Vertices, bool Closed) : DxfEntity(Provenance)
 {
-    // P6-36: the world height of an LWPOLYLINE's plane in the coordinates it lives in (its OCS elevation, group 38,
-    // taken to world z: -38 under an exact -Z OCS). DxfExploder uses it only under an enclosing near +-Z insert, where
-    // it shifts world XY by z times that normal's horizontal part. Not serialized; 0 for other polylines. P6-38: a
+    // P6-36: the world height of the polyline's plane in the coordinates it lives in (its OCS elevation, group 38 of an
+    // LWPOLYLINE and 30 of a POLYLINE, taken to world z: negated under an exact -Z OCS; the common height of a level 3D POLYLINE).
+    // DxfExploder uses it only under an enclosing near +-Z insert, where it shifts world XY by z times that normal's
+    // horizontal part. Not serialized; 0 for other polylines. P6-38: a
     // tilted (P6-30) polyline kept as horizontal has the world z of its first vertex; every copy DxfExploder places
     // (and the candidate copies CadToBimIr scales) has 0: the explode consumes it and does not compute world heights.
     public double Elevation { get; init; }
@@ -197,7 +200,8 @@ public enum DxfUnits
 // case-insensitively, as in DXF, and the list is sorted by name
 // (ordinal). InsUnits is the raw $INSUNITS value (null when absent); MetresPerUnit is null when the units are
 // unspecified, unitless or unknown. Unsupported lists entities of types this reader does not model, and modelled
-// entities whose extrusion direction makes them non-planar in the plan (with a Reason).
+// entities whose extrusion direction makes them non-planar in the plan, and mesh, polyface and uneven 3D POLYLINEs
+// (with a Reason).
 public sealed record DxfDrawing(
     string SourceFile,
     int? InsUnits,
@@ -212,7 +216,8 @@ public sealed record DxfDrawing(
     public DxfExplodedDrawing Explode(DxfExplodeOptions? options = null) => DxfExploder.Explode(this, options ?? new DxfExplodeOptions());
 }
 
-// MaxWork bounds the total work of one explode: emitted entities, visited INSERTs and warnings all count.
+// MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
+// every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.

@@ -76,10 +76,11 @@ using Point2 = Bim.Cad.Point2;
 // scale -1.5), and an ATTRIB at z 1900 of a nested INSERT under Q3 (near -Z). Every point (line ends, centres, arc ends
 // and midpoints, insertion points, polyline vertices) equals ezdxf 1.4.2 (generator section P6-38 leaf_main: composed
 // Insert.matrix44() applied to the leaf point; the entity's own transform() and, for the ATTRIB, virtual_entities()
-// agree within 1e-9) within 1e-6. Documented limits pinned: the heavy POLYLINE is not modelled (typed unsupported,
-// nothing placed); the explode consumes the z members (every placed copy has StartZ/EndZ/Elevation 0, model-space
-// entities keep theirs); CadToBimIr's candidate copies drop them (same draft bytes at any z). INSERT group 43 = 0 is
-// refused entity-invalid like 41/42 = 0; a negative 43 is kept. A z group that is not a finite number reads as 0.
+// agree within 1e-9) within 1e-6. Since P6-96 that includes the heavy POLYLINE (closed, elevation 800), which was pinned
+// as not modelled before. Documented limits pinned: the explode consumes the z members (every placed copy has
+// StartZ/EndZ/Elevation 0, model-space entities keep theirs); CadToBimIr's candidate copies drop them (same draft bytes
+// at any z). INSERT group 43 = 0 is refused entity-invalid like 41/42 = 0; a negative 43 is kept. A z group that is
+// not a finite number reads as 0.
 //
 // P6-43 (RunCli, reader-options pin): InProcessDocument reads the drawing with CliDxfReadOptions, the in-process copy of
 // CadCommand's DXF reader options, and that copy is pinned against interfaces/cli/CadCommand.cs: the source names
@@ -936,6 +937,9 @@ internal static class MinsertEzdxfTests
         ("Q1", "LK", "insert", 50325.59735516724, 20323.954543849297),
         ("Q1", "LP", "v0", 49586.04970894535, 19979.098370268894),
         ("Q1", "LP", "v1", 48977.47941203885, 21284.181583601643),
+        ("Q1", "LH", "v0", 49941.283418798535, 20012.34110376937),
+        ("Q1", "LH", "v1", 51028.852763242496, 20519.483017858198),
+        ("Q1", "LH", "v2", 50724.567614789245, 21172.024624524573),
         ("Q2", "LA", "start", 39825.57707486626, 30123.86041380241),
         ("Q2", "LA", "end", 39245.09897338471, 29695.52566476846),
         ("Q2", "LC", "center", 39571.98718536127, 30146.046703820248),
@@ -958,6 +962,9 @@ internal static class MinsertEzdxfTests
         ("Q2", "LK", "insert", 39676.59614009593, 29881.363669306338),
         ("Q2", "LP", "v0", 40145.41484728474, 30274.749932434497),
         ("Q2", "LP", "v1", 39451.204228823306, 31102.07793100299),
+        ("Q2", "LH", "v0", 40010.22263449054, 30043.823403912782),
+        ("Q2", "LH", "v1", 39320.78263568346, 29465.3145551949),
+        ("Q2", "LH", "v2", 38973.67732645275, 29878.978554479145),
         ("Q3", "ROOM", "insert", -21879.39020079522, -48622.722753071364),
     };
 
@@ -1011,8 +1018,8 @@ internal static class MinsertEzdxfTests
             var drawing = DxfReader.Parse(new UTF8Encoding(false).GetBytes(text), "leaf-ezdxf.dxf");
             var x = drawing.Explode();
             var unsupported = string.Join(",", drawing.Unsupported.Select(u => u.Handle + ":" + u.EntityType + ":" + (u.Reason ?? "null")));
-            c(drawing.Warnings.Count == 0 && x.Warnings.Count == 0 && unsupported == "LH:POLYLINE:null",
-                "leaf: no reader or explode warning; the heavy POLYLINE LH is the one unsupported entity (not modelled, Reason null)",
+            c(drawing.Warnings.Count == 0 && x.Warnings.Count == 0 && unsupported.Length == 0,
+                "leaf: no reader or explode warning and nothing unsupported (P6-96: the heavy POLYLINE LH is modelled)",
                 "reader " + string.Join(",", drawing.Warnings.Select(w => w.Code)) + " explode " + string.Join(",", x.Warnings.Select(w => w.Code)) + " unsupported " + unsupported);
 
             // Every ezdxf point within 1e-6; an arc's end points as an unordered pair (a mirror swaps the end angles).
@@ -1044,8 +1051,9 @@ internal static class MinsertEzdxfTests
                 c(worst <= Eps && got.Count == expected.Count, name + " equals ezdxf 1.4.2 within 1e-6",
                     string.Join(" ", got.Select(kv => kv.Key + "=" + P(kv.Value))) + " max error " + F(worst));
             }
-            c(!x.Entities.Any(e => e.Provenance.Handle is "LH" or "V1" or "V2" or "V3"),
-                "leaf: limit pinned: the heavy POLYLINE LH (elevation 800) is not modelled, so nothing of it is placed (ezdxf would place it; generator prints it)",
+            var heavy = x.Entities.Where(e => e.Provenance.Handle is "LH" or "V1" or "V2" or "V3").ToList();
+            c(heavy.Count == 2 && heavy.All(e => e is DxfPolyline { Closed: true, Vertices.Count: 3 } && e.Provenance.Handle == "LH" && e.Provenance.EntityType == "POLYLINE"),
+                "leaf: the heavy POLYLINE LH (elevation 800) is placed once per insert as one closed polyline, its VERTEX records never on their own",
                 string.Join(",", x.Entities.Select(e => e.Provenance.Handle)));
 
             // What the reader keeps: z members in the coordinates each entity lives in.
@@ -1057,7 +1065,7 @@ internal static class MinsertEzdxfTests
                 ("LD", lz["LD"], "Elevation", -600, 0), ("LE", lz["LE"], "Elevation", 900, 0), ("LF", lz["LF"], "Elevation", -700, 0),
                 ("LG", lz["LG"], "Elevation", -500, 1e-4), ("LT", lz["LT"], "Elevation", 1300, 0), ("LU", lz["LU"], "Elevation", -400, 0),
                 ("LM", lz["LM"], "Elevation", -1600, 0), ("LK", lz["LK"], "Elevation", 2100, 0), ("TA", room, "Elevation", 1900, 0),
-                ("LP", lz["LP"], "Elevation", 460, 1e-9),
+                ("LP", lz["LP"], "Elevation", 460, 1e-9), ("LH", lz["LH"], "Elevation", 800, 0),
             };
             foreach (var (name, entity, member, expected, tolerance) in read)
             {
