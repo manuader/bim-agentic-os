@@ -219,6 +219,7 @@ $journal = @($full.steps | Where-Object { $_.command -eq 'journal.read' })
 Assert ($journal.Count -eq 5 -and @($journal | Where-Object { $_.request.Operation -ne 'journal.read' -or $null -ne $_.operation_id }).Count -eq 0) 'journal.read goes as a wire line, not a catalogue envelope'
 $peeks = @($full.steps | Where-Object { $_.key -like 'j-peek-*' })
 Assert ($peeks.Count -eq 2 -and $peeks[1].request.Journal.peek -eq $true) 'peek option on the wire line'
+if ($env:GITHUB_ACTIONS) { '::error title=DIAG P9-19::' + (("aborted=$($full.aborted) failed=" + (Get-FailedSteps $full)) -replace '[\r\n]+', ' ') }
 $deleteDry = @($full.steps | Where-Object { $_.key -eq 'm-delete-dry' })[0]
 $deleteReal = @($full.steps | Where-Object { $_.key -eq 'm-delete' })[0]
 Assert ((@($deleteReal.request.args.confirm_dependents) -join ',') -eq (@($deleteDry.response.readback.delete.dependents) -join ',') -and @($deleteDry.response.readback.delete.dependents).Count -ge 1) 'the real delete confirms exactly the dry-run dependents'
