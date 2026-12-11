@@ -17,6 +17,7 @@ CONVERTED = {'IfcLengthMeasure': (2.5, 1), 'IfcPositiveLengthMeasure': (0.9, 1),
              'IfcAreaMeasure': (6.0, 2), 'IfcVolumeMeasure': (1.5, 3), 'IfcPlaneAngleMeasure': (0.5, 0),
              'IfcPositivePlaneAngleMeasure': (0.25, 0)}
 ANGLES = {'IfcPlaneAngleMeasure', 'IfcPositivePlaneAngleMeasure'}
+REQUIRED = {'IfcLengthMeasure', 'IfcPositiveLengthMeasure', 'IfcAreaMeasure', 'IfcPlaneAngleMeasure', 'IfcPositivePlaneAngleMeasure'}
 # Measures the project unit of length does not decide: compared in plain SI only, as before.
 OTHERS = {'IfcTimeMeasure': 60.0, 'IfcNormalisedRatioMeasure': 0.5, 'IfcMassMeasure': 2400.0, 'IfcThermodynamicTemperatureMeasure': 293.0}
 
@@ -114,7 +115,8 @@ class SchemaMeasures(values.AttributeCase):
             for label, (milli, angle, angles) in PROJECTS.items():
                 measures = {m: (lambda a, v=v, p=p, m=m: v * (1.0 if m in ANGLES else a.scale ** p)) for m, (v, p) in CONVERTED.items()}
                 model, found = self.author_measures(f'measures-{label}', schema, milli, angle, measures)
-                self.assertTrue({'IfcLengthMeasure', 'IfcPositiveLengthMeasure', 'IfcAreaMeasure', 'IfcVolumeMeasure', 'IfcPlaneAngleMeasure'} <= set(found), found)
+                # Not every schema stores a plain volume (or a non-negative length) outside quantities; the others are always there.
+                self.assertEqual([], sorted(REQUIRED - set(found)), f'{schema}: found {sorted(found)}')
                 for measure, (entity, attribute) in found.items():
                     literal = repr(CONVERTED[measure][0])
                     if measure in ANGLES and not angles:
