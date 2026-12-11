@@ -640,6 +640,8 @@ _SCALED_MEASURES = {
     'IFCLENGTHMEASURE': ('LENGTHUNIT', 'METRE', 1), 'IFCPOSITIVELENGTHMEASURE': ('LENGTHUNIT', 'METRE', 1),
     'IFCNONNEGATIVELENGTHMEASURE': ('LENGTHUNIT', 'METRE', 1), 'IFCAREAMEASURE': ('AREAUNIT', 'SQUARE_METRE', 2),
     'IFCVOLUMEMEASURE': ('VOLUMEUNIT', 'CUBIC_METRE', 3),
+    # A plane angle is in the PLANEANGLEUNIT alone; degrees (a conversion-based unit) are refused as feet are.
+    'IFCPLANEANGLEMEASURE': ('PLANEANGLEUNIT', 'RADIAN', 1), 'IFCPOSITIVEPLANEANGLEMEASURE': ('PLANEANGLEUNIT', 'RADIAN', 1),
 }
 _UNITLESS = {'IFCREAL', 'IFCINTEGER', 'IFCNUMERICMEASURE', 'IFCCOUNTMEASURE', 'IFCRATIOMEASURE', 'IFCPOSITIVERATIOMEASURE',
              'IFCNORMALISEDRATIOMEASURE', 'IFCPARAMETERVALUE', 'IFCMONETARYMEASURE', 'IFCPOSITIVEINTEGER'}
@@ -778,8 +780,9 @@ class _Units:
 
         A value that knows its measure type (NominalValue, a bound, ValueComponent: a member of a select such as IfcValue) or the
         value of a simple quantity is converted as a property value is, in the unit of its own entity when it has one. Any other
-        number carries no unit of its own; `kind` gives its declared type and is only asked for when the project has grams or
-        degrees Celsius."""
+        number carries no unit of its own; `kind` gives its declared type in the schema: a length, area, volume or plane-angle
+        measure is in the project unit of that measure and converted as a property of that type is; any other number is only
+        compared in a project in plain SI units."""
         quantity = _QUANTITIES.get(element.is_a())
         if quantity and name == quantity[0] and _is_number(raw):
             raw = _QuantityValue(element)
@@ -789,6 +792,8 @@ class _Units:
         if _is_number(getattr(raw, 'wrappedValue', None)) and hasattr(raw, 'is_a'):
             own = next((_attr(element, unit) for owner, unit in _OWN_UNITS if element.is_a(owner)), None)
             return self.own_value(raw, own, label)
+        if _is_number(raw) and kind() in _SCALED_MEASURES:
+            return raw * self._scale(*_SCALED_MEASURES[kind()], label)
         if isinstance(raw, float) and not (self.si_base and (self.kilograms or not _may_hold_mass(kind())) and not (self.celsius and kind() == _TEMPERATURE)):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: numeric attribute compared in a model whose units are not SI base units')
         return raw
@@ -998,11 +1003,20 @@ def _schema_name(model):
 
 
 def _attribute_type(model, element, name):
-    """The declared type of an attribute in upper case, or '' when it is a plain number such as REAL."""
+    """The declared type of an attribute in upper case, or '' when it is a plain number such as REAL. A defined type over a
+    measure that the project unit converts (TYPE X = IfcLengthMeasure) reads as that measure."""
     for attribute in _entity(_schema_name(model), element.is_a()).all_attributes():
         if attribute.name() == name:
             named = attribute.type_of_attribute().as_named_type()
-            return named.declared_type().name().upper() if named else ''
+            if not named:
+                return ''
+            kind = declared = named.declared_type()
+            while declared.name().upper() not in _SCALED_MEASURES and declared.as_type_declaration():
+                named = declared.as_type_declaration().declared_type().as_named_type()
+                if not named:
+                    break
+                declared = named.declared_type()
+            return (declared if declared.name().upper() in _SCALED_MEASURES else kind).name().upper()
     return 'UNKNOWN MEASURE'
 
 

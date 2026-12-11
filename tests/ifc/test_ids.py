@@ -417,11 +417,14 @@ class IdsReviewIntegration(unittest.TestCase):
         self.assertEqual('fail', report['status'], detail)
         report, detail = self.run_ids(width('900'), self.metre)
         self.assertEqual('pass', report['status'], detail)
-        # Attribute measures have no unit-typed wrapper: refuse rather than compare millimetres as metres.
-        report, detail = self.run_ids(spec(requirement(
-            '<ids:attribute><ids:name><ids:simpleValue>OverallHeight</ids:simpleValue></ids:name><ids:value><ids:simpleValue>2.1</ids:simpleValue></ids:value></ids:attribute>'),
-            applicability=door_applicability()), self.export)
-        self.assertEqual(('invalid', 'IFC_UNSUPPORTED_UNIT'), (report['status'], (report['error'] or {}).get('code')), detail)
+        # OverallHeight is an IfcPositiveLengthMeasure in the schema: the 2100 mm of the export are 2.1 m (P10-131).
+        height = lambda v: spec(requirement(
+            f'<ids:attribute><ids:name><ids:simpleValue>OverallHeight</ids:simpleValue></ids:name><ids:value><ids:simpleValue>{v}</ids:simpleValue></ids:value></ids:attribute>'),
+            applicability=door_applicability())
+        report, detail = self.run_ids(height('2.1'), self.export)
+        self.assertEqual('pass', report['status'], detail)
+        report, detail = self.run_ids(height('2100'), self.export)
+        self.assertEqual('fail', report['status'], detail)
 
     def test_s5_unwritable_output_is_reported_without_traceback(self):
         missing = self.dir / 'missing' / 'nested' / 'report.json'
