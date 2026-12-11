@@ -484,10 +484,11 @@
         "adapters/cad/Bim.Cad/DxfExploder.cs",
         "adapters/cad/Bim.Cad/WallPairDetector.cs",
         "tests/cad/Program.cs",
-        "tests/cad/fixtures/walls.dxf"
+        "tests/cad/fixtures/walls.dxf",
+        "tests/cad/PolylineTests.cs"
       ],
-      "blocker": "Hand-written fixtures only (no real-world DXF corpus); binary DXF/DWG, POLYLINE/VERTEX, SPLINE, ELLIPSE, HATCH, DIMENSION not read; arc walls and collinear merge not detected; not yet connected to BIM-IR.",
-      "scope": "P6-01: BCL-only ASCII DXF reader with provenance (file, handle, layer, type, line, insert chain, paper space/invisible), $INSUNITS, layers, LINE/ARC/CIRCLE/LWPOLYLINE/TEXT/MTEXT/INSERT, bounded explode and wall-pair detection with confidence and work limits, canonical JSON. CI 41559877398 (Ubuntu + Windows)."
+      "blocker": "Hand-written fixtures only (no real-world DXF corpus); binary DXF/DWG, SPLINE, ELLIPSE, HATCH, DIMENSION not read; arc walls and collinear merge not detected; not yet connected to BIM-IR.",
+      "scope": "P6-01: BCL-only ASCII DXF reader with provenance (file, handle, layer, type, line, insert chain, paper space/invisible), $INSUNITS, layers, LINE/ARC/CIRCLE/LWPOLYLINE/TEXT/MTEXT/INSERT, bounded explode and wall-pair detection with confidence and work limits, canonical JSON. CI 41559877398 (Ubuntu + Windows). P6-96: classic POLYLINE/VERTEX/SEQEND chains read as the equivalent LWPOLYLINE (level 3D polylines too; meshes, polyfaces and uneven 3D typed unsupported). CI 48676816689."
     },
     {
       "id": "mcp-revit-catalogue",
@@ -819,10 +820,11 @@
         "tests/ifc/test_import_faceted_boxes.py",
         "tests/ifc/test_import_cut_walls.py",
         "tests/ifc/test_import_clipped_openings.py",
+        "tests/ifc/test_import_arched_openings.py",
         "docs/ifc.md"
       ],
-      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); an opening that sticks out of its wall is refused when another opening of the wall is not a box (P8-16); meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
-      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112. P8-14: wall meshes that are exactly the box minus all their openings import equal to the uncut wall with its doors and windows; any other hole, recess or missing opening refused. CI 48522656944. P8-15: openings that stick out of their wall import as their visible part, in extruded walls and cut meshes; Reference-only openings read when the mesh is cut by them. CI 48628961473."
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); an opening that sticks out of its wall is refused when another opening of the wall has no readable bounding box (splines, revolved or CSG solids) or one that reaches its visible part, and a trimmed circle counts as the whole circle (P8-17); meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
+      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112. P8-14: wall meshes that are exactly the box minus all their openings import equal to the uncut wall with its doors and windows; any other hole, recess or missing opening refused. CI 48522656944. P8-15: openings that stick out of their wall import as their visible part, in extruded walls and cut meshes; Reference-only openings read when the mesh is cut by them. CI 48628961473. P8-16: a clipped door or window imports beside arched, round and other non-box openings whose conservative bounding box is clear of its visible part; unknown extents refuse with the cause. CI 48668768515."
     },
     {
       "id": "ifc-export-schema-validation",
@@ -1273,6 +1275,18 @@
       ],
       "blocker": "Executor never run in Revit: that a real duplicate keeps type, level, template and scale, which annotations Revit copies, and that a 3D view refuses a dependent copy are unverified. The executor's own warning wiring is compiled only. The owner -Catalogue group duplicados exists and has not been run.",
       "scope": "P9-15: view.duplicate copies a view alone, with its annotations or as a dependent view, refuses a mode the view does not allow, and reads back the new view, primary view, type, name and annotation counts; fewer annotations than the source is a warning. Rules unit-tested; executor compiled; owner steps (154 in the headless run) unit-tested on the fake pipe. CI 48592632301."
+    },
+    {
+      "id": "revit-detail-items",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsDetailItems.cs",
+        "runtimes/revit-native/CommandsDetailItems.cs",
+        "runtimes/revit-native/CommandsExecutorDetailItems.cs",
+        "tests/revit-commands/CatalogueDetailItems.cs"
+      ],
+      "blocker": "Executor never run in Revit: that View.Origin lies on the drawing plane, that a text is anchored top left and keeps its paragraph breaks, and how Revit handles region loops are unverified; points outside the crop region are not refused; readback ignores depth along the view direction. The owner -Catalogue group detalle exists and has not been run.",
+      "scope": "P9-16: text_note.create, detail_line.create and filled_region.create on plans, ceiling plans, drafting, section, elevation and detail views ([x,y] for views seen from above, [x,y,z] projected onto other views); 3D views, sheets, schedules, templates and dependent views refused view_cannot_hold_detail_items; collinear region vertices refused; readback of view, type, text and outline within 0.5 mm. Rules unit-tested; executor compiled; owner steps (165 in the headless run) unit-tested on the fake pipe. CI 48661980869."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
