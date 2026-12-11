@@ -20,9 +20,11 @@ namespace Bim.Cad;
 //    a label (the rest,
 //    minus an area prefix Sup., Superficie, Surface, Área/Area or S:, that has a letter other than units, at most
 //    MaxLabelLength characters and MaxLabelWords words). Areas outside (0, MaxAreaSquareMetres] are area-invalid.
-// 2. Regions. Closed LWPOLYLINEs and POLYLINEs (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
+// 2. Regions. Closed LWPOLYLINEs and POLYLINEs and full ELLIPSEs (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
 //    and, unless IncludeBlockRegions, not drawn through a block insert or Form XObject; bulges tessellated for
-//    containment and integrated exactly for area (gross: holes are not subtracted). Without a scale (MetresPerUnit
+//    containment and integrated exactly for area (gross: holes are not subtracted); an ellipse is tessellated into 64
+//    points for containment and has the area pi a b (P6-97); an open elliptical arc that would otherwise be read is
+//    reported ellipse-open. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -61,6 +63,7 @@ public static class BriefExtract
     private const double OutsideVocabulary = 0.7, Nearby = 0.95, Ambiguous = 0.7, NoRegion = 0.9, Shared = 0.9, Outer = 0.9, FromRegion = 0.8, Missing = 0.6, Mismatch = 0.6, Duplicate = 0.8;
     private const int MaxReadLength = 4096;
     private const int ArcSteps = 16;
+    private const int EllipseSteps = 64;
     private const int MaxSlugLength = 56;
 
     private static readonly Regex AreaPattern = new(
@@ -323,21 +326,34 @@ public static class BriefExtract
         foreach (var entity in entities)
         {
             if (budget.Exhausted) break;
-            if (entity is not DxfPolyline { Closed: true } polyline || !Visible(polyline.Provenance) || (regionLayers is not null && !regionLayers.Contains(polyline.Provenance.Layer))) continue;
-            if (polyline.Provenance.InsertPath.Count > 0 && !options.IncludeBlockRegions) continue;
-            if (polyline.Vertices.Count < 2) continue;
-            if (regions.Count >= options.MaxRegions || vertexCount + polyline.Vertices.Count > options.MaxRegionVertices)
+            // P6-97: a full ellipse is a region too (EllipseSteps vertices); an open one on a region layer is reported.
+            DxfProvenance provenance;
+            int count;
+            if (entity is DxfPolyline { Closed: true } closedPolyline) (provenance, count) = (closedPolyline.Provenance, closedPolyline.Vertices.Count);
+            else if (entity is DxfEllipse ellipseEntity) (provenance, count) = (ellipseEntity.Provenance, EllipseSteps);
+            else continue;
+            if (!Visible(provenance) || (regionLayers is not null && !regionLayers.Contains(provenance.Layer))) continue;
+            if (provenance.InsertPath.Count > 0 && !options.IncludeBlockRegions) continue;
+            if (count < 2) continue;
+            if (entity is DxfEllipse { IsFull: false } open)
+            {
+                if (!budget.Spend()) break;
+                report.Add("ellipse-open", "an elliptical arc is open, so it is not a region", null, null, Source(provenance, open.Center, null));
+                continue;
+            }
+            if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
             {
                 report.Add("region-limit", "more than " + I(options.MaxRegions) + " regions or " + I(options.MaxRegionVertices) + " region vertices; the rest were not read", null, null);
                 break;
             }
-            vertexCount += polyline.Vertices.Count;
-            if (BuildRegion(polyline, regions.Count, budget) is not { } built) continue;
+            vertexCount += count;
+            var region = entity is DxfEllipse whole ? EllipseRegion(whole, budget) : BuildRegion((DxfPolyline)entity, regions.Count, budget);
+            if (region is not { } built) continue;
             var (points, areaUnits) = built;
             double? squareMetres = scale is { } s ? areaUnits * s * s : null;
             if (squareMetres is { } m2 && (!double.IsFinite(m2) || m2 < options.MinRegionAreaSquareMetres)) continue;
             double minX = points.Min(p => p.X), maxX = points.Max(p => p.X), minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
-            regions.Add(new Region(regions.Count, Source(polyline.Provenance, new Point2((minX + maxX) / 2, (minY + maxY) / 2), null), points, minX, minY, maxX, maxY, areaUnits, squareMetres));
+            regions.Add(new Region(regions.Count, Source(provenance, new Point2((minX + maxX) / 2, (minY + maxY) / 2), null), points, minX, minY, maxX, maxY, areaUnits, squareMetres));
         }
 
         // Containment of every text: the smallest region holding its insertion point.
@@ -519,6 +535,22 @@ public static class BriefExtract
         var briefName = options.Name is { } given && BriefParser.IsText(given) ? given : Truncate("Brief draft from " + file, 2048);
         var brief = new ProjectBrief(ProjectBrief.CurrentVersion, briefName, new BriefConstraints(), rooms, Array.Empty<BriefAdjacency>());
         return new BriefDraft(file, format, scale, brief, proposals, report.Sorted(), BriefValidator.Validate(brief));
+    }
+
+    // P6-97: a full ellipse as a region: EllipseSteps points at equal parameter steps for containment (the polygon lies
+    // inside the ellipse) and the exact area pi a b, a and b its semi-axes.
+    private static (List<Point2> Points, double AreaUnits)? EllipseRegion(DxfEllipse ellipse, Budget budget)
+    {
+        var points = new List<Point2>(EllipseSteps);
+        for (var k = 0; k < EllipseSteps; k++)
+        {
+            if (!budget.Spend()) return null;
+            points.Add(ellipse.PointAt(2 * Math.PI * k / EllipseSteps));
+        }
+        var major = ellipse.MajorAxis.Length;
+        var area = Math.PI * major * major * ellipse.Ratio;
+        if (!(area > 0) || !double.IsFinite(area) || points.Any(p => !Finite(p))) return null;
+        return (points, area);
     }
 
     private static (List<Point2> Points, double AreaUnits)? BuildRegion(DxfPolyline polyline, int index, Budget budget)

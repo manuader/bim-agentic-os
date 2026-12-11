@@ -31,7 +31,8 @@ namespace Bim.Cad;
 //    IntentCompiler): a stretch past it is clamped (opening-beyond-clear-span, confidence x0.6). Openings overlapping
 //    on one host are found by sorting per host and sweeping (opening-overlap, confidence x0.5 for both).
 // 6. Report. Lines in no accepted pair are unpaired-line unless they are caps (no longer than MaxThickness and centred
-//    on a wall end, such as door jambs).
+//    on a wall end, such as door jambs). P6-97: every ELLIPSE that would be a candidate is left out of the pairs and
+//    reported ellipse-not-wall at its centre (an ellipse inside a door or window block is not reported).
 // Neighbour queries go through a uniform grid with cell = MaxThickness + JoinTolerance + MaxGap, so each query looks at
 // a 5x5 block of cells. Every exploded entity, flattened PDF point, registered segment, grid insertion and visited
 // entry counts against MaxWork, and MaxSegments is enforced while segments are registered, so dense inputs fail fast.
@@ -140,6 +141,12 @@ public static class CadToBimIr
                 if (!options.WallsFromUnmatchedBlocks) continue;
             }
             if (!Visible(provenance) || (layers is not null && !layers.Contains(provenance.Layer))) continue;
+            if (entity is DxfEllipse ellipse)
+            {
+                // P6-97: an ellipse or elliptical arc is never a wall side; each visible one is reported.
+                input.Report.Add(new Pending("ellipse-not-wall", "ellipse is not drafted as a wall side", Pf(ellipse.Center * scale), null, new[] { DxfSource(provenance, null) }));
+                continue;
+            }
             input.AddCandidate(entity, scale, 0, null);
         }
         return Draft(input, options, work);

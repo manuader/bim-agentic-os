@@ -6,7 +6,8 @@ namespace Bim.Cad;
 // blocks in model order (sorted by name), entities in file order, numbers as shortest round-trip invariant doubles
 // (-0 as 0, non-finite as null). The same model serializes to the same bytes whatever the current culture. Optional
 // members appear only when set: an insert's columns/rows/column_spacing/row_spacing for a MINSERT array and an
-// unsupported entry's reason; without them the output is the same as before they existed.
+// unsupported entry's reason; without them the output is the same as before they existed. P6-97: an ellipse is kind
+// "ellipse" with center, major_axis, ratio, start_param and end_param (radians).
 public static class DxfJson
 {
     public const int ModelVersion = 1;
@@ -150,6 +151,15 @@ public static class DxfJson
                 writer.WriteString("kind", "circle");
                 Point(writer, "center", circle.Center);
                 Number(writer, "radius", circle.Radius);
+                break;
+            case DxfEllipse ellipse:
+                // P6-97: parameters in radians; equal parameters (both 0) mean the full ellipse.
+                writer.WriteString("kind", "ellipse");
+                Point(writer, "center", ellipse.Center);
+                Point(writer, "major_axis", ellipse.MajorAxis);
+                Number(writer, "ratio", ellipse.Ratio);
+                Number(writer, "start_param", ellipse.StartParameter);
+                Number(writer, "end_param", ellipse.EndParameter);
                 break;
             case DxfPolyline polyline:
                 writer.WriteString("kind", "polyline");
