@@ -78,9 +78,9 @@ def variants(m, unit):
         c, a, b, ref = shape
         return arc(m, c, a, b, on(c, a, b, x, ref), on(c, a, b, y, ref), sense, ref=ref, **options)
 
-    def by_angles(shape, x, y, sense=True, **options):
+    def by_angles(shape, x, y, sense=True, master='PARAMETER'):
         c, a, b, ref = shape
-        return arc(m, c, a, b, at(x), at(y), sense, master='PARAMETER', ref=ref, **options)
+        return arc(m, c, a, b, at(x), at(y), sense, master=master, ref=ref)
 
     def closed(shape, curve, x, y, same_sense=True):
         c, a, b, ref = shape
