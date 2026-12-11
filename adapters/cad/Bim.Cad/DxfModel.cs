@@ -31,8 +31,10 @@ public sealed record DxfProvenance(string SourceFile, string? Handle, string Lay
     // Why an entry of DxfDrawing.Unsupported is unsupported when its type is otherwise modelled: "ocs-non-planar" (its
     // extrusion direction puts it in a plane that is not horizontal), "ocs-invalid" (zero extrusion vector) or, for a
     // POLYLINE (P6-96), "polyline-mesh", "polyline-polyface" or "polyline-3d" (vertices at different heights), or, for
-    // an ELLIPSE (P6-97), "ellipse-tilted" (its major axis is not in the plane its extrusion direction gives). Null for
-    // entities of unmodelled types and for every modelled entity.
+    // an ELLIPSE (P6-97), "ellipse-tilted" (its major axis is not in the plane its extrusion direction gives), or, for a
+    // SPLINE (P6-98), "spline-non-planar" (control points at different heights) or "spline-fit-only" (fit points without
+    // control points, which would have to be re-fitted). Null for entities of unmodelled types and for every modelled
+    // entity.
     public string? Reason { get; init; }
 }
 
@@ -84,6 +86,42 @@ public sealed record DxfEllipse(DxfProvenance Provenance, Point2 Center, Point2 
     public double ParameterSpan => IsFull ? 2 * Math.PI : DxfGeometry.RadianSpan(StartParameter, EndParameter);
 
     public Point2 PointAt(double parameter) => Center + MajorAxis * Math.Cos(parameter) + MinorAxis * Math.Sin(parameter);
+}
+
+// P6-98: a SPLINE in plan, a (rational, when Weights are given) B-spline of Degree over Knots (as written in the file,
+// Knots.Count = ControlPoints.Count + Degree + 1, non-decreasing) whose curve is the points PointAt(t) for t in the
+// domain [Knots[Degree], Knots[ControlPoints.Count]]. ControlPoints and FitPoints are the file's WCS points (groups 10/20
+// and 11/21; the normal 210/220/230 does not move them) projected to XY: every control point has the same z (Elevation,
+// used only under an enclosing near +-Z insert like DxfArc.Elevation, 0 on every placed copy and not serialized).
+// Weights is empty for a non-rational spline, else one positive weight per control point. Closed and Periodic are the
+// flags 1 and 2 of group 70. The curve is always evaluated from the control points; fit points are kept as data, never
+// used to re-fit it. An affine map of the control points maps the curve, so placed copies stay exact.
+public sealed record DxfSpline(DxfProvenance Provenance, int Degree, IReadOnlyList<double> Knots, IReadOnlyList<Point2> ControlPoints, IReadOnlyList<double> Weights,
+    IReadOnlyList<Point2> FitPoints, bool Closed, bool Periodic) : DxfEntity(Provenance)
+{
+    public double Elevation { get; init; }
+
+    public bool IsRational => Weights.Count > 0;
+
+    public double DomainStart => Knots[Degree];
+
+    public double DomainEnd => Knots[ControlPoints.Count];
+
+    public Point2 Start => PointAt(DomainStart);
+
+    public Point2 End => PointAt(DomainEnd);
+
+    // The curve point at parameter t (clamped to the domain), by de Boor's algorithm on the homogeneous control points.
+    public Point2 PointAt(double t) => DxfGeometry.SplinePoint(this, t);
+
+    // The largest side of the control points' bounding box.
+    public double Extent => DxfGeometry.Extent(ControlPoints);
+
+    // Whether the curve bounds a region: the closed flag, or its ends within DxfGeometry.SplineClosure of Extent.
+    public bool IsClosedCurve => Closed || (End - Start).Length <= DxfGeometry.SplineClosure * Extent;
+
+    // See DxfGeometry.FlattenSpline.
+    public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints) => DxfGeometry.FlattenSpline(this, distance, maxPoints);
 }
 
 // LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
@@ -241,7 +279,7 @@ public sealed record DxfDrawing(
 
 // MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
 // every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count. An ELLIPSE (P6-97) counts one,
-// like a LINE.
+// like a LINE; a SPLINE (P6-98) placed by an INSERT counts one plus its control and fit points.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.

@@ -7,7 +7,8 @@ namespace Bim.Cad;
 // (-0 as 0, non-finite as null). The same model serializes to the same bytes whatever the current culture. Optional
 // members appear only when set: an insert's columns/rows/column_spacing/row_spacing for a MINSERT array and an
 // unsupported entry's reason; without them the output is the same as before they existed. P6-97: an ellipse is kind
-// "ellipse" with center, major_axis, ratio, start_param and end_param (radians).
+// "ellipse" with center, major_axis, ratio, start_param and end_param (radians). P6-98: a spline is kind "spline" with
+// degree, closed, periodic, knots, control_points and, only when present, weights and fit_points.
 public static class DxfJson
 {
     public const int ModelVersion = 1;
@@ -161,6 +162,16 @@ public static class DxfJson
                 Number(writer, "start_param", ellipse.StartParameter);
                 Number(writer, "end_param", ellipse.EndParameter);
                 break;
+            case DxfSpline spline:
+                writer.WriteString("kind", "spline");
+                writer.WriteNumber("degree", spline.Degree);
+                writer.WriteBoolean("closed", spline.Closed);
+                writer.WriteBoolean("periodic", spline.Periodic);
+                Numbers(writer, "knots", spline.Knots);
+                Points(writer, "control_points", spline.ControlPoints);
+                if (spline.Weights.Count > 0) Numbers(writer, "weights", spline.Weights);
+                if (spline.FitPoints.Count > 0) Points(writer, "fit_points", spline.FitPoints);
+                break;
             case DxfPolyline polyline:
                 writer.WriteString("kind", "polyline");
                 writer.WriteBoolean("closed", polyline.Closed);
@@ -225,6 +236,26 @@ public static class DxfJson
         writer.WriteStartArray(name);
         Value(writer, point.X);
         Value(writer, point.Y);
+        writer.WriteEndArray();
+    }
+
+    private static void Numbers(Utf8JsonWriter writer, string name, IReadOnlyList<double> values)
+    {
+        writer.WriteStartArray(name);
+        foreach (var value in values) Value(writer, value);
+        writer.WriteEndArray();
+    }
+
+    private static void Points(Utf8JsonWriter writer, string name, IReadOnlyList<Point2> points)
+    {
+        writer.WriteStartArray(name);
+        foreach (var point in points)
+        {
+            writer.WriteStartArray();
+            Value(writer, point.X);
+            Value(writer, point.Y);
+            writer.WriteEndArray();
+        }
         writer.WriteEndArray();
     }
 

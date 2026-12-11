@@ -8,7 +8,7 @@ namespace Bim.Cad;
 // Entities with a non-default extrusion direction are placed through their OCS (OcsFrame); those left out of the
 // plan by it are listed in Unsupported with a reason. A classic POLYLINE (P6-96, the only polyline of R12) is read with
 // its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. An ELLIPSE (P6-97) is read as a
-// DxfEllipse. MINSERT counts and spacings are kept on the DxfInsert.
+// DxfEllipse and a SPLINE (P6-98) as a DxfSpline. MINSERT counts and spacings are kept on the DxfInsert.
 // Every refusal is a DxfFormatException with a stable code; every step is linear in the input, so it never hangs.
 // Text is decoded as UTF-8 (AutoCAD 2007+), falling back to Latin-1 when the bytes are not valid UTF-8.
 public static class DxfReader
@@ -270,14 +270,15 @@ public static class DxfReader
                 return null;
             }
             if (record.Type == "POLYLINE") return NextPolyline(records, ref i);
-            if (record.Type == "ELLIPSE")
+            if (record.Type is "ELLIPSE" or "SPLINE")
             {
                 // P6-97: an ELLIPSE was skipped as unsupported before, so a group of it that is not a finite number does
-                // not refuse the file: the ellipse alone is skipped with ellipse-non-finite.
+                // not refuse the file: the ellipse alone is skipped with ellipse-non-finite. P6-98: so is a SPLINE, with
+                // spline-non-finite.
                 try { return Build(record); }
                 catch (DxfFormatException error) when (error.Code == "bad-number")
                 {
-                    Warn("ellipse-non-finite", record.Line, "ELLIPSE " + error.Message + "; entity skipped");
+                    Warn(record.Type == "SPLINE" ? "spline-non-finite" : "ellipse-non-finite", record.Line, record.Type + " " + error.Message + "; entity skipped");
                     return null;
                 }
             }
@@ -377,7 +378,7 @@ public static class DxfReader
 
     private static class DxfEntityBuilder
     {
-        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
+        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
 
         public static DxfEntity? Build(DxfRecord r, DxfProvenance p, ParseState state)
         {
@@ -413,6 +414,8 @@ public static class DxfReader
                     }
                 case "ELLIPSE":
                     return BuildEllipse(r, p, state);
+                case "SPLINE":
+                    return BuildSpline(r, p, state);
                 case "LWPOLYLINE":
                     {
                         var vertices = new List<DxfVertex>();
@@ -703,8 +706,95 @@ public static class DxfReader
             return ellipse with { Elevation = center.Z };
         }
 
-        // Records a POLYLINE of a kind that is not a plan polyline (or a tilted ELLIPSE) as typed unsupported, once, with a
-        // warning.
+        // P6-98: the highest degree a SPLINE may have (ObjectARX: 11).
+        private const int MaxSplineDegree = 11;
+
+        // P6-98: a SPLINE. Groups: 70 flags (1 closed, 2 periodic; 4 rational and 8 planar are implied by the data), 71
+        // degree (default 3), 72/73/74 the declared knot, control point and fit point counts, 40 one knot each, 41 one
+        // weight each (all or none), 10/20/30 one WCS control point each, 11/21/31 one WCS fit point each; 42/43/44
+        // tolerances, 12/22/32 and 13/23/33 tangents and the normal 210/220/230 are only checked to be numbers (the
+        // control points are WCS, so the normal does not move them). Every group is read as a finite number or integer
+        // (a value that is not is spline-non-finite, see Next). In order: no points is entity-invalid; fit points without
+        // control points are typed unsupported spline-fit-only (never re-fitted); a declared count that differs from the
+        // groups found is spline-count-mismatch; a degree outside 1..11 or fewer than degree + 1 control points is
+        // spline-degree-invalid; a knot vector whose length is not control points + degree + 1, that decreases or whose
+        // domain [knot degree, knot control points] is empty is spline-knots-invalid; weights not one per control point
+        // or not all positive are spline-weights-invalid; control points whose heights differ by more than 1e-9 of their
+        // extent are typed unsupported spline-non-planar; a curve whose ends are not finite (overflow) is
+        // spline-non-finite. Each skips the spline alone.
+        private static DxfEntity? BuildSpline(DxfRecord r, DxfProvenance p, ParseState state)
+        {
+            int flags = 0, degree = 3;
+            int? declaredKnots = null, declaredControl = null, declaredFit = null;
+            var knots = new List<double>();
+            var weights = new List<double>();
+            var control = new List<OcsVector>();
+            var fit = new List<OcsVector>();
+            foreach (var g in r.Groups)
+            {
+                switch (g.Code)
+                {
+                    case 70: flags = DxfValues.Int(g); break;
+                    case 71: degree = DxfValues.Int(g); break;
+                    case 72: declaredKnots = DxfValues.Int(g); break;
+                    case 73: declaredControl = DxfValues.Int(g); break;
+                    case 74: declaredFit = DxfValues.Int(g); break;
+                    case 40: knots.Add(DxfValues.Number(g)); break;
+                    case 41: weights.Add(DxfValues.Number(g)); break;
+                    case 10: control.Add(new OcsVector(DxfValues.Number(g), 0, 0)); break;
+                    case 11: fit.Add(new OcsVector(DxfValues.Number(g), 0, 0)); break;
+                    case 20: case 30: case 21: case 31:
+                        {
+                            var value = DxfValues.Number(g);
+                            var points = g.Code is 20 or 30 ? control : fit;
+                            if (points.Count == 0) break;
+                            points[^1] = g.Code is 20 or 21 ? points[^1] with { Y = value } : points[^1] with { Z = value };
+                            break;
+                        }
+                    case 12: case 22: case 32: case 13: case 23: case 33: case 42: case 43: case 44: case 210: case 220: case 230:
+                        DxfValues.Number(g);
+                        break;
+                    default: break;
+                }
+            }
+            if (control.Count == 0 && fit.Count == 0) return Invalid(r, state, "SPLINE without control or fit points");
+            if (control.Count == 0) return NotPlan(p, state, "spline-fit-only", "has fit points (11/21/31) but no control points (10/20/30), and fit points are not re-fitted");
+            if ((declaredKnots is { } dk && dk != knots.Count) || (declaredControl is { } dc && dc != control.Count) || (declaredFit is { } df && df != fit.Count))
+                return Skip(r, state, "spline-count-mismatch", "declares " + Count(declaredKnots) + " knots, " + Count(declaredControl) + " control points and " + Count(declaredFit)
+                    + " fit points (72/73/74) but has " + I(knots.Count) + ", " + I(control.Count) + " and " + I(fit.Count));
+            if (degree < 1 || degree > MaxSplineDegree || control.Count < degree + 1)
+                return Skip(r, state, "spline-degree-invalid", "degree " + I(degree) + " needs to be in 1.." + I(MaxSplineDegree) + " with at least degree + 1 control points; it has " + I(control.Count));
+            var domainEmpty = knots.Count == control.Count + degree + 1 && !(knots[degree] < knots[control.Count]);
+            if (knots.Count != control.Count + degree + 1 || domainEmpty || Enumerable.Range(1, knots.Count - 1).Any(k => knots[k] < knots[k - 1]))
+                return Skip(r, state, "spline-knots-invalid", "has " + I(knots.Count) + " knots for " + I(control.Count) + " control points of degree " + I(degree)
+                    + " (needs " + I(control.Count + degree + 1) + ", non-decreasing, with a non-empty domain)");
+            if (weights.Count > 0 && (weights.Count != control.Count || weights.Any(w => !(w > 0))))
+                return Skip(r, state, "spline-weights-invalid", "has " + I(weights.Count) + " weights for " + I(control.Count) + " control points (needs one positive weight each, or none)");
+            double low = control.Min(c => c.Z), high = control.Max(c => c.Z);
+            var plan = control.Select(c => new Point2(c.X, c.Y)).ToArray();
+            var spread = high - low;
+            if (spread > OcsFrame.Tolerance * Math.Max(DxfGeometry.Extent(plan), spread))
+                return NotPlan(p, state, "spline-non-planar", "control points (10/20/30) are at different heights, so it is not in a horizontal plane");
+            var spline = new DxfSpline(p, degree, knots.ToArray(), plan, weights.ToArray(), fit.Select(f => new Point2(f.X, f.Y)).ToArray(), (flags & 1) != 0, (flags & 2) != 0)
+            {
+                Elevation = control[0].Z,
+            };
+            if (!DxfGeometry.SplineFinite(spline)) return Skip(r, state, "spline-non-finite", "curve is not finite in plan");
+            return spline;
+        }
+
+        private static string I(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+        private static string Count(int? declared) => declared is { } value ? I(value) : "any";
+
+        private static DxfEntity? Skip(DxfRecord r, ParseState state, string code, string message)
+        {
+            state.Warn(code, r.Line, r.Type + " " + message + "; entity skipped");
+            return null;
+        }
+
+        // Records a POLYLINE of a kind that is not a plan polyline (or a tilted ELLIPSE, or a non-planar or fit-point-only
+        // SPLINE) as typed unsupported, once, with a warning.
         private static DxfEntity? NotPlan(DxfProvenance p, ParseState state, string code, string what)
         {
             state.Warn(code, p.Line, p.EntityType + " " + what + "; typed unsupported");
