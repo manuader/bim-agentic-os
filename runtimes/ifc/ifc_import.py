@@ -16,8 +16,8 @@ IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces i
 a wall whose solid is exactly that box already cut by all the openings (IfcOpeningElement) of the wall.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall. What
 sticks out past the base, the top or an end of the wall is clipped, if the other openings of the wall take nothing from
-what is left: those that are no box count with an outer bounding box, a trimmed circle with its arc. One with only a
-Reference shape is read when the wall's Body is already cut by it.
+what is left: those that are no box count with an outer bounding box, a trimmed circle or ellipse with its arc. One
+with only a Reference shape is read when the wall's Body is already cut by it.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
@@ -72,9 +72,9 @@ MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
 # flatter arc, or of one with two points close together, is not exact enough.
 MAX_EXTENT_PARTS = 8192
 MAX_ARC_RADIUS = 100
-# A trim point of a circle may lie this share of its radius off it, and a point and a parameter given for the same end
-# of a trimmed circle may differ by this many radians; the arc is then read from both, the wider way. Trims of a
-# circle closer than this give the whole circle.
+# A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
+# parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
+# from both, the wider way. Trims closer than this give the whole curve.
 TRIM_TOLERANCE = 1e-3
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
@@ -482,8 +482,7 @@ class Reader:
 
     def extent(self, opening, lines):
         """(lowest, highest) value of each of `lines`, (world direction, offset) pairs, over the solid of an opening of
-        any shape. Never less than the solid, and more where that is simpler: what a boolean takes away and how an ellipse
-        is trimmed are not read. Refused (UNSUPPORTED_REPRESENTATION, or what unreadable data raises) when
+        any shape. Never less than the solid, and more where that is simpler: what a boolean takes away is not read. Refused (UNSUPPORTED_REPRESENTATION, or what unreadable data raises) when
         any part of the solid is not surely bounded."""
         bodies = self._bodies(opening, True)
         if len(bodies) != 1:
@@ -523,7 +522,7 @@ class Reader:
     def _hull(self, items, frame, depth, spend):
         """Pieces whose convex hull holds the solids `items`: (frame, sweep, centre, radii, arc), an ellipse on the x and
         y axes of `frame` around `centre`, a point when its radii are 0, together with the same moved by the world vector
-        `sweep`. `arc` is None, or (one end, direction towards the arc) of a circle's arc, square to its chord."""
+        `sweep`. `arc` is None, or (one end, direction towards the arc, square to its chord) of an arc of that ellipse."""
         if depth > 16:
             _refuse('it nests more than 16 mapped or boolean items')
         for item in items:
@@ -624,10 +623,8 @@ class Reader:
         elif kind == 'IfcTrimmedCurve':
             trims = [trim for side in (curve.Trim1, curve.Trim2) for trim in side]
             points = [trim for trim in trims if trim.is_a('IfcCartesianPoint')]
-            if curve.BasisCurve.is_a() == 'IfcCircle':
-                yield from self._trimmed_circle(curve, frame, spend)
-            elif curve.BasisCurve.is_a() == 'IfcEllipse':  # whole, whatever the trims
-                yield from self._outline(curve.BasisCurve, frame, depth + 1, spend)
+            if curve.BasisCurve.is_a() in ('IfcCircle', 'IfcEllipse'):
+                yield from self._trimmed_conic(curve, frame, spend)
             elif curve.BasisCurve.is_a() != 'IfcLine':
                 _refuse(f'it has a trimmed {curve.BasisCurve.is_a()}, which is not bounded')
             else:
@@ -645,17 +642,19 @@ class Reader:
         else:
             _refuse(f'it has an {kind}, which is not bounded')
 
-    def _trimmed_circle(self, curve, frame, spend):
-        """The pieces of `_outline` for an IfcTrimmedCurve on an IfcCircle: its arc, crown included, between its trims.
-        A trim is a point on the circle or a parameter, an angle in the project plane angle unit from the x axis of the
-        circle; SenseAgreement FALSE draws the arc clockwise from Trim1 to Trim2. Trims that meet give the whole circle.
-        Refused when the trims can be read more than one way, so that no reading draws more than the bound."""
-        circle = curve.BasisCurve
-        radius = self._sizes(circle, ('Radius',))[0]
-        own = self.axis_placement(circle.Position)
+    def _trimmed_conic(self, curve, frame, spend):
+        """The pieces of `_outline` for an IfcTrimmedCurve on an IfcCircle or an IfcEllipse: its arc, extreme points
+        included, between its trims. A trim is a point on the curve or a parameter, an angle in the project plane angle
+        unit from the x axis of the curve (on an ellipse its eccentric angle: the point (a cos t, b sin t));
+        SenseAgreement FALSE draws the arc clockwise from Trim1 to Trim2. Trims that meet give the whole curve. Refused
+        when the trims can be read more than one way, so that no reading draws more than the bound."""
+        conic = curve.BasisCurve
+        name = 'circle' if conic.is_a('IfcCircle') else 'ellipse'
+        a, b = self._sizes(conic, ('Radius', 'Radius') if name == 'circle' else ('SemiAxis1', 'SemiAxis2'))
+        own = self.axis_placement(conic.Position)
         placed = _compose(frame, own)
         if curve.SenseAgreement not in (True, False):
-            _refuse(f'it has a trimmed circle whose SenseAgreement is {curve.SenseAgreement}')
+            _refuse(f'it has a trimmed {name} whose SenseAgreement is {curve.SenseAgreement}')
         sides, pieces = [], []
         for side in (curve.Trim1, curve.Trim2):
             side = list(side or ())
@@ -663,46 +662,52 @@ class Reader:
             points = [t for t in side if t.is_a('IfcCartesianPoint')]
             values = [t for t in side if t.is_a('IfcParameterValue')]
             if not side or len(points) > 1 or len(values) > 1 or len(points) + len(values) != len(side):
-                _refuse(f'it has a circle trimmed by {len(side)} entries at one end ({len(points)} points, {len(values)} parameters)')
+                _refuse(f'it has a {name} trimmed by {len(side)} entries at one end ({len(points)} points, {len(values)} parameters)')
             found = {}
             for p in points:
                 p = self.point(p)
                 d = [p[i] - own[3][i] for i in range(3)]
                 x, y, z = (_dot(d, axis) for axis in own[:3])
-                if abs(z) > TRIM_TOLERANCE * radius or abs(math.hypot(x, y) - radius) > TRIM_TOLERANCE * radius:
-                    _refuse('it has a trim point off its circle')
-                found['point'] = math.atan2(y, x)
+                if abs(z) > TRIM_TOLERANCE * min(a, b) or abs(math.hypot(x / a, y / b) - 1) > TRIM_TOLERANCE:
+                    _refuse(f'it has a trim point off its {name}')
+                found['point'] = _conic_angles(a, b, x, y)
+                if found['point'] is None:
+                    _refuse(f'it has a trim point off its {name}')
                 pieces.append((frame, p, (0.0, 0.0), None))  # the point itself, too
             for value in values:
                 if self.radians is None:
-                    _refuse('it has a circle trimmed by a parameter and no plane angle unit that is read (exactly one, radians or a conversion of them)')
-                found['parameter'] = float(value.wrappedValue) * self.radians
-                if not math.isfinite(found['parameter']):
+                    _refuse(f'it has a {name} trimmed by a parameter and no plane angle unit that is read (exactly one, radians or a conversion of them)')
+                found['parameter'] = [float(value.wrappedValue) * self.radians]
+                if not math.isfinite(found['parameter'][0]):
                     _refuse('it has a trim parameter that is not finite')
             if len(found) == 2:
-                apart = (found['point'] - found['parameter']) % math.tau
-                if min(apart, math.tau - apart) > TRIM_TOLERANCE:
-                    _refuse('it has a circle whose point and parameter trims disagree')
+                for angle in found['point']:
+                    apart = (angle - found['parameter'][0]) % math.tau
+                    if min(apart, math.tau - apart) > TRIM_TOLERANCE:
+                        _refuse(f'it has a {name} whose point and parameter trims disagree')
             sides.append(found)
         # Where both kinds are given, the kind MasterRepresentation names must be at both ends.
         both = [k for k in ('point', 'parameter') if all(k in found for found in sides)]
         master = {'CARTESIAN': 'point', 'PARAMETER': 'parameter'}.get(curve.MasterRepresentation)
         if not both or (len(sides[0]) + len(sides[1]) > 2 and master and master not in both):
-            _refuse('it has a circle trimmed by a point at one end and a parameter at the other')
+            _refuse(f'it has a {name} trimmed by a point at one end and a parameter at the other')
         if len(sides[0]) + len(sides[1]) > 2 and not master:
-            _refuse(f'it has a circle trimmed both by point and by parameter, with MasterRepresentation {curve.MasterRepresentation}')
-        first, last = (list(found.values()) for found in sides)
+            _refuse(f'it has a {name} trimmed both by point and by parameter, with MasterRepresentation {curve.MasterRepresentation}')
+        first, last = ([angle for angles in found.values() for angle in angles] for found in sides)
         if not curve.SenseAgreement:
             first, last = last, first
-        # Anticlockwise from first to last; where a point and a parameter are given for an end, the wider of the two.
-        start, sweep = max(((a, (b - a) % math.tau) for a in first for b in last), key=lambda arc: arc[1])
-        if sweep > math.tau - TRIM_TOLERANCE or min((b - a) % math.tau for a in first for b in last) < TRIM_TOLERANCE:  # they meet
-            pieces.append((placed, IDENTITY[3], (radius, radius), None))
+        # Anticlockwise from first to last; where an end is read more than one way, the widest of them.
+        start, sweep = max(((s, (e - s) % math.tau) for s in first for e in last), key=lambda arc: arc[1])
+        if sweep > math.tau - TRIM_TOLERANCE or min((e - s) % math.tau for s in first for e in last) < TRIM_TOLERANCE:  # they meet
+            pieces.append((placed, IDENTITY[3], (a, b), None))
         else:
-            ends = [(radius * math.cos(t), radius * math.sin(t), 0.0) for t in (start, start + sweep)]
+            ends = [(a * math.cos(t), b * math.sin(t), 0.0) for t in (start, start + sweep)]
             middle = start + sweep / 2
+            # Square to the chord and towards the arc: the arc is the part of the curve on that side of its chord.
+            side = (b * math.cos(middle), a * math.sin(middle))
+            size = math.hypot(*side)
             pieces += [(placed, end, (0.0, 0.0), None) for end in ends]
-            pieces.append((placed, IDENTITY[3], (radius, radius), (ends[0], (math.cos(middle), math.sin(middle)))))
+            pieces.append((placed, IDENTITY[3], (a, b), (ends[0], (side[0] / size, side[1] / size))))
         spend(len(pieces))
         yield from pieces
 
@@ -1084,6 +1089,29 @@ def _length_unit(f):
                 and type(value) in (int, float) and math.isfinite(value) and value > 0):
             return None, float(value) / SI_PREFIX[component.Prefix]
     raise IfcAdapterError('ifc_units_unsupported', f'length unit {unit.is_a()} {getattr(unit, "Prefix", None)} {getattr(unit, "Name", None)} is not read')
+
+
+def _conic_angles(a, b, x, y):
+    """Angles that may be read for the point (x, y), near the ellipse (a cos t, b sin t): its eccentric angle (where
+    its own ray through the centre, scaled to a circle, meets it) and the foot of the normal through it, which are the
+    same on the curve and on a circle. None when the foot is not found near the first."""
+    t = math.atan2(y / b, x / a)
+    if a == b:
+        return [t]
+    foot = t
+    for _ in range(50):
+        g = (a * a - b * b) * math.sin(foot) * math.cos(foot) - x * a * math.sin(foot) + y * b * math.cos(foot)
+        slope = (a * a - b * b) * math.cos(2 * foot) - x * a * math.cos(foot) - y * b * math.sin(foot)
+        if slope == 0:
+            return None
+        step = g / slope
+        foot -= step
+        if abs(step) < 1e-15:
+            break
+    apart = (foot - t) % math.tau
+    if not math.isfinite(foot) or min(apart, math.tau - apart) > 0.1:
+        return None
+    return [t, t + (foot - t + math.pi) % math.tau - math.pi]
 
 
 def _angle_unit(f):
