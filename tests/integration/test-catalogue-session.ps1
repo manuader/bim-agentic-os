@@ -219,7 +219,6 @@ $journal = @($full.steps | Where-Object { $_.command -eq 'journal.read' })
 Assert ($journal.Count -eq 5 -and @($journal | Where-Object { $_.request.Operation -ne 'journal.read' -or $null -ne $_.operation_id }).Count -eq 0) 'journal.read goes as a wire line, not a catalogue envelope'
 $peeks = @($full.steps | Where-Object { $_.key -like 'j-peek-*' })
 Assert ($peeks.Count -eq 2 -and $peeks[1].request.Journal.peek -eq $true) 'peek option on the wire line'
-if ($env:GITHUB_ACTIONS) { '::error title=DIAG P9-19::' + (("aborted=$($full.aborted) failed=" + (Get-FailedSteps $full)) -replace '[\r\n]+', ' ') }
 $deleteDry = @($full.steps | Where-Object { $_.key -eq 'm-delete-dry' })[0]
 $deleteReal = @($full.steps | Where-Object { $_.key -eq 'm-delete' })[0]
 Assert ((@($deleteReal.request.args.confirm_dependents) -join ',') -eq (@($deleteDry.response.readback.delete.dependents) -join ',') -and @($deleteDry.response.readback.delete.dependents).Count -ge 1) 'the real delete confirms exactly the dry-run dependents'
@@ -875,7 +874,7 @@ Assert ([string](Get-RequestValue $full 'b-edge-index' 'args.type') -eq [string]
 # One wrong effect per check.
 foreach ($case in @(
         @{ Fault = 'SlabEdgeIndexShifted'; Steps = 'b-edge-index,b-edge-retry'; First = 'b-edge-index'; Reason = '*índice en el contorno: se pidió 0, se observó 1*' },
-        @{ Fault = 'SlabEdgeOffsetIgnored'; Steps = 'b-edge-index,b-edge-retry,b-edge-lines'; First = 'b-edge-lines'; Reason = '*desfase horizontal del perfil (mm): se pidió 100, se observó 0*' },
+        @{ Fault = 'SlabEdgeOffsetIgnored'; Steps = 'b-edge-index,b-edge-retry,b-edge-lines'; First = 'b-edge-lines'; Reason = '*desfase horizontal del perfil (mm): se pidió 100.0, se observó 0*' },
         @{ Fault = 'SlabEdgeHostOff'; Steps = 'b-edge-index,b-edge-retry,b-edge-lines'; First = 'b-edge-index'; Reason = '*suelo anfitrión*' },
         @{ Fault = 'SlabEdgeTypeOff'; Steps = 'b-edge-index,b-edge-retry,b-edge-lines'; First = 'b-edge-lines'; Reason = '*tipo de borde de losa*' },
         @{ Fault = 'SlabEdgeUnchecked'; Steps = 'b-edge-diagonal,b-edge-wall'; First = 'b-edge-wall'; Reason = '*succeeded*' })) {
