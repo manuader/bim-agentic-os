@@ -485,10 +485,11 @@
         "adapters/cad/Bim.Cad/WallPairDetector.cs",
         "tests/cad/Program.cs",
         "tests/cad/fixtures/walls.dxf",
-        "tests/cad/PolylineTests.cs"
+        "tests/cad/PolylineTests.cs",
+        "tests/cad/EllipseTests.cs"
       ],
-      "blocker": "Hand-written fixtures only (no real-world DXF corpus); binary DXF/DWG, SPLINE, ELLIPSE, HATCH, DIMENSION not read; arc walls and collinear merge not detected; not yet connected to BIM-IR.",
-      "scope": "P6-01: BCL-only ASCII DXF reader with provenance (file, handle, layer, type, line, insert chain, paper space/invisible), $INSUNITS, layers, LINE/ARC/CIRCLE/LWPOLYLINE/TEXT/MTEXT/INSERT, bounded explode and wall-pair detection with confidence and work limits, canonical JSON. CI 41559877398 (Ubuntu + Windows). P6-96: classic POLYLINE/VERTEX/SEQEND chains read as the equivalent LWPOLYLINE (level 3D polylines too; meshes, polyfaces and uneven 3D typed unsupported). CI 48676816689."
+      "blocker": "Hand-written fixtures only (no real-world DXF corpus); binary DXF/DWG, SPLINE (P6-98), HATCH, DIMENSION not read; ellipse texts in cad-brief tested against a 64-point polygon; arc walls and collinear merge not detected; not yet connected to BIM-IR.",
+      "scope": "P6-01: BCL-only ASCII DXF reader with provenance (file, handle, layer, type, line, insert chain, paper space/invisible), $INSUNITS, layers, LINE/ARC/CIRCLE/LWPOLYLINE/TEXT/MTEXT/INSERT, bounded explode and wall-pair detection with confidence and work limits, canonical JSON. CI 41559877398 (Ubuntu + Windows). P6-96: classic POLYLINE/VERTEX/SEQEND chains read as the equivalent LWPOLYLINE (level 3D polylines too; meshes, polyfaces and uneven 3D typed unsupported). CI 48676816689. P6-97: ELLIPSE and elliptical arcs read with provenance, placed exactly through INSERT/MINSERT (non-uniform and mirrored scales), full ellipses on region layers as cad-brief rooms of area pi*a*b, kept out of wall pairs (ellipse-not-wall), typed warnings for bad ratio, non-finite, tilted and open; checked against ezdxf 1.4.2. CI 48724165001."
     },
     {
       "id": "mcp-revit-catalogue",
@@ -538,11 +539,12 @@
         "tests/ifc/test_ids_quantities.py",
         "tests/ifc/test_ids_property_units.py",
         "tests/ifc/test_ids_attribute_values.py",
+        "tests/ifc/test_ids_attribute_measures.py",
         "tests/ifc/fixtures/ids/passing.ids",
         "docs/ifc.md"
       ],
-      "blocker": "Subset of IDS 1.0 only (no mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; optional partOf refused; mass, time, temperature, conversion-based and currency units are refused, not converted; plain-number attributes (IfcDoor.OverallHeight and the like) are refused outside plain SI, not converted (P10-131); in gram projects measures that may hold mass are refused; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
-      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383. P10-127: partOf (five relations, walked to any ancestor up to 64 levels, parent class and predefinedType, required and prohibited); unknown relations, classes absent from the schema and damaged relationships refused; xs:integer enumerations exact. CI 48493961609. P10-128: abstract or unknown entity names and unknown data types refused, integers exact in simpleValue, a prohibition fails on any match, quantity sets evaluated with their units. CI 48535737942. P10-129: the own unit of a property replaces the project unit or is refused, rules that only match the word USERDEFINED refused, nested properties refused, dataType limited to IfcValue, degrees Celsius refused. CI 48616545275. P10-130: attribute facets on NominalValue, bounded values, IfcMeasureWithUnit and simple quantity values are converted by their measure type and own or project unit as the property facet does, or refused (IFC_UNSUPPORTED_UNIT, also an IFC4X3 IfcQuantityNumber with its own Unit), never compared raw. CI 48704258855."
+      "blocker": "Subset of IDS 1.0 only (no mixed restriction families, subtype matching); bounds tolerance and material matching rules not checked against the official IDS text; optional partOf refused; mass, time, temperature, conversion-based and currency units are refused, not converted; values in feet, degrees and other conversion-based units are refused, not converted (P10-132); plain-number attributes of mass, time, temperature, ratio or plain REAL are compared only in plain SI projects; in gram projects measures that may hold mass are refused; not run against the official buildingSMART IDS test corpus or XSD; unsupported features fail closed.",
+      "scope": "P10-01: IDS 1.0 subset (entity, attribute, property, classification facets; simpleValue/enumeration/pattern restrictions; cardinalities) checked against IFC exported by the IFC runtime, deterministic JSON report, exit 0/1/2, DOCTYPE refused, SI unit handling. CI 41575714191 (ifc job + 3-OS portable). P10-126: numeric bounds, text lengths and the material facet; numeric rules on text-only parts and overflowing literals refused. CI 48468962383. P10-127: partOf (five relations, walked to any ancestor up to 64 levels, parent class and predefinedType, required and prohibited); unknown relations, classes absent from the schema and damaged relationships refused; xs:integer enumerations exact. CI 48493961609. P10-128: abstract or unknown entity names and unknown data types refused, integers exact in simpleValue, a prohibition fails on any match, quantity sets evaluated with their units. CI 48535737942. P10-129: the own unit of a property replaces the project unit or is refused, rules that only match the word USERDEFINED refused, nested properties refused, dataType limited to IfcValue, degrees Celsius refused. CI 48616545275. P10-130: attribute facets on NominalValue, bounded values, IfcMeasureWithUnit and simple quantity values are converted by their measure type and own or project unit as the property facet does, or refused (IFC_UNSUPPORTED_UNIT, also an IFC4X3 IfcQuantityNumber with its own Unit), never compared raw. CI 48704258855. P10-131: plain-number attributes typed in the schema as length, area, volume or plane-angle measures (IfcDoor.OverallHeight, IfcBuildingStorey.Elevation...) converted by the project unit; lengths of coordinate operations read in TargetCRS.MapUnit or refused; plane-angle properties in a RADIAN unit converted. CI 48729909643."
     },
     {
       "id": "revit-element-query",
@@ -1301,6 +1303,19 @@
       ],
       "blocker": "Executor never run in Revit: that column families place as TwoLevelsBased and that a NonStructural OST_Columns instance accepts the top level and the base and top offset parameters are unverified (a wrong readback rolls back); vertical columns only, no attach to roof or floor; the new category readback of every placed family has not run in Revit. The owner -Catalogue group columnas exists and has not been run.",
       "scope": "P9-17: query.family_symbols and family_instance.place take category column (OST_Columns) with base level and offset, required distinct top level and offset, and rotation; a structural type given as an architectural column, or the reverse in structural_column.create, is column_category_mismatch; readback of category, type, levels, point, offsets and rotation. Rules unit-tested; executor compiled; owner steps (174 in the headless run) unit-tested on the fake pipe. CI 48698356512."
+    },
+    {
+      "id": "revit-drafting-callout-views",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsCallout.cs",
+        "runtimes/revit-native/CommandsCallout.cs",
+        "runtimes/revit-native/CommandsExecutorCallout.cs",
+        "tests/revit-commands/CatalogueCallout.cs",
+        "scripts/owner-catalogue-steps.ps1"
+      ],
+      "blocker": "Executor never run in Revit: that ViewSection.CreateCallout takes the two corners as the crop region, that a section callout accepts the section's own type, that SECTION_PARENT_VIEW_NAME holds the parent name and that a plan callout keeps the parent level are unverified (a wrong readback rolls back); a rotated parent crop is refused by rollback; callouts of elevations, detail and drafting views, sketched and reference callouts unsupported; legends cannot be created through the API. The owner -Catalogue group llamadas exists and has not been run.",
+      "scope": "P9-18: view.create_drafting (name, scale, type, template) and view.create_callout (floor plan, ceiling plan or section parent, two corners, name, scale, type, template); any other parent or a template is view_cannot_hold_callout; a side under 1.2 mm or over 9144000 mm is length_invalid; readback of view type, type, name, scale, level, parent, crop active and crop corners within 0.5 mm. Rules unit-tested; executor compiled; owner steps (182 in the headless run) unit-tested on the fake pipe. CI 48718658307."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
