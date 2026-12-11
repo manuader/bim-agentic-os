@@ -98,7 +98,8 @@ public static class CommandRulesSlabEdge
     }
 
     // The host floors of a slab edge: every floor (of the whole document) whose dependents include it, in the order given.
-    public static IReadOnlyList<string> Hosts(IEnumerable<SlabEdgeFloorDependents> floors, string slabEdgeUid) => Array.Empty<string>();
+    public static IReadOnlyList<string> Hosts(IEnumerable<SlabEdgeFloorDependents> floors, string slabEdgeUid) =>
+        floors.Where(floor => floor.SlabEdgeUids.Contains(slabEdgeUid, StringComparer.OrdinalIgnoreCase)).Select(floor => floor.FloorUid).ToArray();
 
     // The floors the request names, each once, in request order (UniqueId as Revit spells it).
     public static IReadOnlyList<string> Floors(IReadOnlyList<ResolvedSlabEdge> edges) =>

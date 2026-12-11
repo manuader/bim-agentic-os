@@ -101,7 +101,9 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `floor.create`, from vertex i to vertex i + 1) or `{floor_uid, line: [[x, y], [x, y]]}` (its two ends in plan, within
   1 mm, either way). `edge_not_floor_top_edge` means the element is not a floor or no straight top edge lies there
   (the message lists the top edges); `type_not_slab_edge` means the type is another kind (a floor type, say). The
-  owner `-Catalogue` session tries it in its group `bordes`.
+  owner `-Catalogue` session tries it in its group `bordes`. The reply's `edges` are the floor edges as read before the
+  write, not traced on the slab edge itself; its box only shows it reaches them. Never filter slab edges, fascias,
+  gutters or their types by class (`OfClass` / `ElementClassFilter` throw): use their category.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

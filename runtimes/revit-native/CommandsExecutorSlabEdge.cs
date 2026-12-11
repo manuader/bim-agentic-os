@@ -12,14 +12,18 @@ namespace Bim.Revit;
 //   HostedSweep.HorizontalOffset / VerticalOffset (Horizontal and Vertical Profile Offset)
 //   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
 //   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
-//   Element.GetDependentElements(ElementClassFilter) (a floor's own Sketch and its slab edges), Sketch.Profile
+//   Element.GetDependentElements(ElementClassFilter(Sketch)) and (ElementCategoryFilter(OST_EdgeSlab)), Sketch.Profile,
+//   FilteredElementCollector.WherePasses(ElementCategoryFilter(OST_EdgeSlab)).WhereElementIsElementType() (slab edge types)
 // Unverified in Revit (owner session required): that the edges of the floor's solid whose face is one of GetTopFaces
 //   carry the references NewSlabEdge takes; that the floor's sketch keeps the order floor.create gave its boundary; that
 //   a slab edge is among its host floor's dependent elements; that the profile offsets read back as set. Each is read
 //   back and rolls back on a difference, or Revit's own refusal is answered transaction_failed with nothing kept.
 internal static partial class CommandExecutor
 {
-    static SlabEdgeType[] SlabEdgeTypes(Document d) => new FilteredElementCollector(d).OfClass(typeof(SlabEdgeType)).Cast<SlabEdgeType>().ToArray();
+    // HostedSweep subclasses (SlabEdge, Fascia, Gutter) and their types cannot be filtered by class (ElementClassFilter and
+    // OfClass throw for them): slab edges and their types are found by category.
+    static ElementCategoryFilter SlabEdgeCategory() => new(BuiltInCategory.OST_EdgeSlab);
+    static SlabEdgeType[] SlabEdgeTypes(Document d) => new FilteredElementCollector(d).WherePasses(SlabEdgeCategory()).WhereElementIsElementType().OfType<SlabEdgeType>().ToArray();
 
     // query.family_symbols with category slab_edge: element types, not family symbols, in the same rows.
     static string QuerySlabEdgeTypes(Document d) =>
@@ -74,8 +78,7 @@ internal static partial class CommandExecutor
 
         var resolved = new List<ResolvedSlabEdge>();
         var references = new ReferenceArray();
-        var floors = new Dictionary<string, Floor>(StringComparer.OrdinalIgnoreCase);
-        for (var i = 0; i < args.Edges.Count; i++)
+                for (var i = 0; i < args.Edges.Count; i++)
         {
             var field = "args.edges[" + i + "]";
             var element = d.GetElement(args.Edges[i].FloorUid) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field + ".floor_uid", "no element with UniqueId " + args.Edges[i].FloorUid);
@@ -89,7 +92,6 @@ internal static partial class CommandExecutor
                 var (edges, found) = FloorTopEdges(d, floor);
                 edgeReferences = found;
                 facts = new SlabEdgeFloorFacts(floor.UniqueId, null, FloorSketch(floor), edges);
-                floors[floor.UniqueId] = floor;
             }
             var edge = CommandRulesSlabEdge.Pick(facts!, args.Edges[i], field);
             resolved.Add(edge);
@@ -100,7 +102,9 @@ internal static partial class CommandExecutor
         SlabEdge? created = null;
         ObservedSlabEdge Observe(SlabEdge sweep)
         {
-            var hosts = floors.Values.Where(floor => floor.GetDependentElements(new ElementClassFilter(typeof(SlabEdge))).Contains(sweep.Id)).Select(floor => floor.UniqueId).ToArray();
+            // Every floor of the document, not only the requested ones, so a host that was not asked for shows.
+            var hosts = CommandRulesSlabEdge.Hosts(new FilteredElementCollector(d).OfClass(typeof(Floor)).Cast<Floor>()
+                .Select(floor => new SlabEdgeFloorDependents(floor.UniqueId, floor.GetDependentElements(SlabEdgeCategory()).Select(id => d.GetElement(id)?.UniqueId).OfType<string>().ToArray())), sweep.UniqueId);
             var box = sweep.get_BoundingBox(null);
             return new ObservedSlabEdge(sweep.UniqueId, d.GetElement(sweep.GetTypeId())?.UniqueId, hosts, Mm(sweep.VerticalOffset), Mm(sweep.HorizontalOffset),
                 box is null ? null : Position(box.Min), box is null ? null : Position(box.Max));
