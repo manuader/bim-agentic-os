@@ -681,6 +681,11 @@ _QUANTITIES = {
 }
 
 
+# Entities whose numeric values are in a unit of their own when they give one, and the attribute that gives it.
+_OWN_UNITS = (('IfcPropertySingleValue', 'Unit'), ('IfcPropertyBoundedValue', 'Unit'), ('IfcPhysicalSimpleQuantity', 'Unit'),
+              ('IfcMeasureWithUnit', 'UnitComponent'))
+
+
 class _QuantityValue:
     """The value of a simple quantity in the form of a property's NominalValue: a number that knows its measure type."""
 
@@ -768,8 +773,22 @@ class _Units:
             return raw
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} compared in a model whose units are not SI base units')
 
-    def attribute_value(self, raw, kind, label):
-        """`kind` gives the declared type of the attribute; it is only asked for when the project has grams or degrees Celsius."""
+    def attribute_value(self, element, name, raw, kind, label):
+        """The value of attribute `name` of `element`, in SI units, or IFC_UNSUPPORTED_UNIT.
+
+        A value that knows its measure type (NominalValue, a bound, ValueComponent: a member of a select such as IfcValue) or the
+        value of a simple quantity is converted as a property value is, in the unit of its own entity when it has one. Any other
+        number carries no unit of its own; `kind` gives its declared type and is only asked for when the project has grams or
+        degrees Celsius."""
+        quantity = _QUANTITIES.get(element.is_a())
+        if quantity and name == quantity[0] and _is_number(raw):
+            raw = _QuantityValue(element)
+        elif _is_number(raw) and element.is_a('IfcPhysicalSimpleQuantity') and _attr(element, 'Unit') is not None:
+            # IfcQuantityNumber of IFC4X3 names no measure type, so its own unit cannot be applied (the property facet refuses it too).
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {element.is_a()} with a unit of its own is not converted')
+        if _is_number(getattr(raw, 'wrappedValue', None)) and hasattr(raw, 'is_a'):
+            own = next((_attr(element, unit) for owner, unit in _OWN_UNITS if element.is_a(owner)), None)
+            return self.own_value(raw, own, label)
         if isinstance(raw, float) and not (self.si_base and (self.kilograms or not _may_hold_mass(kind())) and not (self.celsius and kind() == _TEMPERATURE)):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: numeric attribute compared in a model whose units are not SI base units')
         return raw
@@ -1066,7 +1085,7 @@ def _evaluate(facet, element, model, units, wholes, prohibited):
         if not present:
             return False, False, text
         # Lists, not generators: every value is converted, so one that cannot be is always refused.
-        ok = enough(['value' not in parts or parts['value'].matches(units.attribute_value(v, lambda: _attribute_type(model, element, n), text))
+        ok = enough(['value' not in parts or parts['value'].matches(units.attribute_value(element, n, v, lambda: _attribute_type(model, element, n), text))
                      for n, v in present])
         return True, ok, text
     if facet.kind == 'property':
