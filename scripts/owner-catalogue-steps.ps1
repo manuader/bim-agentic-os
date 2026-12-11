@@ -2144,6 +2144,79 @@ function Get-CatalogueColumnSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-18: a drafting view; callouts of the plan of documentacion (with that plan's own type) and of the section of
+# vistas, whose plane is y = 0 (with a Detail type, corners asked off that plane: they must be read on it); a callout of
+# the 3D view of vistas is refused by the add-in, a flat rectangle by the CLI. The two rectangles differ in size and
+# place, so a readback that repeats a fixed crop cannot pass both. ---
+$script:CatalogueCalloutToleranceMm = 0.5
+
+function Get-CatalogueDetailViewTypes($Response) { return , @(Get-CatalogueArray $Response 'readback.view_family_types' | ForEach-Object { $_ } | Where-Object { (Get-CatalogueMember $_ 'view_family') -ceq 'Detail' } | ForEach-Object { [string](Get-CatalogueMember $_ 'unique_id') }) }
+
+function Select-CatalogueDetailViewType($Response) {
+    $types = Get-CatalogueDetailViewTypes $Response
+    if (!$types.Count) { throw (New-CatalogueBlocked 'un tipo de vista de detalle (familia Detail)') }
+    return $types[0]
+}
+
+# $ParentKey: the step that made the parent view. $Name '' when Revit names the view; $Scale 0 when it is not checked.
+# $Min and $Max: the low and high corners of the crop region on the parent's plane.
+function Test-CatalogueCallout($Response, [string]$ParentKey, [string]$ViewType, [string]$Type, [string]$Name, [int]$Scale, [double[]]$Min, [double[]]$Max) {
+    $view = Get-CataloguePath $Response 'readback.view'
+    $parent = Get-CataloguePath (Response $ParentKey) 'readback.view'
+    $seen = [string](Get-CatalogueMember $view 'name')
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueSame 'vista = elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $view 'unique_id')))
+    $reasons.Add((Test-CatalogueSame 'tipo de vista' $ViewType (Get-CatalogueMember $view 'view_type')))
+    $reasons.Add((Test-CatalogueSame 'tipo de familia de vista' $Type (Get-CatalogueMember $view 'type_unique_id')))
+    $reasons.Add((Test-CatalogueSame 'vista madre' (Created $ParentKey) (Get-CatalogueMember $view 'parent_view_unique_id')))
+    $reasons.Add((Test-CatalogueSame 'nombre de la vista madre leído en la llamada' (Get-CatalogueMember $parent 'name') (Get-CatalogueMember $view 'parent_view_name')))
+    if ($Name) { $reasons.Add((Test-CatalogueSame 'nombre' $Name $seen)) }
+    else { $reasons.Add((Test-CatalogueCondition 'nombre puesto por Revit' 'no vacío' $seen ([bool]$seen))) }
+    if ($Scale) { $reasons.Add((Test-CatalogueSame 'escala 1:N' $Scale (Get-CatalogueMember $view 'scale'))) }
+    $reasons.Add((Test-CatalogueSame 'región de recorte activa' 'True' (Get-CatalogueMember $view 'crop_box_active')))
+    $reasons.Add((Test-CataloguePoint 'recorte: esquina baja (mm)' $Min (Get-CatalogueMember $view 'crop_min') $script:CatalogueCalloutToleranceMm))
+    $reasons.Add((Test-CataloguePoint 'recorte: esquina alta (mm)' $Max (Get-CatalogueMember $view 'crop_max') $script:CatalogueCalloutToleranceMm))
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+function Get-CatalogueCalloutSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $drafting = { [ordered]@{ name = (Get-CatalogueViewName 'diseno encuentro'); scale = 5 } }
+    $steps.Add(@{ Key = 'l-drafting'; Es = 'Vista de diseño vacía con nombre y escala 1:5'; Command = 'view.create_drafting'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = $drafting
+        Check = {
+            param($r)
+            $view = Get-CataloguePath $r 'readback.view'
+            Join-CatalogueReasons @(
+                (Test-CatalogueSame 'vista = elemento creado' (Get-CatalogueFirstCreated $r) (Get-CatalogueMember $view 'unique_id')),
+                (Test-CatalogueSame 'tipo de vista' 'DraftingView' (Get-CatalogueMember $view 'view_type')),
+                (Test-CatalogueCondition 'tipo de familia de vista' 'uno' (Get-CatalogueMember $view 'type_unique_id') ([bool](Get-CatalogueMember $view 'type_unique_id'))),
+                (Test-CatalogueSame 'nombre' (Get-CatalogueViewName 'diseno encuentro') (Get-CatalogueMember $view 'name')),
+                (Test-CatalogueSame 'escala 1:N' 5 (Get-CatalogueMember $view 'scale')))
+        } })
+    $steps.Add(@{ Key = 'l-drafting-retry'; Es = 'Repetir la vista de diseño con el mismo identificador (no debe hacer otra)'; Command = 'view.create_drafting'; ReuseOf = 'l-drafting'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
+        Build = $drafting; Check = { param($r) Test-CatalogueSame 'misma vista que la primera vez' (Created 'l-drafting') (Get-CatalogueFirstCreated $r) } })
+    $steps.Add(@{ Key = 'l-drafting-name-taken'; Es = 'Vista de diseño con el mismo nombre, en mayúsculas: debe rechazarse sin crear nada'; Command = 'view.create_drafting'; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { $null = Created 'l-drafting'; [ordered]@{ name = (Get-CatalogueViewName 'diseno encuentro').ToUpperInvariant() } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.name' '*already exists*' } })
+    $steps.Add(@{ Key = 'l-types'; Es = 'Consultar tipos de vista: debe haber uno de detalle para la llamada del corte'; Command = 'query.view_family_types'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{} }
+        Check = { param($r) $picked['detail_view_type'] = Guard @('detail_view_type') { Select-CatalogueDetailViewType $r }; $null } })
+    $steps.Add(@{ Key = 'l-callout-plan'; Es = 'Llamada de la planta de documentación de (1000,1000) a (4000,3000), pedida por la otra diagonal, con nombre y escala 1:20'; Command = 'view.create_callout'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { [ordered]@{ parent = (Created 'doc-plan'); rectangle = @(@(4000, 3000), @(1000, 1000)); name = (Get-CatalogueViewName 'llamada planta'); scale = 20 } }
+        Check = { param($r) Test-CatalogueCallout $r 'doc-plan' 'FloorPlan' ([string](Get-CataloguePath (Response 'doc-plan') 'readback.view.type_unique_id')) (Get-CatalogueViewName 'llamada planta') 20 @(1000, 1000) @(4000, 3000) } })
+    $steps.Add(@{ Key = 'l-callout-section'; Es = 'Llamada de detalle del corte de (1000,0) a (3000,2500), pedida 800 mm delante y 400 mm detrás de su plano'; Command = 'view.create_callout'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'detail_view_type'; [ordered]@{ parent = (Get-CatalogueDetailSection); rectangle = @(@(1000, 800, 0), @(3000, -400, 2500)); type = $picked['detail_view_type'] } }
+        Check = { param($r) Test-CatalogueCallout $r 'views-section' 'Detail' $picked['detail_view_type'] '' 0 @(1000, 0, 0) @(3000, 0, 2500) } })
+    $steps.Add(@{ Key = 'l-callout-3d'; Es = 'Llamada de la vista 3D: debe rechazarse sin crear nada'; Command = 'view.create_callout'; Expect = @{ Status = 'failed'; Code = 'view_cannot_hold_callout' }
+        Build = { [ordered]@{ parent = (Created 'views-3d'); rectangle = @(@(0, 0), @(1000, 1000)) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.parent' '*ThreeD*' } })
+    $steps.Add(@{ Key = 'l-callout-flat'; Es = 'Pedido inválido: llamada de ancho cero; debe rechazarse sin tocar Revit'; Command = 'view.create_callout'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'length_invalid' }
+        Build = { [ordered]@{ parent = (Created 'doc-plan'); rectangle = @(@(1000, 1000), @(1000, 3000)) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.rectangle' '*0 mm wide*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2578,6 +2651,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'duplicados'; Es = 'Duplicar vistas (P9-15): sola, con anotaciones y dependiente; modo no permitido y nombre repetido'; Steps = (Get-CatalogueDuplicateSteps) })
         $groups.Add(@{ Key = 'detalle'; Es = 'Textos, líneas de detalle y regiones rellenas (P9-16) en una planta y un corte; vista 3D, punto, tipo y contorno rechazados'; Steps = (Get-CatalogueDetailSteps) })
         $groups.Add(@{ Key = 'columnas'; Es = 'Columnas arquitectónicas (P9-17): del nivel base al superior con desfases y giro; tipo estructural y arquitectónico cruzados y columna sin nivel superior rechazados'; Steps = (Get-CatalogueColumnSteps) })
+        $groups.Add(@{ Key = 'llamadas'; Es = 'Vistas de diseño y llamadas (P9-18): vista de diseño, llamada de planta y de corte con su recorte; nombre repetido, llamada de vista 3D y rectángulo plano rechazados'; Steps = (Get-CatalogueCalloutSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

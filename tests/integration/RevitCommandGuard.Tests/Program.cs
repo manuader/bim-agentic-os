@@ -291,6 +291,12 @@ try
         && Admit(RevitCommandProtocol.Parse(Envelope("filled_region.create", regionArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds filled_region.create on an enabled copy and refuses it on a production document");
     var noteEnvelope = Envelope("text_note.create", new JsonObject { ["view"] = "floor_plan: Level 1", ["point"] = Pair(0, 0), ["text"] = "uno\r\ndos" });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(noteEnvelope)).Envelope.Args is TextNoteCreateArgs { Text: "uno\ndos", Point.Z: null }, "executor re-binds text_note.create with its line break");
+    // P9-18: the executor re-binds a callout with corners in space as a write under the same copies-only admission.
+    var calloutArgs = new JsonObject { ["parent"] = "section: Corte A", ["rectangle"] = new JsonArray(new JsonArray(1000, 800, 0), new JsonArray(3000, -400, 2500)), ["type"] = "Detail", ["scale"] = 10 };
+    var boundCallout = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("view.create_callout", calloutArgs.DeepClone()))).Envelope;
+    Check(boundCallout.Args is ViewCalloutCreateArgs { Parent: "section: Corte A", Options: { Type: "Detail", Scale: 10 }, Second.Z.Millimetres: 2500 } && Admit(boundCallout, Facts()) is null
+        && Admit(RevitCommandProtocol.Parse(Envelope("view.create_callout", calloutArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds view.create_callout on an enabled copy and refuses it on a production document");
+    Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("view.create_drafting", new JsonObject { ["name"] = "Detalle encuentro", ["scale"] = 5 }))).Envelope.Args is ViewDraftingCreateArgs { Options: { Name: "Detalle encuentro", Scale: 5 } }, "executor re-binds view.create_drafting with its name and scale");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 

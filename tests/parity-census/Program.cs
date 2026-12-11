@@ -190,7 +190,7 @@ if (real is JsonObject checkedIn)
         "arch.railing.sketch", "arch.curtain_wall.create", "arch.room.place", "arch.opening.shaft", "arch.column.architectural", "arch.level.create",
         "struct.grid.create", "struct.column.vertical", "struct.beam.straight", "struct.foundation.isolated", "struct.foundation.wall",
         "content.family.load", "content.component.place", "content.material.create", "content.material.edit", "content.type.change",
-        "content.type.wall_layers", "site.toposolid.create", "views.plan.create", "views.section.create", "views.3d.create", "views.elevation.create", "views.duplicate",
+        "content.type.wall_layers", "site.toposolid.create", "views.plan.create", "views.section.create", "views.3d.create", "views.elevation.create", "views.duplicate", "views.drafting.create", "views.callout.create", "views.legend.create",
         "doc.dimension.linear", "doc.tag.category", "doc.schedule.create", "doc.sheet.create", "doc.sheet.place_view", "doc.annotation.text_detail", "doc.annotation.keynote",
         "file.save", "file.export_image", "file.export_pdf", "mep.duct.create", "mep.pipe.create", "mep.systems.create",
     };

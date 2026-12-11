@@ -217,6 +217,8 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["text_note.create"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["point"]=new JsonArray(1000,2000),["text"]="Ver detalle 3\nLosa 15 cm",["type"]="3 mm Arial"},
     ["detail_line.create"]=()=>new JsonObject{["view"]="section: Corte A",["points"]=new JsonArray(new JsonArray(0,0,500),new JsonArray(3000,0,500)),["line_style"]="<Hidden>"},
     ["filled_region.create"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["boundary"]=Outline()},
+    ["view.create_drafting"]=()=>new JsonObject{["name"]="Detalle encuentro",["scale"]=5},
+    ["view.create_callout"]=()=>new JsonObject{["parent"]="floor_plan: Level 1",["rectangle"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(1000,1000)),["name"]="Llamada A",["scale"]=20},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -975,6 +977,21 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Check(FailureCode(Guarded(tool,sampleArgs[command](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
     var bad=sampleArgs[command]().AsObject();
     bad[member]=value;
+    Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": a bad "+member+" is "+code+" before the pipe");
+    Guarded(tool,sampleArgs[command](),McpCopy);
+    Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
+}
+// P9-18 drafting views and callouts: generated additive write tools; a drafting view without a name and a flat callout are
+// refused before the pipe.
+foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNode?,string)[]{
+    ("revit_view_create_drafting","view.create_drafting","name",null,RevitCommandCodes.ArgsInvalid),
+    ("revit_view_create_callout","view.create_callout","rectangle",new JsonArray(new JsonArray(1000,1000),new JsonArray(1000,3000)),RevitCommandCodes.LengthInvalid)}) {
+    var hints=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool)?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs[command](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    var bad=sampleArgs[command]().AsObject();
+    if(value is null) bad.Remove(member); else bad[member]=value;
     Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": a bad "+member+" is "+code+" before the pipe");
     Guarded(tool,sampleArgs[command](),McpCopy);
     Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
