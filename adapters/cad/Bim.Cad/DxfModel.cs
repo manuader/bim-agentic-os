@@ -30,8 +30,9 @@ public sealed record DxfProvenance(string SourceFile, string? Handle, string Lay
 
     // Why an entry of DxfDrawing.Unsupported is unsupported when its type is otherwise modelled: "ocs-non-planar" (its
     // extrusion direction puts it in a plane that is not horizontal), "ocs-invalid" (zero extrusion vector) or, for a
-    // POLYLINE (P6-96), "polyline-mesh", "polyline-polyface" or "polyline-3d" (vertices at different heights). Null
-    // for entities of unmodelled types and for every modelled entity.
+    // POLYLINE (P6-96), "polyline-mesh", "polyline-polyface" or "polyline-3d" (vertices at different heights), or, for
+    // an ELLIPSE (P6-97), "ellipse-tilted" (its major axis is not in the plane its extrusion direction gives). Null for
+    // entities of unmodelled types and for every modelled entity.
     public string? Reason { get; init; }
 }
 
@@ -61,6 +62,28 @@ public sealed record DxfArc(DxfProvenance Provenance, Point2 Center, double Radi
 public sealed record DxfCircle(DxfProvenance Provenance, Point2 Center, double Radius) : DxfEntity(Provenance)
 {
     public double Elevation { get; init; }
+}
+
+// P6-97: an ELLIPSE or elliptical arc in plan: the points Center + MajorAxis cos t + MinorAxis sin t for t from
+// StartParameter counter-clockwise to EndParameter (radians, both normalised to [0, 2 pi)), where MinorAxis is MajorAxis
+// turned a quarter counter-clockwise and scaled by Ratio (in (0, 1]). Equal parameters mean the full ellipse, which is
+// always written with both 0 (its start at the end of the major axis). The reader keeps the file's WCS centre and major
+// axis under an exact +Z extrusion; under an exact -Z one (traced clockwise seen from +Z) it keeps them and runs from
+// -end to -start; under a near +-Z one (see OcsFrame) the projected ellipse is put back in this form. Elevation is the
+// world z of the centre (group 30), used only under an enclosing near +-Z insert like DxfArc.Elevation, 0 on every
+// placed copy and not serialized.
+public sealed record DxfEllipse(DxfProvenance Provenance, Point2 Center, Point2 MajorAxis, double Ratio, double StartParameter, double EndParameter) : DxfEntity(Provenance)
+{
+    public double Elevation { get; init; }
+
+    public bool IsFull => StartParameter == EndParameter;
+
+    public Point2 MinorAxis => new(-MajorAxis.Y * Ratio, MajorAxis.X * Ratio);
+
+    // Counter-clockwise parameter span in (0, 2 pi]; 2 pi for the full ellipse.
+    public double ParameterSpan => IsFull ? 2 * Math.PI : DxfGeometry.RadianSpan(StartParameter, EndParameter);
+
+    public Point2 PointAt(double parameter) => Center + MajorAxis * Math.Cos(parameter) + MinorAxis * Math.Sin(parameter);
 }
 
 // LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
@@ -217,7 +240,8 @@ public sealed record DxfDrawing(
 }
 
 // MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
-// every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count.
+// every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count. An ELLIPSE (P6-97) counts one,
+// like a LINE.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.

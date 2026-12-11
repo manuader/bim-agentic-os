@@ -10,7 +10,10 @@ namespace Bim.Cad;
 // entities raise explode-limit. Every visited entity or INSERT and every warning also counts against MaxWork, so
 // exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks. P6-96:
 // so do the vertices of every classic POLYLINE placed by an INSERT (VERTEX entities in the file; a model-space POLYLINE,
-// which is not placed, and LWPOLYLINE vertices are not charged).
+// which is not placed, and LWPOLYLINE vertices are not charged). P6-97: an ELLIPSE stays an ellipse under every insert
+// transform, non-uniform and mirrored ones included (an affine image of an ellipse is an ellipse: DxfGeometry.Ellipse
+// finds its new axes), and counts one unit like a LINE; a placed copy that is not finite is dropped with the warning
+// ellipse-non-finite.
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -145,6 +148,7 @@ public static class DxfExploder
             DxfLine line => line.StartZ,
             DxfCircle circle => circle.Elevation,
             DxfArc arc => arc.Elevation,
+            DxfEllipse ellipse => ellipse.Elevation,
             DxfText text => text.Elevation,
             DxfAttribute attribute => attribute.Elevation,
             _ => 0,
@@ -208,6 +212,7 @@ public static class DxfExploder
             DxfLine line => line with { Provenance = provenance, StartZ = 0, EndZ = 0 },
             DxfCircle circle => circle with { Provenance = provenance, Elevation = 0 },
             DxfArc arc => arc with { Provenance = provenance, Elevation = 0 },
+            DxfEllipse ellipse => ellipse with { Provenance = provenance, Elevation = 0 },
             DxfPolyline polyline => polyline with { Provenance = provenance, Elevation = 0 },
             DxfText text => text with { Provenance = provenance, Elevation = 0 },
             DxfAttribute attribute => attribute with { Provenance = provenance, Elevation = 0 },
@@ -233,6 +238,13 @@ public static class DxfExploder
                         return mirrored ? new DxfArc(p, center, arc.Radius * m.UniformScale, a1, a0) : new DxfArc(p, center, arc.Radius * m.UniformScale, a0, a1);
                     }
                     return Tessellate(p, m, arc.Center, arc.Radius, arc.StartAngleDegrees, DxfGeometry.Span(arc.StartAngleDegrees, arc.EndAngleDegrees), false);
+                case DxfEllipse ellipse:
+                    {
+                        var placed = DxfGeometry.Ellipse(p, m.Apply(ellipse.Center), m.ApplyVector(ellipse.MajorAxis), m.ApplyVector(ellipse.MinorAxis),
+                            ellipse.StartParameter, ellipse.EndParameter, ellipse.IsFull);
+                        if (placed is null) Warn("ellipse-non-finite", p.Line, "ELLIPSE placed by an insert has a centre or axes that are not finite numbers; entity skipped");
+                        return placed;
+                    }
                 case DxfPolyline polyline:
                     if (m.IsConformal || polyline.Vertices.All(v => v.Bulge == 0))
                         return new DxfPolyline(p, polyline.Vertices.Select(v => new DxfVertex(m.Apply(v.Point), mirrored ? -v.Bulge : v.Bulge)).ToArray(), polyline.Closed);

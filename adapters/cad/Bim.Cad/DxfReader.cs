@@ -7,8 +7,8 @@ namespace Bim.Cad;
 // It reads $INSUNITS from HEADER, the LAYER table from TABLES, BLOCKS and ENTITIES; other sections are skipped.
 // Entities with a non-default extrusion direction are placed through their OCS (OcsFrame); those left out of the
 // plan by it are listed in Unsupported with a reason. A classic POLYLINE (P6-96, the only polyline of R12) is read with
-// its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. MINSERT counts and
-// spacings are kept on the DxfInsert.
+// its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. An ELLIPSE (P6-97) is read as a
+// DxfEllipse. MINSERT counts and spacings are kept on the DxfInsert.
 // Every refusal is a DxfFormatException with a stable code; every step is linear in the input, so it never hangs.
 // Text is decoded as UTF-8 (AutoCAD 2007+), falling back to Latin-1 when the bytes are not valid UTF-8.
 public static class DxfReader
@@ -270,6 +270,17 @@ public static class DxfReader
                 return null;
             }
             if (record.Type == "POLYLINE") return NextPolyline(records, ref i);
+            if (record.Type == "ELLIPSE")
+            {
+                // P6-97: an ELLIPSE was skipped as unsupported before, so a group of it that is not a finite number does
+                // not refuse the file: the ellipse alone is skipped with ellipse-non-finite.
+                try { return Build(record); }
+                catch (DxfFormatException error) when (error.Code == "bad-number")
+                {
+                    Warn("ellipse-non-finite", record.Line, "ELLIPSE " + error.Message + "; entity skipped");
+                    return null;
+                }
+            }
             var entity = Build(record);
             if (record.Type != "INSERT") return entity;
             var follows = record.First(66) is { } flag && DxfValues.Int(flag) == 1;
@@ -366,7 +377,7 @@ public static class DxfReader
 
     private static class DxfEntityBuilder
     {
-        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
+        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
 
         public static DxfEntity? Build(DxfRecord r, DxfProvenance p, ParseState state)
         {
@@ -400,6 +411,8 @@ public static class DxfReader
                         if (mirror) (start, end) = (180 - end, 180 - start);
                         return new DxfArc(p, center, radius, DxfValues.NormaliseDegrees(start), DxfValues.NormaliseDegrees(end)) { Elevation = centerZ };
                     }
+                case "ELLIPSE":
+                    return BuildEllipse(r, p, state);
                 case "LWPOLYLINE":
                     {
                         var vertices = new List<DxfVertex>();
@@ -636,7 +649,62 @@ public static class DxfReader
             return new DxfPolyline(p, vertices.ToArray(), closed) { Elevation = heights[0] };
         }
 
-        // Records a POLYLINE of a kind that is not a plan polyline as typed unsupported, once, with a warning.
+        // P6-97: an ELLIPSE. Its centre (10/20/30) and the end point of its major axis relative to the centre (11/21/31)
+        // are WCS points; 40 is the ratio of the minor to the major axis, in (0, 1] (default 1); 41/42 the start and end
+        // parameters in radians (default 0 and 2 pi; a span within 1e-9 of 0 or a turn is the full ellipse); the curve
+        // runs counter-clockwise about the extrusion direction 210/220/230 (minor axis = extrusion x major axis * 40).
+        // Every group is read as a finite number (a value that is not is ellipse-non-finite, see Next). A tilted or zero
+        // extrusion is typed unsupported like other entities (ocs-non-planar, ocs-invalid); a major axis not in the plane
+        // the extrusion gives (its component along it above 1e-9 of its length) is typed unsupported ellipse-tilted.
+        private static DxfEntity? BuildEllipse(DxfRecord r, DxfProvenance p, ParseState state)
+        {
+            if (r.First(10) is not { } cx || r.First(20) is not { } cy || r.First(11) is not { } ux || r.First(21) is not { } uy) return Invalid(r, state, "ELLIPSE without centre or major axis end point");
+            var center = new OcsVector(DxfValues.Number(cx), DxfValues.Number(cy), r.First(30) is { } cz ? DxfValues.Number(cz) : 0);
+            var axis = new OcsVector(DxfValues.Number(ux), DxfValues.Number(uy), r.First(31) is { } uz ? DxfValues.Number(uz) : 0);
+            var ratio = r.First(40) is { } g40 ? DxfValues.Number(g40) : 1;
+            var start = r.First(41) is { } g41 ? DxfValues.Number(g41) : 0;
+            var end = r.First(42) is { } g42 ? DxfValues.Number(g42) : 2 * Math.PI;
+            var frame = OcsFrame.Read(r);
+            if (!(ratio > 0 && ratio <= 1))
+            {
+                state.Warn("ellipse-ratio-invalid", r.Line, "ELLIPSE axis ratio (group 40) " + ratio.ToString("R", CultureInfo.InvariantCulture) + " is outside (0, 1]; entity skipped");
+                return null;
+            }
+            // The length divided by the largest component first, so a finite axis of any size has a finite length.
+            var largest = Math.Max(Math.Abs(axis.X), Math.Max(Math.Abs(axis.Y), Math.Abs(axis.Z)));
+            if (!(largest > 0)) return Invalid(r, state, "ELLIPSE major axis has no length");
+            var length = largest * Math.Sqrt(Math.Pow(axis.X / largest, 2) + Math.Pow(axis.Y / largest, 2) + Math.Pow(axis.Z / largest, 2));
+            if (!frame.IsHorizontal) return NotPlanar(p, state, frame);
+            var n = frame.Normal;
+            if (Math.Abs(axis.X * n.X + axis.Y * n.Y + axis.Z * n.Z) > OcsFrame.Tolerance * length)
+                return NotPlan(p, state, "ellipse-tilted", "major axis (11/21/31) is not in the plane of its extrusion direction (210/220/230)");
+            var full = DxfGeometry.IsFullTurn(start, end);
+            var plan = new Point2(center.X, center.Y);
+            var major = new Point2(axis.X, axis.Y);
+            DxfEllipse? ellipse;
+            if (frame.Exact)
+            {
+                // Exact +Z: as written; exact -Z: traced clockwise seen from +Z, so the parameters turn round.
+                ellipse = frame.Kind == OcsKind.Mirrored
+                    ? DxfGeometry.Normalised(p, plan, major, ratio, -end, -start, full)
+                    : DxfGeometry.Normalised(p, plan, major, ratio, start, end, full);
+            }
+            else
+            {
+                // Near +-Z: the projection of the ellipse onto XY, from its projected major and minor axes.
+                var minor = n.Cross(axis);
+                ellipse = DxfGeometry.Ellipse(p, plan, major, new Point2(minor.X * ratio, minor.Y * ratio), start, end, full);
+            }
+            if (ellipse is null)
+            {
+                state.Warn("ellipse-non-finite", r.Line, "ELLIPSE axes are not finite numbers in plan; entity skipped");
+                return null;
+            }
+            return ellipse with { Elevation = center.Z };
+        }
+
+        // Records a POLYLINE of a kind that is not a plan polyline (or a tilted ELLIPSE) as typed unsupported, once, with a
+        // warning.
         private static DxfEntity? NotPlan(DxfProvenance p, ParseState state, string code, string what)
         {
             state.Warn(code, p.Line, p.EntityType + " " + what + "; typed unsupported");

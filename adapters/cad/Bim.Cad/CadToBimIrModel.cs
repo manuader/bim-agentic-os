@@ -32,7 +32,7 @@ public sealed record CadWallProposal(string Key, BimElement Element, CadDraftPoi
 // PDF Do operator; BlockName is the DXF block name or "form:o{object}" for a PDF Form XObject.
 public sealed record CadOpeningProposal(string Key, string Kind, BimElement Element, string HostKey, CadDraftPoint Start, CadDraftPoint End, double WidthMillimetres, double SillMillimetres, double HeightMillimetres, double Confidence, string BlockName, CadDraftSource Source, IReadOnlyList<string> Notes);
 
-// One entry of the uncertainty report. Codes: ambiguous-host, ambiguous-pairing, ambiguous-thickness, gap,
+// One entry of the uncertainty report. Codes: ambiguous-host, ambiguous-pairing, ambiguous-thickness, ellipse-not-wall (P6-97), gap,
 // opening-beyond-host, unclosed-join, unhosted-opening, unmatched-block, unpaired-line, and uncertainty-limit (last,
 // when the report was capped). ProposalKey names the affected proposal, At the location in millimetres and
 // ValueMillimetres the alternative thickness (ambiguous-*), the gap distance (gap) or the overlap length
