@@ -37,6 +37,8 @@ public static class CommandRulesViews
         "section" => "Section",
         "elevation" => "Elevation",
         "three_d" => "ThreeDimensional",
+        // P9-18: view.create_drafting.
+        "drafting" => "Drafting",
         _ => throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.family", "unknown view family " + family),
     };
 
@@ -48,6 +50,7 @@ public static class CommandRulesViews
         "section" => "Section",
         "elevation" => "Elevation",
         "three_d" => "ThreeD",
+        "drafting" => "DraftingView",
         _ => throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.family", "unknown view family " + family),
     };
 

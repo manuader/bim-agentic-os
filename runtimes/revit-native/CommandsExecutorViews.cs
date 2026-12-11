@@ -43,6 +43,8 @@ internal static partial class CommandExecutor
 
     static string? DefaultTypeUid(Document d, string family)
     {
+        // P9-18: drafting views take the document's only Drafting type, or args.type (no default group is read for them).
+        if (family == "drafting") return null;
         var id = d.GetDefaultElementTypeId(DefaultGroup(family));
         return id == ElementId.InvalidElementId ? null : d.GetElement(id)?.UniqueId;
     }

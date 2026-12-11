@@ -42,6 +42,11 @@
 # reads every rotation as 0, ColumnOffsetsIgnored both offsets as 0, ColumnTopIgnored the base level as top level,
 # ColumnCategoryOff the structural column category, ColumnCategoryUnchecked places a column of the other category,
 # NoColumnTypes lists no architectural column type;
+# P9-18: view.create_drafting and view.create_callout (a plan's crop as asked; a section's corners moved onto its line, the
+# section's own type or a listed Detail type); DraftingScaleIgnored reads every drafting scale as 100, CalloutCropOff moves
+# every crop 10 mm, CalloutNotProjected leaves section corners where they were asked, CalloutParentOff reads another parent
+# name, CalloutDetailAsSection reports a detail callout as a section, CalloutParentUnchecked makes a callout of a 3D view,
+# NoDetailTypes lists no Detail view family type;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -412,6 +417,14 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
             $references = @($Arguments.views | ForEach-Object { [string]$_ })
             for ($i = 1; $i -lt $references.Count; $i++) { if (@($references[0..($i - 1)]) -ccontains $references[$i]) { return New-FakeFailure 'args_invalid' "args.views[$i]" "$($references[$i]) is listed twice" } }
         }
+        'view.create_callout' {
+            # RevitCalloutRules.CheckRectangle for [x, y] corners, as the CLI checks them.
+            $corners = @($Arguments.rectangle)
+            if (@($corners[0]).Count -eq 2) {
+                $width = [Math]::Abs([double]$corners[1][0] - [double]$corners[0][0]); $height = [Math]::Abs([double]$corners[1][1] - [double]$corners[0][1])
+                if ($width -lt 1.2 -or $height -lt 1.2) { return New-FakeFailure 'length_invalid' 'args.rectangle' ("the rectangle is {0} mm wide and {1} mm high as the parent view shows it; both sides must be at least 1.2 mm" -f $width.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture), $height.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) }
+            }
+        }
         'view.create_elevation' {
             $looking = @($Arguments.sides | ForEach-Object { [string]$_.looking })
             for ($i = 1; $i -lt $looking.Count; $i++) { if (@($looking[0..($i - 1)]) -ccontains $looking[$i]) { return New-FakeFailure 'args_invalid' "args.sides[$i].looking" "$($looking[$i]) is given twice; a marker has one side per direction" } }
@@ -749,7 +762,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         # --- views ---
         'query.view_family_types' {
             $names = @{ floor_plan = 'FloorPlan'; ceiling_plan = 'CeilingPlan'; section = 'Section'; three_d = 'ThreeDimensional' }
-            $rows = Get-FakeCached $State 'view_family_types' { foreach ($family in @('FloorPlan', 'CeilingPlan', 'Section', 'ThreeDimensional') + @(if (!$State.Faults.ContainsKey('NoElevationTypes')) { 'Elevation' })) { [ordered]@{ name = "Fake $family"; unique_id = (New-FakeUniqueId $State); view_family = $family; is_default = $true } } }
+            $rows = Get-FakeCached $State 'view_family_types' { foreach ($family in @('FloorPlan', 'CeilingPlan', 'Section', 'ThreeDimensional') + @(if (!$State.Faults.ContainsKey('NoElevationTypes')) { 'Elevation' }) + @('Drafting') + @(if (!$State.Faults.ContainsKey('NoDetailTypes')) { 'Detail' })) { [ordered]@{ name = "Fake $family"; unique_id = (New-FakeUniqueId $State); view_family = $family; is_default = $true } } }
             $family = Get-FakeArg $a 'family'
             $wanted = if ($null -ne $family) { $names[[string]$family] } else { $null }
             [ordered]@{ view_family_types = @($rows | Where-Object { $null -eq $wanted -or $_.view_family -eq $wanted }) }
@@ -835,6 +848,60 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $source['ViewFamilyType']; ViewLevel = $source['ViewLevel'] }
             if ($State.Faults.ContainsKey('DuplicateAlwaysPlan')) { $viewType = 'FloorPlan' }
             [ordered]@{ view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $source['ViewFamilyType']; scale = 100; view_template_unique_id = $null; level_unique_id = $source['ViewLevel']; source_view_unique_id = $source.UniqueId; primary_view_unique_id = $primary; annotations = $copied; source_annotations = $annotations.Count } }
+        }
+        # --- P9-18 drafting views: the listed Drafting type unless one is given; names unique among drafting views. ---
+        'view.create_drafting' {
+            $name = [string]$a.name
+            if (@($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and $_['ViewType'] -eq 'DraftingView' } | ForEach-Object { [string]$_['Title'] }) -contains $name) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' 'args.name' "a view or view template named '$name' (ignoring case) already exists") }
+            $type = Get-FakeArg $a 'type'
+            if (!$type) { $type = @(Get-FakeCached $State 'drafting_type' { New-FakeUniqueId $State })[0] }
+            $scale = Get-FakeArg $a 'scale'
+            if ($null -eq $scale -or $State.Faults.ContainsKey('DraftingScaleIgnored')) { $scale = 100 }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            Add-FakeElement $State $uid 'view' @{ ViewType = 'DraftingView'; Title = $name; ViewFamilyType = $type }
+            [ordered]@{ view = [ordered]@{ unique_id = $uid; name = $name; view_type = 'DraftingView'; type_unique_id = $type; scale = $scale; view_template_unique_id = $null; level_unique_id = $null } }
+        }
+        # --- P9-18 callouts of plans and sections: the parent by UniqueId, name or kind: name. ---
+        'view.create_callout' {
+            $kinds = @{ FloorPlan = 'floor_plan'; CeilingPlan = 'ceiling_plan'; Section = 'section'; Elevation = 'elevation'; ThreeD = '3d'; DraftingView = 'drafting' }
+            $reference = [string]$a.parent
+            $hit = @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and ($_.UniqueId -eq $reference -or $_['Title'] -ceq $reference -or "$($kinds[[string]$_['ViewType']]): $($_['Title'])" -ceq $reference) })
+            if ($hit.Count -ne 1) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.parent' $reference) }
+            $parent = $hit[0]; $parentType = [string]$parent['ViewType']
+            if ($parentType -notin 'FloorPlan', 'CeilingPlan', 'Section' -and !$State.Faults.ContainsKey('CalloutParentUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'view_cannot_hold_callout' 'args.parent' "a $parentType view takes no callout from this command; pick a floor plan, ceiling plan or section") }
+            $flat = $parentType -ne 'Section'
+            $corners = @(foreach ($corner in @($a.rectangle)) { , @($corner | ForEach-Object { [double]$_ }) })
+            for ($i = 0; $i -lt 2; $i++) {
+                if (($corners[$i].Count -eq 2) -ne $flat) { return ConvertTo-FakeResponseJson (New-FakeFailure 'point_not_mapped_in_view' "args.rectangle[$i]" $(if ($flat) { 'this view is seen from above: give [x, y]' } else { "this view is not seen from above: give [x, y, z], z as a level's project elevation" })) }
+                if (!$flat -and !$State.Faults.ContainsKey('CalloutNotProjected')) {
+                    $p = $corners[$i]
+                    $s0 = @($parent['Line'].start | ForEach-Object { [double]$_ }); $e0 = @($parent['Line'].end | ForEach-Object { [double]$_ })
+                    $along = (($p[0] - $s0[0]) * ($e0[0] - $s0[0]) + ($p[1] - $s0[1]) * ($e0[1] - $s0[1])) / (($e0[0] - $s0[0]) * ($e0[0] - $s0[0]) + ($e0[1] - $s0[1]) * ($e0[1] - $s0[1]))
+                    $corners[$i] = @(($s0[0] + $along * ($e0[0] - $s0[0])), ($s0[1] + $along * ($e0[1] - $s0[1])), $p[2])
+                }
+            }
+            $low = @(for ($k = 0; $k -lt $corners[0].Count; $k++) { [Math]::Min($corners[0][$k], $corners[1][$k]) })
+            $high = @(for ($k = 0; $k -lt $corners[0].Count; $k++) { [Math]::Max($corners[0][$k], $corners[1][$k]) })
+            if ($State.Faults.ContainsKey('CalloutCropOff')) { $low[0] += 10; $high[0] += 10 }
+            $type = Get-FakeArg $a 'type'
+            $viewType = $parentType
+            if ($type) {
+                $row = @($State.Cache['view_family_types'] | Where-Object { $_.unique_id -eq $type })
+                if (!$row.Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no view family type named $type") }
+                if ($row[0].view_family -eq 'Detail') { $viewType = 'Detail' }
+                elseif ($row[0].view_family -ne $parentType) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' 'args.type' "view family type '$($row[0].name)' is a $($row[0].view_family) type; a callout of a $parentType view takes a Detail type or a $parentType type") }
+            }
+            else { $type = $parent['ViewFamilyType'] }
+            $name = Get-FakeArg $a 'name'
+            if ($name -and @($State.Elements.Values | Where-Object { $_.Category -eq 'view' -and $_['ViewType'] -eq $viewType } | ForEach-Object { [string]$_['Title'] }) -contains [string]$name) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' 'args.name' "a view or view template named '$name' (ignoring case) already exists") }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            if (!$name) { $name = "Callout of $($parent['Title']) $uid" }
+            $scale = Get-FakeArg $a 'scale'
+            if ($null -eq $scale) { $scale = 50 }
+            Add-FakeElement $State $uid 'view' @{ ViewType = $viewType; Title = $name; ViewFamilyType = $type; ViewLevel = $parent['ViewLevel'] }
+            if ($State.Faults.ContainsKey('CalloutDetailAsSection') -and $viewType -eq 'Detail') { $viewType = 'Section' }
+            $parentName = if ($State.Faults.ContainsKey('CalloutParentOff')) { 'Otra vista' } else { [string]$parent['Title'] }
+            [ordered]@{ view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $type; scale = $scale; view_template_unique_id = $null; level_unique_id = $(if ($viewType -in 'FloorPlan', 'CeilingPlan') { $parent['ViewLevel'] } else { $null }); parent_view_unique_id = $parent.UniqueId; parent_view_name = $parentName; crop_box_active = $true; crop_min = $low; crop_max = $high } }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
         { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {

@@ -959,13 +959,44 @@
       "notes": "P9-14; one marker on a level's floor plan with one to four sides along the project axes; no rotated markers, reference elevations, framing elevations, crop or far clip. Contract, side check and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
-      "id": "views.callout_drafting_legend",
+      "id": "views.drafting.create",
       "area": "views",
-      "revit_function": "Callout, Drafting View, Legend",
+      "revit_function": "Drafting View",
+      "commands": [
+        "view.create_drafting"
+      ],
+      "state": "compiled",
+      "features": [],
+      "evidence": [
+        "tests/revit-commands/CatalogueCallout.cs",
+        "runtimes/revit-native/CommandsExecutorCallout.cs"
+      ],
+      "notes": "P9-18; an empty drafting view with a name and an optional scale, type or view template; its content is drawn with the P9-16 detail item commands. Contract and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
+    },
+    {
+      "id": "views.callout.create",
+      "area": "views",
+      "revit_function": "Callout (rectangular, of a plan or section)",
+      "commands": [
+        "view.create_callout"
+      ],
+      "state": "compiled",
+      "features": [],
+      "evidence": [
+        "tests/revit-commands/CatalogueCallout.cs",
+        "runtimes/revit-native/CommandsExecutorCallout.cs"
+      ],
+      "notes": "P9-18; a rectangular callout of a floor plan, ceiling plan or section, as a detail view or a view of the parent's family; no sketched (non-rectangular) callouts, reference callouts or callouts of elevations, detail or drafting views. Contract, parent choice, rectangle mapping and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
+    },
+    {
+      "id": "views.legend.create",
+      "area": "views",
+      "revit_function": "Legend",
       "commands": [],
       "state": "unsupported",
       "features": [],
-      "evidence": []
+      "evidence": [],
+      "notes": "The Revit API has no call that creates a legend view (only duplicating an existing one, which view.duplicate covers); stays unsupported."
     },
     {
       "id": "views.visibility_filters",
