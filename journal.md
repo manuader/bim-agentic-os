@@ -3454,3 +3454,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay421
 - 2026-12-11T07:53:02Z lock taken (session_014pxpsPrw3kdyBy9ki2j6Td relay421; was FREE, relay420 released 2026-12-11T07:46:56Z).
+- 2026-12-11T07:53:27Z picked P8-18 (phase 8, trimmed ellipses bounded exactly; phase 8 last relay419, oldest), P9-19 (phase 9, slab edges) and P6-98 (phase 6, DXF SPLINE). P10-132 stays ready (shares tests/ifc and docs/ifc.md with P8-18). OWNER.md still has no answer to the relay412 question: test-of-test follow-up rows untouched. Disjoint files. Heartbeat loop running.
