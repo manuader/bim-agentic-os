@@ -3445,3 +3445,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay420
 - 2026-12-11T04:52:47Z lock taken (session_014pxpsTms4BHNS1baTsDEus relay420; was FREE, relay419 released 2026-12-11T04:19:20Z).
+- 2026-12-11T04:53:06Z picked P9-18 (phase 9, drafting views and plan callouts; loads the next phase 9 batch from the census), P6-97 (phase 6, DXF ELLIPSE; phase 6 last relay418) and P10-131 (phase 10, IDS plain-number attributes by schema measure type). P8-18 stays ready (shares tests/ifc with P10-131). OWNER.md still has no answer to the relay412 question: test-of-test follow-up rows untouched. Disjoint files. Heartbeat loop running.
