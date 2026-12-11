@@ -15,7 +15,8 @@ prism too. A wall, opening or space whose Body is one faceted solid (IfcFacetedB
 IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces is read as that vertical prism; so is
 a wall whose solid is exactly that box already cut by all the openings (IfcOpeningElement) of the wall.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall. What
-sticks out past the base, the top or an end of the wall is clipped. One with only a Reference shape is read when the
+sticks out past the base, the top or an end of the wall is clipped, if the other openings of the wall take nothing from
+what is left: those that are no box count with an outer bounding box. One with only a Reference shape is read when the
 wall's Body is already cut by it.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
@@ -66,6 +67,11 @@ MAX_MESH_CORNERS = 1024
 MAX_MESH_POINTS = 8192
 # More openings than this cannot all be cut in such a mesh: each adds at least two sides of four corners.
 MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
+# An opening that is no box is only bounded: its items and the points and segments of its outlines (a point list each time
+# it is used, since it is converted whole), where a mesh counts as MAX_MESH_CORNERS, and how many times the shortest side of its three points the radius of an arc may be. The centre of a
+# flatter arc, or of one with two points close together, is not exact enough.
+MAX_EXTENT_PARTS = 8192
+MAX_ARC_RADIUS = 100
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
 DECIMALS = 9
@@ -229,11 +235,7 @@ class Reader:
         is that box cut by all the openings of the product (`cut` is then True). With `reference`, an opening that
         has only a Reference shape is read from it: IFC4 keeps that form for a hole already in the host's Body."""
         shapes = product.Representation.Representations if product.Representation else ()
-        bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
-        if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
-            bodies = list(shapes)
-        if reference and self.only_reference(product):
-            bodies = [r for r in shapes if r.RepresentationIdentifier == 'Reference']
+        bodies = self._bodies(product, reference)
         prints = [r for r in shapes if r.RepresentationIdentifier == 'FootPrint'] if footprint else []
         if not bodies and len(prints) == 1:
             return self._footprint(product, prints[0], what)
@@ -243,6 +245,16 @@ class Reader:
             if problem.reason != UNSUPPORTED_REPRESENTATION or len(prints) != 1:
                 raise
             return self._footprint(product, prints[0], what)
+
+    def _bodies(self, product, reference):
+        """The representations that may be the Body of a product; see `body`."""
+        shapes = product.Representation.Representations if product.Representation else ()
+        bodies = [r for r in shapes if r.RepresentationIdentifier == 'Body']
+        if not bodies and len(shapes) == 1 and shapes[0].RepresentationIdentifier is None:
+            bodies = list(shapes)
+        if reference and self.only_reference(product):
+            bodies = [r for r in shapes if r.RepresentationIdentifier == 'Reference']
+        return bodies
 
     @staticmethod
     def only_reference(opening):
@@ -388,20 +400,22 @@ class Reader:
             boxes.append([_apply(frame, corner) for corner in itertools.product(*ends)])
         return boxes
 
+    def _list(self, entity, name, limit=MAX_MESH_CORNERS, said=f'{MAX_MESH_CORNERS} face corners', size=len):
+        """A list attribute of at most `limit` entries (by `size`). IfcOpenShell converts a list whole to tell its
+        length, so one that is too long is converted once for the whole file; no list is kept."""
+        if (entity.id(), name) not in self.too_long:
+            values = getattr(entity, name)
+            if values is None or size(values) <= limit:
+                return values
+            self.too_long.add((entity.id(), name))
+        _refuse(f'it is too large; at most {said} are read')
+
     def _mesh(self, item, frame):
         """(world points, faces as lists of rings of point indices) of one of MESHES, at most MAX_MESH_CORNERS corners.
         A face has one ring, and one more for each of its holes, in any order.
         Points within TOLERANCE are one. The Closed flag, the IfcClosedShell class and the sense of the faces (with
         IfcFaceBound.Orientation) are not relied upon: `_upright_box` takes closedness and sense from the faces."""
-        def read(entity, name, limit=MAX_MESH_CORNERS, said=f'{MAX_MESH_CORNERS} face corners', size=len):
-            """A list attribute of at most `limit` entries (by `size`). IfcOpenShell converts a list whole to tell its
-            length, so one that is too long is converted once for the whole file; no list is kept."""
-            if (entity.id(), name) not in self.too_long:
-                values = getattr(entity, name)
-                if values is None or size(values) <= limit:
-                    return values
-                self.too_long.add((entity.id(), name))
-            _refuse(f'it is too large; at most {said} are read')
+        read = self._list
 
         def rings_of(face):
             if kind == 'IfcTriangulatedFaceSet':
@@ -460,6 +474,168 @@ class Reader:
             return known[key]
 
         return points, [[[vertex(c) for c in ring] for ring in rings] for rings in faces]
+
+    def extent(self, opening, lines):
+        """(lowest, highest) value of each of `lines`, (world direction, offset) pairs, over the solid of an opening of
+        any shape. Never less than the solid, and more where that is simpler: what a boolean takes away and how a circle
+        or an ellipse is trimmed are not read. Refused (UNSUPPORTED_REPRESENTATION, or what unreadable data raises) when
+        any part of the solid is not surely bounded."""
+        bodies = self._bodies(opening, True)
+        if len(bodies) != 1:
+            _refuse(f'it needs exactly one Body representation, found {len(bodies)}')
+        room = [MAX_EXTENT_PARTS]
+
+        def spend(parts=1):
+            room[0] -= parts
+            if room[0] < 0:
+                _refuse(f'it has too many parts; at most {MAX_EXTENT_PARTS} are read')
+
+        spans = [(math.inf, -math.inf)] * len(lines)
+        items = self._listed(bodies[0], 'Items')
+        spend(len(items))
+        for frame, sweep, centre, radii, arc in self._hull(items, self.placement(opening.ObjectPlacement), 0, spend):
+            for i, (direction, offset) in enumerate(lines):
+                g = [_dot(direction, axis) for axis in frame[:3]]
+                middle, swept = _dot(direction, frame[3]) + offset + _dot(g, centre), _dot(direction, sweep)
+                reach = math.hypot(radii[0] * g[0], radii[1] * g[1])
+                if not math.isfinite(middle + reach + swept):
+                    _refuse('it has a coordinate that is not finite')
+                low, high = middle - reach, middle + reach
+                if arc:  # Its ends are pieces of their own; the two extremes of its circle count if they are on its side of them.
+                    end, side = arc
+                    on = [sign for sign in (-1, 1) if reach and sum((centre[j] + sign * radii[j] ** 2 * g[j] / reach - end[j]) * side[j] for j in (0, 1)) >= -TOLERANCE]
+                    if not on:
+                        continue
+                    low, high = middle + on[0] * reach, middle + on[-1] * reach
+                spans[i] = min(spans[i][0], low + min(swept, 0)), max(spans[i][1], high + max(swept, 0))
+        if any(low > high for low, high in spans):
+            _refuse('it has no solid')
+        return [(low - TOLERANCE, high + TOLERANCE) for low, high in spans]  # the points of a mesh are that exact
+
+    def _listed(self, entity, name):
+        return self._list(entity, name, MAX_EXTENT_PARTS, f'{MAX_EXTENT_PARTS} entries in its {name}')
+
+    def _hull(self, items, frame, depth, spend):
+        """Pieces whose convex hull holds the solids `items`: (frame, sweep, centre, radii, arc), an ellipse on the x and
+        y axes of `frame` around `centre`, a point when its radii are 0, together with the same moved by the world vector
+        `sweep`. `arc` is None, or (one end, direction towards the arc) of a circle's arc, square to its chord."""
+        if depth > 16:
+            _refuse('it nests more than 16 mapped or boolean items')
+        for item in items:
+            spend()
+            kind = item.is_a()
+            if kind == 'IfcMappedItem':
+                inner, mapped = self._mapped(item, frame, 'its')
+                spend(len(mapped))
+                yield from self._hull(mapped, inner, depth + 1, spend)
+            elif kind in ('IfcBooleanResult', 'IfcBooleanClippingResult'):
+                if item.Operator not in ('UNION', 'DIFFERENCE', 'INTERSECTION'):
+                    _refuse(f'it has an {kind} that is a {item.Operator}')
+                # Nothing is left of a difference or an intersection outside its first operand.
+                yield from self._hull([item.FirstOperand, item.SecondOperand] if item.Operator == 'UNION' else [item.FirstOperand], frame, depth + 1, spend)
+            elif kind in MESHES:
+                spend(MAX_MESH_CORNERS)
+                for point in self._mesh(item, frame)[0]:
+                    yield IDENTITY, IDENTITY[3], point, (0.0, 0.0), None
+            elif kind == 'IfcExtrudedAreaSolid':
+                length = self.m(item.Depth)
+                if length <= 0:
+                    _refuse('it has an extrusion without a positive depth')
+                inner = _compose(frame, self.axis_placement(item.Position))
+                sweep = tuple(length * v for v in _rotate(inner, _unit(_ratios(item.ExtrudedDirection), 'extrusion direction')))
+                for at, centre, radii, arc in self._profile(item.SweptArea, inner, spend):
+                    yield at, sweep, centre, radii, arc
+            else:
+                _refuse(f'it has an {kind}, which is not bounded')
+
+    def _profile(self, profile, frame, spend):
+        """The pieces of `_hull`, without their sweep, for the outer outline of a profile."""
+        kind = profile.is_a()
+        if profile.ProfileType != 'AREA':
+            _refuse(f'it has an {kind} that is not an AREA')
+        if kind in ('IfcArbitraryClosedProfileDef', 'IfcArbitraryProfileDefWithVoids'):
+            yield from self._outline(profile.OuterCurve, frame, 0, spend)
+            return
+        names = {'IfcRectangleProfileDef': ('XDim', 'YDim'), 'IfcRoundedRectangleProfileDef': ('XDim', 'YDim'), 'IfcRectangleHollowProfileDef': ('XDim', 'YDim'),
+                 'IfcCircleProfileDef': ('Radius', 'Radius'), 'IfcCircleHollowProfileDef': ('Radius', 'Radius'), 'IfcEllipseProfileDef': ('SemiAxis1', 'SemiAxis2')}.get(kind)
+        if names is None:
+            _refuse(f'it has an {kind}, which is not bounded')
+        sizes = self._sizes(profile, names)
+        frame = _compose(frame, self.axis_placement(profile.Position))
+        if names[0] == 'XDim':
+            for x, y in itertools.product((-0.5, 0.5), repeat=2):
+                yield frame, (x * sizes[0], y * sizes[1], 0.0), (0.0, 0.0), None
+        else:
+            yield frame, IDENTITY[3], sizes, None
+
+    def _sizes(self, entity, names):
+        sizes = tuple(self.m(getattr(entity, name)) for name in names)
+        if min(sizes) <= 0:
+            _refuse(f'it has an {entity.is_a()} without a positive size')
+        return sizes
+
+    def _outline(self, curve, frame, depth, spend):
+        """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing."""
+        if depth > 16:
+            _refuse('it nests more than 16 curves')
+        spend()
+        kind = curve.is_a()
+
+        def vertex(p):
+            spend()
+            return frame, p, (0.0, 0.0), None
+
+        if kind == 'IfcPolyline':
+            for p in self._listed(curve, 'Points'):
+                yield vertex(self.point(p))
+        elif kind == 'IfcIndexedPolyCurve':
+            listed = self._listed(curve.Points, 'CoordList')
+            spend(len(listed))  # converted whole on every use
+
+            def at(index):
+                if not 1 <= index <= len(listed):
+                    _refuse(f'it has a point index {index} outside its point list (1 to {len(listed)})')
+                return tuple(self.m(v) for v in (*listed[index - 1], 0.0)[:3])
+
+            segments = self._listed(curve, 'Segments') or ()
+            spend(len(segments))
+            for segment in segments:
+                if segment.is_a() not in ('IfcLineIndex', 'IfcArcIndex'):
+                    _refuse(f'it has an {segment.is_a()}, which is not bounded')
+                points, indices = [], segment.wrappedValue
+                if segment.is_a('IfcArcIndex') and len(indices) != 3:
+                    _refuse(f'it has an arc of {len(indices)} points; an IfcArcIndex has 3')
+                for index in indices:
+                    points.append(at(index))
+                    yield vertex(points[-1])
+                if segment.is_a('IfcArcIndex'):
+                    yield frame, *_arc(*points)
+            if not segments:
+                for index in range(1, len(listed) + 1):
+                    yield vertex(at(index))
+        elif kind in ('IfcCircle', 'IfcEllipse'):
+            sizes = self._sizes(curve, ('Radius', 'Radius') if kind == 'IfcCircle' else ('SemiAxis1', 'SemiAxis2'))
+            yield _compose(frame, self.axis_placement(curve.Position)), IDENTITY[3], sizes, None
+        elif kind == 'IfcTrimmedCurve':
+            trims = [trim for side in (curve.Trim1, curve.Trim2) for trim in side]
+            points = [trim for trim in trims if trim.is_a('IfcCartesianPoint')]
+            if curve.BasisCurve.is_a() in ('IfcCircle', 'IfcEllipse'):  # whole, whatever the angle unit and the sense
+                yield from self._outline(curve.BasisCurve, frame, depth + 1, spend)
+            elif curve.BasisCurve.is_a() != 'IfcLine':
+                _refuse(f'it has a trimmed {curve.BasisCurve.is_a()}, which is not bounded')
+            elif len(points) != 2 or not all(any(trim.is_a('IfcCartesianPoint') for trim in side) for side in (curve.Trim1, curve.Trim2)) or (len(trims) > 2 and curve.MasterRepresentation != 'CARTESIAN'):
+                _refuse('it has a line that is not trimmed by two points')
+            for p in points:
+                yield vertex(self.point(p))
+        elif kind == 'IfcCompositeCurve':
+            segments = self._listed(curve, 'Segments')
+            spend(len(segments))
+            for segment in segments:
+                if segment.is_a() != 'IfcCompositeCurveSegment':
+                    _refuse(f'it has an {segment.is_a()}, which is not bounded')
+                yield from self._outline(segment.ParentCurve, frame, depth + 1, spend)
+        else:
+            _refuse(f'it has an {kind}, which is not bounded')
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
@@ -611,6 +787,22 @@ def _area(points):
 
 def _refuse(detail):
     raise Unmappable(UNSUPPORTED_REPRESENTATION, detail)
+
+
+def _arc(a, through, b):
+    """(centre, radii, (one end, unit direction from the chord towards the arc)) of the circular arc from a to b through a
+    third point, all in the plane z 0."""
+    if a[2] or through[2] or b[2]:
+        _refuse('it has an arc outside the plane of its profile')
+    (px, py), (qx, qy) = [(p[0] - a[0], p[1] - a[1]) for p in (through, b)]
+    p, q, turn = math.hypot(px, py), math.hypot(qx, qy), 2 * (px * qy - py * qx)
+    shortest = min(p, q, math.hypot(qx - px, qy - py))
+    x, y = ((qy * p * p - py * q * q) / turn, (px * q * q - qx * p * p) / turn) if turn else (math.inf, math.inf)
+    radius = math.hypot(x, y)
+    if not radius <= MAX_ARC_RADIUS * shortest:
+        _refuse('it has an arc too flat, or through points too close together, to find its circle')
+    side = (-qy / q, qx / q) if turn < 0 else (qy / q, -qx / q)
+    return (a[0] + x, a[1] + y, 0.0), (radius, radius), (a, side)
 
 
 def _upright_box(points, faces, openings=()):
@@ -1086,13 +1278,16 @@ def import_ifc(path):
                 base, height = heights[0], heights[1] - heights[0]
             if along >= length - TOLERANCE and height >= host['top'] - host['base'] - TOLERANCE:
                 raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening is larger than its host wall and leaves nothing of it')
-            for other, name, drawn, problem in rectangles(voids[0].RelatingBuildingElement, host, u):
+            for other, name, box, problem in rectangles(voids[0].RelatingBuildingElement, host, u):
                 if other == opening.id():
                     continue
-                if problem:
-                    raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening sticks out of its host wall, and what is left of it is not known because opening {name} of that wall cannot be read ({problem})')
-                t, width, low, rise = drawn
-                if min(end, t + width / 2) - max(start, t - width / 2) > 4 * TOLERANCE and min(base + height, low + rise) - max(base, low) > 4 * TOLERANCE:
+                unknown = f'{kind} opening sticks out of its host wall, and what is left of it is not known because opening {name} of that wall cannot be read'
+                if box is None:
+                    raise Unmappable(OPENING_OUTSIDE_HOST, f'{unknown} ({problem})')
+                (first, last), (low, high) = box
+                if min(end, last) - max(start, first) > 4 * TOLERANCE and min(base + height, high) - max(base, low) > 4 * TOLERANCE:
+                    if problem:
+                        raise Unmappable(OPENING_OUTSIDE_HOST, f'{unknown} ({problem}) and the box around it reaches that part')
                     raise Unmappable(OPENING_OUTSIDE_HOST, f'{kind} opening sticks out of its host wall and its part inside overlaps another opening, so the hole there is not that part')
         sill = base - elevations[level]
         if abs(sill) <= TOLERANCE:
@@ -1119,27 +1314,42 @@ def import_ifc(path):
         read = opening_in_wall_plane if body['sweep'] else opening_in_plan
         return read(kind, body, host['a'], u, host['thickness'], recess)
 
-    drawn_in = {}  # wall -> rectangles of its openings
+    drawn_in = {}  # wall -> what `rectangles` gives for it
 
     def rectangles(wall, host, u):
-        """(entity id, GlobalId, rectangle, why it cannot be read) of every opening of a wall, filled or not, that can
-        take something from it: not one beside it, nor one with only a Reference shape when the wall is not cut. A
-        recess counts, because it changes the hole it overlaps on one face, or on both with another recess."""
+        """(entity id, GlobalId, (its span along the wall, its heights), why it is no rectangle) of every opening of a
+        wall, filled or not, that can take something from it: not one beside it, nor one with only a Reference shape
+        when the wall is not cut. A recess counts, because it changes the hole it overlaps on one face, or on both with
+        another recess. One that is no rectangle is given by the box around it, or None when that is not known."""
+        unreadable = AttributeError, TypeError, ValueError, IndexError, ArithmeticError
         if wall.id() not in drawn_in:
-            found = []
+            a, half, found = host['a'], host['thickness'] / 2, []
+            normal = (-u[1], u[0], 0.0)
+            lines = [(axis, -axis[0] * a[0] - axis[1] * a[1]) for axis in (u, (0.0, 0.0, 1.0), normal)]
             for opening in (r.RelatedOpeningElement for r in wall.HasOpenings or ()):
-                drawn = problem = None
+                box = problem = None
                 try:
                     if reader.only_reference(opening) and not host['cut']:
                         continue
-                    drawn = rectangle(opening, 'other', host, u, recess=True)
+                    s, along, base, height = rectangle(opening, 'other', host, u, recess=True)
+                    box = (s - along / 2, s + along / 2), (base, base + height)
                 except Unmappable as refusal:
                     if refusal.reason == OPENING_OUTSIDE_HOST:
                         continue
                     problem = refusal.detail
-                except (AttributeError, TypeError, ValueError, IndexError, ZeroDivisionError) as error:
+                except unreadable as error:
                     problem = f'{type(error).__name__}: {error}'
-                found.append((opening.id(), opening.GlobalId, drawn, problem))
+                if problem:
+                    try:
+                        *around, (near, far) = reader.extent(opening, lines)
+                        if near >= half - 2 * TOLERANCE or far <= 2 * TOLERANCE - half:
+                            continue  # beside the wall
+                        box = tuple(around)
+                    except Unmappable as refusal:
+                        problem += f'; its extent is not known: {refusal.detail}'
+                    except unreadable as error:
+                        problem += f'; its extent is not known: {type(error).__name__}: {error}'
+                found.append((opening.id(), opening.GlobalId, box, problem))
             drawn_in[wall.id()] = found
         return drawn_in[wall.id()]
 
