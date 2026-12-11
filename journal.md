@@ -3435,3 +3435,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay419
 - 2026-12-11T01:52:40Z lock taken (session_014pxpsRzgvnRFoWrUdkYw7G relay419; was FREE, relay418 released 2026-12-11T01:10:45Z).
+- 2026-12-11T01:53:28Z picked P9-17 (phase 9, architectural columns), P8-17 (phase 8, trimmed-circle arches bounded exactly) and P10-130 (phase 10, IDS numeric attributes; phase 10 last touched relay417). OWNER.md still has no answer to the relay412 question: test-of-test follow-up rows untouched. P6-97 stays ready. Disjoint files (docs/ifc.md: separate sections). Heartbeat loop running.
