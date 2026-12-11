@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -210,7 +210,7 @@ $nextPage = @($full.steps | Where-Object { $_.key -eq 'q-walls-next' })[0]
 Assert ($null -ne $nextPage -and $nextPage.passed -and $null -ne $limitPage.response.readback.next_cursor -and [string]$nextPage.request.args.cursor -eq [string]$limitPage.response.readback.next_cursor -and $null -eq $nextPage.response.readback.next_cursor) "q-walls-next follows the next_cursor of q-walls-limit to the last page: $(if ($nextPage) { $nextPage.reason })"
 $keys = @($full.steps | ForEach-Object { $_.key })
 Assert (@($keys | Select-Object -Unique).Count -eq $keys.Count) 'step keys are unique'
-foreach ($command in @('roof.create_footprint', 'stair.create', 'curtain_wall.create', 'floor.create_opening', 'view.create_section', 'view.create_3d', 'query.snapshot', 'query.elements', 'query.inspect', 'query.structural_types', 'grid.create', 'structural_column.create', 'structural_beam.create', 'foundation.create_isolated', 'foundation.create_wall', 'query.title_blocks', 'dimension.create_linear', 'tag.create', 'schedule.create', 'sheet.create', 'sheet.place_view', 'journal.read', 'element.set_parameter', 'element.delete')) {
+foreach ($command in @('roof.create_footprint', 'stair.create', 'curtain_wall.create', 'floor.create_opening', 'view.create_section', 'view.create_3d', 'query.snapshot', 'query.elements', 'query.inspect', 'query.structural_types', 'grid.create', 'structural_column.create', 'structural_beam.create', 'foundation.create_isolated', 'foundation.create_wall', 'family_instance.place', 'query.title_blocks', 'dimension.create_linear', 'tag.create', 'schedule.create', 'sheet.create', 'sheet.place_view', 'journal.read', 'element.set_parameter', 'element.delete')) {
     Assert (@($full.steps | Where-Object { $_.command -eq $command -and $_.passed }).Count -ge 1) "one-run covers $command"
 }
 $roof = @($full.steps | Where-Object { $_.key -eq 'v2-roof' })[0]
@@ -286,17 +286,18 @@ Assert ((Invoke-FakeRevitWire $conflictFake (New-CatalogueWireLine '/other/BIM-A
 # Missing fixture preconditions are blocked, not failed.
 $noColumns = (Invoke-FakeSequence @{ NoStructuralTypes = @('column') } -All).Result
 $structure = Get-Group $noColumns 'estructura'
-Assert ($structure.blocked -eq 2 -and $structure.failed -eq 0 -and $noColumns.overall.failed -eq 0 -and !$noColumns.all_passed) "missing column type blocks 2 steps: $(Get-FailedSteps $noColumns)"
-Assert ((@($noColumns.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 's-types-column,s-column') "blocked steps: $(@($noColumns.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',')"
+# P9-17: the columnas group lists structural column types too, for its crossed-category refusal: two more blocked steps.
+Assert ($structure.blocked -eq 2 -and $structure.failed -eq 0 -and (Get-Group $noColumns 'columnas').blocked -eq 2 -and $noColumns.overall.failed -eq 0 -and !$noColumns.all_passed) "missing column type blocks 2 steps in each of estructura and columnas: $(Get-FailedSteps $noColumns)"
+Assert ((@($noColumns.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 's-types-column,s-column,col-structural-types,col-structural-as-arch') "blocked steps: $(@($noColumns.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',')"
 Assert ([string]@($noColumns.steps | Where-Object { $_.key -eq 's-column' })[0].reason -like '*bloqueado*column*') 'a blocked dependent names the missing precondition'
 $noColumnsLine = Format-CatalogueSummary $noColumns
-Assert ($noColumnsLine -like '*estructura 10/12 (2 bloqueados)*' -and $noColumnsLine -like '*resultado: OK con bloqueados: estructura (2)' -and $noColumnsLine -notlike '*FALLÓ*' -and $noColumnsLine -notlike '*TODO OK*') "blocked-only summary: $noColumnsLine"
+Assert ($noColumnsLine -like '*estructura 10/12 (2 bloqueados)*' -and $noColumnsLine -like '*columnas 7/9 (2 bloqueados)*' -and $noColumnsLine -like '*resultado: OK con bloqueados: estructura (2), columnas (2)' -and $noColumnsLine -notlike '*FALLÓ*' -and $noColumnsLine -notlike '*TODO OK*') "blocked-only summary: $noColumnsLine"
 $oneLevel = (Invoke-FakeSequence @{ SingleLevel = $true } -All).Result
 Assert ($oneLevel.overall.failed -eq 0 -and (Get-Group $oneLevel 'v2').blocked -eq 3 -and (Get-Group $oneLevel 'estructura').blocked -eq 4 -and $oneLevel.counts.passed -eq 17) "one level blocks the roof, stair, column, beam and footing: $(Get-FailedSteps $oneLevel)"
 $mixed = (Invoke-FakeSequence @{ NoStructuralTypes = @('column'); FailCommands = @('roof.create_footprint') } -All).Result
-Assert ((Format-CatalogueSummary $mixed) -like '*resultado: FALLÓ en v2; bloqueados en estructura (2)') "failed and blocked summary: $(Format-CatalogueSummary $mixed)"
+Assert ((Format-CatalogueSummary $mixed) -like '*resultado: FALLÓ en v2; bloqueados en estructura (2), columnas (2)') "failed and blocked summary: $(Format-CatalogueSummary $mixed)"
 $joinedBlocked = Join-CatalogueResults @($noColumns)
-Assert ($joinedBlocked.overall.blocked -eq 2 -and !$joinedBlocked.all_passed -and (Format-CatalogueSummary $joinedBlocked) -like '*OK con bloqueados*') 'session totals keep blocked counts'
+Assert ($joinedBlocked.overall.blocked -eq 4 -and !$joinedBlocked.all_passed -and (Format-CatalogueSummary $joinedBlocked) -like '*OK con bloqueados*') 'session totals keep blocked counts'
 
 # A lost pipe on the journal.read wire line stops the run too.
 $wireDead = @{ On = $false }
@@ -811,6 +812,30 @@ foreach ($case in @(
     Assert ($p916Failed -eq $case.Steps -and [string](Get-StepField $p916Off $case.First 'reason') -like $case.Reason) "P9-16 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p916Off)"
 }
 
+# --- P9-17: architectural columns (columnas, after detalle), from the lower to the upper level with offsets and rotation ---
+$p917Outcomes = [ordered]@{ 'col-levels' = 'ok'; 'col-types' = 'ok'; 'col-structural-types' = 'ok'; 'col-place' = 'ok'; 'col-place-retry' = 'ok'; 'col-turned' = 'ok'; 'col-structural-as-arch' = 'column_category_mismatch'; 'col-arch-as-structural' = 'column_category_mismatch'; 'col-no-top' = 'args_invalid' }
+$p917Order = (@($full.steps | Where-Object { $_.group -eq 'columnas' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p917Order -eq (@($p917Outcomes.Keys) -join ',')) "P9-17: group columnas steps in order: got '$p917Order'"
+foreach ($entry in $p917Outcomes.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-17 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+Assert ((Get-StepField $full 'col-no-top' 'request') -eq $null -or [string](Get-CataloguePath (Get-StepField $full 'col-no-top' 'response') 'field') -eq 'args.top_level') 'P9-17: the column without a top level is refused at args.top_level'
+# The two columns ask different offsets and rotations (one of them negative), so a readback that repeats a constant cannot pass.
+Assert ([double](Get-RequestValue $full 'col-place' 'args.rotation_deg') -ne [double](Get-RequestValue $full 'col-turned' 'args.rotation_deg') -and [double](Get-RequestValue $full 'col-turned' 'args.rotation_deg') -lt 0 -and [double](Get-RequestValue $full 'col-place' 'args.offset_mm') -ne 0 -and [double](Get-RequestValue $full 'col-place' 'args.top_offset_mm') -ne 0) 'P9-17: the columns ask distinct, non-zero offsets and a negative rotation'
+Assert ([string](Get-RequestValue $full 'col-structural-as-arch' 'args.symbol') -eq [string]$full.picked['column_structural'] -and [string](Get-RequestValue $full 'col-arch-as-structural' 'args.type') -eq [string]$full.picked['arch_column'] -and [string]$full.picked['arch_column'] -ne [string]$full.picked['column_structural']) 'P9-17: each crossed request names the type of the other category'
+# One wrong effect per check.
+foreach ($case in @(
+        @{ Fault = 'ColumnRotationIgnored'; Steps = 'col-place,col-turned'; First = 'col-place'; Reason = '*rotaci*30*se observ* 0*' },
+        @{ Fault = 'ColumnOffsetsIgnored'; Steps = 'col-place'; First = 'col-place'; Reason = '*desfase base*150*' },
+        @{ Fault = 'ColumnTopIgnored'; Steps = 'col-place,col-turned'; First = 'col-turned'; Reason = '*nivel superior*' },
+        @{ Fault = 'ColumnCategoryOff'; Steps = 'col-place,col-turned'; First = 'col-place'; Reason = '*OST_StructuralColumns*' },
+        @{ Fault = 'ColumnCategoryUnchecked'; Steps = 'col-structural-as-arch,col-arch-as-structural'; First = 'col-structural-as-arch'; Reason = '*succeeded*' })) {
+    $p917Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p917Failed = (@($p917Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p917Failed -eq $case.Steps -and [string](Get-StepField $p917Off $case.First 'reason') -like $case.Reason) "P9-17 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p917Off)"
+}
+# No architectural column type in the template: the steps that need one are blocked, not failed.
+$p917None = (Invoke-FakeSequence @{ NoColumnTypes = $true } -All).Result
+Assert ($p917None.overall.failed -eq 0 -and (@($p917None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'col-types,col-place,col-place-retry,col-turned,col-arch-as-structural') "P9-17: a template without an architectural column type blocks five steps: $(Get-FailedSteps $p917None)"
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -1027,7 +1052,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },

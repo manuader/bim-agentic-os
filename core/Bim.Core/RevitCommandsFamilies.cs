@@ -14,7 +14,20 @@ namespace Bim.Core;
 public sealed record FamilyLoadArgs(string Path, string FamilyName, bool Overwrite) : RevitCommandArgs;
 // A non-hosted family instance of a symbol of Category at a plan point on Level, Offset above it (Revit's Elevation
 // from Level), turned by Rotation about the vertical axis through the point.
-public sealed record FamilyInstancePlaceArgs(string Category, string Symbol, string Level, Point2 Point, Length Offset, Angle Rotation) : RevitCommandArgs;
+public sealed record FamilyInstancePlaceArgs(string Category, string Symbol, string Level, Point2 Point, Length Offset, Angle Rotation) : RevitCommandArgs
+{
+    // P9-17, architectural columns only (category column): the level the top is attached to and the offset from it;
+    // Level and Offset are then the column's base level and base offset. Null and 0 for every other category.
+    public string? TopLevel { get; init; }
+    public Length TopOffset { get; init; }
+}
+
+// P9-17: typed refusals of the family commands answered by the add-in.
+public static class RevitFamilyCodes
+{
+    // A column type of the other column category: a structural column asked as an architectural one, or the reverse.
+    public const string ColumnCategoryMismatch = "column_category_mismatch";
+}
 
 public static class RevitFamilyRules
 {

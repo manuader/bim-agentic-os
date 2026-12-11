@@ -37,6 +37,11 @@
 # DetailPointNotProjected leaves section points where they were asked, DetailLineLost reports one line less,
 # DetailRegionMoved moves a region 5 mm, DetailTypeIgnored takes the default type whatever is asked, DetailViewUnchecked
 # draws in a 3D view, DetailPointUnchecked takes [x, y] in a section;
+# P9-17: family_instance.place (architectural columns with category column read back their top level and offset) and
+# column_category_mismatch for a structural column type asked as an architectural one and the reverse; ColumnRotationIgnored
+# reads every rotation as 0, ColumnOffsetsIgnored both offsets as 0, ColumnTopIgnored the base level as top level,
+# ColumnCategoryOff the structural column category, ColumnCategoryUnchecked places a column of the other category,
+# NoColumnTypes lists no architectural column type;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -346,6 +351,22 @@ function Test-FakeSegmentsCross($P1, $P2, $Q1, $Q2) {
     return (($d1 -gt 0 -and $d2 -lt 0) -or ($d1 -lt 0 -and $d2 -gt 0)) -and (($d3 -gt 0 -and $d4 -lt 0) -or ($d3 -lt 0 -and $d4 -gt 0))
 }
 
+# P9-17: the architectural column types (query.family_symbols column; none with NoColumnTypes), the structural column
+# types once listed, and whether a reference names one of them (UniqueId ignoring case, type or Family: Type exactly).
+function Get-FakeColumnSymbols($State) {
+    if ($State.Faults.ContainsKey('NoColumnTypes')) { return , @() }
+    return , (Get-FakeCached $State 'symbols:column' {
+        [ordered]@{ family = 'M_Rectangular Column'; type = '457 x 610mm'; reference = 'M_Rectangular Column: 457 x 610mm'; unique_id = (New-FakeUniqueId $State); active = $false; wall_hosted = $false; placement_type = 'TwoLevelsBased' }
+        [ordered]@{ family = 'M_Round Column'; type = '450mm'; reference = 'M_Round Column: 450mm'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false; placement_type = 'TwoLevelsBased' } })
+}
+# Only types a query already listed (no UniqueId is drawn here, so the ids of every other element stay as before).
+function Get-FakeListedColumns($State) { if ($State.Cache.ContainsKey('symbols:column')) { return , @($State.Cache['symbols:column']) }; return , @() }
+function Get-FakeStructuralColumns($State) { if ($State.Cache.ContainsKey('structural:column')) { return , @($State.Cache['structural:column']) }; return , @() }
+function Test-FakeSymbolIn($Rows, [string]$Reference) {
+    foreach ($row in @($Rows)) { if ($null -ne $row -and ([string]$row.unique_id -eq $Reference -or [string]$row.type -ceq $Reference -or [string]$row.reference -ceq $Reference)) { return $true } }
+    return $false
+}
+
 # The client-side refusal the CLI would answer for this envelope, or $null (only the cases the owner sequence sends).
 function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$DocumentPath) {
     switch ($Command) {
@@ -394,6 +415,11 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
         'view.create_elevation' {
             $looking = @($Arguments.sides | ForEach-Object { [string]$_.looking })
             for ($i = 1; $i -lt $looking.Count; $i++) { if (@($looking[0..($i - 1)]) -ccontains $looking[$i]) { return New-FakeFailure 'args_invalid' "args.sides[$i].looking" "$($looking[$i]) is given twice; a marker has one side per direction" } }
+        }
+        'family_instance.place' {
+            # RevitCommandCatalogue.BindFamilyInstancePlace (P9-17): an architectural column needs another level as top_level.
+            if ([string]$Arguments.category -eq 'column' -and $null -eq (Get-FakeArg $Arguments 'top_level')) { return New-FakeFailure 'args_invalid' 'args.top_level' 'an architectural column (category column) needs top_level, the level its top is attached to' }
+            if ([string]$Arguments.category -eq 'column' -and [string]$Arguments.level -ceq [string]$Arguments.top_level) { return New-FakeFailure 'levels_not_distinct' 'args.top_level' 'level (the base) and top_level must name different levels' }
         }
         'shaft.create' {
             if ([string]$Arguments.base_level -ceq [string]$Arguments.top_level) { return New-FakeFailure 'levels_not_distinct' 'args.top_level' 'base_level and top_level must name different levels' }
@@ -572,9 +598,10 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         'query.floor_types' { [ordered]@{ floor_types = (Get-FakeCached $State 'floor_types' { [ordered]@{ name = 'Generic 150mm'; unique_id = (New-FakeUniqueId $State); width_mm = 150 } }) } }
         'query.family_symbols' {
             $category = [string]$a.category
-            [ordered]@{ category = $category; family_symbols = (Get-FakeCached $State "symbols:$category" {
+            if ($category -eq 'column') { [ordered]@{ category = $category; family_symbols = (Get-FakeColumnSymbols $State) } }
+            else { [ordered]@{ category = $category; family_symbols = (Get-FakeCached $State "symbols:$category" {
                 [ordered]@{ family = 'A Face Based'; type = 'Default'; reference = 'A Face Based: Default'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false }
-                [ordered]@{ family = "M_$category"; type = 'Standard'; reference = "M_${category}: Standard"; unique_id = (New-FakeUniqueId $State); active = $false; wall_hosted = $true } }) }
+                [ordered]@{ family = "M_$category"; type = 'Standard'; reference = "M_${category}: Standard"; unique_id = (New-FakeUniqueId $State); active = $false; wall_hosted = $true } }) } }
         }
         'wall.create' {
             $uid = New-FakeUniqueId $State; $created = @($uid)
@@ -920,11 +947,41 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             [ordered]@{ grid = [ordered]@{ unique_id = $uid; name = $name; curved = $false; start = @($a.line.start); end = @($a.line.end) } }
         }
         'structural_column.create' {
+            if ((Test-FakeSymbolIn (Get-FakeListedColumns $State) ([string]$a.type)) -and !(Test-FakeSymbolIn (Get-FakeStructuralColumns $State) ([string]$a.type)) -and !$State.Faults.ContainsKey('ColumnCategoryUnchecked')) {
+                return ConvertTo-FakeResponseJson (New-FakeFailure 'column_category_mismatch' 'args.type' "'$($a.type)' is an architectural column type (Columns, OST_Columns), not a structural column; place it with family_instance.place (category column), or pick a type from revit_query_structural_types with category column")
+            }
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'structural_column' @{ Level = [string]$a.base_level }
             $baseOffset = Get-FakeArg $a 'base_offset_mm'; if ($null -eq $baseOffset) { $baseOffset = 0 }
             $topOffset = Get-FakeArg $a 'top_offset_mm'; if ($null -eq $topOffset) { $topOffset = 0 }
             [ordered]@{ structural_column = [ordered]@{ unique_id = $uid; type_unique_id = $a.type; structural_type = 'Column'; slanted = $false; point = @($a.point); base_level_unique_id = $a.base_level; top_level_unique_id = $a.top_level; base_offset_mm = $baseOffset; top_offset_mm = $topOffset } }
+        }
+        # P9-17: family_instance.place; an architectural column (category column) also reads back its top level and offset.
+        'family_instance.place' {
+            $category = [string]$a.category
+            $symbol = [string]$a.symbol
+            $column = $category -eq 'column'
+            if ($column -and !(Test-FakeSymbolIn (Get-FakeListedColumns $State) $symbol)) {
+                $structural = Test-FakeSymbolIn (Get-FakeStructuralColumns $State) $symbol
+                if (!$structural) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.symbol' "no architectural column type named $symbol") }
+                if (!$State.Faults.ContainsKey('ColumnCategoryUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'column_category_mismatch' 'args.symbol' "'$symbol' is a structural column type (Structural Columns, OST_StructuralColumns), not an architectural column; place it with structural_column.create, or pick a type from revit_query_family_symbols with category column") }
+            }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            $offset = Get-FakeArg $a 'offset_mm'; if ($null -eq $offset) { $offset = 0 }
+            $rotation = Get-FakeArg $a 'rotation_deg'; if ($null -eq $rotation) { $rotation = 0 }
+            $turn = (([double]$rotation % 360) + 360) % 360
+            if ($State.Faults.ContainsKey('ColumnRotationIgnored')) { $turn = 0 }
+            $builtIn = if ($column) { 'OST_Columns' } else { 'OST_GenericModel' }
+            $row = [ordered]@{ unique_id = $uid; symbol_unique_id = $symbol; family = 'Fake family'; type = 'Fake type'; reference = 'Fake family: Fake type'; category = $category; built_in_category = $builtIn; level_unique_id = $a.level; host_unique_id = $null; point = @($a.point); z_mm = (Get-FakeLevelElevation $State $a.level) + [double]$offset; offset_mm = $offset; rotation_deg = $turn }
+            if ($column) {
+                $topOffset = Get-FakeArg $a 'top_offset_mm'; if ($null -eq $topOffset) { $topOffset = 0 }
+                if ($State.Faults.ContainsKey('ColumnOffsetsIgnored')) { $row.offset_mm = 0; $row.z_mm = Get-FakeLevelElevation $State $a.level; $topOffset = 0 }
+                $row.top_level_unique_id = $(if ($State.Faults.ContainsKey('ColumnTopIgnored')) { $a.level } else { $a.top_level })
+                $row.top_offset_mm = $topOffset
+                if ($State.Faults.ContainsKey('ColumnCategoryOff')) { $row.category = 'structural_column'; $row.built_in_category = 'OST_StructuralColumns' }
+            }
+            Add-FakeElement $State $uid $category @{ Level = [string]$a.level }
+            [ordered]@{ family_instance = $row }
         }
         'structural_beam.create' {
             $uid = New-FakeUniqueId $State; $created = @($uid)

@@ -818,6 +818,29 @@ foreach(var tool in new[]{"revit_family_load","revit_family_instance_place"}) {
 }
 var outsideLoad=Guarded("revit_family_load",new JsonObject{["path"]=@"C:\Users\owner\Downloads\Stove.rfa"},McpCopy);
 Check(IsError(outsideLoad) && FailureCode(outsideLoad)==RevitCommandCodes.FamilySourceRefused,"revit_family_load from outside .bim/families and the Autodesk library is family_source_refused before the pipe");
+// P9-17: architectural columns are family_instance.place with category column, a top level and a top offset; the
+// column type list comes from revit_query_family_symbols with category column.
+{
+    string[] CategoryEnum(string tool)=>tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool)?["inputSchema"]?["properties"]?["args"]?["properties"]?["category"]?["enum"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray() ?? Array.Empty<string>();
+    var placeArgs=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_family_instance_place")?["inputSchema"]?["properties"]?["args"];
+    Check(CategoryEnum("revit_family_instance_place").Contains("column") && !CategoryEnum("revit_family_instance_place").Contains("structural_column") && placeArgs?["properties"]?["top_level"]?["type"]?.GetValue<string>()=="string" && placeArgs?["properties"]?["top_offset_mm"]?["type"]?.GetValue<string>()=="number"
+        && placeArgs?["required"]?.AsArray().Select(v=>v!.GetValue<string>()).Contains("top_level")==false,"revit_family_instance_place offers the column category with optional top_level and top_offset_mm");
+    Check(CategoryEnum("revit_query_family_symbols").Contains("column") && CategoryEnum("revit_query_family_symbols").Contains("structural_column"),"revit_query_family_symbols lists architectural and structural column types apart");
+    JsonObject ColumnArgs()=>new JsonObject{["category"]="column",["symbol"]="M_Rectangular Column: 457 x 610mm",["level"]="Level 1",["point"]=new JsonArray(120000,0),["offset_mm"]=150,["top_level"]="Level 2",["top_offset_mm"]=-250,["rotation_deg"]=30};
+    var before=forwardedLines.Count;
+    var column=Guarded("revit_family_instance_place",ColumnArgs(),McpCopy);
+    var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"]?["args"] : null;
+    Check(IsError(column) && FailureCode(column)==RevitCommandCodes.NoResponse && sent?["top_level"]?.GetValue<string>()=="Level 2" && sent?["top_offset_mm"]?.GetValue<double>()==-250 && sent?["category"]?.GetValue<string>()=="column","revit_family_instance_place forwards an architectural column with its top level and top offset");
+    var noTop=ColumnArgs(); noTop.Remove("top_level");
+    var refusedNoTop=Guarded("revit_family_instance_place",noTop,McpCopy);
+    Check(IsError(refusedNoTop) && FailureCode(refusedNoTop)==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before+1,"an architectural column without top_level is args_invalid before the pipe");
+    var sameLevel=ColumnArgs(); sameLevel["top_level"]="Level 1";
+    var refusedSame=Guarded("revit_family_instance_place",sameLevel,McpCopy);
+    Check(IsError(refusedSame) && FailureCode(refusedSame)==RevitCommandCodes.LevelsNotDistinct && forwardedLines.Count==before+1,"an architectural column with the same base and top level is levels_not_distinct before the pipe");
+    var genericTop=sampleArgs["family_instance.place"](); genericTop["top_level"]="Level 2";
+    var refusedGeneric=Guarded("revit_family_instance_place",genericTop,McpCopy);
+    Check(IsError(refusedGeneric) && FailureCode(refusedGeneric)==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before+1,"a generic model with a top level is args_invalid before the pipe");
+}
 // Site commands: the toposolid tools are generated with the same read/write split and copies-only guard.
 Check(RevitCommandCatalogue.Site.Select(spec=>spec.Name).SequenceEqual(new[]{"query.toposolid_types","toposolid.create","toposolid.create_subdivision"}) && RevitCommandCatalogue.Site.All(spec=>sampleArgs.ContainsKey(spec.Name) && RevitCommandCatalogue.All.Contains(spec)),"sample arguments cover the site commands, all in the catalogue enumeration");
 foreach(var (tool,readOnly) in new[]{("revit_query_toposolid_types",true),("revit_toposolid_create",false),("revit_toposolid_create_subdivision",false)}) {

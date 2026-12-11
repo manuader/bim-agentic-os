@@ -15,7 +15,7 @@ public sealed record ObservedFamily(string UniqueId, string Name, string? Catego
 // LevelUid: the instance's level; HostUid: FamilyInstance.Host (for a level-based instance Revit may report the level);
 // Point/ZMm: the LocationPoint in plan and its elevation; OffsetMm: INSTANCE_ELEVATION_PARAM (Elevation from Level);
 // RotationDeg: LocationPoint.Rotation in degrees, normalised to [0, 360). Nullable values could not be read.
-public sealed record ObservedFamilyInstance(string UniqueId, string SymbolUid, string Family, string Type, string? BuiltInCategory, string? LevelUid, string? HostUid, PlanPoint? Point, double? ZMm, double? OffsetMm, double? RotationDeg);
+public sealed record ObservedFamilyInstance(string UniqueId, string SymbolUid, string Family, string Type, string? BuiltInCategory, string? LevelUid, string? HostUid, PlanPoint? Point, double? ZMm, double? OffsetMm, double? RotationDeg, string? TopLevelUid = null, double? TopOffsetMm = null);
 
 public static class CommandRulesFamilies
 {
@@ -72,6 +72,13 @@ public static class CommandRulesFamilies
         if (reason is not null) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.symbol", reason);
     }
 
+    // P9-17 stub.
+    public static void CheckColumnPlacement(string placementType) { }
+
+    // P9-17 stub.
+    public static int ResolveColumn(string reference, IReadOnlyList<CommandCandidate> own, IReadOnlyList<CommandCandidate> other, bool architectural, string field) =>
+        CommandReferences.Resolve(reference, own, field, "column type");
+
     public static double NormalizeDegrees(double degrees)
     {
         var turned = degrees % 360;
@@ -116,6 +123,11 @@ public static class CommandReadbackFamilies
         if (observed.RotationDeg is not { } rotation || !CommandRulesFamilies.SameRotation(rotationDeg, rotation)) return "instance rotation is " + F(observed.RotationDeg) + " degrees, expected " + F(CommandRulesFamilies.NormalizeDegrees(rotationDeg));
         return null;
     }
+
+    // P9-17 stubs.
+    public static string? Category(string category, ObservedFamilyInstance observed) => null;
+
+    public static string? Column(string symbolUid, string baseLevelUid, string topLevelUid, PlanPoint point, double baseOffsetMm, double topOffsetMm, double rotationDeg, ObservedFamilyInstance observed) => null;
 
     // ---- Readback JSON (snake_case, millimetres, degrees, rows in a stable order) ----
 
