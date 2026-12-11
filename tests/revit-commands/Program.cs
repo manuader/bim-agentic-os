@@ -445,6 +445,8 @@ try
     CatalogueElevationChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- view.duplicate (P9-15) ----
     CatalogueViewDuplicateChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- text_note.create, detail_line.create and filled_region.create (P9-16) ----
+    CatalogueDetailItemsChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();

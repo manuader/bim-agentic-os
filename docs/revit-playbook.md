@@ -75,6 +75,14 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `"floor_plan: Level 1"` or a UniqueId; no sheets, schedules or templates. `view_duplicate_mode_not_allowed` means Revit
   does not offer that mode for that view; the message lists the modes it does. The owner `-Catalogue` session tries it in
   its group `duplicados`.
+- **Text, lines and hatches in a view**: `text_note.create {view, point, text, type}`, `detail_line.create {view, points,
+  closed, line_style}` and `filled_region.create {view, boundary, type}` (P9-16, unit-tested, executor compiled only,
+  never run in Revit) draw in one view only. Points are model millimetres: `[x, y]` in a plan; `[x, y, z]` in a section or
+  elevation, where they are moved straight onto the view's plane, so the coordinates of a wall or window can be used as they are.
+  `point_not_mapped_in_view` means the other form is needed; `view_cannot_hold_detail_items` that the view is a 3D view,
+  sheet, schedule, template or dependent view (draw in its primary view). `\n` starts a new line of text (Revit stores it as `\r`). A filled region vertex on the line of its neighbours is refused
+  (`boundary_collinear_vertices`): leave it out. Nothing warns
+  when a point falls outside the crop region. The owner `-Catalogue` session tries them in its group `detalle`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

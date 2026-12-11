@@ -284,6 +284,13 @@ try
     var boundDuplicate = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("view.duplicate", duplicateArgs.DeepClone()))).Envelope;
     Check(boundDuplicate.Args is ViewDuplicateArgs { View: "floor_plan: Level 1", Mode: "as_dependent", Name: "Sector A" } && Admit(boundDuplicate, Facts()) is null
         && Admit(RevitCommandProtocol.Parse(Envelope("view.duplicate", duplicateArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds view.duplicate on an enabled copy and refuses it on a production document");
+    // P9-16: the executor re-binds detail items, points in space included, as writes under the same copies-only admission.
+    var regionArgs = new JsonObject { ["view"] = "section: Corte A", ["boundary"] = new JsonArray(new JsonArray(0, 0, 0), new JsonArray(2000, 0, 0), new JsonArray(2000, 0, 1500)), ["type"] = "Solid Black" };
+    var boundRegion = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("filled_region.create", regionArgs.DeepClone()))).Envelope;
+    Check(boundRegion.Args is FilledRegionCreateArgs { View: "section: Corte A", Type: "Solid Black", Boundary: [_, _, { Z.Millimetres: 1500 }] } && Admit(boundRegion, Facts()) is null
+        && Admit(RevitCommandProtocol.Parse(Envelope("filled_region.create", regionArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds filled_region.create on an enabled copy and refuses it on a production document");
+    var noteEnvelope = Envelope("text_note.create", new JsonObject { ["view"] = "floor_plan: Level 1", ["point"] = Pair(0, 0), ["text"] = "uno\r\ndos" });
+    Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(noteEnvelope)).Envelope.Args is TextNoteCreateArgs { Text: "uno\ndos", Point.Z: null }, "executor re-binds text_note.create with its line break");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 

@@ -1086,7 +1086,24 @@
     {
       "id": "doc.annotation.text_detail",
       "area": "documentation",
-      "revit_function": "Text, Keynote, Detail Line, Filled Region",
+      "revit_function": "Text, Detail Line, Filled Region",
+      "commands": [
+        "text_note.create",
+        "detail_line.create",
+        "filled_region.create"
+      ],
+      "state": "compiled",
+      "features": [],
+      "evidence": [
+        "tests/revit-commands/CatalogueDetailItems.cs",
+        "runtimes/revit-native/CommandsExecutorDetailItems.cs"
+      ],
+      "notes": "P9-16; unwrapped text without leaders or per-word format, straight detail lines, one outline without holes; plans, sections, elevations, detail and drafting views and legends; no 3D views, sheets, schedules, view templates or dependent views. Contract, point mapping and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
+    },
+    {
+      "id": "doc.annotation.keynote",
+      "area": "documentation",
+      "revit_function": "Keynote",
       "commands": [],
       "state": "unsupported",
       "features": [],

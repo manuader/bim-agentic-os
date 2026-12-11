@@ -142,11 +142,11 @@ static class CatalogueRotateMirrorChecks
             "element.mirror documents the pinned refusal with keep_original true and the deleted originals; element.rotate documents angle_too_small_for_target");
         Check(codes.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitTransformCodes.All.Contains(code) && System.Text.RegularExpressions.Regex.IsMatch(code, @"\A[a-z]+(_[a-z0-9]+)*\z")),
             "rotate/mirror refusal codes are snake_case and distinct from every protocol and move/copy code");
-        // The catalogue keeps its order: the rotate and mirror commands come right after move and copy (P1-09), before the ceiling commands (P9-10), the separator and shaft commands (P9-11), view.export_pdf (P9-12), view.create_elevation (P9-14), view.duplicate (P9-15) and command.batch.
+        // The catalogue keeps its order: the rotate and mirror commands come right after move and copy (P1-09), before the ceiling commands (P9-10), the separator and shaft commands (P9-11), view.export_pdf (P9-12), view.create_elevation (P9-14), view.duplicate (P9-15), the detail item commands (P9-16) and command.batch.
         var all = RevitCommandCatalogue.All.ToList();
         var copyAt = all.FindIndex(spec => spec.Name == "element.copy");
-        Check(copyAt >= 0 && all.Skip(copyAt + 1).Take(2).SequenceEqual(RevitCommandCatalogue.RotateMirror) && all.Skip(copyAt + 3).SequenceEqual(RevitCommandCatalogue.Ceilings.Concat(RevitCommandCatalogue.SeparatorShaft).Concat(RevitCommandCatalogue.ExportPdf).Concat(RevitCommandCatalogue.Elevations).Concat(RevitCommandCatalogue.ViewDuplicates).Concat(RevitCommandCatalogue.Batch)),
-            "All lists element.rotate and element.mirror right after element.copy, then the ceiling commands (P9-10), the separator and shaft commands (P9-11), view.export_pdf (P9-12), view.create_elevation (P9-14), view.duplicate (P9-15) and command.batch");
+        Check(copyAt >= 0 && all.Skip(copyAt + 1).Take(2).SequenceEqual(RevitCommandCatalogue.RotateMirror) && all.Skip(copyAt + 3).SequenceEqual(RevitCommandCatalogue.Ceilings.Concat(RevitCommandCatalogue.SeparatorShaft).Concat(RevitCommandCatalogue.ExportPdf).Concat(RevitCommandCatalogue.Elevations).Concat(RevitCommandCatalogue.ViewDuplicates).Concat(RevitCommandCatalogue.DetailItems).Concat(RevitCommandCatalogue.Batch)),
+            "All lists element.rotate and element.mirror right after element.copy, then the ceiling commands (P9-10), the separator and shaft commands (P9-11), view.export_pdf (P9-12), view.create_elevation (P9-14), view.duplicate (P9-15), the detail item commands (P9-16) and command.batch");
     }
 
     static void RotateBinding()
