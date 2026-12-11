@@ -775,6 +775,20 @@ class _Units:
             return raw
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} compared in a model whose units are not SI base units')
 
+    def _map_value(self, element, raw, measure, label):
+        """A length of a coordinate operation (Eastings, Height, ...) is in the MapUnit of its target CRS, not the project unit."""
+        target = _attr(element, 'TargetCRS')
+        unit = _attr(target, 'MapUnit') if target is not None else None
+        if _SCALED_MEASURES[measure][0] != 'LENGTHUNIT':
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {measure} of {element.is_a()} is not converted')
+        if unit is None:
+            if self.si_base and (not self.units or self._in_plain_metres()):
+                return raw
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {element.is_a()} gives no MapUnit and the project is not in plain SI units')
+        if not unit.is_a('IfcSIUnit') or _attr(unit, 'UnitType') != 'LENGTHUNIT' or _attr(unit, 'Name') != 'METRE':
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the MapUnit {unit.is_a()} cannot be converted to SI')
+        return raw * _PREFIX.get(_attr(unit, 'Prefix'), 1.0)
+
     def attribute_value(self, element, name, raw, kind, label):
         """The value of attribute `name` of `element`, in SI units, or IFC_UNSUPPORTED_UNIT.
 
@@ -783,6 +797,10 @@ class _Units:
         number carries no unit of its own; `kind` gives its declared type in the schema: a length, area, volume or plane-angle
         measure is in the project unit of that measure and converted as a property of that type is; any other number is only
         compared in a project in plain SI units."""
+        if element.is_a('IfcCoordinateOperation'):
+            measure = raw.is_a().upper() if _is_number(getattr(raw, 'wrappedValue', None)) and hasattr(raw, 'is_a') else kind() if _is_number(raw) else None
+            if measure in _SCALED_MEASURES:
+                return self._map_value(element, getattr(raw, 'wrappedValue', raw), measure, label)
         quantity = _QUANTITIES.get(element.is_a())
         if quantity and name == quantity[0] and _is_number(raw):
             raw = _QuantityValue(element)
