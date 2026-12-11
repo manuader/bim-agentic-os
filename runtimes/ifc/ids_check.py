@@ -783,6 +783,9 @@ class _Units:
         quantity = _QUANTITIES.get(element.is_a())
         if quantity and name == quantity[0] and _is_number(raw):
             raw = _QuantityValue(element)
+        elif _is_number(raw) and element.is_a('IfcPhysicalSimpleQuantity') and _attr(element, 'Unit') is not None:
+            # IfcQuantityNumber of IFC4X3 names no measure type, so its own unit cannot be applied (the property facet refuses it too).
+            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {element.is_a()} with a unit of its own is not converted')
         if _is_number(getattr(raw, 'wrappedValue', None)) and hasattr(raw, 'is_a'):
             own = next((_attr(element, unit) for owner, unit in _OWN_UNITS if element.is_a(owner)), None)
             return self.own_value(raw, own, label)
