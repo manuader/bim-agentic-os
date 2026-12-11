@@ -163,6 +163,21 @@ class QuantityValues(AttributeCase):
                 for name, (kind, _, _, literal) in refused.items():
                     self.assertAttributeRefused(model, self.ATTRIBUTES[kind][0], name, self.ATTRIBUTES[kind][1], literal)
 
+    def test_a_number_quantity_with_a_unit_of_its_own_is_refused(self):
+        """IfcQuantityNumber (IFC4X3) names no measure type, so its own Unit cannot be applied; the property facet refuses it too."""
+        def fill(a):
+            for name, unit in [('own', a.unit('LENGTHUNIT', 'METRE', 'MILLI')), ('plain', None)]:
+                a.file.create_entity('IfcQuantityNumber', Name=name, NumberValue=2500.0, Unit=unit)
+        for label, milli in SCALES:
+            model = self.author(f'number-{label}', fill, 'IFC4X3', milli=milli)
+            self.assertAttributeRefused(model, 'IFCQUANTITYNUMBER', 'own', 'NumberValue', '2500')
+            self.assertValue(model, 'IFCQUANTITYNUMBER', 'own', 'NumberValue')  # present, nothing to convert
+            if milli:  # a plain number in a project that is not in SI base units, as before
+                self.assertAttributeRefused(model, 'IFCQUANTITYNUMBER', 'plain', 'NumberValue', '2500')
+            else:
+                self.assertValue(model, 'IFCQUANTITYNUMBER', 'plain', 'NumberValue', '2500')
+                self.assertValue(model, 'IFCQUANTITYNUMBER', 'plain', 'NumberValue', '2.5', found=False)
+
 
 class SpaceInteriorOrExterior(AttributeCase):
     def test_internal_is_no_predefined_type_of_an_ifc2x3_space(self):
