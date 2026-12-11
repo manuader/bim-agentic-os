@@ -931,11 +931,11 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         }
         # --- P9-19 slab edges: a listed slab edge type by UniqueId or Family: Type; a floor type by UniqueId is refused as such. ---
         'slab_edge.create' {
-            $types = @(if ($State.Cache.ContainsKey('symbols:slab_edge')) { $State.Cache['symbols:slab_edge'] })
+            $types = @(if ($State.Cache.Contains('symbols:slab_edge')) { $State.Cache['symbols:slab_edge'] })
             $reference = [string]$a.type
             $typeRow = @($types | Where-Object { $_.unique_id -eq $reference -or $_.reference -ceq $reference -or $_.type -ceq $reference })
             if (!$typeRow.Count) {
-                $floorTypes = @(if ($State.Cache.ContainsKey('floor_types')) { $State.Cache['floor_types'] })
+                $floorTypes = @(if ($State.Cache.Contains('floor_types')) { $State.Cache['floor_types'] })
                 if (@($floorTypes | Where-Object { $_.unique_id -eq $reference }).Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'type_not_slab_edge' 'args.type' "'$reference' is a Floors type, not a slab edge type; pick one from revit_query_family_symbols with category slab_edge") }
                 return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no slab edge type named $reference")
             }
@@ -945,7 +945,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             for ($i = 0; $i -lt $edges.Count; $i++) {
                 $item = $edges[$i]; $field = "args.edges[$i]"
                 $uid = [string]$item.floor_uid
-                if (!$State.Elements.ContainsKey($uid)) { return ConvertTo-FakeResponseJson (New-FakeMissing "$field.floor_uid" $uid) }
+                if (!$State.Elements.Contains($uid)) { return ConvertTo-FakeResponseJson (New-FakeMissing "$field.floor_uid" $uid) }
                 $element = $State.Elements[$uid]
                 $index = Get-FakeArg $item 'index'
                 if ($element.Category -ne 'floor') {
