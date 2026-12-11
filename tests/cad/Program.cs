@@ -498,5 +498,8 @@ PolylineTests.Run(Check, fixtures);
 // P6-97 ELLIPSE entities and elliptical arcs (tests/cad/EllipseTests.cs).
 EllipseTests.Run(Check, fixtures);
 
+// P6-98 SPLINE entities (tests/cad/SplineTests.cs).
+SplineTests.Run(Check, fixtures);
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, cad_dxf = failed == 0 }));
 Environment.ExitCode = failed == 0 && passed > 0 ? 0 : 1;

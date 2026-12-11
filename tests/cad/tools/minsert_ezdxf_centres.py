@@ -1059,6 +1059,130 @@ def ellipse_main():
     ellipse_rows("EMS", "EMS", model, model, ezdxf.math.Matrix44())
 
 
+# P6-98: SPLINE entities. Block SPL (base (40, -30, 0)) holds the splines SPLINES (handle, degree, flags 70, WCS control
+# points, knots, weights, WCS fit points): SA an open clamped cubic with uneven knots and two fit points, SB a closed
+# periodic cubic (flags 11, its first three control points repeated at the end over a uniform knot vector, as ezdxf's
+# Spline.set_closed writes it), SC a closed rational quadratic full circle of radius 200 (weights sqrt(1/2) at the
+# corners), SD a degree-1 spline, SE an unclamped quadratic whose knots start at 2 (ezdxf normalises them; the domain
+# fractions below do not change) and SF a cubic Bezier whose control points are all at z 500. Model space: the inserts
+# SPLINE_CASES (the ELLIPSE_CASES placements: uniform, non-uniform, mirrored, a 2 x 2 MINSERT, exact -Z, near +Z, where
+# SF's z moves it in XY) and the spline SMS (extrusion -Z, which a SPLINE's WCS control points ignore). Printed for every
+# placed spline (MINSERT cells from Insert.multi_insert(), row-major, then Insert.virtual_entities(), which transforms
+# each SPLINE's control and fit points) as (insert path, handle, label, x, y): "u0".."u4" the BSpline.point of its
+# construction_tool() at the fractions 0, 1/4, 1/2, 3/4 and 1 of its domain [knot p, knot n] (p the degree, n the
+# control point count), "fit0", "fit1" its placed fit points, and for SB and SC "area" (x; y is 0): the absolute area
+# the curve bounds, 1/2 the integral of x y' - y x' over the domain by 16-point Gauss-Legendre per knot span with
+# BSpline.derivative (exact for SB's cubic; for SC's rational circle within 1e-6 of pi r^2 times the placement's |det|).
+# Points are rounded to 7 decimals and areas to 4, so that the last-bit differences of ezdxf's C extensions cannot move
+# them. tests/cad/SplineTests.cs commits the rows (SplinePoints), writes the same drawing by hand and compares its own
+# evaluation of the read and placed splines within 1e-6 and the cad-brief region areas against the stated flattening
+# bound; check_main reads that file with tests/cad/MinsertEzdxfTests.cs.
+def _circle_points(cx, cy, radius):
+    return [(cx + radius, cy, 0.0), (cx + radius, cy + radius, 0.0), (cx, cy + radius, 0.0), (cx - radius, cy + radius, 0.0), (cx - radius, cy, 0.0),
+            (cx - radius, cy - radius, 0.0), (cx, cy - radius, 0.0), (cx + radius, cy - radius, 0.0), (cx + radius, cy, 0.0)]
+
+
+_SPLINE_RING = [(-600.0, -200.0, 0.0), (-300.0, -500.0, 0.0), (0.0, -250.0, 0.0), (-100.0, 150.0, 0.0), (-500.0, 100.0, 0.0)]
+_HALF_ROOT = math.sqrt(0.5)
+SPLINE_BASE = (40.0, -30.0, 0.0)
+SPLINES = [
+    ("SA", 3, 8, [(0.0, 0.0, 0.0), (300.0, 400.0, 0.0), (700.0, -200.0, 0.0), (1000.0, 300.0, 0.0), (1300.0, 100.0, 0.0), (1500.0, 600.0, 0.0)],
+     [0, 0, 0, 0, 1, 3, 4, 4, 4, 4], [], [(0.0, 0.0, 0.0), (1500.0, 600.0, 0.0)]),
+    ("SB", 3, 11, _SPLINE_RING + _SPLINE_RING[:3], list(range(12)), [], []),
+    ("SC", 2, 13, _circle_points(-400.0, 600.0, 200.0), [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 4], [1.0, _HALF_ROOT, 1.0, _HALF_ROOT, 1.0, _HALF_ROOT, 1.0, _HALF_ROOT, 1.0], []),
+    ("SD", 1, 24, [(800.0, 800.0, 0.0), (1100.0, 900.0, 0.0), (1000.0, 1200.0, 0.0), (900.0, 1000.0, 0.0)], [0, 0, 1, 2, 3, 3], [], []),
+    ("SE", 2, 0, [(1200.0, -400.0, 0.0), (1500.0, -300.0, 0.0), (1600.0, -600.0, 0.0), (1400.0, -800.0, 0.0), (1100.0, -700.0, 0.0)], [2, 3, 4, 5, 6, 7, 8, 9], [], []),
+    ("SF", 3, 8, [(0.0, 900.0, 500.0), (200.0, 1100.0, 500.0), (400.0, 800.0, 500.0), (600.0, 1000.0, 500.0)], [0, 0, 0, 0, 1, 1, 1, 1], [], []),
+]
+# name, OCS insertion (x, y, z), rotation, sx, sy, columns, rows, column spacing, row spacing, extrusion
+SPLINE_CASES = [
+    ("SP1", (1000.0, 2000.0, 0.0), 30.0, 1.5, 1.5, 1, 1, 0.0, 0.0, (0.0, 0.0, 1.0)),
+    ("SP2", (20000.0, 3000.0, 0.0), 20.0, 2.0, 0.5, 1, 1, 0.0, 0.0, (0.0, 0.0, 1.0)),
+    ("SP3", (-15000.0, 8000.0, 0.0), 45.0, -1.2, 0.8, 1, 1, 0.0, 0.0, (0.0, 0.0, 1.0)),
+    ("SP4", (5000.0, -20000.0, 0.0), 15.0, 1.0, 1.7, 2, 2, 3000.0, 2000.0, (0.0, 0.0, 1.0)),
+    ("SP5", (7000.0, 9000.0, 0.0), 10.0, 1.3, 0.9, 1, 1, 0.0, 0.0, (0.0, 0.0, -1.0)),
+    ("SP6", (-30000.0, -6000.0, 0.0), 25.0, 1.2, 1.2, 1, 1, 0.0, 0.0, (3e-07, -2e-07, 1.0)),
+]
+SPLINE_MODEL = ("SMS", 2, 8, [(100.0, 100.0, 0.0), (200.0, 50.0, 0.0), (250.0, 150.0, 0.0), (150.0, 250.0, 0.0)], [0, 0, 0, 1, 2, 2, 2], [], [])
+SPLINE_AREAS = ("SB", "SC")
+
+
+def add_spline(layout, spec, extrusion=None):
+    _, degree, flags, control, knots, weights, fit = spec
+    s = layout.add_spline(degree=degree, dxfattribs={"flags": flags} | ({"extrusion": extrusion} if extrusion else {}))
+    s.control_points = control
+    s.knots = [float(k) for k in knots]
+    if weights:
+        s.weights = weights
+    if fit:
+        s.fit_points = fit
+    return s
+
+
+def build_spline():
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 4
+    block = doc.blocks.new("SPL", base_point=SPLINE_BASE)
+    made = [(spec[0], add_spline(block, spec)) for spec in SPLINES]
+    msp = doc.modelspace()
+    top = {}
+    for name, ins, rot, sx, sy, cols, rows, csp, rsp, ext in SPLINE_CASES:
+        e = msp.add_blockref("SPL", ins, dxfattribs={"rotation": rot, "xscale": sx, "yscale": sy, "extrusion": ext})
+        if cols > 1 or rows > 1:
+            e.dxf.column_count = cols
+            e.dxf.row_count = rows
+            e.dxf.column_spacing = csp
+            e.dxf.row_spacing = rsp
+        top[name] = (e, cols, rows)
+    return made, top, add_spline(msp, SPLINE_MODEL, (0.0, 0.0, -1.0))
+
+
+def spline_area(tool):
+    import numpy
+
+    p, n, k = tool.degree, tool.count, tool.knots()
+    nodes, weights = numpy.polynomial.legendre.leggauss(16)
+    total = 0.0
+    for i in range(p, n):
+        a, b = k[i], k[i + 1]
+        if not b > a:
+            continue
+        for x, w in zip(nodes, weights):
+            t = (a + b) / 2 + (b - a) / 2 * float(x)
+            point, d = tool.derivative(t, 1)
+            total += float(w) * (b - a) / 2 * (point.x * d.y - point.y * d.x)
+    return abs(total / 2)
+
+
+def spline_rows(path, handle, placed):
+    tool = placed.construction_tool()
+    k = tool.knots()
+    lo, hi = k[tool.degree], k[tool.count]
+    rows = [("u" + str(j), tool.point(lo + (hi - lo) * j / 4)) for j in range(5)]
+    rows += [("fit" + str(j), Vec3(f)) for j, f in enumerate(placed.fit_points)]
+    for label, q in rows:
+        print('("' + path + '", "' + handle + '", "' + label + '", ' + r(round(q.x, 7)) + ", " + r(round(q.y, 7)) + "),")
+    if handle in SPLINE_AREAS:
+        print('("' + path + '", "' + handle + '", "area", ' + r(round(spline_area(tool), 4)) + ", 0.0),")
+
+
+def spline_main():
+    print("// P6-98 placed splines: (insert path, handle, label, x, y)")
+    made, top, model = build_spline()
+    for name, *_ in SPLINE_CASES:
+        e, cols, rows = top[name]
+        virtuals = list(e.multi_insert()) if (cols > 1 or rows > 1) else [e]
+        assert len(virtuals) == cols * rows
+        for k, v in enumerate(virtuals):
+            row, col = divmod(k, cols)
+            path = name + ("[" + str(row) + "," + str(col) + "]" if (cols > 1 or rows > 1) else "")
+            placed = [q for q in v.virtual_entities() if q.dxftype() == "SPLINE"]
+            assert len(placed) == len(made), (path, placed)
+            for (handle, _), q in zip(made, placed, strict=True):
+                spline_rows(path, handle, q)
+    spline_rows("SMS", "SMS", model)
+
+
 # P6-44/P6-46: --check compares the constant rows the generator prints with the committed
 # tests/cad/MinsertEzdxfTests.cs, both ways. A printed line that starts with "(" is a generated row; a committed row is
 # a row of one of the C# tables in TABLES (one tuple per line between "Name =" and "};") or a label TEXT of Drawing()
@@ -1084,7 +1208,7 @@ UNUSED = {"T2[0,1]", "T2[1,0]", "T2[1,1]", "T3[0,0]", "T3[0,1]", "T3[1,0]"}
 # the insert path J3>JI.
 NESTED = {"J3": "J3>JI"}
 TABLES = ("Cells", "Axes", "BulgeOutlines", "ChainOutlines", "ZOutlines", "LeafPoints", "FollowPoints", "AlignedPoints", "JustifiedPoints",
-          "EllipsePoints")
+          "EllipsePoints", "SplinePoints")
 _NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])")
 _QUOTED = re.compile(r'"([^"]*)"')
 _TABLE = re.compile(r"^\s*private static readonly .*\b(\w+) =\s*$")
@@ -1108,14 +1232,16 @@ def _generated_rows():
             names, numbers = _row(line, labels=section is not follow_main)
             if line.startswith("(") and numbers:
                 rows.append((line, names, numbers))
-    # P6-97: ellipse_main's rows, committed in tests/cad/EllipseTests.cs (EllipsePoints).
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        ellipse_main()
-    for line in out.getvalue().splitlines():
-        names, numbers = _row(line)
-        if line.startswith("(") and numbers:
-            rows.append((line, names, numbers))
+    # P6-97: ellipse_main's rows, committed in tests/cad/EllipseTests.cs (EllipsePoints); P6-98: spline_main's, committed
+    # in tests/cad/SplineTests.cs (SplinePoints).
+    for section in (ellipse_main, spline_main):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            section()
+        for line in out.getvalue().splitlines():
+            names, numbers = _row(line)
+            if line.startswith("(") and numbers:
+                rows.append((line, names, numbers))
     return rows
 
 
@@ -1280,6 +1406,8 @@ def _self_tests(generated, source, cs_path):
         ("a new C-extension drift row", k2_old or "<K2 TG row>", k2_new, "new C-extension drift rows: K2 TG ", "K2 TG", True),
         # P6-97: the EllipsePoints table of tests/cad/EllipseTests.cs is checked too.
         ("an EllipsePoints row with a swapped label", '        ("EL2", "EB", "mid", ', '        ("EL2", "EB", "end", ', 'not committed: ("EL2", "EB", "mid"'),
+        # P6-98: the SplinePoints table of tests/cad/SplineTests.cs is checked too.
+        ("a SplinePoints row with a swapped label", '        ("SP2", "SB", "u1", ', '        ("SP2", "SB", "u3", ', 'not committed: ("SP2", "SB", "u1"'),
     ]
     failures = []
     for label, old, new, expected, *extra in plants:
@@ -1375,10 +1503,12 @@ def check_main(cs_path, c_ext=None, source=None, generated=None, self_tests=True
         generated = _generated_rows()
     if source is None:
         source = open(cs_path, encoding="utf-8").read()
-        # P6-97: the EllipsePoints table lives in tests/cad/EllipseTests.cs, beside the C# file checked.
-        ellipse_path = os.path.join(os.path.dirname(os.path.abspath(cs_path)), "EllipseTests.cs")
-        if os.path.exists(ellipse_path):
-            source += "\n" + open(ellipse_path, encoding="utf-8").read()
+        # P6-97: the EllipsePoints table lives in tests/cad/EllipseTests.cs, beside the C# file checked; P6-98: the
+        # SplinePoints table in tests/cad/SplineTests.cs.
+        for beside in ("EllipseTests.cs", "SplineTests.cs"):
+            beside_path = os.path.join(os.path.dirname(os.path.abspath(cs_path)), beside)
+            if os.path.exists(beside_path):
+                source += "\n" + open(beside_path, encoding="utf-8").read()
     committed = _committed_rows(source)
     failures, matched, unused, differing, names = _compare(generated, committed)
     if c_ext is None:
@@ -1432,3 +1562,4 @@ if __name__ == "__main__":
     align_main()
     justify_main()
     ellipse_main()
+    spline_main()
