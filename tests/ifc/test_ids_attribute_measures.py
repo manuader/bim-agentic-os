@@ -141,6 +141,43 @@ class SchemaMeasures(values.AttributeCase):
                         self.assertValue(model, entity, None, attribute, '1e9', found=False)
 
 
+class MapUnits(values.AttributeCase):
+    """IfcMapConversion (and IfcRigidOperation of IFC4X3) lengths are in the MapUnit of their target CRS, not the project unit."""
+
+    def author_map(self, label, schema, milli, map_unit, stored):
+        def fill(a):
+            unit = map_unit(a) if map_unit else None
+            crs = a.file.create_entity('IfcProjectedCRS', Name='EPSG:32721', MapUnit=unit)
+            a.file.create_entity('IfcMapConversion', TargetCRS=crs, Eastings=stored, Northings=stored, OrthogonalHeight=stored)
+            if a.schema == 'IFC4X3':
+                a.file.create_entity('IfcRigidOperation', TargetCRS=crs, FirstCoordinate=a.file.create_entity('IfcLengthMeasure', stored),
+                                     SecondCoordinate=a.file.create_entity('IfcLengthMeasure', stored), Height=stored)
+        return self.author(f'map-{label}', fill, schema, milli=milli)
+
+    def places(self, schema):
+        found = [('IFCMAPCONVERSION', name) for name in ('Eastings', 'Northings', 'OrthogonalHeight')]
+        return found + ([('IFCRIGIDOPERATION', name) for name in ('FirstCoordinate', 'SecondCoordinate', 'Height')] if schema == 'IFC4X3' else [])
+
+    def test_map_lengths_are_converted_from_the_map_unit(self):
+        metre = lambda a: a.unit('LENGTHUNIT', 'METRE')
+        kilometre = lambda a: a.unit('LENGTHUNIT', 'METRE', 'KILO')
+        millimetre = lambda a: a.unit('LENGTHUNIT', 'METRE', 'MILLI')
+        # label -> (millimetre project, MapUnit, stored, the SI value, a wrong reading)
+        compared = {'mm-metre': (True, metre, 500000.0, '500000', '500'), 'mm-millimetre': (True, millimetre, 500000.0, '500', '500000'),
+                    'm-kilometre': (False, kilometre, 500.0, '500000', '500'), 'm-none': (False, None, 500000.0, '500000', '500')}
+        refused = {'mm-none': (True, None, 500000.0, '500000'), 'm-feet': (False, values.units.UnitAuthor.foot, 500000.0, '152400')}
+        for schema in ('IFC4', 'IFC4X3'):
+            for label, (milli, unit, stored, literal, wrong) in compared.items():
+                model = self.author_map(label, schema, milli, unit, stored)
+                for entity, name in self.places(schema):
+                    self.assertValue(model, entity, None, name, literal)
+                    self.assertValue(model, entity, None, name, wrong, found=False)
+            for label, (milli, unit, stored, literal) in refused.items():
+                model = self.author_map(label, schema, milli, unit, stored)
+                for entity, name in self.places(schema):
+                    self.assertAttributeRefused(model, entity, None, name, literal)
+
+
 class PlaneAngleProperties(values.units.PropertyCase):
     def test_a_plane_angle_property_is_converted_as_the_attribute(self):
         """The property facet and the attribute facet read a plane angle in the project unit alike."""
