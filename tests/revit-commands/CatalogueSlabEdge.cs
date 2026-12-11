@@ -72,6 +72,8 @@ static class CatalogueSlabEdgeChecks
         Types();
         Edges();
         Readback();
+        Hosts();
+        NativeSource();
         Json();
     }
 
@@ -245,6 +247,37 @@ static class CatalogueSlabEdgeChecks
         Differs("a slab edge along the north edge only is a mismatch", Compare(Seen with { BoxMin = new Vec3(0, 2700, 2650), BoxMax = new Vec3(4000, 3300, 2950) }), "does not reach (4000, 0)");
         Differs("a slab edge along the south edge only is a mismatch", Compare(Seen with { BoxMax = new Vec3(4000, 300, 2950) }), "does not reach (4000, 3000)");
         Matches("a box pushed out by the horizontal offset still holds the edges", Compare(Seen with { HorizontalOffsetMm = 400, BoxMin = new Vec3(400, -700, 2650), BoxMax = new Vec3(4700, 2600, 2950) }, Args(-50, 400)));
+    }
+
+    // The host floors are read from the whole document, not only the requested floors, so an unasked host shows.
+    static void Hosts()
+    {
+        var floors = new[]
+        {
+            new SlabEdgeFloorDependents(FloorUid, new[] { WallUid, EdgeUid.ToUpperInvariant() }),
+            new SlabEdgeFloorDependents(OtherFloorUid, new[] { EdgeUid }),
+            new SlabEdgeFloorDependents(TypeUid, new[] { WallUid }),
+        };
+        var hosts = CommandRulesSlabEdge.Hosts(floors, EdgeUid);
+        Check(hosts.SequenceEqual(new[] { FloorUid, OtherFloorUid }), "every floor of the document that lists the slab edge among its dependents is a host, ignoring case, in document order", string.Join(",", hosts));
+        Check(CommandRulesSlabEdge.Hosts(floors, OtherTypeUid).Count == 0, "a slab edge no floor lists has no host");
+        Differs("a host the request did not name is a mismatch", CommandReadbackSlabEdge.SlabEdge(Args(-50), TypeUid, new[] { South, East }, Seen with { HostFloorUids = hosts }), "also hosted by floor " + OtherFloorUid);
+    }
+
+    // No Revit runs here: the add-in source is checked for the filters Revit refuses at run time. HostedSweep subclasses
+    // (SlabEdge, Fascia, Gutter) and their types are not supported by ElementClassFilter or OfClass (ArgumentException).
+    static void NativeSource()
+    {
+        var root = RevitCommandPolicy.RepositoryRoot(AppContext.BaseDirectory);
+        var directory = root is null ? null : Path.Combine(root, "runtimes", "revit-native");
+        var files = directory is not null && Directory.Exists(directory) ? Directory.GetFiles(directory, "*.cs") : Array.Empty<string>();
+        var unsupported = new System.Text.RegularExpressions.Regex(@"(ElementClassFilter|OfClass)\s*\(\s*typeof\s*\(\s*(SlabEdge|Fascia|Gutter)(Type)?\s*\)");
+        var hits = files.SelectMany(file => unsupported.Matches(File.ReadAllText(file)).Select(match => Path.GetFileName(file) + ": " + match.Value)).ToArray();
+        Check(files.Length > 0 && hits.Length == 0, "the add-in never filters SlabEdge, Fascia, Gutter or their types by class (Revit refuses it at run time)", files.Length == 0 ? "source not found" : string.Join("; ", hits));
+        var executor = files.FirstOrDefault(file => Path.GetFileName(file) == "CommandsExecutorSlabEdge.cs");
+        var text = executor is null ? "" : File.ReadAllText(executor);
+        Check(text.Contains("BuiltInCategory.OST_EdgeSlab", StringComparison.Ordinal) && text.Contains("CommandRulesSlabEdge.Hosts(", StringComparison.Ordinal) && text.Contains("OfClass(typeof(Floor))", StringComparison.Ordinal),
+            "the slab edge executor finds slab edges and their types by category and reads the hosts among every floor of the document");
     }
 
     static void Json()

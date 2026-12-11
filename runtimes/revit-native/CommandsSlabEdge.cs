@@ -21,6 +21,8 @@ public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IRead
 public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge);
 // A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
 // dependents. Offsets null: unreadable. BoxMin and BoxMax: its model bounding box, null when Revit gives none.
+// A floor of the document and the UniqueIds of its dependent slab edges.
+public sealed record SlabEdgeFloorDependents(string FloorUid, IReadOnlyList<string> SlabEdgeUids);
 public sealed record ObservedSlabEdge(string UniqueId, string? TypeUid, IReadOnlyList<string> HostFloorUids, double? VerticalOffsetMm, double? HorizontalOffsetMm, Vec3? BoxMin, Vec3? BoxMax);
 
 public static class CommandRulesSlabEdge
@@ -94,6 +96,9 @@ public static class CommandRulesSlabEdge
                 if (string.Equals(edges[i].FloorUid, edges[j].FloorUid, StringComparison.OrdinalIgnoreCase) && edges[i].Edge.Key == edges[j].Edge.Key)
                     throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.edges[" + j.ToString(CultureInfo.InvariantCulture) + "]", "the same top edge as args.edges[" + i.ToString(CultureInfo.InvariantCulture) + "]; name each edge once");
     }
+
+    // The host floors of a slab edge: every floor (of the whole document) whose dependents include it, in the order given.
+    public static IReadOnlyList<string> Hosts(IEnumerable<SlabEdgeFloorDependents> floors, string slabEdgeUid) => Array.Empty<string>();
 
     // The floors the request names, each once, in request order (UniqueId as Revit spells it).
     public static IReadOnlyList<string> Floors(IReadOnlyList<ResolvedSlabEdge> edges) =>
