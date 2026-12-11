@@ -41,7 +41,8 @@ namespace Bim.Revit;
 // shaft.create are in CommandsExecutorSeparatorShaft.cs; view.export_pdf is in CommandsExecutorExportPdf.cs;
 // view.create_elevation is in CommandsExecutorElevation.cs; view.duplicate is in CommandsExecutorViewDuplicate.cs;
 // text_note.create, detail_line.create and filled_region.create are in CommandsExecutorDetailItems.cs;
-// view.create_drafting and view.create_callout are in CommandsExecutorCallout.cs.
+// view.create_drafting and view.create_callout are in CommandsExecutorCallout.cs; slab_edge.create and the slab edge
+// types of query.family_symbols are in CommandsExecutorSlabEdge.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -112,6 +113,7 @@ internal static partial class CommandExecutor
             FilledRegionCreateArgs region => FilledRegionWrite(d, region),
             ViewDraftingCreateArgs view => ViewDraftingWrite(d, view),
             ViewCalloutCreateArgs view => ViewCalloutWrite(d, view),
+            SlabEdgeCreateArgs edge => SlabEdgeWrite(d, edge),
             GridCreateArgs grid => GridWrite(d, grid),
             StructuralColumnCreateArgs column => ColumnWrite(d, column),
             StructuralBeamCreateArgs beam => BeamWrite(d, beam),
@@ -185,6 +187,7 @@ internal static partial class CommandExecutor
             CommandReadback.WallTypesJson(WallTypes(d).Select(type => new WallTypeRow(type.Name, type.UniqueId, type.Kind.ToString(), WallTypeWidth(type)))),
         EmptyQueryArgs when envelope.Command == "query.floor_types" =>
             CommandReadback.FloorTypesJson(FloorTypes(d).Select(type => new FloorTypeRow(type.Name, type.UniqueId, type.GetCompoundStructure() is { } layers ? Mm(layers.GetWidth()) : null))),
+        FamilySymbolQueryArgs { Category: RevitFamilyRules.SlabEdge } => QuerySlabEdgeTypes(d),
         FamilySymbolQueryArgs symbols =>
             CommandReadback.SymbolsJson(symbols.Category, Symbols(d, symbols.Category).Select(symbol => new SymbolRow(symbol.Family.Name, symbol.Name, symbol.UniqueId, symbol.IsActive, WallHosted(symbol), symbol.Family.FamilyPlacementType.ToString()))),
         EmptyQueryArgs when envelope.Command == "query.toposolid_types" => QuerySite(d),

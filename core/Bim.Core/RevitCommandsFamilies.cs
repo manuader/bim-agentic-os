@@ -36,9 +36,11 @@ public static class RevitFamilyRules
     public static IReadOnlyList<string> SymbolCategories { get; } = new[]
     {
         "door", "window", "column", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture",
-        "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage",
+        "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage", SlabEdge,
     };
 
+    // P9-19: slab edge types (OST_EdgeSlab) are element types, not family symbols; query.family_symbols lists them in the
+    // same row shape for slab_edge.create.
     public const string SlabEdge = "slab_edge";
 
     // family_instance.place categories: model families placed free on a level, without a host. Planting (RPC trees

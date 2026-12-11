@@ -1,27 +1,192 @@
 using Bim.Core;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
 namespace Bim.Revit;
 
-// slab_edge.create (P9-19): signatures only (red); the rules follow.
+// slab_edge.create (P9-19): the type choice, the floor top edge each request names, readback checks and readback JSON,
+// in millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorSlabEdge.cs
+// reads the Revit facts (the floor's sketch, its top faces' edges, the created slab edge).
+
+// An element type a type reference may name. IsSlabEdge: a SlabEdgeType; Kind: what any other type is, for the refusal.
 public sealed record SlabEdgeTypeCandidate(string UniqueId, string Name, string Family, bool IsSlabEdge, string Kind);
+// One edge of the floor's sketch boundary, in sketch order: its plan ends, or Straight false for an arc or spline.
 public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End);
+// One straight edge of a top face of the floor as Revit's geometry gives it, ends in model millimetres. Key: the
+// executor's handle on the edge's Reference.
 public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
+// What the floor reference names. NotFloor: the Revit class (and category) of an element that is not a floor, else null.
 public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges);
+// The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does).
 public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge);
+// A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
+// dependents. Offsets null: unreadable. BoxMin and BoxMax: its model bounding box, null when Revit gives none.
 public sealed record ObservedSlabEdge(string UniqueId, string? TypeUid, IReadOnlyList<string> HostFloorUids, double? VerticalOffsetMm, double? HorizontalOffsetMm, Vec3? BoxMin, Vec3? BoxMax);
 
 public static class CommandRulesSlabEdge
 {
+    // How close, in plan, the ends of a top edge must be to the ends asked for (or to the ends of its sketch edge).
     public const double PlanToleranceMm = 1.0;
-    public static int PickType(IReadOnlyList<SlabEdgeTypeCandidate> types, string reference) => -1;
-    public static ResolvedSlabEdge Pick(SlabEdgeFloorFacts floor, SlabEdgeRef edge, string field) => new(floor.UniqueId, null, new SlabEdgeTopEdge(-1, new Vec3(0, 0, 0), new Vec3(0, 0, 0)));
-    public static void CheckDistinct(IReadOnlyList<ResolvedSlabEdge> edges) { }
-    public static IReadOnlyList<string> Floors(IReadOnlyList<ResolvedSlabEdge> edges) => Array.Empty<string>();
+
+    static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    static string F(PlanPoint point) => "(" + F(point.X) + ", " + F(point.Y) + ")";
+    static PlanPoint Plan(Vec3 point) => new(point.X, point.Y);
+    static bool Near(PlanPoint a, PlanPoint b) => Math.Abs(a.X - b.X) <= PlanToleranceMm && Math.Abs(a.Y - b.Y) <= PlanToleranceMm;
+    // The same plan segment, in either direction.
+    static bool Over(SlabEdgeTopEdge edge, PlanPoint start, PlanPoint end) =>
+        (Near(Plan(edge.Start), start) && Near(Plan(edge.End), end)) || (Near(Plan(edge.Start), end) && Near(Plan(edge.End), start));
+
+    // The slab edge type a reference names. A reference only another kind of type answers to is refused saying what it
+    // is, not as missing; an ambiguous name among slab edge types stays reference_not_found.
+    public static int PickType(IReadOnlyList<SlabEdgeTypeCandidate> types, string reference)
+    {
+        static CommandCandidate Candidate(SlabEdgeTypeCandidate type) => new(type.UniqueId, type.Name, CommandReferences.Qualified(type.Family, type.Name));
+        var slabEdges = Enumerable.Range(0, types.Count).Where(i => types[i].IsSlabEdge).ToArray();
+        try { return slabEdges[CommandReferences.Resolve(reference, slabEdges.Select(i => Candidate(types[i])).ToArray(), "args.type", "slab edge type")]; }
+        catch (RevitCommandException)
+        {
+            if (slabEdges.Any(i => CommandReferences.Count(reference, new[] { Candidate(types[i]) }) > 0)) throw;
+            var other = types.FirstOrDefault(type => !type.IsSlabEdge && CommandReferences.Count(reference, new[] { Candidate(type) }) > 0);
+            if (other is null) throw;
+            throw new RevitCommandException(RevitSlabEdgeCodes.TypeNotSlabEdge, "args.type", "'" + reference + "' is a " + other.Kind + ", not a slab edge type; pick one from revit_query_family_symbols with category slab_edge");
+        }
+    }
+
+    // The top edge one request item names; field: "args.edges[i]".
+    public static ResolvedSlabEdge Pick(SlabEdgeFloorFacts floor, SlabEdgeRef edge, string field)
+    {
+        if (floor.NotFloor is { } what)
+            throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".floor_uid", "the element is a " + what + ", not a floor; a slab edge runs along the top edges of floors");
+        if (edge.Index is { } index)
+        {
+            if (index >= floor.Sketch.Count)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's boundary has " + floor.Sketch.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (floor.Sketch.Count - 1).ToString(CultureInfo.InvariantCulture) + ")");
+            var curve = floor.Sketch[index];
+            if (!curve.Straight)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "edge " + index.ToString(CultureInfo.InvariantCulture) + " of the floor's boundary is curved; slab_edge.create takes straight edges only");
+            var over = floor.TopEdges.Where(top => Over(top, curve.Start, curve.End)).ToArray();
+            if (over.Length == 0)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "no straight top edge of the floor lies over edge " + index.ToString(CultureInfo.InvariantCulture) + " of its boundary, " + F(curve.Start) + " to " + F(curve.End) + " (a join or cut may have changed it); top edges: " + List(floor));
+            return new ResolvedSlabEdge(floor.UniqueId, index, Highest(over));
+        }
+        if (edge.Start is not { } first || edge.End is not { } last) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "an edge needs index or line");
+        var start = new PlanPoint(first.X.Millimetres, first.Y.Millimetres);
+        var end = new PlanPoint(last.X.Millimetres, last.Y.Millimetres);
+        var picked = floor.TopEdges.Where(top => Over(top, start, end)).ToArray();
+        if (picked.Length == 0)
+            throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".line", "no straight top edge of the floor runs from " + F(start) + " to " + F(end) + " in plan (within 1 mm, either way); top edges: " + List(floor));
+        var chosen = Highest(picked);
+        var sketch = Enumerable.Range(0, floor.Sketch.Count).Where(i => floor.Sketch[i].Straight && Over(chosen, floor.Sketch[i].Start, floor.Sketch[i].End)).Cast<int?>().FirstOrDefault();
+        return new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
+    }
+
+    // Two top faces can share a plan segment only on a stepped floor: the upper one is the edge a slab edge would follow.
+    static SlabEdgeTopEdge Highest(IReadOnlyList<SlabEdgeTopEdge> edges) => edges.OrderByDescending(edge => edge.Start.Z + edge.End.Z).ThenBy(edge => edge.Key).First();
+
+    static string List(SlabEdgeFloorFacts floor) => floor.TopEdges.Count == 0 ? "none"
+        : string.Join(", ", floor.TopEdges.Take(8).Select(edge => F(Plan(edge.Start)) + " to " + F(Plan(edge.End)))) + (floor.TopEdges.Count > 8 ? " ..." : "");
+
+    // Two request items that name the same top edge of the same floor (an index and a line, for example).
+    public static void CheckDistinct(IReadOnlyList<ResolvedSlabEdge> edges)
+    {
+        for (var j = 1; j < edges.Count; j++)
+            for (var i = 0; i < j; i++)
+                if (string.Equals(edges[i].FloorUid, edges[j].FloorUid, StringComparison.OrdinalIgnoreCase) && edges[i].Edge.Key == edges[j].Edge.Key)
+                    throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.edges[" + j.ToString(CultureInfo.InvariantCulture) + "]", "the same top edge as args.edges[" + i.ToString(CultureInfo.InvariantCulture) + "]; name each edge once");
+    }
+
+    // The floors the request names, each once, in request order (UniqueId as Revit spells it).
+    public static IReadOnlyList<string> Floors(IReadOnlyList<ResolvedSlabEdge> edges) =>
+        edges.Select(edge => edge.FloorUid).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 }
 
+// Each check returns null when the readback matches, else a plain-English mismatch; the executor then rolls the whole
+// transaction group back and answers transaction_failed with that text.
 public static class CommandReadbackSlabEdge
 {
+    // Offsets are set through UnitUtils and read back the same way.
     public const double OffsetToleranceMm = 0.01;
+    // The sweep's box must hold every edge it runs along, in plan, grown by this and by the horizontal offset.
     public const double BoxToleranceMm = 1.0;
-    public static string? SlabEdge(SlabEdgeCreateArgs args, string typeUid, IReadOnlyList<ResolvedSlabEdge> edges, ObservedSlabEdge observed) => null;
-    public static string SlabEdgeJson(IReadOnlyList<ResolvedSlabEdge> edges, ObservedSlabEdge observed) => """{"slab_edge":{"edges":[]}}""";
+
+    static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
+    public static string? SlabEdge(SlabEdgeCreateArgs args, string typeUid, IReadOnlyList<ResolvedSlabEdge> edges, ObservedSlabEdge observed)
+    {
+        if (!string.Equals(observed.TypeUid, typeUid, StringComparison.OrdinalIgnoreCase)) return "the slab edge type is " + (observed.TypeUid ?? "unreadable") + ", expected " + typeUid;
+        var floors = CommandRulesSlabEdge.Floors(edges);
+        var missing = floors.Where(floor => !observed.HostFloorUids.Contains(floor, StringComparer.OrdinalIgnoreCase)).ToArray();
+        var extra = observed.HostFloorUids.Where(floor => !floors.Contains(floor, StringComparer.OrdinalIgnoreCase)).ToArray();
+        if (missing.Length > 0) return "the slab edge is not hosted by floor " + string.Join(", ", missing);
+        if (extra.Length > 0) return "the slab edge is also hosted by floor " + string.Join(", ", extra) + ", which was not asked for";
+        if (Offset("vertical", args.VerticalOffset, observed.VerticalOffsetMm) is { } vertical) return vertical;
+        if (Offset("horizontal", args.HorizontalOffset, observed.HorizontalOffsetMm) is { } horizontal) return horizontal;
+        if (observed.BoxMin is not { } min || observed.BoxMax is not { } max) return "the slab edge has no bounding box: it has no geometry";
+        var grow = BoxToleranceMm + Math.Abs(observed.HorizontalOffsetMm ?? 0);
+        foreach (var edge in edges)
+            foreach (var point in new[] { edge.Edge.Start, edge.Edge.End })
+                if (point.X < Math.Min(min.X, max.X) - grow || point.X > Math.Max(min.X, max.X) + grow || point.Y < Math.Min(min.Y, max.Y) - grow || point.Y > Math.Max(min.Y, max.Y) + grow)
+                    return "the slab edge does not reach (" + F(point.X) + ", " + F(point.Y) + ") of the floor edge it was asked along; its box spans (" + F(min.X) + ", " + F(min.Y) + ") to (" + F(max.X) + ", " + F(max.Y) + ") in plan";
+        return null;
+    }
+
+    static string? Offset(string which, Length? requested, double? observed)
+    {
+        if (requested is not { } wanted) return null;
+        if (observed is not { } read) return "the " + which + " profile offset cannot be read";
+        return Math.Abs(read - wanted.Millimetres) <= OffsetToleranceMm ? null : "the " + which + " profile offset is " + F(read) + " mm, expected " + F(wanted.Millimetres);
+    }
+
+    // ---- Readback JSON (snake_case, millimetres): what was read from Revit; the edges as read from the floors before
+    // the write, in request order, with the sketch edge each lies over. ----
+    static void Point(Utf8JsonWriter writer, string name, Vec3? point)
+    {
+        if (point is null) { writer.WriteNull(name); return; }
+        writer.WriteStartArray(name);
+        writer.WriteNumberValue(LengthUnits.NormalizeMillimetres(point.X));
+        writer.WriteNumberValue(LengthUnits.NormalizeMillimetres(point.Y));
+        writer.WriteNumberValue(LengthUnits.NormalizeMillimetres(point.Z));
+        writer.WriteEndArray();
+    }
+
+    static void Number(Utf8JsonWriter writer, string name, double? value)
+    {
+        if (value is { } number) writer.WriteNumber(name, LengthUnits.NormalizeMillimetres(number));
+        else writer.WriteNull(name);
+    }
+
+    public static string SlabEdgeJson(IReadOnlyList<ResolvedSlabEdge> edges, ObservedSlabEdge observed)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("slab_edge");
+            writer.WriteString("unique_id", observed.UniqueId);
+            if (observed.TypeUid is { } type) writer.WriteString("type_unique_id", type);
+            else writer.WriteNull("type_unique_id");
+            writer.WriteStartArray("host_floor_unique_ids");
+            foreach (var floor in observed.HostFloorUids) writer.WriteStringValue(floor);
+            writer.WriteEndArray();
+            Number(writer, "vertical_offset_mm", observed.VerticalOffsetMm);
+            Number(writer, "horizontal_offset_mm", observed.HorizontalOffsetMm);
+            writer.WriteStartArray("edges");
+            foreach (var edge in edges)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("floor_unique_id", edge.FloorUid);
+                if (edge.SketchIndex is { } index) writer.WriteNumber("index", index);
+                else writer.WriteNull("index");
+                Point(writer, "start", edge.Edge.Start);
+                Point(writer, "end", edge.Edge.End);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            Point(writer, "box_min", observed.BoxMin);
+            Point(writer, "box_max", observed.BoxMax);
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
+    }
 }

@@ -4,7 +4,7 @@ Generated from [revit-parity-census.json](revit-parity-census.json) by `dotnet r
 
 | Area | described | compiled | unit-tested | integration-tested (ifc) | verified-in-revit | blocked | unsupported | manual-only | total |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| architecture | 0 | 11 | 0 | 0 | 8 | 0 | 15 | 0 | 34 |
+| architecture | 0 | 12 | 0 | 0 | 8 | 0 | 14 | 0 | 34 |
 | structure | 0 | 5 | 1 | 0 | 0 | 0 | 7 | 0 | 13 |
 | mep | 0 | 1 | 0 | 0 | 0 | 0 | 5 | 0 | 6 |
 | site | 0 | 4 | 0 | 0 | 0 | 0 | 1 | 0 | 5 |
@@ -15,6 +15,6 @@ Generated from [revit-parity-census.json](revit-parity-census.json) by `dotnet r
 | query | 0 | 1 | 3 | 0 | 1 | 0 | 0 | 0 | 5 |
 | file | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
 | collaboration | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
-| all | 0 | 54 | 4 | 0 | 10 | 0 | 46 | 0 | 114 |
+| all | 0 | 55 | 4 | 0 | 10 | 0 | 45 | 0 | 114 |
 
-Entries: 114. Catalogue commands referenced: 74 of 74.
+Entries: 114. Catalogue commands referenced: 75 of 75.

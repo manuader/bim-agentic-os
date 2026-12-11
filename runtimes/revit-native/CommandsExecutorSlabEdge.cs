@@ -1,0 +1,122 @@
+using Autodesk.Revit.DB;
+using Bim.Core;
+namespace Bim.Revit;
+
+// slab_edge.create (P9-19) Revit executor and the slab edge types of query.family_symbols. Same admission, receipts,
+// transaction group, failure handling and readback-before-receipt as every write (CommandsExecutor.cs Write); the type
+// choice, the top edge each request item names and the readback rules are in CommandsSlabEdge.cs (unit-tested).
+// Evidence level: compiled against the Revit 2025 reference assemblies in CI; it has not run in Revit.
+//
+// Revit 2025 API used (https://www.revitapidocs.com/2025/):
+//   Autodesk.Revit.Creation.Document.NewSlabEdge(SlabEdgeType, ReferenceArray), SlabEdgeType, SlabEdge (HostedSweep)
+//   HostedSweep.HorizontalOffset / VerticalOffset (Horizontal and Vertical Profile Offset)
+//   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
+//   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
+//   Element.GetDependentElements(ElementClassFilter) (a floor's own Sketch and its slab edges), Sketch.Profile
+// Unverified in Revit (owner session required): that the edges of the floor's solid whose face is one of GetTopFaces
+//   carry the references NewSlabEdge takes; that the floor's sketch keeps the order floor.create gave its boundary; that
+//   a slab edge is among its host floor's dependent elements; that the profile offsets read back as set. Each is read
+//   back and rolls back on a difference, or Revit's own refusal is answered transaction_failed with nothing kept.
+internal static partial class CommandExecutor
+{
+    static SlabEdgeType[] SlabEdgeTypes(Document d) => new FilteredElementCollector(d).OfClass(typeof(SlabEdgeType)).Cast<SlabEdgeType>().ToArray();
+
+    // query.family_symbols with category slab_edge: element types, not family symbols, in the same rows.
+    static string QuerySlabEdgeTypes(Document d) =>
+        CommandReadback.SymbolsJson(RevitFamilyRules.SlabEdge, SlabEdgeTypes(d).Select(type => new SymbolRow(type.FamilyName, type.Name, type.UniqueId, true, false)));
+
+    // The floor's own sketch boundary, every loop in order; empty when it owns no single sketch.
+    static SlabEdgeSketchCurve[] FloorSketch(Floor floor)
+    {
+        var sketches = floor.GetDependentElements(new ElementClassFilter(typeof(Sketch)))
+            .Select(id => floor.Document.GetElement(id)).OfType<Sketch>().Where(sketch => sketch.OwnerId == floor.Id).ToArray();
+        if (sketches.Length != 1) return Array.Empty<SlabEdgeSketchCurve>();
+        var curves = new List<SlabEdgeSketchCurve>();
+        foreach (CurveArray loop in sketches[0].Profile)
+            foreach (Curve curve in loop)
+                curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1))));
+        return curves.ToArray();
+    }
+
+    // The straight edges of the floor's top faces with their references; Key indexes the returned references.
+    static (SlabEdgeTopEdge[] Edges, Reference[] References) FloorTopEdges(Document d, Floor floor)
+    {
+        var top = HostObjectUtils.GetTopFaces(floor).Select(reference => reference.ConvertToStableRepresentation(d)).ToHashSet(StringComparer.Ordinal);
+        var edges = new List<SlabEdgeTopEdge>();
+        var references = new List<Reference>();
+        var geometry = floor.get_Geometry(new Options { ComputeReferences = true });
+        if (geometry is null) return (edges.ToArray(), references.ToArray());
+        foreach (var item in geometry)
+        {
+            if (item is not Solid solid) continue;
+            foreach (Face face in solid.Faces)
+            {
+                if (face.Reference is not { } faceReference || !top.Contains(faceReference.ConvertToStableRepresentation(d))) continue;
+                foreach (EdgeArray loop in face.EdgeLoops)
+                    foreach (Edge edge in loop)
+                        if (edge.AsCurve() is Line line && edge.Reference is { } reference)
+                        {
+                            edges.Add(new SlabEdgeTopEdge(references.Count, Position(line.GetEndPoint(0)), Position(line.GetEndPoint(1))));
+                            references.Add(reference);
+                        }
+            }
+        }
+        return (edges.ToArray(), references.ToArray());
+    }
+
+    static WritePlan SlabEdgeWrite(Document d, SlabEdgeCreateArgs args)
+    {
+        var candidates = SlabEdgeTypes(d).Select(type => (Type: (ElementType)type, IsSlabEdge: true))
+            .Concat(new FilteredElementCollector(d).WhereElementIsElementType().Cast<ElementType>().Where(type => type is not SlabEdgeType).Select(type => (Type: type, IsSlabEdge: false))).ToArray();
+        var picked = CommandRulesSlabEdge.PickType(candidates.Select(candidate => new SlabEdgeTypeCandidate(candidate.Type.UniqueId, candidate.Type.Name, candidate.Type.FamilyName,
+            candidate.IsSlabEdge, (candidate.Type.Category?.Name ?? candidate.Type.GetType().Name) + " type")).ToArray(), args.Type);
+        var slabEdgeType = (SlabEdgeType)candidates[picked].Type;
+
+        var resolved = new List<ResolvedSlabEdge>();
+        var references = new ReferenceArray();
+        var floors = new Dictionary<string, Floor>(StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < args.Edges.Count; i++)
+        {
+            var field = "args.edges[" + i + "]";
+            var element = d.GetElement(args.Edges[i].FloorUid) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field + ".floor_uid", "no element with UniqueId " + args.Edges[i].FloorUid);
+            var floor = element as Floor;
+            var facts = floor is null
+                ? new SlabEdgeFloorFacts(element.UniqueId, element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : ""), Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>())
+                : null;
+            Reference[] edgeReferences = Array.Empty<Reference>();
+            if (floor is not null)
+            {
+                var (edges, found) = FloorTopEdges(d, floor);
+                edgeReferences = found;
+                facts = new SlabEdgeFloorFacts(floor.UniqueId, null, FloorSketch(floor), edges);
+                floors[floor.UniqueId] = floor;
+            }
+            var edge = CommandRulesSlabEdge.Pick(facts!, args.Edges[i], field);
+            resolved.Add(edge);
+            CommandRulesSlabEdge.CheckDistinct(resolved);
+            references.Append(edgeReferences[edge.Edge.Key]);
+        }
+
+        SlabEdge? created = null;
+        ObservedSlabEdge Observe(SlabEdge sweep)
+        {
+            var hosts = floors.Values.Where(floor => floor.GetDependentElements(new ElementClassFilter(typeof(SlabEdge))).Contains(sweep.Id)).Select(floor => floor.UniqueId).ToArray();
+            var box = sweep.get_BoundingBox(null);
+            return new ObservedSlabEdge(sweep.UniqueId, d.GetElement(sweep.GetTypeId())?.UniqueId, hosts, Mm(sweep.VerticalOffset), Mm(sweep.HorizontalOffset),
+                box is null ? null : Position(box.Min), box is null ? null : Position(box.Max));
+        }
+        return new WritePlan(
+            () =>
+            {
+                created = d.Create.NewSlabEdge(slabEdgeType, references) ?? throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.edges", "Revit made no slab edge along these edges");
+                if (args.VerticalOffset is { } vertical) created.VerticalOffset = U(vertical.Millimetres);
+                if (args.HorizontalOffset is { } horizontal) created.HorizontalOffset = U(horizontal.Millimetres);
+            },
+            () => created is { IsValidObject: true } sweep
+                ? CommandReadbackSlabEdge.SlabEdge(args, slabEdgeType.UniqueId, resolved, Observe(sweep))
+                : "the slab edge no longer exists",
+            () => CommandReadbackSlabEdge.SlabEdgeJson(resolved, Observe(created!)),
+            () => new[] { created!.UniqueId },
+            Array.Empty<string>);
+    }
+}

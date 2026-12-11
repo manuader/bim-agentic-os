@@ -342,10 +342,16 @@
       "id": "arch.floor.slab_edge",
       "area": "architecture",
       "revit_function": "Floor: Slab Edge",
-      "commands": [],
-      "state": "unsupported",
+      "commands": [
+        "slab_edge.create"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": []
+      "evidence": [
+        "tests/revit-commands/CatalogueSlabEdge.cs",
+        "runtimes/revit-native/CommandsExecutorSlabEdge.cs"
+      ],
+      "notes": "P9-19; one slab edge of a slab edge type (listed by query.family_symbols with category slab_edge) along one or more straight top edges of floors, each by its index in the floor's boundary or by its two plan ends, with optional vertical and horizontal profile offsets; no curved edges, no flip or angle, no editing of an existing slab edge. Contract, type and edge choice and readback unit-tested, executor compiled only; not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
       "id": "arch.floor.offset_slope",

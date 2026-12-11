@@ -95,6 +95,13 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `query.view_family_types`) for a detail view. `view_cannot_hold_callout` means the parent is a 3D view, elevation,
   drafting view, legend, sheet or template. Legends cannot be created through the API. The owner `-Catalogue` session
   tries them in its group `llamadas`.
+- **Slab edges**: `slab_edge.create {type, edges, vertical_offset_mm, horizontal_offset_mm}` (P9-19, unit-tested, executor
+  compiled only, not yet run in Revit) runs one slab edge along straight top edges of floors. Take the type from
+  `query.family_symbols {category: slab_edge}`; name each edge as `{floor_uid, index}` (edge i of the boundary given to
+  `floor.create`, from vertex i to vertex i + 1) or `{floor_uid, line: [[x, y], [x, y]]}` (its two ends in plan, within
+  1 mm, either way). `edge_not_floor_top_edge` means the element is not a floor or no straight top edge lies there
+  (the message lists the top edges); `type_not_slab_edge` means the type is another kind (a floor type, say). The
+  owner `-Catalogue` session tries it in its group `bordes`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

@@ -188,7 +188,7 @@ public static class RevitElementQueryRules
         ("specialty_equipment", "OST_SpecialityEquipment"), ("mechanical_equipment", "OST_MechanicalEquipment"),
         ("planting", "OST_Planting"), ("site", "OST_Site"), ("entourage", "OST_Entourage"),
         ("curtain_panel", "OST_CurtainWallPanels"), ("curtain_mullion", "OST_CurtainWallMullions"),
-        ("level", "OST_Levels"), ("grid", "OST_Grids"),
+        ("level", "OST_Levels"), ("grid", "OST_Grids"), ("slab_edge", "OST_EdgeSlab"),
     };
 
     // BuiltInParameter names read when query.elements names no parameter: Mark and Comments.
