@@ -234,8 +234,9 @@ Assert ((Format-CatalogueSummary $roofFails) -like '*resultado: FALLÓ en v2') "
 Assert (@($roofFails.steps | Where-Object { $_.key -eq 'v2-roof' })[0].reason -like '*transaction_failed*') 'failure reason carries the code'
 $sectionFails = (Invoke-FakeSequence @{ FailCommands = @('view.create_section') } -All).Result
 $sectionOthers = @($sectionFails.steps | Where-Object { !$_.passed -and $_.key -ne 'views-section' })
-# P9-16: the detail items drawn in that section are the only other steps that cannot pass, and they are not sent.
-Assert ((Get-Group $sectionFails 'vistas').failed -eq 1 -and (@($sectionOthers | ForEach-Object { $_.key }) -join ',') -eq 'n-text-section,n-lines-section,n-region-section,n-flat-point' -and @($sectionOthers | Where-Object { $null -ne $_.request }).Count -eq 0 -and (Format-CatalogueSummary $sectionFails) -like '*resultado: FALLÓ en vistas, detalle') "failing section: $(Get-FailedSteps $sectionFails)"
+# P9-16: the detail items drawn in that section are the only other steps that cannot pass, and they are not sent; P9-18:
+# nor is the callout of that section.
+Assert ((Get-Group $sectionFails 'vistas').failed -eq 1 -and (@($sectionOthers | ForEach-Object { $_.key }) -join ',') -eq 'n-text-section,n-lines-section,n-region-section,n-flat-point,l-callout-section' -and @($sectionOthers | Where-Object { $null -ne $_.request }).Count -eq 0 -and (Format-CatalogueSummary $sectionFails) -like '*resultado: FALLÓ en vistas, detalle, llamadas') "failing section: $(Get-FailedSteps $sectionFails)"
 $slope = (Invoke-FakeSequence @{ RoofSlopeOff = $true } -All).Result
 $slopeReason = [string]@($slope.steps | Where-Object { $_.key -eq 'v2-roof' })[0].reason
 Assert ($slope.overall.failed -eq 1 -and $slopeReason -like '*se pidió 4*se observó 0*') "readback mismatch reports requested vs observed: $slopeReason"
