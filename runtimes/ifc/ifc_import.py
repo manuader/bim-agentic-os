@@ -684,11 +684,13 @@ class Reader:
                 if min(apart, math.tau - apart) > TRIM_TOLERANCE:
                     _refuse('it has a circle whose point and parameter trims disagree')
             sides.append(found)
+        # Where both kinds are given, the kind MasterRepresentation names must be at both ends.
         both = [k for k in ('point', 'parameter') if all(k in found for found in sides)]
-        if not both:
+        master = {'CARTESIAN': 'point', 'PARAMETER': 'parameter'}.get(curve.MasterRepresentation)
+        if not both or (len(sides[0]) + len(sides[1]) > 2 and master and master not in both):
             _refuse('it has a circle trimmed by a point at one end and a parameter at the other')
-        if len(both) == 2 and curve.MasterRepresentation not in ('CARTESIAN', 'PARAMETER'):
-            _refuse(f'it has a circle trimmed both by point and by parameter at each end, with MasterRepresentation {curve.MasterRepresentation}')
+        if len(sides[0]) + len(sides[1]) > 2 and not master:
+            _refuse(f'it has a circle trimmed both by point and by parameter, with MasterRepresentation {curve.MasterRepresentation}')
         first, last = (list(found.values()) for found in sides)
         if not curve.SenseAgreement:
             first, last = last, first
