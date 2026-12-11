@@ -351,7 +351,7 @@ foreach ($m in [regex]::Matches($coreSource, 'new RevitCommandSpec\(\s*(?:"(?<na
 }
 Assert ($catalogue.Count -ge 60 -and $catalogue.Contains('wall.create') -and $catalogue.Contains('element.mirror') -and $catalogue.Contains('document.save_copy') -and $catalogue.Contains('roof.create_extrusion')) "catalogue command names parsed from core/Bim.Core: $($catalogue.Count)"
 $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
+foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
 $clientSide = Get-CoreList 'RevitCommandCodes' 'ClientSide'
 $copyReasons = Get-CoreList 'RevitSaveCopyGuard' 'Reasons'
 $saveAsReasons = Get-CoreList 'RevitSaveAsGuard' 'Reasons'
@@ -392,7 +392,7 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,col-no-top,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
@@ -821,12 +821,12 @@ Assert ((Get-StepField $full 'col-no-top' 'request') -eq $null -or [string](Get-
 # The two columns ask different offsets and rotations (one of them negative), so a readback that repeats a constant cannot pass.
 Assert ([double](Get-RequestValue $full 'col-place' 'args.rotation_deg') -ne [double](Get-RequestValue $full 'col-turned' 'args.rotation_deg') -and [double](Get-RequestValue $full 'col-turned' 'args.rotation_deg') -lt 0 -and [double](Get-RequestValue $full 'col-place' 'args.offset_mm') -ne 0 -and [double](Get-RequestValue $full 'col-place' 'args.top_offset_mm') -ne 0) 'P9-17: the columns ask distinct, non-zero offsets and a negative rotation'
 Assert ([string](Get-RequestValue $full 'col-structural-as-arch' 'args.symbol') -eq [string]$full.picked['column_structural'] -and [string](Get-RequestValue $full 'col-arch-as-structural' 'args.type') -eq [string]$full.picked['arch_column'] -and [string]$full.picked['arch_column'] -ne [string]$full.picked['column_structural']) 'P9-17: each crossed request names the type of the other category'
-# One wrong effect per check.
+# One wrong effect per check (a failed col-place leaves its replay without the column to compare).
 foreach ($case in @(
-        @{ Fault = 'ColumnRotationIgnored'; Steps = 'col-place,col-turned'; First = 'col-place'; Reason = '*rotaci*30*se observ* 0*' },
-        @{ Fault = 'ColumnOffsetsIgnored'; Steps = 'col-place'; First = 'col-place'; Reason = '*desfase base*150*' },
-        @{ Fault = 'ColumnTopIgnored'; Steps = 'col-place,col-turned'; First = 'col-turned'; Reason = '*nivel superior*' },
-        @{ Fault = 'ColumnCategoryOff'; Steps = 'col-place,col-turned'; First = 'col-place'; Reason = '*OST_StructuralColumns*' },
+        @{ Fault = 'ColumnRotationIgnored'; Steps = 'col-place,col-place-retry,col-turned'; First = 'col-place'; Reason = '*rotaci*30*se observ* 0*' },
+        @{ Fault = 'ColumnOffsetsIgnored'; Steps = 'col-place,col-place-retry'; First = 'col-place'; Reason = '*desfase base*150*' },
+        @{ Fault = 'ColumnTopIgnored'; Steps = 'col-place,col-place-retry,col-turned'; First = 'col-turned'; Reason = '*nivel superior*' },
+        @{ Fault = 'ColumnCategoryOff'; Steps = 'col-place,col-place-retry,col-turned'; First = 'col-place'; Reason = '*OST_StructuralColumns*' },
         @{ Fault = 'ColumnCategoryUnchecked'; Steps = 'col-structural-as-arch,col-arch-as-structural'; First = 'col-structural-as-arch'; Reason = '*succeeded*' })) {
     $p917Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
     $p917Failed = (@($p917Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
