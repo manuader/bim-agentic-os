@@ -16,8 +16,8 @@ IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces i
 a wall whose solid is exactly that box already cut by all the openings (IfcOpeningElement) of the wall.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall. What
 sticks out past the base, the top or an end of the wall is clipped, if the other openings of the wall take nothing from
-what is left: those that are no box count with an outer bounding box. One with only a Reference shape is read when the
-wall's Body is already cut by it.
+what is left: those that are no box count with an outer bounding box, a trimmed circle with its arc. One with only a
+Reference shape is read when the wall's Body is already cut by it.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
@@ -72,6 +72,10 @@ MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
 # flatter arc, or of one with two points close together, is not exact enough.
 MAX_EXTENT_PARTS = 8192
 MAX_ARC_RADIUS = 100
+# A trim point of a circle may lie this share of its radius off it, and a point and a parameter given for the same end
+# of a trimmed circle may differ by this many radians; the arc is then read from both, the wider way. Trims of a
+# circle closer than this give the whole circle.
+TRIM_TOLERANCE = 1e-3
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
 DECIMALS = 9
@@ -185,6 +189,7 @@ class Reader:
         self.notes = []  # (reason, detail) approximations recorded while reading the current element
         self.too_long = set()  # (entity id, attribute) of mesh lists over their limit, not to convert them again
         self.divisor, self.factor = _length_unit(f)
+        self.radians = _angle_unit(f)  # per plane angle unit, None when not read
 
     def m(self, value):
         value = float(value)
@@ -477,8 +482,8 @@ class Reader:
 
     def extent(self, opening, lines):
         """(lowest, highest) value of each of `lines`, (world direction, offset) pairs, over the solid of an opening of
-        any shape. Never less than the solid, and more where that is simpler: what a boolean takes away and how a circle
-        or an ellipse is trimmed are not read. Refused (UNSUPPORTED_REPRESENTATION, or what unreadable data raises) when
+        any shape. Never less than the solid, and more where that is simpler: what a boolean takes away and how an ellipse
+        is trimmed are not read. Refused (UNSUPPORTED_REPRESENTATION, or what unreadable data raises) when
         any part of the solid is not surely bounded."""
         bodies = self._bodies(opening, True)
         if len(bodies) != 1:
@@ -619,14 +624,17 @@ class Reader:
         elif kind == 'IfcTrimmedCurve':
             trims = [trim for side in (curve.Trim1, curve.Trim2) for trim in side]
             points = [trim for trim in trims if trim.is_a('IfcCartesianPoint')]
-            if curve.BasisCurve.is_a() in ('IfcCircle', 'IfcEllipse'):  # whole, whatever the angle unit and the sense
+            if curve.BasisCurve.is_a() == 'IfcCircle':
+                yield from self._trimmed_circle(curve, frame, spend)
+            elif curve.BasisCurve.is_a() == 'IfcEllipse':  # whole, whatever the trims
                 yield from self._outline(curve.BasisCurve, frame, depth + 1, spend)
             elif curve.BasisCurve.is_a() != 'IfcLine':
                 _refuse(f'it has a trimmed {curve.BasisCurve.is_a()}, which is not bounded')
-            elif len(points) != 2 or not all(any(trim.is_a('IfcCartesianPoint') for trim in side) for side in (curve.Trim1, curve.Trim2)) or (len(trims) > 2 and curve.MasterRepresentation != 'CARTESIAN'):
-                _refuse('it has a line that is not trimmed by two points')
-            for p in points:
-                yield vertex(self.point(p))
+            else:
+                if len(points) != 2 or not all(any(trim.is_a('IfcCartesianPoint') for trim in side) for side in (curve.Trim1, curve.Trim2)) or (len(trims) > 2 and curve.MasterRepresentation != 'CARTESIAN'):
+                    _refuse('it has a line that is not trimmed by two points')
+                for p in points:
+                    yield vertex(self.point(p))
         elif kind == 'IfcCompositeCurve':
             segments = self._listed(curve, 'Segments')
             spend(len(segments))
@@ -636,6 +644,65 @@ class Reader:
                 yield from self._outline(segment.ParentCurve, frame, depth + 1, spend)
         else:
             _refuse(f'it has an {kind}, which is not bounded')
+
+    def _trimmed_circle(self, curve, frame, spend):
+        """The pieces of `_outline` for an IfcTrimmedCurve on an IfcCircle: its arc, crown included, between its trims.
+        A trim is a point on the circle or a parameter, an angle in the project plane angle unit from the x axis of the
+        circle; SenseAgreement FALSE draws the arc clockwise from Trim1 to Trim2. Trims that meet give the whole circle.
+        Refused when the trims can be read more than one way, so that no reading draws more than the bound."""
+        circle = curve.BasisCurve
+        radius = self._sizes(circle, ('Radius',))[0]
+        own = self.axis_placement(circle.Position)
+        placed = _compose(frame, own)
+        if curve.SenseAgreement not in (True, False):
+            _refuse(f'it has a trimmed circle whose SenseAgreement is {curve.SenseAgreement}')
+        sides, pieces = [], []
+        for side in (curve.Trim1, curve.Trim2):
+            side = list(side or ())
+            spend(len(side))
+            points = [t for t in side if t.is_a('IfcCartesianPoint')]
+            values = [t for t in side if t.is_a('IfcParameterValue')]
+            if not side or len(points) > 1 or len(values) > 1 or len(points) + len(values) != len(side):
+                _refuse(f'it has a circle trimmed by {len(side)} entries at one end ({len(points)} points, {len(values)} parameters)')
+            found = {}
+            for p in points:
+                p = self.point(p)
+                d = [p[i] - own[3][i] for i in range(3)]
+                x, y, z = (_dot(d, axis) for axis in own[:3])
+                if abs(z) > TRIM_TOLERANCE * radius or abs(math.hypot(x, y) - radius) > TRIM_TOLERANCE * radius:
+                    _refuse('it has a trim point off its circle')
+                found['point'] = math.atan2(y, x)
+                pieces.append((frame, p, (0.0, 0.0), None))  # the point itself, too
+            for value in values:
+                if self.radians is None:
+                    _refuse('it has a circle trimmed by a parameter and no plane angle unit that is read (exactly one, radians or a conversion of them)')
+                found['parameter'] = float(value.wrappedValue) * self.radians
+                if not math.isfinite(found['parameter']):
+                    _refuse('it has a trim parameter that is not finite')
+            if len(found) == 2:
+                apart = (found['point'] - found['parameter']) % math.tau
+                if min(apart, math.tau - apart) > TRIM_TOLERANCE:
+                    _refuse('it has a circle whose point and parameter trims disagree')
+            sides.append(found)
+        both = [k for k in ('point', 'parameter') if all(k in found for found in sides)]
+        if not both:
+            _refuse('it has a circle trimmed by a point at one end and a parameter at the other')
+        if len(both) == 2 and curve.MasterRepresentation not in ('CARTESIAN', 'PARAMETER'):
+            _refuse(f'it has a circle trimmed both by point and by parameter at each end, with MasterRepresentation {curve.MasterRepresentation}')
+        first, last = (list(found.values()) for found in sides)
+        if not curve.SenseAgreement:
+            first, last = last, first
+        # Anticlockwise from first to last; where a point and a parameter are given for an end, the wider of the two.
+        start, sweep = max(((a, (b - a) % math.tau) for a in first for b in last), key=lambda arc: arc[1])
+        if sweep > math.tau - TRIM_TOLERANCE or min((b - a) % math.tau for a in first for b in last) < TRIM_TOLERANCE:  # they meet
+            pieces.append((placed, IDENTITY[3], (radius, radius), None))
+        else:
+            ends = [(radius * math.cos(t), radius * math.sin(t), 0.0) for t in (start, start + sweep)]
+            middle = start + sweep / 2
+            pieces += [(placed, end, (0.0, 0.0), None) for end in ends]
+            pieces.append((placed, IDENTITY[3], (radius, radius), (ends[0], (math.cos(middle), math.sin(middle)))))
+        spend(len(pieces))
+        yield from pieces
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
@@ -1015,6 +1082,29 @@ def _length_unit(f):
                 and type(value) in (int, float) and math.isfinite(value) and value > 0):
             return None, float(value) / SI_PREFIX[component.Prefix]
     raise IfcAdapterError('ifc_units_unsupported', f'length unit {unit.is_a()} {getattr(unit, "Prefix", None)} {getattr(unit, "Name", None)} is not read')
+
+
+def _angle_unit(f):
+    """Radians in the plane angle unit of the project: one IfcSIUnit RADIAN, with a prefix of SI_PREFIX, or one
+    IfcConversionBasedUnit of it (the degree). None for anything else, no such unit or several."""
+    try:
+        projects = f.by_type('IfcProject')
+        assignment = projects[0].UnitsInContext if projects else None
+        units = [u for u in (getattr(assignment, 'Units', None) or ()) if getattr(u, 'UnitType', None) == 'PLANEANGLEUNIT']
+        if len(units) != 1:
+            return None
+        unit, value = units[0], 1.0
+        if unit.is_a('IfcConversionBasedUnit'):
+            factor = unit.ConversionFactor
+            value = getattr(getattr(factor, 'ValueComponent', None), 'wrappedValue', None)
+            unit = getattr(factor, 'UnitComponent', None)
+            if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+                return None
+        if unit is not None and unit.is_a('IfcSIUnit') and unit.Name == 'RADIAN' and unit.Prefix in SI_PREFIX:
+            return float(value) / SI_PREFIX[unit.Prefix]
+    except (AttributeError, TypeError, ValueError, RuntimeError):
+        pass
+    return None
 
 
 def _snap(value):

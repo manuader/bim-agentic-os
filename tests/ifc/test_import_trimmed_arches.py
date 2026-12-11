@@ -181,14 +181,15 @@ class TrimmedArches(Annotated):
     def test_the_crown_of_a_trimmed_arc_still_reaches_the_window(self):
         m = self.model('IFC4', 1000)
         angle_unit(m, 'degree')
-        # Over s 1.1 to 2.1 with its ends at h 1.2 and its crown at h 2.2: the window is left with h 2 to 3.
-        c, r = (0.5, 0), 0.5
+        # Over s 1.1 to 2.1 with its ends at h 1.7 and its crown at h 2.2: the window is left with h 2 to 3.
+        c, r, ends = (0.5, 0.5), 0.5, ((1, 0.5), (0, 0.5))
         made = {
-            'points': arc(m, c, r, (1, 0), (0, 0)),
+            'points': arc(m, c, r, *ends),
             'parameters': arc(m, c, r, 0, 180, master='PARAMETER'),
             'parameters against the sense': arc(m, c, r, 180, 0, False, master='PARAMETER'),
         }
-        windows = {name: self.beside(m, [across(m, m.polygon(segment_of(m, curve, (1, 0), (0, 0))), 1.1, 1.2)], 'above the top') for name, curve in made.items()}
+        outline = m.polyline([(0, 0.5), (0, 0), (1, 0), (1, 0.5)], closed=False)
+        windows = {name: self.beside(m, [across(m, m.polygon(composite(m, outline, curve)), 1.1, 1.2)], 'above the top') for name, curve in made.items()}
         report, outcome = self.read(m)
         self.assertOutcomes(dict.fromkeys(made, OUTSIDE), {name: outcome(window) for name, window in windows.items()})
         self.assertTrue(all('the box around it reaches' in self.details(report)[window.GlobalId] for window in windows.values()))

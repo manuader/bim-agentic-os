@@ -186,11 +186,19 @@ A wall may have openings that are no box square to it (arched, round, L-shaped, 
 | Rectangle (also rounded or hollow), circle (also hollow) and ellipse profiles | exactly; a rounded rectangle as if its corners were square |
 | `IfcArbitraryClosedProfileDef`, also `WithVoids` | its outer curve |
 | `IfcPolyline`, `IfcIndexedPolyCurve` with `IfcLineIndex` and `IfcArcIndex` | exactly, arcs with their crown |
-| `IfcCompositeCurve`, `IfcTrimmedCurve` | all the segments; a trimmed circle or ellipse counts whole, so a low arch takes the box of its full circle; a line only between two points |
+| `IfcCompositeCurve`, `IfcTrimmedCurve` | all the segments; a trimmed circle by its arc, crown included (P8-17 below); a trimmed ellipse counts whole; a line only between two points |
 
 The extent is not known, and every clipped opening of the wall is refused, with anything else: revolved, swept, tapered, CSG and advanced Brep solids, half-spaces, splines, other profiles, scaled maps or maps with an origin, no Body or several, an arc whose radius is more than 100 times the shortest side of its three points (too flat to find its circle), unreadable data, or more than 8192 parts (items, outline points and segments, and the whole point list of an `IfcIndexedPolyCurve` each time it is used; a mesh counts as 1024) or 16 levels. Each opening is read once per wall.
 
 `tests/ifc/test_import_arched_openings.py` builds the fixtures with IfcOpenShell (IFC4 in m and mm, IFC2X3 in mm), and the geometry kernel confirms that each supported form lies in the box it is expected to have; no file exported by Revit or ArchiCAD has been tested.
+
+### Segmental arches written as trimmed circles (P8-17)
+
+An `IfcTrimmedCurve` on an `IfcCircle`, alone or as a segment of an `IfcCompositeCurve` (either `SameSense`), now gives the box of its arc, crown included, instead of the box of its whole circle, so a low arch clear of a clipped door or window no longer refuses it. Each end is trimmed by an `IfcCartesianPoint` on the circle (up to 0.1% of the radius off it, and the point itself also counts) or by an `IfcParameterValue`, an angle from the x axis of the circle in the plane angle unit of the project; `SenseAgreement` FALSE draws the arc clockwise from `Trim1` to `Trim2`. Ends that meet, within 0.001 radians, give the whole circle. Where both a point and a parameter are given for an end, they must agree within 0.001 radians and the arc is read the wider way. A trimmed ellipse still counts whole.
+
+The plane angle unit is read only when the project has exactly one: `IfcSIUnit` RADIAN (with a prefix of milli to deci) or an `IfcConversionBasedUnit` of it, such as the degree. Trims that can be read more than one way leave the extent not known, so a clipped door or window of the wall stays `opening_outside_host` with the cause: a parameter without such a unit, a point at one end and a parameter at the other, a point and a parameter at both ends with `MasterRepresentation` UNSPECIFIED, a point and a parameter that disagree, a point off the circle or out of its plane, and an end with no trim or with more than one point or parameter.
+
+`tests/ifc/test_import_trimmed_arches.py` builds the fixtures with IfcOpenShell (IFC4 in m and mm, IFC2X3 in m and mm, degrees and radians) and checks that each box is the exact box of the arc and holds the solid the geometry kernel makes of it; no file exported by Revit or ArchiCAD has been tested.
 
 ## Schema validation of exported IFC (P8-08)
 
