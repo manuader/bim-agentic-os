@@ -2088,7 +2088,8 @@ $script:CatalogueColumnPoints = @(@(120000, 0), @(123000, 0), @(126000, 0))
 function Select-CatalogueColumnSymbol($Response) {
     $readback = Get-CatalogueMember $Response 'readback'
     if ((Get-CatalogueMember $readback 'category') -ne 'column') { throw 'la consulta de tipos de columna respondió para otra categoría' }
-    $rows = @(Get-CatalogueList $readback 'family_symbols' | Where-Object { [string](Get-CatalogueMember $_ 'placement_type') -in @('TwoLevelsBased', 'OneLevelBased') })
+    $all = Get-CatalogueList $readback 'family_symbols'
+    $rows = @($all | Where-Object { [string](Get-CatalogueMember $_ 'placement_type') -in @('TwoLevelsBased', 'OneLevelBased') })
     if (!$rows.Count) { throw (New-CatalogueBlocked 'un tipo de columna arquitectónica cargado (categoría Pilares/Columns, colocado por niveles)') }
     return [string](Get-CatalogueMember $rows[0] 'unique_id')
 }
