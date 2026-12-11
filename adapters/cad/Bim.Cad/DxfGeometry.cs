@@ -97,16 +97,21 @@ public static class DxfGeometry
     // are found at t0 = atan2(2 a.b, |a|^2 - |b|^2) / 2, where |a cos t + b sin t| is largest; the parameters shift by
     // -t0, and when b points clockwise of a (a mirror) the sense is turned, so the span runs from t0 - end to t0 - start.
     // Null when the result is not finite or has no length (an overflow). full keeps the full ellipse (both parameters 0).
+    // The axes are found on a and b divided by their largest component, so squares do not overflow before the result does.
     internal static DxfEllipse? Ellipse(DxfProvenance provenance, Point2 center, Point2 a, Point2 b, double start, double end, bool full)
     {
+        var size = Math.Max(Math.Max(Math.Abs(a.X), Math.Abs(a.Y)), Math.Max(Math.Abs(b.X), Math.Abs(b.Y)));
+        if (!(size > 0) || !double.IsFinite(size) || !double.IsFinite(center.X) || !double.IsFinite(center.Y)) return null;
+        a *= 1 / size;
+        b *= 1 / size;
         var t0 = 0.5 * Math.Atan2(2 * (a.X * b.X + a.Y * b.Y), (a.X * a.X + a.Y * a.Y) - (b.X * b.X + b.Y * b.Y));
         double cos = Math.Cos(t0), sin = Math.Sin(t0);
-        var major = a * cos + b * sin;
+        var unitMajor = a * cos + b * sin;
         var minor = b * cos - a * sin;
-        var length = major.Length;
-        var ratio = minor.Length / length;
-        if (!(length > 0) || !double.IsFinite(length) || !(ratio > 0) || !double.IsFinite(ratio) || !double.IsFinite(center.X) || !double.IsFinite(center.Y)) return null;
-        var turned = major.X * minor.Y - major.Y * minor.X < 0;
+        var ratio = minor.Length / unitMajor.Length;
+        var major = unitMajor * size;
+        if (!(ratio > 0) || !double.IsFinite(ratio) || !double.IsFinite(major.X) || !double.IsFinite(major.Y) || !(major.Length > 0)) return null;
+        var turned = unitMajor.X * minor.Y - unitMajor.Y * minor.X < 0;
         var (from, to) = turned ? (t0 - end, t0 - start) : (start - t0, end - t0);
         return Normalised(provenance, center, major, Math.Min(ratio, 1), from, to, full);
     }

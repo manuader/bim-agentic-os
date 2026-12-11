@@ -670,13 +670,10 @@ public static class DxfReader
                 state.Warn("ellipse-ratio-invalid", r.Line, "ELLIPSE axis ratio (group 40) " + ratio.ToString("R", CultureInfo.InvariantCulture) + " is outside (0, 1]; entity skipped");
                 return null;
             }
-            var length = Math.Sqrt(axis.X * axis.X + axis.Y * axis.Y + axis.Z * axis.Z);
-            if (!double.IsFinite(length))
-            {
-                state.Warn("ellipse-non-finite", r.Line, "ELLIPSE major axis length is not a finite number; entity skipped");
-                return null;
-            }
-            if (!(length > 0)) return Invalid(r, state, "ELLIPSE major axis has no length");
+            // The length divided by the largest component first, so a finite axis of any size has a finite length.
+            var largest = Math.Max(Math.Abs(axis.X), Math.Max(Math.Abs(axis.Y), Math.Abs(axis.Z)));
+            if (!(largest > 0)) return Invalid(r, state, "ELLIPSE major axis has no length");
+            var length = largest * Math.Sqrt(Math.Pow(axis.X / largest, 2) + Math.Pow(axis.Y / largest, 2) + Math.Pow(axis.Z / largest, 2));
             if (!frame.IsHorizontal) return NotPlanar(p, state, frame);
             var n = frame.Normal;
             if (Math.Abs(axis.X * n.X + axis.Y * n.Y + axis.Z * n.Z) > OcsFrame.Tolerance * length)
