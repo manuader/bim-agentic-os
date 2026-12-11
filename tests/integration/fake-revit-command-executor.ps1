@@ -47,6 +47,11 @@
 # every crop 10 mm, CalloutNotProjected leaves section corners where they were asked, CalloutParentOff reads another parent
 # name, CalloutDetailAsSection reports a detail callout as a section, CalloutParentUnchecked makes a callout of a 3D view,
 # NoDetailTypes lists no Detail view family type;
+# P9-19: query.family_symbols slab_edge (two slab edge types) and slab_edge.create (an edge by its index in the floor's
+# outline or by its two plan ends either way, read back on the floor's top at its level, as the floor runs);
+# SlabEdgeIndexShifted takes index i as edge i + 1, SlabEdgeOffsetIgnored reads both profile offsets as 0,
+# SlabEdgeHostOff reads no host floor, SlabEdgeTypeOff reads the other slab edge type, SlabEdgeUnchecked makes a slab
+# edge along any line on any element, NoSlabEdgeTypes lists no slab edge type;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -364,6 +369,12 @@ function Get-FakeColumnSymbols($State) {
         [ordered]@{ family = 'M_Rectangular Column'; type = '457 x 610mm'; reference = 'M_Rectangular Column: 457 x 610mm'; unique_id = (New-FakeUniqueId $State); active = $false; wall_hosted = $false; placement_type = 'TwoLevelsBased' }
         [ordered]@{ family = 'M_Round Column'; type = '450mm'; reference = 'M_Round Column: 450mm'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false; placement_type = 'TwoLevelsBased' } })
 }
+function Get-FakeSlabEdgeTypes($State) {
+    if ($State.Faults.ContainsKey('NoSlabEdgeTypes')) { return , @() }
+    return , (Get-FakeCached $State 'symbols:slab_edge' {
+        [ordered]@{ family = 'Slab Edge'; type = 'Thickened 300'; reference = 'Slab Edge: Thickened 300'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false }
+        [ordered]@{ family = 'Slab Edge'; type = 'Rectangular'; reference = 'Slab Edge: Rectangular'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false } })
+}
 # Only types a query already listed (no UniqueId is drawn here, so the ids of every other element stay as before).
 function Get-FakeListedColumns($State) { if ($State.Cache.ContainsKey('symbols:column')) { return , @($State.Cache['symbols:column']) }; return , @() }
 function Get-FakeStructuralColumns($State) { if ($State.Cache.ContainsKey('structural:column')) { return , @($State.Cache['structural:column']) }; return , @() }
@@ -416,6 +427,20 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
         'view.export_pdf' {
             $references = @($Arguments.views | ForEach-Object { [string]$_ })
             for ($i = 1; $i -lt $references.Count; $i++) { if (@($references[0..($i - 1)]) -ccontains $references[$i]) { return New-FakeFailure 'args_invalid' "args.views[$i]" "$($references[$i]) is listed twice" } }
+        }
+        'slab_edge.create' {
+            # RevitSlabEdgeRules.CheckDistinct, as the CLI checks it: the same floor and index, or the same two ends either way.
+            $edges = @($Arguments.edges)
+            for ($j = 1; $j -lt $edges.Count; $j++) {
+                for ($i = 0; $i -lt $j; $i++) {
+                    if ([string]$edges[$i].floor_uid -ne [string]$edges[$j].floor_uid) { continue }
+                    $iIndex = Get-FakeArg $edges[$i] 'index'; $jIndex = Get-FakeArg $edges[$j] 'index'
+                    $same = if ($null -ne $iIndex -and $null -ne $jIndex) { [int]$iIndex -eq [int]$jIndex }
+                    elseif ($null -eq $iIndex -and $null -eq $jIndex) { $a0 = @($edges[$i].line); $b0 = @($edges[$j].line); ((ConvertTo-Json $a0 -Compress) -eq (ConvertTo-Json $b0 -Compress)) -or ((ConvertTo-Json $a0 -Compress) -eq (ConvertTo-Json @($b0[1], $b0[0]) -Compress)) }
+                    else { $false }
+                    if ($same) { return New-FakeFailure 'args_invalid' "args.edges[$j]" "the same floor edge as args.edges[$i]; name each edge once" }
+                }
+            }
         }
         'view.create_callout' {
             # RevitCalloutRules.CheckRectangle for [x, y] corners, as the CLI checks them.
@@ -612,6 +637,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
         'query.family_symbols' {
             $category = [string]$a.category
             if ($category -eq 'column') { [ordered]@{ category = $category; family_symbols = (Get-FakeColumnSymbols $State) } }
+            elseif ($category -eq 'slab_edge') { [ordered]@{ category = $category; family_symbols = (Get-FakeSlabEdgeTypes $State) } }
             else { [ordered]@{ category = $category; family_symbols = (Get-FakeCached $State "symbols:$category" {
                 [ordered]@{ family = 'A Face Based'; type = 'Default'; reference = 'A Face Based: Default'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false }
                 [ordered]@{ family = "M_$category"; type = 'Standard'; reference = "M_${category}: Standard"; unique_id = (New-FakeUniqueId $State); active = $false; wall_hosted = $true } }) } }
@@ -902,6 +928,69 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             if ($State.Faults.ContainsKey('CalloutDetailAsSection') -and $viewType -eq 'Detail') { $viewType = 'Section' }
             $parentName = if ($State.Faults.ContainsKey('CalloutParentOff')) { 'Otra vista' } else { [string]$parent['Title'] }
             [ordered]@{ view = [ordered]@{ unique_id = $uid; name = $name; view_type = $viewType; type_unique_id = $type; scale = $scale; view_template_unique_id = $null; level_unique_id = $(if ($viewType -in 'FloorPlan', 'CeilingPlan') { $parent['ViewLevel'] } else { $null }); parent_view_unique_id = $parent.UniqueId; parent_view_name = $parentName; crop_box_active = $true; crop_min = $low; crop_max = $high } }
+        }
+        # --- P9-19 slab edges: a listed slab edge type by UniqueId or Family: Type; a floor type by UniqueId is refused as such. ---
+        'slab_edge.create' {
+            $types = @(if ($State.Cache.ContainsKey('symbols:slab_edge')) { $State.Cache['symbols:slab_edge'] })
+            $reference = [string]$a.type
+            $typeRow = @($types | Where-Object { $_.unique_id -eq $reference -or $_.reference -ceq $reference -or $_.type -ceq $reference })
+            if (!$typeRow.Count) {
+                $floorTypes = @(if ($State.Cache.ContainsKey('floor_types')) { $State.Cache['floor_types'] })
+                if (@($floorTypes | Where-Object { $_.unique_id -eq $reference }).Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'type_not_slab_edge' 'args.type' "'$reference' is a Floors type, not a slab edge type; pick one from revit_query_family_symbols with category slab_edge") }
+                return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no slab edge type named $reference")
+            }
+            $edges = @($a.edges)
+            $read = [Collections.Generic.List[object]]::new()
+            $floors = [Collections.Generic.List[string]]::new()
+            for ($i = 0; $i -lt $edges.Count; $i++) {
+                $item = $edges[$i]; $field = "args.edges[$i]"
+                $uid = [string]$item.floor_uid
+                if (!$State.Elements.ContainsKey($uid)) { return ConvertTo-FakeResponseJson (New-FakeMissing "$field.floor_uid" $uid) }
+                $element = $State.Elements[$uid]
+                $index = Get-FakeArg $item 'index'
+                if ($element.Category -ne 'floor') {
+                    if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.floor_uid" "the element is a $(if ($element.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$element.Category }), not a floor; a slab edge runs along the top edges of floors") }
+                    $read.Add([ordered]@{ floor_unique_id = $uid; index = $index; start = @(0.0, 0.0, 0.0); end = @(1000.0, 0.0, 0.0) })
+                    if (!$floors.Contains($uid)) { $floors.Add($uid) }
+                    continue
+                }
+                $outline = @($element['Outline']); $n = $outline.Count
+                $z = Get-FakeLevelElevation $State $element['Level']
+                $found = $null
+                if ($null -ne $index) {
+                    $k = [int]$index
+                    if ($State.Faults.ContainsKey('SlabEdgeIndexShifted')) { $k = ($k + 1) % $n }
+                    if ([int]$index -ge $n) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.index" "the floor's boundary has $n edges (index 0 to $($n - 1))") }
+                    $found = $k
+                }
+                else {
+                    $p = @($item.line)
+                    for ($k = 0; $k -lt $n; $k++) {
+                        $s0 = $outline[$k]; $e0 = $outline[($k + 1) % $n]
+                        $near = { param($u, $v) [Math]::Abs([double]$u[0] - [double]$v[0]) -le 1 -and [Math]::Abs([double]$u[1] - [double]$v[1]) -le 1 }
+                        if (((& $near $p[0] $s0) -and (& $near $p[1] $e0)) -or ((& $near $p[0] $e0) -and (& $near $p[1] $s0))) { $found = $k; break }
+                    }
+                    if ($null -eq $found) {
+                        if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.line" "no straight top edge of the floor runs from ($($p[0][0]), $($p[0][1])) to ($($p[1][0]), $($p[1][1])) in plan (within 1 mm, either way)") }
+                        $read.Add([ordered]@{ floor_unique_id = $uid; index = $null; start = @([double]$p[0][0], [double]$p[0][1], $z); end = @([double]$p[1][0], [double]$p[1][1], $z) })
+                        if (!$floors.Contains($uid)) { $floors.Add($uid) }
+                        continue
+                    }
+                }
+                $s0 = $outline[$found]; $e0 = $outline[($found + 1) % $n]
+                foreach ($earlier in $read) { if ($earlier.floor_unique_id -eq $uid -and $earlier.index -eq $found) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' $field "the same top edge as an earlier edge; name each edge once") } }
+                $read.Add([ordered]@{ floor_unique_id = $uid; index = $found; start = @([double]$s0[0], [double]$s0[1], $z); end = @([double]$e0[0], [double]$e0[1], $z) })
+                if (!$floors.Contains($uid)) { $floors.Add($uid) }
+            }
+            $typeUid = $typeRow[0].unique_id
+            if ($State.Faults.ContainsKey('SlabEdgeTypeOff')) { $typeUid = @($types | Where-Object { $_.unique_id -ne $typeRow[0].unique_id })[0].unique_id }
+            $vertical = Get-FakeArg $a 'vertical_offset_mm'; $horizontal = Get-FakeArg $a 'horizontal_offset_mm'
+            if ($null -eq $vertical -or $State.Faults.ContainsKey('SlabEdgeOffsetIgnored')) { $vertical = 0 }
+            if ($null -eq $horizontal -or $State.Faults.ContainsKey('SlabEdgeOffsetIgnored')) { $horizontal = 0 }
+            $hosts = if ($State.Faults.ContainsKey('SlabEdgeHostOff')) { @() } else { @($floors) }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            Add-FakeElement $State $uid 'slab_edge' @{ Type = $typeUid }
+            [ordered]@{ slab_edge = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_floor_unique_ids = $hosts; vertical_offset_mm = $vertical; horizontal_offset_mm = $horizontal; edges = @($read); box_min = $null; box_max = $null } }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
         { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {

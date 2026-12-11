@@ -91,7 +91,7 @@ static class CatalogueCalloutChecks
         Check(RevitCommandCatalogue.Find(Callout)!.ArgsSchemaJson.Contains("[x, y, z] for a section", StringComparison.Ordinal), "view.create_callout says how its corners map to each parent");
         var all = RevitCommandCatalogue.All.ToList();
         var detailAt = all.FindIndex(spec => spec.Name == "filled_region.create");
-        Check(detailAt >= 0 && all.Skip(detailAt + 1).SequenceEqual(RevitCommandCatalogue.Callouts.Concat(RevitCommandCatalogue.Batch)), "All lists the drafting and callout commands after the detail item commands (P9-16), before command.batch");
+        Check(detailAt >= 0 && all.Skip(detailAt + 1).SequenceEqual(RevitCommandCatalogue.Callouts.Concat(RevitCommandCatalogue.SlabEdges).Concat(RevitCommandCatalogue.Batch)), "All lists the drafting and callout commands after the detail item commands (P9-16), then slab_edge.create (P9-19), before command.batch");
         Check(RevitCalloutCodes.ParentNotCalloutCapable == "view_cannot_hold_callout" && !RevitCommandCodes.ClientSide.Contains(RevitCalloutCodes.ParentNotCalloutCapable) && !RevitCommandCodes.ExecutorReserved.Contains(RevitCalloutCodes.ParentNotCalloutCapable)
             && RevitCalloutCodes.ParentNotCalloutCapable != RevitDetailItemCodes.ViewNotDetailCapable, "a parent without callouts has a code of its own, never answered by the client");
     }

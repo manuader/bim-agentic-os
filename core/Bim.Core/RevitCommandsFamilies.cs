@@ -39,6 +39,8 @@ public static class RevitFamilyRules
         "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage",
     };
 
+    public const string SlabEdge = "slab_edge";
+
     // family_instance.place categories: model families placed free on a level, without a host. Planting (RPC trees
     // and shrubs), site and entourage stand on terrain through offset_mm: the caller gives the terrain height above
     // the level (no toposolid host). P9-17: column (architectural columns, OST_Columns) also takes a top level.

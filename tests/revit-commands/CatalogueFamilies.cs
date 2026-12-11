@@ -24,7 +24,7 @@ static class CatalogueFamiliesChecks
     const string TimberColumn = Library + @"\English\Structural Columns\Wood\M_Timber-Column.rfa";
     const string RepoStove = @"C:\Repo\.bim\families\Focus Gyrofocus.rfa";
     static readonly string[] FamilyCommands = { "family.load", "family_instance.place" };
-    static readonly string[] SymbolCategories = { "door", "window", "column", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage" };
+    static readonly string[] SymbolCategories = { "door", "window", "column", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage", "slab_edge" };
     static readonly string[] Placeable = { "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage", "column" };
     const string TopLevelUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-00000138";
 

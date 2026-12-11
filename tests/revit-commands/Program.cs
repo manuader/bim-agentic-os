@@ -449,6 +449,8 @@ try
     CatalogueDetailItemsChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- view.create_drafting and view.create_callout (P9-18) ----
     CatalogueCalloutChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- slab_edge.create and the slab edge types of query.family_symbols (P9-19) ----
+    CatalogueSlabEdgeChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();

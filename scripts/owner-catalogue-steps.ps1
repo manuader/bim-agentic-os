@@ -2217,6 +2217,90 @@ function Get-CatalogueCalloutSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-19: slab edges along the top edges of a floor of this group at x = 130000, clear of every other group: the bay
+# (130000,0) (134000,0) (134000,3000) (130000,3000), whose top face is at its level. The first slab edge takes edge 0
+# by its index with a vertical offset, the second the east and north edges picked by their ends (asked the other way
+# round) with a horizontal offset, so a readback that repeats the request, a fixed edge or a fixed offset cannot pass
+# both. The diagonal, a wall and a floor type are refused by the add-in; an edge named twice by the CLI. ---
+$script:CatalogueSlabEdgeX = 130000
+$script:CatalogueSlabEdgeToleranceMm = 0.5
+
+# The first slab edge type of a query.family_symbols reply for category slab_edge.
+function Select-CatalogueSlabEdgeType($Response) {
+    $readback = Get-CatalogueMember $Response 'readback'
+    if ((Get-CatalogueMember $readback 'category') -ne 'slab_edge') { throw 'la consulta de tipos de borde de losa respondió para otra categoría' }
+    $rows = Get-CatalogueList $readback 'family_symbols'
+    if (!$rows.Count) { throw (New-CatalogueBlocked 'un tipo de borde de losa (Slab Edge)') }
+    return [string](Get-CatalogueMember $rows[0] 'unique_id')
+}
+
+# Whether the two ends read lie on the plan ends asked, in either order, at height $Z.
+function Test-CatalogueSlabEdgeEnds($Start, $End, [double[]]$From, [double[]]$To, [double]$Z) {
+    $t = $script:CatalogueSlabEdgeToleranceMm
+    $a = @($Start); $b = @($End)
+    if ($a.Count -ne 3 -or $b.Count -ne 3) { return $false }
+    $onZ = (Test-CatalogueNear $a[2] $Z $t) -and (Test-CatalogueNear $b[2] $Z $t)
+    $forward = (Test-CatalogueNear $a[0] $From[0] $t) -and (Test-CatalogueNear $a[1] $From[1] $t) -and (Test-CatalogueNear $b[0] $To[0] $t) -and (Test-CatalogueNear $b[1] $To[1] $t)
+    $backward = (Test-CatalogueNear $a[0] $To[0] $t) -and (Test-CatalogueNear $a[1] $To[1] $t) -and (Test-CatalogueNear $b[0] $From[0] $t) -and (Test-CatalogueNear $b[1] $From[1] $t)
+    return $onZ -and ($forward -or $backward)
+}
+
+# $Edges: @{ Index; From; To } per requested edge, in request order (edge i of the bay runs from vertex i to i + 1).
+function Test-CatalogueSlabEdge($Response, [string]$Type, [hashtable[]]$Edges, $Vertical, $Horizontal) {
+    $edge = Get-CataloguePath $Response 'readback.slab_edge'
+    $floor = Created 'b-floor'
+    $z = Get-CatalogueLevelElevation (Response 'query-levels') $picked['level']
+    $read = Get-CatalogueList $edge 'edges'
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueSame 'borde = elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $edge 'unique_id')))
+    $reasons.Add((Test-CatalogueSame 'tipo de borde de losa' $Type (Get-CatalogueMember $edge 'type_unique_id')))
+    $hosts = @(Get-CatalogueList $edge 'host_floor_unique_ids' | ForEach-Object { [string]$_ })
+    $reasons.Add((Test-CatalogueCondition 'suelo anfitrión' $floor ($hosts -join ',') ($hosts.Count -eq 1 -and $hosts[0] -eq $floor)))
+    if ($null -ne $Vertical) { $reasons.Add((Test-CatalogueNumber 'desfase vertical del perfil (mm)' $Vertical (Get-CatalogueMember $edge 'vertical_offset_mm') 0.01)) }
+    if ($null -ne $Horizontal) { $reasons.Add((Test-CatalogueNumber 'desfase horizontal del perfil (mm)' $Horizontal (Get-CatalogueMember $edge 'horizontal_offset_mm') 0.01)) }
+    $reasons.Add((Test-CatalogueCondition 'aristas' $Edges.Count $read.Count ($read.Count -eq $Edges.Count)))
+    for ($i = 0; $i -lt [Math]::Min($Edges.Count, $read.Count); $i++) {
+        $want = $Edges[$i]; $got = $read[$i]
+        $start = Get-CatalogueMember $got 'start'; $end = Get-CatalogueMember $got 'end'
+        $reasons.Add((Test-CatalogueSame "arista $($i + 1): suelo" $floor (Get-CatalogueMember $got 'floor_unique_id')))
+        $reasons.Add((Test-CatalogueSame "arista $($i + 1): índice en el contorno" $want.Index (Get-CatalogueMember $got 'index')))
+        $reasons.Add((Test-CatalogueCondition "arista $($i + 1): extremos en la cara superior (mm)" "$(ConvertTo-CatalogueText $want.From) a $(ConvertTo-CatalogueText $want.To) a z $z" "$(ConvertTo-CatalogueText $start) a $(ConvertTo-CatalogueText $end)" (Test-CatalogueSlabEdgeEnds $start $end $want.From $want.To $z)))
+    }
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+function Get-CatalogueSlabEdgeSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'b-types'; Es = 'Consultar tipos de borde de losa (query.family_symbols slab_edge)'; Command = 'query.family_symbols'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{ category = 'slab_edge' } }
+        Check = { param($r) $picked['slab_edge_type'] = Guard @('slab_edge_type') { Select-CatalogueSlabEdgeType $r }; $null } })
+    $steps.Add(@{ Key = 'b-floor'; Es = 'Suelo propio de (130000,0) a (134000,3000) para los bordes'; Command = 'floor.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'floor_type'; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; boundary = (Get-CatalogueBay $script:CatalogueSlabEdgeX) } }
+        Check = { param($r) Test-CatalogueSame 'suelo = elemento creado' (Get-CatalogueFirstCreated $r) (Get-CataloguePath $r 'readback.floor.unique_id') } })
+    $first = { Need 'slab_edge_type'; [ordered]@{ type = $picked['slab_edge_type']; edges = @([ordered]@{ floor_uid = (Created 'b-floor'); index = 0 }); vertical_offset_mm = -50 } }
+    $steps.Add(@{ Key = 'b-edge-index'; Es = 'Borde de losa en la arista 0 del suelo (sur, por su índice), bajado 50 mm'; Command = 'slab_edge.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = $first
+        Check = { param($r) Test-CatalogueSlabEdge $r $picked['slab_edge_type'] @(@{ Index = 0; From = @($script:CatalogueSlabEdgeX, 0); To = @(($script:CatalogueSlabEdgeX + 4000), 0) }) -50 $null } })
+    $steps.Add(@{ Key = 'b-edge-retry'; Es = 'Repetir el borde con el mismo identificador (no debe hacer otro)'; Command = 'slab_edge.create'; ReuseOf = 'b-edge-index'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
+        Build = $first; Check = { param($r) Test-CatalogueSame 'mismo borde que la primera vez' (Created 'b-edge-index') (Get-CatalogueFirstCreated $r) } })
+    $steps.Add(@{ Key = 'b-edge-lines'; Es = 'Borde de losa en las aristas este y norte elegidas por sus extremos (pedidas al revés), salido 100 mm'; Command = 'slab_edge.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'slab_edge_type'; $x = $script:CatalogueSlabEdgeX; [ordered]@{ type = $picked['slab_edge_type']; edges = @([ordered]@{ floor_uid = (Created 'b-floor'); line = @(@(($x + 4000), 3000), @(($x + 4000), 0)) }, [ordered]@{ floor_uid = (Created 'b-floor'); line = @(@($x, 3000), @(($x + 4000), 3000)) }); horizontal_offset_mm = 100 } }
+        Check = { param($r) $x = $script:CatalogueSlabEdgeX; Test-CatalogueSlabEdge $r $picked['slab_edge_type'] @(@{ Index = 1; From = @(($x + 4000), 0); To = @(($x + 4000), 3000) }, @{ Index = 2; From = @(($x + 4000), 3000); To = @($x, 3000) }) $null 100 } })
+    $steps.Add(@{ Key = 'b-edge-diagonal'; Es = 'Borde de losa por la diagonal del suelo: no es una arista superior; debe rechazarse sin crear nada'; Command = 'slab_edge.create'; Expect = @{ Status = 'failed'; Code = 'edge_not_floor_top_edge' }
+        Build = { Need 'slab_edge_type'; $x = $script:CatalogueSlabEdgeX; [ordered]@{ type = $picked['slab_edge_type']; edges = @([ordered]@{ floor_uid = (Created 'b-floor'); line = @(@($x, 0), @(($x + 4000), 3000)) }) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.edges[0].line' '*no straight top edge*' } })
+    $steps.Add(@{ Key = 'b-edge-wall'; Es = 'Borde de losa sobre un muro (el muro curvo de v1): no es un suelo; debe rechazarse sin crear nada'; Command = 'slab_edge.create'; Expect = @{ Status = 'failed'; Code = 'edge_not_floor_top_edge' }
+        Build = { Need 'slab_edge_type'; [ordered]@{ type = $picked['slab_edge_type']; edges = @([ordered]@{ floor_uid = (Created 'wall-arc'); index = 0 }) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.edges[0].floor_uid' '*Wall*not a floor*' } })
+    $steps.Add(@{ Key = 'b-type-floor'; Es = 'Borde de losa con un tipo de suelo como tipo: debe rechazarse sin crear nada'; Command = 'slab_edge.create'; Expect = @{ Status = 'failed'; Code = 'type_not_slab_edge' }
+        Build = { Need 'floor_type'; [ordered]@{ type = $picked['floor_type']; edges = @([ordered]@{ floor_uid = (Created 'b-floor'); index = 3 }) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.type' '*not a slab edge type*' } })
+    $steps.Add(@{ Key = 'b-edge-twice'; Es = 'Pedido inválido: la misma arista dos veces; debe rechazarse sin tocar Revit'; Command = 'slab_edge.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { [ordered]@{ type = 'Slab Edge: Thickened 300'; edges = @([ordered]@{ floor_uid = (Created 'b-floor'); index = 1 }, [ordered]@{ floor_uid = (Created 'b-floor'); index = 1 }) } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.edges[1]' '*name each edge once*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2652,6 +2736,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'detalle'; Es = 'Textos, líneas de detalle y regiones rellenas (P9-16) en una planta y un corte; vista 3D, punto, tipo y contorno rechazados'; Steps = (Get-CatalogueDetailSteps) })
         $groups.Add(@{ Key = 'columnas'; Es = 'Columnas arquitectónicas (P9-17): del nivel base al superior con desfases y giro; tipo estructural y arquitectónico cruzados y columna sin nivel superior rechazados'; Steps = (Get-CatalogueColumnSteps) })
         $groups.Add(@{ Key = 'llamadas'; Es = 'Vistas de diseño y llamadas (P9-18): vista de diseño, llamada de planta y de corte con su recorte; nombre repetido, llamada de vista 3D y rectángulo plano rechazados'; Steps = (Get-CatalogueCalloutSteps) })
+        $groups.Add(@{ Key = 'bordes'; Es = 'Bordes de losa (P9-19): arista por índice con desfase vertical y dos aristas elegidas por sus extremos con desfase horizontal; diagonal, muro, tipo de suelo y arista repetida rechazados'; Steps = (Get-CatalogueSlabEdgeSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })
