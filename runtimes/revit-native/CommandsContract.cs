@@ -78,6 +78,18 @@ public static class CommandReferences
     public static int Resolve(string reference, IReadOnlyList<CommandCandidate> candidates, string field, string kind)
     {
         var byUniqueId = RevitCommandProtocol.IsUniqueId(reference);
+        var matches = Matches(reference, candidates);
+        if (matches.Count == 1) return matches[0];
+        if (matches.Count == 0) throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field, "no " + kind + (byUniqueId ? " with UniqueId " : " named ") + reference);
+        throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field, matches.Count + " " + kind + "s match '" + reference + "'; pass the UniqueId instead");
+    }
+
+    // How many candidates the reference names, by the same rules as Resolve (0, 1 or more).
+    public static int Count(string reference, IReadOnlyList<CommandCandidate> candidates) => Matches(reference, candidates).Count;
+
+    static List<int> Matches(string reference, IReadOnlyList<CommandCandidate> candidates)
+    {
+        var byUniqueId = RevitCommandProtocol.IsUniqueId(reference);
         var matches = new List<int>();
         for (var i = 0; i < candidates.Count; i++)
         {
@@ -87,9 +99,7 @@ public static class CommandReferences
                 : string.Equals(candidate.Name, reference, StringComparison.Ordinal) || string.Equals(candidate.QualifiedName, reference, StringComparison.Ordinal);
             if (hit) matches.Add(i);
         }
-        if (matches.Count == 1) return matches[0];
-        if (matches.Count == 0) throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field, "no " + kind + (byUniqueId ? " with UniqueId " : " named ") + reference);
-        throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field, matches.Count + " " + kind + "s match '" + reference + "'; pass the UniqueId instead");
+        return matches;
     }
 
     public static string Qualified(string family, string type) => family + ": " + type;

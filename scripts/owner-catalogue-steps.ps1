@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -2077,6 +2077,73 @@ function Get-CatalogueDetailSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-17: architectural columns (family_instance.place with category column) at x = 120000, clear of every other
+# group, from the lower to the upper of two levels. The first asks both offsets and a rotation, the second neither and a
+# negative rotation, so a readback that repeats the request by default, or reads a fixed value, cannot pass both. A
+# structural column type asked as an architectural column, and the reverse, are refused by the add-in
+# (column_category_mismatch, nothing created); a column without its top level is refused by the CLI. ---
+$script:CatalogueColumnPoints = @(@(120000, 0), @(123000, 0), @(126000, 0))
+
+# The first architectural column type placed by levels in a query.family_symbols reply for category column.
+function Select-CatalogueColumnSymbol($Response) {
+    $readback = Get-CatalogueMember $Response 'readback'
+    if ((Get-CatalogueMember $readback 'category') -ne 'column') { throw 'la consulta de tipos de columna respondió para otra categoría' }
+    $all = Get-CatalogueList $readback 'family_symbols'
+    $rows = @($all | Where-Object { [string](Get-CatalogueMember $_ 'placement_type') -in @('TwoLevelsBased', 'OneLevelBased') })
+    if (!$rows.Count) { throw (New-CatalogueBlocked 'un tipo de columna arquitectónica cargado (categoría Pilares/Columns, colocado por niveles)') }
+    return [string](Get-CatalogueMember $rows[0] 'unique_id')
+}
+
+# Every value read back against the one requested; the rotation is compared in [0, 360).
+function Test-CatalogueColumn($Response, [string]$Symbol, [string]$BaseLevel, [string]$TopLevel, [double[]]$Point, [double]$BaseOffset, [double]$TopOffset, [double]$RotationDeg) {
+    $column = Get-CataloguePath $Response 'readback.family_instance'
+    $turn = (($RotationDeg % 360) + 360) % 360
+    return Join-CatalogueReasons @(
+        (Test-CatalogueSame 'columna = primer elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $column 'unique_id')),
+        (Test-CatalogueSame 'categoría' 'column' (Get-CatalogueMember $column 'category')),
+        (Test-CatalogueSame 'categoría de Revit' 'OST_Columns' (Get-CatalogueMember $column 'built_in_category')),
+        (Test-CatalogueSame 'tipo' $Symbol (Get-CatalogueMember $column 'symbol_unique_id')),
+        (Test-CatalogueSame 'nivel base' $BaseLevel (Get-CatalogueMember $column 'level_unique_id')),
+        (Test-CatalogueSame 'nivel superior' $TopLevel (Get-CatalogueMember $column 'top_level_unique_id')),
+        (Test-CataloguePoint 'punto (mm)' $Point (Get-CatalogueMember $column 'point') 0.01),
+        (Test-CatalogueNumber 'desfase base (mm)' $BaseOffset (Get-CatalogueMember $column 'offset_mm') 0.01),
+        (Test-CatalogueNumber 'desfase superior (mm)' $TopOffset (Get-CatalogueMember $column 'top_offset_mm') 0.01),
+        (Test-CatalogueNumber 'rotación (grados, de 0 a 360)' $turn (Get-CatalogueMember $column 'rotation_deg') 0.001))
+}
+
+function Get-CatalogueColumnSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'col-levels'; Es = 'Consultar niveles (base y superior de las columnas)'; Command = 'query.levels'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{} }
+        Check = { param($r) $pair = Guard @('column_low', 'column_high') { Select-CatalogueLevelPair $r }; $picked['column_low'] = $pair.low; $picked['column_high'] = $pair.high; $null } })
+    $steps.Add(@{ Key = 'col-types'; Es = 'Consultar tipos de columna arquitectónica (query.family_symbols column)'; Command = 'query.family_symbols'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{ category = 'column' } }
+        Check = { param($r) $picked['arch_column'] = Guard @('arch_column') { Select-CatalogueColumnSymbol $r }; $null } })
+    $steps.Add(@{ Key = 'col-structural-types'; Es = 'Consultar tipos de columna estructural'; Command = 'query.structural_types'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{ category = 'column' } }
+        Check = { param($r) $picked['column_structural'] = Guard @('column_structural') { Select-CatalogueStructuralType $r 'column' }; $null } })
+    $first = { Need 'arch_column', 'column_low', 'column_high'; [ordered]@{ category = 'column'; symbol = $picked['arch_column']; level = $picked['column_low']; point = $script:CatalogueColumnPoints[0]; offset_mm = 150; top_level = $picked['column_high']; top_offset_mm = -250; rotation_deg = 30 } }
+    $steps.Add(@{ Key = 'col-place'; Es = 'Columna arquitectónica en (120000,0) del nivel base +150 mm al superior -250 mm, girada 30 grados'; Command = 'family_instance.place'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = $first
+        Check = { param($r) Test-CatalogueColumn $r $picked['arch_column'] $picked['column_low'] $picked['column_high'] $script:CatalogueColumnPoints[0] 150 -250 30 } })
+    $steps.Add(@{ Key = 'col-place-retry'; Es = 'Repetir la columna con el mismo identificador (no debe duplicarse)'; Command = 'family_instance.place'; ReuseOf = 'col-place'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
+        Build = $first
+        Check = { param($r) Test-CatalogueSame 'misma columna que la primera vez' (Created 'col-place') (Get-CatalogueFirstCreated $r) } })
+    $steps.Add(@{ Key = 'col-turned'; Es = 'Segunda columna en (123000,0) sin desfases, girada -45 grados (debe leerse 315)'; Command = 'family_instance.place'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'arch_column', 'column_low', 'column_high'; [ordered]@{ category = 'column'; symbol = $picked['arch_column']; level = $picked['column_low']; point = $script:CatalogueColumnPoints[1]; top_level = $picked['column_high']; rotation_deg = -45 } }
+        Check = { param($r) Test-CatalogueColumn $r $picked['arch_column'] $picked['column_low'] $picked['column_high'] $script:CatalogueColumnPoints[1] 0 0 -45 } })
+    $steps.Add(@{ Key = 'col-structural-as-arch'; Es = 'Tipo de columna estructural pedido como columna arquitectónica: debe rechazarse sin crear nada'; Command = 'family_instance.place'; Expect = @{ Status = 'failed'; Code = 'column_category_mismatch' }
+        Build = { Need 'column_structural', 'column_low', 'column_high'; [ordered]@{ category = 'column'; symbol = $picked['column_structural']; level = $picked['column_low']; point = $script:CatalogueColumnPoints[2]; top_level = $picked['column_high'] } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.symbol' '*structural column*structural_column.create*' } })
+    $steps.Add(@{ Key = 'col-arch-as-structural'; Es = 'Tipo de columna arquitectónica pedido como columna estructural: debe rechazarse sin crear nada'; Command = 'structural_column.create'; Expect = @{ Status = 'failed'; Code = 'column_category_mismatch' }
+        Build = { Need 'arch_column', 'column_low', 'column_high'; [ordered]@{ type = $picked['arch_column']; point = $script:CatalogueColumnPoints[2]; base_level = $picked['column_low']; top_level = $picked['column_high'] } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.type' '*architectural column*family_instance.place*' } })
+    $steps.Add(@{ Key = 'col-no-top'; Es = 'Pedido inválido: columna arquitectónica sin nivel superior; debe rechazarse sin tocar Revit'; Command = 'family_instance.place'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { Need 'column_low'; [ordered]@{ category = 'column'; symbol = 'M_Rectangular Column: 457 x 610mm'; level = $picked['column_low']; point = $script:CatalogueColumnPoints[2] } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.top_level' '*top_level*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2510,6 +2577,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'alzados'; Es = 'Alzados (P9-14): marcador con cuatro lados y marcador con uno, nombre repetido y lado repetido'; Steps = (Get-CatalogueElevationSteps) })
         $groups.Add(@{ Key = 'duplicados'; Es = 'Duplicar vistas (P9-15): sola, con anotaciones y dependiente; modo no permitido y nombre repetido'; Steps = (Get-CatalogueDuplicateSteps) })
         $groups.Add(@{ Key = 'detalle'; Es = 'Textos, líneas de detalle y regiones rellenas (P9-16) en una planta y un corte; vista 3D, punto, tipo y contorno rechazados'; Steps = (Get-CatalogueDetailSteps) })
+        $groups.Add(@{ Key = 'columnas'; Es = 'Columnas arquitectónicas (P9-17): del nivel base al superior con desfases y giro; tipo estructural y arquitectónico cruzados y columna sin nivel superior rechazados'; Steps = (Get-CatalogueColumnSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

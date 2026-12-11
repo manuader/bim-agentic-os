@@ -1175,7 +1175,7 @@ internal static class CatalogueReportTests
         var steps = Items(clean.Record, "steps").Length;
         Check(clean.Result.Exit == 0 && Raw(clean.Report, "all_passed") == "true" && Raw(clean.Report, "overall") == Counts(null, steps, steps, 0, 0, 0) && steps > 90,
             "end to end (clean): every step of the real one-run sequence passed", D(clean.Result));
-        Check(GroupKeys(clean.Report) == "v1,v2,vistas,snapshot,consultas,estructura,documentacion,diario,formas,extrusion,suelos,recintos,pdf,alzados,duplicados,detalle,transformar,copia,modificar" && SameGroups(clean.Report, clean.Record),
+        Check(GroupKeys(clean.Report) == "v1,v2,vistas,snapshot,consultas,estructura,documentacion,diario,formas,extrusion,suelos,recintos,pdf,alzados,duplicados,detalle,columnas,transformar,copia,modificar" && SameGroups(clean.Report, clean.Record),
             "end to end (clean): the groups and their counts equal the real writer's", GroupKeys(clean.Report));
         var cleanCopy = Member(clean.Report, "copy");
         var cleanFile = Str(cleanCopy, "file");
@@ -1197,7 +1197,8 @@ internal static class CatalogueReportTests
             "end to end (clean): catalogue-report re-hashes the save_as file the record names: matches, after copy", Raw(clean.Report, "save_as"));
         var mixed = Read("mixed");
         Check(mixed.Result.Exit == 0 && Raw(mixed.Report, "all_passed") == "false" && SameGroups(mixed.Report, mixed.Record), "end to end (mixed): failures and blocked steps are counted as the real writer counted them", D(mixed.Result));
-        Check(string.Join(",", Items(mixed.Report, "blocked").Select(b => Str(b, "key"))) == "s-types-column,s-column", "end to end (mixed): the missing column type blocks two steps", Raw(mixed.Report, "blocked"));
+        // P9-17: the columnas group also lists structural column types, for its crossed-category refusal.
+        Check(string.Join(",", Items(mixed.Report, "blocked").Select(b => Str(b, "key"))) == "s-types-column,s-column,col-structural-types,col-structural-as-arch", "end to end (mixed): the missing structural column type blocks two steps in estructura and two in columnas", Raw(mixed.Report, "blocked"));
         var mixedFailing = Items(mixed.Report, "failing");
         Check(mixedFailing.Any(f => Str(f, "group") == "v2" && Str(f, "observed_code") == "transaction_failed"), "end to end (mixed): the failing v2 command is listed with its observed code", Short(Raw(mixed.Report, "failing")));
         Check(mixedFailing.Any(f => Str(f, "key") == "c-save" && Items(f, "mismatches").Any(m => Str(m, "check") == "sha256 leído = sha256 del archivo en disco" && Raw(m, "requested") == "\"" + new string('0', 64) + "\"")),

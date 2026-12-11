@@ -5,7 +5,8 @@ using System.Text.Json.Nodes;
 // Family commands contract oracle: family.load (a .rfa from the repository's .bim/families or the Autodesk content
 // library, links refused, size capped, existing families untouched unless overwrite), family_instance.place (a
 // non-hosted level-based family instance at a plan point with an elevation offset and a rotation), the generalised
-// query.family_symbols categories, and wood (any loaded family) columns and beams. Covers the schemas, the typed
+// query.family_symbols categories, wood (any loaded family) columns and beams, and (P9-17) architectural columns placed
+// by family_instance.place from a base to a top level, with the structural and architectural column categories kept apart. Covers the schemas, the typed
 // validators, the guarded client path (fake transport) and the Autodesk-free executor rules and readback checks in
 // runtimes/revit-native/CommandsFamilies.cs. No Revit is involved: a passing run is unit-tested evidence only;
 // CommandsExecutorFamilies.cs is compiled, never run.
@@ -23,8 +24,9 @@ static class CatalogueFamiliesChecks
     const string TimberColumn = Library + @"\English\Structural Columns\Wood\M_Timber-Column.rfa";
     const string RepoStove = @"C:\Repo\.bim\families\Focus Gyrofocus.rfa";
     static readonly string[] FamilyCommands = { "family.load", "family_instance.place" };
-    static readonly string[] SymbolCategories = { "door", "window", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage" };
-    static readonly string[] Placeable = { "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage" };
+    static readonly string[] SymbolCategories = { "door", "window", "column", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage" };
+    static readonly string[] Placeable = { "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage", "column" };
+    const string TopLevelUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-00000138";
 
     static Action<bool, string, string> check = (_, _, _) => { };
     static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
@@ -40,6 +42,8 @@ static class CatalogueFamiliesChecks
     static JsonArray Pair(double x, double y) => new(x, y);
     static JsonObject Load(string path = TimberColumn) => new() { ["path"] = path };
     static JsonObject Place() => new() { ["category"] = "generic_model", ["symbol"] = "Focus Gyrofocus: Suspended", ["level"] = "Level 1", ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 };
+    // An architectural column: level and offset_mm are its base, top_level and top_offset_mm its top.
+    static JsonObject Column() => new() { ["category"] = "column", ["symbol"] = "M_Rectangular Column: 457 x 610mm", ["level"] = "Level 1", ["point"] = Pair(120000, 0), ["offset_mm"] = 150, ["top_level"] = "Level 2", ["top_offset_mm"] = -250, ["rotation_deg"] = 30 };
     static JsonObject With(JsonObject args, string member, JsonNode? value) { if (value is null) args.Remove(member); else args[member] = value; return args; }
     static bool Near(double a, double b, double tolerance = 1e-6) => Math.Abs(a - b) <= tolerance;
     static PlanPoint P(double x, double y) => new(x, y);
@@ -74,12 +78,15 @@ static class CatalogueFamiliesChecks
         FamilySymbolCategories();
         LoadBinding();
         PlaceBinding();
+        ColumnBinding();
         WoodStructure();
         SourceGuard();
         SourceGuardOnDisk();
         ClientPath();
         ExecutorRules();
+        ColumnRules();
         Readbacks();
+        ColumnReadbacks();
     }
 
     static void Catalogue()
@@ -124,6 +131,8 @@ static class CatalogueFamiliesChecks
             "door, window, specialty (Revit spells it Speciality), mechanical, generic model and structural column categories map to their BuiltInCategory");
         Check(RevitFamilyRules.BuiltInCategory("planting") == "OST_Planting" && RevitFamilyRules.BuiltInCategory("site") == "OST_Site" && RevitFamilyRules.BuiltInCategory("entourage") == "OST_Entourage",
             "site model categories: planting (RPC trees and shrubs), site and entourage map to OST_Planting, OST_Site and OST_Entourage");
+        Check(RevitFamilyRules.BuiltInCategory("column") == "OST_Columns" && RevitFamilyRules.FriendlyCategory("OST_Columns") == "column" && RevitFamilyRules.FriendlyCategory("OST_StructuralColumns") == "structural_column",
+            "architectural columns are the column category (OST_Columns), apart from structural_column (OST_StructuralColumns)");
         Check(Thrown(() => RevitFamilyRules.BuiltInCategory("wall"))?.Code == RevitCommandCodes.ArgsInvalid, "a category that is not a family category is args_invalid");
         Check(RevitFamilyRules.FriendlyCategory("OST_SpecialityEquipment") == "specialty_equipment" && RevitFamilyRules.FriendlyCategory("OST_Doors") == "door" && RevitFamilyRules.FriendlyCategory("OST_Walls") is null && RevitFamilyRules.FriendlyCategory(null) is null,
             "FriendlyCategory names a family category from its BuiltInCategory, null otherwise");
@@ -165,7 +174,7 @@ static class CatalogueFamiliesChecks
         var rotated = Accepts("family_instance.place with rotation accepted", Envelope("family_instance.place", With(With(Place(), "rotation_deg", -90), "offset_mm", -150)));
         Check(rotated?.Args is FamilyInstancePlaceArgs r && Near(r.Rotation.Degrees, -90) && Near(r.Offset.Millimetres, -150), "rotation in degrees and a negative offset bind");
         foreach (var category in Placeable)
-            Check(Accepts("family_instance.place " + category + " accepted", Envelope("family_instance.place", With(Place(), "category", category))) is not null, "family_instance.place takes category " + category);
+            Check(Accepts("family_instance.place " + category + " accepted", Envelope("family_instance.place", category == "column" ? With(With(Place(), "category", category), "top_level", "Level 2") : With(Place(), "category", category))) is not null, "family_instance.place takes category " + category);
         foreach (var category in new[] { "door", "window", "structural_column", "structural_framing", "wall" })
             Rejects("family_instance.place category " + category + " is refused", Envelope("family_instance.place", With(Place(), "category", category)), RevitCommandCodes.ArgsInvalid, "args.category");
         Check(Accepts("family_instance.place symbol by UniqueId accepted", Envelope("family_instance.place", With(Place(), "symbol", SymbolUid)))?.Args is FamilyInstancePlaceArgs { Symbol: SymbolUid }, "symbol may be a UniqueId");
@@ -183,6 +192,47 @@ static class CatalogueFamiliesChecks
             "a planting instance takes the terrain height above the level as offset_mm");
         Rejects("family_instance.place has no toposolid host member", Envelope("family_instance.place", With(Place(), "host_toposolid_uid", InstanceUid)), RevitCommandCodes.ArgsInvalid, "args.host_toposolid_uid");
         Rejects("family_instance.place empty symbol", Envelope("family_instance.place", With(Place(), "symbol", "")), RevitCommandCodes.ArgsInvalid, "args.symbol");
+    }
+
+    // P9-17: an architectural column is family_instance.place with category column; level and offset_mm are its base,
+    // top_level (required, another level) and top_offset_mm its top. Other categories take neither.
+    static void ColumnBinding()
+    {
+        var column = Accepts("architectural column accepted", Envelope("family_instance.place", Column()));
+        Check(column?.Args is FamilyInstancePlaceArgs { Category: "column", Symbol: "M_Rectangular Column: 457 x 610mm", Level: "Level 1", TopLevel: "Level 2" } c && Near(c.Point.X.Millimetres, 120000) && Near(c.Point.Y.Millimetres, 0)
+            && Near(c.Offset.Millimetres, 150) && Near(c.TopOffset.Millimetres, -250) && Near(c.Rotation.Degrees, 30),
+            "an architectural column binds its base level and offset, top level and offset, plan point and rotation");
+        var plain = Accepts("architectural column without offsets or rotation accepted", Envelope("family_instance.place", With(With(With(Column(), "offset_mm", null), "top_offset_mm", null), "rotation_deg", null)));
+        Check(plain?.Args is FamilyInstancePlaceArgs { TopLevel: "Level 2" } p && p.Offset.Millimetres == 0 && p.TopOffset.Millimetres == 0 && p.Rotation.Radians == 0, "both column offsets and the rotation default to 0");
+        Check(Accepts("architectural column by UniqueIds accepted", Envelope("family_instance.place", With(With(With(Column(), "symbol", SymbolUid), "level", LevelUid), "top_level", TopLevelUid)))?.Args is FamilyInstancePlaceArgs { Symbol: SymbolUid, Level: LevelUid, TopLevel: TopLevelUid },
+            "symbol, base and top level may be UniqueIds");
+        Rejects("architectural column without top_level", Envelope("family_instance.place", With(Column(), "top_level", null)), RevitCommandCodes.ArgsInvalid, "args.top_level");
+        Rejects("architectural column with the same base and top level", Envelope("family_instance.place", With(Column(), "top_level", "Level 1")), RevitCommandCodes.LevelsNotDistinct, "args.top_level");
+        Rejects("architectural column with an empty top_level", Envelope("family_instance.place", With(Column(), "top_level", "")), RevitCommandCodes.ArgsInvalid, "args.top_level");
+        Rejects("architectural column top offset beyond the Revit limit", Envelope("family_instance.place", With(Column(), "top_offset_mm", -9_144_001)), RevitCommandCodes.LengthInvalid, "args.top_offset_mm");
+        Rejects("architectural column base offset beyond the Revit limit", Envelope("family_instance.place", With(Column(), "offset_mm", 9_144_001)), RevitCommandCodes.LengthInvalid, "args.offset_mm");
+        Rejects("architectural column rotation beyond one turn", Envelope("family_instance.place", With(Column(), "rotation_deg", 400)), RevitCommandCodes.AngleInvalid, "args.rotation_deg");
+        Rejects("a generic model with a top level", Envelope("family_instance.place", With(Place(), "top_level", "Level 2")), RevitCommandCodes.ArgsInvalid, "args.top_level");
+        Rejects("a generic model with a top offset", Envelope("family_instance.place", With(Place(), "top_offset_mm", 100)), RevitCommandCodes.ArgsInvalid, "args.top_offset_mm");
+        Check(Accepts("a generic model still accepted", Envelope("family_instance.place", Place()))?.Args is FamilyInstancePlaceArgs { TopLevel: null } generic && generic.TopOffset.Millimetres == 0, "a generic model has no top level or top offset");
+        Rejects("structural_column is still not a family_instance.place category", Envelope("family_instance.place", With(Column(), "category", "structural_column")), RevitCommandCodes.ArgsInvalid, "args.category");
+        Check(Accepts("query.family_symbols column accepted", Envelope("query.family_symbols", new JsonObject { ["category"] = "column" }))?.Args is FamilySymbolQueryArgs { Category: "column" }, "query.family_symbols lists architectural columns");
+
+        var place = RevitCommandCatalogue.Find("family_instance.place")!;
+        using var schema = JsonDocument.Parse(place.ArgsSchemaJson);
+        var properties = schema.RootElement.GetProperty("properties");
+        var categories = properties.GetProperty("category").GetProperty("enum").EnumerateArray().Select(item => item.GetString()).ToArray();
+        var required = schema.RootElement.GetProperty("required").EnumerateArray().Select(item => item.GetString()).ToArray();
+        var hasTop = properties.TryGetProperty("top_level", out var top);
+        var hasTopOffset = properties.TryGetProperty("top_offset_mm", out var topOffset);
+        Check(categories.Contains("column") && !categories.Contains("structural_column") && hasTop && top.GetProperty("type").GetString() == "string"
+            && hasTopOffset && topOffset.GetProperty("type").GetString() == "number" && !required.Contains("top_level"),
+            "family_instance.place schema: column in the category enum, optional top_level and top_offset_mm", place.ArgsSchemaJson);
+        Check(hasTop && top.GetProperty("description").GetString()!.Contains("column", StringComparison.Ordinal) && place.Description.Contains("architectural column", StringComparison.Ordinal) && place.Description.Contains("top_level", StringComparison.Ordinal),
+            "family_instance.place describes the architectural column and its top level", place.Description);
+        using var symbols = JsonDocument.Parse(RevitCommandCatalogue.Find("query.family_symbols")!.ArgsSchemaJson);
+        Check(symbols.RootElement.GetProperty("properties").GetProperty("category").GetProperty("enum").EnumerateArray().Any(item => item.GetString() == "column") && RevitCommandCatalogue.Find("query.family_symbols")!.Description.Contains("architectural column", StringComparison.Ordinal),
+            "query.family_symbols schema and description offer architectural columns");
     }
 
     // Item 4: columns and beams take any loaded family of their category (wood families from the Revit library once
@@ -347,6 +397,39 @@ static class CatalogueFamiliesChecks
         Check(CommandRulesFamilies.SameRotation(-90, 270) && CommandRulesFamilies.SameRotation(0, 359.9999999) && CommandRulesFamilies.SameRotation(360, 0) && !CommandRulesFamilies.SameRotation(90, 91) && !CommandRulesFamilies.SameRotation(0, 180), "rotations compare modulo one turn within tolerance");
     }
 
+    // P9-17: column families are two-level based; a type of the other column category is a typed refusal both ways.
+    static void ColumnRules()
+    {
+        Check(Thrown(() => CommandRulesFamilies.CheckColumnPlacement("TwoLevelsBased")) is null && Thrown(() => CommandRulesFamilies.CheckColumnPlacement("OneLevelBased")) is null, "an architectural column family placed by level (two-level or one-level based) is accepted");
+        foreach (var placement in new[] { "OneLevelBasedHosted", "WorkPlaneBased", "CurveBased", "ViewBased", "Adaptive" })
+            Check(Thrown(() => CommandRulesFamilies.CheckColumnPlacement(placement)) is { Code: RevitCommandCodes.ArgsInvalid, Field: "args.symbol" } refused && refused.Detail!.Contains(placement, StringComparison.Ordinal), "a " + placement + " column family is refused args_invalid naming its placement");
+        Check(RevitFamilyCodes.ColumnCategoryMismatch == "column_category_mismatch" && !RevitCommandCodes.ClientSide.Contains(RevitFamilyCodes.ColumnCategoryMismatch), "a column of the other category has a code of its own, answered by the add-in only");
+        var architectural = new[] { new CommandCandidate(SymbolUid, "457 x 610mm", CommandReferences.Qualified("M_Rectangular Column", "457 x 610mm")) };
+        var structural = new[] { new CommandCandidate(OtherSymbolUid, "W10x49", CommandReferences.Qualified("W-Wide Flange-Column", "W10x49")) };
+        int? Resolved(string reference, CommandCandidate[] own, CommandCandidate[] other, bool asArchitectural, string field)
+        {
+            try { return CommandRulesFamilies.ResolveColumn(reference, own, other, asArchitectural, field); }
+            catch (RevitCommandException) { return null; }
+        }
+        RevitCommandException? Refused(string reference, CommandCandidate[] own, CommandCandidate[] other, bool asArchitectural, string field) => Thrown(() => CommandRulesFamilies.ResolveColumn(reference, own, other, asArchitectural, field));
+        Check(Resolved("M_Rectangular Column: 457 x 610mm", architectural, structural, true, "args.symbol") == 0 && Resolved("457 x 610mm", architectural, structural, true, "args.symbol") == 0 && Resolved(SymbolUid, architectural, structural, true, "args.symbol") == 0,
+            "an architectural column type resolves by Family: Type, type name or UniqueId");
+        foreach (var reference in new[] { OtherSymbolUid, "W10x49", "W-Wide Flange-Column: W10x49", OtherSymbolUid.ToUpperInvariant() })
+            Check(Refused(reference, architectural, structural, true, "args.symbol") is { Code: RevitFamilyCodes.ColumnCategoryMismatch, Field: "args.symbol" } mismatch && mismatch.Detail!.Contains("structural column", StringComparison.Ordinal) && mismatch.Detail.Contains("structural_column.create", StringComparison.Ordinal),
+                "a structural column type (" + reference + ") asked as an architectural column is column_category_mismatch at args.symbol, pointing to structural_column.create");
+        foreach (var reference in new[] { SymbolUid, "457 x 610mm", "M_Rectangular Column: 457 x 610mm" })
+            Check(Refused(reference, structural, architectural, false, "args.type") is { Code: RevitFamilyCodes.ColumnCategoryMismatch, Field: "args.type" } mismatch && mismatch.Detail!.Contains("architectural column", StringComparison.Ordinal) && mismatch.Detail.Contains("family_instance.place", StringComparison.Ordinal),
+                "an architectural column type (" + reference + ") asked as a structural column is column_category_mismatch at args.type, pointing to family_instance.place");
+        Check(Resolved("W10x49", structural, architectural, false, "args.type") == 0, "a structural column type still resolves for structural_column.create");
+        Check(Refused("Nothing: Here", architectural, structural, true, "args.symbol") is { Code: RevitCommandCodes.ReferenceNotFound, Field: "args.symbol" } && Refused("Nothing", structural, architectural, false, "args.type") is { Code: RevitCommandCodes.ReferenceNotFound, Field: "args.type" },
+            "a type of neither category stays reference_not_found");
+        var twins = new[] { new CommandCandidate(SymbolUid, "Standard", "Round Column: Standard"), new CommandCandidate(InstanceUid, "Standard", "Square Column: Standard") };
+        var otherStandard = new[] { new CommandCandidate(OtherSymbolUid, "Standard", "Steel Column: Standard") };
+        Check(Refused("Standard", twins, otherStandard, true, "args.symbol") is { Code: RevitCommandCodes.ReferenceNotFound } ambiguous && ambiguous.Detail!.Contains("2", StringComparison.Ordinal),
+            "a name two architectural types share stays an ambiguous reference_not_found even when a structural type also has it");
+        Check(Resolved("Standard", new[] { twins[0] }, otherStandard, true, "args.symbol") == 0, "a name both categories have resolves to the requested category");
+    }
+
     static ObservedFamily Family(params FamilySymbolRow[] symbols) => new(FamilyUid, "M_Timber-Column", "Structural Columns", "OST_StructuralColumns", "TwoLevelsBased", symbols);
     static ObservedFamilyInstance Instance() => new(InstanceUid, SymbolUid, "Focus Gyrofocus", "Suspended", "OST_GenericModel", LevelUid, null, P(4000, 15000), 1200, 1200, 270);
 
@@ -363,7 +446,7 @@ static class CatalogueFamiliesChecks
         var symbols = json["symbols"]!.AsArray();
         Check(symbols.Count == 2 && (string?)symbols[0]!["type"] == "100x100mm" && (string?)symbols[0]!["reference"] == "M_Timber-Column: 100x100mm" && (string?)symbols[0]!["unique_id"] == OtherSymbolUid && (bool?)symbols[0]!["active"] == true && (string?)symbols[1]!["type"] == "140x140mm",
             "family readback lists its types ordered by name with the Family: Type reference, UniqueId and active flag", symbols.ToJsonString());
-        var unmapped = JsonNode.Parse(CommandReadbackFamilies.FamilyJson(CommandRulesFamilies.AlreadyLoaded, RepoStove, family with { BuiltInCategory = "OST_Columns", CategoryName = null }))!["family"]!;
+        var unmapped = JsonNode.Parse(CommandReadbackFamilies.FamilyJson(CommandRulesFamilies.AlreadyLoaded, RepoStove, family with { BuiltInCategory = "OST_DetailComponents", CategoryName = null }))!["family"]!;
         Check(unmapped["category"] is null && unmapped["category_name"] is null && (string?)unmapped["outcome"] == "already_loaded", "a category outside the family vocabulary reads back as null with its BuiltInCategory");
 
         var instance = Instance();
@@ -384,5 +467,40 @@ static class CatalogueFamiliesChecks
         var symbolsJson = JsonNode.Parse(CommandReadback.SymbolsJson("generic_model", new[] { new SymbolRow("Focus Gyrofocus", "Suspended", SymbolUid, false, false, "OneLevelBased") }))!;
         Check((string?)symbolsJson["category"] == "generic_model" && (string?)symbolsJson["family_symbols"]![0]!["placement_type"] == "OneLevelBased" && (bool?)symbolsJson["family_symbols"]![0]!["wall_hosted"] == false && (string?)symbolsJson["family_symbols"]![0]!["reference"] == "Focus Gyrofocus: Suspended",
             "query.family_symbols readback carries the placement type for any category");
+    }
+
+    static ObservedFamilyInstance ColumnInstance() => new(InstanceUid, SymbolUid, "M_Rectangular Column", "457 x 610mm", "OST_Columns", LevelUid, null, P(120000, 0), 150, 150, 30, TopLevelUid, -250);
+
+    static void ColumnReadbacks()
+    {
+        var column = ColumnInstance();
+        string? Read(ObservedFamilyInstance observed, double rotation = 30, double baseOffset = 150, double topOffset = -250) =>
+            CommandReadbackFamilies.Column(SymbolUid, LevelUid, TopLevelUid, P(120000, 0), baseOffset, topOffset, rotation, observed);
+        Check(Read(column) is null && Read(column, rotation: -330) is null, "an architectural column readback matches (rotation -330 reads as 30)");
+        Check(Read(column with { BuiltInCategory = "OST_StructuralColumns" }) is { } categoryMiss && categoryMiss.Contains("category", StringComparison.Ordinal) && categoryMiss.Contains("OST_StructuralColumns", StringComparison.Ordinal)
+            && Read(column with { BuiltInCategory = null }) is not null, "a column read back in another category, or none, is a mismatch naming it");
+        Check(Read(column with { SymbolUid = OtherSymbolUid }) is not null, "column type mismatch");
+        Check(Read(column with { LevelUid = TopLevelUid }) is { } baseLevelMiss && baseLevelMiss.Contains("base level", StringComparison.Ordinal) && Read(column with { LevelUid = null }) is not null, "column base level mismatch or unreadable");
+        Check(Read(column with { TopLevelUid = LevelUid }) is { } topLevelMiss && topLevelMiss.Contains("top level", StringComparison.Ordinal) && Read(column with { TopLevelUid = null }) is not null, "column top level mismatch or unreadable");
+        Check(Read(column with { Point = P(120000, 0.01) }) is not null && Read(column with { Point = null }) is not null, "column point mismatch or unreadable");
+        Check(Read(column with { OffsetMm = 0 }) is { } baseOffsetMiss && baseOffsetMiss.Contains("base offset", StringComparison.Ordinal) && Read(column with { OffsetMm = null }) is not null, "column base offset mismatch or unreadable (the location elevation is not a substitute)");
+        Check(Read(column with { TopOffsetMm = 0 }) is { } topOffsetMiss && topOffsetMiss.Contains("top offset", StringComparison.Ordinal) && Read(column with { TopOffsetMm = null }) is not null, "column top offset mismatch or unreadable");
+        Check(Read(column with { RotationDeg = 0 }) is { } rotationMiss && rotationMiss.Contains("rotation", StringComparison.Ordinal) && Read(column with { RotationDeg = null }) is not null, "column rotation mismatch or unreadable");
+        Check(Read(column, baseOffset: 0) is not null && Read(column, topOffset: 0) is not null && Read(column, rotation: 0) is not null, "a readback that does not echo the request fails on each of base offset, top offset and rotation");
+
+        Check(CommandReadbackFamilies.Category("generic_model", Instance()) is null && CommandReadbackFamilies.Category("furniture", Instance()) is { } other && other.Contains("OST_GenericModel", StringComparison.Ordinal)
+            && CommandReadbackFamilies.Category("generic_model", Instance() with { BuiltInCategory = null }) is not null && CommandReadbackFamilies.Category("column", column) is null,
+            "any placed instance is read back in the category it was asked in");
+
+        var json = JsonNode.Parse(CommandReadbackFamilies.InstanceJson(column))!["family_instance"]!;
+        Check((string?)json["category"] == "column" && (string?)json["built_in_category"] == "OST_Columns" && (string?)json["level_unique_id"] == LevelUid && (string?)json["top_level_unique_id"] == TopLevelUid
+            && (double?)json["offset_mm"] == 150 && (double?)json["top_offset_mm"] == -250 && (double?)json["rotation_deg"] == 30 && (string?)json["reference"] == "M_Rectangular Column: 457 x 610mm",
+            "architectural column readback JSON: category, base level and offset, top level and offset, rotation", json.ToJsonString());
+        var unreadTop = JsonNode.Parse(CommandReadbackFamilies.InstanceJson(column with { TopLevelUid = null, TopOffsetMm = null }))!["family_instance"]!.AsObject();
+        Check(unreadTop.ContainsKey("top_level_unique_id") && unreadTop["top_level_unique_id"] is null && unreadTop.ContainsKey("top_offset_mm") && unreadTop["top_offset_mm"] is null, "an unreadable column top reads back as null members", unreadTop.ToJsonString());
+        var generic = JsonNode.Parse(CommandReadbackFamilies.InstanceJson(Instance()))!["family_instance"]!.AsObject();
+        Check(!generic.ContainsKey("top_level_unique_id") && !generic.ContainsKey("top_offset_mm"), "other families' readback JSON is unchanged (no top members)", generic.ToJsonString());
+        var columnSymbols = JsonNode.Parse(CommandReadback.SymbolsJson("column", new[] { new SymbolRow("M_Rectangular Column", "457 x 610mm", SymbolUid, false, false, "TwoLevelsBased") }))!;
+        Check((string?)columnSymbols["category"] == "column" && (string?)columnSymbols["family_symbols"]![0]!["placement_type"] == "TwoLevelsBased", "query.family_symbols column rows carry the placement type");
     }
 }

@@ -14,7 +14,20 @@ namespace Bim.Core;
 public sealed record FamilyLoadArgs(string Path, string FamilyName, bool Overwrite) : RevitCommandArgs;
 // A non-hosted family instance of a symbol of Category at a plan point on Level, Offset above it (Revit's Elevation
 // from Level), turned by Rotation about the vertical axis through the point.
-public sealed record FamilyInstancePlaceArgs(string Category, string Symbol, string Level, Point2 Point, Length Offset, Angle Rotation) : RevitCommandArgs;
+public sealed record FamilyInstancePlaceArgs(string Category, string Symbol, string Level, Point2 Point, Length Offset, Angle Rotation) : RevitCommandArgs
+{
+    // P9-17, architectural columns only (category column): the level the top is attached to and the offset from it;
+    // Level and Offset are then the column's base level and base offset. Null and 0 for every other category.
+    public string? TopLevel { get; init; }
+    public Length TopOffset { get; init; }
+}
+
+// P9-17: typed refusals of the family commands answered by the add-in.
+public static class RevitFamilyCodes
+{
+    // A column type of the other column category: a structural column asked as an architectural one, or the reverse.
+    public const string ColumnCategoryMismatch = "column_category_mismatch";
+}
 
 public static class RevitFamilyRules
 {
@@ -22,17 +35,21 @@ public static class RevitFamilyRules
     // query vocabulary (RevitElementQueryRules.Categories).
     public static IReadOnlyList<string> SymbolCategories { get; } = new[]
     {
-        "door", "window", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture",
+        "door", "window", "column", "structural_column", "structural_framing", "generic_model", "specialty_equipment", "furniture",
         "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage",
     };
 
     // family_instance.place categories: model families placed free on a level, without a host. Planting (RPC trees
     // and shrubs), site and entourage stand on terrain through offset_mm: the caller gives the terrain height above
-    // the level (no toposolid host).
+    // the level (no toposolid host). P9-17: column (architectural columns, OST_Columns) also takes a top level.
     public static IReadOnlyList<string> PlaceableCategories { get; } = new[]
     {
-        "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage",
+        "generic_model", "specialty_equipment", "furniture", "lighting_fixture", "plumbing_fixture", "mechanical_equipment", "casework", "planting", "site", "entourage", ArchitecturalColumn,
     };
+
+    // The architectural column category (OST_Columns); structural columns stay structural_column (OST_StructuralColumns),
+    // placed by structural_column.create.
+    public const string ArchitecturalColumn = "column";
 
     public const double MaxRotationDegrees = 360;
 
@@ -118,14 +135,15 @@ public static partial class RevitCommandCatalogue
         var load = Fill("""{"type":"object","properties":{"path":{"type":"string","description":"Absolute path of the .rfa file, under the repository's .bim/families folder or a content library listed in @1@ (long names, no links)","minLength":5,"maxLength":1024,"pattern":"@0@"},"overwrite":{"type":"boolean","description":"Reload a family of the same name that is already loaded, overwriting its parameter values; default false (an already loaded family is left unchanged and read back)"}},"required":["path"],"additionalProperties":false}""",
             NoControl, RevitFamilySourceGuard.ContentLibrariesFile);
 
-        var place = Fill("""{"type":"object","properties":{"category":{"type":"string","description":"Family category of the type","enum":[@0@]},"symbol":@1@,"level":@2@,"point":@3@,"offset_mm":{"type":"number","description":"Elevation of the instance above the level in millimetres (Revit Elevation from Level; on terrain, the terrain height above the level); may be negative, at most 9144000 either way; default 0"},"rotation_deg":{"type":"number","description":"Rotation about the vertical axis through the point, counter-clockwise in degrees, from -360 to 360; default 0"}},"required":["category","symbol","level","point"],"additionalProperties":false}""",
-            FamilyCategoryEnum(RevitFamilyRules.PlaceableCategories), Reference("Family type: Family: Type, type name or UniqueId from revit_query_family_symbols"),
-            Reference("Level: name or UniqueId from revit_query_levels"), Point);
+        var place = Fill("""{"type":"object","properties":{"category":{"type":"string","description":"Family category of the type; column is an architectural column (Columns), not a structural one","enum":[@0@]},"symbol":@1@,"level":@2@,"point":@3@,"offset_mm":{"type":"number","description":"Elevation of the instance above the level in millimetres (Revit Elevation from Level; on terrain, the terrain height above the level; for a column, its Base Offset); may be negative, at most 9144000 either way; default 0"},"rotation_deg":{"type":"number","description":"Rotation about the vertical axis through the point, counter-clockwise in degrees, from -360 to 360; default 0"},"top_level":@4@,"top_offset_mm":{"type":"number","description":"Architectural column only: Top Offset from top_level in millimetres; may be negative, at most 9144000 either way; default 0"}},"required":["category","symbol","level","point"],"additionalProperties":false}""",
+            FamilyCategoryEnum(RevitFamilyRules.PlaceableCategories), Reference("Family type: Family: Type, type name or UniqueId from revit_query_family_symbols (for category column: an architectural column type listed with category column)"),
+            Reference("Level: name or UniqueId from revit_query_levels (for a column: its base level)"), Point,
+            Reference("Architectural column only, and required for it: the level its top is attached to, another level than level; name or UniqueId from revit_query_levels"));
 
         return new[]
         {
             new RevitCommandSpec("family.load", true, "Load a Revit family (.rfa) into the document from an absolute path under the repository's .bim/families folder or a read-only content library listed in " + RevitFamilySourceGuard.ContentLibrariesFile + " (by default the Revit 2025 library under ProgramData); links and files over 100 MiB are refused; a family already loaded is left unchanged unless overwrite is true; reads back the family, its category and its types with UniqueIds. Allowed only on enabled test copies.", load, BindFamilyLoad),
-            new RevitCommandSpec("family_instance.place", true, "Place one non-hosted, level-based family instance (generic model, specialty equipment, furniture, lighting, plumbing, mechanical equipment, casework, planting, site, entourage) of a loaded type at a plan point in millimetres on a level, offset_mm above it (for a tree on sloping terrain: the terrain height above the level) and rotated rotation_deg about the vertical; families that need a host (wall, ceiling, floor or face based) are refused. Allowed only on enabled test copies.", place, BindFamilyInstancePlace),
+            new RevitCommandSpec("family_instance.place", true, "Place one non-hosted, level-based family instance (generic model, specialty equipment, furniture, lighting, plumbing, mechanical equipment, casework, planting, site, entourage, architectural column) of a loaded type at a plan point in millimetres on a level, offset_mm above it (for a tree on sloping terrain: the terrain height above the level) and rotated rotation_deg about the vertical; families that need a host (wall, ceiling, floor or face based) are refused. An architectural column (category column) stands from level plus offset_mm up to top_level plus top_offset_mm; a structural column type is refused here (use structural_column.create). Allowed only on enabled test copies.", place, BindFamilyInstancePlace),
         };
     }
 
@@ -148,6 +166,21 @@ public static partial class RevitCommandCatalogue
             rotation = RevitUnits.Degrees(degrees, "args.rotation_deg");
             if (Math.Abs(degrees) > RevitFamilyRules.MaxRotationDegrees) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, "args.rotation_deg", "rotation beyond 360 degrees either way");
         }
-        return new FamilyInstancePlaceArgs(args.GetProperty("category").GetString()!, args.GetProperty("symbol").GetString()!, args.GetProperty("level").GetString()!, ToPoint(point), offset, rotation);
+        var category = args.GetProperty("category").GetString()!;
+        var level = args.GetProperty("level").GetString()!;
+        // P9-17: only an architectural column has a top; it needs one, on another level.
+        string? topLevel = args.TryGetProperty("top_level", out var topElement) ? topElement.GetString() : null;
+        if (category != RevitFamilyRules.ArchitecturalColumn)
+        {
+            if (topLevel is not null) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.top_level", "only an architectural column (category column) takes top_level; a " + category + " family stands on one level");
+            if (args.TryGetProperty("top_offset_mm", out _)) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.top_offset_mm", "only an architectural column (category column) takes top_offset_mm");
+        }
+        else
+        {
+            if (topLevel is null) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.top_level", "an architectural column (category column) needs top_level, the level its top is attached to");
+            if (string.Equals(level, topLevel, StringComparison.Ordinal)) throw new RevitCommandException(RevitCommandCodes.LevelsNotDistinct, "args.top_level", "level (the column base) and top_level must name different levels");
+        }
+        var topOffset = OptionalOffset(args, "top_offset_mm");
+        return new FamilyInstancePlaceArgs(category, args.GetProperty("symbol").GetString()!, level, ToPoint(point), offset, rotation) { TopLevel = topLevel, TopOffset = topOffset };
     }
 }

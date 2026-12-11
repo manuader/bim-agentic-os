@@ -23,6 +23,12 @@ namespace Bim.Revit;
 // NewFamilyInstance with a level keeps the requested plan point at the level's project elevation and that
 // INSTANCE_ELEVATION_PARAM then moves it up by offset_mm (both read back; without the parameter the location
 // elevation is compared instead); and that LocationPoint.Rotation reads back the requested angle after Rotate.
+// P9-17 architectural columns (category column, OST_Columns): NewFamilyInstance(XYZ at the base level's project
+// elevation, symbol, base level, StructuralType.NonStructural), then FAMILY_TOP_LEVEL_PARAM, FAMILY_BASE_LEVEL_OFFSET_PARAM
+// and FAMILY_TOP_LEVEL_OFFSET_PARAM set as structural_column.create sets them, then the same rotation. Unverified in
+// Revit: that column families report FamilyPlacementType TwoLevelsBased (one-level based is accepted too), that a
+// non-structural instance of an OST_Columns symbol keeps that category and takes those four parameters (each is read
+// back and a difference rolls back) and that LocationPoint.Rotate turns a column like any other point-based instance.
 internal static partial class CommandExecutor
 {
     static Family[] FamiliesNamed(Document d, string name) => new FilteredElementCollector(d).OfClass(typeof(Family)).Cast<Family>()
@@ -71,8 +77,15 @@ internal static partial class CommandExecutor
             () => outcome == CommandRulesFamilies.Reloaded ? new[] { family!.UniqueId } : Array.Empty<string>());
     }
 
+    static CommandCandidate SymbolCandidate(FamilySymbol candidate) => new(candidate.UniqueId, candidate.Name, CommandReferences.Qualified(candidate.Family.Name, candidate.Name));
+
+    // P9-17: a column type of the asked column category; a type of the other one is column_category_mismatch.
+    static FamilySymbol ResolveColumnSymbol(FamilySymbol[] own, FamilySymbol[] other, string reference, bool architectural, string field) =>
+        own[CommandRulesFamilies.ResolveColumn(reference, own.Select(SymbolCandidate).ToArray(), other.Select(SymbolCandidate).ToArray(), architectural, field)];
+
     static WritePlan FamilyInstanceWrite(Document d, FamilyInstancePlaceArgs args)
     {
+        if (args.Category == RevitFamilyRules.ArchitecturalColumn) return ArchitecturalColumnWrite(d, args);
         var level = ResolveLevel(d, args.Level, "args.level");
         var symbol = Resolve(Symbols(d, args.Category), candidate => new CommandCandidate(candidate.UniqueId, candidate.Name, CommandReferences.Qualified(candidate.Family.Name, candidate.Name)),
             args.Symbol, "args.symbol", args.Category.Replace('_', ' ') + " family type");
@@ -109,10 +122,60 @@ internal static partial class CommandExecutor
                 }
             },
             () => instance is { IsValidObject: true } created
-                ? CommandReadbackFamilies.Instance(symbol.UniqueId, level.UniqueId, Requested(args.Point), args.Offset.Millimetres, expectedZ, args.Rotation.Degrees, Observe(created))
+                ? CommandReadbackFamilies.Category(args.Category, Observe(created)) ?? CommandReadbackFamilies.Instance(symbol.UniqueId, level.UniqueId, Requested(args.Point), args.Offset.Millimetres, expectedZ, args.Rotation.Degrees, Observe(created))
                 : "the family instance no longer exists",
             () => CommandReadbackFamilies.InstanceJson(Observe(instance!)),
             () => new[] { instance!.UniqueId },
+            () => activated ? new[] { symbol.UniqueId } : Array.Empty<string>());
+    }
+
+    // P9-17: an architectural column from level + offset_mm up to top_level + top_offset_mm, turned rotation_deg.
+    static WritePlan ArchitecturalColumnWrite(Document d, FamilyInstancePlaceArgs args)
+    {
+        var symbol = ResolveColumnSymbol(Symbols(d, RevitFamilyRules.ArchitecturalColumn), Symbols(d, "structural_column"), args.Symbol, architectural: true, "args.symbol");
+        CommandRulesFamilies.CheckColumnPlacement(symbol.Family.FamilyPlacementType.ToString());
+        var baseLevel = ResolveLevel(d, args.Level, "args.level");
+        var topLevel = ResolveLevel(d, args.TopLevel ?? throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.top_level", "an architectural column needs top_level"), "args.top_level");
+        CommandRulesStructure.ColumnHeightMm(baseLevel.UniqueId, Mm(baseLevel.ProjectElevation), args.Offset.Millimetres, topLevel.UniqueId, Mm(topLevel.ProjectElevation), args.TopOffset.Millimetres);
+        var location = At(args.Point, baseLevel.ProjectElevation);
+        FamilyInstance? column = null;
+        var activated = false;
+        ObservedFamilyInstance Observe(FamilyInstance created)
+        {
+            var point = created.Location as LocationPoint;
+            var baseUid = LevelParameterUid(d, created, BuiltInParameter.FAMILY_BASE_LEVEL_PARAM)
+                ?? (created.LevelId != ElementId.InvalidElementId && d.GetElement(created.LevelId) is Level own ? own.UniqueId : null);
+            return new ObservedFamilyInstance(created.UniqueId, created.Symbol.UniqueId, created.Symbol.Family.Name, created.Symbol.Name, created.Category?.BuiltInCategory.ToString(),
+                baseUid, created.Host?.UniqueId, point is null ? null : Plan(point.Point), point is null ? null : Mm(point.Point.Z),
+                LengthParameter(created, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM), point is null ? null : CommandRulesFamilies.NormalizeDegrees(point.Rotation * 180 / Math.PI),
+                LevelParameterUid(d, created, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM), LengthParameter(created, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM));
+        }
+        void Set(FamilyInstance instance, BuiltInParameter parameter, Func<Parameter, bool> set, string field, string what)
+        {
+            var target = instance.get_Parameter(parameter);
+            if (target is null || target.IsReadOnly || !set(target)) throw new RevitCommandException(RevitCommandCodes.TransactionFailed, field, "the " + what + " of this column cannot be set");
+        }
+        return new WritePlan(
+            () =>
+            {
+                activated = EnsureActive(d, symbol);
+                var created = d.Create.NewFamilyInstance(location, symbol, baseLevel, StructuralType.NonStructural);
+                column = created;
+                Set(created, BuiltInParameter.FAMILY_TOP_LEVEL_PARAM, target => target.Set(topLevel.Id), "args.top_level", "top level");
+                Set(created, BuiltInParameter.FAMILY_BASE_LEVEL_OFFSET_PARAM, target => target.Set(U(args.Offset.Millimetres)), "args.offset_mm", "base offset");
+                Set(created, BuiltInParameter.FAMILY_TOP_LEVEL_OFFSET_PARAM, target => target.Set(U(args.TopOffset.Millimetres)), "args.top_offset_mm", "top offset");
+                if (args.Rotation.Radians != 0)
+                {
+                    var point = created.Location as LocationPoint ?? throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.rotation_deg", "the column has no location point to rotate");
+                    if (!point.Rotate(Line.CreateBound(location, location + XYZ.BasisZ), args.Rotation.Radians))
+                        throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.rotation_deg", "Revit did not rotate the column");
+                }
+            },
+            () => column is { IsValidObject: true } created
+                ? CommandReadbackFamilies.Column(symbol.UniqueId, baseLevel.UniqueId, topLevel.UniqueId, Requested(args.Point), args.Offset.Millimetres, args.TopOffset.Millimetres, args.Rotation.Degrees, Observe(created))
+                : "the architectural column no longer exists",
+            () => CommandReadbackFamilies.InstanceJson(Observe(column!)),
+            () => new[] { column!.UniqueId },
             () => activated ? new[] { symbol.UniqueId } : Array.Empty<string>());
     }
 }

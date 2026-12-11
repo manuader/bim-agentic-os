@@ -33,6 +33,10 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   keep every point above that, or create the terrain on a lower level. Boulders = small 10-point toposolids.
   Trails = `toposolid.create_subdivision` with a material (no gravel in the template: "Earth").
 - **Trees on slopes**: `family_instance.place` with `offset_mm` = terrain height at that point.
+- **Architectural columns** (P9-17, not yet run in Revit): list types with `query.family_symbols` category `column`
+  (not `structural_column`), then `family_instance.place` category `column` with `level` + `offset_mm` as the base and
+  `top_level` + `top_offset_mm` as the top. A structural type there (or an architectural one in
+  `structural_column.create`) answers `column_category_mismatch`: switch command, not type.
 - **Template gaps**: the default metric template has no ceramic tile, stone, dark metal or wood cladding materials and
   no wood-clad wall types. Use `material.create` (duplicate a close material with `base_material`, e.g. "Metal Deck" or
   "Softwood, Lumber", so it keeps a render appearance; set `color` for shaded views; pick stone/wood patterns with
