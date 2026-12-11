@@ -89,7 +89,8 @@ internal static partial class CommandExecutor
 
     static WritePlan ColumnWrite(Document d, StructuralColumnCreateArgs args)
     {
-        var symbol = ResolveStructuralSymbol(d, "column", args.Type, "args.type", "structural column type");
+        // P9-17: an architectural column type named here is column_category_mismatch, not reference_not_found.
+        var symbol = ResolveColumnSymbol(StructuralSymbols(d, "column"), Symbols(d, RevitFamilyRules.ArchitecturalColumn), args.Type, architectural: false, "args.type");
         var baseLevel = ResolveLevel(d, args.BaseLevel, "args.base_level");
         var topLevel = ResolveLevel(d, args.TopLevel, "args.top_level");
         CommandRulesStructure.ColumnHeightMm(baseLevel.UniqueId, Mm(baseLevel.ProjectElevation), args.BaseOffset.Millimetres, topLevel.UniqueId, Mm(topLevel.ProjectElevation), args.TopOffset.Millimetres);

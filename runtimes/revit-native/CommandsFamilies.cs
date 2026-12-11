@@ -15,6 +15,8 @@ public sealed record ObservedFamily(string UniqueId, string Name, string? Catego
 // LevelUid: the instance's level; HostUid: FamilyInstance.Host (for a level-based instance Revit may report the level);
 // Point/ZMm: the LocationPoint in plan and its elevation; OffsetMm: INSTANCE_ELEVATION_PARAM (Elevation from Level);
 // RotationDeg: LocationPoint.Rotation in degrees, normalised to [0, 360). Nullable values could not be read.
+// P9-17, architectural columns: LevelUid and OffsetMm are the Base Level and Base Offset (FAMILY_BASE_LEVEL_PARAM,
+// FAMILY_BASE_LEVEL_OFFSET_PARAM), TopLevelUid and TopOffsetMm the Top Level and Top Offset; both null otherwise.
 public sealed record ObservedFamilyInstance(string UniqueId, string SymbolUid, string Family, string Type, string? BuiltInCategory, string? LevelUid, string? HostUid, PlanPoint? Point, double? ZMm, double? OffsetMm, double? RotationDeg, string? TopLevelUid = null, double? TopOffsetMm = null);
 
 public static class CommandRulesFamilies
@@ -72,12 +74,28 @@ public static class CommandRulesFamilies
         if (reason is not null) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.symbol", reason);
     }
 
-    // P9-17 stub.
-    public static void CheckColumnPlacement(string placementType) { }
+    // P9-17: an architectural column goes from a base to a top level, so its family must be placed by level: column
+    // families are two-level based (a one-level-based one is accepted too, its top parameters are still checked).
+    public static void CheckColumnPlacement(string placementType)
+    {
+        if (placementType is "TwoLevelsBased" or "OneLevelBased") return;
+        throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.symbol", "the column family is " + placementType + "; an architectural column is placed from a base level to a top level and needs a TwoLevelsBased family (see placement_type in revit_query_family_symbols)");
+    }
 
-    // P9-17 stub.
-    public static int ResolveColumn(string reference, IReadOnlyList<CommandCandidate> own, IReadOnlyList<CommandCandidate> other, bool architectural, string field) =>
-        CommandReferences.Resolve(reference, own, field, "column type");
+    // P9-17: resolves a column type among the types of the asked column category (own); a reference that names none of
+    // them but names a type of the other column category is column_category_mismatch at field, both ways
+    // (architectural: own are architectural column types, OST_Columns). An ambiguous name stays reference_not_found.
+    public static int ResolveColumn(string reference, IReadOnlyList<CommandCandidate> own, IReadOnlyList<CommandCandidate> other, bool architectural, string field)
+    {
+        var kind = architectural ? "architectural column type" : "structural column type";
+        if (CommandReferences.Count(reference, own) == 0 && CommandReferences.Count(reference, other) > 0)
+        {
+            throw new RevitCommandException(RevitFamilyCodes.ColumnCategoryMismatch, field, architectural
+                ? "'" + reference + "' is a structural column type (Structural Columns, OST_StructuralColumns), not an architectural column; place it with structural_column.create, or pick a type from revit_query_family_symbols with category column"
+                : "'" + reference + "' is an architectural column type (Columns, OST_Columns), not a structural column; place it with family_instance.place (category column), or pick a type from revit_query_structural_types with category column");
+        }
+        return CommandReferences.Resolve(reference, own, field, kind);
+    }
 
     public static double NormalizeDegrees(double degrees)
     {
@@ -124,10 +142,27 @@ public static class CommandReadbackFamilies
         return null;
     }
 
-    // P9-17 stubs.
-    public static string? Category(string category, ObservedFamilyInstance observed) => null;
+    // P9-17: the instance is in the category it was asked in (its BuiltInCategory, as RevitFamilyRules maps it).
+    public static string? Category(string category, ObservedFamilyInstance observed)
+    {
+        var expected = RevitFamilyRules.BuiltInCategory(category);
+        return observed.BuiltInCategory == expected ? null : "instance category is " + (observed.BuiltInCategory ?? "unreadable") + ", expected " + expected + " (" + category + ")";
+    }
 
-    public static string? Column(string symbolUid, string baseLevelUid, string topLevelUid, PlanPoint point, double baseOffsetMm, double topOffsetMm, double rotationDeg, ObservedFamilyInstance observed) => null;
+    // P9-17: an architectural column, read from its own parameters: category, type, base and top level, plan point,
+    // base and top offset and rotation. No fallback for an unreadable value: each one rolls the column back.
+    public static string? Column(string symbolUid, string baseLevelUid, string topLevelUid, PlanPoint point, double baseOffsetMm, double topOffsetMm, double rotationDeg, ObservedFamilyInstance observed)
+    {
+        if (Category(RevitFamilyRules.ArchitecturalColumn, observed) is { } category) return "column " + category;
+        if (!Same(observed.SymbolUid, symbolUid)) return "column type is " + observed.SymbolUid + ", expected " + symbolUid;
+        if (!Same(observed.LevelUid, baseLevelUid)) return "column base level is " + (observed.LevelUid ?? "unreadable") + ", expected " + baseLevelUid;
+        if (!Same(observed.TopLevelUid, topLevelUid)) return "column top level is " + (observed.TopLevelUid ?? "unreadable") + ", expected " + topLevelUid;
+        if (observed.Point is null || !CommandGeometry.Near(observed.Point, point)) return "column is at " + F(observed.Point) + ", expected " + F(point);
+        if (observed.OffsetMm is not { } baseOffset || !CommandGeometry.Near(baseOffset, baseOffsetMm)) return "column base offset is " + F(observed.OffsetMm) + " mm, expected " + F(baseOffsetMm);
+        if (observed.TopOffsetMm is not { } topOffset || !CommandGeometry.Near(topOffset, topOffsetMm)) return "column top offset is " + F(observed.TopOffsetMm) + " mm, expected " + F(topOffsetMm);
+        if (observed.RotationDeg is not { } rotation || !CommandRulesFamilies.SameRotation(rotationDeg, rotation)) return "column rotation is " + F(observed.RotationDeg) + " degrees, expected " + F(CommandRulesFamilies.NormalizeDegrees(rotationDeg));
+        return null;
+    }
 
     // ---- Readback JSON (snake_case, millimetres, degrees, rows in a stable order) ----
 
@@ -201,7 +236,15 @@ public static class CommandReadbackFamilies
         Number(writer, "z_mm", instance.ZMm);
         Number(writer, "offset_mm", instance.OffsetMm);
         Number(writer, "rotation_deg", instance.RotationDeg);
+        // P9-17: an architectural column also reads back its top; other families' replies are unchanged.
+        if (instance.BuiltInCategory == ColumnBuiltInCategory || instance.TopLevelUid is not null)
+        {
+            Text(writer, "top_level_unique_id", instance.TopLevelUid);
+            Number(writer, "top_offset_mm", instance.TopOffsetMm);
+        }
         writer.WriteEndObject();
         writer.WriteEndObject();
     });
+
+    static readonly string ColumnBuiltInCategory = RevitFamilyRules.BuiltInCategory(RevitFamilyRules.ArchitecturalColumn);
 }

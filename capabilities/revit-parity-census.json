@@ -570,11 +570,16 @@
       "id": "arch.column.architectural",
       "area": "architecture",
       "revit_function": "Column: Architectural",
-      "commands": [],
-      "state": "unsupported",
+      "commands": [
+        "family_instance.place"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": [],
-      "notes": "family_instance.place does not list the architectural column category."
+      "evidence": [
+        "tests/revit-commands/CatalogueFamilies.cs",
+        "runtimes/revit-native/CommandsExecutorFamilies.cs"
+      ],
+      "notes": "P9-17: family_instance.place with category column (types from query.family_symbols with category column) from a base level and offset to a top level and offset, rotated; category, type, both levels, both offsets, point and rotation read back. A structural column type is refused column_category_mismatch (and the reverse in structural_column.create). Vertical only; no slanted columns, no attachment to roofs or floors. Contract, rules and readback unit-tested, executor compiled only; the architectural column path has not run in Revit and is not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
       "id": "arch.model.text_lines_groups",
@@ -641,8 +646,10 @@
       ],
       "evidence": [
         "tests/revit-commands/CatalogueStructure.cs",
+        "tests/revit-commands/CatalogueFamilies.cs",
         "runtimes/revit-native/CommandsExecutorStructure.cs"
-      ]
+      ],
+      "notes": "P9-17: an architectural column type (OST_Columns) given to structural_column.create is refused column_category_mismatch at args.type."
     },
     {
       "id": "struct.column.slanted",
