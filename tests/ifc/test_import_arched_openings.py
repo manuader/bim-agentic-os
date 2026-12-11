@@ -232,13 +232,13 @@ class ArchedOpenings(Annotated):
         _, outcome = self.read(m)
         self.assertOutcomes({name: hole(*EDGES['past the end'][2]) if name.startswith('the long') else OUTSIDE for name in made}, {name: outcome(window) for name, window in made.items()})
 
-    def test_a_trimmed_circle_counts_whole(self):
+    def test_a_trimmed_circle_is_bounded_by_its_arc(self):
         m = self.model('IFC2X3', 1000)
-        # A low arch over s 4 to 5 whose circle goes on to s 5.7: the solid is clear of the window, its box is not read so closely.
+        # A low arch over s 4 to 5 whose circle goes on to s 5.7: the solid is clear of the window, and so is its arc (P8-17).
         low = composite(m, m.polyline([(0, 0.4), (0, 0), (1, 0), (1, 0.4)], closed=False), trimmed(m, circle(m, (0.5, 0.4 - math.sqrt(1.19)), 1.2), (1, 0.4), (0, 0.4)))
         window = self.beside(m, [across(m, m.polygon(low), 4, 1)])
         _, outcome = self.read(m)
-        self.assertEqual(OUTSIDE, outcome(window))
+        self.assertEqual(hole(*EDGES['past the end'][2]), outcome(window))
 
     def test_openings_that_take_nothing_from_the_wall(self):
         m = self.model('IFC4', 1000)
