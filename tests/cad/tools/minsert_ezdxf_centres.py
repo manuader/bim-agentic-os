@@ -966,6 +966,99 @@ def justify_main():
             print("//   " + name + " " + handle + " group 10 vs placement p1: " + r(max(abs(g.x - p.x), abs(g.y - p.y))))
 
 
+# P6-97: ELLIPSE entities. Block ELL (base (40, -30, 0)) holds the ellipses ELLIPSES (handle, WCS centre, WCS major axis
+# end point relative to the centre, ratio, start and end parameters, extrusion): EA a full ellipse, EB an arc, EC an arc
+# under an exact -Z extrusion (traced clockwise seen from +Z), ED an arc whose end parameter is below its start, EF an
+# arc in its own near +Z plane (major axis tilted by its 1e-5 z so that it lies in that plane) and EG a half ellipse
+# whose centre is at z 500. Model space: the inserts ELLIPSE_CASES (EL1 uniform scale, EL2 non-uniform, EL3 mirrored
+# and non-uniform, the MINSERT EL4 (2 x 2 cells, non-uniform), EL5 under an exact -Z extrusion, EL6 under a near +Z
+# extrusion, where EG's centre z moves it in XY) and the ellipse EMS (exact -Z). Printed for every placed ellipse (MINSERT
+# cells from Insert.multi_insert(), row-major, then Insert.virtual_entities(), which transforms each ELLIPSE exactly)
+# as (insert path, handle, label, x, y): the WCS centre projected to XY and, for a full ellipse, its semi-axes "axes"
+# (a, b), for an arc the points where it starts, its middle (the parameter half-way along its span) and where it ends,
+# in counter-clockwise order seen from +Z (ezdxf's start and end points swapped when the transformed extrusion is -Z).
+# Each arc's end points are cross-checked within 1e-9 against the insert's matrix44() applied to the block ellipse's
+# own start and end points. The printed numbers are rounded to 7 decimals, so that the last-bit differences of ezdxf's C
+# extensions (C_EXT_DRIFT) cannot move them; EllipseTests compares within 1e-6. tests/cad/EllipseTests.cs commits the
+# rows (EllipsePoints) and writes the same drawing by hand; check_main reads that file with tests/cad/MinsertEzdxfTests.cs.
+ELLIPSE_BASE = (40.0, -30.0, 0.0)
+ELLIPSES = [
+    ("EA", (300.0, 200.0, 0.0), (400.0, 150.0, 0.0), 0.5, 0.0, math.tau, (0.0, 0.0, 1.0)),
+    ("EB", (-200.0, 100.0, 0.0), (0.0, 250.0, 0.0), 0.3, 0.5, 4.0, (0.0, 0.0, 1.0)),
+    ("EC", (100.0, -300.0, 0.0), (200.0, -100.0, 0.0), 0.6, 1.0, 2.5, (0.0, 0.0, -1.0)),
+    ("ED", (500.0, -100.0, 0.0), (-150.0, 90.0, 0.0), 0.8, 5.5, 1.0, (0.0, 0.0, 1.0)),
+    ("EF", (-300.0, -200.0, 0.0), (300.0, 100.0, -1e-05), 0.7, 2.0, 5.0, (1e-07, -2e-07, 1.0)),
+    ("EG", (0.0, 400.0, 500.0), (120.0, 0.0, 0.0), 0.5, 0.0, math.pi, (0.0, 0.0, 1.0)),
+]
+# name, OCS insertion (x, y, z), rotation, sx, sy, columns, rows, column spacing, row spacing, extrusion
+ELLIPSE_CASES = [
+    ("EL1", (1000.0, 2000.0, 0.0), 30.0, 1.5, 1.5, 1, 1, 0.0, 0.0, (0.0, 0.0, 1.0)),
+    ("EL2", (20000.0, 3000.0, 0.0), 20.0, 2.0, 0.5, 1, 1, 0.0, 0.0, (0.0, 0.0, 1.0)),
+    ("EL3", (-15000.0, 8000.0, 0.0), 45.0, -1.2, 0.8, 1, 1, 0.0, 0.0, (0.0, 0.0, 1.0)),
+    ("EL4", (5000.0, -20000.0, 0.0), 15.0, 1.0, 1.7, 2, 2, 3000.0, 2000.0, (0.0, 0.0, 1.0)),
+    ("EL5", (7000.0, 9000.0, 0.0), 10.0, 1.3, 0.9, 1, 1, 0.0, 0.0, (0.0, 0.0, -1.0)),
+    ("EL6", (-30000.0, -6000.0, 0.0), 25.0, 1.2, 1.2, 1, 1, 0.0, 0.0, (3e-07, -2e-07, 1.0)),
+]
+ELLIPSE_MODEL = ("EMS", (100.0, 100.0, 0.0), (50.0, 20.0, 0.0), 0.4, 0.3, 2.0, (0.0, 0.0, -1.0))
+
+
+def add_ellipse(layout, spec):
+    _, centre, axis, ratio, start, end, ext = spec
+    return layout.add_ellipse(centre, axis, ratio, start, end, dxfattribs={"extrusion": ext})
+
+
+def build_ellipse():
+    doc = ezdxf.new("R2018")
+    doc.header["$INSUNITS"] = 4
+    block = doc.blocks.new("ELL", base_point=ELLIPSE_BASE)
+    made = [(spec[0], add_ellipse(block, spec)) for spec in ELLIPSES]
+    msp = doc.modelspace()
+    top = {}
+    for name, ins, rot, sx, sy, cols, rows, csp, rsp, ext in ELLIPSE_CASES:
+        e = msp.add_blockref("ELL", ins, dxfattribs={"rotation": rot, "xscale": sx, "yscale": sy, "extrusion": ext})
+        if cols > 1 or rows > 1:
+            e.dxf.column_count = cols
+            e.dxf.row_count = rows
+            e.dxf.column_spacing = csp
+            e.dxf.row_spacing = rsp
+        top[name] = (e, cols, rows)
+    return made, top, add_ellipse(msp, ELLIPSE_MODEL)
+
+
+def ellipse_rows(path, handle, placed, source, m):
+    tool = placed.construction_tool()
+    rows = [("center", tool.center)]
+    if math.isclose(tool.param_span, math.tau):
+        rows.append(("axes", Vec3(tool.major_axis.magnitude, tool.minor_axis.magnitude, 0.0)))
+    else:
+        start, end = placed.start_point, placed.end_point
+        if placed.dxf.extrusion.z < 0:
+            start, end = end, start
+        mid = list(tool.vertices([tool.start_param + tool.param_span / 2]))[0]
+        s0, e0 = m.transform(source.start_point), m.transform(source.end_point)
+        assert min(max((s0 - start).magnitude, (e0 - end).magnitude), max((e0 - start).magnitude, (s0 - end).magnitude)) <= 1e-9, (path, handle)
+        rows += [("start", start), ("mid", mid), ("end", end)]
+    for label, p in rows:
+        print('("' + path + '", "' + handle + '", "' + label + '", ' + r(round(p.x, 7)) + ", " + r(round(p.y, 7)) + "),")
+
+
+def ellipse_main():
+    print("// P6-97 placed ellipses: (insert path, handle, label, x, y)")
+    made, top, model = build_ellipse()
+    for name, *_ in ELLIPSE_CASES:
+        e, cols, rows = top[name]
+        virtuals = list(e.multi_insert()) if (cols > 1 or rows > 1) else [e]
+        assert len(virtuals) == cols * rows
+        for k, v in enumerate(virtuals):
+            row, col = divmod(k, cols)
+            path = name + ("[" + str(row) + "," + str(col) + "]" if (cols > 1 or rows > 1) else "")
+            placed = [p for p in v.virtual_entities() if p.dxftype() == "ELLIPSE"]
+            assert len(placed) == len(made), (path, placed)
+            for (handle, source), p in zip(made, placed, strict=True):
+                ellipse_rows(path, handle, p, source, v.matrix44())
+    ellipse_rows("EMS", "EMS", model, model, ezdxf.math.Matrix44())
+
+
 # P6-44/P6-46: --check compares the constant rows the generator prints with the committed
 # tests/cad/MinsertEzdxfTests.cs, both ways. A printed line that starts with "(" is a generated row; a committed row is
 # a row of one of the C# tables in TABLES (one tuple per line between "Name =" and "};") or a label TEXT of Drawing()
@@ -990,7 +1083,8 @@ UNUSED = {"T2[0,1]", "T2[1,0]", "T2[1,1]", "T3[0,0]", "T3[0,1]", "T3[1,0]"}
 # follow_main prints the top insert J3 for the ATTRIBs of the nested INSERT JI in J3's block JHOLD; FollowPoints writes
 # the insert path J3>JI.
 NESTED = {"J3": "J3>JI"}
-TABLES = ("Cells", "Axes", "BulgeOutlines", "ChainOutlines", "ZOutlines", "LeafPoints", "FollowPoints", "AlignedPoints", "JustifiedPoints")
+TABLES = ("Cells", "Axes", "BulgeOutlines", "ChainOutlines", "ZOutlines", "LeafPoints", "FollowPoints", "AlignedPoints", "JustifiedPoints",
+          "EllipsePoints")
 _NUMBER = re.compile(r"(?<![\w.])-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?![\w.])")
 _QUOTED = re.compile(r'"([^"]*)"')
 _TABLE = re.compile(r"^\s*private static readonly .*\b(\w+) =\s*$")
@@ -1014,6 +1108,14 @@ def _generated_rows():
             names, numbers = _row(line, labels=section is not follow_main)
             if line.startswith("(") and numbers:
                 rows.append((line, names, numbers))
+    # P6-97: ellipse_main's rows, committed in tests/cad/EllipseTests.cs (EllipsePoints).
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        ellipse_main()
+    for line in out.getvalue().splitlines():
+        names, numbers = _row(line)
+        if line.startswith("(") and numbers:
+            rows.append((line, names, numbers))
     return rows
 
 
@@ -1176,6 +1278,8 @@ def _self_tests(generated, source, cs_path):
         # the C extensions), named in the failure.
         # P6-54: its old value is found by regex (_nudged), not written here.
         ("a new C-extension drift row", k2_old or "<K2 TG row>", k2_new, "new C-extension drift rows: K2 TG ", "K2 TG", True),
+        # P6-97: the EllipsePoints table of tests/cad/EllipseTests.cs is checked too.
+        ("an EllipsePoints row with a swapped label", '        ("EL2", "EB", "mid", ', '        ("EL2", "EB", "end", ', 'not committed: ("EL2", "EB", "mid"'),
     ]
     failures = []
     for label, old, new, expected, *extra in plants:
@@ -1271,6 +1375,10 @@ def check_main(cs_path, c_ext=None, source=None, generated=None, self_tests=True
         generated = _generated_rows()
     if source is None:
         source = open(cs_path, encoding="utf-8").read()
+        # P6-97: the EllipsePoints table lives in tests/cad/EllipseTests.cs, beside the C# file checked.
+        ellipse_path = os.path.join(os.path.dirname(os.path.abspath(cs_path)), "EllipseTests.cs")
+        if os.path.exists(ellipse_path):
+            source += "\n" + open(ellipse_path, encoding="utf-8").read()
     committed = _committed_rows(source)
     failures, matched, unused, differing, names = _compare(generated, committed)
     if c_ext is None:
@@ -1323,3 +1431,4 @@ if __name__ == "__main__":
     follow_main()
     align_main()
     justify_main()
+    ellipse_main()
