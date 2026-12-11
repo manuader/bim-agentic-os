@@ -257,7 +257,7 @@ public static partial class RevitCommandCatalogue
 
     static IReadOnlyList<RevitCommandSpec> BuildBatchSteps() =>
         V1.Concat(V2).Concat(Views).Concat(Mirror).Concat(Elements).Concat(Structure).Concat(Documentation).Concat(Modify).Concat(Materials)
-            .Concat(Families).Concat(Site).Concat(WallProfile).Concat(MaterialTypes).Concat(ExportSave).Concat(RoofExtrusion).Concat(DirectShapes).Concat(Transform).Concat(RotateMirror).Concat(Ceilings).Concat(SeparatorShaft).Concat(Elevations).Concat(ViewDuplicates).Concat(DetailItems).Where(RevitCommandBatch.IsStepCommand).ToArray();
+            .Concat(Families).Concat(Site).Concat(WallProfile).Concat(MaterialTypes).Concat(ExportSave).Concat(RoofExtrusion).Concat(DirectShapes).Concat(Transform).Concat(RotateMirror).Concat(Ceilings).Concat(SeparatorShaft).Concat(Elevations).Concat(ViewDuplicates).Concat(DetailItems).Concat(Callouts).Where(RevitCommandBatch.IsStepCommand).ToArray();
 
     static IReadOnlyList<RevitCommandSpec> BuildBatch()
     {

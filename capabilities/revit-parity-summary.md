@@ -8,13 +8,13 @@ Generated from [revit-parity-census.json](revit-parity-census.json) by `dotnet r
 | structure | 0 | 5 | 1 | 0 | 0 | 0 | 7 | 0 | 13 |
 | mep | 0 | 1 | 0 | 0 | 0 | 0 | 5 | 0 | 6 |
 | site | 0 | 4 | 0 | 0 | 0 | 0 | 1 | 0 | 5 |
-| views | 0 | 5 | 0 | 0 | 0 | 0 | 2 | 0 | 7 |
+| views | 0 | 7 | 0 | 0 | 0 | 0 | 2 | 0 | 9 |
 | documentation | 0 | 6 | 0 | 0 | 0 | 0 | 4 | 0 | 10 |
 | content | 0 | 9 | 0 | 0 | 1 | 0 | 3 | 0 | 13 |
 | modify | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
 | query | 0 | 1 | 3 | 0 | 1 | 0 | 0 | 0 | 5 |
 | file | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
 | collaboration | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
-| all | 0 | 52 | 4 | 0 | 10 | 0 | 46 | 0 | 112 |
+| all | 0 | 54 | 4 | 0 | 10 | 0 | 46 | 0 | 114 |
 
-Entries: 112. Catalogue commands referenced: 72 of 72.
+Entries: 114. Catalogue commands referenced: 74 of 74.

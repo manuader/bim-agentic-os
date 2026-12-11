@@ -87,6 +87,14 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   sheet, schedule, template or dependent view (draw in its primary view). `\n` starts a new line of text (Revit stores it as `\r`). A filled region vertex on the line of its neighbours is refused
   (`boundary_collinear_vertices`): leave it out. Nothing warns
   when a point falls outside the crop region. The owner `-Catalogue` session tries them in its group `detalle`.
+- **Drafting views and callouts**: `view.create_drafting {name, scale}` (P9-18, unit-tested, executor compiled only, not yet
+  run in Revit) makes an empty drafting view; draw in it with `text_note.create`, `detail_line.create` and
+  `filled_region.create` using `[x, y]` points. `view.create_callout {parent, rectangle, name, scale, type}` crops a
+  callout of a floor plan, ceiling plan or section to two opposite corners: `[x, y]` in a plan, `[x, y, z]` in a section
+  (moved onto its plane, as for detail items). Without `type` it is a view like its parent; pass a `Detail` type (from
+  `query.view_family_types`) for a detail view. `view_cannot_hold_callout` means the parent is a 3D view, elevation,
+  drafting view, legend, sheet or template. Legends cannot be created through the API. The owner `-Catalogue` session
+  tries them in its group `llamadas`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF
