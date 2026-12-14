@@ -627,9 +627,11 @@ internal static class SplineTests
             C(openBrief.Rooms.Count == 1 && openBrief.Rooms[0].Region is null && report.Count == 1 && report[0].Sources.Count == 1 && report[0].Sources[0] is { Handle: "R5", EntityType: "SPLINE", Layer: "ROOMS" }
                 && Math.Abs(report[0].Sources[0].At.X) <= 1e-9 && Math.Abs(report[0].Sources[0].At.Y) <= 1e-9,
                 "an open spline on a region layer is reported spline-open at its start and is not a region", string.Join(",", openBrief.Uncertainties.Select(u => u.Code)) + " " + string.Join(";", report.Select(u => u.Message + " " + u.Sources[0])));
-            // A degree-1 closed spline of 5000 control points needs 4 chords per knot span: 19997 points, over 16384.
+            // A degree-1 closed spline of 5000 control points needs 4 chords per knot span: 19997 points, over 16384. P6-99:
+            // its last control point repeats the first, so its drawn ends meet (the closed flag alone no longer closes it).
             var many = new (double X, double Y, double Z)[5000];
-            for (var k = 0; k < many.Length; k++) many[k] = (3000 * Math.Cos(2 * Math.PI * k / many.Length), 3000 * Math.Sin(2 * Math.PI * k / many.Length), 0);
+            for (var k = 0; k < many.Length; k++) many[k] = (3000 * Math.Cos(2 * Math.PI * k / (many.Length - 1)), 3000 * Math.Sin(2 * Math.PI * k / (many.Length - 1)), 0);
+            many[^1] = many[0];
             var knots = new double[5002];
             for (var k = 1; k < knots.Length - 1; k++) knots[k] = k - 1;
             knots[^1] = 4999;
