@@ -54,6 +54,9 @@ public static class CommandRulesArray
     public static RevitCommandException RevitRefused(string message) =>
         new(RevitArrayCodes.ElementNotArrayable, "args.element_uids", "Revit refused to array these elements: " + message);
 
+    // P9-21 review, red: signature only.
+    public static void CheckTotal(int newElements) { }
+
     // Every target in request order (fields args.element_uids[i]).
     public static void CheckTargets(IReadOnlyList<TransformTargetFacts> facts, ArrayPattern pattern, bool grouped)
     {

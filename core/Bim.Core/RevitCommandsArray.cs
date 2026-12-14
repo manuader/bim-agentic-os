@@ -51,6 +51,8 @@ public static class RevitArrayCodes
     // hosted element without its host among the targets in a radial or grouped array, a turn the readback could not
     // tell from no turn, or Revit refused to array it.
     public const string ElementNotArrayable = "element_not_arrayable";
+    // P9-21 review, red: signature only.
+    public const string ArrayTooLarge = "array_too_large";
     public static IReadOnlyList<string> All { get; } = new[] { ElementNotArrayable };
 }
 

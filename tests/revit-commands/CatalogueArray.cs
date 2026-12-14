@@ -93,6 +93,7 @@ static class CatalogueArrayChecks
         Targets();
         Expected();
         Mapping();
+        Total();
         Groups();
         Readback();
         Json();
@@ -115,9 +116,9 @@ static class CatalogueArrayChecks
         var all = RevitCommandCatalogue.All.ToList();
         var slabEdgeAt = all.FindIndex(candidate => candidate.Name == "slab_edge.create");
         Check(slabEdgeAt >= 0 && all.Skip(slabEdgeAt + 1).SequenceEqual(RevitCommandCatalogue.Arrays.Concat(RevitCommandCatalogue.Batch)), "All lists element.array after slab_edge.create (P9-19), before command.batch");
-        Check(RevitArrayCodes.ElementNotArrayable == "element_not_arrayable" && RevitArrayCodes.All.SequenceEqual(new[] { "element_not_arrayable" })
+        Check(RevitArrayCodes.ElementNotArrayable == "element_not_arrayable" && RevitArrayCodes.ArrayTooLarge == "array_too_large" && RevitArrayCodes.All.SequenceEqual(new[] { "element_not_arrayable", "array_too_large" })
             && RevitArrayCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitTransformCodes.All.Contains(code) && !RevitRotateMirrorCodes.All.Contains(code)),
-            "an element that cannot be arrayed has a code of its own, never answered by the client");
+            "an element that cannot be arrayed and a result above the bound have codes of their own, never answered by the client");
         Check(RevitArrayRules.MinCount == 2 && RevitArrayRules.MaxCount == 100 && RevitArrayRules.MaxNewElements == 1000 && RevitArrayRules.ToleranceMm == 0.5 && RevitArrayRules.NewElements(11, 100) == 1089,
             "the array bounds: 2 to 100 members, at most 1000 new elements, copies read back within 0.5 mm");
     }
@@ -214,14 +215,33 @@ static class CatalogueArrayChecks
         AcceptsTargets("a door alone along its wall, ungrouped", new[] { Door }, new ArrayPattern(3, new[] { 1000.0, 0, 0 }, null), false);
         RefusesTargets("a door alone in a grouped array", new[] { Door }, new ArrayPattern(3, new[] { 1000.0, 0, 0 }, null), true, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "in a grouped array a hosted element goes only with its host; include the host");
         RefusesTargets("a door alone in a radial array", new[] { Door }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "in a radial array a hosted element goes only with its host");
-        AcceptsTargets("a door with its wall in a radial grouped array", new[] { Door, Wall }, Round, true);
+        // Review P9-21: in a grouped array Revit would group the host's doors and windows with it, but the array call
+        // receives only the host (a carried hosted target is left out of the ids): a hosted target and its host together
+        // are refused in a grouped array, linear or radial; ungrouped they stay accepted as in element.copy, the door
+        // copied with its wall and read back as its own copy.
+        RefusesTargets("a door with its wall in a radial grouped array", new[] { Door, Wall }, Round, true, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "which is also a target: in a grouped array Revit groups a host's doors and windows with it; array the host alone");
+        RefusesTargets("a wall with its door in a linear grouped array", new[] { Wall, Door }, Along, true, RevitArrayCodes.ElementNotArrayable, "args.element_uids[1]", "array the host alone");
+        AcceptsTargets("a door with its wall in a radial array, ungrouped", new[] { Door, Wall }, Round, false);
+        AcceptsTargets("a wall with its door in a linear array, ungrouped", new[] { Wall, Door }, Along, false);
+        Check(CommandRulesTransform.TransformIds(new[] { Door, Wall }).Transformed.SequenceEqual(new[] { WallUid }), "ungrouped, the door goes with its wall: the array call gets the wall only");
         AcceptsTargets("a door with its wall, its host named in other capitals", new[] { Door with { HostUid = WallUid.ToUpperInvariant() }, Wall }, Round, false);
         // A chair at the centre without a readable rotation: every radial copy lands on it.
-        RefusesTargets("a chair on the axis without a rotation", new[] { Facts(ChairUid, PointAt(-1000, 0)) }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "first copy within 0.5 mm");
+        RefusesTargets("a chair on the axis without a rotation", new[] { Facts(ChairUid, PointAt(-1000, 0)) }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "copy 1 within 0.5 mm");
         AcceptsTargets("a chair on the axis with a rotation (the copies turn)", new[] { Facts(ChairUid, PointAt(-1000, 0, 0)) }, Round, false);
         // A chair 0.3 mm off the axis turned by 90 degrees moves 0.42 mm: still unreadable.
         RefusesTargets("a chair 0.3 mm off the axis without a rotation", new[] { Facts(ChairUid, PointAt(-999.7, 0)) }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "0.5 mm");
         AcceptsTargets("a chair 1 mm off the axis without a rotation (moves 1.41 mm)", new[] { Facts(ChairUid, PointAt(-999, 0)) }, Round, false);
+        // Review P9-21: a later radial copy back within 0.5 mm of the original. (1000, 0) about (0, 0): copy 2 of 179.99
+        // degrees turns it 359.98 degrees, 2 x 1000 x sin(0.01 degrees) = 0.349 mm from where it was.
+        var halfTurn = new ArrayPattern(3, null, new PlanRotation(0, 0, 179.99 * Math.PI / 180, 179.99));
+        RefusesTargets("copy 2 of a 179.99 degree array back on the original", new[] { Facts(ChairUid, PointAt(1000, 0)) }, halfTurn, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "copy 2 within 0.5 mm");
+        AcceptsTargets("2 members 179.99 degrees apart", new[] { Facts(ChairUid, PointAt(1000, 0)) }, halfTurn with { Count = 2 }, false);
+        AcceptsTargets("copy 2 back near the original with a rotation that differs", new[] { Facts(ChairUid, PointAt(1000, 0, 0)) }, halfTurn, false);
+        // Review P9-21: a radial reach like the linear 1 km: no point of a target farther than 1000000 mm from the axis.
+        var far = new ArrayPattern(2, null, new PlanRotation(0, 0, Math.PI / 2, 90));
+        RefusesTargets("a wall reaching 1000000.5 mm from the axis", new[] { Facts(WallUid, Curve(0, 10, 1_000_000.5, 0)) }, far, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "1000000.5 mm from the radial axis; at most 1000000 mm");
+        AcceptsTargets("a wall reaching 999999 mm from the axis", new[] { Facts(WallUid, Curve(0, 10, 999_999, 0)) }, far, false);
+        AcceptsTargets("a linear array is not bound by a radial reach", new[] { Facts(WallUid, Curve(0, 10, 2_000_000, 0)) }, Along, false);
         var revit = CommandRulesArray.RevitRefused("One or more elements cannot be arrayed.");
         Check(revit.Code == RevitArrayCodes.ElementNotArrayable && revit.Field == "args.element_uids" && revit.Detail == "Revit refused to array these elements: One or more elements cannot be arrayed.", "Revit's own refusal of the array call is element_not_arrayable at the target list");
         var pattern = Safe("the pattern of a linear request", () => CommandRulesArray.PatternOf((ElementArrayArgs)Parse(Linear(Uids(WallUid), 3, 0, 1500, 0))));
@@ -298,6 +318,16 @@ static class CatalogueArrayChecks
         Check(CommandRulesArray.MapCopies(new[] { Candidate(ChairUid, ChairKey, null) }, crowded, Along).Mismatch is { } unlocated && unlocated.Contains("no location", StringComparison.Ordinal), "a source without a location cannot be mapped");
     }
 
+    // Review P9-21: the new elements the write made (copies and the hosted elements copied with them, not the member groups
+    // or the array element) are bounded after the write too: 1 wall with 15 windows in 100 members is 99 x 16 = 1584.
+    static void Total()
+    {
+        Refuses("1584 new elements after the write", () => CommandRulesArray.CheckTotal(1584), RevitArrayCodes.ArrayTooLarge, "args.count", "1584 new elements (the copies and the doors and windows copied with them); at most 1000");
+        Refuses("1001 new elements after the write", () => CommandRulesArray.CheckTotal(1001), RevitArrayCodes.ArrayTooLarge, "args.count", "1001");
+        var error = Thrown(() => CommandRulesArray.CheckTotal(1000));
+        Check(error is null, "1000 new elements after the write are accepted", error?.Code ?? "");
+    }
+
     static ArrayGroupFacts GoodGroups() => new(ArrayUid, 3,
         new[] { new ArrayMemberFacts(Group0, new[] { WallUid, ChairUid }) },
         new[] { new ArrayMemberFacts(Group1, new[] { Copy1, Copy3 }), new ArrayMemberFacts(Group2, new[] { Copy2, Copy4 }) });
@@ -367,7 +397,8 @@ static class CatalogueArrayChecks
         Check(text.Contains("LinearArray.ArrayElementsWithoutAssociation(", StringComparison.Ordinal) && text.Contains("RadialArray.ArrayElementsWithoutAssociation(", StringComparison.Ordinal)
             && text.Contains("LinearArray.Create(", StringComparison.Ordinal) && text.Contains("RadialArray.Create(", StringComparison.Ordinal)
             && System.Text.RegularExpressions.Regex.Matches(text, @"ArrayAnchorMember\.Second\)").Count == 4 && !text.Contains("ArrayAnchorMember.Last", StringComparison.Ordinal)
-            && text.Contains("CommandRulesArray.CheckTargets(", StringComparison.Ordinal) && text.Contains("CommandReadbackArray.Arrayed(", StringComparison.Ordinal),
-            "the array executor arrays with and without association, the step reaching the second member, after the target checks and before the readback", path ?? "source not found");
+            && text.Contains("CommandRulesArray.CheckTargets(", StringComparison.Ordinal) && text.Contains("CommandReadbackArray.Arrayed(", StringComparison.Ordinal)
+            && System.Text.RegularExpressions.Regex.IsMatch(text, @"CommandRulesArray\.CheckTotal\(\s*Created\(\)\.Length\s*\)"),
+            "the array executor arrays with and without association, the step reaching the second member, after the target checks, bounds the new elements it made and reads them back", path ?? "source not found");
     }
 }
