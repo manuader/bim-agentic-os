@@ -3459,3 +3459,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay422
 - 2026-12-14T16:52:53Z lock taken (session_014pxpsTGtmnnXP42zjRPqPt relay422; relay421 lock stale since 2026-12-11T09:53:34Z heartbeat, never released; its branches relay421-P8-18, relay421-P6-98, relay421-P9-19 exist on origin, not merged).
+- 2026-12-14T16:59:08Z relay421 branches trial-merged clean on relay422-integration; independent read-only review: P8-18, P6-98, P9-19 approved, nits only (closed as rows P8-19, P6-99, P9-22). Board, features, session and HANDOFF at d560f05b; integration CI 49341587986 running.
