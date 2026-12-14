@@ -744,6 +744,88 @@ internal static class SplineTests
         }
         catch (Exception error) { C(false, "P6-99 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
+        // ---------- P6-100: knot jumps (interior knot of multiplicity p + 1) and region areas that overflow ----------
+        try
+        {
+            // A degree-1 closed spline over knots 0 0 1 2 2 3 4 4: the knot 2 has multiplicity 2 = p + 1, so the curve ends
+            // its second span at control point 2 and starts its third at control point 3. Its ends meet at (0, 0).
+            static string Jump(string handle, double x3, double y3) =>
+                Spline(handle, "ROOMS", 1, 9, P(0, 0, 2000, 0, 2000, 2000, x3, y3, 0, 2000, 0, 0), new double[] { 0, 0, 1, 2, 2, 3, 4, 4 });
+            var label = G("0 TEXT|5 T7|8 T|10 1000|20 1000|40 200|1 Dormitorio");
+            // A jump of 100 sideways (a chord that never flattens) and one of 100 along the next span (a chord that would
+            // flatten over the jump): both are spline-discontinuous at the spline's start, never a region nor a flattening limit.
+            foreach (var (handle, x3, y3) in new[] { ("J1", 2100.0, 2000.0), ("J2", 2000.0, 2100.0) })
+            {
+                var d = Read(Jump(handle, x3, y3) + label);
+                var s = d.Entities.OfType<DxfSpline>().Single();
+                var flat = s.Flatten(FlatteningTolerance * s.Extent, 16_384, out var failure);
+                var b = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+                var jump = b.Uncertainties.Where(u => u.Code == "spline-discontinuous").ToList();
+                C(flat is null && failure == "spline-discontinuous" && s.IsClosedCurve
+                    && jump.Count == 1 && jump[0].Sources.Single() is { Handle: var h, EntityType: "SPLINE" } && h == handle && Math.Abs(jump[0].Sources[0].At.X) <= 1e-9 && Math.Abs(jump[0].Sources[0].At.Y) <= 1e-9
+                    && !b.Uncertainties.Any(u => u.Code is "spline-flattening-limit" or "unlabelled-region") && b.Rooms.Count == 1 && b.Rooms[0].Region is null,
+                    "P6-100: a closed spline whose curve jumps " + F(x3 - 2000 + y3 - 2000) + " at a knot of multiplicity p + 1 is reported spline-discontinuous at its start and is not a region (" + handle + ")",
+                    (flat is null ? "null" : I(flat.Count) + " points") + " " + (failure ?? "-") + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)))) + " rooms " + string.Join(";", b.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            }
+            // Pieces that meet (control points 2 and 3 equal), or are closer than the flattening distance (0.01 < 0.021),
+            // still bound the 2 m x 2 m room, its area within the flattening distance times the perimeter.
+            foreach (var (handle, x3, y3) in new[] { ("J3", 2000.0, 2000.0), ("J4", 2000.01, 2000.0) })
+            {
+                var d = Read(Jump(handle, x3, y3) + label);
+                var s = d.Entities.OfType<DxfSpline>().Single();
+                var flat = s.Flatten(FlatteningTolerance * s.Extent, 16_384, out var failure);
+                var b = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+                C(flat is not null && failure is null && b.Rooms.Count == 1 && b.Rooms[0].Region is { Handle: var h } && h == handle && b.Rooms[0].RegionAreaSquareMetres is { } m2 && Math.Abs(m2 - 4) <= FlatteningTolerance * s.Extent * 8000 * 1e-6
+                    && !b.Uncertainties.Any(u => u.Code is "spline-discontinuous" or "spline-flattening-limit"),
+                    "P6-100: a spline whose pieces meet within the flattening distance at a knot of multiplicity p + 1 stays a region (" + handle + ")",
+                    (flat is null ? "null" : I(flat.Count) + " points") + " " + (failure ?? "-") + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code)) + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + " " + r.RegionAreaSquareMetres)));
+            }
+            // A rational quadratic with an interior knot of multiplicity 3 whose pieces are 50 apart: discontinuous too.
+            var q = Read(Spline("J5", "ROOMS", 2, 13, P(0, 0, 1000, 0, 1000, 1000, 1000, 1050, 0, 1000, 0, 0), new double[] { 0, 0, 0, 1, 1, 1, 2, 2, 2 }, new double[] { 1, 2, 1, 1, 2, 1 })).Entities.OfType<DxfSpline>().Single();
+            var qFlat = q.Flatten(FlatteningTolerance * q.Extent, 16_384, out var qFailure);
+            C(qFlat is null && qFailure == "spline-discontinuous", "P6-100: a rational quadratic that jumps 50 at a knot of multiplicity 3 gives spline-discontinuous", (qFlat is null ? "null" : I(qFlat.Count) + " points") + " " + (qFailure ?? "-"));
+
+            // Finite but huge coordinates: the square at +-1e154 has an area of 4e308 drawing units, which is not a finite
+            // number (its flattening chords, 5e153 long, still square to finite numbers). It is reported region-area-non-finite at its first vertex and its vertices do not count towards
+            // MaxRegionVertices, so the room after it is still read, with a scale (millimetres) and without one.
+            static DxfDrawing Bare(string entities) => DxfReader.Parse(G("0 SECTION|2 ENTITIES") + entities + G("0 ENDSEC|0 EOF"), "spline.dxf");
+            var room = G("0 LWPOLYLINE|5 Q2|8 ROOMS|90 4|70 1|10 10000|20 0|10 14000|20 0|10 14000|20 4000|10 10000|20 4000") + G("0 TEXT|5 T8|8 T|10 12000|20 2000|40 200|1 Cocina");
+            var hugeSquare = G("0 LWPOLYLINE|5 P1|8 ROOMS|90 4|70 1|10 -1e154|20 -1e154|10 1e154|20 -1e154|10 1e154|20 1e154|10 -1e154|20 1e154");
+            var hugeSpline = Spline("P2", "ROOMS", 1, 9, P(-1e154, -1e154, 1e154, -1e154, 1e154, 1e154, -1e154, 1e154, -1e154, -1e154), new double[] { 0, 0, 1, 2, 3, 4, 4 });
+            foreach (var (name, entities, type, vertices) in new[] { ("polyline", hugeSquare, "LWPOLYLINE", 4), ("spline", hugeSpline, "SPLINE", 17) })
+            {
+                foreach (var scaled in new[] { true, false })
+                {
+                    var d = scaled ? Read(entities + room) : Bare(entities + room);
+                    var b = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = vertices + 4 - 1 });
+                    var over = b.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+                    C((b.MetresPerUnit is not null) == scaled && over.Count == 1 && over[0].Sources.Single() is { EntityType: var t, Handle: "P1" or "P2" } && t == type
+                        && over[0].Sources[0].At.X == -1e154 && over[0].Sources[0].At.Y == -1e154 && over[0].ValueSquareMetres is null
+                        && !b.Uncertainties.Any(u => u.Code is "region-limit" or "unlabelled-region") && b.Rooms.Count == 1 && b.Rooms[0].Region is { Handle: "Q2" },
+                        "P6-100: a closed " + name + " whose area overflows is reported region-area-non-finite and adds nothing to the region vertex count (" + (scaled ? "with" : "without") + " a scale)",
+                        State(d) + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)))) + " rooms " + string.Join(";", b.Rooms.Select(r => r.Region?.Handle ?? "-")));
+                }
+            }
+            // An area finite in drawing units (8.1e307) that overflows in square metres (MetresPerUnit 1000) is reported too.
+            var metres = Read(G("0 LWPOLYLINE|5 P3|8 ROOMS|90 4|70 1|10 -9e153|20 -9e153|10 0|20 -9e153|10 0|20 0|10 -9e153|20 0") + room);
+            var mb = BriefExtract.FromDxf(metres, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 7, MetresPerUnit = 1000 });
+            C(mb.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P3") == 1 && !mb.Uncertainties.Any(u => u.Code == "region-limit") && mb.Rooms.Count == 1 && mb.Rooms[0].Region is { Handle: "Q2" },
+                "P6-100: a region whose area in square metres overflows is reported region-area-non-finite and adds nothing to the region vertex count",
+                string.Join(";", mb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", mb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            // A full ellipse of semi-axes 1e200 overflows (pi a b is not finite) and is reported; one of semi-axes 1e200 and
+            // 1e10 has the finite area pi 1e210 even though a squared overflows, so it is a region.
+            var ellipses = Read(G("0 ELLIPSE|5 E1|8 ROOMS|10 0|20 0|30 0|11 1e200|21 0|31 0|40 1|41 0|42 " + F(2 * Math.PI))
+                + G("0 ELLIPSE|5 E2|8 ROOMS|10 0|20 0|30 0|11 1e200|21 0|31 0|40 1e-190|41 0|42 " + F(2 * Math.PI)));
+            var eb = BriefExtract.FromDxf(ellipses, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 });
+            var eOver = eb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            var eRegion = eb.Uncertainties.Where(u => u.Code == "unlabelled-region").ToList();
+            C(Handles(ellipses.Entities) == "E1,E2" && eOver.Count == 1 && eOver[0].Sources.Single().Handle == "E1" && eRegion.Count == 1 && eRegion[0].Sources.Single().Handle == "E2"
+                && eRegion[0].ValueSquareMetres is { } ea && Math.Abs(ea / (Math.PI * 1e204) - 1) <= 1e-12,
+                "P6-100: a full ellipse whose area overflows is reported region-area-non-finite; one whose area is finite is a region of area pi a b",
+                State(ellipses) + " / " + string.Join(";", eb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)) + " " + u.ValueSquareMetres)));
+        }
+        catch (Exception error) { C(false, "P6-100 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
         {
