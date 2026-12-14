@@ -12,8 +12,8 @@ using System.Text.Json;
 // evaluated here from the model JSON, equal ezdxf 1.4.2 within 1e-6 (SplinePoints, printed by the spline_main section
 // of tests/cad/tools/minsert_ezdxf_centres.py, whose --check reads this table in CI). These tests read the splines
 // through the model JSON (kind "spline"), so they compile against the model before P6-98. Also: a closed planar spline
-// on a region layer is a cad-brief region whose area is that of its flattening (chords whose quarter, middle and
-// three-quarter curve points are within 1e-5 of the control points' largest extent of the chord, P6-99), checked against
+// on a region layer is a cad-brief region whose area is that of its flattening (chords every curve point of which is
+// within 1e-5 of the control points' largest extent of the chord segment, P6-99), checked against
 // ezdxf's area within that tolerance times the perimeter; an open one is reported spline-open, one with the closed flag
 // but drawn ends apart spline-ends-apart (P6-99), one needing more than 16384 flattening points spline-flattening-limit,
 // one with a curve point that overflows between finite ends spline-non-finite without counting its vertices; cad-draft reports spline-not-wall and keeps splines out of wall pairs; typed warnings for

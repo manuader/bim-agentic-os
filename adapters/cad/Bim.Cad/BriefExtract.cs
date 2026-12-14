@@ -26,10 +26,10 @@ namespace Bim.Cad;
 //    points for containment and has the area pi a b (P6-97); an open elliptical arc that would otherwise be read is
 //    reported ellipse-open. P6-98: a SPLINE whose curve is closed (ends within 1e-9 of its control points' extent) is a
 //    region whose polygon and area are those of its flattening (DxfGeometry.FlattenSpline with distance SplineTolerance
-//    = 1e-5 of that extent, checked at the quarter, middle and three-quarter parameters of every chord since P6-99, the
-//    last point dropped when it repeats the first, at most MaxSplinePoints = 16384 points; one needing more is reported
-//    spline-flattening-limit, one with a curve point that is not finite spline-non-finite, and neither is a region nor
-//    counts vertices); the flattened area is within about the distance times the perimeter of the curve's. An open
+//    = 1e-5 of that extent; since P6-99 every curve point is within it of its chord segment, for any degree, because
+//    the chord's Bezier control points are; the last point dropped when it repeats the first, at most MaxSplinePoints =
+//    16384 points; one needing more, or a chord still too far after 10 halvings, is reported spline-flattening-limit,
+//    one with a curve point that is not finite spline-non-finite, and neither is a region nor counts vertices); the flattened area is within about the distance times the perimeter of the curve's. An open
 //    spline that would otherwise be read is reported spline-open at its start point, or spline-ends-apart when it has
 //    the closed flag (P6-99: never closed by an undrawn straight line). Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
@@ -371,7 +371,7 @@ public static class BriefExtract
                     if (failure == "spline-non-finite")
                         report.Add("spline-non-finite", "a spline has a curve point that is not a finite number, so it is not a region", null, null, Source(provenance, spline.Start, null));
                     else
-                        report.Add("spline-flattening-limit", "a spline needs more than " + I(MaxSplinePoints) + " points to be flattened within " + F(SplineTolerance) + " of its extent, so it is not a region", null, null, Source(provenance, spline.Start, null));
+                        report.Add("spline-flattening-limit", "a spline needs more than " + I(MaxSplinePoints) + " points, or more than " + I(DxfGeometry.SplineDepth) + " halvings of a chord, to be flattened within " + F(SplineTolerance) + " of its extent, so it is not a region", null, null, Source(provenance, spline.Start, null));
                     continue;
                 }
                 if (!budget.Spend(flattened.Count)) break;

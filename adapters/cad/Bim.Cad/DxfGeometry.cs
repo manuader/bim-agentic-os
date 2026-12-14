@@ -184,12 +184,14 @@ public static class DxfGeometry
     }
 
     // P6-98, P6-99: the flattening of a spline: its start point, then for every non-empty knot span of the domain, in
-    // order, SplineSegments chords at equal parameter steps, each halved (depth first) while a curve point at a quarter,
-    // the middle or three quarters of its parameter interval is farther than distance from the line through its ends
-    // (from its start when they coincide), at most SplineDepth times. The quarter points catch a span symmetric about its
-    // middle (an S whose middle point lies on the chord). Null with failure "spline-flattening-limit" when more than
-    // maxPoints points would be needed, or "spline-non-finite" as soon as a curve point evaluated is not finite (a curve
-    // whose ends are finite can overflow in between). The points are on the curve.
+    // order, SplineSegments chords at equal parameter steps, each halved (depth first) while one of the Bezier control
+    // points of the curve over its parameter interval (blossoms of that knot span, projected from homogeneous
+    // coordinates) is farther than distance from the chord segment (from its start when its ends coincide). The curve
+    // over the interval lies in the convex hull of those points (weights are positive), so every curve point of a kept
+    // chord is within distance of that chord segment, for any degree and for rational splines, up to rounding. Null with
+    // failure "spline-flattening-limit" when more than maxPoints points would be needed or a chord still fails after
+    // SplineDepth halvings, or "spline-non-finite" as soon as a point evaluated is not finite (a curve whose ends are
+    // finite can overflow in between). The points are on the curve.
     internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints, out string? failure)
     {
         failure = null;
@@ -209,14 +211,7 @@ public static class DxfGeometry
             for (var j = 1; j <= SplineSegments; j++)
             {
                 var t1 = j == SplineSegments ? b : a + (b - a) * j / SplineSegments;
-                var end = spline.PointAt(t1);
-                var middle = spline.PointAt((t0 + t1) / 2);
-                if (!PointFinite(end) || !PointFinite(middle))
-                {
-                    failure = "spline-non-finite";
-                    return null;
-                }
-                failure = Subdivide(spline, points, t0, t1, end, middle, distance, 0, maxPoints);
+                failure = Subdivide(spline, i, points, t0, t1, spline.PointAt(t1), distance, 0, maxPoints);
                 if (failure is not null) return null;
                 t0 = t1;
             }
@@ -229,29 +224,61 @@ public static class DxfGeometry
 
     private static bool PointFinite(Point2 p) => double.IsFinite(p.X) && double.IsFinite(p.Y);
 
-    // The chord [t0, t1] from the last point to end, whose middle curve point is middle (both finite); null when added.
-    private static string? Subdivide(DxfSpline spline, List<Point2> points, double t0, double t1, Point2 end, Point2 middle, double distance, int depth, int maxPoints)
+    // The chord [t0, t1] (inside knot span k) from the last point to end; null when added.
+    private static string? Subdivide(DxfSpline spline, int k, List<Point2> points, double t0, double t1, Point2 end, double distance, int depth, int maxPoints)
     {
         var start = points[^1];
-        if (depth < SplineDepth)
+        if (!PointFinite(end)) return "spline-non-finite";
+        var chord = end - start;
+        var squared = chord.X * chord.X + chord.Y * chord.Y;
+        var flat = true;
+        for (var r = 0; r <= spline.Degree; r++)
         {
+            var q = Blossom(spline, k, t0, t1, spline.Degree - r);
+            if (!PointFinite(q)) return "spline-non-finite";
+            var off = q - start;
+            var along = squared > 0 ? Math.Clamp((off.X * chord.X + off.Y * chord.Y) / squared, 0, 1) : 0;
+            if (!((off - new Point2(chord.X * along, chord.Y * along)).Length <= distance)) flat = false;
+        }
+        if (!flat)
+        {
+            if (depth >= SplineDepth) return "spline-flattening-limit";
             var mid = (t0 + t1) / 2;
-            var first = spline.PointAt((t0 + mid) / 2);
-            var third = spline.PointAt((mid + t1) / 2);
-            if (!PointFinite(first) || !PointFinite(third)) return "spline-non-finite";
-            var chord = end - start;
-            var length = chord.Length;
-            double Deviation(Point2 q)
-            {
-                var off = q - start;
-                return length > 0 ? Math.Abs(off.X * chord.Y - off.Y * chord.X) / length : off.Length;
-            }
-            if (!(Deviation(first) <= distance && Deviation(middle) <= distance && Deviation(third) <= distance))
-                return Subdivide(spline, points, t0, mid, middle, first, distance, depth + 1, maxPoints) ?? Subdivide(spline, points, mid, t1, end, third, distance, depth + 1, maxPoints);
+            return Subdivide(spline, k, points, t0, mid, spline.PointAt(mid), distance, depth + 1, maxPoints) ?? Subdivide(spline, k, points, mid, t1, end, distance, depth + 1, maxPoints);
         }
         if (points.Count >= maxPoints) return "spline-flattening-limit";
         points.Add(end);
         return null;
+    }
+
+    // The blossom of knot span k at (u0 repeated low times, u1 the rest): a Bezier control point of the curve over
+    // [u0, u1], by de Boor's recurrence on the homogeneous control points with those arguments.
+    private static Point2 Blossom(DxfSpline spline, int k, double u0, double u1, int low)
+    {
+        var p = spline.Degree;
+        var knots = spline.Knots;
+        var control = spline.ControlPoints;
+        Span<double> d = stackalloc double[3 * (p + 1)];
+        for (var j = 0; j <= p; j++)
+        {
+            var i = k - p + j;
+            var w = spline.IsRational ? spline.Weights[i] : 1;
+            d[3 * j] = control[i].X * w;
+            d[3 * j + 1] = control[i].Y * w;
+            d[3 * j + 2] = w;
+        }
+        for (var r = 1; r <= p; r++)
+        {
+            var u = r <= low ? u0 : u1;
+            for (var j = p; j >= r; j--)
+            {
+                var i = k - p + j;
+                var den = knots[i + p - r + 1] - knots[i];
+                var a = den == 0 ? 0 : (u - knots[i]) / den;
+                for (var c = 0; c < 3; c++) d[3 * j + c] = (1 - a) * d[3 * (j - 1) + c] + a * d[3 * j + c];
+            }
+        }
+        return new Point2(d[3 * p] / d[3 * p + 2], d[3 * p + 1] / d[3 * p + 2]);
     }
 }
 
