@@ -672,6 +672,50 @@ internal static class SplineTests
                 "P6-99: an S-shaped span whose midpoint is on its chord is flattened within 1e-5 of the extent at the quarter points of every chord",
                 "points " + I(flat?.Count ?? -1) + " worst " + F(worst) + " on " + at + " distance " + F(distance));
 
+            // The stated bound holds for any degree: 65 curve points per chord (both ends and 63 between) are within the
+            // distance of the chord segment (a relative 1e-9 more for rounding), for the S cubic and for one degree-11
+            // span over [0, 4] with x = 3000 t and y = 10 (t - r) over r in {0, .25, .5, .75, 1, 1.5, ..., 4}, whose chord
+            // deviations vanish at 1/4, 1/2 and 3/4 of its first chords (review finding of P6-99).
+            static string Dense(DxfSpline spline)
+            {
+                var distance = FlatteningTolerance * spline.Extent;
+                var flat = spline.Flatten(distance, 16_384, out var failure);
+                if (flat is null) return "null " + (failure ?? "-");
+                var worst = 0.0;
+                var at = "";
+                for (var k = 1; k < flat.Count; k++)
+                {
+                    var (a, b) = (flat[k - 1], flat[k]);
+                    double t0 = a.X / 3000, t1 = b.X / 3000;
+                    var chord = b - a;
+                    var squared = chord.X * chord.X + chord.Y * chord.Y;
+                    for (var j = 0; j <= 64; j++)
+                    {
+                        var off = spline.PointAt(t0 + (t1 - t0) * j / 64) - a;
+                        var along = squared > 0 ? Math.Clamp((off.X * chord.X + off.Y * chord.Y) / squared, 0, 1) : 0;
+                        var gap = (off - new Point2(chord.X * along, chord.Y * along)).Length;
+                        if (gap > worst) (worst, at) = (gap, F(t0) + ".." + F(t1) + " at " + I(j) + "/64");
+                    }
+                }
+                return worst <= distance * (1 + 1e-9) ? "ok" : "points " + I(flat.Count) + " worst " + F(worst) + " on " + at + " distance " + F(distance);
+            }
+            var y11 = new[] { 0, 107.386, -710.386, 2820.636, -8043.470, 17278.782, -28195.146, 34679.106, -31364.636, 19600.568, -6980.114, 0 };
+            var c11 = Enumerable.Range(0, 12).Select(k => (12000.0 * k / 11, y11[k], 0.0)).ToArray();
+            var s11 = Read(Spline("Q11", "ROOMS", 11, 8, c11, Enumerable.Repeat(0.0, 12).Concat(Enumerable.Repeat(4.0, 12)).ToArray())).Entities.OfType<DxfSpline>().Single();
+            var dense3 = Dense(s);
+            var dense11 = Dense(s11);
+            C(dense3 == "ok" && dense11 == "ok" && Math.Abs(s11.PointAt(0.1).Y - 8.6166) <= 1e-3,
+                "P6-99: every curve point of a chord lies within 1e-5 of the extent of the chord segment (65 samples per chord), for a cubic S and a degree-11 span",
+                "cubic " + dense3 + " / degree 11 " + dense11 + " y(0.1) " + F(s11.PointAt(0.1).Y));
+
+            // A rational quadratic with weights 1e12, 1e12, 1e-12 turns within less than 2^-12 of its span: after 10 halvings
+            // a chord still strays farther than the distance, so it is reported spline-flattening-limit, never kept.
+            var turn = Read(Spline("Q3", "ROOMS", 2, 12, P(0, 0, 1000, 0, 1000, 1000), new double[] { 0, 0, 0, 1, 1, 1 }, new[] { 1e12, 1e12, 1e-12 })).Entities.OfType<DxfSpline>().Single();
+            var turned = turn.Flatten(FlatteningTolerance * turn.Extent, 16_384, out var turnFailure);
+            C(turned is null && turnFailure == "spline-flattening-limit",
+                "P6-99: a chord that still strays from the curve after the last halving gives spline-flattening-limit",
+                (turned is null ? "null" : I(turned.Count) + " points") + " " + (turnFailure ?? "-"));
+
             // A closed rational spline whose ends and control points are finite but whose middle control point times its
             // weight overflows: every curve point of the middle spans is not finite. It is reported and its points do not
             // count towards MaxRegionVertices, so the 4-vertex room after it is still read.
