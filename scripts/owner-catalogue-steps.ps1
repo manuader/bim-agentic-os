@@ -2301,6 +2301,81 @@ function Get-CatalogueSlabEdgeSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-21: arrays of a wall of this group at x = 140000, clear of every other group: (140000,0)-(142000,0). A linear
+# array of 3 members 1500 mm north (copies at y 1500 and 3000), its replay, a radial array of 3 members 90 degrees
+# apart about (139000,0) (copies along x = 139000 from y 1000 to 3000 and from (138000,0) to (136000,0)), then a grouped
+# array of 2 members 2000 mm south (copy at y -2000), after which the wall is a member of the array's first group and is
+# refused (element_in_group). Refused by the add-in: the v1 door alone in a radial array (element_not_arrayable, its host
+# is not a target); by the CLI: a count of 1 and a zero angle. Each copy is checked at its own place within 0.5 mm, so a
+# readback that repeats the request, a fixed step or a turn the wrong way cannot pass. ---
+$script:CatalogueArrayX = 140000
+$script:CatalogueArrayToleranceMm = 0.5
+
+# $Copies: @{ Step; A; B } per expected copy of the group's wall, in reply order (member by member).
+function Test-CatalogueArray($Response, [string]$Kind, [int]$Count, [bool]$Grouped, [hashtable[]]$Copies) {
+    $readback = Get-CatalogueMember $Response 'readback'
+    $wall = Created 'm-wall'
+    $read = Get-CatalogueArray $Response 'readback.copies'
+    $created = Get-CatalogueList $Response 'created'
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueSame 'tipo de matriz' $Kind (Get-CatalogueMember $readback 'kind')))
+    $reasons.Add((Test-CatalogueSame 'miembros' $Count (Get-CatalogueMember $readback 'count')))
+    $reasons.Add((Test-CatalogueSame 'agrupada' $Grouped (Get-CatalogueMember $readback 'grouped')))
+    $reasons.Add((Test-CatalogueCondition 'copias' $Copies.Count $read.Count ($read.Count -eq $Copies.Count)))
+    for ($i = 0; $i -lt [Math]::Min($Copies.Count, $read.Count); $i++) {
+        $want = $Copies[$i]; $got = $read[$i]
+        $reasons.Add((Test-CatalogueSame "copia $($want.Step): origen" $wall (Get-CatalogueMember $got 'source_unique_id')))
+        $reasons.Add((Test-CatalogueSame "copia $($want.Step): miembro" $want.Step (Get-CatalogueMember $got 'step')))
+        $reasons.Add((Test-CatalogueSame "copia $($want.Step) = elemento creado $($i + 1)" (Get-CatalogueFirst $created $i) (Get-CatalogueMember $got 'copy_unique_id')))
+        $reasons.Add((Test-CatalogueSegment "copia $($want.Step) (mm)" $want.A $want.B (Get-CatalogueMember $got 'location') $script:CatalogueArrayToleranceMm))
+    }
+    $also = Get-CatalogueArray $Response 'readback.also_created'
+    $reasons.Add((Test-CatalogueCondition 'nada más copiado (also_created vacío)' 0 $also.Count ($also.Count -eq 0)))
+    $array = Get-CatalogueMember $readback 'array'
+    if ($Grouped) {
+        $copiedMembers = Get-CatalogueList $array 'copied_member_unique_ids'
+        $reasons.Add((Test-CatalogueCondition 'matriz agrupada leída' 'un elemento matriz' (Get-CatalogueMember $array 'unique_id') ($null -ne (Get-CatalogueMember $array 'unique_id'))))
+        $reasons.Add((Test-CatalogueSame 'miembros de la matriz agrupada' $Count (Get-CatalogueMember $array 'num_members')))
+        $reasons.Add((Test-CatalogueCondition 'grupos copiados' ($Count - 1) $copiedMembers.Count ($copiedMembers.Count -eq ($Count - 1))))
+        $reasons.Add((Test-CatalogueContains 'modified incluye el muro (ahora en el grupo de la matriz)' $wall (Get-CatalogueList $Response 'modified')))
+    }
+    else { $reasons.Add((Test-CatalogueCondition 'sin matriz agrupada' $null $array ($null -eq $array))) }
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+function Get-CatalogueArraySteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $x = $script:CatalogueArrayX
+    $steps.Add(@{ Key = 'm-wall'; Es = 'Muro propio para las matrices, de (140000,0) a (142000,0)'; Command = 'wall.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'wall_type'; $x = $script:CatalogueArrayX; New-CatalogueLineWall $picked['level'] $picked['wall_type'] @($x, 0) @(($x + 2000), 0) }
+        Check = { param($r) Test-CatalogueSame 'muro = primer elemento creado' (Get-CatalogueFirstCreated $r) (Get-CataloguePath $r 'readback.wall.unique_id') } })
+    $linear = { [ordered]@{ element_uids = @(Created 'm-wall'); count = 3; grouped = $false; linear = [ordered]@{ vector_mm = @(0, 1500, 0) } } }
+    $linearCheck = { param($r) $x = $script:CatalogueArrayX; Test-CatalogueArray $r 'linear' 3 $false @(@{ Step = 1; A = @($x, 1500); B = @(($x + 2000), 1500) }, @{ Step = 2; A = @($x, 3000); B = @(($x + 2000), 3000) }) }
+    $steps.Add(@{ Key = 'm-linear'; Es = 'Matriz lineal del muro: 3 miembros cada 1500 mm al norte, sin agrupar'; Command = 'element.array'; Expect = @{ Status = 'succeeded'; Created = 2 }
+        Build = $linear; Check = $linearCheck })
+    $steps.Add(@{ Key = 'm-linear-retry'; Es = 'Repetir la matriz lineal con el mismo identificador (no debe copiar otra vez)'; Command = 'element.array'; ReuseOf = 'm-linear'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 2 }
+        Build = $linear; Check = $linearCheck })
+    $steps.Add(@{ Key = 'm-radial'; Es = 'Matriz radial del muro: 3 miembros cada 90 grados alrededor de (139000,0), sin agrupar'; Command = 'element.array'; Expect = @{ Status = 'succeeded'; Created = 2 }
+        Build = { [ordered]@{ element_uids = @(Created 'm-wall'); count = 3; grouped = $false; radial = [ordered]@{ center = @(($script:CatalogueArrayX - 1000), 0); angle_deg = 90 } } }
+        Check = { param($r) $x = $script:CatalogueArrayX; Test-CatalogueArray $r 'radial' 3 $false @(@{ Step = 1; A = @(($x - 1000), 1000); B = @(($x - 1000), 3000) }, @{ Step = 2; A = @(($x - 2000), 0); B = @(($x - 4000), 0) }) } })
+    $steps.Add(@{ Key = 'm-grouped'; Es = 'Matriz lineal agrupada del muro: 2 miembros a 2000 mm al sur (el muro queda en el grupo de la matriz)'; Command = 'element.array'; Expect = @{ Status = 'succeeded' }
+        Build = { [ordered]@{ element_uids = @(Created 'm-wall'); count = 2; grouped = $true; linear = [ordered]@{ vector_mm = @(0, -2000, 0) } } }
+        Check = { param($r) $x = $script:CatalogueArrayX; Test-CatalogueArray $r 'linear' 2 $true @(@{ Step = 1; A = @($x, -2000); B = @(($x + 2000), -2000) }) } })
+    $steps.Add(@{ Key = 'm-grouped-member'; Es = 'Matriz del muro que ya está en el grupo de la matriz: debe rechazarse sin crear nada'; Command = 'element.array'; Expect = @{ Status = 'failed'; Code = 'element_in_group' }
+        Build = { [ordered]@{ element_uids = @(Created 'm-wall'); count = 2; grouped = $false; linear = [ordered]@{ vector_mm = @(0, 1000, 0) } } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.element_uids[0]' '*group member*' } })
+    $steps.Add(@{ Key = 'm-door'; Es = 'Matriz radial de la puerta v1 sin su muro: debe rechazarse sin crear nada'; Command = 'element.array'; Expect = @{ Status = 'failed'; Code = 'element_not_arrayable' }
+        Build = { [ordered]@{ element_uids = @(Created 'door'); count = 3; grouped = $false; radial = [ordered]@{ center = @(0, 0); angle_deg = 90 } } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.element_uids[0]' '*include the host*' } })
+    $steps.Add(@{ Key = 'm-count-one'; Es = 'Pedido inválido: matriz de un solo miembro; debe rechazarse sin tocar Revit'; Command = 'element.array'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { [ordered]@{ element_uids = @(Created 'm-wall'); count = 1; grouped = $false; linear = [ordered]@{ vector_mm = @(0, 1500, 0) } } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.count' '*count under 2*' } })
+    $steps.Add(@{ Key = 'm-angle-zero'; Es = 'Pedido inválido: matriz radial de ángulo cero; debe rechazarse sin tocar Revit'; Command = 'element.array'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'angle_invalid' }
+        Build = { [ordered]@{ element_uids = @(Created 'm-wall'); count = 3; grouped = $false; radial = [ordered]@{ center = @(($script:CatalogueArrayX - 1000), 0); angle_deg = 0 } } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.radial.angle_deg' '*zero angle*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -2737,6 +2812,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'columnas'; Es = 'Columnas arquitectónicas (P9-17): del nivel base al superior con desfases y giro; tipo estructural y arquitectónico cruzados y columna sin nivel superior rechazados'; Steps = (Get-CatalogueColumnSteps) })
         $groups.Add(@{ Key = 'llamadas'; Es = 'Vistas de diseño y llamadas (P9-18): vista de diseño, llamada de planta y de corte con su recorte; nombre repetido, llamada de vista 3D y rectángulo plano rechazados'; Steps = (Get-CatalogueCalloutSteps) })
         $groups.Add(@{ Key = 'bordes'; Es = 'Bordes de losa (P9-19): arista por índice con desfase vertical y dos aristas elegidas por sus extremos con desfase horizontal; diagonal, muro, tipo de suelo y arista repetida rechazados'; Steps = (Get-CatalogueSlabEdgeSteps) })
+        $groups.Add(@{ Key = 'matrices'; Es = 'Matrices (P9-21): lineal y radial de un muro propio, su repetición y una lineal agrupada; muro ya agrupado, puerta sin su muro, un solo miembro y ángulo cero rechazados'; Steps = (Get-CatalogueArraySteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })

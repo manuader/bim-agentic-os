@@ -451,6 +451,8 @@ try
     CatalogueCalloutChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- slab_edge.create and the slab edge types of query.family_symbols (P9-19) ----
     CatalogueSlabEdgeChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- element.array (P9-21) ----
+    CatalogueArrayChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();

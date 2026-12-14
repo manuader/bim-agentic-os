@@ -219,6 +219,7 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["filled_region.create"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["boundary"]=Outline()},
     ["view.create_drafting"]=()=>new JsonObject{["name"]="Detalle encuentro",["scale"]=5},
     ["view.create_callout"]=()=>new JsonObject{["parent"]="floor_plan: Level 1",["rectangle"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(1000,1000)),["name"]="Llamada A",["scale"]=20},
+    ["element.array"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["count"]=4,["grouped"]=false,["radial"]=new JsonObject{["center"]=new JsonArray(0,0),["angle_deg"]=90}},
     ["slab_edge.create"]=()=>new JsonObject{["type"]="Slab Edge: Thickened 300",["edges"]=new JsonArray(new JsonObject{["floor_uid"]=McpUid,["index"]=0},new JsonObject{["floor_uid"]=McpUid,["line"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(4000,0))}),["vertical_offset_mm"]=-50},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
@@ -1015,6 +1016,34 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Guarded(tool,sampleArgs["slab_edge.create"](),McpCopy);
     var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
     Check(sent?["command"]?.GetValue<string>()=="slab_edge.create" && sent?["args"]?["edges"]?.AsArray().Count==2 && sent?["args"]?["vertical_offset_mm"]?.GetValue<double>()==-50,tool+" on an enabled copy forwards the command with its edges and offset");
+}
+// P9-21 element.array: a generated additive write tool; a count under 2, a zero step or angle and a full turn are refused
+// before the pipe.
+{
+    const string tool="revit_element_array";
+    var listed=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool);
+    var hints=listed?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var properties=listed?["inputSchema"]?["properties"]?["args"]?["properties"];
+    Check(properties?["linear"]?["properties"]?["vector_mm"] is not null && properties?["radial"]?["properties"]?["angle_deg"] is not null && properties?["count"]?["type"]?.GetValue<string>()=="integer" && properties?["grouped"]?["type"]?.GetValue<string>()=="boolean",tool+" takes a linear step or a radial angle, a whole count and grouped");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs["element.array"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    foreach(var (what,member,value,code) in new (string,string,JsonNode,string)[]{
+        ("a count under 2","count",1,RevitCommandCodes.ArgsInvalid),
+        ("a zero angle","radial",new JsonObject{["center"]=new JsonArray(0,0),["angle_deg"]=0},RevitCommandCodes.AngleInvalid),
+        ("a full turn","radial",new JsonObject{["center"]=new JsonArray(0,0),["angle_deg"]=120},RevitCommandCodes.AngleInvalid)})
+    {
+        var bad=sampleArgs["element.array"]().AsObject();
+        bad[member]=value;
+        Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": "+what+" is "+code+" before the pipe");
+    }
+    var zero=sampleArgs["element.array"]().AsObject();
+    zero.Remove("radial");
+    zero["linear"]=new JsonObject{["vector_mm"]=new JsonArray(0,0,0)};
+    Check(FailureCode(Guarded(tool,zero,McpCopy))==RevitCommandCodes.LengthInvalid && forwardedLines.Count==before,tool+": a zero vector is length_invalid before the pipe");
+    Guarded(tool,sampleArgs["element.array"](),McpCopy);
+    var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
+    Check(sent?["command"]?.GetValue<string>()=="element.array" && sent?["args"]?["count"]?.GetValue<int>()==4 && sent?["args"]?["radial"]?["angle_deg"]?.GetValue<double>()==90,tool+" on an enabled copy forwards the command with its count and angle");
 }
 // P9-12 view.export_pdf: a generated read tool that writes files; forwarded on any document, a repeated view or a path as
 // output name is refused before the pipe.

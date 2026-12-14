@@ -52,6 +52,11 @@
 # SlabEdgeIndexShifted takes index i as edge i + 1, SlabEdgeOffsetIgnored reads both profile offsets as 0,
 # SlabEdgeHostOff reads no host floor, SlabEdgeTypeOff reads the other slab edge type, SlabEdgeUnchecked makes a slab
 # edge along any line on any element, NoSlabEdgeTypes lists no slab edge type;
+# P9-21: element.array (linear or radial copies of walls member by member, grouped or not; a grouped array puts its
+# sources and copies in groups of their own, so a later array of a source is element_in_group; a hosted element without its
+# host in a radial or grouped array is element_not_arrayable); ArrayLinearOff puts linear copy k at k + 1 steps,
+# ArrayRadialWrongWay turns radial copies clockwise, ArrayGroupMissing reads no array element, ArrayUnchecked arrays a
+# hosted element without its host;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -389,6 +394,21 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
         { $_ -in 'element.move', 'element.copy' } {
             $v = @($Arguments.vector_mm | ForEach-Object { [double]$_ })
             if (@($v | Where-Object { $_ -ne 0 }).Count -eq 0) { return New-FakeFailure 'length_invalid' 'args.vector_mm' 'zero vector: nothing to move or copy' }
+        }
+        'element.array' {
+            # RevitCommandCatalogue.BindArray, as the CLI checks the cases the owner sequence sends.
+            $count = [double]$Arguments.count
+            if ($count -lt 2 -or $count -gt 100 -or $count -ne [Math]::Floor($count)) { return New-FakeFailure 'args_invalid' 'args.count' 'a whole number of members from 2 to 100, the originals being the first (a count under 2 makes no copy)' }
+            $linear = Get-FakeArg $Arguments 'linear'; $radial = Get-FakeArg $Arguments 'radial'
+            if ($null -ne $linear) {
+                $v = @($linear.vector_mm | ForEach-Object { [double]$_ })
+                if (@($v | Where-Object { $_ -ne 0 }).Count -eq 0) { return New-FakeFailure 'length_invalid' 'args.linear.vector_mm' 'zero vector: every member would sit on the originals' }
+            }
+            if ($null -ne $radial) {
+                $angle = [double]$radial.angle_deg
+                if ($angle -eq 0) { return New-FakeFailure 'angle_invalid' 'args.radial.angle_deg' 'zero angle: every member would sit on the originals' }
+                if ([Math]::Abs($angle) * ($count - 1) -ge 360) { return New-FakeFailure 'angle_invalid' 'args.radial.angle_deg' "a full turn or more: (count - 1) x angle_deg is $([Math]::Abs($angle) * ($count - 1)) degrees, so a member would sit on or past the originals; keep it under 360 (for n members evenly round a circle use 360 / n)" }
+            }
         }
         'element.rotate' {
             $angle = [double]$Arguments.angle_deg
@@ -1380,6 +1400,70 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             })
             $modified = $uids
             [ordered]@{ center_mm = $c; angle_deg = [double]$a.angle_deg; rotated = $rotated }
+        }
+        # --- P9-21 arrays: copies member by member (CommandRulesArray.CheckTargets order: group member, then a hosted element
+        # without its host in a radial or grouped array, then no location). ---
+        'element.array' {
+            $uids = @($a.element_uids | ForEach-Object { [string]$_ })
+            $count = [int]$a.count
+            $grouped = [bool]$a.grouped
+            $linear = Get-FakeArg $a 'linear'; $radial = Get-FakeArg $a 'radial'
+            for ($i = 0; $i -lt $uids.Count; $i++) {
+                $field = "args.element_uids[$i]"
+                if (!$State.Elements.Contains($uids[$i])) { return ConvertTo-FakeResponseJson (New-FakeMissing $field $uids[$i]) }
+                $element = $State.Elements[$uids[$i]]
+                if ($null -ne $element['Group']) { return ConvertTo-FakeResponseJson (New-FakeFailure 'element_in_group' $field "$($uids[$i]) is a group member; edit or ungroup the group in Revit first") }
+                $hostUid = $element['Host']
+                if (($null -ne $radial -or $grouped) -and $null -ne $hostUid -and $uids -notcontains [string]$hostUid -and !$State.Faults.ContainsKey('ArrayUnchecked')) {
+                    return ConvertTo-FakeResponseJson (New-FakeFailure 'element_not_arrayable' $field "$($uids[$i]) is hosted by $hostUid, which is not a target: in a $(if ($null -ne $radial) { 'radial' } else { 'grouped' }) array a hosted element goes only with its host; include the host")
+                }
+                if ($null -eq (Get-FakeLocation $element) -and $null -eq $hostUid) { return ConvertTo-FakeResponseJson (New-FakeFailure 'element_not_arrayable' $field "$($uids[$i]) has no location point, location curve, sketch profile or bounding box to array and read back") }
+            }
+            if ($null -ne $linear) {
+                $v = @($linear.vector_mm | ForEach-Object { [double]$_ })
+                $place = { param($p, $k) $m = if ($State.Faults.ContainsKey('ArrayLinearOff')) { $k + 1 } else { $k }; @(($p[0] + $m * $v[0]), ($p[1] + $m * $v[1])) }
+            }
+            else {
+                $c = @($radial.center | ForEach-Object { [double]$_ })
+                $step = [double]$radial.angle_deg * [Math]::PI / 180
+                if ($State.Faults.ContainsKey('ArrayRadialWrongWay')) { $step = -$step }
+                $place = { param($p, $k) $t = $k * $step; $dx = $p[0] - $c[0]; $dy = $p[1] - $c[1]; @(($c[0] + $dx * [Math]::Cos($t) - $dy * [Math]::Sin($t)), ($c[1] + $dx * [Math]::Sin($t) + $dy * [Math]::Cos($t))) }
+            }
+            $copies = [Collections.Generic.List[object]]::new()
+            $members = [Collections.Generic.List[string]]::new()
+            for ($k = 1; $k -lt $count; $k++) {
+                $member = if ($grouped) { New-FakeUniqueId $State } else { $null }
+                if ($grouped) { $members.Add($member) }
+                foreach ($uid in $uids) {
+                    $source = $State.Elements[$uid]
+                    $copyUid = New-FakeUniqueId $State
+                    Add-FakeElement $State $copyUid $source.Category (Copy-FakeFacts $source)
+                    $copy = $State.Elements[$copyUid]
+                    $copy['Group'] = $member
+                    # Only under ArrayUnchecked: a hosted copy without its host among the targets is not tracked as hosted.
+                    if ($null -ne $copy['Host'] -and $uids -notcontains [string]$copy['Host']) { $copy.Remove('Host') }
+                    if ($null -ne (Get-FakeLocation $copy)) { $kk = $k; Move-FakeEnds $copy { param($p) & $place $p $kk } }
+                    $copies.Add([ordered]@{ source_unique_id = $uid; step = $k; copy_unique_id = $copyUid; location = (Get-FakeLocation $copy) })
+                }
+            }
+            $created = @($copies | ForEach-Object { $_.copy_unique_id })
+            $array = $null
+            if ($grouped) {
+                $original = New-FakeUniqueId $State
+                $arrayUid = New-FakeUniqueId $State
+                foreach ($member in @($members) + @($original)) { Add-FakeElement $State $member 'group' @{} }
+                Add-FakeElement $State $arrayUid 'array' @{}
+                foreach ($uid in $uids) { $State.Elements[$uid]['Group'] = $original }
+                $created = @($created) + @($members) + @($original, $arrayUid)
+                $modified = $uids
+                if (!$State.Faults.ContainsKey('ArrayGroupMissing')) { $array = [ordered]@{ unique_id = $arrayUid; num_members = $count; original_member_unique_ids = @($original); copied_member_unique_ids = @($members) } }
+                else { $array = [ordered]@{ unique_id = $null; num_members = $null; original_member_unique_ids = @(); copied_member_unique_ids = @() } }
+            }
+            $layout = if ($null -ne $linear) { [ordered]@{ vector_mm = @($linear.vector_mm | ForEach-Object { [double]$_ }) } } else { [ordered]@{ center_mm = @($radial.center | ForEach-Object { [double]$_ }); angle_deg = [double]$radial.angle_deg } }
+            $reply = [ordered]@{ kind = $(if ($null -ne $linear) { 'linear' } else { 'radial' }); count = $count; grouped = $grouped }
+            foreach ($entry in $layout.GetEnumerator()) { $reply[$entry.Key] = $entry.Value }
+            $reply.copies = @($copies); $reply.also_created = @(); $reply.array = $array
+            $reply
         }
         'element.mirror' {
             $uids = @($a.element_uids | ForEach-Object { [string]$_ })

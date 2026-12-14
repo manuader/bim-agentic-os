@@ -1,0 +1,373 @@
+using Bim.Core;
+using Bim.Revit;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+// element.array (P9-21) contract oracle: Revit's Array of 1 to 100 elements, linear by a step vector or radial about a
+// vertical axis by a step angle, count members in all (the originals first), grouped or not. Covers the catalogue entry,
+// the schema, the typed binder (count, new element bound, one layout, zero or short step, zero or full-turn angle), the
+// guarded client path (fake transport), command.batch steps and the Autodesk-free executor rules and readback in
+// runtimes/revit-native/CommandsArray.cs (typed refusals for elements that cannot be arrayed; every copy at its expected
+// point or rotation within 0.5 mm; copies mapped to their source and member; the grouped array's members). Expected
+// coordinates are computed by hand in the comments, not with the implementation. No Revit is involved: a passing run is
+// unit-tested evidence only; CommandsExecutorArray.cs is compiled, never run.
+static class CatalogueArrayChecks
+{
+    const string Uid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0001fd0b";
+    const string WallUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005a001";
+    const string ChairUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005a002";
+    const string DoorUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005a003";
+    const string BoxUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005a004";
+    const string Copy1 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005b001";
+    const string Copy2 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005b002";
+    const string Copy3 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005b003";
+    const string Copy4 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005b004";
+    const string DoorCopy = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005b005";
+    const string ArrayUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005c001";
+    const string Group0 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005c010";
+    const string Group1 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005c011";
+    const string Group2 = "60f91daf-3dd7-4283-a86d-24137b73f3da-0005c012";
+    const string FixturePath = @"C:\Repo\.bim\native-runs\run-1\BIM-Agentic-Test.rvt";
+    const string RealPath = @"C:\Projects\Real\Tower.rvt";
+    const string Command = "element.array";
+    const string WallKey = "Wall|-2000011|type-200";
+    const string ChairKey = "FamilyInstance|-2000080|type-chair";
+    const string DoorKey = "FamilyInstance|-2000023|type-door";
+
+    static Action<bool, string, string> check = (_, _, _) => { };
+    static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
+    static bool Near(double a, double b, double tolerance = 1e-6) => Math.Abs(a - b) <= tolerance;
+    static string Numbered(int i) => "60f91daf-3dd7-4283-a86d-24137b73f3da-" + i.ToString("x8", System.Globalization.CultureInfo.InvariantCulture);
+
+    static JsonObject Envelope(string command, JsonNode args, string path = FixturePath) => new()
+    {
+        ["protocol_version"] = 1,
+        ["operation_id"] = "op-array",
+        ["document"] = new JsonObject { ["path"] = path, ["unique_id"] = Uid },
+        ["command"] = command,
+        ["args"] = args.DeepClone(),
+    };
+    static JsonArray Uids(params string[] uids) => new(uids.Select(uid => (JsonNode?)JsonValue.Create(uid)).ToArray());
+    static JsonObject Linear(JsonArray uids, int count, double dx, double dy, double dz, bool grouped = false) =>
+        new() { ["element_uids"] = uids, ["count"] = count, ["grouped"] = grouped, ["linear"] = new JsonObject { ["vector_mm"] = new JsonArray(dx, dy, dz) } };
+    static JsonObject Radial(JsonArray uids, int count, double cx, double cy, double angle, bool grouped = false) =>
+        new() { ["element_uids"] = uids, ["count"] = count, ["grouped"] = grouped, ["radial"] = new JsonObject { ["center"] = new JsonArray(cx, cy), ["angle_deg"] = angle } };
+    static JsonObject With(JsonObject args, string member, JsonNode? value)
+    {
+        if (value is null) args.Remove(member); else args[member] = value;
+        return args;
+    }
+
+    static RevitCommandException? Thrown(Action action)
+    {
+        try { action(); return null; }
+        catch (RevitCommandException error) { return error; }
+        catch (Exception error) { return new RevitCommandException("unexpected " + error.GetType().Name, null, error.Message); }
+    }
+    static void Refuses(string name, Action action, string code, string field, string detail = "")
+    {
+        var error = Thrown(action);
+        Check(error is not null && error.Code == code && error.Field == field && (error.Detail ?? "").Contains(detail, StringComparison.Ordinal), name, error is null ? "accepted" : error.Code + " at " + error.Field + " (" + error.Detail + ")");
+    }
+    static RevitCommandArgs Parse(JsonObject args) => RevitCommandProtocol.Parse(Envelope(Command, args).ToJsonString()).Args;
+    static void Rejects(string name, JsonObject args, string code, string field, string detail = "") => Refuses(name, () => Parse(args), code, field, detail);
+    static ElementArrayArgs? Accepts(string name, JsonObject args)
+    {
+        ElementArrayArgs? bound = null;
+        var error = Thrown(() => bound = Parse(args) as ElementArrayArgs);
+        Check(bound is not null, name, error is null ? "" : error.Code + " at " + error.Field + " (" + error.Detail + ")");
+        return bound;
+    }
+    // Runs a rule that returns a value; an unexpected exception is a failed check, not a crash of the whole run.
+    static T? Safe<T>(string name, Func<T> call) where T : class
+    {
+        try { return call(); }
+        catch (Exception error) { Check(false, name, error.GetType().Name + ": " + error.Message); return null; }
+    }
+
+    public static void Run(Action<bool, string, string> checker)
+    {
+        check = checker;
+        Contract();
+        Binding();
+        ClientPath();
+        Targets();
+        Expected();
+        Mapping();
+        Groups();
+        Readback();
+        Json();
+        NativeSource();
+    }
+
+    static void Contract()
+    {
+        Check(RevitCommandCatalogue.Arrays.Select(spec => (spec.Name, spec.ToolName, spec.Writes)).SequenceEqual(new[] { (Command, "revit_element_array", true) })
+            && RevitCommandCatalogue.Arrays.All(spec => ReferenceEquals(RevitCommandCatalogue.Find(spec.Name), spec) && RevitCommandCatalogue.BatchStepCommands.Contains(spec) && !RevitCommandCatalogue.IsDestructive(spec.Name) && !RevitCommandCatalogue.WritesFiles(spec.Name)),
+            "the catalogue has the additive write and batch step element.array");
+        var spec = RevitCommandCatalogue.Find(Command);
+        string? problem = null;
+        try { using var schema = JsonDocument.Parse(spec!.ArgsSchemaJson); RevitCommandSchema.CheckSupported(schema.RootElement); }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or NullReferenceException) { problem = error.Message; }
+        Check(problem is null && spec is not null && !spec.ArgsSchemaJson.Contains('@'), "element.array args schema uses only enforced keywords", problem ?? "");
+        Check(spec is not null && spec.ArgsSchemaJson.Contains("the originals being the first one", StringComparison.Ordinal) && spec.ArgsSchemaJson.Contains("Group and Associate", StringComparison.Ordinal)
+            && spec.ArgsSchemaJson.Contains("give linear or radial, not both", StringComparison.Ordinal) && spec.Description.Contains("within 0.5 mm", StringComparison.Ordinal),
+            "element.array says what count counts, what grouped means, that one layout is given and how close each copy is read back");
+        var all = RevitCommandCatalogue.All.ToList();
+        var slabEdgeAt = all.FindIndex(candidate => candidate.Name == "slab_edge.create");
+        Check(slabEdgeAt >= 0 && all.Skip(slabEdgeAt + 1).SequenceEqual(RevitCommandCatalogue.Arrays.Concat(RevitCommandCatalogue.Batch)), "All lists element.array after slab_edge.create (P9-19), before command.batch");
+        Check(RevitArrayCodes.ElementNotArrayable == "element_not_arrayable" && RevitArrayCodes.All.SequenceEqual(new[] { "element_not_arrayable" })
+            && RevitArrayCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitTransformCodes.All.Contains(code) && !RevitRotateMirrorCodes.All.Contains(code)),
+            "an element that cannot be arrayed has a code of its own, never answered by the client");
+        Check(RevitArrayRules.MinCount == 2 && RevitArrayRules.MaxCount == 100 && RevitArrayRules.MaxNewElements == 1000 && RevitArrayRules.ToleranceMm == 0.5 && RevitArrayRules.NewElements(11, 100) == 1089,
+            "the array bounds: 2 to 100 members, at most 1000 new elements, copies read back within 0.5 mm");
+    }
+
+    static void Binding()
+    {
+        var linear = Accepts("a linear array is accepted", Linear(Uids(WallUid, ChairUid), 3, 0, 1500, 0));
+        Check(linear is { Count: 3, Grouped: false, ElementUids: [WallUid, ChairUid], Layout: LinearArrayLayout { Vector: var vector } } && Near(vector.Dx.Millimetres, 0) && Near(vector.Dy.Millimetres, 1500) && Near(vector.Dz.Millimetres, 0),
+            "uids, count, grouped and the step vector bind");
+        var radial = Accepts("a radial array is accepted", Radial(Uids(ChairUid), 8, 100, -200, 45, grouped: true));
+        Check(radial is { Count: 8, Grouped: true, Layout: RadialArrayLayout { AngleDeg: 45 } layout } && Near(layout.Center.X.Millimetres, 100) && Near(layout.Center.Y.Millimetres, -200) && Near(layout.Angle.Radians, Math.PI / 4),
+            "the centre, the step angle (as sent and in radians) and grouped bind");
+        Rejects("a count of 1", Linear(Uids(WallUid), 1, 1000, 0, 0), RevitCommandCodes.ArgsInvalid, "args.count", "count under 2");
+        Rejects("a count of 0", Linear(Uids(WallUid), 0, 1000, 0, 0), RevitCommandCodes.ArgsInvalid, "args.count");
+        Rejects("a count of 101", Linear(Uids(WallUid), 101, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.count", "2 to 100");
+        Rejects("a fractional count", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "count", 2.5), RevitCommandCodes.ArgsInvalid, "args.count");
+        Rejects("a count given as text", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "count", "3"), RevitCommandCodes.ArgsInvalid, "args.count");
+        Accepts("a count of 2", Linear(Uids(WallUid), 2, 1000, 0, 0));
+        Accepts("10 elements x 99 copies (990 new elements)", Linear(Uids(Enumerable.Range(1, 10).Select(Numbered).ToArray()), 100, 10, 0, 0));
+        Rejects("11 elements x 99 copies (1089 new elements)", Linear(Uids(Enumerable.Range(1, 11).Select(Numbered).ToArray()), 100, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.count", "would add 1089 elements (11 x 99)");
+        Rejects("101 elements", Linear(Uids(Enumerable.Range(1, 101).Select(Numbered).ToArray()), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids");
+        Rejects("no elements", Linear(Uids(), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids");
+        Rejects("an element twice (other capitals)", Linear(Uids(WallUid, WallUid.ToUpperInvariant()), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids[1]", "listed twice");
+        Rejects("an element by name", Linear(Uids("Wall 1"), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids[0]");
+        Rejects("no grouped", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "grouped", null), RevitCommandCodes.ArgsInvalid, "args.grouped");
+        Rejects("no count", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "count", null), RevitCommandCodes.ArgsInvalid, "args.count");
+        Rejects("neither linear nor radial", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "linear", null), RevitCommandCodes.ArgsInvalid, "args.linear", "give linear {vector_mm} or radial");
+        Rejects("both linear and radial", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "radial", new JsonObject { ["center"] = new JsonArray(0, 0), ["angle_deg"] = 90 }), RevitCommandCodes.ArgsInvalid, "args.radial", "not both");
+        Rejects("an unknown member", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "mode", "linear"), RevitCommandCodes.ArgsInvalid, "args.mode");
+        Rejects("an unknown member of linear", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "linear", new JsonObject { ["vector_mm"] = new JsonArray(1000, 0, 0), ["spacing_mm"] = 1000 }), RevitCommandCodes.ArgsInvalid, "args.linear.spacing_mm");
+        Rejects("a two-component vector", With(Linear(Uids(WallUid), 2, 1000, 0, 0), "linear", new JsonObject { ["vector_mm"] = new JsonArray(1000, 0) }), RevitCommandCodes.ArgsInvalid, "args.linear.vector_mm");
+        Rejects("a zero vector", Linear(Uids(WallUid), 3, 0, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "zero vector");
+        Rejects("a 1.1 mm step", Linear(Uids(WallUid), 3, 1.1, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "shorter than 1.2 mm");
+        Accepts("a 1.2 mm step", Linear(Uids(WallUid), 3, 1.2, 0, 0));
+        Rejects("a component beyond 1e8 mm", Linear(Uids(WallUid), 2, 2e8, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm[0]");
+        Accepts("the last member 1 km away", Linear(Uids(WallUid), 3, 0, 500_000, 0));
+        Rejects("the last member past 1 km", Linear(Uids(WallUid), 3, 0, 500_001, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "1000002 mm from the originals");
+        Rejects("a zero angle", Radial(Uids(ChairUid), 4, 0, 0, 0), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "zero angle");
+        Rejects("an angle under 0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, 0.005), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "under 0.01");
+        Rejects("4 members 120 degrees apart (a full turn)", Radial(Uids(ChairUid), 4, 0, 0, 120), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "a full turn or more: (count - 1) x angle_deg is 360");
+        Rejects("3 members -200 degrees apart", Radial(Uids(ChairUid), 3, 0, 0, -200), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "is 400 degrees");
+        Accepts("4 members -119.9 degrees apart", Radial(Uids(ChairUid), 4, 0, 0, -119.9));
+        Accepts("8 members 45 degrees apart round a circle", Radial(Uids(ChairUid), 8, 0, 0, 45));
+        Rejects("a centre beyond 1e8 mm", Radial(Uids(ChairUid), 2, 0, 2e8, 45), RevitCommandCodes.LengthInvalid, "args.radial.center[1]");
+        Rejects("a radial array without its angle", With(Radial(Uids(ChairUid), 2, 0, 0, 45), "radial", new JsonObject { ["center"] = new JsonArray(0, 0) }), RevitCommandCodes.ArgsInvalid, "args.radial.angle_deg");
+    }
+
+    static void ClientPath()
+    {
+        var policy = new RevitCommandPolicy(new[] { @"C:\Repo\.bim\native-runs" });
+        var forwarded = new List<string>();
+        string? Transport(string pipe, string line) { forwarded.Add(line); return null; }
+        var noLinks = new RevitFileSystemProbe(_ => false, _ => null);
+        var sample = Linear(Uids(WallUid), 3, 0, 1500, 0);
+        Check(RevitCommandService.Run("bim-agentic-os-2025-4242", Envelope(Command, sample).ToJsonString(), policy, Transport, noLinks).Forwarded && forwarded.Count == 1, "element.array on an enabled copy is forwarded");
+        var refused = RevitCommandService.Run("bim-agentic-os-2025-4242", Envelope(Command, sample, RealPath).ToJsonString(), policy, Transport, noLinks);
+        Check(refused.IsError && !refused.Forwarded && forwarded.Count == 1 && (string?)JsonNode.Parse(refused.Line)!["code"] == RevitCommandCodes.DocumentNotEnabled, "element.array on a real project is document_not_enabled and never forwarded", refused.Line);
+        var single = RevitCommandService.Run("bim-agentic-os-2025-4242", Envelope(Command, Linear(Uids(WallUid), 1, 0, 1500, 0)).ToJsonString(), policy, Transport, noLinks);
+        Check(single.IsError && !single.Forwarded && forwarded.Count == 1 && (string?)JsonNode.Parse(single.Line)!["code"] == RevitCommandCodes.ArgsInvalid, "a count under 2 is refused before the pipe", single.Line);
+        JsonObject Batch(JsonObject args) => new() { ["steps"] = new JsonArray(new JsonObject { ["operation_id"] = "s-0", ["command"] = Command, ["args"] = args }) };
+        Check(RevitCommandProtocol.Parse(Envelope("command.batch", Batch(sample)).ToJsonString()).Args is CommandBatchArgs { Steps: [{ Args: ElementArrayArgs { Count: 3 } }] }, "element.array binds as a command.batch step");
+        Refuses("a zero angle is refused under its step", () => RevitCommandProtocol.Parse(Envelope("command.batch", Batch(Radial(Uids(ChairUid), 3, 0, 0, 0))).ToJsonString()), RevitCommandCodes.AngleInvalid, "args.steps[0].args.radial.angle_deg");
+    }
+
+    static TransformLocation Curve(double x0, double y0, double x1, double y1, double z = 0) => new(TransformLocationKinds.Curve, new[] { x0, y0, z }, new[] { x1, y1, z });
+    static TransformLocation PointAt(double x, double y, double? rotation = null, double z = 0) => new(TransformLocationKinds.Point, new[] { x, y, z }, null, rotation);
+    static TransformLocation Box(double x0, double y0, double x1, double y1) => new(TransformLocationKinds.Box, new[] { x0, y0, 0.0 }, new[] { x1, y1, 3000.0 });
+    static TransformTargetFacts Facts(string uid, TransformLocation? location, bool pinned = false, bool viewSpecific = false, bool grouped = false, bool hosted = false, bool hostPresent = true, string? host = null) =>
+        new(uid, pinned, viewSpecific, grouped, hosted, hostPresent, location, host);
+    // Linear: one step (0, 1500, 0); radial: about (-1000, 0) by 90 degrees; both 3 members.
+    static readonly ArrayPattern Along = new(3, new[] { 0.0, 1500, 0 }, null);
+    static readonly ArrayPattern Round = new(3, null, new PlanRotation(-1000, 0, Math.PI / 2, 90));
+    static readonly TransformTargetFacts Wall = Facts(WallUid, Curve(0, 0, 2000, 0));
+    static readonly TransformTargetFacts Door = Facts(DoorUid, PointAt(1000, 0, 0), hosted: true, host: WallUid);
+
+    static void Targets()
+    {
+        void RefusesTargets(string name, TransformTargetFacts[] facts, ArrayPattern pattern, bool grouped, string code, string field, string detail) =>
+            Refuses(name, () => CommandRulesArray.CheckTargets(facts, pattern, grouped), code, field, detail);
+        void AcceptsTargets(string name, TransformTargetFacts[] facts, ArrayPattern pattern, bool grouped)
+        {
+            var error = Thrown(() => CommandRulesArray.CheckTargets(facts, pattern, grouped));
+            Check(error is null, name, error is null ? "" : error.Code + " at " + error.Field + " (" + error.Detail + ")");
+        }
+        RefusesTargets("a pinned element", new[] { Wall, Facts(ChairUid, PointAt(0, 0), pinned: true) }, Along, false, RevitTransformCodes.ElementPinned, "args.element_uids[1]", ChairUid + " is pinned");
+        RefusesTargets("a view-specific element", new[] { Facts(ChairUid, PointAt(0, 0), viewSpecific: true) }, Along, false, RevitTransformCodes.ElementViewSpecific, "args.element_uids[0]", "view-specific");
+        RefusesTargets("a group member", new[] { Facts(ChairUid, PointAt(0, 0), grouped: true) }, Along, true, RevitTransformCodes.ElementInGroup, "args.element_uids[0]", "group member");
+        RefusesTargets("a hosted element whose host is gone", new[] { Facts(DoorUid, PointAt(0, 0), hosted: true, hostPresent: false) }, Along, false, RevitTransformCodes.HostMissing, "args.element_uids[0]", "host is missing");
+        RefusesTargets("an element without a location", new[] { Facts(ChairUid, null) }, Along, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "no location point");
+        RefusesTargets("a pinned element without a location is pinned first", new[] { Facts(ChairUid, null, pinned: true) }, Along, false, RevitTransformCodes.ElementPinned, "args.element_uids[0]", "pinned");
+        AcceptsTargets("a wall in a linear array", new[] { Wall }, Along, false);
+        AcceptsTargets("a box-only element in a linear array", new[] { Facts(BoxUid, Box(0, 0, 500, 500)) }, Along, false);
+        RefusesTargets("a box-only element in a radial array", new[] { Facts(BoxUid, Box(0, 0, 500, 500)) }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "bounding box");
+        AcceptsTargets("a door alone along its wall, ungrouped", new[] { Door }, new ArrayPattern(3, new[] { 1000.0, 0, 0 }, null), false);
+        RefusesTargets("a door alone in a grouped array", new[] { Door }, new ArrayPattern(3, new[] { 1000.0, 0, 0 }, null), true, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "in a grouped array a hosted element goes only with its host; include the host");
+        RefusesTargets("a door alone in a radial array", new[] { Door }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "in a radial array a hosted element goes only with its host");
+        AcceptsTargets("a door with its wall in a radial grouped array", new[] { Door, Wall }, Round, true);
+        AcceptsTargets("a door with its wall, its host named in other capitals", new[] { Door with { HostUid = WallUid.ToUpperInvariant() }, Wall }, Round, false);
+        // A chair at the centre without a readable rotation: every radial copy lands on it.
+        RefusesTargets("a chair on the axis without a rotation", new[] { Facts(ChairUid, PointAt(-1000, 0)) }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "first copy within 0.5 mm");
+        AcceptsTargets("a chair on the axis with a rotation (the copies turn)", new[] { Facts(ChairUid, PointAt(-1000, 0, 0)) }, Round, false);
+        // A chair 0.3 mm off the axis turned by 90 degrees moves 0.42 mm: still unreadable.
+        RefusesTargets("a chair 0.3 mm off the axis without a rotation", new[] { Facts(ChairUid, PointAt(-999.7, 0)) }, Round, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "0.5 mm");
+        AcceptsTargets("a chair 1 mm off the axis without a rotation (moves 1.41 mm)", new[] { Facts(ChairUid, PointAt(-999, 0)) }, Round, false);
+        var revit = CommandRulesArray.RevitRefused("One or more elements cannot be arrayed.");
+        Check(revit.Code == RevitArrayCodes.ElementNotArrayable && revit.Field == "args.element_uids" && revit.Detail == "Revit refused to array these elements: One or more elements cannot be arrayed.", "Revit's own refusal of the array call is element_not_arrayable at the target list");
+        var pattern = Safe("the pattern of a linear request", () => CommandRulesArray.PatternOf((ElementArrayArgs)Parse(Linear(Uids(WallUid), 3, 0, 1500, 0))));
+        var turn = Safe("the pattern of a radial request", () => CommandRulesArray.PatternOf((ElementArrayArgs)Parse(Radial(Uids(WallUid), 4, -1000, 0, -90))));
+        Check(pattern is { Count: 3, Turn: null, Vector: [0, 1500, 0] } && turn is { Count: 4, Vector: null, Turn: { CenterX: -1000, CenterY: 0, AngleDeg: -90, AngleRad: var angleRad } } && Near(angleRad, -Math.PI / 2),
+            "the executor's pattern is the request's count and step");
+    }
+
+    static bool At(double[] point, params double[] expected) => point.Length == expected.Length && point.Zip(expected).All(pair => Near(pair.First, pair.Second, 1e-6));
+
+    static void Expected()
+    {
+        // Linear (0, 1500, 0): member 2 of the wall (0,0)-(2000,0) at (0,3000)-(2000,3000).
+        var shifted = CommandRulesArray.Expected(Wall.Location!, Along, 2);
+        Check(At(shifted.A, 0, 3000, 0) && At(shifted.B!, 2000, 3000, 0), "a linear copy is shifted by step x the vector");
+        // Radial about (-1000, 0) by 90: (0,0) is (1000, 0) from the centre -> (0, 1000) -> (-1000, 1000); (2000,0) -> (-1000, 3000).
+        var turned = CommandRulesArray.Expected(Wall.Location!, Round, 1);
+        Check(At(turned.A, -1000, 1000, 0) && At(turned.B!, -1000, 3000, 0), "a radial copy is turned by the angle about the centre");
+        // Step 2 (180 degrees): (0,0) -> (-2000, 0), (2000,0) -> (-4000, 0).
+        var opposite = CommandRulesArray.Expected(Wall.Location!, Round, 2);
+        Check(At(opposite.A, -2000, 0, 0) && At(opposite.B!, -4000, 0, 0), "radial copy 2 is turned by twice the angle");
+        // A chair at (5000, 0) turned 0.5 rad, about (0, 0) by 30 degrees: (4330.127, 2500), rotation 0.5 + pi/6.
+        var chair = CommandRulesArray.Expected(PointAt(5000, 0, 0.5), new ArrayPattern(2, null, new PlanRotation(0, 0, Math.PI / 6, 30)), 1);
+        Check(Near(chair.A[0], 4330.127, 1e-3) && Near(chair.A[1], 2500, 1e-9) && chair.RotationRad is { } rotation && Near(rotation, 0.5 + Math.PI / 6), "a radial copy of a point instance turns its rotation by the angle");
+        Check(CommandRulesArray.Compare(shifted, shifted with { A = new[] { 0.3, 3000.3, 0.0 } }, "copy") is null, "0.42 mm off is within 0.5 mm");
+        Check(CommandRulesArray.Compare(shifted, shifted with { A = new[] { 0.0, 3000.6, 0.0 } }, "copy") is { } far && far.Contains("expected (0, 3000, 0) within 0.5 mm", StringComparison.Ordinal), "0.6 mm off is a mismatch naming the expected point");
+        Check(CommandRulesArray.Compare(chair, chair with { RotationRad = 0.5 }, "copy") is { } spun && spun.Contains("rotation is 28.648 degrees, expected 58.648", StringComparison.Ordinal), "a copy whose rotation did not turn is a mismatch");
+        Check(CommandRulesArray.Compare(chair, chair with { RotationRad = null }, "copy") is { } lost && lost.Contains("cannot be read", StringComparison.Ordinal), "a copy whose rotation cannot be read is a mismatch");
+        Check(CommandRulesArray.Compare(chair, chair with { RotationRad = 0.5 + Math.PI / 6 + 2 * Math.PI }, "copy") is null, "rotations compare modulo a full turn");
+        Check(CommandRulesArray.Compare(shifted, null, "copy") is { } none && none.Contains("no readable location", StringComparison.Ordinal), "a copy without a location is a mismatch");
+        Check(CommandRulesArray.Compare(shifted, PointAt(0, 3000), "copy") is { } kind && kind.Contains("location point where a location curve", StringComparison.Ordinal), "a copy of another location kind is a mismatch");
+    }
+
+    static TransformCandidate Candidate(string uid, string key, TransformLocation? location) => new(uid, key, location);
+
+    static void Mapping()
+    {
+        var sources = new[] { Candidate(WallUid, WallKey, Wall.Location), Candidate(ChairUid, ChairKey, PointAt(500, -500, 0)) };
+        // Linear (0, 1500, 0), 3 members: the wall at y 1500 and 3000, the chair at (500, 1000) and (500, 2500); Revit's
+        // order mixed up, a door copied with the wall, each copy within 0.5 mm.
+        var created = new[]
+        {
+            Candidate(Copy4, ChairKey, PointAt(500, 2500.2, 0)),
+            Candidate(DoorCopy, DoorKey, PointAt(1000, 1500, 0)),
+            Candidate(Copy2, WallKey, Curve(0, 3000, 2000, 3000.3)),
+            Candidate(Copy1, WallKey, Curve(0, 1500, 2000, 1500)),
+            Candidate(Copy3, ChairKey, PointAt(500, 1000, 0)),
+        };
+        var mapping = Safe("map a linear array", () => CommandRulesArray.MapCopies(sources, created, Along));
+        Check(mapping is { Mismatch: null } && mapping.Copies.SequenceEqual(new[] { new ArrayCopy(WallUid, 1, Copy1), new ArrayCopy(ChairUid, 1, Copy3), new ArrayCopy(WallUid, 2, Copy2), new ArrayCopy(ChairUid, 2, Copy4) }) && mapping.AlsoCreated.SequenceEqual(new[] { DoorCopy }),
+            "every copy is mapped to its source and member, step by step; the door is also created", mapping is null ? "" : string.Join(",", mapping.Copies) + " / " + mapping.Mismatch);
+        Check(CommandRulesArray.Created(mapping!, null).SequenceEqual(new[] { Copy1, Copy3, Copy2, Copy4, DoorCopy }), "created lists the copies step by step, then the extra copies");
+        // Member 2 of the wall at 1.5 x the step (a step read as half again): no copy where member 2 belongs.
+        var off = created.Select(candidate => candidate.Uid == Copy2 ? candidate with { Location = Curve(0, 4500, 2000, 4500) } : candidate).ToArray();
+        Check(CommandRulesArray.MapCopies(sources, off, Along).Mismatch is { } missing && missing.Contains("copy 2 of " + WallUid + " belongs, at (0, 3000, 0)", StringComparison.Ordinal), "a copy away from its member is a mismatch naming the source and member");
+        Check(CommandRulesArray.MapCopies(sources, created.Where(candidate => candidate.Uid != Copy3).ToArray(), Along).Mismatch is { } lostCopy && lostCopy.Contains("copy 1 of " + ChairUid, StringComparison.Ordinal), "a missing copy is a mismatch");
+        var otherKind = created.Select(candidate => candidate.Uid == Copy1 ? candidate with { Key = "Wall|-2000011|type-300" } : candidate).ToArray();
+        Check(CommandRulesArray.MapCopies(sources, otherKind, Along).Mismatch is not null, "a copy of another type does not count");
+        var tooFar = created.Select(candidate => candidate.Uid == Copy4 ? candidate with { Location = PointAt(500, 2500.6, 0) } : candidate).ToArray();
+        Check(CommandRulesArray.MapCopies(sources, tooFar, Along).Mismatch is not null, "a copy 0.6 mm off does not count");
+        // Radial about (-1000, 0) by 90: the wall's copies at (-1000,1000)-(-1000,3000) and (-2000,0)-(-4000,0).
+        var round = new[] { Candidate(Copy2, WallKey, Curve(-2000, 0, -4000, 0)), Candidate(Copy1, WallKey, Curve(-1000, 1000, -1000, 3000)) };
+        Check(Safe("map a radial array", () => CommandRulesArray.MapCopies(sources.Take(1).ToArray(), round, Round)) is { Mismatch: null } radial && radial.Copies.SequenceEqual(new[] { new ArrayCopy(WallUid, 1, Copy1), new ArrayCopy(WallUid, 2, Copy2) }),
+            "radial copies are mapped by member");
+        // Turned the wrong way (clockwise): the first copy at (-1000,-1000)-(-1000,-3000).
+        var clockwise = new[] { Candidate(Copy2, WallKey, Curve(-2000, 0, -4000, 0)), Candidate(Copy1, WallKey, Curve(-1000, -1000, -1000, -3000)) };
+        Check(CommandRulesArray.MapCopies(sources.Take(1).ToArray(), clockwise, Round).Mismatch is { } wrongWay && wrongWay.Contains("copy 1 of " + WallUid + " belongs, at (-1000, 1000, 0)", StringComparison.Ordinal), "a radial array turned the wrong way is a mismatch");
+        // Nearest first would strand a slot: copies expected at x = 0 (A) and x = 0.4 (B); c1 at 0.2 suits both, c2 at
+        // -0.3 suits A only. Augmenting paths give A c2 and B c1.
+        var near = new[] { Candidate(ChairUid, ChairKey, PointAt(-1000, 0)), Candidate(BoxUid, ChairKey, PointAt(-999.6, 0)) };
+        var crowded = new[] { Candidate(Copy1, ChairKey, PointAt(0.2, 0)), Candidate(Copy2, ChairKey, PointAt(-0.3, 0)) };
+        Check(Safe("map crowded copies", () => CommandRulesArray.MapCopies(near, crowded, new ArrayPattern(2, new[] { 1000.0, 0, 0 }, null))) is { Mismatch: null } paths
+            && paths.Copies.SequenceEqual(new[] { new ArrayCopy(ChairUid, 1, Copy2), new ArrayCopy(BoxUid, 1, Copy1) }), "a copy taken by a nearer slot is re-paired so every slot gets one");
+        Check(CommandRulesArray.MapCopies(new[] { Candidate(ChairUid, ChairKey, null) }, crowded, Along).Mismatch is { } unlocated && unlocated.Contains("no location", StringComparison.Ordinal), "a source without a location cannot be mapped");
+    }
+
+    static ArrayGroupFacts GoodGroups() => new(ArrayUid, 3,
+        new[] { new ArrayMemberFacts(Group0, new[] { WallUid, ChairUid }) },
+        new[] { new ArrayMemberFacts(Group1, new[] { Copy1, Copy3 }), new ArrayMemberFacts(Group2, new[] { Copy2, Copy4 }) });
+    static readonly ArrayMapping Mapped = new(new[] { new ArrayCopy(WallUid, 1, Copy1), new ArrayCopy(ChairUid, 1, Copy3), new ArrayCopy(WallUid, 2, Copy2), new ArrayCopy(ChairUid, 2, Copy4) }, Array.Empty<string>(), null);
+
+    static void Groups()
+    {
+        var sources = new[] { WallUid, ChairUid };
+        string? Of(ArrayGroupFacts groups) => CommandRulesArray.CheckGroups(Mapped, sources, groups, 3);
+        Check(Of(GoodGroups()) is null, "a grouped array with its members as expected matches", Of(GoodGroups()) ?? "");
+        Check(Of(GoodGroups() with { Originals = new[] { new ArrayMemberFacts(Group0, new[] { WallUid.ToUpperInvariant(), ChairUid }) } }) is null, "member UniqueIds compare ignoring case");
+        Check(Of(GoodGroups() with { ArrayUid = null }) is { } none && none.Contains("no array element", StringComparison.Ordinal), "no array element is a mismatch");
+        Check(Of(GoodGroups() with { NumMembers = 2 }) is { } members && members.Contains("2 members, expected 3", StringComparison.Ordinal), "another member count is a mismatch");
+        Check(Of(GoodGroups() with { NumMembers = null }) is { } unread && unread.Contains("unreadable number of members", StringComparison.Ordinal), "an unreadable member count is a mismatch");
+        Check(Of(GoodGroups() with { Copied = GoodGroups().Copied.Take(1).ToArray() }) is { } copied && copied.Contains("1 copied members, expected 2", StringComparison.Ordinal), "a missing copied member is a mismatch");
+        Check(Of(GoodGroups() with { Originals = new[] { new ArrayMemberFacts(Group0, new[] { WallUid }) } }) is { } source && source.Contains("source " + ChairUid + " is not in the array's first member", StringComparison.Ordinal), "a source outside the originals' member is a mismatch");
+        Check(Of(GoodGroups() with { Copied = new[] { new ArrayMemberFacts(Group1, new[] { Copy1, Copy4 }), new ArrayMemberFacts(Group2, new[] { Copy2, Copy3 }) } }) is { } split && split.Contains("copies of member 2 are not together", StringComparison.Ordinal), "the copies of one member split over two groups is a mismatch");
+        Check(Of(GoodGroups() with { Copied = new[] { new ArrayMemberFacts(Group1, new[] { Copy1, Copy3, Copy2, Copy4 }), new ArrayMemberFacts(Group2, Array.Empty<string>()) } }) is { } merged && merged.Contains("same array member as those of another member", StringComparison.Ordinal), "the copies of two members in one group is a mismatch");
+        Check(CommandRulesArray.Created(Mapped, GoodGroups()).SequenceEqual(new[] { Copy1, Copy3, Copy2, Copy4, Group1, Group2, Group0, ArrayUid }), "a grouped array also creates its member groups, the originals' group and the array element");
+        // A member that is not a group holds itself: it is a copy, listed once.
+        var plain = new ArrayGroupFacts(ArrayUid, 2, new[] { new ArrayMemberFacts(WallUid, new[] { WallUid }) }, new[] { new ArrayMemberFacts(Copy1, new[] { Copy1 }) });
+        var single = new ArrayMapping(new[] { new ArrayCopy(WallUid, 1, Copy1) }, Array.Empty<string>(), null);
+        Check(CommandRulesArray.CheckGroups(single, new[] { WallUid }, plain, 2) is null && CommandRulesArray.Created(single, plain).SequenceEqual(new[] { Copy1, ArrayUid }), "members that are the elements themselves are accepted and not listed twice");
+    }
+
+    static void Readback()
+    {
+        var sources = new[] { Candidate(WallUid, WallKey, Wall.Location) };
+        var created = new[] { Candidate(Copy1, WallKey, Curve(0, 1500, 2000, 1500)), Candidate(Copy2, WallKey, Curve(0, 3000, 2000, 3000)) };
+        Check(CommandReadbackArray.Arrayed(sources, new[] { Wall.Location }, created, Along, null) is null, "an ungrouped array read back as requested matches");
+        Check(CommandReadbackArray.Arrayed(sources, new[] { (TransformLocation?)Curve(0, 0.6, 2000, 0.6) }, created, Along, null) is { } moved && moved.Contains("source " + WallUid, StringComparison.Ordinal), "a source that moved 0.6 mm is a mismatch");
+        Check(CommandReadbackArray.Arrayed(sources, new TransformLocation?[] { null }, created, Along, null) is not null, "a source that is gone is a mismatch");
+        Check(CommandReadbackArray.Arrayed(sources, new[] { Wall.Location }, created.Take(1).ToArray(), Along, null) is { } missing && missing.Contains("copy 2", StringComparison.Ordinal), "a missing copy is a mismatch");
+        var groups = new ArrayGroupFacts(ArrayUid, 3, new[] { new ArrayMemberFacts(Group0, new[] { WallUid }) }, new[] { new ArrayMemberFacts(Group1, new[] { Copy1 }), new ArrayMemberFacts(Group2, new[] { Copy2 }) });
+        Check(CommandReadbackArray.Arrayed(sources, new[] { Wall.Location }, created, Along, groups) is null, "a grouped array read back as requested matches");
+        Check(CommandReadbackArray.Arrayed(sources, new[] { Wall.Location }, created, Along, groups with { ArrayUid = null }) is not null, "a grouped request without an array is a mismatch");
+    }
+
+    static void Json()
+    {
+        var created = new[] { Candidate(Copy1, WallKey, Curve(0, 1500, 2000, 1500)), Candidate(Copy3, ChairKey, PointAt(500, 1000, 0.25)) };
+        var mapping = new ArrayMapping(new[] { new ArrayCopy(WallUid, 1, Copy1), new ArrayCopy(ChairUid, 1, Copy3) }, new[] { DoorCopy }, null);
+        var json = JsonNode.Parse(CommandReadbackArray.ArrayJson(new ArrayPattern(2, new[] { 0.0, 1500, 0 }, null), false, mapping, created, null))!;
+        var copies = json["copies"]!.AsArray();
+        Check((string?)json["kind"] == "linear" && (int?)json["count"] == 2 && (bool?)json["grouped"] == false && json["vector_mm"]!.ToJsonString() == "[0,1500,0]" && json["array"] is null && json.AsObject().ContainsKey("array")
+            && copies.Count == 2 && (string?)copies[0]!["source_unique_id"] == WallUid && (int?)copies[0]!["step"] == 1 && (string?)copies[0]!["copy_unique_id"] == Copy1
+            && copies[0]!["location"]!.ToJsonString() == "{\"kind\":\"curve\",\"start\":[0,1500,0],\"end\":[2000,1500,0]}" && (string?)copies[1]!["location"]!["kind"] == "point"
+            && Near((double)copies[1]!["location"]!["rotation_deg"]!, 0.25 * 180 / Math.PI) && json["also_created"]!.ToJsonString() == "[\"" + DoorCopy + "\"]",
+            "linear readback JSON: kind, count, grouped, the step, each copy with its source, member and location, the extra copies", json.ToJsonString());
+        var groups = new ArrayGroupFacts(ArrayUid, 3, new[] { new ArrayMemberFacts(Group0, new[] { WallUid }) }, new[] { new ArrayMemberFacts(Group1, new[] { Copy1 }), new ArrayMemberFacts(Group2, new[] { Copy2 }) });
+        var radial = JsonNode.Parse(CommandReadbackArray.ArrayJson(new ArrayPattern(3, null, new PlanRotation(-1000, 0, Math.PI / 2, 90)), true, mapping, created, groups))!;
+        var array = radial["array"]!;
+        Check((string?)radial["kind"] == "radial" && radial["center_mm"]!.ToJsonString() == "[-1000,0]" && (double?)radial["angle_deg"] == 90 && !radial.AsObject().ContainsKey("vector_mm") && (bool?)radial["grouped"] == true
+            && (string?)array["unique_id"] == ArrayUid && (int?)array["num_members"] == 3 && array["original_member_unique_ids"]!.ToJsonString() == "[\"" + Group0 + "\"]" && array["copied_member_unique_ids"]!.AsArray().Count == 2,
+            "radial grouped readback JSON: the centre, the angle as sent and the array with its members", radial.ToJsonString());
+        var gone = JsonNode.Parse(CommandReadbackArray.ArrayJson(new ArrayPattern(3, null, new PlanRotation(0, 0, 1, null)), true, new ArrayMapping(Array.Empty<ArrayCopy>(), Array.Empty<string>(), null), created, new ArrayGroupFacts(null, null, Array.Empty<ArrayMemberFacts>(), Array.Empty<ArrayMemberFacts>())))!;
+        Check(gone["array"]!["unique_id"] is null && gone["array"]!.AsObject().ContainsKey("unique_id") && gone["array"]!["num_members"] is null && Near((double)gone["angle_deg"]!, 180 / Math.PI),
+            "what cannot be read is written as null, never the request", gone.ToJsonString());
+    }
+
+    // No Revit runs here: the add-in source is checked for the calls and the anchor this contract describes.
+    static void NativeSource()
+    {
+        var root = RevitCommandPolicy.RepositoryRoot(AppContext.BaseDirectory);
+        var path = root is null ? null : Path.Combine(root, "runtimes", "revit-native", "CommandsExecutorArray.cs");
+        var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
+        Check(text.Contains("LinearArray.ArrayElementsWithoutAssociation(", StringComparison.Ordinal) && text.Contains("RadialArray.ArrayElementsWithoutAssociation(", StringComparison.Ordinal)
+            && text.Contains("LinearArray.Create(", StringComparison.Ordinal) && text.Contains("RadialArray.Create(", StringComparison.Ordinal)
+            && System.Text.RegularExpressions.Regex.Matches(text, @"ArrayAnchorMember\.Second\)").Count == 4 && !text.Contains("ArrayAnchorMember.Last", StringComparison.Ordinal)
+            && text.Contains("CommandRulesArray.CheckTargets(", StringComparison.Ordinal) && text.Contains("CommandReadbackArray.Arrayed(", StringComparison.Ordinal),
+            "the array executor arrays with and without association, the step reaching the second member, after the target checks and before the readback", path ?? "source not found");
+    }
+}
