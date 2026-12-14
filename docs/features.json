@@ -486,10 +486,11 @@
         "tests/cad/Program.cs",
         "tests/cad/fixtures/walls.dxf",
         "tests/cad/PolylineTests.cs",
-        "tests/cad/EllipseTests.cs"
+        "tests/cad/EllipseTests.cs",
+        "tests/cad/SplineTests.cs"
       ],
-      "blocker": "Hand-written fixtures only (no real-world DXF corpus); binary DXF/DWG, SPLINE (P6-98), HATCH, DIMENSION not read; ellipse texts in cad-brief tested against a 64-point polygon; arc walls and collinear merge not detected; not yet connected to BIM-IR.",
-      "scope": "P6-01: BCL-only ASCII DXF reader with provenance (file, handle, layer, type, line, insert chain, paper space/invisible), $INSUNITS, layers, LINE/ARC/CIRCLE/LWPOLYLINE/TEXT/MTEXT/INSERT, bounded explode and wall-pair detection with confidence and work limits, canonical JSON. CI 41559877398 (Ubuntu + Windows). P6-96: classic POLYLINE/VERTEX/SEQEND chains read as the equivalent LWPOLYLINE (level 3D polylines too; meshes, polyfaces and uneven 3D typed unsupported). CI 48676816689. P6-97: ELLIPSE and elliptical arcs read with provenance, placed exactly through INSERT/MINSERT (non-uniform and mirrored scales), full ellipses on region layers as cad-brief rooms of area pi*a*b, kept out of wall pairs (ellipse-not-wall), typed warnings for bad ratio, non-finite, tilted and open; checked against ezdxf 1.4.2. CI 48724165001."
+      "blocker": "Hand-written fixtures only (no real-world DXF corpus); binary DXF/DWG, HATCH, DIMENSION not read; ellipse texts in cad-brief tested against a 64-point polygon; spline flattening checked at chord midpoints only, a mid-curve overflow drops a spline region silently and a closed flag with far ends closes with an undrawn line (P6-99); arc walls and collinear merge not detected; not yet connected to BIM-IR.",
+      "scope": "P6-01: BCL-only ASCII DXF reader with provenance (file, handle, layer, type, line, insert chain, paper space/invisible), $INSUNITS, layers, LINE/ARC/CIRCLE/LWPOLYLINE/TEXT/MTEXT/INSERT, bounded explode and wall-pair detection with confidence and work limits, canonical JSON. CI 41559877398 (Ubuntu + Windows). P6-96: classic POLYLINE/VERTEX/SEQEND chains read as the equivalent LWPOLYLINE (level 3D polylines too; meshes, polyfaces and uneven 3D typed unsupported). CI 48676816689. P6-97: ELLIPSE and elliptical arcs read with provenance, placed exactly through INSERT/MINSERT (non-uniform and mirrored scales), full ellipses on region layers as cad-brief rooms of area pi*a*b, kept out of wall pairs (ellipse-not-wall), typed warnings for bad ratio, non-finite, tilted and open; checked against ezdxf 1.4.2. CI 48724165001. P6-98: SPLINE (degree, knots, control points, weights, fit points, closed and periodic flags, OCS) read with provenance, evaluated by de Boor, placed by control points through INSERT/MINSERT, closed planar splines on region layers as cad-brief rooms of a bounded flattening, kept out of wall pairs, typed warnings for bad knots, weights, degrees, non-finite, fit-point-only and non-planar; evaluated points checked against ezdxf 1.4.2. CI 48743946602."
     },
     {
       "id": "mcp-revit-catalogue",
@@ -825,10 +826,11 @@
         "tests/ifc/test_import_clipped_openings.py",
         "tests/ifc/test_import_arched_openings.py",
         "tests/ifc/test_import_trimmed_arches.py",
+        "tests/ifc/test_import_trimmed_ellipses.py",
         "docs/ifc.md"
       ],
-      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); an opening that sticks out of its wall is refused when another opening of the wall has no readable bounding box (splines, revolved or CSG solids) or one that reaches its visible part, a trimmed ellipse counts as the whole ellipse (P8-18) and parameter trims in a project without one plane-angle unit are refused; meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
-      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112. P8-14: wall meshes that are exactly the box minus all their openings import equal to the uncut wall with its doors and windows; any other hole, recess or missing opening refused. CI 48522656944. P8-15: openings that stick out of their wall import as their visible part, in extruded walls and cut meshes; Reference-only openings read when the mesh is cut by them. CI 48628961473. P8-16: a clipped door or window imports beside arched, round and other non-box openings whose conservative bounding box is clear of its visible part; unknown extents refuse with the cause. CI 48668768515. P8-17: trimmed circles (points or parameters, SenseAgreement either way, composite segments) are bounded by their arc, crown included, checked against the IfcOpenShell kernel; ambiguous trims refuse with the cause. CI 48697004451."
+      "blocker": "Fixtures are IfcOpenShell-authored only (no Revit/ArchiCAD file tested); an opening that sticks out of its wall is refused when another opening of the wall has no readable bounding box (B-spline curves (P8-19), revolved or CSG solids) or one that reaches its visible part, and parameter trims in a project without one plane-angle unit are refused; meshes with coordinates rounded more coarsely than 1e-6 m can be refused, above all walls turned in plan.",
+      "scope": "P8-13: walls, openings and spaces whose Body is one IfcFacetedBrep, IfcPolygonalFaceSet or IfcTriangulatedFaceSet that is exactly a closed upright box import equal to the extruded form; open, non-box, tilted, multi-shell and oversized meshes refused with the cause. CI 48499640112. P8-14: wall meshes that are exactly the box minus all their openings import equal to the uncut wall with its doors and windows; any other hole, recess or missing opening refused. CI 48522656944. P8-15: openings that stick out of their wall import as their visible part, in extruded walls and cut meshes; Reference-only openings read when the mesh is cut by them. CI 48628961473. P8-16: a clipped door or window imports beside arched, round and other non-box openings whose conservative bounding box is clear of its visible part; unknown extents refuse with the cause. CI 48668768515. P8-17: trimmed circles (points or parameters, SenseAgreement either way, composite segments) are bounded by their arc, crown included, checked against the IfcOpenShell kernel; ambiguous trims refuse with the cause. CI 48697004451. P8-18: trimmed ellipses (points or parameters, SenseAgreement either way, composite segments, turned in their plane) are bounded by their arc, extreme points included, checked against the IfcOpenShell kernel; trim points off the ellipse refuse with the cause. CI 48743092346."
     },
     {
       "id": "ifc-export-schema-validation",
@@ -1316,6 +1318,19 @@
       ],
       "blocker": "Executor never run in Revit: that ViewSection.CreateCallout takes the two corners as the crop region, that a section callout accepts the section's own type, that SECTION_PARENT_VIEW_NAME holds the parent name and that a plan callout keeps the parent level are unverified (a wrong readback rolls back); a rotated parent crop is refused by rollback; callouts of elevations, detail and drafting views, sketched and reference callouts unsupported; legends cannot be created through the API. The owner -Catalogue group llamadas exists and has not been run.",
       "scope": "P9-18: view.create_drafting (name, scale, type, template) and view.create_callout (floor plan, ceiling plan or section parent, two corners, name, scale, type, template); any other parent or a template is view_cannot_hold_callout; a side under 1.2 mm or over 9144000 mm is length_invalid; readback of view type, type, name, scale, level, parent, crop active and crop corners within 0.5 mm. Rules unit-tested; executor compiled; owner steps (182 in the headless run) unit-tested on the fake pipe. CI 48718658307."
+    },
+    {
+      "id": "revit-slab-edges",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsSlabEdge.cs",
+        "runtimes/revit-native/CommandsSlabEdge.cs",
+        "runtimes/revit-native/CommandsExecutorSlabEdge.cs",
+        "tests/revit-commands/CatalogueSlabEdge.cs",
+        "scripts/owner-catalogue-steps.ps1"
+      ],
+      "blocker": "Executor never run in Revit: that the floor sketch keeps the order of the floor.create boundary, that a slab edge is among its host floor's dependent elements (otherwise every create rolls back) and that one NewSlabEdge can run along edges of several floors are unverified; straight top edges only; the picked-line match is per axis (up to 1.41 mm) and the edge index runs across hole loops (P9-22). The owner -Catalogue group bordes exists and has not been run.",
+      "scope": "P9-19: slab_edge.create (slab edge type, one or more floor top edges by floor and index or by a picked straight line, vertical and horizontal profile offsets); type_not_slab_edge and edge_not_floor_top_edge refusals; query.family_symbols category slab_edge; slab edges and their types found by category, hosts read among every floor; readback of host floors, edges, type and offsets. Rules unit-tested; executor compiled; owner steps (group bordes, 9 steps) unit-tested on the fake pipe. CI 48754653508."
     },
     {
       "id": "doc-defaults-dimensions-window-tags",
