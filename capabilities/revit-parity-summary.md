@@ -11,10 +11,10 @@ Generated from [revit-parity-census.json](revit-parity-census.json) by `dotnet r
 | views | 0 | 7 | 0 | 0 | 0 | 0 | 2 | 0 | 9 |
 | documentation | 0 | 6 | 0 | 0 | 0 | 0 | 4 | 0 | 10 |
 | content | 0 | 9 | 0 | 0 | 1 | 0 | 3 | 0 | 13 |
-| modify | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
+| modify | 0 | 6 | 0 | 0 | 0 | 0 | 2 | 0 | 8 |
 | query | 0 | 1 | 3 | 0 | 1 | 0 | 0 | 0 | 5 |
 | file | 0 | 5 | 0 | 0 | 0 | 0 | 3 | 0 | 8 |
 | collaboration | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
-| all | 0 | 55 | 4 | 0 | 10 | 0 | 45 | 0 | 114 |
+| all | 0 | 56 | 4 | 0 | 10 | 0 | 44 | 0 | 114 |
 
-Entries: 114. Catalogue commands referenced: 75 of 75.
+Entries: 114. Catalogue commands referenced: 76 of 76.

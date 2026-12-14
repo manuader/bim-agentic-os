@@ -104,6 +104,15 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   owner `-Catalogue` session tries it in its group `bordes`. The reply's `edges` are the floor edges as read before the
   write, not traced on the slab edge itself; its box only shows it reaches them. Never filter slab edges, fascias,
   gutters or their types by class (`OfClass` / `ElementClassFilter` throw): use their category.
+- **Arrays**: `element.array {element_uids, count, grouped, linear: {vector_mm} or radial: {center, angle_deg}}` (P9-21,
+  unit-tested, executor compiled only, not yet run in Revit) is Revit's Array. `count` counts the originals as the
+  first member; the vector or the angle is the step from one member to the next (Move To: 2nd), so eight chairs evenly
+  round a table are `count: 8, angle_deg: 45`, never 360. `grouped: true` is Group and Associate: the originals end up
+  in the array's first group, and a later move, copy or array of them is refused `element_in_group`. Doors and windows
+  can be arrayed along their wall only ungrouped and linear; radially or grouped, include the host
+  (`element_not_arrayable` otherwise); grouped, array the host alone (its inserts go with it). Inserts copied with their
+  walls count towards the 1000 new elements of one request (`array_too_large`, nothing kept). The reply maps each copy to its source and member (`copies[].step`). The owner
+  `-Catalogue` session tries it in its group `matrices`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF
