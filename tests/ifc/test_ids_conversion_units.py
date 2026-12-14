@@ -85,7 +85,29 @@ IMPERIAL = {'length': ('IfcLengthMeasure', 10.0, '3.048'), 'positive length': ('
 QUANTITIES = {'Length': ('Length', 10, '3.048'), 'NetSideArea': ('Area', 100, '9.290304'), 'NetVolume': ('Volume', 10, '0.28316846592')}
 
 
-class ImperialProjects(values.AttributeCase):
+class Case(values.AttributeCase):
+    """Both facets on one model: assertValue and assertAttributeRefused use the attribute facet, the rest the property facet."""
+    _attribute = False
+
+    def usages(self, entity, *facet):
+        return (values.AttributeCase if self._attribute else quantities.QuantityCase).usages(self, entity, *facet)
+
+    def assertValue(self, *args, **kwargs):
+        self._attribute = True
+        try:
+            super().assertValue(*args, **kwargs)
+        finally:
+            self._attribute = False
+
+    def assertAttributeRefused(self, *args, **kwargs):
+        self._attribute = True
+        try:
+            super().assertAttributeRefused(*args, **kwargs)
+        finally:
+            self._attribute = False
+
+
+class ImperialProjects(Case):
     def author_imperial(self, schema):
         def fill(a):
             imperial(a)
@@ -123,7 +145,7 @@ class ImperialProjects(values.AttributeCase):
                 self.assertCompared(model, name, None)  # present, nothing to convert
 
 
-class OwnConversionUnits(values.AttributeCase):
+class OwnConversionUnits(Case):
     # name -> (measure, stored value, its own unit, the SI value)
     COMPARED = {'feet': ('IfcLengthMeasure', 3.0, foot, '0.9144'), 'inches': ('IfcLengthMeasure', 10.0, inch, '0.254'),
                 'yards': ('IfcPositiveLengthMeasure', 2.0, yard, '1.8288'), 'square feet': ('IfcAreaMeasure', 100.0, square_foot, '9.290304'),
@@ -195,7 +217,7 @@ OFFSET = {'with an offset': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048
                                                 ConversionOffset=0.0)}
 
 
-class RefusedFactors(values.AttributeCase):
+class RefusedFactors(Case):
     def bad(self, schema):
         return {**BAD_FACTORS, **(OFFSET if schema != 'IFC2X3' else {})}
 
