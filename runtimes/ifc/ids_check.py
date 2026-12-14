@@ -4,7 +4,7 @@ Supported: entity (name, predefinedType; one per applicability), attribute,
 property (propertySet, baseName, value, dataType; property and quantity sets), classification (value,
 system), material (value) and partOf (relation, parent entity) facets; ids:simpleValue, xs:enumeration, xs:pattern,
 numeric bounds and text length restrictions on xs:string or numeric bases; SI
-unit conversion for length/area/volume properties; specification cardinality required/optional/prohibited and facet
+unit conversion (prefixes, and conversion-based units such as feet and degrees) for length/area/volume/plane-angle values; specification cardinality required/optional/prohibited and facet
 cardinality required/optional/prohibited. Everything else fails closed with a
 stable error code (exit 2) instead of passing silently. See docs/ifc.md.
 
@@ -640,7 +640,7 @@ _SCALED_MEASURES = {
     'IFCLENGTHMEASURE': ('LENGTHUNIT', 'METRE', 1), 'IFCPOSITIVELENGTHMEASURE': ('LENGTHUNIT', 'METRE', 1),
     'IFCNONNEGATIVELENGTHMEASURE': ('LENGTHUNIT', 'METRE', 1), 'IFCAREAMEASURE': ('AREAUNIT', 'SQUARE_METRE', 2),
     'IFCVOLUMEMEASURE': ('VOLUMEUNIT', 'CUBIC_METRE', 3),
-    # A plane angle is in the PLANEANGLEUNIT alone; degrees (a conversion-based unit) are refused as feet are.
+    # A plane angle is in the PLANEANGLEUNIT alone; degrees, as feet, are converted through their factor (P10-132).
     'IFCPLANEANGLEMEASURE': ('PLANEANGLEUNIT', 'RADIAN', 1), 'IFCPOSITIVEPLANEANGLEMEASURE': ('PLANEANGLEUNIT', 'RADIAN', 1),
 }
 _UNITLESS = {'IFCREAL', 'IFCINTEGER', 'IFCNUMERICMEASURE', 'IFCCOUNTMEASURE', 'IFCRATIOMEASURE', 'IFCPOSITIVERATIOMEASURE',
@@ -657,6 +657,46 @@ _MASS_FREE = {
 }
 
 _TEMPERATURE = 'IFCTHERMODYNAMICTEMPERATUREMEASURE'
+
+# The dimensional exponents (length, mass, time, current, temperature, substance, luminous intensity) of each unit type a
+# conversion-based unit may be converted in, and how many conversion-based units may lead to the SI unit.
+_EXPONENTS = ('LengthExponent', 'MassExponent', 'TimeExponent', 'ElectricCurrentExponent', 'ThermodynamicTemperatureExponent',
+              'AmountOfSubstanceExponent', 'LuminousIntensityExponent')
+_DIMENSIONS = {'LENGTHUNIT': (1, 0, 0, 0, 0, 0, 0), 'AREAUNIT': (2, 0, 0, 0, 0, 0, 0), 'VOLUMEUNIT': (3, 0, 0, 0, 0, 0, 0),
+               'PLANEANGLEUNIT': (0, 0, 0, 0, 0, 0, 0)}
+_CONVERSION_DEPTH = 3
+
+
+def _si_factor(unit, unit_type, base_name, power, label, depth=0):
+    """How many SI units (`base_name`, a `unit_type`) one `unit` is worth, or IFC_UNSUPPORTED_UNIT.
+
+    An IfcSIUnit of that name gives its prefix; an IfcConversionBasedUnit (foot, square foot, degree) of the same unit type and
+    dimensions gives its ConversionFactor: a positive finite number times its UnitComponent, which is read the same way, at
+    most _CONVERSION_DEPTH conversion-based units deep (so a cycle ends). Anything else is refused."""
+    def refuse(why):
+        raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} cannot be converted to SI: {why}')
+    if _attr(unit, 'UnitType') != unit_type:
+        refuse(f'its unit type is {_attr(unit, "UnitType")}')
+    if unit.is_a('IfcSIUnit'):
+        if _attr(unit, 'Name') != base_name:
+            refuse(f'it is not the {base_name}')
+        return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
+    if not unit.is_a('IfcConversionBasedUnit') or unit.is_a('IfcConversionBasedUnitWithOffset') or unit_type not in _DIMENSIONS:
+        refuse('only SI and conversion-based units without offset are converted')
+    if depth >= _CONVERSION_DEPTH:
+        refuse(f'more than {_CONVERSION_DEPTH} conversion-based units lead to SI')
+    dimensions = _attr(unit, 'Dimensions')
+    if dimensions is not None and tuple(_attr(dimensions, name) for name in _EXPONENTS) != _DIMENSIONS[unit_type]:
+        refuse('its dimensions are not those of its unit type')
+    factor = _attr(unit, 'ConversionFactor')
+    value = getattr(_attr(factor, 'ValueComponent'), 'wrappedValue', None) if factor is not None else None
+    component = _attr(factor, 'UnitComponent') if factor is not None else None
+    if not _is_number(value) or not math.isfinite(value) or value <= 0 or component is None:
+        refuse('its conversion factor is not a positive finite number of another unit')
+    scale = value * _si_factor(component, unit_type, base_name, power, label, depth + 1)
+    if not math.isfinite(scale) or scale <= 0:
+        refuse('its conversion factor is out of range')
+    return scale
 
 
 def _may_hold_mass(kind):
@@ -735,11 +775,8 @@ class _Units:
 
     def _scale(self, unit_type, base_name, power, label):
         for unit in self.units:
-            if _attr(unit, 'UnitType') != unit_type:
-                continue
-            if unit.is_a('IfcSIUnit') and _attr(unit, 'Name') == base_name:
-                return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
-            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} cannot be converted to SI')
+            if _attr(unit, 'UnitType') == unit_type:
+                return _si_factor(unit, unit_type, base_name, power, label)
         if self.units and not self._in_plain_metres():
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the project assigns units but no {unit_type}, and its length unit is not the metre')
         return 1.0
@@ -785,9 +822,7 @@ class _Units:
             if self.si_base and (not self.units or self._in_plain_metres()):
                 return raw
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {element.is_a()} gives no MapUnit and the project is not in plain SI units')
-        if not unit.is_a('IfcSIUnit') or _attr(unit, 'UnitType') != 'LENGTHUNIT' or _attr(unit, 'Name') != 'METRE':
-            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the MapUnit {unit.is_a()} cannot be converted to SI')
-        return raw * _PREFIX.get(_attr(unit, 'Prefix'), 1.0)
+        return raw * _si_factor(unit, 'LENGTHUNIT', 'METRE', 1, f'{label}: the MapUnit')
 
     def attribute_value(self, element, name, raw, kind, label):
         """The value of attribute `name` of `element`, in SI units, or IFC_UNSUPPORTED_UNIT.
