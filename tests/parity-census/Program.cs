@@ -187,7 +187,7 @@ if (real is JsonObject checkedIn)
     {
         "arch.wall.straight", "arch.wall.curved", "arch.wall.edit_profile", "arch.wall.attach_top_base", "arch.door.place", "arch.window.place",
         "arch.floor.sketch", "arch.floor.opening", "arch.roof.footprint", "arch.roof.extrusion", "arch.ceiling.create", "arch.stair.straight_run",
-        "arch.railing.sketch", "arch.curtain_wall.create", "arch.room.place", "arch.opening.shaft", "arch.column.architectural", "arch.level.create",
+        "arch.floor.slab_edge", "arch.railing.sketch", "arch.curtain_wall.create", "arch.room.place", "arch.opening.shaft", "arch.column.architectural", "arch.level.create",
         "struct.grid.create", "struct.column.vertical", "struct.beam.straight", "struct.foundation.isolated", "struct.foundation.wall",
         "content.family.load", "content.component.place", "content.material.create", "content.material.edit", "content.type.change",
         "content.type.wall_layers", "site.toposolid.create", "views.plan.create", "views.section.create", "views.3d.create", "views.elevation.create", "views.duplicate", "views.drafting.create", "views.callout.create", "views.legend.create",

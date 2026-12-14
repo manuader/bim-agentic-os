@@ -219,6 +219,7 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["filled_region.create"]=()=>new JsonObject{["view"]="floor_plan: Level 1",["boundary"]=Outline()},
     ["view.create_drafting"]=()=>new JsonObject{["name"]="Detalle encuentro",["scale"]=5},
     ["view.create_callout"]=()=>new JsonObject{["parent"]="floor_plan: Level 1",["rectangle"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(1000,1000)),["name"]="Llamada A",["scale"]=20},
+    ["slab_edge.create"]=()=>new JsonObject{["type"]="Slab Edge: Thickened 300",["edges"]=new JsonArray(new JsonObject{["floor_uid"]=McpUid,["index"]=0},new JsonObject{["floor_uid"]=McpUid,["line"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(4000,0))}),["vertical_offset_mm"]=-50},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -995,6 +996,25 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": a bad "+member+" is "+code+" before the pipe");
     Guarded(tool,sampleArgs[command](),McpCopy);
     Check(forwardedLines.Count==before+1 && Node(forwardedLines[^1])["Command"]?["command"]?.GetValue<string>()==command,tool+" on an enabled copy forwards the command");
+}
+// P9-19 slab edges: a generated additive write tool; an edge named twice is refused before the pipe; the type list comes
+// from revit_query_family_symbols with category slab_edge.
+{
+    const string tool="revit_slab_edge_create";
+    var listed=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool);
+    var hints=listed?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    Check(listed?["inputSchema"]?["properties"]?["args"]?["properties"]?["edges"]?["items"]?["oneOf"]?.AsArray().Count==2,tool+" takes each edge by index or by line");
+    var categories=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_query_family_symbols")?["inputSchema"]?["properties"]?["args"]?["properties"]?["category"]?["enum"]?.AsArray().Select(v=>v!.GetValue<string>()).ToArray() ?? Array.Empty<string>();
+    Check(categories.Contains("slab_edge"),"revit_query_family_symbols offers the slab_edge category");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs["slab_edge.create"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    var twice=sampleArgs["slab_edge.create"]().AsObject();
+    twice["edges"]=new JsonArray(new JsonObject{["floor_uid"]=McpUid,["index"]=1},new JsonObject{["floor_uid"]=McpUid,["index"]=1});
+    Check(FailureCode(Guarded(tool,twice,McpCopy))==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before,tool+": an edge named twice is args_invalid before the pipe");
+    Guarded(tool,sampleArgs["slab_edge.create"](),McpCopy);
+    var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
+    Check(sent?["command"]?.GetValue<string>()=="slab_edge.create" && sent?["args"]?["edges"]?.AsArray().Count==2 && sent?["args"]?["vertical_offset_mm"]?.GetValue<double>()==-50,tool+" on an enabled copy forwards the command with its edges and offset");
 }
 // P9-12 view.export_pdf: a generated read tool that writes files; forwarded on any document, a repeated view or a path as
 // output name is refused before the pipe.

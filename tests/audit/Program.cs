@@ -129,6 +129,8 @@ try
     // P9-18: a drafting view and a callout only add a view.
     foreach (var command in new[] { "view.create_drafting", "view.create_callout" })
         Check(RevitCommandCatalogue.Find(command) is { Writes: true } && PermissionPolicy.RequiredLevel(command, FixturePath, copies) == PermissionLevel.WriteCopies && PermissionPolicy.RequiredLevel(command, RealPath, copies) == PermissionLevel.WriteRealProject && !RevitCommandCatalogue.IsDestructive(command), command + " is an additive write: write-copies on a copy, write-real-project on a real project");
+    // P9-19: a slab edge only adds a hosted sweep to existing floors.
+    Check(RevitCommandCatalogue.Find("slab_edge.create") is { Writes: true } && PermissionPolicy.RequiredLevel("slab_edge.create", FixturePath, copies) == PermissionLevel.WriteCopies && PermissionPolicy.RequiredLevel("slab_edge.create", RealPath, copies) == PermissionLevel.WriteRealProject && !RevitCommandCatalogue.IsDestructive("slab_edge.create"), "slab_edge.create is an additive write: write-copies on a copy, write-real-project on a real project");
     // P9-12: view.export_pdf is read anywhere: it writes a PDF under .bim/exports, never the model.
     Check(RevitCommandCatalogue.Find("view.export_pdf") is { Writes: false } && PermissionPolicy.RequiredLevel("view.export_pdf", FixturePath, copies) == PermissionLevel.Read && PermissionPolicy.RequiredLevel("view.export_pdf", RealPath, copies) == PermissionLevel.Read && !RevitCommandCatalogue.IsDestructive("view.export_pdf"), "view.export_pdf requires read on a copy and on a real project");
     // chat-materials-types: query.fill_patterns is read anywhere; the material and type writes need copies, and
