@@ -53,9 +53,9 @@ COMPARED = {
     'kilograms per cubic metre': ('IfcMassDensityMeasure', 700.0, lambda a: a.density('KILO'), '700'),
     'real in metres': ('IfcReal', 7.0, lambda a: a.unit('LENGTHUNIT', 'METRE'), '7'),
     'text': ('IfcLabel', 'A1', lambda a: a.unit('LENGTHUNIT', 'METRE', 'MILLI'), 'A1'),
+    'feet': ('IfcLengthMeasure', 3.0, lambda a: a.foot(), '0.9144'),  # a conversion-based unit over the metre (P10-132)
 }
 REFUSED = {
-    'feet': ('IfcLengthMeasure', 3.0, UnitAuthor.foot, '3'),
     'length in an area unit': ('IfcLengthMeasure', 3.0, lambda a: a.unit('AREAUNIT', 'SQUARE_METRE'), '3'),
     'length in a currency': ('IfcLengthMeasure', 3.0, lambda a: a.currency('EUR'), '3'),
     'grams': ('IfcMassMeasure', 2400.0, lambda a: a.unit('MASSUNIT', 'GRAM'), '2400'),
