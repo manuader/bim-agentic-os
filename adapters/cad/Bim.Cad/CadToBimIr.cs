@@ -33,6 +33,7 @@ namespace Bim.Cad;
 // 6. Report. Lines in no accepted pair are unpaired-line unless they are caps (no longer than MaxThickness and centred
 //    on a wall end, such as door jambs). P6-97: every ELLIPSE that would be a candidate is left out of the pairs and
 //    reported ellipse-not-wall at its centre (an ellipse inside a door or window block is not reported).
+//    P6-98: every SPLINE that would be a candidate is likewise left out and reported spline-not-wall at its start point.
 // Neighbour queries go through a uniform grid with cell = MaxThickness + JoinTolerance + MaxGap, so each query looks at
 // a 5x5 block of cells. Every exploded entity, flattened PDF point, registered segment, grid insertion and visited
 // entry counts against MaxWork, and MaxSegments is enforced while segments are registered, so dense inputs fail fast.
@@ -145,6 +146,12 @@ public static class CadToBimIr
             {
                 // P6-97: an ellipse or elliptical arc is never a wall side; each visible one is reported.
                 input.Report.Add(new Pending("ellipse-not-wall", "ellipse is not drafted as a wall side", Pf(ellipse.Center * scale), null, new[] { DxfSource(provenance, null) }));
+                continue;
+            }
+            if (entity is DxfSpline spline)
+            {
+                // P6-98: a spline is never a wall side; each visible one is reported at its start point.
+                input.Report.Add(new Pending("spline-not-wall", "spline is not drafted as a wall side", Pf(spline.Start * scale), null, new[] { DxfSource(provenance, null) }));
                 continue;
             }
             input.AddCandidate(entity, scale, 0, null);

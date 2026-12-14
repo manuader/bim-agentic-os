@@ -24,7 +24,12 @@ namespace Bim.Cad;
 //    and, unless IncludeBlockRegions, not drawn through a block insert or Form XObject; bulges tessellated for
 //    containment and integrated exactly for area (gross: holes are not subtracted); an ellipse is tessellated into 64
 //    points for containment and has the area pi a b (P6-97); an open elliptical arc that would otherwise be read is
-//    reported ellipse-open. Without a scale (MetresPerUnit
+//    reported ellipse-open. P6-98: a SPLINE whose curve is closed (the closed flag, or ends within 1e-9 of its control
+//    points' extent) is a region whose polygon and area are those of its flattening (DxfGeometry.FlattenSpline with
+//    distance SplineTolerance = 1e-5 of that extent, the last point dropped when it repeats the first, at most
+//    MaxSplinePoints = 16384 points; one needing more is reported spline-flattening-limit and is not a region); the
+//    flattened area is within about the distance times the perimeter of the curve's. An open spline that would otherwise
+//    be read is reported spline-open at its start point. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -64,6 +69,8 @@ public static class BriefExtract
     private const int MaxReadLength = 4096;
     private const int ArcSteps = 16;
     private const int EllipseSteps = 64;
+    private const double SplineTolerance = 1e-5;
+    private const int MaxSplinePoints = 16_384;
     private const int MaxSlugLength = 56;
 
     private static readonly Regex AreaPattern = new(
@@ -331,23 +338,48 @@ public static class BriefExtract
             int count;
             if (entity is DxfPolyline { Closed: true } closedPolyline) (provenance, count) = (closedPolyline.Provenance, closedPolyline.Vertices.Count);
             else if (entity is DxfEllipse ellipseEntity) (provenance, count) = (ellipseEntity.Provenance, EllipseSteps);
+            else if (entity is DxfSpline splineEntity) (provenance, count) = (splineEntity.Provenance, 0);
             else continue;
             if (!Visible(provenance) || (regionLayers is not null && !regionLayers.Contains(provenance.Layer))) continue;
             if (provenance.InsertPath.Count > 0 && !options.IncludeBlockRegions) continue;
-            if (count < 2) continue;
             if (entity is DxfEllipse { IsFull: false } open)
             {
                 if (!budget.Spend()) break;
                 report.Add("ellipse-open", "an elliptical arc is open, so it is not a region", null, null, Source(provenance, open.Center, null));
                 continue;
             }
+            // P6-98: a closed spline is flattened first, so its vertex count is known before the limits are checked.
+            IReadOnlyList<Point2>? flattened = null;
+            if (entity is DxfSpline spline)
+            {
+                if (!budget.Spend()) break;
+                if (!spline.IsClosedCurve)
+                {
+                    report.Add("spline-open", "a spline is open, so it is not a region", null, null, Source(provenance, spline.Start, null));
+                    continue;
+                }
+                flattened = spline.Flatten(SplineTolerance * spline.Extent, MaxSplinePoints);
+                if (flattened is null)
+                {
+                    report.Add("spline-flattening-limit", "a spline needs more than " + I(MaxSplinePoints) + " points to be flattened within " + F(SplineTolerance) + " of its extent, so it is not a region", null, null, Source(provenance, spline.Start, null));
+                    continue;
+                }
+                if (!budget.Spend(flattened.Count)) break;
+                count = flattened.Count;
+            }
+            if (count < 2) continue;
             if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
             {
                 report.Add("region-limit", "more than " + I(options.MaxRegions) + " regions or " + I(options.MaxRegionVertices) + " region vertices; the rest were not read", null, null);
                 break;
             }
             vertexCount += count;
-            var region = entity is DxfEllipse whole ? EllipseRegion(whole, budget) : BuildRegion((DxfPolyline)entity, regions.Count, budget);
+            var region = entity switch
+            {
+                DxfEllipse whole => EllipseRegion(whole, budget),
+                DxfSpline => SplineRegion(flattened!),
+                _ => BuildRegion((DxfPolyline)entity, regions.Count, budget),
+            };
             if (region is not { } built) continue;
             var (points, areaUnits) = built;
             double? squareMetres = scale is { } s ? areaUnits * s * s : null;
@@ -550,6 +582,24 @@ public static class BriefExtract
         var major = ellipse.MajorAxis.Length;
         var area = Math.PI * major * major * ellipse.Ratio;
         if (!(area > 0) || !double.IsFinite(area) || points.Any(p => !Finite(p))) return null;
+        return (points, area);
+    }
+
+    // P6-98: a closed spline as a region: its flattening (the last point dropped when it repeats the first; otherwise the
+    // closing chord joins them) for containment and the shoelace area of that polygon.
+    private static (List<Point2> Points, double AreaUnits)? SplineRegion(IReadOnlyList<Point2> flattened)
+    {
+        var points = flattened.ToList();
+        if (points.Count > 1 && points[^1] == points[0]) points.RemoveAt(points.Count - 1);
+        double shoelace = 0;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var a = points[i];
+            var b = points[(i + 1) % points.Count];
+            shoelace += a.X * b.Y - b.X * a.Y;
+        }
+        var area = Math.Abs(shoelace / 2);
+        if (points.Count < 3 || !(area > 0) || !double.IsFinite(area) || points.Any(p => !Finite(p))) return null;
         return (points, area);
     }
 
@@ -869,6 +919,14 @@ public static class BriefExtract
         }
 
         public bool Exhausted { get; private set; }
+
+        // P6-98: units at once (a spline's flattened points), stopping at the first unit over the limit.
+        public bool Spend(int units)
+        {
+            for (var k = 0; k < units; k++)
+                if (!Spend()) return false;
+            return true;
+        }
 
         public bool Spend()
         {

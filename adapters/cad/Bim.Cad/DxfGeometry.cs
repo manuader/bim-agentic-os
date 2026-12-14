@@ -119,6 +119,111 @@ public static class DxfGeometry
     // A DxfEllipse with its parameters normalised to [0, 2 pi), both 0 when full.
     internal static DxfEllipse Normalised(DxfProvenance provenance, Point2 center, Point2 major, double ratio, double start, double end, bool full) =>
         full ? new DxfEllipse(provenance, center, major, ratio, 0, 0) : new DxfEllipse(provenance, center, major, ratio, NormaliseRadians(start), NormaliseRadians(end));
+
+    // P6-98: relative distance (of the control points' extent) within which a spline's ends meet, so that it bounds a region.
+    public const double SplineClosure = 1e-9;
+
+    // P6-98: the chords a spline is first cut into per non-empty knot span of its domain, and how many times a chord is
+    // halved at most (so at most SplineSegments * 2^SplineDepth chords per span).
+    public const int SplineSegments = 4;
+    public const int SplineDepth = 10;
+
+    // P6-98: whether a spline's control and fit points, its ends and its extent are finite numbers (an overflow is not).
+    internal static bool SplineFinite(DxfSpline spline)
+    {
+        static bool Finite(Point2 p) => double.IsFinite(p.X) && double.IsFinite(p.Y);
+        return spline.ControlPoints.All(Finite) && spline.FitPoints.All(Finite) && Finite(spline.Start) && Finite(spline.End) && double.IsFinite(spline.Extent);
+    }
+
+    internal static double Extent(IReadOnlyList<Point2> points)
+    {
+        if (points.Count == 0) return 0;
+        double minX = points[0].X, maxX = minX, minY = points[0].Y, maxY = minY;
+        foreach (var p in points)
+        {
+            minX = Math.Min(minX, p.X);
+            maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y);
+            maxY = Math.Max(maxY, p.Y);
+        }
+        return Math.Max(maxX - minX, maxY - minY);
+    }
+
+    // P6-98: de Boor's algorithm on the homogeneous control points (x w, y w, w); t is clamped to the domain, and the
+    // knot span used is the last non-empty one starting at or before t, so the domain end evaluates the last span.
+    internal static Point2 SplinePoint(DxfSpline spline, double t)
+    {
+        var p = spline.Degree;
+        var knots = spline.Knots;
+        var control = spline.ControlPoints;
+        var n = control.Count;
+        t = Math.Clamp(t, knots[p], knots[n]);
+        var k = p;
+        while (k < n - 1 && t >= knots[k + 1]) k++;
+        while (k > p && !(knots[k] < knots[k + 1])) k--;
+        Span<double> d = stackalloc double[3 * (p + 1)];
+        for (var j = 0; j <= p; j++)
+        {
+            var i = k - p + j;
+            var w = spline.IsRational ? spline.Weights[i] : 1;
+            d[3 * j] = control[i].X * w;
+            d[3 * j + 1] = control[i].Y * w;
+            d[3 * j + 2] = w;
+        }
+        for (var r = 1; r <= p; r++)
+        {
+            for (var j = p; j >= r; j--)
+            {
+                var i = k - p + j;
+                var den = knots[i + p - r + 1] - knots[i];
+                var a = den == 0 ? 0 : (t - knots[i]) / den;
+                for (var c = 0; c < 3; c++) d[3 * j + c] = (1 - a) * d[3 * (j - 1) + c] + a * d[3 * j + c];
+            }
+        }
+        return new Point2(d[3 * p] / d[3 * p + 2], d[3 * p + 1] / d[3 * p + 2]);
+    }
+
+    // P6-98: the flattening of a spline: its start point, then for every non-empty knot span of the domain, in order,
+    // SplineSegments chords at equal parameter steps, each halved (depth first) while the curve point at its middle
+    // parameter is farther than distance from the line through its ends (from its start when they coincide), at most
+    // SplineDepth times. Null when more than maxPoints points would be needed. The points are on the curve.
+    internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints)
+    {
+        var knots = spline.Knots;
+        var points = new List<Point2> { spline.PointAt(spline.DomainStart) };
+        for (var i = spline.Degree; i < spline.ControlPoints.Count; i++)
+        {
+            double a = knots[i], b = knots[i + 1];
+            if (!(b > a)) continue;
+            var t0 = a;
+            for (var j = 1; j <= SplineSegments; j++)
+            {
+                var t1 = j == SplineSegments ? b : a + (b - a) * j / SplineSegments;
+                if (!Subdivide(spline, points, t0, t1, spline.PointAt(t1), distance, 0, maxPoints)) return null;
+                t0 = t1;
+            }
+        }
+        return points;
+    }
+
+    private static bool Subdivide(DxfSpline spline, List<Point2> points, double t0, double t1, Point2 end, double distance, int depth, int maxPoints)
+    {
+        var start = points[^1];
+        if (depth < SplineDepth)
+        {
+            var mid = (t0 + t1) / 2;
+            var m = spline.PointAt(mid);
+            var chord = end - start;
+            var length = chord.Length;
+            var off = m - start;
+            var deviation = length > 0 ? Math.Abs(off.X * chord.Y - off.Y * chord.X) / length : off.Length;
+            if (!(deviation <= distance))
+                return Subdivide(spline, points, t0, mid, m, distance, depth + 1, maxPoints) && Subdivide(spline, points, mid, t1, end, distance, depth + 1, maxPoints);
+        }
+        if (points.Count >= maxPoints) return false;
+        points.Add(end);
+        return true;
+    }
 }
 
 // 2D affine map: x' = A x + C y + E, y' = B x + D y + F.

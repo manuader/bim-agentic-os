@@ -13,7 +13,10 @@ namespace Bim.Cad;
 // which is not placed, and LWPOLYLINE vertices are not charged). P6-97: an ELLIPSE stays an ellipse under every insert
 // transform, non-uniform and mirrored ones included (an affine image of an ellipse is an ellipse: DxfGeometry.Ellipse
 // finds its new axes), and counts one unit like a LINE; a placed copy that is not finite is dropped with the warning
-// ellipse-non-finite.
+// ellipse-non-finite. P6-98: a SPLINE is placed by its control and fit points (an affine map of the control points
+// maps a B-spline, rational or not, so non-uniform and mirrored transforms stay exact; knots, weights and flags are
+// kept, the curve is never re-fitted); a placed copy counts one unit plus its control and fit points, and one that is
+// not finite is dropped with the warning spline-non-finite.
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -77,6 +80,7 @@ public static class DxfExploder
             var source = entity.Provenance;
             Spend(source.Line);
             if (depth > 0 && entity is DxfPolyline { Provenance.EntityType: "POLYLINE" } classic) Spend(source.Line, classic.Vertices.Count);
+            if (depth > 0 && entity is DxfSpline placedSpline) Spend(source.Line, placedSpline.ControlPoints.Count + placedSpline.FitPoints.Count);
             var layer = inheritedLayer is not null && source.Layer == "0" ? inheritedLayer : source.Layer;
             var paper = source.PaperSpace || inheritedPaper;
             var invisible = source.Invisible || inheritedInvisible;
@@ -149,6 +153,7 @@ public static class DxfExploder
             DxfCircle circle => circle.Elevation,
             DxfArc arc => arc.Elevation,
             DxfEllipse ellipse => ellipse.Elevation,
+            DxfSpline spline => spline.Elevation,
             DxfText text => text.Elevation,
             DxfAttribute attribute => attribute.Elevation,
             _ => 0,
@@ -213,6 +218,7 @@ public static class DxfExploder
             DxfCircle circle => circle with { Provenance = provenance, Elevation = 0 },
             DxfArc arc => arc with { Provenance = provenance, Elevation = 0 },
             DxfEllipse ellipse => ellipse with { Provenance = provenance, Elevation = 0 },
+            DxfSpline spline => spline with { Provenance = provenance, Elevation = 0 },
             DxfPolyline polyline => polyline with { Provenance = provenance, Elevation = 0 },
             DxfText text => text with { Provenance = provenance, Elevation = 0 },
             DxfAttribute attribute => attribute with { Provenance = provenance, Elevation = 0 },
@@ -244,6 +250,19 @@ public static class DxfExploder
                             ellipse.StartParameter, ellipse.EndParameter, ellipse.IsFull);
                         if (placed is null) Warn("ellipse-non-finite", p.Line, "ELLIPSE placed by an insert has a centre or axes that are not finite numbers; entity skipped");
                         return placed;
+                    }
+                case DxfSpline spline:
+                    {
+                        var placed = spline with
+                        {
+                            Provenance = p,
+                            ControlPoints = spline.ControlPoints.Select(m.Apply).ToArray(),
+                            FitPoints = spline.FitPoints.Select(m.Apply).ToArray(),
+                            Elevation = 0,
+                        };
+                        if (DxfGeometry.SplineFinite(placed)) return placed;
+                        Warn("spline-non-finite", p.Line, "SPLINE placed by an insert has control or fit points that are not finite numbers; entity skipped");
+                        return null;
                     }
                 case DxfPolyline polyline:
                     if (m.IsConformal || polyline.Vertices.All(v => v.Bulge == 0))
