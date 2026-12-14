@@ -92,7 +92,12 @@ internal static partial class CommandExecutor
         ArrayMapping Map() => CommandRulesArray.MapCopies(sources, Created(), pattern);
         return new WritePlan(
             Apply,
-            () => CommandReadbackArray.Arrayed(sources, LocationsNow(targets), Created(), pattern, Groups()),
+            () =>
+            {
+                // A typed refusal, not a mismatch: Write rolls the transaction and the group back on any exception.
+                CommandRulesArray.CheckTotal(Created().Length);
+                return CommandReadbackArray.Arrayed(sources, LocationsNow(targets), Created(), pattern, Groups());
+            },
             () => CommandReadbackArray.ArrayJson(pattern, args.Grouped, Map(), Created(), Groups()),
             () => CommandRulesArray.Created(Map(), Groups()),
             () => args.Grouped ? sources.Select(source => source.Uid).ToArray() : Array.Empty<string>());

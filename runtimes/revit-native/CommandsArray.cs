@@ -39,8 +39,10 @@ public static class CommandRulesArray
     };
 
     // Refusal order: pinned, view-specific, group member, hosted without host (the move/copy codes), then
-    // element_not_arrayable: no location; in a radial array a box-only location (a box does not turn) or a turn the 0.5 mm
-    // readback could not tell from no turn; in a radial or grouped array a hosted element whose host is not a target.
+    // element_not_arrayable: no location; in a radial or grouped array a hosted element whose host is not a target; in a
+    // grouped array a hosted element whose host is also a target (the array call gets only the host, which carries it,
+    // while Revit would group its inserts with it); in a radial array a box-only location (a box does not turn), a point
+    // farther than 1 km from the axis, or a copy the 0.5 mm readback could not tell from the original.
     public static void CheckTarget(TransformTargetFacts facts, IReadOnlyCollection<string> targetUids, ArrayPattern pattern, bool grouped, string field)
     {
         if (facts.Pinned) throw new RevitCommandException(RevitTransformCodes.ElementPinned, field, facts.Uid + " is pinned; unpin it in Revit first");
@@ -54,8 +56,13 @@ public static class CommandRulesArray
     public static RevitCommandException RevitRefused(string message) =>
         new(RevitArrayCodes.ElementNotArrayable, "args.element_uids", "Revit refused to array these elements: " + message);
 
-    // P9-21 review, red: signature only.
-    public static void CheckTotal(int newElements) { }
+    // The new elements the write made (the copies, and the doors and windows Revit copied with their walls; not the member
+    // groups or the array element) above RevitArrayRules.MaxNewElements: array_too_large, and the write is rolled back.
+    public static void CheckTotal(int newElements)
+    {
+        if (newElements > RevitArrayRules.MaxNewElements)
+            throw new RevitCommandException(RevitArrayCodes.ArrayTooLarge, "args.count", "the array made " + newElements.ToString(CultureInfo.InvariantCulture) + " new elements (the copies and the doors and windows copied with them); at most 1000 in one request: array fewer elements or members at a time; nothing was kept");
+    }
 
     // Every target in request order (fields args.element_uids[i]).
     public static void CheckTargets(IReadOnlyList<TransformTargetFacts> facts, ArrayPattern pattern, bool grouped)
@@ -70,9 +77,17 @@ public static class CommandRulesArray
         var radial = pattern.Turn is not null;
         if ((radial || grouped) && facts.HostedPlacement && (facts.HostUid is null || !targetUids.Contains(facts.HostUid, StringComparer.OrdinalIgnoreCase)))
             return "is hosted by " + (facts.HostUid ?? "another element") + ", which is not a target: in a " + (radial ? "radial" : "grouped") + " array a hosted element goes only with its host; include the host";
-        if (radial && location.Kind == TransformLocationKinds.Box) return "is read back only by its bounding box, which does not turn with the element: it cannot be arrayed radially";
-        if (radial && Compare(Expected(location, pattern, 1), location, "x") is null)
-            return "would have its first copy within 0.5 mm of itself and no readable rotation: the readback could not tell the copy from the original; use a larger angle or a centre farther from it";
+        if (grouped && facts.HostedPlacement && facts.HostUid is not null && targetUids.Contains(facts.HostUid, StringComparer.OrdinalIgnoreCase))
+            return "is hosted by " + facts.HostUid + ", which is also a target: in a grouped array Revit groups a host's doors and windows with it; array the host alone";
+        if (!radial) return null;
+        if (location.Kind == TransformLocationKinds.Box) return "is read back only by its bounding box, which does not turn with the element: it cannot be arrayed radially";
+        var turn = pattern.Turn!;
+        var reach = PointsOf(location).Max(point => Math.Sqrt((point[0] - turn.CenterX) * (point[0] - turn.CenterX) + (point[1] - turn.CenterY) * (point[1] - turn.CenterY)));
+        if (reach > RevitArrayRules.MaxExtentMm)
+            return "reaches " + reach.ToString("0.###", CultureInfo.InvariantCulture) + " mm from the radial axis; at most 1000000 mm (1 km)";
+        for (var step = 1; step < pattern.Count; step++)
+            if (Compare(Expected(location, pattern, step), location, "x") is null)
+                return "would have copy " + step.ToString(CultureInfo.InvariantCulture) + " within 0.5 mm of itself and no readable rotation: the readback could not tell the copy from the original; use another angle or a centre farther from it";
         return null;
     }
 

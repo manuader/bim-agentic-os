@@ -32,7 +32,8 @@ public static class RevitArrayRules
     public const int MaxNewElements = 1000;
     // Revit's short-curve tolerance: a shorter step could not be told apart from no step by the readback.
     public const double MinStepMm = RevitCommandGeometry.MinSegmentMm;
-    // One kilometre from the originals to the last member at most (a units mistake beyond).
+    // One kilometre from the originals to the last member at most (a units mistake beyond); in a radial array, from the
+    // axis to any point of a target.
     public const double MaxExtentMm = 1_000_000;
     public const double MinAngleDeg = 0.01;
     // Exclusive: (count - 1) x angle_deg reaching a full turn would put a member on or past the originals.
@@ -51,9 +52,10 @@ public static class RevitArrayCodes
     // hosted element without its host among the targets in a radial or grouped array, a turn the readback could not
     // tell from no turn, or Revit refused to array it.
     public const string ElementNotArrayable = "element_not_arrayable";
-    // P9-21 review, red: signature only.
+    // The write made more new elements than RevitArrayRules.MaxNewElements (the copies and the doors and windows Revit
+    // copied with their walls; the member groups and the array element are not counted); everything is rolled back.
     public const string ArrayTooLarge = "array_too_large";
-    public static IReadOnlyList<string> All { get; } = new[] { ElementNotArrayable };
+    public static IReadOnlyList<string> All { get; } = new[] { ElementNotArrayable, ArrayTooLarge };
 }
 
 public static partial class RevitCommandCatalogue
