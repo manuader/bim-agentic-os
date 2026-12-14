@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 namespace Bim.Core;
 
 // P9-21 element.array: Revit's Array of 1 to 100 existing elements (by UniqueId), linear by one [dx, dy, dz] millimetre
@@ -55,6 +56,75 @@ public static class RevitArrayCodes
 
 public static partial class RevitCommandCatalogue
 {
-    // P9-21 red: signatures only, no catalogue entry yet.
-    public static IReadOnlyList<RevitCommandSpec> Arrays { get; } = Array.Empty<RevitCommandSpec>();
+    // Built on first use, after every static field of every part exists (the v1 schema helpers are reused).
+    static readonly Lazy<IReadOnlyList<RevitCommandSpec>> ArraySpecs = new(BuildArrays);
+
+    public static IReadOnlyList<RevitCommandSpec> Arrays => ArraySpecs.Value;
+
+    static IReadOnlyList<RevitCommandSpec> BuildArrays()
+    {
+        static string Whole(int value) => value.ToString(CultureInfo.InvariantCulture);
+        var schema = Fill("""{"type":"object","properties":{"element_uids":{"type":"array","description":"Elements to array, by UniqueId (from revit_query_elements), distinct, @0@ to @1@","items":@2@,"minItems":@0@,"maxItems":@1@},"count":{"type":"integer","description":"Members in all, the originals being the first one (Revit's Number): @3@ to @4@; element_uids x (count - 1) new elements, at most @5@"},"grouped":{"type":"boolean","description":"true: Revit's Group and Associate (each member becomes a model group, the originals included, and the array stays editable); false: independent copies"},"linear":{"type":"object","description":"A linear array: give linear or radial, not both","properties":{"vector_mm":{"type":"array","description":"Step [dx, dy, dz] in millimetres from each member to the next (Revit's Move To: 2nd), project coordinates; at least 1.2 mm, and (count - 1) steps at most 1000000 mm","items":{"type":"number"},"minItems":3,"maxItems":3}},"required":["vector_mm"],"additionalProperties":false},"radial":{"type":"object","description":"A radial array about the vertical axis through center: give linear or radial, not both","properties":{"center":@6@,"angle_deg":{"type":"number","description":"Angle in degrees from each member to the next, counter-clockwise seen from above when positive; at least 0.01 either way, and (count - 1) x angle_deg under 360 either way"}},"required":["center","angle_deg"],"additionalProperties":false}},"required":["element_uids","count","grouped"],"additionalProperties":false}""",
+            Whole(RevitArrayRules.MinTargets), Whole(RevitArrayRules.MaxTargets), UniqueIdSchema, Whole(RevitArrayRules.MinCount), Whole(RevitArrayRules.MaxCount), Whole(RevitArrayRules.MaxNewElements), Point);
+        return new[]
+        {
+            new RevitCommandSpec(RevitArrayRules.Command, true,
+                "Array 1 to 100 elements (by UniqueId) like Revit's Array: linear by one [dx, dy, dz] millimetre step from each member to the next, or radial about the vertical axis through a plan point [x, y] by one angle in degrees from each member to the next, count members in all (the originals are the first), grouped (Group and Associate) or not. "
+                + "The reply maps every copy to its source and member number (readback copies[].source_unique_id / step / copy_unique_id) and lists any extra element Revit copied with them (hosted doors and windows) in also_created; each copy must sit where the array puts it within 0.5 mm (a radial copy also turned by its angle) and the sources must not move, else everything is rolled back. "
+                + "Example: five columns 3 m apart is element_uids [column], count 5, grouped false, linear {vector_mm: [3000, 0, 0]}; eight chairs round a table at (0, 0) is count 8, radial {center: [0, 0], angle_deg: 45}. "
+                + "A count under 2, a zero step or angle, a radial array that turns a full circle or more, or more than 1000 new elements is refused before Revit; pinned, view-specific and group member elements and hosted elements whose host is missing are refused with typed codes, and elements that cannot be arrayed and read back (no location, a hosted element without its host in a radial or grouped array) are element_not_arrayable. Allowed only on enabled test copies.",
+                schema, BindArray),
+        };
+    }
+
+    // Distinct UniqueIds, a whole count from 2 to 100 with at most 1000 new elements, grouped, and exactly one layout.
+    static RevitCommandArgs BindArray(JsonElement args)
+    {
+        var uids = DistinctUniqueIds(args.GetProperty("element_uids"), "args.element_uids", null);
+        var countElement = args.GetProperty("count");
+        if (!countElement.TryGetInt32(out var count) || count < RevitArrayRules.MinCount || count > RevitArrayRules.MaxCount)
+            throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.count", "a whole number of members from 2 to 100, the originals being the first (a count under 2 makes no copy)");
+        var made = RevitArrayRules.NewElements(uids.Length, count);
+        if (made > RevitArrayRules.MaxNewElements)
+            throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.count", "the array would add " + made.ToString(CultureInfo.InvariantCulture) + " elements (" + uids.Length.ToString(CultureInfo.InvariantCulture) + " x " + (count - 1).ToString(CultureInfo.InvariantCulture) + "); at most 1000 in one request: array fewer elements or members at a time");
+        var grouped = args.GetProperty("grouped").GetBoolean();
+        var hasLinear = args.TryGetProperty("linear", out var linear);
+        var hasRadial = args.TryGetProperty("radial", out var radial);
+        if (hasLinear && hasRadial) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.radial", "give linear or radial, not both");
+        if (!hasLinear && !hasRadial) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, "args.linear", "give linear {vector_mm} or radial {center, angle_deg}");
+        ArrayLayout layout = hasLinear ? BindLinearLayout(linear, count) : BindRadialLayout(radial, count);
+        return new ElementArrayArgs(uids, count, grouped, layout);
+    }
+
+    static LinearArrayLayout BindLinearLayout(JsonElement linear, int count)
+    {
+        const string field = "args.linear.vector_mm";
+        var element = linear.GetProperty("vector_mm");
+        var components = new double[3];
+        for (var i = 0; i < 3; i++)
+        {
+            components[i] = Number(element[i]);
+            RevitUnits.Millimetres(components[i], field + "[" + i.ToString(CultureInfo.InvariantCulture) + "]", allowNegative: true, allowZero: true);
+        }
+        var magnitude = Math.Sqrt(components[0] * components[0] + components[1] * components[1] + components[2] * components[2]);
+        if (magnitude == 0) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "zero vector: every member would sit on the originals");
+        if (!(magnitude >= RevitArrayRules.MinStepMm)) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "step shorter than 1.2 mm (" + magnitude.ToString("0.###", CultureInfo.InvariantCulture) + " mm)");
+        var extent = magnitude * (count - 1);
+        if (extent > RevitArrayRules.MaxExtentMm) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "the last member would be " + extent.ToString("0.###", CultureInfo.InvariantCulture) + " mm from the originals; at most 1000000 mm (1 km)");
+        return new LinearArrayLayout(new TranslationVector(Length.FromMillimetres(components[0]), Length.FromMillimetres(components[1]), Length.FromMillimetres(components[2])));
+    }
+
+    static RadialArrayLayout BindRadialLayout(JsonElement radial, int count)
+    {
+        const string field = "args.radial.angle_deg";
+        var center = Coordinates(radial, "center", "args.radial.center");
+        var degrees = Number(radial.GetProperty("angle_deg"));
+        var angle = RevitUnits.Degrees(degrees, field);
+        if (degrees == 0) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "zero angle: every member would sit on the originals");
+        if (Math.Abs(degrees) < RevitArrayRules.MinAngleDeg) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "angle under 0.01 degrees (" + degrees.ToString("0.#####", CultureInfo.InvariantCulture) + ")");
+        var sweep = Math.Abs(degrees) * (count - 1);
+        if (sweep >= RevitArrayRules.MaxSweepDeg)
+            throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "a full turn or more: (count - 1) x angle_deg is " + sweep.ToString("0.###", CultureInfo.InvariantCulture) + " degrees, so a member would sit on or past the originals; keep it under 360 (for n members evenly round a circle use 360 / n)");
+        return new RadialArrayLayout(ToPoint(center), angle, degrees);
+    }
 }

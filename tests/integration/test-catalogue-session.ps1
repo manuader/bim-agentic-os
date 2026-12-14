@@ -352,7 +352,7 @@ foreach ($m in [regex]::Matches($coreSource, 'new RevitCommandSpec\(\s*(?:"(?<na
 }
 Assert ($catalogue.Count -ge 60 -and $catalogue.Contains('wall.create') -and $catalogue.Contains('element.mirror') -and $catalogue.Contains('document.save_copy') -and $catalogue.Contains('roof.create_extrusion')) "catalogue command names parsed from core/Bim.Core: $($catalogue.Count)"
 $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes', 'RevitCalloutCodes', 'RevitSlabEdgeCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
+foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes', 'RevitCalloutCodes', 'RevitSlabEdgeCodes', 'RevitArrayCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
 $clientSide = Get-CoreList 'RevitCommandCodes' 'ClientSide'
 $copyReasons = Get-CoreList 'RevitSaveCopyGuard' 'Reasons'
 $saveAsReasons = Get-CoreList 'RevitSaveAsGuard' 'Reasons'

@@ -1433,10 +1433,16 @@
       "id": "modify.array",
       "area": "modify",
       "revit_function": "Array (linear, radial)",
-      "commands": [],
-      "state": "unsupported",
+      "commands": [
+        "element.array"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": []
+      "evidence": [
+        "tests/revit-commands/CatalogueArray.cs",
+        "runtimes/revit-native/CommandsExecutorArray.cs"
+      ],
+      "notes": "P9-21: 1 to 100 elements arrayed linearly by a [dx, dy, dz] mm step or radially about a vertical axis through a plan point by a step angle, 2 to 100 members (the originals first, at most 1000 new elements), grouped (Group and Associate) or not; every copy mapped to its source and member and read back within 0.5 mm (a radial copy also turned), the grouped array's members checked. Contract, refusals and readback unit-tested, executor compiled only; no editing of an existing array, no Move To: Last, no non-vertical radial axis; not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
       "id": "modify.align_trim_split",
