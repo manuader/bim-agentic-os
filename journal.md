@@ -3467,3 +3467,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 ## Relay423
 - 2026-12-14T17:52:42Z lock taken (relay423 claude-cloud)
 - 2026-12-14T17:53:19Z picked P10-132 (phase 10, IDS conversion-based units; oldest touched relay420), P9-21 (phase 9, linear and radial arrays) and P6-99 (phase 6, DXF SPLINE follow-ups). P8-19 stays ready (shares tests/ifc with P10-132). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. Disjoint files. Heartbeat loop running.
+- 2026-12-14T19:13:04Z workers green: P10-132 85eafa91 (red 49354112422; green 49356026376; 0 failed), P9-21 63626e84 (red 49356402828; green 49358575766; 0 failed; -Catalogue 191 → 200 steps, group matrices), P6-99 de502a1a (red 49354056062, 49359274411; green 49362515989; 1 failed attempt: the P6-98 R7 fixture closed only through the closed flag, fixed in the fixture). Trial merge and independent review next.
