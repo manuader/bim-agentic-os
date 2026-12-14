@@ -3475,3 +3475,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay424
 - 2026-12-14T23:52:49Z lock taken (session_014pxpsQSV11myocM4WEqHoQSV relay424; was FREE, relay423 released 2026-12-14T23:00:45Z).
+- 2026-12-14T23:53:22Z picked P8-19 (phase 8, IFC elliptical trims + B-spline arches; phase 8 oldest touched relay421/422), P9-20 (phase 9, railings along a sketched path) and P6-100 (phase 6, DXF spline knot jumps and overflowing region areas). P10-133 stays ready (shares tests/ifc and docs/ifc.md with P8-19). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. Disjoint files. Heartbeat loop running.
