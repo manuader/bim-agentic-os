@@ -183,14 +183,24 @@ public static class DxfGeometry
         return new Point2(d[3 * p] / d[3 * p + 2], d[3 * p + 1] / d[3 * p + 2]);
     }
 
-    // P6-98: the flattening of a spline: its start point, then for every non-empty knot span of the domain, in order,
-    // SplineSegments chords at equal parameter steps, each halved (depth first) while the curve point at its middle
-    // parameter is farther than distance from the line through its ends (from its start when they coincide), at most
-    // SplineDepth times. Null when more than maxPoints points would be needed. The points are on the curve.
-    internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints)
+    // P6-98, P6-99: the flattening of a spline: its start point, then for every non-empty knot span of the domain, in
+    // order, SplineSegments chords at equal parameter steps, each halved (depth first) while a curve point at a quarter,
+    // the middle or three quarters of its parameter interval is farther than distance from the line through its ends
+    // (from its start when they coincide), at most SplineDepth times. The quarter points catch a span symmetric about its
+    // middle (an S whose middle point lies on the chord). Null with failure "spline-flattening-limit" when more than
+    // maxPoints points would be needed, or "spline-non-finite" as soon as a curve point evaluated is not finite (a curve
+    // whose ends are finite can overflow in between). The points are on the curve.
+    internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints, out string? failure)
     {
+        failure = null;
         var knots = spline.Knots;
-        var points = new List<Point2> { spline.PointAt(spline.DomainStart) };
+        var start = spline.PointAt(spline.DomainStart);
+        if (!PointFinite(start))
+        {
+            failure = "spline-non-finite";
+            return null;
+        }
+        var points = new List<Point2> { start };
         for (var i = spline.Degree; i < spline.ControlPoints.Count; i++)
         {
             double a = knots[i], b = knots[i + 1];
@@ -199,30 +209,49 @@ public static class DxfGeometry
             for (var j = 1; j <= SplineSegments; j++)
             {
                 var t1 = j == SplineSegments ? b : a + (b - a) * j / SplineSegments;
-                if (!Subdivide(spline, points, t0, t1, spline.PointAt(t1), distance, 0, maxPoints)) return null;
+                var end = spline.PointAt(t1);
+                var middle = spline.PointAt((t0 + t1) / 2);
+                if (!PointFinite(end) || !PointFinite(middle))
+                {
+                    failure = "spline-non-finite";
+                    return null;
+                }
+                failure = Subdivide(spline, points, t0, t1, end, middle, distance, 0, maxPoints);
+                if (failure is not null) return null;
                 t0 = t1;
             }
         }
         return points;
     }
 
-    private static bool Subdivide(DxfSpline spline, List<Point2> points, double t0, double t1, Point2 end, double distance, int depth, int maxPoints)
+    // See FlattenSpline(spline, distance, maxPoints, out failure); null on either failure.
+    internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints) => FlattenSpline(spline, distance, maxPoints, out _);
+
+    private static bool PointFinite(Point2 p) => double.IsFinite(p.X) && double.IsFinite(p.Y);
+
+    // The chord [t0, t1] from the last point to end, whose middle curve point is middle (both finite); null when added.
+    private static string? Subdivide(DxfSpline spline, List<Point2> points, double t0, double t1, Point2 end, Point2 middle, double distance, int depth, int maxPoints)
     {
         var start = points[^1];
         if (depth < SplineDepth)
         {
             var mid = (t0 + t1) / 2;
-            var m = spline.PointAt(mid);
+            var first = spline.PointAt((t0 + mid) / 2);
+            var third = spline.PointAt((mid + t1) / 2);
+            if (!PointFinite(first) || !PointFinite(third)) return "spline-non-finite";
             var chord = end - start;
             var length = chord.Length;
-            var off = m - start;
-            var deviation = length > 0 ? Math.Abs(off.X * chord.Y - off.Y * chord.X) / length : off.Length;
-            if (!(deviation <= distance))
-                return Subdivide(spline, points, t0, mid, m, distance, depth + 1, maxPoints) && Subdivide(spline, points, mid, t1, end, distance, depth + 1, maxPoints);
+            double Deviation(Point2 q)
+            {
+                var off = q - start;
+                return length > 0 ? Math.Abs(off.X * chord.Y - off.Y * chord.X) / length : off.Length;
+            }
+            if (!(Deviation(first) <= distance && Deviation(middle) <= distance && Deviation(third) <= distance))
+                return Subdivide(spline, points, t0, mid, middle, first, distance, depth + 1, maxPoints) ?? Subdivide(spline, points, mid, t1, end, third, distance, depth + 1, maxPoints);
         }
-        if (points.Count >= maxPoints) return false;
+        if (points.Count >= maxPoints) return "spline-flattening-limit";
         points.Add(end);
-        return true;
+        return null;
     }
 }
 
