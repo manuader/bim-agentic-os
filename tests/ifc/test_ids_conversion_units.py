@@ -151,7 +151,12 @@ class OwnConversionUnits(Case):
                 'yards': ('IfcPositiveLengthMeasure', 2.0, yard, '1.8288'), 'square feet': ('IfcAreaMeasure', 100.0, square_foot, '9.290304'),
                 'cubic feet': ('IfcVolumeMeasure', 10.0, cubic_foot, '0.28316846592'), 'degrees': ('IfcPlaneAngleMeasure', 180.0, degree, repr(math.pi)),
                 'degrees as a ratio': ('IfcPlaneAngleMeasure', 90.0, lambda a: degree(a, 'IfcRatioMeasure'), repr(math.pi / 2)),
-                'three deep': ('IfcLengthMeasure', 1.5, lambda a: chain(a, 3), '12')}
+                'three deep': ('IfcLengthMeasure', 1.5, lambda a: chain(a, 3), '12'),
+                # A factor given as a unitless number or as the measure of its unit type is applied.
+                'feet as a real': ('IfcLengthMeasure', 3.0, lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcReal'), '0.9144'),
+                'feet as a positive ratio': ('IfcLengthMeasure', 3.0, lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcPositiveRatioMeasure'), '0.9144'),
+                'feet as a positive length': ('IfcLengthMeasure', 3.0, lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcPositiveLengthMeasure'), '0.9144'),
+                'square feet as a ratio': ('IfcAreaMeasure', 100.0, lambda a: conversion(a, 'AREAUNIT', 'SQUARE FOOT', 0.09290304, si(a, 'AREAUNIT'), measure='IfcRatioMeasure'), '9.290304')}
     # Mass and time in conversion-based units, and a type without a unit of its own, stay refused.
     REFUSED = {'pounds': ('IfcMassMeasure', 10.0, lambda a: conversion(a, 'MASSUNIT', 'POUND', 0.45359237, si(a, 'MASSUNIT', 'KILO')), '4.5359237'),
                'hours': ('IfcTimeMeasure', 2.0, lambda a: conversion(a, 'TIMEUNIT', 'HOUR', 3600.0, si(a, 'TIMEUNIT')), '7200'),
@@ -210,11 +215,24 @@ BAD_FACTORS = {
     'zero factor': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.0, si(a, 'LENGTHUNIT')),
     'negative factor': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', -0.3048, si(a, 'LENGTHUNIT')),
     'text factor': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', '0.3048', si(a, 'LENGTHUNIT'), measure='IfcLabel'),
+    'factor of a mass measure': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcMassMeasure'),
+    'factor of an area measure': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcAreaMeasure'),
     'four deep': lambda a: chain(a, 4),
     'cycle': _cycle,
 }
 OFFSET = {'with an offset': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), entity='IfcConversionBasedUnitWithOffset',
                                                 ConversionOffset=0.0)}
+
+
+# name -> (measure of the value, stored, how its unit is given): area and plane-angle units with a wrong factor or dimensions.
+BAD_AREAS_AND_ANGLES = {
+    'square foot with a length factor': ('IfcAreaMeasure', 100.0, lambda a: conversion(a, 'AREAUNIT', 'SQUARE FOOT', 0.3048, si(a, 'AREAUNIT'), measure='IfcLengthMeasure')),
+    'square foot of length dimensions': ('IfcAreaMeasure', 100.0, lambda a: conversion(a, 'AREAUNIT', 'SQUARE FOOT', 0.09290304, si(a, 'AREAUNIT'), dimensions=DIMENSIONS['LENGTHUNIT'])),
+    'square foot over the metre': ('IfcAreaMeasure', 100.0, lambda a: conversion(a, 'AREAUNIT', 'SQUARE FOOT', 0.09290304, si(a, 'LENGTHUNIT'))),
+    'degree in metres': ('IfcPlaneAngleMeasure', 90.0, lambda a: conversion(a, 'PLANEANGLEUNIT', 'DEGREE', math.pi / 180, si(a, 'LENGTHUNIT'))),
+    'degree with a length factor': ('IfcPlaneAngleMeasure', 90.0, lambda a: conversion(a, 'PLANEANGLEUNIT', 'DEGREE', math.pi / 180, si(a, 'PLANEANGLEUNIT'), measure='IfcLengthMeasure')),
+    'degree of length dimensions': ('IfcPlaneAngleMeasure', 90.0, lambda a: conversion(a, 'PLANEANGLEUNIT', 'DEGREE', math.pi / 180, si(a, 'PLANEANGLEUNIT'), dimensions=DIMENSIONS['LENGTHUNIT'])),
+}
 
 
 class RefusedFactors(Case):
@@ -236,8 +254,18 @@ class RefusedFactors(Case):
                     self.assertAttributeRefused(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
                     self.assertAttributeRefused(model, 'IFCQUANTITYLENGTH', name, 'LengthValue', literal)
 
+    def test_area_and_angle_units_with_a_factor_or_dimensions_of_another_kind_are_refused(self):
+        def fill(a):
+            a.wall('w', a.props(*(a.single(kind, value, unit(a), name) for name, (kind, value, unit) in BAD_AREAS_AND_ANGLES.items())))
+        for schema in SCHEMAS:
+            model = self.author('bad-area-angle', fill, schema)
+            for name, (kind, value, _) in BAD_AREAS_AND_ANGLES.items():
+                for literal in (repr(value), '30.48', '9.290304', repr(math.pi / 2)):
+                    self.assertUnitRefused(model, name, literal)
+                    self.assertAttributeRefused(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
+
     def test_a_project_unit_whose_factor_is_not_reducible_to_si_is_refused(self):
-        for schema in SCHEMAS[1:]:  # one schema is enough here: the project unit is read as the own unit is
+        for schema in SCHEMAS:
             for name, unit in self.bad(schema).items():
                 def fill(a):
                     assignment = a.file.by_type('IfcUnitAssignment')[0]
