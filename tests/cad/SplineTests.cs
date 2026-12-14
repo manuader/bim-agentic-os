@@ -12,10 +12,11 @@ using System.Text.Json;
 // evaluated here from the model JSON, equal ezdxf 1.4.2 within 1e-6 (SplinePoints, printed by the spline_main section
 // of tests/cad/tools/minsert_ezdxf_centres.py, whose --check reads this table in CI). These tests read the splines
 // through the model JSON (kind "spline"), so they compile against the model before P6-98. Also: a closed planar spline
-// on a region layer is a cad-brief region whose area is that of its flattening (chords whose midpoints are within
-// 1e-5 of the control points' largest extent of the curve), checked against ezdxf's area within that tolerance times
-// the perimeter; an open one is reported spline-open, one needing more than 16384 flattening points
-// spline-flattening-limit; cad-draft reports spline-not-wall and keeps splines out of wall pairs; typed warnings for
+// on a region layer is a cad-brief region whose area is that of its flattening (chords every curve point of which is
+// within 1e-5 of the control points' largest extent of the chord segment, P6-99), checked against
+// ezdxf's area within that tolerance times the perimeter; an open one is reported spline-open, one with the closed flag
+// but drawn ends apart spline-ends-apart (P6-99), one needing more than 16384 flattening points spline-flattening-limit,
+// one with a curve point that overflows between finite ends spline-non-finite without counting its vertices; cad-draft reports spline-not-wall and keeps splines out of wall pairs; typed warnings for
 // inconsistent knots, weights, degrees and counts, values that are not finite numbers, fit-point-only and non-planar
 // splines, and placed copies that overflow, each without swallowing the next entity; drawings without a visible SPLINE
 // give the same cad-draft and cad-brief bytes. Unit-tested evidence only.
@@ -626,9 +627,11 @@ internal static class SplineTests
             C(openBrief.Rooms.Count == 1 && openBrief.Rooms[0].Region is null && report.Count == 1 && report[0].Sources.Count == 1 && report[0].Sources[0] is { Handle: "R5", EntityType: "SPLINE", Layer: "ROOMS" }
                 && Math.Abs(report[0].Sources[0].At.X) <= 1e-9 && Math.Abs(report[0].Sources[0].At.Y) <= 1e-9,
                 "an open spline on a region layer is reported spline-open at its start and is not a region", string.Join(",", openBrief.Uncertainties.Select(u => u.Code)) + " " + string.Join(";", report.Select(u => u.Message + " " + u.Sources[0])));
-            // A degree-1 closed spline of 5000 control points needs 4 chords per knot span: 19997 points, over 16384.
+            // A degree-1 closed spline of 5000 control points needs 4 chords per knot span: 19997 points, over 16384. P6-99:
+            // its last control point repeats the first, so its drawn ends meet (the closed flag alone no longer closes it).
             var many = new (double X, double Y, double Z)[5000];
-            for (var k = 0; k < many.Length; k++) many[k] = (3000 * Math.Cos(2 * Math.PI * k / many.Length), 3000 * Math.Sin(2 * Math.PI * k / many.Length), 0);
+            for (var k = 0; k < many.Length; k++) many[k] = (3000 * Math.Cos(2 * Math.PI * k / (many.Length - 1)), 3000 * Math.Sin(2 * Math.PI * k / (many.Length - 1)), 0);
+            many[^1] = many[0];
             var knots = new double[5002];
             for (var k = 1; k < knots.Length - 1; k++) knots[k] = k - 1;
             knots[^1] = 4999;
@@ -638,6 +641,108 @@ internal static class SplineTests
                 "a spline needing more than 16384 flattening points is reported spline-flattening-limit and is not a region; the next spline still is", string.Join(",", dense.Uncertainties.Select(u => u.Code + " " + u.Message)));
         }
         catch (Exception error) { C(false, "brief unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-99: the flattening bound at quarter points, mid-curve overflow, closed flag with far ends ----------
+        try
+        {
+            // One cubic span over [0, 4] with x = 3000 t and y = 300 t (t - 1/2) (t - 1): its first chord [0, 1] is an S
+            // symmetric about t = 1/2, whose curve point lies on the chord while the quarter points are 14.06 off it. The
+            // parameter of a flattening point is its x / 3000.
+            var s = Read(Spline("Q1", "ROOMS", 3, 8, P(0, 0, 4000, 200, 8000, -2000, 12000, 12600), new double[] { 0, 0, 0, 0, 4, 4, 4, 4 })).Entities.OfType<DxfSpline>().Single();
+            var distance = FlatteningTolerance * s.Extent;
+            var flat = s.Flatten(distance, 16_384);
+            var worst = 0.0;
+            var at = "";
+            if (flat is not null)
+            {
+                for (var k = 1; k < flat.Count; k++)
+                {
+                    var (a, b) = (flat[k - 1], flat[k]);
+                    double t0 = a.X / 3000, t1 = b.X / 3000;
+                    var chord = b - a;
+                    foreach (var f in new[] { 0.25, 0.5, 0.75 })
+                    {
+                        var off = s.PointAt(t0 + (t1 - t0) * f) - a;
+                        var deviation = Math.Abs(off.X * chord.Y - off.Y * chord.X) / chord.Length;
+                        if (deviation > worst) (worst, at) = (deviation, F(t0) + ".." + F(t1) + " at " + F(f));
+                    }
+                }
+            }
+            C(flat is not null && worst <= distance && Math.Abs(s.PointAt(0.25).Y - 14.0625) <= 1e-9,
+                "P6-99: an S-shaped span whose midpoint is on its chord is flattened within 1e-5 of the extent at the quarter points of every chord",
+                "points " + I(flat?.Count ?? -1) + " worst " + F(worst) + " on " + at + " distance " + F(distance));
+
+            // The stated bound holds for any degree: 65 curve points per chord (both ends and 63 between) are within the
+            // distance of the chord segment (a relative 1e-9 more for rounding), for the S cubic and for one degree-11
+            // span over [0, 4] with x = 3000 t and y = 10 (t - r) over r in {0, .25, .5, .75, 1, 1.5, ..., 4}, whose chord
+            // deviations vanish at 1/4, 1/2 and 3/4 of its first chords (review finding of P6-99).
+            static string Dense(DxfSpline spline)
+            {
+                var distance = FlatteningTolerance * spline.Extent;
+                var flat = spline.Flatten(distance, 16_384, out var failure);
+                if (flat is null) return "null " + (failure ?? "-");
+                var worst = 0.0;
+                var at = "";
+                for (var k = 1; k < flat.Count; k++)
+                {
+                    var (a, b) = (flat[k - 1], flat[k]);
+                    double t0 = a.X / 3000, t1 = b.X / 3000;
+                    var chord = b - a;
+                    var squared = chord.X * chord.X + chord.Y * chord.Y;
+                    for (var j = 0; j <= 64; j++)
+                    {
+                        var off = spline.PointAt(t0 + (t1 - t0) * j / 64) - a;
+                        var along = squared > 0 ? Math.Clamp((off.X * chord.X + off.Y * chord.Y) / squared, 0, 1) : 0;
+                        var gap = (off - new Point2(chord.X * along, chord.Y * along)).Length;
+                        if (gap > worst) (worst, at) = (gap, F(t0) + ".." + F(t1) + " at " + I(j) + "/64");
+                    }
+                }
+                return worst <= distance * (1 + 1e-9) ? "ok" : "points " + I(flat.Count) + " worst " + F(worst) + " on " + at + " distance " + F(distance);
+            }
+            var y11 = new[] { 0, 107.386, -710.386, 2820.636, -8043.470, 17278.782, -28195.146, 34679.106, -31364.636, 19600.568, -6980.114, 0 };
+            var c11 = Enumerable.Range(0, 12).Select(k => (12000.0 * k / 11, y11[k], 0.0)).ToArray();
+            var s11 = Read(Spline("Q11", "ROOMS", 11, 8, c11, Enumerable.Repeat(0.0, 12).Concat(Enumerable.Repeat(4.0, 12)).ToArray())).Entities.OfType<DxfSpline>().Single();
+            var dense3 = Dense(s);
+            var dense11 = Dense(s11);
+            C(dense3 == "ok" && dense11 == "ok" && Math.Abs(s11.PointAt(0.1).Y - 8.6166) <= 1e-3,
+                "P6-99: every curve point of a chord lies within 1e-5 of the extent of the chord segment (65 samples per chord), for a cubic S and a degree-11 span",
+                "cubic " + dense3 + " / degree 11 " + dense11 + " y(0.1) " + F(s11.PointAt(0.1).Y));
+
+            // A rational quadratic with weights 1e12, 1e12, 1e-12 turns within less than 2^-12 of its span: after 10 halvings
+            // a chord still strays farther than the distance, so it is reported spline-flattening-limit, never kept.
+            var turn = Read(Spline("Q3", "ROOMS", 2, 12, P(0, 0, 1000, 0, 1000, 1000), new double[] { 0, 0, 0, 1, 1, 1 }, new[] { 1e12, 1e12, 1e-12 })).Entities.OfType<DxfSpline>().Single();
+            var turned = turn.Flatten(FlatteningTolerance * turn.Extent, 16_384, out var turnFailure);
+            C(turned is null && turnFailure == "spline-flattening-limit",
+                "P6-99: a chord that still strays from the curve after the last halving gives spline-flattening-limit",
+                (turned is null ? "null" : I(turned.Count) + " points") + " " + (turnFailure ?? "-"));
+
+            // A closed rational spline whose ends and control points are finite but whose middle control point times its
+            // weight overflows: every curve point of the middle spans is not finite. It is reported and its points do not
+            // count towards MaxRegionVertices, so the 4-vertex room after it is still read.
+            var overflow = Spline("X1", "ROOMS", 1, 13, P(0, 0, 1000, 0, 1e300, 500, 0, 1000, 0, 0), new double[] { 0, 0, 1, 2, 3, 4, 4 }, new double[] { 1, 1, 1e10, 1, 1 });
+            var square = G("0 LWPOLYLINE|5 Q2|8 ROOMS|90 4|70 1|10 10000|20 0|10 14000|20 0|10 14000|20 4000|10 10000|20 4000") + G("0 TEXT|5 T4|8 T|10 12000|20 2000|40 200|1 Cocina");
+            var od = Read(overflow + square);
+            var ob = BriefExtract.FromDxf(od, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 4 });
+            var bad = ob.Uncertainties.Where(u => u.Code is "spline-non-finite" or "spline-flattening-limit").ToList();
+            C(Handles(od.Entities) == "X1,Q2,T4" && bad.Count == 1 && bad[0].Sources.Single() is { Handle: "X1", EntityType: "SPLINE" } && !ob.Uncertainties.Any(u => u.Code == "region-limit")
+                && ob.Rooms.Count == 1 && ob.Rooms[0].Region is { Handle: "Q2" },
+                "P6-99: a spline with finite ends whose mid-curve points overflow is reported spline-non-finite and adds nothing to the region vertex count",
+                State(od) + " / " + string.Join(";", ob.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", ob.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            var obDefault = BriefExtract.FromDxf(Read(overflow + G("0 TEXT|5 T5|8 T|10 500|20 300|40 200|1 Cocina")), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+            C(obDefault.Uncertainties.Count(u => u.Code is "spline-non-finite" or "spline-flattening-limit") == 1,
+                "P6-99: that spline is never dropped silently", string.Join(",", obDefault.Uncertainties.Select(u => u.Code)));
+
+            // The closed flag on a spline whose drawn ends are 2000 apart: a typed report at its start, never a region
+            // closed by an undrawn straight line. A flagged spline whose ends meet is still a region.
+            var horseshoe = Read(Spline("U1", "ROOMS", 2, 9, P(0, 0, 2000, 0, 2000, 2000, 0, 2000), new double[] { 0, 0, 0, 1, 2, 2, 2 }) + G("0 TEXT|5 T6|8 T|10 1000|20 1000|40 200|1 Dormitorio"));
+            var hb = BriefExtract.FromDxf(horseshoe, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+            var apart = hb.Uncertainties.Where(u => u.Code == "spline-ends-apart").ToList();
+            C(hb.Rooms.Count == 1 && hb.Rooms[0].Region is null && apart.Count == 1 && apart[0].Sources.Single() is { Handle: "U1", EntityType: "SPLINE" }
+                && Math.Abs(apart[0].Sources[0].At.X) <= 1e-9 && Math.Abs(apart[0].Sources[0].At.Y) <= 1e-9 && !hb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-99: a spline with the closed flag whose drawn ends are farther apart than the closing tolerance is reported spline-ends-apart at its start and is not a region",
+                string.Join(";", hb.Uncertainties.Select(u => u.Code + " " + u.Message)) + " rooms " + string.Join(";", hb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+        }
+        catch (Exception error) { C(false, "P6-99 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try

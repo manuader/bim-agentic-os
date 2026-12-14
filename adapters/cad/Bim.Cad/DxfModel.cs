@@ -117,11 +117,15 @@ public sealed record DxfSpline(DxfProvenance Provenance, int Degree, IReadOnlyLi
     // The largest side of the control points' bounding box.
     public double Extent => DxfGeometry.Extent(ControlPoints);
 
-    // Whether the curve bounds a region: the closed flag, or its ends within DxfGeometry.SplineClosure of Extent.
-    public bool IsClosedCurve => Closed || (End - Start).Length <= DxfGeometry.SplineClosure * Extent;
+    // Whether the drawn curve bounds a region: its ends within DxfGeometry.SplineClosure of Extent. P6-99: the closed flag
+    // alone does not close it (a flagged spline whose ends are apart would need an undrawn straight closing line).
+    public bool IsClosedCurve => (End - Start).Length <= DxfGeometry.SplineClosure * Extent;
 
-    // See DxfGeometry.FlattenSpline.
+    // See DxfGeometry.FlattenSpline: null when more than maxPoints points are needed or a curve point is not finite.
     public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints) => DxfGeometry.FlattenSpline(this, distance, maxPoints);
+
+    // P6-99: as Flatten, with failure "spline-flattening-limit" or "spline-non-finite" when null.
+    public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints, out string? failure) => DxfGeometry.FlattenSpline(this, distance, maxPoints, out failure);
 }
 
 // LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
