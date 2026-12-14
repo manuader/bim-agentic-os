@@ -665,14 +665,21 @@ _EXPONENTS = ('LengthExponent', 'MassExponent', 'TimeExponent', 'ElectricCurrent
 _DIMENSIONS = {'LENGTHUNIT': (1, 0, 0, 0, 0, 0, 0), 'AREAUNIT': (2, 0, 0, 0, 0, 0, 0), 'VOLUMEUNIT': (3, 0, 0, 0, 0, 0, 0),
                'PLANEANGLEUNIT': (0, 0, 0, 0, 0, 0, 0)}
 _CONVERSION_DEPTH = 3
+# The types a ConversionFactor's ValueComponent may have: a unitless number (Revit writes IfcRatioMeasure), or the measure of
+# the unit type converted. Any other measure (a length factor of a square foot, a mass factor of a foot) is refused.
+_FACTOR_NUMBERS = {'IFCRATIOMEASURE', 'IFCPOSITIVERATIOMEASURE', 'IFCNORMALISEDRATIOMEASURE', 'IFCREAL', 'IFCNUMERICMEASURE'}
+_FACTOR_MEASURES = {'LENGTHUNIT': {'IFCLENGTHMEASURE', 'IFCPOSITIVELENGTHMEASURE', 'IFCNONNEGATIVELENGTHMEASURE'},
+                    'AREAUNIT': {'IFCAREAMEASURE'}, 'VOLUMEUNIT': {'IFCVOLUMEMEASURE'},
+                    'PLANEANGLEUNIT': {'IFCPLANEANGLEMEASURE', 'IFCPOSITIVEPLANEANGLEMEASURE'}}
 
 
 def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     """How many SI units (`base_name`, a `unit_type`) one `unit` is worth, or IFC_UNSUPPORTED_UNIT.
 
     An IfcSIUnit of that name gives its prefix; an IfcConversionBasedUnit (foot, square foot, degree) of the same unit type and
-    dimensions gives its ConversionFactor: a positive finite number times its UnitComponent, which is read the same way, at
-    most _CONVERSION_DEPTH conversion-based units deep (so a cycle ends). Anything else is refused."""
+    dimensions gives its ConversionFactor: a positive finite number, unitless or a measure of that unit type, times its
+    UnitComponent, which is read the same way, at most _CONVERSION_DEPTH conversion-based units deep (so a cycle ends).
+    Anything else is refused."""
     def refuse(why):
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} cannot be converted to SI: {why}')
     if _attr(unit, 'UnitType') != unit_type:
@@ -689,7 +696,10 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     if dimensions is not None and tuple(_attr(dimensions, name) for name in _EXPONENTS) != _DIMENSIONS[unit_type]:
         refuse('its dimensions are not those of its unit type')
     factor = _attr(unit, 'ConversionFactor')
-    value = getattr(_attr(factor, 'ValueComponent'), 'wrappedValue', None) if factor is not None else None
+    component_value = _attr(factor, 'ValueComponent') if factor is not None else None
+    if hasattr(component_value, 'is_a') and component_value.is_a().upper() not in _FACTOR_NUMBERS | _FACTOR_MEASURES[unit_type]:
+        refuse('its conversion factor is neither a unitless number nor a measure of its unit type')
+    value = getattr(component_value, 'wrappedValue', component_value)  # a bare number, as a reader may give, is unitless
     component = _attr(factor, 'UnitComponent') if factor is not None else None
     if not _is_number(value) or not math.isfinite(value) or value <= 0 or component is None:
         refuse('its conversion factor is not a positive finite number of another unit')
