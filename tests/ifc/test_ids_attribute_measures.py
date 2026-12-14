@@ -4,6 +4,7 @@ IfcOpenShell.
 IfcDoor.OverallHeight, IfcBuildingStorey.Elevation and the like hold a bare number whose meaning the schema gives: a length,
 area, volume or plane-angle measure is in the project unit of that measure, so the attribute facet converts it to SI as the
 property facet does. Other measures still need a project in plain SI units."""
+import math
 import unittest
 
 import test_ids_attribute_values as values
@@ -60,8 +61,10 @@ def degree(a):
                                   UnitType='PLANEANGLEUNIT', Name='DEGREE', ConversionFactor=factor))
 
 
-# label -> (millimetre lengths, how the plane angle unit is given, whether angles are converted)
-PROJECTS = {'m': (False, None, True), 'mm-radian': (True, radian, True), 'mm': (True, None, False), 'm-degree': (False, degree, False)}
+DEGREE = math.pi / 180
+# label -> (millimetre lengths, how the plane angle unit is given, whether angles are converted, radians in one angle unit)
+PROJECTS = {'m': (False, None, True, 1.0), 'mm-radian': (True, radian, True, 1.0), 'mm': (True, None, False, 1.0),
+            'm-degree': (False, degree, True, DEGREE)}  # the degree, a conversion-based unit, is converted since P10-132
 
 
 class NamedAttributes(values.AttributeCase):
@@ -82,14 +85,16 @@ class NamedAttributes(values.AttributeCase):
                     if milli:  # the stored millimetres are not taken for metres
                         self.assertValue(model, entity, name, attribute, stored, found=False)
 
-    def test_a_length_attribute_in_feet_is_refused(self):
-        """A project unit that is not an SI unit is not converted, as for properties."""
+    def test_a_length_attribute_in_feet_is_converted(self):
+        """A conversion-based project unit is converted through its factor, as for properties (P10-132): 7 ft = 2.1336 m."""
         def fill(a):
             assignment = a.file.by_type('IfcUnitAssignment')[0]
             assignment.Units = [u for u in assignment.Units if u.UnitType != 'LENGTHUNIT'] + [values.units.UnitAuthor.foot(a)]
             a.new('IfcDoor', 'd', OverallHeight=7.0)
         for schema in SCHEMAS:
-            self.assertAttributeRefused(self.author('feet', fill, schema), 'IFCDOOR', 'd', 'OverallHeight', '2.1336')
+            model = self.author('feet', fill, schema)
+            self.assertValue(model, 'IFCDOOR', 'd', 'OverallHeight', '2.1336')
+            self.assertValue(model, 'IFCDOOR', 'd', 'OverallHeight', '7', found=False)
 
 
 class SchemaMeasures(values.AttributeCase):
@@ -112,8 +117,8 @@ class SchemaMeasures(values.AttributeCase):
 
     def test_length_area_volume_and_plane_angle_attributes_are_converted(self):
         for schema in SCHEMAS:
-            for label, (milli, angle, angles) in PROJECTS.items():
-                measures = {m: (lambda a, v=v, p=p, m=m: v * (1.0 if m in ANGLES else a.scale ** p)) for m, (v, p) in CONVERTED.items()}
+            for label, (milli, angle, angles, radians) in PROJECTS.items():
+                measures = {m: (lambda a, v=v, p=p, m=m: v / radians if m in ANGLES else v * a.scale ** p) for m, (v, p) in CONVERTED.items()}
                 model, found = self.author_measures(f'measures-{label}', schema, milli, angle, measures)
                 # Not every schema stores a plain volume (or a non-negative length) outside quantities; the others are always there.
                 self.assertEqual([], sorted(REQUIRED - set(found)), f'{schema}: found {sorted(found)}')
@@ -127,6 +132,8 @@ class SchemaMeasures(values.AttributeCase):
                     self.assertValue(model, entity, None, attribute, '1e9', found=False)
                     if milli and measure not in ANGLES:
                         self.assertValue(model, entity, None, attribute, repr(CONVERTED[measure][0] * 1000.0 ** CONVERTED[measure][1]), found=False)
+                    if radians != 1.0 and measure in ANGLES:  # the stored degrees are not taken for radians
+                        self.assertValue(model, entity, None, attribute, repr(CONVERTED[measure][0] / radians), found=False)
 
     def test_other_measures_stay_refused_outside_plain_si(self):
         for schema in SCHEMAS:
@@ -164,8 +171,9 @@ class MapUnits(values.AttributeCase):
         millimetre = lambda a: a.unit('LENGTHUNIT', 'METRE', 'MILLI')
         # label -> (millimetre project, MapUnit, stored, the SI value, a wrong reading)
         compared = {'mm-metre': (True, metre, 500000.0, '500000', '500'), 'mm-millimetre': (True, millimetre, 500000.0, '500', '500000'),
-                    'm-kilometre': (False, kilometre, 500.0, '500000', '500'), 'm-none': (False, None, 500000.0, '500000', '500')}
-        refused = {'mm-none': (True, None, 500000.0, '500000'), 'm-feet': (False, values.units.UnitAuthor.foot, 500000.0, '152400')}
+                    'm-kilometre': (False, kilometre, 500.0, '500000', '500'), 'm-none': (False, None, 500000.0, '500000', '500'),
+                    'm-feet': (False, values.units.UnitAuthor.foot, 500000.0, '152400', '500000')}
+        refused = {'mm-none': (True, None, 500000.0, '500000')}
         for schema in ('IFC4', 'IFC4X3'):
             for label, (milli, unit, stored, literal, wrong) in compared.items():
                 model = self.author_map(label, schema, milli, unit, stored)
@@ -185,13 +193,15 @@ class PlaneAngleProperties(values.units.PropertyCase):
             def author(a):
                 if PROJECTS[label][1]:
                     PROJECTS[label][1](a)
-                a.wall('w', a.props(a.single('IfcPlaneAngleMeasure', 0.5, None, 'angle')))
+                a.wall('w', a.props(a.single('IfcPlaneAngleMeasure', 0.5 / PROJECTS[label][3], None, 'angle')))
             return author
         for schema in SCHEMAS:
-            for label, (milli, _, angles) in PROJECTS.items():
+            for label, (milli, _, angles, radians) in PROJECTS.items():
                 model = self.author(f'angle-property-{label}', fill(label), schema, milli=milli)
                 if angles:
                     self.assertCompared(model, 'angle', '0.5', '0.6')
+                    if radians != 1.0:  # the stored degrees are not taken for radians
+                        self.assertParts(*model, 'IFCWALL', ['w'], [], 'angle', repr(0.5 / radians), None, 'P')
                 else:
                     self.assertUnitRefused(model, 'angle', '0.5')
 

@@ -224,9 +224,9 @@ class QuantityDetails(QuantityCase):
         for schema in SCHEMAS:
             for label, milli in [('own-m', False), ('own-mm', True)]:
                 model = self.author(label, fill, schema, milli=milli)
-                for name, literal in [('metres', '3'), ('kilometres', '3000'), ('square metres', '6'), ('kilograms', '2400'), ('seconds', '60')]:
+                for name, literal in [('metres', '3'), ('kilometres', '3000'), ('square metres', '6'), ('kilograms', '2400'), ('seconds', '60'), ('feet', '0.9144')]:
                     self.assertParts(*model, 'IFCWALL', ['w'], ['w'], name, literal)
-                for name, literal in [('feet', '3'), ('area unit', '3'), ('grams', '2400')]:
+                for name, literal in [('area unit', '3'), ('grams', '2400')]:
                     self.assertRefused(*model[:2], 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', name, literal)
 
 
