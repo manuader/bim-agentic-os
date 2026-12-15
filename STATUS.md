@@ -1,6 +1,6 @@
-# Status (2026-12-15T08:07:07Z, relay424)
-- LOCK FREE (relay424 released). main = 5539821e (CI 49488180496 9/9 green on relay424-integration).
-- Relay424 merged P8-19 (IFC B-spline and rational B-spline arches bounded by their control points, thin-ellipse trims pinned; integration-tested (ifc)), P9-20 (railing.create along an open or closed path of lines and arcs, optional floor host; compiled, rules unit-tested, never run in Revit; -Catalogue 210 steps) and P6-100 (DXF spline knot jumps and overflowing region areas reported; unit-tested). Two review rounds found 5 real should-fix issues, all closed with tests. Board 793/820 (96.7 %; new P6-101, P8-21, P9-24).
-- Phases (board rows): P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (91/93) · P4 ~99 % (77/78) · P5 ~98 % (78/80) · P6 ~97 % (98/101) · P7 ~98 % (93/95) · P8 ~86 % (18/21, 🔒 Blender) · P9 ~83 % (20/24) · P10 ~98 % (130/133). Rows are not coverage: about 43 of 114 Revit functions in the parity census are still unsupported.
-- Owner: one -Catalogue run (now 210 steps, adds group barandas); decide on the 15 test-of-test follow-ups (OWNER-TODO relay412); ADR0010/ADR0011; N21 run 3.
-- Next: P10-133 (phase 10 oldest), P8-21 or P8-20, one of P9-22/P9-23/P9-24, P6-101.
+# Status (2026-12-15T13:22:11Z, relay425)
+- LOCK FREE (relay425 released). main = d0530879 (CI 49542980518 9/9 green on relay425-integration).
+- Relay425 merged P10-133 (IDS mass, time and temperature compared in kg, s, K whatever the length and angle units, so Revit metric-with-degrees exports are covered; integration-tested (ifc), 3 OS), P9-22 (slab edge tolerance as a 1 mm plan distance, edge index over the outer loop only, hole edges by line; compiled, rules unit-tested, never run in Revit) and P6-101 (region shoelace relative to the first vertex, ellipse pi (a b), code lists checked; unit-tested). Review found 1 real should-fix (an arc floor numbered its hole), closed with tests. Board 796/823 (96.7 %; new P6-102, P9-25, P10-134).
+- Phases (board rows): P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (91/93) · P4 ~99 % (77/78) · P5 ~98 % (78/80) · P6 ~97 % (99/102) · P7 ~98 % (93/95) · P8 ~86 % (18/21, 🔒 Blender) · P9 ~84 % (21/25) · P10 ~98 % (131/134). Rows are not coverage: about 43 of 114 Revit functions in the parity census are still unsupported.
+- Owner: one -Catalogue run (210 steps, unchanged); delete two probe branches; decide on the 15 test-of-test follow-ups (OWNER-TODO relay412); ADR0010/ADR0011; N21 run 3.
+- Next: P8-21 (phase 8 oldest) or P8-20, P10-134, one of P9-23/P9-24/P9-25, P6-102.
