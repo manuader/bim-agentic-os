@@ -952,7 +952,7 @@ internal static class SplineTests
             var listStart = uncertaintyComment.IndexOf("Codes (ordinal order):", StringComparison.Ordinal);
             var listEnd = listStart < 0 ? -1 : uncertaintyComment.IndexOf("uncertainty-limit", listStart, StringComparison.Ordinal);
             var codeList = listStart < 0 || listEnd < 0 ? "" : uncertaintyComment[listStart..(listEnd + "uncertainty-limit".Length)];
-            var listed = Found(codeList, "\\b([a-z]+(?:-[a-z]+)+)\\b").Where(c => reported.Contains(c)).ToList();
+            var listed = Found(codeList, "\\b([a-z]+(?:-[a-z]+)*)\\b").Where(c => reported.Contains(c)).ToList();
             var missing = reported.Where(c => !listed.Contains(c)).ToList();
             var ordered = listed.Take(listed.Count - (listed.LastOrDefault() == "uncertainty-limit" ? 1 : 0)).ToList();
             var unordered = ordered.Zip(ordered.Skip(1)).Where(p => string.CompareOrdinal(p.First, p.Second) >= 0).Select(p => p.First + ">" + p.Second).ToList();
