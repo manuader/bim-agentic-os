@@ -432,6 +432,35 @@ internal static class MinsertEzdxfTests
 
     private static string Hash16(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..16];
 
+    // P6-101: the document with every number rounded to 12 significant digits (so a last-place rounding change of an
+    // area does not change it), and the numbers of its area members (name containing "area", in document order).
+    private static string Normalized16(byte[] json)
+    {
+        static System.Text.Json.Nodes.JsonNode? Round(System.Text.Json.Nodes.JsonNode? node) => node switch
+        {
+            System.Text.Json.Nodes.JsonObject o => new System.Text.Json.Nodes.JsonObject(o.Select(p => KeyValuePair.Create(p.Key, Round(p.Value)))),
+            System.Text.Json.Nodes.JsonArray a => new System.Text.Json.Nodes.JsonArray(a.Select(Round).ToArray()),
+            System.Text.Json.Nodes.JsonValue v when v.GetValueKind() == JsonValueKind.Number => System.Text.Json.Nodes.JsonValue.Create(double.Parse(v.GetValue<double>().ToString("G12", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)),
+            null => null,
+            _ => node.DeepClone(),
+        };
+        return Hash16(Encoding.UTF8.GetBytes(Round(System.Text.Json.Nodes.JsonNode.Parse(json))!.ToJsonString()));
+    }
+
+    private static string AreaNumbers(byte[] json)
+    {
+        var found = new List<string>();
+        void Walk(JsonElement e, string name)
+        {
+            if (e.ValueKind == JsonValueKind.Object) foreach (var p in e.EnumerateObject()) Walk(p.Value, p.Name);
+            else if (e.ValueKind == JsonValueKind.Array) foreach (var x in e.EnumerateArray()) Walk(x, name);
+            else if (e.ValueKind == JsonValueKind.Number && name.Contains("area", StringComparison.OrdinalIgnoreCase)) found.Add(name + "=" + e.GetDouble().ToString("R", CultureInfo.InvariantCulture));
+        }
+        using var document = JsonDocument.Parse(json);
+        Walk(document.RootElement, "");
+        return string.Join(" ", found);
+    }
+
     private static string RepoRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
@@ -633,6 +662,7 @@ internal static class MinsertEzdxfTests
                     c(written.Length > 0 && Hash16(written) == pinned && !text.Contains("non-planar", StringComparison.Ordinal) && !text.Contains("ocs-", StringComparison.Ordinal),
                         "cli " + name + ": document digest pinned " + pinned + " and no reader warning in it",
                         "digest " + (written.Length > 0 ? Hash16(written) : "-") + " bytes " + written.Length.ToString(CultureInfo.InvariantCulture));
+                    c(false, "PROBE P6-101 " + name, "raw " + (written.Length > 0 ? Hash16(written) : "-") + " normalized " + (written.Length > 0 ? Normalized16(written) : "-") + " areas " + (written.Length > 0 ? AreaNumbers(written) : "-"));
                 }
             }
             finally
