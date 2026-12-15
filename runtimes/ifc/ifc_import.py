@@ -77,8 +77,9 @@ MAX_ARC_RADIUS = 100
 # Bezier curves are B-splines whose knots are implied.
 BEZIERS = ('IfcBezierCurve', 'IfcRationalBezierCurve')
 SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZIERS
-# An outline with a spline is refused when a spline crosses itself or another of its segments by more than this share
-# of the size of the outline (the diagonal of the box of its points); its splines are flattened within it.
+# An outline with a spline is refused when a spline crosses itself or another of its segments (`_crossings`); curves
+# farther apart than this share of the size of the outline (the diagonal of the box of its points) never are, and a
+# crossing shallower than it may pass: its splines are flattened within half of it.
 CROSSING_TOLERANCE = 1e-4
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
@@ -800,8 +801,9 @@ class Reader:
         convex hull. A trim is a parameter of the curve (its knot values; not read on a Bezier curve, whose parameters
         tools do not agree on) or a point on it, found to TRIM_TOLERANCE of the size of its control points; a point and a
         parameter at the same end must agree. SenseAgreement FALSE draws it from Trim1 back to Trim2. Trims that meet,
-        or a Trim1 past Trim2 in its sense (the curve goes on through its end), give the whole curve. Refused when a trim
-        is off the curve or outside its domain, or a trim point is on it more than once."""
+        or a Trim1 past Trim2 in its sense on a closed curve (it goes on through its end), give the whole curve. Refused
+        when a trim is off the curve or outside its domain, a trim point is on it more than once, or an open curve (its
+        ends farther apart than that) is trimmed past its end."""
         basis = curve.BasisCurve
         kind = basis.is_a()
         form, whole = self._spline(basis, spend)
@@ -848,6 +850,8 @@ class Reader:
                 _refuse(f'it has an {kind} whose point and parameter trims disagree')
             ends.append((min(found), max(found)))
         first, last = ends if curve.SenseAgreement else ends[::-1]
+        if first[0] > last[1] and math.dist(_at(clamped, lo), _at(clamped, hi)) > near:
+            _refuse(f'it has an open {kind} trimmed past its end: Trim1 comes after Trim2 in its sense, which only a closed curve goes on through')
         if first[1] < last[0]:
             parts = [_spline_part(form, first[0], last[1])]
             bound = [(x / w, y / w, 0.0) for x, y, w in parts[0][2]]
@@ -1113,44 +1117,145 @@ def _off(p, a, b):
 
 
 def _crossings(chain, spend):
-    """Refused when, in an outline with a spline, a spline crosses itself or another of its segments: their segments
-    (splines flattened to CROSSING_TOLERANCE of the size of the outline) cross with each end of each farther than that
-    from the other. Touching, meeting at an end and running along within it are not crossing. Whatever SelfIntersect
-    says: TRUE is refused before."""
+    """Refused when, in an outline with a spline, a spline crosses itself or another of its segments. Its pieces are
+    joined end to end into polylines, each spline flattened within half of CROSSING_TOLERANCE of the size of the outline
+    (the diagonal of the box of its points and control points). A pair of segments, one at least from a spline, crosses
+    when each has its ends on both sides of the other; where an end of one lies on the other (to 1e-9 of the size),
+    the polyline crosses there when its vertices before and after it, past those on the other's line, are on both
+    sides of it, or, at a vertex of both, when their directions out of it alternate around it. Ends that meet, touching
+    and running along are not crossing. So curves farther apart than CROSSING_TOLERANCE are never taken as crossing,
+    and a crossing shallower than it may pass. Straight segments are not checked against each other. Whatever
+    SelfIntersect says: TRUE is refused before."""
     if not any(kind == 'spline' for kind, _ in chain):
         return
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
-    tolerance = CROSSING_TOLERANCE * math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
-    segments = []
+    size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
+    tolerance, eps = CROSSING_TOLERANCE * size, 1e-9 * size
+
+    def near(a, b):
+        return math.dist(a, b) <= eps
+
+    lines = []  # [points, curved flag of the segment after each point, pieces joined, closed]
     for kind, part in chain:
         if kind == 'line':
-            segments += [(p[:2], q[:2], False) for p, q in zip(part, part[1:])]
+            points, curved = [p[:2] for p in part], False
         else:
-            segments += [(p, q, True) for p, q in _flatten(part, tolerance, spend)]
-    spend(len(segments))
+            flat = _flatten(part, tolerance / 2, spend)
+            points, curved = [flat[0][0]] + [q for _, q in flat], True
+        if lines:
+            line = lines[-1]
+            if line[2] == 1 and not (near(line[0][-1], points[0]) or near(line[0][-1], points[-1])) and (near(line[0][0], points[0]) or near(line[0][0], points[-1])):
+                line[0].reverse()
+                line[1].reverse()
+            if near(line[0][-1], points[-1]) and not near(line[0][-1], points[0]):
+                points = points[::-1]
+            if near(line[0][-1], points[0]):
+                for q in points[1:]:
+                    if not near(q, line[0][-1]):
+                        line[0].append(q)
+                        line[1].append(curved)
+                line[2] += 1
+                continue
+        line = [[points[0]], [], 1, False]
+        for q in points[1:]:
+            if not near(q, line[0][-1]):
+                line[0].append(q)
+                line[1].append(curved)
+        lines.append(line)
+    if len(lines) > 1 and near(lines[-1][0][-1], lines[0][0][0]):
+        last = lines.pop()
+        last[0] += lines[0][0][1:]
+        last[1] += lines[0][1]
+        lines[0] = last
+    for line in lines:
+        if len(line[0]) > 2 and near(line[0][0], line[0][-1]):
+            line[0].pop()
+            line[3] = True
+
+    def step(line, i, way):
+        n = len(line[0])
+        i += way
+        if 0 <= i < n:
+            return i
+        return i % n if line[3] else None
 
     def side(a, b, p):
-        length = math.dist(a, b)
-        return ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / length if length else 0.0
+        return ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / math.dist(a, b)
 
-    def apart(x, y):
-        return (x > tolerance and y < -tolerance) or (x < -tolerance and y > tolerance)
+    def segment(line, j):
+        return line[0][j], line[0][(j + 1) % len(line[0])]
 
-    segments.sort(key=lambda s: min(s[0][0], s[1][0]))
-    open_ = []
-    for a, b, curved in segments:
-        left = min(a[0], b[0])
-        open_ = [s for s in open_ if max(s[0][0], s[1][0]) >= left - tolerance]
-        for c, d, other in open_:
-            if not (curved or other) or min(a[1], b[1]) > max(c[1], d[1]) + tolerance or min(c[1], d[1]) > max(a[1], b[1]) + tolerance:
-                continue
-            x, y = side(a, b, c), side(a, b, d)
-            if apart(x, y) and apart(side(c, d, a), side(c, d, b)):
-                s = x / (x - y)
-                where = (c[0] + s * (d[0] - c[0]), c[1] + s * (d[1] - c[1]))
-                said = 'itself or another spline' if curved and other else 'another segment'
-                _refuse(f'it has an outline whose spline crosses {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
-        open_.append((a, b, curved))
+    def beyond(line, i, way, a, b):
+        """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none)."""
+        for _ in range(len(line[0])):
+            i = step(line, i, way)
+            if i is None:
+                return 0
+            off = side(a, b, line[0][i])
+            if abs(off) > eps:
+                return 1 if off > 0 else -1
+        return 0
+
+    def turns(line, i):
+        ends = [step(line, i, way) for way in (-1, 1)]
+        x = line[0][i]
+        return None if None in ends else [math.atan2(line[0][k][1] - x[1], line[0][k][0] - x[0]) for k in ends]
+
+    def crosses(line, i, other, k):
+        """Whether `line` crosses `other` at its vertex i, which lies on segment k of `other`."""
+        a, b = segment(other, k)
+        x = line[0][i]
+        if near(x, a) or near(x, b):  # a vertex of both: their directions out of it must alternate
+            mine, theirs = turns(line, i), turns(other, k if near(x, a) else (k + 1) % len(other[0]))
+            if mine is None or theirs is None:
+                return False
+            around = sorted([(t, 0) for t in mine] + [(t, 1) for t in theirs])
+            if any(abs(t - u) <= 1e-12 for (t, _), (u, _) in zip(around, around[1:] + [(around[0][0] + math.tau, 0)])):
+                return False
+            return [w for _, w in around] in ([0, 1, 0, 1], [1, 0, 1, 0])
+        return beyond(line, i, -1, a, b) * beyond(line, i, 1, a, b) < 0
+
+    segments = [(line, j) for line in lines for j in range(len(line[1]))]
+    spend(len(segments))
+    cell = max(size / max(1, math.isqrt(len(segments))), 10 * eps)
+    grid = {}
+    for number, (line, j) in enumerate(segments):
+        a, b = segment(line, j)
+        for x in range(math.floor((min(a[0], b[0]) - eps) / cell), math.floor((max(a[0], b[0]) + eps) / cell) + 1):
+            for y in range(math.floor((min(a[1], b[1]) - eps) / cell), math.floor((max(a[1], b[1]) + eps) / cell) + 1):
+                grid.setdefault((x, y), []).append(number)
+    spend(sum(len(found) for found in grid.values()) // 16)
+    seen = set()
+    for found in grid.values():
+        for first, number in enumerate(found):
+            for other in found[first + 1:]:
+                if (number, other) in seen:
+                    continue
+                seen.add((number, other))
+                (line, j), (them, k) = segments[number], segments[other]
+                if not (line[1][j] or them[1][k]):
+                    continue
+                if line is them:
+                    n = len(line[1]) if line[3] else None
+                    if abs(j - k) <= 1 or (n and (j - k) % n in (1, n - 1)):
+                        continue
+                p, q = segment(line, j)
+                c, d = segment(them, k)
+                x, y, u, v = side(p, q, c), side(p, q, d), side(c, d, p), side(c, d, q)
+                where = None
+                if min(abs(x), abs(y), abs(u), abs(v)) > eps and x * y < 0 and u * v < 0:
+                    where = (c[0] + x / (x - y) * (d[0] - c[0]), c[1] + x / (x - y) * (d[1] - c[1]))
+                else:
+                    for mine, i, off, theirs, at in ((line, j, u, them, k), (line, (j + 1) % len(line[0]), v, them, k), (them, k, x, line, j), (them, (k + 1) % len(them[0]), y, line, j)):
+                        a, b = segment(theirs, at)
+                        point = mine[0][i]
+                        along = ((point[0] - a[0]) * (b[0] - a[0]) + (point[1] - a[1]) * (b[1] - a[1])) / math.dist(a, b)
+                        if abs(off) <= eps and -eps <= along <= math.dist(a, b) + eps and crosses(mine, i, theirs, at):
+                            where = point
+                            break
+                if where:
+                    said = 'itself or another spline' if line[1][j] and them[1][k] else 'another segment'
+                    _refuse(f'it has an outline whose spline crosses {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
 
 
 def _upright_box(points, faces, openings=()):
