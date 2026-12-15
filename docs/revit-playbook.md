@@ -121,7 +121,10 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   continuous"), a crossing or fold-back (`boundary_self_intersecting`), a segment under 1.2 mm (`curve_too_short`).
   A balcony or stair-well guard on a slab is the closed or open outline plus `host_floor_uid`; a host that is not a
   floor is `host_not_floor`, a floor or wall type as type is `type_not_railing`. The reply's `railing.path` is the
-  path as Revit gives it back (it may start elsewhere or run the other way); every curve is checked within 0.5 mm.
+  path as Revit gives it back (it may start elsewhere or run the other way); every curve is checked within 0.5 mm, arcs
+  also at their midpoint and quarter points. Leave `base_offset_mm` out to keep Revit's value (it is written only when
+  it differs, so a hosted railing whose offset Revit locks is not refused for nothing); a railing Revit hosts without
+  being asked is a mismatch and nothing is kept.
   Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked

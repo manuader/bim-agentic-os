@@ -68,7 +68,14 @@ public static class CommandRulesRailing
 
     // Whether the base offset is written: not when it was not sent or Revit already has it (within 0.01 mm), so a
     // parameter Revit keeps read-only (a hosted railing) is only refused when it really has to change.
-    public static bool WritesOffset(Length? requested, double? currentMm, bool readOnly) => true;
+    public static bool WritesOffset(Length? requested, double? currentMm, bool readOnly)
+    {
+        if (requested is not { } wanted) return false;
+        if (currentMm is { } current && Math.Abs(current - wanted.Millimetres) <= CommandReadbackRailing.OffsetToleranceMm) return false;
+        if (currentMm is null || readOnly)
+            throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set" + (currentMm is { } now ? " (Revit keeps it read-only at " + F(now) + " mm)" : ""));
+        return true;
+    }
 
     // Whether a path read back is closed: two or more curves whose ends pair up (within 0.5 mm), whatever way each runs.
     public static bool IsClosed(IReadOnlyList<ObservedRailingCurve> path)
@@ -98,6 +105,15 @@ public static class CommandRulesRailing
         {
             if (got.Mid is not { } seen) return at + ": the arc's midpoint cannot be read";
             if (!Near(seen, mid)) return at + " passes through " + F(seen) + " halfway, expected " + F(mid) + " (within 0.5 mm)";
+        }
+        if (want.Quarter is { } quarter && want.ThreeQuarter is { } threeQuarter)
+        {
+            // A curve read back the other way round meets the three-quarter point first.
+            var forward = Near(got.Start, want.Start) && Near(got.End, want.End);
+            if (got.Quarter is not { } first || got.ThreeQuarter is not { } second) return at + ": the arc's quarter points cannot be read";
+            var (a, b) = forward ? (quarter, threeQuarter) : (threeQuarter, quarter);
+            if (!Near(first, a)) return at + " passes through " + F(first) + " at a quarter of its length, expected " + F(a) + " (within 0.5 mm)";
+            if (!Near(second, b)) return at + " passes through " + F(second) + " at three quarters of its length, expected " + F(b) + " (within 0.5 mm)";
         }
         return null;
     }
@@ -152,6 +168,7 @@ public static class CommandReadbackRailing
             if (observed.BaseOffsetMm is not { } offset) return "the railing's base offset cannot be read";
             if (!(Math.Abs(offset - wanted.Millimetres) <= OffsetToleranceMm)) return "the railing's base offset is " + F(offset) + " mm, expected " + F(wanted.Millimetres);
         }
+        if (hostUid is null && observed.HostUid is { } unasked) return "the railing is hosted by " + unasked + ", which was not asked for";
         if (hostUid is not null && !string.Equals(observed.HostUid, hostUid, StringComparison.OrdinalIgnoreCase))
             return observed.HostUid is null ? "the railing has no host, expected floor " + hostUid : "the railing is hosted by " + observed.HostUid + ", expected floor " + hostUid;
         if (CommandRulesRailing.ComparePath(args.Path, args.Closed, observed.Path) is { } path) return path;

@@ -41,8 +41,10 @@ internal static partial class CommandExecutor
     static ObservedRailingCurve RailingCurve(Curve curve) => curve switch
     {
         Line line => new ObservedRailingCurve("line", Plan(line.GetEndPoint(0)), Plan(line.GetEndPoint(1)), null, null, null),
-        Arc arc => new ObservedRailingCurve("arc", Plan(arc.GetEndPoint(0)), Plan(arc.GetEndPoint(1)), Plan(arc.Evaluate(0.5, true)), Plan(arc.Center), Mm(arc.Radius)),
-        _ => new ObservedRailingCurve(curve.GetType().Name, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), Plan(curve.Evaluate(0.5, true)), null, null),
+        Arc arc => new ObservedRailingCurve("arc", Plan(arc.GetEndPoint(0)), Plan(arc.GetEndPoint(1)), Plan(arc.Evaluate(0.5, true)), Plan(arc.Center), Mm(arc.Radius),
+            Plan(arc.Evaluate(0.25, true)), Plan(arc.Evaluate(0.75, true))),
+        _ => new ObservedRailingCurve(curve.GetType().Name, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), Plan(curve.Evaluate(0.5, true)), null, null,
+            Plan(curve.Evaluate(0.25, true)), Plan(curve.Evaluate(0.75, true))),
     };
 
     static string? RailingLevelUid(Document d, Railing railing)
@@ -86,7 +88,7 @@ internal static partial class CommandExecutor
                     catch (Autodesk.Revit.Exceptions.ArgumentException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
                     catch (Autodesk.Revit.Exceptions.InvalidOperationException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
                 }
-                SetRailingOffset(created, args.BaseOffset ?? Length.FromMetres(0));
+                SetRailingOffset(created, args.BaseOffset);
             },
             () => created is { IsValidObject: true } railing
                 ? CommandReadbackRailing.Railing(args, level.UniqueId, railingType.UniqueId, host?.UniqueId, Observe(railing))
@@ -96,10 +98,14 @@ internal static partial class CommandExecutor
             Array.Empty<string>);
     }
 
-    static void SetRailingOffset(RevitElement railing, Length offset)
+    // Written only when sent and different from Revit's value (CommandRulesRailing.WritesOffset): a hosted railing may keep
+    // its Base Offset read-only.
+    static void SetRailingOffset(RevitElement railing, Length? offset)
     {
         var value = railing.get_Parameter(BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET);
-        if (value is null || value.IsReadOnly || !value.Set(U(offset.Millimetres)))
+        var current = value is { HasValue: true, StorageType: StorageType.Double } ? Mm(value.AsDouble()) : (double?)null;
+        if (!CommandRulesRailing.WritesOffset(offset, current, value is null || value.IsReadOnly)) return;
+        if (!value!.Set(U(offset!.Value.Millimetres)))
             throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set");
     }
 }

@@ -140,7 +140,7 @@ public static partial class RevitCommandCatalogue
         foreach (var segment in args.GetProperty("path").EnumerateArray())
             segments.Add(BindRailingSegment(segment, "args.path[" + segments.Count.ToString(CultureInfo.InvariantCulture) + "]"));
         var (path, closed) = RevitRailingRules.CheckPath(segments, "args.path");
-        Length? baseOffset = OptionalOffset(args, "base_offset_mm");
+        Length? baseOffset = args.TryGetProperty("base_offset_mm", out _) ? OptionalOffset(args, "base_offset_mm") : null;
         var host = args.TryGetProperty("host_floor_uid", out var hostElement) ? hostElement.GetString() : null;
         return new RailingCreateArgs(args.GetProperty("level").GetString()!, args.GetProperty("type").GetString()!, path, closed, baseOffset, host);
     }
