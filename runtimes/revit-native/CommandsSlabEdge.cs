@@ -10,13 +10,16 @@ namespace Bim.Revit;
 
 // An element type a type reference may name. IsSlabEdge: a SlabEdgeType; Kind: what any other type is, for the refusal.
 public sealed record SlabEdgeTypeCandidate(string UniqueId, string Name, string Family, bool IsSlabEdge, string Kind);
-// One edge of the floor's sketch boundary, in sketch order: its plan ends, or Straight false for an arc or spline.
-public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End);
+// One edge of the floor's sketch boundary, in sketch order: its plan ends, or Straight false for an arc or spline. Loop:
+// which closed loop of the sketch it belongs to (0 for the first loop Revit lists, which need not be the outer one).
+// Through: plan points along a curved edge between its ends (its tessellation), so its extent shows; null for a line.
+public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End, int Loop = 0, IReadOnlyList<PlanPoint>? Through = null);
 // One straight edge of a top face of the floor as Revit's geometry gives it, ends in model millimetres. Key: the
 // executor's handle on the edge's Reference.
 public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
 // What the floor reference names. NotFloor: the Revit class (and category) of an element that is not a floor, else null.
-public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges);
+// Sketches: how many sketches the floor owns; Sketch holds the curves of the one sketch, empty unless there is exactly one.
+public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges, int Sketches);
 // The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does).
 public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge);
 // A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
@@ -33,7 +36,8 @@ public static class CommandRulesSlabEdge
     static string F(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
     static string F(PlanPoint point) => "(" + F(point.X) + ", " + F(point.Y) + ")";
     static PlanPoint Plan(Vec3 point) => new(point.X, point.Y);
-    static bool Near(PlanPoint a, PlanPoint b) => Math.Abs(a.X - b.X) <= PlanToleranceMm && Math.Abs(a.Y - b.Y) <= PlanToleranceMm;
+    // A distance in plan (P9-22): ends 0.9 mm off along both x and y are 1.27 mm away and do not match.
+    static bool Near(PlanPoint a, PlanPoint b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y)) <= PlanToleranceMm;
     // The same plan segment, in either direction.
     static bool Over(SlabEdgeTopEdge edge, PlanPoint start, PlanPoint end) =>
         (Near(Plan(edge.Start), start) && Near(Plan(edge.End), end)) || (Near(Plan(edge.Start), end) && Near(Plan(edge.End), start));
@@ -61,9 +65,24 @@ public static class CommandRulesSlabEdge
             throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".floor_uid", "the element is a " + what + ", not a floor; a slab edge runs along the top edges of floors");
         if (edge.Index is { } index)
         {
-            if (index >= floor.Sketch.Count)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's boundary has " + floor.Sketch.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (floor.Sketch.Count - 1).ToString(CultureInfo.InvariantCulture) + ")");
-            var curve = floor.Sketch[index];
+            const string ByLine = "pick the edge by line";
+            if (floor.Sketches == 0)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor owns no sketch, so its edges are not numbered; " + ByLine);
+            if (floor.Sketches != 1)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor owns " + floor.Sketches.ToString(CultureInfo.InvariantCulture) + " sketches, not one, so its edges are not numbered; " + ByLine);
+            if (floor.Sketch.Count == 0)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's sketch has no edges; " + ByLine);
+            var outer = Outer(floor.Sketch, out var outlines);
+            if (outer is null)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", (outlines > 1 ? "the floor's sketch has " + outlines.ToString(CultureInfo.InvariantCulture) + " separate outlines" : "the floor's sketch has no one outer boundary") + ", so its edges are not numbered; " + ByLine);
+            if (index >= outer.Count)
+            {
+                var holes = floor.Sketch.Select(item => item.Loop).Distinct().Count() - 1;
+                var holeEdges = floor.Sketch.Count - outer.Count;
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's " + (holes > 0 ? "outer " : "") + "boundary has " + outer.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (outer.Count - 1).ToString(CultureInfo.InvariantCulture) + ")"
+                    + (holes > 0 ? "; the " + holeEdges.ToString(CultureInfo.InvariantCulture) + " edges of the " + holes.ToString(CultureInfo.InvariantCulture) + (holes == 1 ? " opening" : " openings") + " in its sketch are not numbered: pick them by line" : ""));
+            }
+            var curve = outer[index];
             if (!curve.Straight)
                 throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "edge " + index.ToString(CultureInfo.InvariantCulture) + " of the floor's boundary is curved; slab_edge.create takes straight edges only");
             var over = floor.TopEdges.Where(top => Over(top, curve.Start, curve.End)).ToArray();
@@ -76,10 +95,32 @@ public static class CommandRulesSlabEdge
         var end = new PlanPoint(last.X.Millimetres, last.Y.Millimetres);
         var picked = floor.TopEdges.Where(top => Over(top, start, end)).ToArray();
         if (picked.Length == 0)
-            throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".line", "no straight top edge of the floor runs from " + F(start) + " to " + F(end) + " in plan (within 1 mm, either way); top edges: " + List(floor));
+            throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".line", "no straight top edge of the floor runs from " + F(start) + " to " + F(end) + " in plan (each end within 1 mm, either way); top edges: " + List(floor));
         var chosen = Highest(picked);
-        var sketch = Enumerable.Range(0, floor.Sketch.Count).Where(i => floor.Sketch[i].Straight && Over(chosen, floor.Sketch[i].Start, floor.Sketch[i].End)).Cast<int?>().FirstOrDefault();
+        // The index it has, counted as an index request counts it: the outer boundary of the floor's one sketch only.
+        var boundary = (floor.Sketches == 1 ? Outer(floor.Sketch, out _) : null) ?? Array.Empty<SlabEdgeSketchCurve>();
+        var sketch = Enumerable.Range(0, boundary.Count).Where(i => boundary[i].Straight && Over(chosen, boundary[i].Start, boundary[i].End)).Cast<int?>().FirstOrDefault();
         return new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
+    }
+
+    // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends and the
+    // points along its curved edges) lies inside no other loop's box; the others, an island in an L's notch included,
+    // count as openings. Null when there is not exactly one such loop (two separate outlines, or two loops of one box);
+    // outlines: how many such loops there are.
+    public static IReadOnlyList<SlabEdgeSketchCurve>? Outer(IReadOnlyList<SlabEdgeSketchCurve> sketch, out int outlines)
+    {
+        var loops = sketch.GroupBy(curve => curve.Loop).Select(group => group.ToArray()).ToArray();
+        static (double MinX, double MinY, double MaxX, double MaxY) Box(SlabEdgeSketchCurve[] loop)
+        {
+            var points = loop.SelectMany(curve => new[] { curve.Start, curve.End }.Concat(curve.Through ?? Array.Empty<PlanPoint>())).ToArray();
+            return (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
+        }
+        var boxes = loops.Select(Box).ToArray();
+        static bool Inside((double MinX, double MinY, double MaxX, double MaxY) a, (double MinX, double MinY, double MaxX, double MaxY) b) =>
+            a.MinX >= b.MinX && a.MinY >= b.MinY && a.MaxX <= b.MaxX && a.MaxY <= b.MaxY;
+        var outermost = Enumerable.Range(0, loops.Length).Where(i => !Enumerable.Range(0, loops.Length).Any(j => j != i && Inside(boxes[i], boxes[j]))).ToArray();
+        outlines = outermost.Length;
+        return outermost.Length == 1 ? loops[outermost[0]] : null;
     }
 
     // Two top faces can share a plan segment only on a stepped floor: the upper one is the edge a slab edge would follow.

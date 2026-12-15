@@ -1026,11 +1026,11 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                     $p = @($item.line)
                     for ($k = 0; $k -lt $n; $k++) {
                         $s0 = $outline[$k]; $e0 = $outline[($k + 1) % $n]
-                        $near = { param($u, $v) [Math]::Abs([double]$u[0] - [double]$v[0]) -le 1 -and [Math]::Abs([double]$u[1] - [double]$v[1]) -le 1 }
+                        $near = { param($u, $v) [Math]::Sqrt([Math]::Pow([double]$u[0] - [double]$v[0], 2) + [Math]::Pow([double]$u[1] - [double]$v[1], 2)) -le 1 }
                         if (((& $near $p[0] $s0) -and (& $near $p[1] $e0)) -or ((& $near $p[0] $e0) -and (& $near $p[1] $s0))) { $found = $k; break }
                     }
                     if ($null -eq $found) {
-                        if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.line" "no straight top edge of the floor runs from ($($p[0][0]), $($p[0][1])) to ($($p[1][0]), $($p[1][1])) in plan (within 1 mm, either way)") }
+                        if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.line" "no straight top edge of the floor runs from ($($p[0][0]), $($p[0][1])) to ($($p[1][0]), $($p[1][1])) in plan (each end within 1 mm, either way)") }
                         $read.Add([ordered]@{ floor_unique_id = $uid; index = $null; start = @([double]$p[0][0], [double]$p[0][1], $z); end = @([double]$p[1][0], [double]$p[1][1], $z) })
                         if (!$floors.Contains($uid)) { $floors.Add($uid) }
                         continue

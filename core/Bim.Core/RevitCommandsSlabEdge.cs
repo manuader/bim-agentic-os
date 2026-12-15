@@ -7,8 +7,9 @@ namespace Bim.Core;
 // receipts as the earlier catalogue parts. Vendor-free like every RevitCommands*.cs file; the add-in executor
 // (CommandsExecutorSlabEdge.cs) consumes these types and finds the edges on the floors.
 
-// One floor top edge: Index of the floor's sketch boundary curve it lies over (0 is the first edge of the boundary as
-// floor.create was given it), or Start and End, its two ends in plan. Exactly one of the two forms is set.
+// One floor top edge: Index of the floor's outer boundary curve it lies over (0 is the first edge of the boundary as
+// floor.create was given it; openings in the sketch are not numbered), or Start and End, its two ends in plan, each
+// within 1 mm (a distance) of the edge's ends. Exactly one of the two forms is set.
 public sealed record SlabEdgeRef(string FloorUid, int? Index, Point2? Start, Point2? End);
 // Offsets: Vertical and Horizontal Profile Offset in millimetres; null leaves the value Revit gives.
 public sealed record SlabEdgeCreateArgs(string Type, IReadOnlyList<SlabEdgeRef> Edges, Length? VerticalOffset, Length? HorizontalOffset) : RevitCommandArgs;
@@ -61,9 +62,9 @@ public static partial class RevitCommandCatalogue
     {
         static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
         const string Offset = """{"type":"number","description":"@D@ in millimetres; may be negative, at most 9144000 either way; omit to keep the value Revit gives (0)"}""";
-        var byIndex = Fill("""{"type":"object","description":"A top edge by its place in the floor's boundary","properties":{"floor_uid":@0@,"index":{"type":"integer","description":"0-based index of the edge in the floor's sketch boundary, in the order floor.create was given it (edge i runs from vertex i to vertex i + 1), 0 to @1@"}},"required":["floor_uid","index"],"additionalProperties":false}""",
+        var byIndex = Fill("""{"type":"object","description":"A top edge by its place in the floor's boundary","properties":{"floor_uid":@0@,"index":{"type":"integer","description":"0-based index of the edge in the floor's outer boundary, in the order floor.create was given it (edge i runs from vertex i to vertex i + 1), 0 to @1@; edges of openings in the floor's sketch are not numbered: pick them by line"}},"required":["floor_uid","index"],"additionalProperties":false}""",
             UniqueIdSchema, Count(RevitSlabEdgeRules.MaxIndex));
-        var byLine = Fill("""{"type":"object","description":"A straight top edge picked by its two ends in plan, in either order, each within 1 mm","properties":{"floor_uid":@0@,"line":{"type":"array","description":"[[x, y], [x, y]] in millimetres, at least 1.2 mm apart","items":@1@,"minItems":2,"maxItems":2}},"required":["floor_uid","line"],"additionalProperties":false}""",
+        var byLine = Fill("""{"type":"object","description":"A straight top edge picked by its two ends in plan, in either order, each end within 1 mm of the edge's end (a distance in plan)","properties":{"floor_uid":@0@,"line":{"type":"array","description":"[[x, y], [x, y]] in millimetres, at least 1.2 mm apart","items":@1@,"minItems":2,"maxItems":2}},"required":["floor_uid","line"],"additionalProperties":false}""",
             UniqueIdSchema, Point);
         var schema = Fill("""{"type":"object","properties":{"type":@0@,"edges":{"type":"array","description":"The floor top edges the slab edge runs along, 1 to @3@, each named once; straight edges only","items":{"oneOf":[@1@,@2@]},"minItems":1,"maxItems":@3@},"vertical_offset_mm":@4@,"horizontal_offset_mm":@5@},"required":["type","edges"],"additionalProperties":false}""",
             Reference("Slab edge type: Family: Type, type name or UniqueId from revit_query_family_symbols with category slab_edge"), byIndex, byLine, Count(RevitSlabEdgeRules.MaxEdges),

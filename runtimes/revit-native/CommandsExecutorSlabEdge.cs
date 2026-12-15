@@ -13,6 +13,7 @@ namespace Bim.Revit;
 //   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
 //   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
 //   Element.GetDependentElements(ElementClassFilter(Sketch)) and (ElementCategoryFilter(OST_EdgeSlab)), Sketch.Profile,
+//   Curve.Tessellate() (points along a curved sketch edge, so the outer loop is found by its true plan extent),
 //   FilteredElementCollector.WherePasses(ElementCategoryFilter(OST_EdgeSlab)).WhereElementIsElementType() (slab edge types)
 // Unverified in Revit (owner session required): that the edges of the floor's solid whose face is one of GetTopFaces
 //   carry the references NewSlabEdge takes; that the floor's sketch keeps the order floor.create gave its boundary; that
@@ -29,17 +30,23 @@ internal static partial class CommandExecutor
     static string QuerySlabEdgeTypes(Document d) =>
         CommandReadback.SymbolsJson(RevitFamilyRules.SlabEdge, SlabEdgeTypes(d).Select(type => new SymbolRow(type.FamilyName, type.Name, type.UniqueId, true, false)));
 
-    // The floor's own sketch boundary, every loop in order; empty when it owns no single sketch.
-    static SlabEdgeSketchCurve[] FloorSketch(Floor floor)
+    // The floor's own sketch boundary, every loop in order with its loop number, and how many sketches the floor owns;
+    // the curves are empty unless it owns exactly one (CommandRulesSlabEdge.Pick then refuses an index).
+    static (SlabEdgeSketchCurve[] Curves, int Sketches) FloorSketch(Floor floor)
     {
         var sketches = floor.GetDependentElements(new ElementClassFilter(typeof(Sketch)))
             .Select(id => floor.Document.GetElement(id)).OfType<Sketch>().Where(sketch => sketch.OwnerId == floor.Id).ToArray();
-        if (sketches.Length != 1) return Array.Empty<SlabEdgeSketchCurve>();
+        if (sketches.Length != 1) return (Array.Empty<SlabEdgeSketchCurve>(), sketches.Length);
         var curves = new List<SlabEdgeSketchCurve>();
+        var number = 0;
         foreach (CurveArray loop in sketches[0].Profile)
+        {
             foreach (Curve curve in loop)
-                curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1))));
-        return curves.ToArray();
+                curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
+                    curve is Line ? null : curve.Tessellate().Select(Plan).ToArray()));
+            number++;
+        }
+        return (curves.ToArray(), 1);
     }
 
     // The straight edges of the floor's top faces with their references; Key indexes the returned references.
@@ -78,20 +85,21 @@ internal static partial class CommandExecutor
 
         var resolved = new List<ResolvedSlabEdge>();
         var references = new ReferenceArray();
-                for (var i = 0; i < args.Edges.Count; i++)
+        for (var i = 0; i < args.Edges.Count; i++)
         {
             var field = "args.edges[" + i + "]";
             var element = d.GetElement(args.Edges[i].FloorUid) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field + ".floor_uid", "no element with UniqueId " + args.Edges[i].FloorUid);
             var floor = element as Floor;
             var facts = floor is null
-                ? new SlabEdgeFloorFacts(element.UniqueId, element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : ""), Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>())
+                ? new SlabEdgeFloorFacts(element.UniqueId, element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : ""), Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>(), 0)
                 : null;
             Reference[] edgeReferences = Array.Empty<Reference>();
             if (floor is not null)
             {
                 var (edges, found) = FloorTopEdges(d, floor);
                 edgeReferences = found;
-                facts = new SlabEdgeFloorFacts(floor.UniqueId, null, FloorSketch(floor), edges);
+                var (sketch, sketches) = FloorSketch(floor);
+                facts = new SlabEdgeFloorFacts(floor.UniqueId, null, sketch, edges, sketches);
             }
             var edge = CommandRulesSlabEdge.Pick(facts!, args.Edges[i], field);
             resolved.Add(edge);

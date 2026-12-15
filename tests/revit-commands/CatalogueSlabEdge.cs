@@ -89,6 +89,9 @@ static class CatalogueSlabEdgeChecks
         Check(problem is null && spec is not null && !spec.ArgsSchemaJson.Contains('@'), "slab_edge.create args schema uses only enforced keywords", problem ?? "");
         Check(spec is not null && spec.ArgsSchemaJson.Contains("category slab_edge", StringComparison.Ordinal) && spec.ArgsSchemaJson.Contains("edge i runs from vertex i to vertex i + 1", StringComparison.Ordinal),
             "slab_edge.create says where its types come from and what an edge index counts");
+        Check(spec is not null && spec.ArgsSchemaJson.Contains("index of the edge in the floor's outer boundary", StringComparison.Ordinal) && spec.ArgsSchemaJson.Contains("edges of openings in the floor's sketch are not numbered: pick them by line", StringComparison.Ordinal)
+            && spec.ArgsSchemaJson.Contains("each end within 1 mm of the edge's end (a distance in plan)", StringComparison.Ordinal),
+            "slab_edge.create says an index counts the outer boundary only and that the 1 mm is a distance from each end (P9-22)", spec?.ArgsSchemaJson ?? "");
         var all = RevitCommandCatalogue.All.ToList();
         var calloutAt = all.FindIndex(candidate => candidate.Name == "view.create_callout");
         Check(calloutAt >= 0 && all.Skip(calloutAt + 1).SequenceEqual(RevitCommandCatalogue.SlabEdges.Concat(RevitCommandCatalogue.Arrays).Concat(RevitCommandCatalogue.Railings).Concat(RevitCommandCatalogue.Batch)), "All lists slab_edge.create after the callout commands (P9-18), then element.array (P9-21) and railing.create (P9-20), before command.batch");
@@ -177,7 +180,7 @@ static class CatalogueSlabEdgeChecks
     }
 
     static PlanPoint P(double x, double y) => new(x, y);
-    static SlabEdgeSketchCurve S(double x0, double y0, double x1, double y1, bool straight = true) => new(straight, P(x0, y0), P(x1, y1));
+    static SlabEdgeSketchCurve S(double x0, double y0, double x1, double y1, bool straight = true, int loop = 0) => new(straight, P(x0, y0), P(x1, y1), loop);
     static SlabEdgeTopEdge T(int key, double x0, double y0, double x1, double y1, double z = 3000) => new(key, new Vec3(x0, y0, z), new Vec3(x1, y1, z));
     static SlabEdgeRef I(int index, string floor = FloorUid) => new(floor, index, null, null);
     static SlabEdgeRef L(double x0, double y0, double x1, double y1, string floor = FloorUid) =>
@@ -186,7 +189,7 @@ static class CatalogueSlabEdgeChecks
     // A 4000 x 3000 floor whose top face is at 3000; Revit's top edges run the other way round and start elsewhere.
     static SlabEdgeFloorFacts Bay() => new(FloorUid, null,
         new[] { S(0, 0, 4000, 0), S(4000, 0, 4000, 3000), S(4000, 3000, 0, 3000), S(0, 3000, 0, 0) },
-        new[] { T(0, 0, 3000, 4000, 3000), T(1, 0, 0, 0, 3000), T(2, 4000, 0, 0, 0), T(3, 4000, 3000, 4000, 0) });
+        new[] { T(0, 0, 3000, 4000, 3000), T(1, 0, 0, 0, 3000), T(2, 4000, 0, 0, 0), T(3, 4000, 3000, 4000, 0) }, 1);
 
     static void Edges()
     {
@@ -205,18 +208,128 @@ static class CatalogueSlabEdgeChecks
         Refuses("a curved boundary edge", () => CommandRulesSlabEdge.Pick(curved, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "curved");
         var cut = bay with { TopEdges = bay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000, 0, 1000, 0)).ToArray() };
         Refuses("a boundary edge no top edge follows", () => CommandRulesSlabEdge.Pick(cut, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "no straight top edge of the floor lies over edge 0");
-        Refuses("an element that is not a floor", () => CommandRulesSlabEdge.Pick(new SlabEdgeFloorFacts(WallUid, "Wall (Walls)", Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>()), I(0, WallUid), "args.edges[0]"),
+        Refuses("an element that is not a floor", () => CommandRulesSlabEdge.Pick(new SlabEdgeFloorFacts(WallUid, "Wall (Walls)", Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>(), 0), I(0, WallUid), "args.edges[0]"),
             RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].floor_uid", "Wall (Walls), not a floor");
         var stepped = bay with { TopEdges = bay.TopEdges.Append(T(4, 0, 0, 4000, 0, 3300)).ToArray() };
         Check(CommandRulesSlabEdge.Pick(stepped, I(0), "args.edges[0]") is { Edge.Key: 4 }, "of two top edges over one boundary edge the higher one is taken");
         var bare = bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>() };
         Check(CommandRulesSlabEdge.Pick(bare, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "a picked line needs no sketch; its index is then unknown");
 
+        Tolerance(bay);
+        Holes(bay);
+        Sketches(bay);
+        Arcs();
+        Outlines(bay);
+
         var picked = new[] { first, CommandRulesSlabEdge.Pick(bay, L(4000, 3000, 0, 3000), "args.edges[1]"), CommandRulesSlabEdge.Pick(bay, L(4000, 0, 0, 0), "args.edges[2]") };
         Refuses("an index and a line naming the same edge", () => CommandRulesSlabEdge.CheckDistinct(picked), RevitCommandCodes.ArgsInvalid, "args.edges[2]", "args.edges[0]");
         var other = CommandRulesSlabEdge.Pick(bay with { UniqueId = OtherFloorUid }, I(0, OtherFloorUid), "args.edges[1]");
         CommandRulesSlabEdge.CheckDistinct(new[] { first, other });
         Check(CommandRulesSlabEdge.Floors(new[] { first, picked[1], other }).SequenceEqual(new[] { FloorUid, OtherFloorUid }), "the same edge key on two floors is two edges; the floors are listed once each, in request order");
+    }
+
+    // P9-22: the 1 mm the schema states is a distance from each end in plan, not 1 mm along x and 1 mm along y.
+    static void Tolerance(SlabEdgeFloorFacts bay)
+    {
+        Refuses("a picked line whose ends are each 0.9 mm off in x and y (1.27 mm away)", () => CommandRulesSlabEdge.Pick(bay, L(4000.9, 3000.9, 3999.1, -0.9), "args.edges[0]"),
+            RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].line", "no straight top edge of the floor runs from (4000.9, 3000.9) to (3999.1, -0.9) in plan (each end within 1 mm, either way)");
+        Refuses("the same line reversed is refused too", () => CommandRulesSlabEdge.Pick(bay, L(3999.1, -0.9, 4000.9, 3000.9), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].line");
+        Refuses("one end 1.27 mm away and the other exact", () => CommandRulesSlabEdge.Pick(bay, L(4000, 3000, 4000.9, 0.9), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].line");
+        Check(CommandRulesSlabEdge.Pick(bay, L(4000.7, 3000.7, 3999.3, -0.7), "args.edges[0]") is { SketchIndex: 1, Edge.Key: 3 }, "ends each 0.7 mm off in x and y (0.99 mm away) pick the edge");
+        Check(CommandRulesSlabEdge.Pick(bay, L(4000.999, 3000, 4000, -0.999), "args.edges[0]") is { SketchIndex: 1 }, "ends 0.999 mm away along one axis pick the edge");
+        var shifted = bay with { TopEdges = bay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000.9, 0.9, 0.9, 0.9)).ToArray() };
+        Refuses("an index whose top edge is 0.9 mm off in x and y at both ends", () => CommandRulesSlabEdge.Pick(shifted, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "no straight top edge of the floor lies over edge 0");
+        var near = bay with { TopEdges = bay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000.7, 0.7, 0.7, 0.7)).ToArray() };
+        Check(CommandRulesSlabEdge.Pick(near, I(0), "args.edges[0]") is { SketchIndex: 0, Edge.Key: 2 }, "an index whose top edge is 0.99 mm from the boundary edge's ends finds it");
+    }
+
+    // P9-22: an index counts the outer boundary only, whatever order Revit lists the sketch's loops in; an opening drawn
+    // in the floor's sketch is reached by line.
+    static void Holes(SlabEdgeFloorFacts bay)
+    {
+        var hole = new[] { S(1000, 1000, 1000, 2000, loop: 0), S(1000, 2000, 2000, 2000, loop: 0), S(2000, 2000, 2000, 1000, loop: 0), S(2000, 1000, 1000, 1000, loop: 0) };
+        var holed = bay with
+        {
+            Sketch = hole.Concat(bay.Sketch.Select(curve => curve with { Loop = 1 })).ToArray(),
+            TopEdges = bay.TopEdges.Concat(new[] { T(4, 1000, 2000, 1000, 1000), T(5, 2000, 2000, 1000, 2000), T(6, 2000, 1000, 2000, 2000), T(7, 1000, 1000, 2000, 1000) }).ToArray(),
+        };
+        Check(CommandRulesSlabEdge.Pick(holed, I(0), "args.edges[0]") is { SketchIndex: 0, Edge.Key: 2 }, "on a floor with a hole listed first, index 0 is still the first edge of the outer boundary");
+        Check(CommandRulesSlabEdge.Pick(holed, I(3), "args.edges[0]") is { SketchIndex: 3, Edge.Key: 1 }, "on a floor with a hole the last index is the outer boundary's closing edge");
+        Refuses("an index into the hole", () => CommandRulesSlabEdge.Pick(holed, I(4), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index",
+            "the floor's outer boundary has 4 edges (index 0 to 3); the 4 edges of the 1 opening in its sketch are not numbered: pick them by line");
+        Refuses("an index past the outer boundary and the hole", () => CommandRulesSlabEdge.Pick(holed, I(9), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "pick them by line");
+        var inHole = CommandRulesSlabEdge.Pick(holed, L(1000, 1000, 2000, 1000), "args.edges[0]");
+        Check(inHole is { SketchIndex: null, Edge.Key: 7 }, "a hole edge picked by line is found, with no index (an index counts the outer boundary only)", inHole.ToString());
+        Check(CommandRulesSlabEdge.Pick(holed, L(4000, 0, 4000, 3000), "args.edges[0]") is { SketchIndex: 1, Edge.Key: 3 }, "an outer edge picked by line on a floor with a hole gets its outer boundary index");
+        var twoHoles = holed with { Sketch = holed.Sketch.Concat(new[] { S(3000, 500, 3500, 500, loop: 2), S(3500, 500, 3500, 900, loop: 2), S(3500, 900, 3000, 500, loop: 2) }).ToArray() };
+        Refuses("an index into one of two holes", () => CommandRulesSlabEdge.Pick(twoHoles, I(5), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "the 7 edges of the 2 openings in its sketch are not numbered");
+        var apart = bay with { Sketch = bay.Sketch.Concat(new[] { S(6000, 0, 8000, 0, loop: 1), S(8000, 0, 8000, 2000, loop: 1), S(8000, 2000, 6000, 0, loop: 1) }).ToArray() };
+        var refused = Thrown(() => CommandRulesSlabEdge.Pick(apart, I(0), "args.edges[0]"));
+        Check(refused is { Code: RevitSlabEdgeCodes.EdgeNotFloorTopEdge, Field: "args.edges[0].index" } && (refused.Detail ?? "").Contains("2 separate outlines", StringComparison.Ordinal) && (refused.Detail ?? "").Contains("pick the edge by line", StringComparison.Ordinal),
+            "a floor sketch of two separate outlines has no single outer boundary to number: an index is refused, saying to pick by line", refused is null ? "accepted" : refused.Code + " at " + refused.Field + " (" + refused.Detail + ")");
+        Check(CommandRulesSlabEdge.Pick(apart, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "on a floor of two outlines a picked line has no index");
+    }
+
+    // P9-22: a floor that does not own exactly one sketch has no boundary to number; the refusal prints no range.
+    // P9-22 review: an arc's box is not the box of its ends. A round floor (R 2000, two arcs ending at 45 and 225 degrees)
+    // around a diamond hole wider than the arcs' ends: the outer loop is the round one, from the points along the arcs.
+    static SlabEdgeSketchCurve Arc(double x0, double y0, double x1, double y1, int loop, params (double X, double Y)[] through) =>
+        new(false, P(x0, y0), P(x1, y1), loop, through.Select(point => P(point.X, point.Y)).ToArray());
+    static SlabEdgeFloorFacts Round(params SlabEdgeSketchCurve[] hole) => new(FloorUid, null,
+        hole.Concat(new[]
+        {
+            Arc(1414.2, 1414.2, -1414.2, -1414.2, 1, (0, 2000), (-1414.2, 1414.2), (-2000, 0)),
+            Arc(-1414.2, -1414.2, 1414.2, 1414.2, 1, (0, -2000), (1414.2, -1414.2), (2000, 0)),
+        }).ToArray(),
+        hole.Select((curve, i) => T(10 + i, curve.Start.X, curve.Start.Y, curve.End.X, curve.End.Y)).ToArray(), 1);
+
+    static void Arcs()
+    {
+        var round = Round(S(1440, 0, 0, 1440), S(0, 1440, -1440, 0), S(-1440, 0, 0, -1440), S(0, -1440, 1440, 0));
+        var outer = CommandRulesSlabEdge.Outer(round.Sketch, out var outlines);
+        Check(outer is { Count: 2 } && outer.All(curve => curve.Loop == 1) && outlines == 1, "the round loop around a diamond hole wider than the arcs' ends is the outer boundary", "outlines " + outlines + ", outer loop " + (outer is null ? "none" : outer[0].Loop.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Refuses("index 0 on a round floor with a diamond hole is its curved edge, never a hole edge", () => CommandRulesSlabEdge.Pick(round, I(0), "args.edges[0]"),
+            RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "edge 0 of the floor's boundary is curved");
+        Refuses("index 2 on the round floor is past its 2 edges; the hole's 4 are not numbered", () => CommandRulesSlabEdge.Pick(round, I(2), "args.edges[0]"),
+            RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "the floor's outer boundary has 2 edges (index 0 to 1); the 4 edges of the 1 opening in its sketch are not numbered: pick them by line");
+        var holeEdge = CommandRulesSlabEdge.Pick(round, L(1440, 0, 0, 1440), "args.edges[0]");
+        Check(holeEdge is { SketchIndex: null, Edge.Key: 10 }, "a hole edge of the round floor picked by line has no index", holeEdge.ToString());
+        // A hole wide in x and low in y: by the arcs' ends alone neither box holds the other (two outlines).
+        var wide = Round(S(1440, 0, 0, 1000), S(0, 1000, -1440, 0), S(-1440, 0, 0, -1000), S(0, -1000, 1440, 0));
+        Refuses("a round floor whose arcs bulge around a wide hole is one outline, not two", () => CommandRulesSlabEdge.Pick(wide, I(1), "args.edges[0]"),
+            RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "edge 1 of the floor's boundary is curved");
+    }
+
+    // An outline whose box lies inside another's counts as an opening, even a separate region in an L's notch; two
+    // loops with the same box leave no one outer boundary.
+    static void Outlines(SlabEdgeFloorFacts bay)
+    {
+        var ell = bay with
+        {
+            Sketch = new[] { S(0, 0, 4000, 0), S(4000, 0, 4000, 1000), S(4000, 1000, 1000, 1000), S(1000, 1000, 1000, 3000), S(1000, 3000, 0, 3000), S(0, 3000, 0, 0) }
+                .Concat(new[] { S(3000, 2000, 3500, 2000, loop: 1), S(3500, 2000, 3500, 2500, loop: 1), S(3500, 2500, 3000, 2500, loop: 1), S(3000, 2500, 3000, 2000, loop: 1) }).ToArray(),
+            TopEdges = new[] { T(0, 0, 0, 4000, 0) },
+        };
+        Check(CommandRulesSlabEdge.Pick(ell, I(0), "args.edges[0]") is { SketchIndex: 0, Edge.Key: 0 }, "an L floor with a separate square in its notch numbers the L");
+        Refuses("the square in the L's notch counts as an opening", () => CommandRulesSlabEdge.Pick(ell, I(6), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index",
+            "the floor's outer boundary has 6 edges (index 0 to 5); the 4 edges of the 1 opening in its sketch are not numbered: pick them by line");
+        var twin = bay with { Sketch = bay.Sketch.Concat(new[] { S(2000, 0, 4000, 1500, loop: 1), S(4000, 1500, 2000, 3000, loop: 1), S(2000, 3000, 0, 1500, loop: 1), S(0, 1500, 2000, 0, loop: 1) }).ToArray() };
+        Refuses("two loops with the same box leave no one outer boundary", () => CommandRulesSlabEdge.Pick(twin, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index",
+            "the floor's sketch has no one outer boundary, so its edges are not numbered; pick the edge by line");
+    }
+
+    static void Sketches(SlabEdgeFloorFacts bay)
+    {
+        void NoRange(string name, SlabEdgeFloorFacts floor, string detail)
+        {
+            var error = Thrown(() => CommandRulesSlabEdge.Pick(floor, I(0), "args.edges[0]"));
+            Check(error is { Code: RevitSlabEdgeCodes.EdgeNotFloorTopEdge, Field: "args.edges[0].index" } && (error.Detail ?? "").Contains(detail, StringComparison.Ordinal) && !(error.Detail ?? "").Contains("-1", StringComparison.Ordinal) && !(error.Detail ?? "").Contains("index 0 to", StringComparison.Ordinal),
+                name, error is null ? "accepted" : error.Code + " at " + error.Field + " (" + error.Detail + ")");
+        }
+        NoRange("a floor that owns no sketch is refused without an index range", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Sketches = 0 }, "the floor owns no sketch, so its edges are not numbered; pick the edge by line");
+        NoRange("a floor that owns two sketches is refused without an index range", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Sketches = 2 }, "the floor owns 2 sketches, not one, so its edges are not numbered; pick the edge by line");
+        NoRange("a floor whose one sketch has no edges is refused without an index range", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>() }, "the floor's sketch has no edges; pick the edge by line");
+        Check(CommandRulesSlabEdge.Pick(bay with { Sketches = 2 }, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "a floor of two sketches: a picked line is found with no index");
     }
 
     static readonly ResolvedSlabEdge South = new(FloorUid, 0, T(2, 4000, 0, 0, 0));
