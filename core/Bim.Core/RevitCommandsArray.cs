@@ -55,6 +55,7 @@ public static class RevitArrayCodes
     // The write made more new elements than RevitArrayRules.MaxNewElements (the copies and the doors and windows Revit
     // copied with their walls; the member groups and the array element are not counted); everything is rolled back.
     public const string ArrayTooLarge = "array_too_large";
+    public const string ViewCannotHoldArray = "view_cannot_hold_array";
     public static IReadOnlyList<string> All { get; } = new[] { ElementNotArrayable, ArrayTooLarge };
 }
 

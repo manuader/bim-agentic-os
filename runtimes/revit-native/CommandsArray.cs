@@ -26,8 +26,16 @@ public sealed record ArrayMemberFacts(string UniqueId, IReadOnlyList<string> Ele
 // it reports, the member holding the originals and the copied members.
 public sealed record ArrayGroupFacts(string? ArrayUid, int? NumMembers, IReadOnlyList<ArrayMemberFacts> Originals, IReadOnlyList<ArrayMemberFacts> Copied);
 
+public sealed record ArrayArc(double CenterX, double CenterY, double RadiusMm, double[] Mid);
+public sealed record ArrayTargetFacts(TransformTargetFacts Transform, IReadOnlyList<string> InsertUids, ArrayArc? Arc = null, IReadOnlyList<double[]>? CurvePoints = null, bool FaceHosted = false);
+
 public static class CommandRulesArray
 {
+    public static void CheckTargets(IReadOnlyList<ArrayTargetFacts> facts, ArrayPattern pattern, bool grouped) => CheckTargets(facts.Select(fact => fact.Transform).ToArray(), pattern, grouped);
+    public static long PlannedNewElements(IReadOnlyList<ArrayTargetFacts> targets, int count) => RevitArrayRules.NewElements(targets.Count, count);
+    public static void CheckPlanned(IReadOnlyList<ArrayTargetFacts> targets, int count) { }
+    public static void CheckView(string? viewType, bool radial) { }
+
     public const double ToleranceMm = RevitArrayRules.ToleranceMm;
     public const double RotationToleranceRad = 1e-6;
 
