@@ -1,34 +1,187 @@
+using System.Globalization;
+using System.Text.Json;
 namespace Bim.Core;
 
 // railing.create (P9-20): one sketched railing (Revit's Railing: Sketch Path) of a railing type along an open or closed
-// path of lines and arcs in plan on a level, with a base offset and optionally hosted by a floor. Vendor-free like every
-// RevitCommands*.cs file; the add-in executor (CommandsExecutorRailing.cs) consumes these types. P9-20 red: signatures only.
+// path of lines and arcs in plan on a level, with a base offset and optionally hosted by a floor. Same envelope
+// (protocol_version 1), schema subset, unit rules, copies-only guard and operation_id receipts as the earlier catalogue
+// parts, which are unchanged. A command.batch step. Vendor-free like every RevitCommands*.cs file; the add-in executor
+// (CommandsExecutorRailing.cs) consumes these types. Railings Revit creates with a stair (stair.create) are not touched.
+//
+// The path: segments in order, each starting where the previous one ends (within 0.5 mm; it is then snapped onto that
+// end), closed when the last one ends where the first starts (within 0.5 mm, snapped too). Refused before the pipe: a
+// segment that does not start where the previous one ends (args_invalid, "not continuous"), a segment shorter than
+// 1.2 mm (curve_too_short), segments that cross, overlap, fold back or come within 1.2 mm of each other
+// (boundary_self_intersecting), and the arc rules of wall.create (arc_collinear, arc_sweep_invalid, arc_radius_invalid).
 
+// One path segment in plan, millimetres. Start is snapped to the previous segment's End.
 public abstract record RailingPathSegment(Point2 Start, Point2 End);
 public sealed record RailingPathLine(Point2 Start, Point2 End) : RailingPathSegment(Start, End);
+// Mid is the arc's own midpoint (half its sweep), whichever form the request used; Sweep is strictly between 0 and 360
+// degrees; CounterClockwise is the turn from Start to End seen from above.
 public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2 Center, Length Radius, Angle Sweep, bool CounterClockwise) : RailingPathSegment(Start, End);
+// Closed: the last segment ends where the first starts. BaseOffset: Revit's Base Offset (0 when not sent).
+// HostFloorUid: the floor asked to host the railing, else null (an unhosted railing).
 public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length BaseOffset, string? HostFloorUid) : RevitCommandArgs;
 
 public static class RevitRailingRules
 {
     public const string Command = "railing.create";
-    public const int MinSegments = 0;
-    public const int MaxSegments = 0;
-    public const double ConnectToleranceMm = 0;
-    public const double MinSegmentMm = 0;
-    public const double ToleranceMm = 0;
-    public static (IReadOnlyList<RailingPathSegment> Path, bool Closed) CheckPath(IReadOnlyList<RailingPathSegment> segments, string field) => (segments, false);
-    public static double LengthMm(RailingPathSegment segment) => 0;
+    public const int MinSegments = 1;
+    public const int MaxSegments = 100;
+    // A segment must start within this distance of the previous end (and a closed path's last end within it of the first
+    // start); it is then snapped onto that point.
+    public const double ConnectToleranceMm = RevitRoofExtrusionRules.ConnectToleranceMm;
+    // Revit's short-curve tolerance: every segment at least this long.
+    public const double MinSegmentMm = RevitCommandGeometry.MinSegmentMm;
+    // Every path curve is read back within this distance of the one asked for.
+    public const double ToleranceMm = 0.5;
+
+    static ProfileVertex Vertex(Point2 point) => new(point.X, point.Y);
+    static Point2 Plan(ProfileVertex vertex) => new(vertex.U, vertex.Z);
+
+    // The plan path as profile segments in (u, z) = (x, y): the extrusion roof's chain rules apply unchanged.
+    static RoofProfileSegment ToProfile(RailingPathSegment segment) => segment switch
+    {
+        RailingPathArc arc => new RoofProfileArc(Vertex(arc.Start), Vertex(arc.End), Vertex(arc.Mid), Vertex(arc.Center), arc.Radius, arc.Sweep, arc.CounterClockwise),
+        _ => new RoofProfileLine(Vertex(segment.Start), Vertex(segment.End)),
+    };
+
+    static RailingPathSegment ToPlan(RoofProfileSegment segment) => segment switch
+    {
+        RoofProfileArc arc => new RailingPathArc(Plan(arc.Start), Plan(arc.End), Plan(arc.Mid), Plan(arc.Center), arc.Radius, arc.Sweep, arc.CounterClockwise),
+        _ => new RailingPathLine(Plan(segment.Start), Plan(segment.End)),
+    };
+
+    // The path as Revit will be given it: continuous (each start snapped onto the previous end), closed when its last end
+    // returns to its first start (snapped too), and simple. field: "args.path".
+    public static (IReadOnlyList<RailingPathSegment> Path, bool Closed) CheckPath(IReadOnlyList<RailingPathSegment> segments, string field)
+    {
+        IReadOnlyList<RoofProfileSegment> profile;
+        try { profile = RevitRoofExtrusionRules.Connect(segments.Select(ToProfile).ToArray(), field); }
+        catch (RevitCommandException error) when (error.Code == RevitCommandCodes.ArgsInvalid)
+        {
+            throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, error.Field, "the path is not continuous: " + error.Detail);
+        }
+        var closed = false;
+        if (profile.Count >= 2)
+        {
+            var first = profile[0].Start;
+            var last = profile[^1];
+            var gap = RevitCommandGeometry.Distance(last.End.U.Millimetres, last.End.Z.Millimetres, first.U.Millimetres, first.Z.Millimetres);
+            if (gap <= ConnectToleranceMm)
+            {
+                closed = true;
+                if (last.End != first)
+                {
+                    var at = field + "[" + (profile.Count - 1).ToString(CultureInfo.InvariantCulture) + "]";
+                    RoofProfileSegment snapped;
+                    if (last is RoofProfileArc arc) snapped = RevitRoofExtrusionRules.Through(arc.Start, first, arc.Mid, at);
+                    else
+                    {
+                        RevitCommandGeometry.CheckLine(last.Start.U.Millimetres, last.Start.Z.Millimetres, first.U.Millimetres, first.Z.Millimetres, at);
+                        snapped = new RoofProfileLine(last.Start, first);
+                    }
+                    profile = profile.Take(profile.Count - 1).Append(snapped).ToArray();
+                }
+            }
+        }
+        RevitRoofExtrusionRules.CheckSimple(profile, field, closed, RevitCommandCodes.BoundarySelfIntersecting);
+        return (profile.Select(ToPlan).ToArray(), closed);
+    }
+
+    // Length of one segment in millimetres.
+    public static double LengthMm(RailingPathSegment segment) => segment is RailingPathArc arc
+        ? arc.Radius.Millimetres * arc.Sweep.Radians
+        : RevitCommandGeometry.Distance(segment.Start.X.Millimetres, segment.Start.Y.Millimetres, segment.End.X.Millimetres, segment.End.Y.Millimetres);
 }
 
+// Executor-produced: only Revit knows what kind of type a reference names and what an element is.
 public static class RevitRailingCodes
 {
-    public const string TypeNotRailing = "";
-    public const string HostNotFloor = "";
-    public static IReadOnlyList<string> All { get; } = Array.Empty<string>();
+    // The type reference names an element type that is not a railing type (a floor type, a wall type ...).
+    public const string TypeNotRailing = "type_not_railing";
+    // host_floor_uid names an element that is not a floor, or Revit refused the floor as the railing's host; nothing is created.
+    public const string HostNotFloor = "host_not_floor";
+    public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor };
 }
 
 public static partial class RevitCommandCatalogue
 {
-    public static IReadOnlyList<RevitCommandSpec> Railings { get; } = Array.Empty<RevitCommandSpec>();
+    // Built on first use, after every static field of every part exists (the v1 schema helpers are reused).
+    static readonly Lazy<IReadOnlyList<RevitCommandSpec>> RailingSpecs = new(BuildRailings);
+
+    public static IReadOnlyList<RevitCommandSpec> Railings => RailingSpecs.Value;
+
+    static IReadOnlyList<RevitCommandSpec> BuildRailings()
+    {
+        static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
+        var line = Fill("""{"type":"object","description":"Straight path segment from start to end, at least 1.2 mm long","properties":{"kind":{"type":"string","enum":["line"]},"start":@0@,"end":@0@},"required":["kind","start","end"],"additionalProperties":false}""", Point);
+        var arcThrough = Fill("""{"type":"object","description":"Arc path segment from start to end passing through a third point (not collinear)","properties":{"kind":{"type":"string","enum":["arc"]},"start":@0@,"end":@0@,"through":@0@},"required":["kind","start","end","through"],"additionalProperties":false}""", Point);
+        var arcCenter = Fill("""{"type":"object","description":"Arc path segment around a centre, counter-clockwise seen from above from start_angle_deg to end_angle_deg (0 degrees = +x, 90 = +y); sweep strictly between 0 and 360; it starts at the start angle","properties":{"kind":{"type":"string","enum":["arc"]},"center":@0@,"radius_mm":{"type":"number","description":"Radius in millimetres, greater than 0 and at most 9144000 (Revit limit)"},"start_angle_deg":{"type":"number","description":"Start angle in degrees"},"end_angle_deg":{"type":"number","description":"End angle in degrees, greater than start_angle_deg"}},"required":["kind","center","radius_mm","start_angle_deg","end_angle_deg"],"additionalProperties":false}""", Point);
+        var schema = Fill("""{"type":"object","properties":{"level":@0@,"type":@1@,"path":{"type":"array","description":"The railing's path in plan, in millimetres: @2@ to @3@ line or arc segments in order, each starting where the previous one ends (within 0.5 mm), so the path is continuous; it is closed when the last segment ends where the first starts (within 0.5 mm); every segment at least 1.2 mm long; segments must not cross, overlap or touch each other","items":{"oneOf":[@4@,@5@,@6@]},"minItems":@2@,"maxItems":@3@},"base_offset_mm":{"type":"number","description":"Base Offset: the railing's base above its level in millimetres; may be negative, at most 9144000 either way; default 0"},"host_floor_uid":@7@},"required":["level","type","path"],"additionalProperties":false}""",
+            Reference("Base level: name or UniqueId from revit_query_levels"), Reference("Railing type: Family: Type, type name or UniqueId from revit_query_family_symbols with category railing"),
+            Count(RevitRailingRules.MinSegments), Count(RevitRailingRules.MaxSegments), line, arcThrough, arcCenter,
+            UniqueIdSchema.Replace("Revit element UniqueId, as returned by a query", "Optional host: the UniqueId of a floor (from revit_query_elements with category floor) the railing is placed on; omit for a railing on its level", StringComparison.Ordinal));
+        return new[]
+        {
+            new RevitCommandSpec(RevitRailingRules.Command, true,
+                "Create one railing of a railing type along a sketched path in plan (Revit's Railing: Sketch Path): 1 to 100 line and arc segments in millimetres on a level, open or closed, with an optional base offset in millimetres and an optional host floor. "
+                + "The path must be continuous (each segment starting where the previous one ends), must not cross itself, and every segment must be at least 1.2 mm long; otherwise it is refused before Revit is touched. "
+                + "A type that is not a railing type or a host that is not a floor is refused. The level, the type, the path (every curve within 0.5 mm), the base offset and the host are read back. Railings Revit made with a stair are left as they are. Allowed only on enabled test copies.",
+                schema, BindRailing),
+        };
+    }
+
+    static RevitCommandArgs BindRailing(JsonElement args)
+    {
+        var segments = new List<RailingPathSegment>();
+        foreach (var segment in args.GetProperty("path").EnumerateArray())
+            segments.Add(BindRailingSegment(segment, "args.path[" + segments.Count.ToString(CultureInfo.InvariantCulture) + "]"));
+        var (path, closed) = RevitRailingRules.CheckPath(segments, "args.path");
+        var baseOffset = OptionalOffset(args, "base_offset_mm");
+        var host = args.TryGetProperty("host_floor_uid", out var hostElement) ? hostElement.GetString() : null;
+        return new RailingCreateArgs(args.GetProperty("level").GetString()!, args.GetProperty("type").GetString()!, path, closed, baseOffset, host);
+    }
+
+    // A plan point of the path within Revit's 30000 ft limit.
+    static (double X, double Y) RailingPoint(JsonElement parent, string name, string field)
+    {
+        var (x, y) = Coordinates(parent, name, field);
+        if (Math.Abs(x) > RevitCommandGeometry.MaxRevitLengthMm) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field + "[0]", "x beyond 9144000 mm (Revit's 30000 ft limit)");
+        if (Math.Abs(y) > RevitCommandGeometry.MaxRevitLengthMm) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field + "[1]", "y beyond 9144000 mm (Revit's 30000 ft limit)");
+        return (x, y);
+    }
+
+    static RailingPathArc PlanArc(RoofProfileArc arc) => new(new Point2(arc.Start.U, arc.Start.Z), new Point2(arc.End.U, arc.End.Z), new Point2(arc.Mid.U, arc.Mid.Z), new Point2(arc.Center.U, arc.Center.Z), arc.Radius, arc.Sweep, arc.CounterClockwise);
+
+    static RailingPathSegment BindRailingSegment(JsonElement segment, string field)
+    {
+        if (segment.GetProperty("kind").GetString() == "line")
+        {
+            var start = RailingPoint(segment, "start", field + ".start");
+            var end = RailingPoint(segment, "end", field + ".end");
+            RevitCommandGeometry.CheckLine(start.X, start.Y, end.X, end.Y, field);
+            return new RailingPathLine(ToPoint(start), ToPoint(end));
+        }
+        if (segment.TryGetProperty("through", out _))
+        {
+            var start = RailingPoint(segment, "start", field + ".start");
+            var end = RailingPoint(segment, "end", field + ".end");
+            var through = RailingPoint(segment, "through", field + ".through");
+            return PlanArc(RevitRoofExtrusionRules.Through(Vertex(start.X, start.Y), Vertex(end.X, end.Y), Vertex(through.X, through.Y), field));
+        }
+        var center = RailingPoint(segment, "center", field + ".center");
+        var radius = Number(segment.GetProperty("radius_mm"));
+        var startAngle = Number(segment.GetProperty("start_angle_deg"));
+        var endAngle = Number(segment.GetProperty("end_angle_deg"));
+        RevitCommandGeometry.CheckArcCenter(center.X, center.Y, radius, startAngle, endAngle, field);
+        double a0 = startAngle * Math.PI / 180, a1 = endAngle * Math.PI / 180;
+        double sx = center.X + radius * Math.Cos(a0), sy = center.Y + radius * Math.Sin(a0);
+        var sweep = Angle.FromRadians(a1 - a0);
+        var centred = new RoofProfileArc(Vertex(sx, sy), Vertex(center.X + radius * Math.Cos(a1), center.Y + radius * Math.Sin(a1)),
+            RevitRoofExtrusionRules.ArcMid(center.X, center.Y, radius, sx, sy, sweep.Radians, true), Vertex(center.X, center.Y), Length.FromMillimetres(radius), sweep, true);
+        RevitRoofExtrusionRules.CheckExtent(centred, field);
+        return PlanArc(centred);
+    }
 }

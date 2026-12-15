@@ -464,11 +464,16 @@
       "id": "arch.railing.sketch",
       "area": "architecture",
       "revit_function": "Railing: Sketch Path / Place on Host",
-      "commands": [],
-      "state": "unsupported",
+      "commands": [
+        "railing.create"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": [],
-      "notes": "Railings created by stair.create with the stair are read back only; no standalone railing command."
+      "evidence": [
+        "tests/revit-commands/CatalogueRailing.cs",
+        "runtimes/revit-native/CommandsExecutorRailing.cs"
+      ],
+      "notes": "P9-20: one sketched railing of a railing type along an open or closed path of 1 to 100 lines and arcs on a level, with a base offset and an optional host floor; a path that is not continuous (args_invalid), crosses itself (boundary_self_intersecting) or has a segment under 1.2 mm (curve_too_short) is refused before Revit; a non-railing type (type_not_railing) or a host that is not a floor (host_not_floor) is refused by the add-in; level, type, every path curve within 0.5 mm, base offset and host read back. Contract, refusals and readback unit-tested, executor compiled only; no Place on Host of stairs or ramps, no railing type editing, no top rail or baluster settings. Railings created by stair.create with the stair stay as they are (read back only). Not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
       "id": "arch.ramp.create",

@@ -158,26 +158,47 @@ public static class RevitRoofExtrusionRules
     // may only meet at their shared end (no overlap, no second crossing, neither far end within 1.2 mm of the other, no
     // cusp: the next segment may not leave the joint within 1 degree of the way the previous one came in).
     // A refusal is args_invalid at args.profile[j], j the later of the two segments.
-    public static void CheckSimple(IReadOnlyList<RoofProfileSegment> profile, string field)
+    public static void CheckSimple(IReadOnlyList<RoofProfileSegment> profile, string field) => CheckSimple(profile, field, false, RevitCommandCodes.ArgsInvalid, "profile");
+
+    // P9-20 (railing paths): closed also makes the last segment and the first neighbours, meeting where the first starts
+    // (the last segment must already end exactly there); code is the refusal code; what names the chain in the detail.
+    public static void CheckSimple(IReadOnlyList<RoofProfileSegment> profile, string field, bool closed, string code, string what = "path")
     {
         var segments = profile.Select(Of).ToArray();
-        for (var j = 1; j < segments.Length; j++)
+        var n = segments.Length;
+        for (var j = 1; j < n; j++)
         {
             for (var i = 0; i < j; i++)
             {
                 var a = segments[i];
                 var b = segments[j];
+                var next = j == i + 1;
+                var wrap = closed && i == 0 && j == n - 1;
                 bool bad;
-                if (j == i + 1)
+                if (next && wrap)
+                {
+                    // Two segments closing on each other: they meet at both ends and nowhere else.
+                    double px = a.Ex, pz = a.Ez, qx = a.Sx, qz = a.Sz;
+                    bad = Cusp(a, b) || Cusp(b, a)
+                        || Intersections(a, b).Any(p => Distance(p.X, p.Z, px, pz) > RevitCommandGeometry.MinSegmentMm && Distance(p.X, p.Z, qx, qz) > RevitCommandGeometry.MinSegmentMm);
+                }
+                else if (next)
                 {
                     double jx = a.Ex, jz = a.Ez;
                     bad = Cusp(a, b) || !(PointDistance(b, a.Sx, a.Sz) >= RevitCommandGeometry.MinSegmentMm) || !(PointDistance(a, b.Ex, b.Ez) >= RevitCommandGeometry.MinSegmentMm)
                         || Intersections(a, b).Any(p => Distance(p.X, p.Z, jx, jz) > RevitCommandGeometry.MinSegmentMm);
                 }
+                else if (wrap)
+                {
+                    // The last segment b ends where the first one a starts.
+                    double jx = a.Sx, jz = a.Sz;
+                    bad = Cusp(b, a) || !(PointDistance(b, a.Ex, a.Ez) >= RevitCommandGeometry.MinSegmentMm) || !(PointDistance(a, b.Sx, b.Sz) >= RevitCommandGeometry.MinSegmentMm)
+                        || Intersections(a, b).Any(p => Distance(p.X, p.Z, jx, jz) > RevitCommandGeometry.MinSegmentMm);
+                }
                 else bad = Intersections(a, b).Count > 0 || !(SegmentDistance(a, b) >= RevitCommandGeometry.MinSegmentMm);
                 if (bad)
-                    throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field + "[" + j + "]",
-                        "segments " + i + " and " + j + " intersect, overlap or come within 1.2 mm of each other; the profile must not cross itself");
+                    throw new RevitCommandException(code, field + "[" + j + "]",
+                        "segments " + i + " and " + j + " intersect, overlap or come within 1.2 mm of each other; the " + what + " must not cross itself");
             }
         }
     }
