@@ -10,13 +10,15 @@ namespace Bim.Revit;
 
 // An element type a type reference may name. IsSlabEdge: a SlabEdgeType; Kind: what any other type is, for the refusal.
 public sealed record SlabEdgeTypeCandidate(string UniqueId, string Name, string Family, bool IsSlabEdge, string Kind);
-// One edge of the floor's sketch boundary, in sketch order: its plan ends, or Straight false for an arc or spline.
-public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End);
+// One edge of the floor's sketch boundary, in sketch order: its plan ends, or Straight false for an arc or spline. Loop:
+// which closed loop of the sketch it belongs to (0 for the first loop Revit lists, which need not be the outer one).
+public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End, int Loop = 0);
 // One straight edge of a top face of the floor as Revit's geometry gives it, ends in model millimetres. Key: the
 // executor's handle on the edge's Reference.
 public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
 // What the floor reference names. NotFloor: the Revit class (and category) of an element that is not a floor, else null.
-public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges);
+// Sketches: how many sketches the floor owns; Sketch holds the curves of the one sketch, empty unless there is exactly one.
+public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges, int Sketches = 1);
 // The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does).
 public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge);
 // A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
