@@ -69,6 +69,13 @@ def arch(m, form, same_sense=True, crossing=False):
     return made
 
 
+def nested(m, inner, crossing=False):
+    """`inner`, a composite curve, as the only segment of another one, which says it intersects itself or not."""
+    outer = composite(m, inner)
+    outer.SelfIntersect = crossing
+    return outer
+
+
 def evaluate(points, degree, multiplicities, knots, weights=None, samples=400):
     """Points of the curve over its whole domain, by de Boor's algorithm in homogeneous coordinates."""
     u = [k for k, n in zip(knots, multiplicities) for _ in range(n)]
@@ -196,6 +203,8 @@ class SplineArches(Annotated):
             'a spline that says it intersects itself': (composite(m, m.polyline(BASE, closed=False), crossing), 'intersects itself'),
             'an outline that says it intersects itself': (outline(crossing=True), 'intersects itself'),
             'a closed spline that says it intersects itself': (spline(m, *CLOSED['triangle of degree 1'], crossing=True, closed=True), 'intersects itself'),
+            'more weights than control points': (outline(weights=[1, 1, 1, 1, 1, 1]), 'weight'),
+            'a spline under a nested composite whose outer one says it intersects itself': (nested(m, outline(), crossing=True), 'intersects itself'),
         }
         made = {name: self.beside(m, [across(m, m.polygon(curve), 2, 1)]) for name, (curve, _) in cases.items()}
         report, outcome = self.read(m)
@@ -204,6 +213,19 @@ class SplineArches(Annotated):
         for name, (_, said) in cases.items():
             extent = details[made[name].GlobalId].partition('its extent is not known')
             self.assertTrue(extent[1] and said in extent[2], (name, details[made[name].GlobalId]))
+
+    def test_weights_that_are_not_finite_are_refused(self):
+        # STEP has no NaN or infinity, so these are set in the opened model and read without writing it.
+        m = self.model('IFC4')
+        form = ARCHES['half a circle, rational']
+        reader = self.ifc.Reader(m.f)
+        for weight in (math.nan, math.inf, -math.inf):
+            weights = list(form[4])
+            weights[1] = weight
+            opening = self.bare(m, m.wall(), [across(m, m.polygon(arch(m, form[:4] + (weights,))), 2, 1)])
+            with self.assertRaises(self.ifc.Unmappable, msg=weight) as refused:
+                reader.extent(opening, LINES)
+            self.assertIn('weight', refused.exception.detail, weight)
 
 
 if __name__ == '__main__':
