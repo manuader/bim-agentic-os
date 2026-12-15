@@ -215,18 +215,27 @@ class SplineArches(Annotated):
             self.assertTrue(extent[1] and said in extent[2], (name, details[made[name].GlobalId]))
 
     def test_weights_that_are_not_finite_are_refused(self):
-        # STEP has no NaN or infinity, so these are set in the opened model and read without writing it.
+        # IfcOpenShell refuses to set a weight that is not finite (CI run 49458047344), so a real spline is read through a
+        # stand-in that gives such weights and everything else from it.
         m = self.model('IFC4')
         form = ARCHES['half a circle, rational']
+        curve = spline(m, *form)
         reader = self.ifc.Reader(m.f)
+
+        class Weighted:
+            def __init__(self, weights):
+                self.WeightsData = weights
+
+            def __getattr__(self, name):
+                return getattr(curve, name)
+
+        reader._spline(Weighted(curve.WeightsData), lambda parts=1: None)  # the stand-in itself is read
         for weight in (math.nan, math.inf, -math.inf):
             weights = list(form[4])
             weights[1] = weight
-            opening = self.bare(m, m.wall(), [across(m, m.polygon(arch(m, form[:4] + (weights,))), 2, 1)])
             with self.assertRaises(self.ifc.Unmappable, msg=weight) as refused:
-                reader.extent(opening, LINES)
+                reader._spline(Weighted(tuple(weights)), lambda parts=1: None)
             self.assertIn('weight', refused.exception.detail, weight)
-
 
 if __name__ == '__main__':
     unittest.main()
