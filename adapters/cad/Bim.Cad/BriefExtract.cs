@@ -35,7 +35,8 @@ namespace Bim.Cad;
 //    the flattening distance at an interior knot of multiplicity degree + 1 is reported spline-discontinuous (pieces
 //    that meet within it are flattened as one outline); a closed outline (polyline, ellipse or spline) whose points are
 //    finite but whose area, in drawing units or in square metres, is not a finite number is reported
-//    region-area-non-finite at its first point, is not a region and adds nothing to the region vertex count (an
+//    region-area-non-finite at its first point, is not a region, adds nothing to the region vertex count and never trips
+//    region-limit (one over a limit is built without charging MaxWork to find out) (an
 //    ellipse's pi a b is taken without squaring a semi-axis when the square overflows). Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
@@ -386,22 +387,35 @@ public static class BriefExtract
                 count = flattened.Count;
             }
             if (count < 2) continue;
-            if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
+            (List<Point2> Points, double AreaUnits)? Outline(Budget work) => entity switch
             {
-                report.Add("region-limit", "more than " + I(options.MaxRegions) + " regions or " + I(options.MaxRegionVertices) + " region vertices; the rest were not read", null, null);
-                break;
-            }
-            var region = entity switch
-            {
-                DxfEllipse whole => EllipseRegion(whole, budget),
+                DxfEllipse whole => EllipseRegion(whole, work),
                 DxfSpline => SplineRegion(flattened!),
-                _ => BuildRegion((DxfPolyline)entity, regions.Count, budget),
+                _ => BuildRegion((DxfPolyline)entity, regions.Count, work),
             };
             // P6-100: finite points whose area (in drawing units, or in square metres with the scale) is not a finite
             // number are reported at their first point and add nothing to the region vertex count.
-            if (region is { } overflow && (!double.IsFinite(overflow.AreaUnits) || (scale is { } f && !double.IsFinite(overflow.AreaUnits * f * f))))
+            bool Overflows((List<Point2> Points, double AreaUnits)? candidate) =>
+                candidate is { } b && (!double.IsFinite(b.AreaUnits) || (scale is { } f && !double.IsFinite(b.AreaUnits * f * f)));
+            void ReportOverflow(List<Point2> outline) =>
+                report.Add("region-area-non-finite", "a closed outline has an area that is not a finite number (its coordinates are too large), so it is not a region", null, null, Source(provenance, outline[0], null));
+            if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
             {
-                report.Add("region-area-non-finite", "a closed outline has an area that is not a finite number (its coordinates are too large), so it is not a region", null, null, Source(provenance, overflow.Points[0], null));
+                // P6-100: an outline over a limit is first built without charging MaxWork (it would stop here anyway); one
+                // whose area overflows is reported and skipped, so it neither trips the limit nor hides later regions.
+                var probe = Outline(new Budget(long.MaxValue, report));
+                if (Overflows(probe))
+                {
+                    ReportOverflow(probe!.Value.Points);
+                    continue;
+                }
+                report.Add("region-limit", "more than " + I(options.MaxRegions) + " regions or " + I(options.MaxRegionVertices) + " region vertices; the rest were not read", null, null);
+                break;
+            }
+            var region = Outline(budget);
+            if (Overflows(region))
+            {
+                ReportOverflow(region!.Value.Points);
                 continue;
             }
             vertexCount += count;
