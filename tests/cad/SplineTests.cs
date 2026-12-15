@@ -808,6 +808,24 @@ internal static class SplineTests
                         State(d) + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)))) + " rooms " + string.Join(";", b.Rooms.Select(r => r.Region?.Handle ?? "-")));
                 }
             }
+            // After a room, the overflowing square is still reported and never trips the limits: with MaxRegionVertices 7
+            // the triangle room after it (4 + 3 vertices) is read; with MaxRegions 1 the square is reported and the
+            // region-limit comes at the triangle. With a scale and without one (review finding of P6-100).
+            var triangle = G("0 LWPOLYLINE|5 Q3|8 ROOMS|90 3|70 1|10 20000|20 0|10 24000|20 0|10 20000|20 4000") + G("0 TEXT|5 T9|8 T|10 21000|20 1000|40 200|1 Dormitorio");
+            foreach (var scaled in new[] { true, false })
+            {
+                var d = scaled ? Read(room + hugeSquare + triangle) : Bare(room + hugeSquare + triangle);
+                var vb = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 7 });
+                C(vb.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P1") == 1 && !vb.Uncertainties.Any(u => u.Code == "region-limit")
+                    && vb.Rooms.Count == 2 && vb.Rooms[0].Region is { Handle: "Q2" } && vb.Rooms[1].Region is { Handle: "Q3" },
+                    "P6-100: an overflowing outline after a room does not trip MaxRegionVertices and the room after it is read (" + (scaled ? "with" : "without") + " a scale)",
+                    string.Join(";", vb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", vb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+                var rb = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1 });
+                C(rb.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P1") == 1 && rb.Uncertainties.Count(u => u.Code == "region-limit") == 1
+                    && rb.Rooms.Count == 2 && rb.Rooms[0].Region is { Handle: "Q2" } && rb.Rooms[1].Region is null,
+                    "P6-100: with MaxRegions 1 an overflowing outline after a room is reported region-area-non-finite and the limit is reached at the next region (" + (scaled ? "with" : "without") + " a scale)",
+                    string.Join(";", rb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", rb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            }
             // An area finite in drawing units (8.1e307) that overflows in square metres (MetresPerUnit 1000) is reported too.
             var metres = Read(G("0 LWPOLYLINE|5 P3|8 ROOMS|90 4|70 1|10 -9e153|20 -9e153|10 0|20 -9e153|10 0|20 0|10 -9e153|20 0") + room);
             var mb = BriefExtract.FromDxf(metres, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 7, MetresPerUnit = 1000 });
