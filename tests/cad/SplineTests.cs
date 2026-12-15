@@ -826,6 +826,22 @@ internal static class SplineTests
                     "P6-100: with MaxRegions 1 an overflowing outline after a room is reported region-area-non-finite and the limit is reached at the next region (" + (scaled ? "with" : "without") + " a scale)",
                     string.Join(";", rb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", rb.Rooms.Select(r => r.Region?.Handle ?? "-")));
             }
+            // Over the limit, an outline that overflows only in square metres (finite in drawing units) is reported too, and
+            // the limit comes at the next region.
+            var metresOver = Read(room + G("0 LWPOLYLINE|5 P4|8 ROOMS|90 4|70 1|10 -9e153|20 -9e153|10 0|20 -9e153|10 0|20 0|10 -9e153|20 0") + triangle);
+            var mo = BriefExtract.FromDxf(metresOver, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1, MetresPerUnit = 1000 });
+            C(mo.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P4") == 1 && mo.Uncertainties.Count(u => u.Code == "region-limit") == 1
+                && mo.Rooms.Count == 2 && mo.Rooms[0].Region is { Handle: "Q2" } && mo.Rooms[1].Region is null,
+                "P6-100: over MaxRegions an outline whose area overflows only in square metres is reported region-area-non-finite and the limit comes at the next region",
+                string.Join(";", mo.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", mo.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            // Over MaxRegions, building the outlines that overflow is charged to MaxWork: ten huge squares of four
+            // semicircular sides (4 + 4 x 15 points each) after the room exhaust MaxWork 300, which is reported work-limit.
+            var bulged = string.Concat(Enumerable.Range(0, 10).Select(k => G("0 LWPOLYLINE|5 B" + I(k) + "|8 ROOMS|90 4|70 1|10 -1e154|20 -1e154|42 1|10 1e154|20 -1e154|42 1|10 1e154|20 1e154|42 1|10 -1e154|20 1e154|42 1")));
+            var wb = BriefExtract.FromDxf(Read(room + bulged), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1, MaxWork = 300 });
+            var wOver = wb.Uncertainties.Count(u => u.Code == "region-area-non-finite");
+            C(wb.Uncertainties.Any(u => u.Code == "work-limit") && wOver is > 0 and < 10 && !wb.Uncertainties.Any(u => u.Code == "region-limit") && wb.Rooms.Count == 1,
+                "P6-100: over MaxRegions, overflowing bulged outlines are built within MaxWork and exhaust it (work-limit)",
+                string.Join(";", wb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))));
             // An area finite in drawing units (8.1e307) that overflows in square metres (MetresPerUnit 1000) is reported too.
             var metres = Read(G("0 LWPOLYLINE|5 P3|8 ROOMS|90 4|70 1|10 -9e153|20 -9e153|10 0|20 -9e153|10 0|20 0|10 -9e153|20 0") + room);
             var mb = BriefExtract.FromDxf(metres, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 7, MetresPerUnit = 1000 });
