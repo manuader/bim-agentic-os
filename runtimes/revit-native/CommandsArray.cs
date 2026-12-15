@@ -35,7 +35,8 @@ public sealed record ArrayArc(double CenterX, double CenterY, double RadiusMm, d
 // windows, openings and embedded walls; HostObject.FindInserts). Arc: its location curve when that is a horizontal arc;
 // CurvePoints: the tessellated points of any other curve that is no line (null for lines and other locations).
 // FaceHosted: a family instance hosted on a face of its host (FamilyInstance.HostFace).
-public sealed record ArrayTargetFacts(TransformTargetFacts Transform, IReadOnlyList<string> InsertUids, ArrayArc? Arc = null, IReadOnlyList<double[]>? CurvePoints = null, bool FaceHosted = false);
+public sealed record ArrayTargetFacts(TransformTargetFacts Transform, IReadOnlyList<string> InsertUids, ArrayArc? Arc = null, IReadOnlyList<double[]>? CurvePoints = null, bool FaceHosted = false, bool HostIsDatum = false);
+public sealed record ArrayViewFacts(string ViewType, double[] ViewDirection, bool Perspective);
 
 public static class CommandRulesArray
 {
@@ -55,6 +56,14 @@ public static class CommandRulesArray
         var kind = radial ? "a radial" : "a linear";
         var open = radial ? "open a plan or 3D view (a radial array turns about a vertical axis)" : "open a plan, 3D, section or elevation view";
         throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + viewType + " view, which cannot hold " + kind + " array: " + open + " and try again; nothing was arrayed");
+    }
+
+    public static void CheckView(ArrayViewFacts? view, ArrayPattern pattern) => CheckView(view?.ViewType, pattern.Turn is not null);
+    public static IReadOnlyList<ArrayTargetFacts> CheckPlan(ArrayViewFacts? view, Func<IReadOnlyList<ArrayTargetFacts>> read, ArrayPattern pattern, bool grouped)
+    {
+        var facts = read();
+        CheckTargets(facts, pattern, grouped);
+        return facts;
     }
 
     // The new elements the write will make: every target and every insert Revit copies with one (each counted once), per

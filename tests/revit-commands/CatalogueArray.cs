@@ -126,7 +126,8 @@ static class CatalogueArrayChecks
             && RevitArrayCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitTransformCodes.All.Contains(code) && !RevitRotateMirrorCodes.All.Contains(code))
             && RevitArrayCodes.ViewCannotHoldArray != RevitCalloutCodes.ParentNotCalloutCapable && RevitArrayCodes.ViewCannotHoldArray != RevitDetailItemCodes.ViewNotDetailCapable,
             "an element that cannot be arrayed, a result above the bound and a view that cannot hold the array have codes of their own, never answered by the client", string.Join(",", RevitArrayCodes.All));
-        Check(spec is not null && spec.Description.Contains("view_cannot_hold_array", StringComparison.Ordinal) && spec.Description.Contains("face-hosted", StringComparison.Ordinal) && spec.Description.Contains("counted before the write", StringComparison.Ordinal),
+        Check(spec is not null && spec.Description.Contains("view_cannot_hold_array", StringComparison.Ordinal) && spec.Description.Contains("face-hosted", StringComparison.Ordinal) && spec.Description.Contains("counted before the write", StringComparison.Ordinal)
+            && spec.Description.Contains("embedded walls", StringComparison.Ordinal) && spec.Description.Contains("after the write", StringComparison.Ordinal),
             "element.array says which views are refused, that face-hosted families go only with their host and that inserts are counted before the write", spec?.Description ?? "");
         Check(RevitArrayRules.MinCount == 2 && RevitArrayRules.MaxCount == 100 && RevitArrayRules.MaxNewElements == 1000 && RevitArrayRules.ToleranceMm == 0.5 && RevitArrayRules.NewElements(11, 100) == 1089,
             "the array bounds: 2 to 100 members, at most 1000 new elements, copies read back within 0.5 mm");
@@ -148,6 +149,13 @@ static class CatalogueArrayChecks
         Accepts("a count of 2", Linear(Uids(WallUid), 2, 1000, 0, 0));
         Accepts("10 elements x 99 copies (990 new elements)", Linear(Uids(Enumerable.Range(1, 10).Select(Numbered).ToArray()), 100, 10, 0, 0));
         Rejects("11 elements x 99 copies (1089 new elements)", Linear(Uids(Enumerable.Range(1, 11).Select(Numbered).ToArray()), 100, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.count", "would add 1089 elements (11 x 99)");
+        // Review P9-23: 100 walls in 100 members never reach the add-in: the client bound (100 x 99 = 9900) refuses them.
+        Rejects("100 elements x 99 copies (9900 new elements) stay args_invalid", Linear(Uids(Enumerable.Range(1, 100).Select(Numbered).ToArray()), 100, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.count", "would add 9900 elements (100 x 99)");
+        // 1 wall in 100 members passes the client (99); holding 15 windows, the add-in's planned bound refuses it (16 x 99).
+        var walled = Accepts("1 wall in 100 members passes the client bound", Linear(Uids(WallUid), 100, 10, 0, 0));
+        if (walled is not null)
+            Refuses("the same request with the wall holding 15 windows is array_too_large before the write", () => CommandRulesArray.CheckPlan(new ArrayViewFacts("FloorPlan", new[] { 0.0, 0, -1 }, false),
+                () => new[] { new ArrayTargetFacts(Facts(WallUid, Curve(0, 0, 2000, 0)), Enumerable.Range(1, 15).Select(Numbered).ToArray()) }, CommandRulesArray.PatternOf(walled), walled.Grouped), RevitArrayCodes.ArrayTooLarge, "args.count", "would make 1584 new elements (16 per member");
         Rejects("101 elements", Linear(Uids(Enumerable.Range(1, 101).Select(Numbered).ToArray()), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids");
         Rejects("no elements", Linear(Uids(), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids");
         Rejects("an element twice (other capitals)", Linear(Uids(WallUid, WallUid.ToUpperInvariant()), 2, 10, 0, 0), RevitCommandCodes.ArgsInvalid, "args.element_uids[1]", "listed twice");
@@ -392,6 +400,15 @@ static class CatalogueArrayChecks
         // A curve that is no arc (a spline) is read by its tessellated points: one at (1000200, 0).
         var spline = new ArrayTargetFacts(Facts(WallUid, Curve(990000, -5000, 990000, 5000)), Array.Empty<string>(), null, new[] { new[] { 990000.0, -5000, 0 }, new[] { 1000200.0, 0, 0 }, new[] { 990000.0, 5000, 0 } });
         Refuses("a spline bulging past 1 km from the axis", () => CommandRulesArray.CheckTargets(new[] { spline }, far, false), RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1000200 mm");
+        // Review P9-23: an arc centred on the axis is everywhere its radius away: radius 1000001 refused (and 999999 accepted).
+        ArrayTargetFacts Centred(double r) => new(Facts(WallUid, new TransformLocation(TransformLocationKinds.Curve, OnCircle(0, 0, r, 0), OnCircle(0, 0, r, 30))), Array.Empty<string>(), new ArrayArc(0, 0, r, OnCircle(0, 0, r, 15)));
+        Refuses("an arc of radius 1000001 mm about the axis", () => CommandRulesArray.CheckTargets(new[] { Centred(1_000_001) }, far, false), RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1000001 mm");
+        AcceptsArray("an arc of radius 999999 mm about the axis", () => CommandRulesArray.CheckTargets(new[] { Centred(999_999) }, far, false));
+        // An axis inside the circle: centre (0, 900000), radius 150000, axis (0, 0). The arc from 0 to 180 degrees through
+        // 90 passes (0, 1050000), 900000 + 150000 = 1050000 mm away; its ends are about 912414 mm away.
+        ArrayTargetFacts Inside(double through) => new(Facts(WallUid, new TransformLocation(TransformLocationKinds.Curve, new[] { 150000.0, 900000, 0 }, new[] { -150000.0, 900000, 0 })), Array.Empty<string>(), new ArrayArc(0, 900000, 150000, new[] { 150000 * Math.Cos(through * Math.PI / 180), 900000 + 150000 * Math.Sin(through * Math.PI / 180), 0 }));
+        Refuses("an arc through the far side of a circle round the axis's side", () => CommandRulesArray.CheckTargets(new[] { Inside(90) }, far, false), RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1050000 mm");
+        AcceptsArray("the near arc of that circle (through 270 degrees, 750000 mm at its nearest)", () => CommandRulesArray.CheckTargets(new[] { Inside(270) }, far, false));
         AcceptsArray("a linear array is not bound by the arc's reach", () => CommandRulesArray.CheckTargets(new[] { ArcWall(980000, 20100, -80, 40, -20) }, Along, false));
     }
 
@@ -410,27 +427,60 @@ static class CatalogueArrayChecks
         AcceptsArray("a face-hosted light alone in a linear array, ungrouped", () => CommandRulesArray.CheckTargets(new[] { Light(WallUid) }, Along, false));
         AcceptsArray("a face-hosted light with its host in a radial array, ungrouped", () => CommandRulesArray.CheckTargets(new[] { wall, Light(WallUid.ToUpperInvariant()) }, Round, false));
         AcceptsArray("a light that is not face-hosted, alone in a radial array", () => CommandRulesArray.CheckTargets(new[] { Light(WallUid) with { FaceHosted = false } }, Round, false));
+        // Review P9-23: a work-plane-based instance placed on a level or reference plane also reports a host face; its
+        // host is a datum, not an element it goes with: accepted alone like any free instance.
+        AcceptsArray("a work-plane instance on a level alone in a radial array", () => CommandRulesArray.CheckTargets(new[] { Light(Numbered(77)) with { HostIsDatum = true } }, Round, false));
+        AcceptsArray("a work-plane instance on a reference plane alone in a grouped array", () => CommandRulesArray.CheckTargets(new[] { Light(Numbered(78)) with { HostIsDatum = true } }, Along, true));
         // The P1-09 refusals still come first.
         Refuses("a pinned face-hosted light is pinned first", () => CommandRulesArray.CheckTargets(new[] { Light(WallUid) with { Transform = Facts(LightUid, PointAt(500, 0, 0), pinned: true, host: WallUid) } }, Round, false), RevitTransformCodes.ElementPinned, "args.element_uids[0]", "pinned");
     }
 
     // P9-23: the active view must be able to hold the array (Revit's ViewType names), with a code of its own.
+    static ArrayViewFacts ViewOf(string type, double[]? direction = null, bool perspective = false) => new(type, direction ?? new[] { 0.0, 0, -1 }, perspective);
+
+    // P9-23: the active view must be able to hold the array (Revit's ViewType names, view direction and perspective),
+    // with a code of its own.
     static void Views()
     {
+        // A section or elevation looking north (its view direction (0, -1, 0) toward the viewer, either sign): a step
+        // along x or z stays in its plane, one along y leaves it.
+        var north = new[] { 0.0, -1, 0 };
+        var east = new ArrayPattern(3, new[] { 3000.0, 0, 0 }, null);
+        var up = new ArrayPattern(3, new[] { 0.0, 0, 3000 }, null);
         foreach (var type in new[] { "FloorPlan", "CeilingPlan", "EngineeringPlan", "AreaPlan", "ThreeD" })
-            foreach (var radial in new[] { false, true })
-                AcceptsArray("a " + (radial ? "radial" : "linear") + " array in a " + type + " view", () => CommandRulesArray.CheckView(type, radial));
+            foreach (var pattern in new[] { Along, Round })
+                AcceptsArray("a " + (pattern.Turn is null ? "linear" : "radial") + " array in a " + type + " view", () => CommandRulesArray.CheckView(ViewOf(type), pattern));
         foreach (var type in new[] { "Section", "Elevation", "Detail" })
         {
-            AcceptsArray("a linear array in a " + type + " view", () => CommandRulesArray.CheckView(type, false));
-            Refuses("a radial array in a " + type + " view", () => CommandRulesArray.CheckView(type, true), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + type + " view, which cannot hold a radial array");
+            AcceptsArray("a linear array along x in a " + type + " view looking north", () => CommandRulesArray.CheckView(ViewOf(type, north), east));
+            AcceptsArray("a linear array up in a " + type + " view looking north", () => CommandRulesArray.CheckView(ViewOf(type, new[] { 0.0, 1, 0 }), up));
+            Refuses("a linear array along the view direction of a " + type + " view", () => CommandRulesArray.CheckView(ViewOf(type, north), Along), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the step leaves the plane of the " + type + " view");
+            Refuses("a radial array in a " + type + " view", () => CommandRulesArray.CheckView(ViewOf(type, north), Round), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + type + " view, which cannot hold a radial array");
         }
+        // Looking north 0.001 rad off: a 3000 mm step along x has 3 mm along the view direction, more than 1e-6 of its length.
+        var slanted = new[] { 0.001, -1, 0 }.Select(value => value / Math.Sqrt(1 + 1e-6)).ToArray();
+        Refuses("a step 0.001 rad out of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", slanted), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "leaves the plane");
+        // 1e-9 rad off (noise in Revit's direction): 0.000003 mm along it, accepted.
+        AcceptsArray("a step within 1e-6 of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 1e-9, -1, 0 }), east));
+        foreach (var pattern in new[] { Along, Round })
+            Refuses("a " + (pattern.Turn is null ? "linear" : "radial") + " array in a perspective 3D view", () => CommandRulesArray.CheckView(ViewOf("ThreeD", new[] { 0.5, 0.5, -0.7071 }, perspective: true), pattern), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "perspective");
         foreach (var type in new[] { "DrawingSheet", "Schedule", "PanelSchedule", "ColumnSchedule", "Legend", "DraftingView", "Walkthrough", "Rendering", "Report", "CostReport", "LoadsReport", "ProjectBrowser", "SystemBrowser", "Internal", "Undefined" })
-            foreach (var radial in new[] { false, true })
-                Refuses("a " + (radial ? "radial" : "linear") + " array in a " + type + " view", () => CommandRulesArray.CheckView(type, radial), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + type + " view, which cannot hold " + (radial ? "a radial" : "a linear") + " array");
-        Refuses("no active view", () => CommandRulesArray.CheckView(null, false), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "no active view");
-        Refuses("a sheet names the views that can hold the array", () => CommandRulesArray.CheckView("DrawingSheet", false), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "open a plan, 3D, section or elevation view");
-        Refuses("a section names the views that can hold a radial array", () => CommandRulesArray.CheckView("Section", true), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "open a plan or 3D view");
+            foreach (var pattern in new[] { Along, Round })
+                Refuses("a " + (pattern.Turn is null ? "linear" : "radial") + " array in a " + type + " view", () => CommandRulesArray.CheckView(ViewOf(type), pattern), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + type + " view, which cannot hold " + (pattern.Turn is null ? "a linear" : "a radial") + " array");
+        Refuses("no active view", () => CommandRulesArray.CheckView(null, Along), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "no active view");
+        Refuses("a sheet names the views that can hold the array", () => CommandRulesArray.CheckView(ViewOf("DrawingSheet"), Along), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "open a plan, 3D, section or elevation view");
+        Refuses("a section names the views that can hold a radial array", () => CommandRulesArray.CheckView(ViewOf("Section", north), Round), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "open a plan or 3D view");
+        // Review P9-23: the view is checked first, before the targets' facts are read: a sheet and a pinned target is
+        // view_cannot_hold_array, and the facts (FindInserts and the rest) are never read.
+        var read = false;
+        IReadOnlyList<ArrayTargetFacts> Read() { read = true; return new[] { Plain(Facts(ChairUid, PointAt(0, 0), pinned: true)) }; }
+        Refuses("a sheet with a pinned target is refused for the view first", () => CommandRulesArray.CheckPlan(ViewOf("DrawingSheet"), Read, Along, false), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "DrawingSheet");
+        Check(!read, "the targets' facts are not read when the view cannot hold the array");
+        Refuses("in a plan the pinned target is refused", () => CommandRulesArray.CheckPlan(ViewOf("FloorPlan"), Read, Along, false), RevitTransformCodes.ElementPinned, "args.element_uids[0]", "pinned");
+        // Then the targets, then the planned bound: a wall holding 15 windows in 100 members.
+        IReadOnlyList<ArrayTargetFacts> Windows() => new[] { Plain(Wall, Enumerable.Range(1, 15).Select(Numbered).ToArray()) };
+        Refuses("in a plan a wall holding 15 windows in 100 members is array_too_large", () => CommandRulesArray.CheckPlan(ViewOf("FloorPlan"), Windows, new ArrayPattern(100, new[] { 10.0, 0, 0 }, null), false), RevitArrayCodes.ArrayTooLarge, "args.count", "1584");
+        Check(Safe("a plan with targets that pass", () => CommandRulesArray.CheckPlan(ViewOf("FloorPlan"), () => new[] { Plain(Wall) }, Along, false)) is { Count: 1 }, "CheckPlan returns the targets' facts it checked");
     }
 
     static ArrayGroupFacts GoodGroups() => new(ArrayUid, 3,
@@ -502,7 +552,7 @@ static class CatalogueArrayChecks
         Check(text.Contains("LinearArray.ArrayElementsWithoutAssociation(", StringComparison.Ordinal) && text.Contains("RadialArray.ArrayElementsWithoutAssociation(", StringComparison.Ordinal)
             && text.Contains("LinearArray.Create(", StringComparison.Ordinal) && text.Contains("RadialArray.Create(", StringComparison.Ordinal)
             && System.Text.RegularExpressions.Regex.Matches(text, @"ArrayAnchorMember\.Second\)").Count == 4 && !text.Contains("ArrayAnchorMember.Last", StringComparison.Ordinal)
-            && text.Contains("CommandRulesArray.CheckTargets(", StringComparison.Ordinal) && text.Contains("CommandReadbackArray.Arrayed(", StringComparison.Ordinal)
+            && text.Contains("CommandRulesArray.CheckPlan(", StringComparison.Ordinal) && text.Contains("CommandReadbackArray.Arrayed(", StringComparison.Ordinal)
             && System.Text.RegularExpressions.Regex.IsMatch(text, @"CommandRulesArray\.CheckTotal\(\s*Created\(\)\.Length\s*\)"),
             "the array executor arrays with and without association, the step reaching the second member, after the target checks, bounds the new elements it made and reads them back", path ?? "source not found");
         // P9-23: before the write the executor checks the active view, reads each target's inserts, arc or curve points and
@@ -510,11 +560,15 @@ static class CatalogueArrayChecks
         var plan = text.IndexOf("static WritePlan ArrayPlan(", StringComparison.Ordinal);
         var write = plan < 0 ? -1 : text.IndexOf("new WritePlan(", plan, StringComparison.Ordinal);
         int Before(string call) { var at = plan < 0 ? -1 : text.IndexOf(call, plan, StringComparison.Ordinal); return at >= 0 && at < write ? at : -1; }
-        Check(Before("CommandRulesArray.CheckView(") >= 0 && Before("CommandRulesArray.CheckPlanned(") >= 0 && Before("CommandRulesArray.CheckTargets(") >= 0
-            && text.Contains("ViewType.ToString()", StringComparison.Ordinal) && text.Contains("FindInserts(", StringComparison.Ordinal) && text.Contains("HostFace", StringComparison.Ordinal)
+        // Review P9-23: one CheckPlan call (view, then the targets' facts read lazily, then the targets, then the planned
+        // bound) before the write and before the targets are resolved.
+        var resolve = plan < 0 ? -1 : text.IndexOf("PlanTargets(", plan, StringComparison.Ordinal);
+        Check(Before("CommandRulesArray.CheckPlan(") >= 0 && resolve > Before("CommandRulesArray.CheckPlan(") && resolve < write && !text.Contains("CommandRulesArray.CheckTargets(", StringComparison.Ordinal) && !text.Contains("CommandRulesArray.CheckPlanned(", StringComparison.Ordinal)
+            && text.Contains("ViewType.ToString()", StringComparison.Ordinal) && text.Contains("ViewDirection", StringComparison.Ordinal) && text.Contains("IsPerspective", StringComparison.Ordinal)
+            && text.Contains("FindInserts(", StringComparison.Ordinal) && text.Contains("HostFace", StringComparison.Ordinal) && text.Contains("ReferencePlane", StringComparison.Ordinal) && text.Contains("Level", StringComparison.Ordinal)
             && text.Contains("new ArrayArc(", StringComparison.Ordinal) && text.Contains("Tessellate()", StringComparison.Ordinal) && text.Contains("new ArrayTargetFacts(", StringComparison.Ordinal)
-            && !text.Contains("RevitCommandCodes.ArgsInvalid", StringComparison.Ordinal),
-            "before the write the array executor checks the active view, reads each target's inserts, arc or curve points and face host, and bounds the planned new elements",
-            "CheckView " + Before("CommandRulesArray.CheckView(") + ", CheckPlanned " + Before("CommandRulesArray.CheckPlanned(") + ", CheckTargets " + Before("CommandRulesArray.CheckTargets(") + ", WritePlan " + write);
+            && text.Contains("new ArrayViewFacts(", StringComparison.Ordinal) && !text.Contains("RevitCommandCodes.ArgsInvalid", StringComparison.Ordinal),
+            "before the write the array executor checks the active view (type, direction, perspective), then reads each target's inserts, arc or curve points and face host, then bounds the planned new elements",
+            "CheckPlan " + Before("CommandRulesArray.CheckPlan(") + ", PlanTargets " + resolve + ", WritePlan " + write);
     }
 }
