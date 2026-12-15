@@ -4,7 +4,8 @@ Supported: entity (name, predefinedType; one per applicability), attribute,
 property (propertySet, baseName, value, dataType; property and quantity sets), classification (value,
 system), material (value) and partOf (relation, parent entity) facets; ids:simpleValue, xs:enumeration, xs:pattern,
 numeric bounds and text length restrictions on xs:string or numeric bases; SI
-unit conversion (prefixes, and conversion-based units such as feet and degrees) for length/area/volume/plane-angle values; specification cardinality required/optional/prohibited and facet
+unit conversion (prefixes, and conversion-based units such as feet and degrees) for length/area/volume/plane-angle values;
+mass, time and temperature compared in their SI base unit (kilogram, second, kelvin) whatever the other project units; specification cardinality required/optional/prohibited and facet
 cardinality required/optional/prohibited. Everything else fails closed with a
 stable error code (exit 2) instead of passing silently. See docs/ifc.md.
 
@@ -657,6 +658,10 @@ _MASS_FREE = {
 }
 
 _TEMPERATURE = 'IFCTHERMODYNAMICTEMPERATUREMEASURE'
+# The measures of mass, time and temperature alone, and their SI base unit (unit type, name, prefix): a project that gives them
+# that unit, and no other of its type, has them in SI whatever its other units are (millimetres, feet, degrees; P10-133).
+_BASE_UNITS = {'IFCMASSMEASURE': ('MASSUNIT', 'GRAM', 'KILO'), 'IFCTIMEMEASURE': ('TIMEUNIT', 'SECOND', None),
+               _TEMPERATURE: ('THERMODYNAMICTEMPERATUREUNIT', 'KELVIN', None)}
 
 # The dimensional exponents (length, mass, time, current, temperature, substance, luminous intensity) of each unit type a
 # conversion-based unit may be converted in, and how many conversion-based units may lead to the SI unit.
@@ -780,6 +785,20 @@ class _Units:
             return any(_Units._in_grams(e.Unit) for e in _attr(unit, 'Elements') or ())
         return unit.is_a('IfcSIUnit') and _attr(unit, 'Name') == 'GRAM' and _attr(unit, 'Prefix') != 'KILO'
 
+    def _in_base_unit(self, kind):
+        """Whether the project gives `kind`, a mass, time or temperature measure, its SI base unit (the kilogram, the second, the
+        kelvin) and no other unit of that type. A gram anywhere still refuses mass, as in a project in plain SI units."""
+        if kind not in _BASE_UNITS or (kind == 'IFCMASSMEASURE' and not self.kilograms):
+            return False
+        unit_type, name, prefix = _BASE_UNITS[kind]
+        given = [u for u in self.units if _attr(u, 'UnitType') == unit_type]
+        return bool(given) and all(u.is_a('IfcSIUnit') and _attr(u, 'Name') == name and _attr(u, 'Prefix') == prefix for u in given)
+
+    def _as_stored(self, kind):
+        """Whether a number of measure `kind` is SI as stored: every project unit is an SI base unit (grams only matter to the
+        measures that may hold mass), or the project gives this mass, time or temperature measure its SI base unit."""
+        return (self.si_base and (self.kilograms or not _may_hold_mass(kind))) or self._in_base_unit(kind)
+
     def _in_plain_metres(self):
         return any(u.is_a('IfcSIUnit') and _attr(u, 'Name') == 'METRE' and _attr(u, 'Prefix') is None for u in self.units)
 
@@ -818,9 +837,9 @@ class _Units:
             return raw * self._scale(*_SCALED_MEASURES[kind], label)
         if kind == _TEMPERATURE and self.celsius:
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: a temperature in degrees Celsius is not converted to kelvin')
-        if kind in _UNITLESS or not kind.endswith('MEASURE') or (self.si_base and (self.kilograms or not _may_hold_mass(kind))):
+        if kind in _UNITLESS or not kind.endswith('MEASURE') or self._as_stored(kind):
             return raw
-        raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} compared in a model whose units are not SI base units')
+        raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} compared in a model whose units are not SI base units, nor its own')
 
     def _map_value(self, element, raw, measure, label):
         """A length of a coordinate operation (Eastings, Height, ...) is in the MapUnit of its target CRS, not the project unit."""
@@ -841,7 +860,7 @@ class _Units:
         value of a simple quantity is converted as a property value is, in the unit of its own entity when it has one. Any other
         number carries no unit of its own; `kind` gives its declared type in the schema: a length, area, volume or plane-angle
         measure is in the project unit of that measure and converted as a property of that type is; any other number is only
-        compared in a project in plain SI units."""
+        compared in a project in plain SI units, or, for a mass, time or temperature, in its SI base unit (P10-133)."""
         if element.is_a('IfcCoordinateOperation'):
             measure = raw.is_a().upper() if _is_number(getattr(raw, 'wrappedValue', None)) and hasattr(raw, 'is_a') else kind() if _is_number(raw) else None
             if measure in _SCALED_MEASURES:
@@ -857,7 +876,7 @@ class _Units:
             return self.own_value(raw, own, label)
         if _is_number(raw) and kind() in _SCALED_MEASURES:
             return raw * self._scale(*_SCALED_MEASURES[kind()], label)
-        if isinstance(raw, float) and not (self.si_base and (self.kilograms or not _may_hold_mass(kind())) and not (self.celsius and kind() == _TEMPERATURE)):
+        if isinstance(raw, float) and not (self._as_stored(kind()) and not (self.celsius and kind() == _TEMPERATURE)):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: numeric attribute compared in a model whose units are not SI base units')
         return raw
 
