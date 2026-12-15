@@ -19,7 +19,9 @@ CONVERTED = {'IfcLengthMeasure': (2.5, 1), 'IfcPositiveLengthMeasure': (0.9, 1),
              'IfcPositivePlaneAngleMeasure': (0.25, 0)}
 ANGLES = {'IfcPlaneAngleMeasure', 'IfcPositivePlaneAngleMeasure'}
 REQUIRED = {'IfcLengthMeasure', 'IfcPositiveLengthMeasure', 'IfcAreaMeasure', 'IfcPlaneAngleMeasure', 'IfcPositivePlaneAngleMeasure'}
-# Measures the project unit of length does not decide: compared in plain SI only, as before.
+# Measures the project unit of length does not decide. Mass and time are compared where the project gives them the kilogram and
+# the second, as the millimetre projects here do (P10-133); a temperature (no unit assigned here) and a ratio need plain SI.
+BASE_UNITS = {'IfcTimeMeasure', 'IfcMassMeasure'}
 OTHERS = {'IfcTimeMeasure': 60.0, 'IfcNormalisedRatioMeasure': 0.5, 'IfcMassMeasure': 2400.0, 'IfcThermodynamicTemperatureMeasure': 293.0}
 
 
@@ -135,13 +137,13 @@ class SchemaMeasures(values.AttributeCase):
                     if radians != 1.0 and measure in ANGLES:  # the stored degrees are not taken for radians
                         self.assertValue(model, entity, None, attribute, repr(CONVERTED[measure][0] / radians), found=False)
 
-    def test_other_measures_stay_refused_outside_plain_si(self):
+    def test_other_measures_stay_refused_outside_plain_si_unless_in_their_si_base_unit(self):
         for schema in SCHEMAS:
             for label, milli in SCALES:
                 model, found = self.author_measures(f'others-{label}', schema, milli, None, {m: (lambda a, v=v: v) for m, v in OTHERS.items()})
                 self.assertIn('IfcNormalisedRatioMeasure', found)
                 for measure, (entity, attribute) in found.items():
-                    if milli:
+                    if milli and measure not in BASE_UNITS:
                         self.assertAttributeRefused(model, entity, None, attribute, repr(OTHERS[measure]))
                     else:
                         self.assertValue(model, entity, None, attribute, repr(OTHERS[measure]))

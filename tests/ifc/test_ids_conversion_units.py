@@ -136,13 +136,16 @@ class ImperialProjects(Case):
                 self.assertValue(model, entity, selector, attribute, stored, found=False)
             self.assertCompared(model, 'text', 'A1')
 
-    def test_mass_time_and_temperature_are_not_converted(self):
-        """They are compared only in a project whose units are all SI base units, which a project in feet is not."""
+    def test_mass_and_time_in_their_si_base_units_are_compared(self):
+        """The project in feet keeps the kilogram and the second, so mass and time are compared as stored (P10-133); it assigns no
+        temperature unit, so a temperature stays refused (test_ids_base_units covers kelvin, pounds and hours)."""
         for schema in SCHEMAS:
             model = self.author_imperial(schema)
-            for name, literal in [('time', '60'), ('mass', '2400'), ('temperature', '293')]:
-                self.assertUnitRefused(model, name, literal)
-                self.assertCompared(model, name, None)  # present, nothing to convert
+            for name, literal, wrong in [('time', '60', '61'), ('mass', '2400', '2401')]:
+                self.assertCompared(model, name, literal, wrong)
+                self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
+            self.assertUnitRefused(model, 'temperature', '293')
+            self.assertCompared(model, 'temperature', None)  # present, nothing to convert
 
 
 class OwnConversionUnits(Case):

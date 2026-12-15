@@ -58,7 +58,8 @@ PLAIN = {
     'real': ('IfcReal', 7.0, 0, '7'),
     'text': ('IfcLabel', 'A1', 0, 'A1'),
 }
-# Measures that hold no length but need SI base units in the project, as the property facet asks.
+# Measures that hold no length. Mass and time are compared where the project gives them the kilogram and the second, as the
+# millimetre projects here do (P10-133); a pressure, whose unit holds a length, needs a project in plain SI units.
 NEEDS_SI = {'mass': ('IfcMassMeasure', 2400.0, '2400'), 'time': ('IfcTimeMeasure', 60.0, '60'), 'pressure': ('IfcPressureMeasure', 50.0, '50')}
 
 
@@ -78,10 +79,11 @@ class NominalValues(AttributeCase):
                 if milli:  # the value in millimetres is not taken for metres
                     self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', 'length', 'NominalValue', '3000', found=False)
                 for name, (*_, literal) in NEEDS_SI.items():
-                    if milli:
+                    if milli and name == 'pressure':
                         self.assertAttributeRefused(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
                     else:
                         self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
+                        self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', '1e9', found=False)
 
     def test_the_unit_of_the_property_replaces_the_project_unit(self):
         def fill(a):
@@ -134,9 +136,7 @@ class QuantityValues(AttributeCase):
                 model = self.author(f'quantities-{label}', fill, schema, milli=milli)
                 for kind, (entity, name) in self.ATTRIBUTES.items():
                     literal = str(quantities.SMALL[kind])
-                    if milli and kind in ('Weight', 'Time'):  # as the property facet: SI base units only
-                        self.assertAttributeRefused(model, entity, None, name, literal)
-                        continue
+                    # Weight and time too: the millimetre project gives them the kilogram and the second (P10-133).
                     self.assertValue(model, entity, None, name, literal)
                     self.assertValue(model, entity, None, name, str(quantities.LARGE[kind]), found=False)
                 if milli:
