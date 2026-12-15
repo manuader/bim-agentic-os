@@ -36,8 +36,8 @@ namespace Bim.Cad;
 //    that meet within it are flattened as one outline); a closed outline (polyline, ellipse or spline) whose points are
 //    finite but whose area, in drawing units or in square metres, is not a finite number is reported
 //    region-area-non-finite at its first point, is not a region, adds nothing to the region vertex count and never trips
-//    region-limit: an outline over a limit is built first, charged to MaxWork, to find out. An ellipse's pi a b is taken
-//    without squaring a semi-axis when the square overflows. Without a scale (MetresPerUnit
+//    region-limit (one over a limit is built without charging MaxWork to find out) (an
+//    ellipse's pi a b is taken without squaring a semi-axis when the square overflows). Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -401,11 +401,9 @@ public static class BriefExtract
                 report.Add("region-area-non-finite", "a closed outline has an area that is not a finite number (its coordinates are too large), so it is not a region", null, null, Source(provenance, outline[0], null));
             if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
             {
-                // P6-100: an outline over a limit is first built, charged to MaxWork like any other; one whose area
-                // overflows is reported and skipped, so it neither trips the limit nor hides later regions. When MaxWork
-                // runs out while building it, the extraction stops with work-limit alone.
-                var probe = Outline(budget);
-                if (budget.Exhausted) break;
+                // P6-100: an outline over a limit is first built without charging MaxWork (it would stop here anyway); one
+                // whose area overflows is reported and skipped, so it neither trips the limit nor hides later regions.
+                var probe = Outline(new Budget(long.MaxValue, report));
                 if (Overflows(probe))
                 {
                     ReportOverflow(probe!.Value.Points);

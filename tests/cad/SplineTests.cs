@@ -834,9 +834,11 @@ internal static class SplineTests
                 && mo.Rooms.Count == 2 && mo.Rooms[0].Region is { Handle: "Q2" } && mo.Rooms[1].Region is null,
                 "P6-100: over MaxRegions an outline whose area overflows only in square metres is reported region-area-non-finite and the limit comes at the next region",
                 string.Join(";", mo.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", mo.Rooms.Select(r => r.Region?.Handle ?? "-")));
-            // Over MaxRegions, building the outlines that overflow is charged to MaxWork: ten huge squares of four
-            // semicircular sides (4 + 4 x 15 points each) after the room exhaust MaxWork 300, which is reported work-limit.
-            var bulged = string.Concat(Enumerable.Range(0, 10).Select(k => G("0 LWPOLYLINE|5 B" + I(k) + "|8 ROOMS|90 4|70 1|10 -1e154|20 -1e154|42 1|10 1e154|20 -1e154|42 1|10 1e154|20 1e154|42 1|10 -1e154|20 1e154|42 1")));
+            // Over MaxRegions, building the outlines that overflow is charged to MaxWork: ten huge squares at +-1e154 of
+            // eight semicircular sides (each chord 1e154 long, so its length squares to a finite number; 8 + 8 x 15 points
+            // each) after the room exhaust MaxWork 300, which is reported work-limit.
+            var bulged = string.Concat(Enumerable.Range(0, 10).Select(k => G("0 LWPOLYLINE|5 B" + I(k) + "|8 ROOMS|90 8|70 1|10 -1e154|20 -1e154|42 1|10 0|20 -1e154|42 1|10 1e154|20 -1e154|42 1|10 1e154|20 0|42 1"
+                + "|10 1e154|20 1e154|42 1|10 0|20 1e154|42 1|10 -1e154|20 1e154|42 1|10 -1e154|20 0|42 1")));
             var wb = BriefExtract.FromDxf(Read(room + bulged), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1, MaxWork = 300 });
             var wOver = wb.Uncertainties.Count(u => u.Code == "region-area-non-finite");
             C(wb.Uncertainties.Any(u => u.Code == "work-limit") && wOver is > 0 and < 10 && !wb.Uncertainties.Any(u => u.Code == "region-limit") && wb.Rooms.Count == 1,
