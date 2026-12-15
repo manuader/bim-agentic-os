@@ -137,13 +137,13 @@ class QuantitySets(QuantityCase):
         self.assertWalls(['large', 'overridden'], 'NetSideArea', '<xs:restriction base="xs:double"><xs:minExclusive value="6"/></xs:restriction>')
         self.assertWalls(SMALL_WALLS, 'Layers', '<xs:restriction base="xs:integer"><xs:enumeration value="2"/></xs:restriction>')
 
-    def test_weight_and_time_need_si_base_units(self):
-        """As for mass and time properties: compared as stored in an SI project, refused in any other."""
+    def test_weight_and_time_in_their_si_base_units(self):
+        """As for mass and time properties: compared as stored where the project gives them the kilogram and the second, which
+        both projects here do, millimetre lengths included (P10-133)."""
         for kind in ['Weight', 'Time']:
-            name, literal = KINDS[kind][0], str(SMALL[kind])
-            self.assertWalls(SMALL_WALLS, name, literal, models=self.metre)
-            for schema, path, _ in self.milli:
-                self.assertRefused(schema, path, 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', name, literal)
+            name = KINDS[kind][0]
+            self.assertWalls(SMALL_WALLS, name, str(SMALL[kind]))
+            self.assertWalls(['large', 'overridden'], name, str(LARGE[kind]))
 
     def test_data_types(self):
         for name, *_, data_type in KINDS.values():
