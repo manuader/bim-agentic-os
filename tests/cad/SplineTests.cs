@@ -19,7 +19,9 @@ using System.Text.Json;
 // one with a curve point that overflows between finite ends spline-non-finite without counting its vertices; cad-draft reports spline-not-wall and keeps splines out of wall pairs; typed warnings for
 // inconsistent knots, weights, degrees and counts, values that are not finite numbers, fit-point-only and non-planar
 // splines, and placed copies that overflow, each without swallowing the next entity; drawings without a visible SPLINE
-// give the same cad-draft and cad-brief bytes. Unit-tested evidence only.
+// give the same cad-draft and cad-brief bytes. P6-100: a curve jump at an interior knot of multiplicity p + 1 farther than
+// the flattening distance is spline-discontinuous (pieces that meet stay a region); a closed outline whose area overflows
+// is region-area-non-finite and counts no region vertices, with or without a scale. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
