@@ -73,10 +73,10 @@ public static class CommandRulesRailing
     public static bool WritesOffset(Length? requested, bool exists, double? currentMm, bool readOnly)
     {
         if (requested is not { } wanted) return false;
-        if (!exists) throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set");
+        if (!exists) throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set: Revit gives it no Base Offset parameter");
         if (currentMm is { } current && Math.Abs(current - wanted.Millimetres) <= CommandReadbackRailing.OffsetToleranceMm) return false;
-        if (currentMm is null || readOnly)
-            throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set" + (currentMm is { } now ? " (Revit keeps it read-only at " + F(now) + " mm)" : ""));
+        if (readOnly)
+            throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set (Revit keeps it read-only" + (currentMm is { } now ? " at " + F(now) + " mm)" : ", with no value to read)"));
         return true;
     }
 
@@ -116,7 +116,7 @@ public static class CommandRulesRailing
             var forward = Near(got.Start, want.Start) && Near(got.End, want.End);
             var backward = Near(got.Start, want.End) && Near(got.End, want.Start);
             if (got.Quarter is not { } first || got.ThreeQuarter is not { } second) return at + ": the arc's quarter points cannot be read";
-            _ = backward;
+            if (forward && backward) forward = Near(first, quarter) && Near(second, threeQuarter);
             var (a, b) = forward ? (quarter, threeQuarter) : (threeQuarter, quarter);
             if (!Near(first, a)) return at + " passes through " + F(first) + " at a quarter of its length, expected " + F(a) + " (within 0.5 mm)";
             if (!Near(second, b)) return at + " passes through " + F(second) + " at three quarters of its length, expected " + F(b) + " (within 0.5 mm)";
