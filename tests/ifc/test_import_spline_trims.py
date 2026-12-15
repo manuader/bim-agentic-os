@@ -364,6 +364,14 @@ class SplineTrims(Annotated):
             '300 control points': composite(m, clustered(wiggle[:300]), m.polyline([wiggle[299], (1000, 1), (1000, 1000), (0, 1000), (0, 0)], closed=False)),
             'a zigzag of 2001 points': composite(m, m.polyline(zigzag, closed=False), spline(m, [(1000, 0), (700, -300), (300, -300), (0, 0)], 3, [4, 4], [0, 1])),
         }
+        # 300 parallel strokes 0.2 m apart as a spline of degree 1, each 76 m long, so that the box of every one of its
+        # 600 segments holds all the others: every pair is compared, and charged, so it is refused for its size.
+        strokes = []
+        for k in range(300):
+            ends = [(10, 0.2 * k + 10), (40, 0.2 * k + 80)]
+            strokes += ends if k % 2 == 0 else ends[::-1]
+        cases['300 parallel strokes'] = composite(m, spline(m, strokes, 1, [2] + [1] * 598 + [2], list(range(600))),
+                                                  m.polyline([strokes[-1], (0, strokes[-1][1]), (0, 1000), (1000, 1000), (1000, 0), (10, 0), strokes[0]], closed=False))
         made = {name: self.bare(m, m.wall(), [across(m, m.polygon(outline), 2, 1)]) for name, outline in cases.items()}
         written = ifcopenshell.open(str(m.write(self.dir / 'model.ifc')))
         reader = self.ifc.Reader(written)
@@ -377,6 +385,7 @@ class SplineTrims(Annotated):
                 said = refused.detail
             found[name] = (round(time.perf_counter() - start, 1), said)
         self.assertTrue(all(seconds < 30 and (said == 'bounded' or 'too many parts' in said) for seconds, said in found.values()), found)
+        self.assertIn('too many parts', found['300 parallel strokes'][1], found)
 
     def test_the_planted_crossings_are_real_and_the_bounded_outlines_have_none(self):
         # The fixtures themselves, checked on the evaluated curves: the refused ones cross, the others only touch.
