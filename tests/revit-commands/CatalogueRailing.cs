@@ -46,7 +46,7 @@ static class CatalogueRailingChecks
     static JsonObject L(double x0, double y0, double x1, double y1) => new() { ["kind"] = "line", ["start"] = Xy(x0, y0), ["end"] = Xy(x1, y1) };
     static JsonObject A(double x0, double y0, double x1, double y1, double tx, double ty) => new() { ["kind"] = "arc", ["start"] = Xy(x0, y0), ["end"] = Xy(x1, y1), ["through"] = Xy(tx, ty) };
     static JsonObject C(double cx, double cy, double radius, double from, double to) => new() { ["kind"] = "arc", ["center"] = Xy(cx, cy), ["radius_mm"] = radius, ["start_angle_deg"] = from, ["end_angle_deg"] = to };
-    static JsonObject Request(params JsonObject[] path) => new() { ["level"] = "Level 1", ["type"] = "Railing: 1100mm", ["path"] = new JsonArray(path.Select(segment => (JsonNode?)segment).ToArray()) };
+    static JsonObject Request(params JsonObject[] path) => new() { ["level"] = "Level 1", ["type"] = "Railing: 1100mm", ["path"] = new JsonArray(path.Select(segment => (JsonNode?)segment.DeepClone()).ToArray()) };
     // A line east (0,0)-(4000,0), a quarter arc about (4000,1000) from -90 to 0 degrees, (4000,0) to (5000,1000) through
     // (4000 + 707.107, 1000 - 707.107), and a line north (5000,1000)-(5000,3000).
     static JsonObject Sample() => Request(L(0, 0, 4000, 0), C(4000, 1000, 1000, -90, 0), L(5000, 1000, 5000, 3000));
