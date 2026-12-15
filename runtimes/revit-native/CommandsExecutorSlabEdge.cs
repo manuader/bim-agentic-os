@@ -13,6 +13,7 @@ namespace Bim.Revit;
 //   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
 //   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
 //   Element.GetDependentElements(ElementClassFilter(Sketch)) and (ElementCategoryFilter(OST_EdgeSlab)), Sketch.Profile,
+//   Curve.Tessellate() (points along a curved sketch edge, so the outer loop is found by its true plan extent),
 //   FilteredElementCollector.WherePasses(ElementCategoryFilter(OST_EdgeSlab)).WhereElementIsElementType() (slab edge types)
 // Unverified in Revit (owner session required): that the edges of the floor's solid whose face is one of GetTopFaces
 //   carry the references NewSlabEdge takes; that the floor's sketch keeps the order floor.create gave its boundary; that
@@ -41,7 +42,8 @@ internal static partial class CommandExecutor
         foreach (CurveArray loop in sketches[0].Profile)
         {
             foreach (Curve curve in loop)
-                curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number));
+                curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
+                    curve is Line ? null : curve.Tessellate().Select(Plan).ToArray()));
             number++;
         }
         return (curves.ToArray(), 1);

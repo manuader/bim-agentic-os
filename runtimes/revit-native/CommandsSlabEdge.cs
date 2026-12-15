@@ -103,15 +103,16 @@ public static class CommandRulesSlabEdge
         return new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
     }
 
-    // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends) lies
-    // inside no other loop's box; the others are openings. Null when there is not exactly one such loop (two separate
-    // outlines, or arcs whose ends alone do not show which loop holds which); outlines: how many such loops there are.
+    // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends and the
+    // points along its curved edges) lies inside no other loop's box; the others, an island in an L's notch included,
+    // count as openings. Null when there is not exactly one such loop (two separate outlines, or two loops of one box);
+    // outlines: how many such loops there are.
     public static IReadOnlyList<SlabEdgeSketchCurve>? Outer(IReadOnlyList<SlabEdgeSketchCurve> sketch, out int outlines)
     {
         var loops = sketch.GroupBy(curve => curve.Loop).Select(group => group.ToArray()).ToArray();
         static (double MinX, double MinY, double MaxX, double MaxY) Box(SlabEdgeSketchCurve[] loop)
         {
-            var points = loop.SelectMany(curve => new[] { curve.Start, curve.End }).ToArray();
+            var points = loop.SelectMany(curve => new[] { curve.Start, curve.End }.Concat(curve.Through ?? Array.Empty<PlanPoint>())).ToArray();
             return (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
         }
         var boxes = loops.Select(Box).ToArray();
