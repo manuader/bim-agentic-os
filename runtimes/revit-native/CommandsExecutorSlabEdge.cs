@@ -89,7 +89,7 @@ internal static partial class CommandExecutor
             var element = d.GetElement(args.Edges[i].FloorUid) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, field + ".floor_uid", "no element with UniqueId " + args.Edges[i].FloorUid);
             var floor = element as Floor;
             var facts = floor is null
-                ? new SlabEdgeFloorFacts(element.UniqueId, element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : ""), Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>())
+                ? new SlabEdgeFloorFacts(element.UniqueId, element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : ""), Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>(), 0)
                 : null;
             Reference[] edgeReferences = Array.Empty<Reference>();
             if (floor is not null)
