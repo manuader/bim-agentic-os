@@ -21,7 +21,10 @@ using System.Text.Json;
 // splines, and placed copies that overflow, each without swallowing the next entity; drawings without a visible SPLINE
 // give the same cad-draft and cad-brief bytes. P6-100: a curve jump at an interior knot of multiplicity p + 1 farther than
 // the flattening distance is spline-discontinuous (pieces that meet stay a region); a closed outline whose area overflows
-// is region-area-non-finite and counts no region vertices, with or without a scale. Unit-tested evidence only.
+// is region-area-non-finite and counts no region vertices, with or without a scale. P6-101: the shoelace is taken
+// relative to the first vertex (a 1 m square at 1e155 is a region of area 1; the last-place rounding change is pinned),
+// an ellipse whose pi a overflows but pi a b does not is a region, and the report code lists of BriefExtractUncertainty
+// and DxfSpline.Flatten are checked against the source. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -863,6 +866,107 @@ internal static class SplineTests
                 State(ellipses) + " / " + string.Join(";", eb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)) + " " + u.ValueSquareMetres)));
         }
         catch (Exception error) { C(false, "P6-100 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-101: shoelace from the first vertex, pi a b ordering, report code lists ----------
+        try
+        {
+            static DxfDrawing Bare(string entities) => DxfReader.Parse(G("0 SECTION|2 ENTITIES") + entities + G("0 ENDSEC|0 EOF"), "spline.dxf");
+            static string Brief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)) + " " + u.ValueSquareMetres))
+                + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + " " + (r.RegionAreaSquareMetres is { } m2 ? F(m2) : "null")));
+            // A 1 m x 1 m square with its corner at (1e155, 1e155): its side is 4 units in the last place there (2^464 drawing
+            // units, MetresPerUnit 2^-464, both exact), so the corner products (about 1e310) overflow while the area, taken
+            // relative to the first vertex, is exactly 2^928 drawing units = 1 m2.
+            const double corner = 1e155;
+            var side = Math.ScaleB(1, 464);
+            var far = corner + side;
+            var middle = corner + side / 2;
+            var square = G("0 LWPOLYLINE|5 F1|8 ROOMS|90 4|70 1|10 " + F(corner) + "|20 " + F(corner) + "|10 " + F(far) + "|20 " + F(corner) + "|10 " + F(far) + "|20 " + F(far) + "|10 " + F(corner) + "|20 " + F(far))
+                + G("0 TEXT|5 T1|8 T|10 " + F(middle) + "|20 " + F(middle) + "|40 200|1 Cocina");
+            var sb = BriefExtract.FromDxf(Bare(square), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MetresPerUnit = Math.ScaleB(1, -464) });
+            C(far - corner == side && middle - corner == side / 2 && double.IsInfinity(corner * far)
+                && sb.Rooms.Count == 1 && sb.Rooms[0].Region is { Handle: "F1" } && sb.Rooms[0].RegionAreaSquareMetres == 1.0 && !sb.Uncertainties.Any(u => u.Code == "region-area-non-finite"),
+                "P6-101: a 1 m x 1 m square polyline at (1e155, 1e155) is a region of area exactly 1 m2 (shoelace relative to its first vertex)", Brief(sb));
+            // The same as a closed degree-1 spline of side 2^490 drawing units (MetresPerUnit 2^-490): its flattened points
+            // are evaluated near 1e155, so its area is 1 m2 up to their rounding (a 2^-28 part of the side).
+            var big = Math.ScaleB(1, 490);
+            var far2 = corner + big;
+            var hugeLoop = Spline("F2", "ROOMS", 1, 9, P(corner, corner, far2, corner, far2, far2, corner, far2, corner, corner), new double[] { 0, 0, 1, 2, 3, 4, 4 })
+                + G("0 TEXT|5 T2|8 T|10 " + F(corner + big / 2) + "|20 " + F(corner + big / 2) + "|40 200|1 Cocina");
+            var lb = BriefExtract.FromDxf(Bare(hugeLoop), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MetresPerUnit = Math.ScaleB(1, -490), MinRegionAreaSquareMetres = 0 });
+            C(lb.Rooms.Count == 1 && lb.Rooms[0].Region is { Handle: "F2" } && lb.Rooms[0].RegionAreaSquareMetres is { } loopArea && Math.Abs(loopArea - 1) <= 1e-6
+                && !lb.Uncertainties.Any(u => u.Code is "region-area-non-finite" or "spline-flattening-limit" or "spline-non-finite"),
+                "P6-101: a closed 1 m x 1 m spline at (1e155, 1e155) is a region of area 1 m2 (shoelace relative to its first point)", Brief(lb));
+            // The rounding change: for coordinates that are integers (every DXF fixture is drawn in whole millimetres),
+            // absolute and relative products are exact, so those areas are byte-identical (the raw brief digests of the
+            // fixtures stay pinned in BriefNonAsciiTests.Pins and MinsertOcsTests). Off-grid coordinates may round
+            // differently in the last place, pinned here: the square 0.3 .. 0.6 has the relative shoelace area 0.09 where
+            // the absolute one was 0.09000000000000001.
+            var low = 0.3;
+            var high = low + 0.3;
+            var shifted = BriefExtract.FromDxf(Bare(G("0 LWPOLYLINE|5 F3|8 ROOMS|90 4|70 1|10 " + F(low) + "|20 " + F(low) + "|10 " + F(high) + "|20 " + F(low) + "|10 " + F(high) + "|20 " + F(high) + "|10 " + F(low) + "|20 " + F(high))
+                + G("0 TEXT|5 T3|8 T|10 0.45|20 0.45|40 0.01|1 Cocina")), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MetresPerUnit = 1, MinRegionAreaSquareMetres = 0 });
+            var absolute = Math.Abs((low * low - high * low + (high * high - high * low) + (high * high - low * high) + (low * low - low * high)) / 2);
+            C(F(high) == "0.6" && F(absolute) == "0.09000000000000001" && shifted.Rooms.Count == 1 && shifted.Rooms[0].RegionAreaSquareMetres is { } shiftedArea && F(shiftedArea) == "0.09",
+                "P6-101: pinned rounding change: the square 0.3 .. 0.6 has the area 0.09 (relative shoelace), not the absolute 0.09000000000000001", Brief(shifted) + " absolute " + F(absolute));
+
+            // pi a b ordering: semi-axes a = 1e308 (between MaxValue / pi and MaxValue, so pi a overflows) and b = a x 1e-309
+            // (a subnormal ratio) have the finite area pi a b, so the ellipse is a region; with millimetres its area is pi a
+            // b 1e-6 m2. Semi-axes a = b = 1e154 have a b = 1e308, between MaxValue / pi and MaxValue: pi a b is not a
+            // finite number of drawing units, which stays region-area-non-finite (the P6-100 contract).
+            var ellipses = Read(G("0 ELLIPSE|5 E3|8 ROOMS|10 0|20 0|30 0|11 1e308|21 0|31 0|40 1e-309|41 0|42 " + F(2 * Math.PI))
+                + G("0 ELLIPSE|5 E4|8 ROOMS|10 5|20 5|30 0|11 1e154|21 0|31 0|40 1|41 0|42 " + F(2 * Math.PI)));
+            var eb = BriefExtract.FromDxf(ellipses, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 });
+            var expected = Math.PI * (1e308 * (1e308 * 1e-309)) * 1e-6;
+            var eRegion = eb.Uncertainties.Where(u => u.Code == "unlabelled-region").ToList();
+            var eOver = eb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(Handles(ellipses.Entities) == "E3,E4" && double.IsInfinity(Math.PI * 1e308) && double.IsFinite(expected)
+                && eRegion.Count == 1 && eRegion[0].Sources.Single().Handle == "E3" && eRegion[0].ValueSquareMetres is { } ea && Math.Abs(ea / expected - 1) <= 1e-12
+                && eOver.Count == 1 && eOver[0].Sources.Single().Handle == "E4",
+                "P6-101: an ellipse whose semi-axis a lies between MaxValue/pi and MaxValue and whose pi a b is finite is a region (pi times a b); one whose a b does is region-area-non-finite",
+                State(ellipses) + " / " + Brief(eb) + " expected " + F(expected));
+
+            // The report code lists in the model comments, read from the source: every code cad-brief reports appears in the
+            // BriefExtractUncertainty comment in ordinal order, and every spline-* code (those cad-brief reports and the
+            // flattening failures of DxfGeometry), spline-discontinuous and region-area-non-finite appear in it and in the
+            // comment of DxfSpline.Flatten.
+            var adapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
+            var extractSource = File.ReadAllText(Path.Combine(adapter, "BriefExtract.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var geometrySource = File.ReadAllText(Path.Combine(adapter, "DxfGeometry.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var modelSource = File.ReadAllText(Path.Combine(adapter, "BriefExtractModel.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var dxfModelSource = File.ReadAllText(Path.Combine(adapter, "DxfModel.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            static string CommentAbove(string source, string declaration)
+            {
+                var at = source.IndexOf(declaration, StringComparison.Ordinal);
+                if (at < 0) return "";
+                var lines = source[..at].Split('\n');
+                var comment = new List<string>();
+                for (var k = lines.Length - 2; k >= 0 && lines[k].TrimStart().StartsWith("//", StringComparison.Ordinal); k--) comment.Insert(0, lines[k].TrimStart()[2..]);
+                return string.Join(" ", comment);
+            }
+            static List<string> Found(string text, string pattern) =>
+                System.Text.RegularExpressions.Regex.Matches(text, pattern).Select(m => m.Groups[1].Value).ToList();
+            var reported = Found(extractSource, "report\\.Add\\(\"([a-z-]+)\"").Distinct().Append("uncertainty-limit").ToList();
+            var splineCodes = Found(extractSource, "\"(spline-[a-z-]+)\"").Concat(Found(geometrySource, "failure = \"(spline-[a-z-]+)\"")).Concat(Found(geometrySource, "return \"(spline-[a-z-]+)\""))
+                .Append("spline-discontinuous").Append("region-area-non-finite").Distinct().OrderBy(c => c, StringComparer.Ordinal).ToList();
+            var uncertaintyComment = CommentAbove(modelSource, "public sealed record BriefExtractUncertainty(");
+            var listStart = uncertaintyComment.IndexOf("Codes (ordinal order):", StringComparison.Ordinal);
+            var listEnd = listStart < 0 ? -1 : uncertaintyComment.IndexOf("uncertainty-limit", listStart, StringComparison.Ordinal);
+            var codeList = listStart < 0 || listEnd < 0 ? "" : uncertaintyComment[listStart..(listEnd + "uncertainty-limit".Length)];
+            var listed = Found(codeList, "\\b([a-z]+(?:-[a-z]+)*)\\b").Where(c => reported.Contains(c)).ToList();
+            var missing = reported.Where(c => !listed.Contains(c)).ToList();
+            var ordered = listed.Take(listed.Count - (listed.LastOrDefault() == "uncertainty-limit" ? 1 : 0)).ToList();
+            var unordered = ordered.Zip(ordered.Skip(1)).Where(p => string.CompareOrdinal(p.First, p.Second) >= 0).Select(p => p.First + ">" + p.Second).ToList();
+            var flattenComment = CommentAbove(dxfModelSource, "    public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints, out string? failure)");
+            var flattenMissing = splineCodes.Where(c => !System.Text.RegularExpressions.Regex.IsMatch(flattenComment, "\\b" + c + "\\b")).ToList();
+            var uncertaintySplineMissing = splineCodes.Where(c => !listed.Contains(c)).ToList();
+            C(reported.Count >= 25 && splineCodes.Count >= 6 && uncertaintyComment.Length > 0 && missing.Count == 0 && unordered.Count == 0 && listed.LastOrDefault() == "uncertainty-limit" && uncertaintySplineMissing.Count == 0,
+                "P6-101: the BriefExtractUncertainty comment lists every code cad-brief reports, in ordinal order, uncertainty-limit last",
+                "missing " + string.Join(",", missing) + " / spline codes missing " + string.Join(",", uncertaintySplineMissing) + " / out of order " + string.Join(",", unordered) + " / listed " + string.Join(",", listed) + " / reported " + string.Join(",", reported));
+            C(flattenComment.Length > 0 && flattenMissing.Count == 0,
+                "P6-101: the DxfSpline.Flatten comment lists every spline-* code, spline-discontinuous and region-area-non-finite",
+                "missing " + string.Join(",", flattenMissing) + " / codes " + string.Join(",", splineCodes) + " / comment " + flattenComment);
+        }
+        catch (Exception error) { C(false, "P6-101 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try

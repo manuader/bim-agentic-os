@@ -121,10 +121,16 @@ public sealed record DxfSpline(DxfProvenance Provenance, int Degree, IReadOnlyLi
     // alone does not close it (a flagged spline whose ends are apart would need an undrawn straight closing line).
     public bool IsClosedCurve => (End - Start).Length <= DxfGeometry.SplineClosure * Extent;
 
-    // See DxfGeometry.FlattenSpline: null when more than maxPoints points are needed or a curve point is not finite.
+    // See DxfGeometry.FlattenSpline: null when more than maxPoints points are needed, a curve point is not finite or the
+    // curve jumps at a knot (the failure codes are given by the overload below).
     public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints) => DxfGeometry.FlattenSpline(this, distance, maxPoints);
 
-    // P6-99: as Flatten, with failure "spline-flattening-limit" or "spline-non-finite" when null.
+    // P6-99: as Flatten, with failure "spline-flattening-limit" (more than maxPoints points, or a chord still too far
+    // after DxfGeometry.SplineDepth halvings), "spline-non-finite" (a curve point that is not finite) or, P6-100,
+    // "spline-discontinuous" (a jump farther than distance at an interior knot of multiplicity degree + 1) when null.
+    // cad-brief (BriefExtract) reports these three under the same codes; before flattening it reports spline-open (an open
+    // curve) and spline-ends-apart (the closed flag with ends apart), and after it region-area-non-finite (finite points
+    // whose area is not a finite number).
     public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints, out string? failure) => DxfGeometry.FlattenSpline(this, distance, maxPoints, out failure);
 }
 

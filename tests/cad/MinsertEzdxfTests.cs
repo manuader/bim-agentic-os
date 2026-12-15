@@ -425,7 +425,15 @@ internal static class MinsertEzdxfTests
 
     // First 16 hex digits of the SHA-256 of the cad-brief document of Drawing() (with / without the flag), and the
     // in-process uncertainty codes; measured in CI by the P6-32 probe run 44825236825 (identical on Linux and Windows).
-    private const string PinnedWithFlag = "8411ECC467B1097C";
+    // P6-101: the shoelace is taken relative to each outline's first vertex, which changes the last places of the
+    // rotated block regions' areas, so PinnedWithFlag was re-measured (run 49506295513, identical on Linux and Windows;
+    // before: 8411ECC467B1097C). Probe runs 49511269439 and 49520407019 (main) and 49511290953 and 49520414041 (P6-101)
+    // printed the whole document: only region areas differ (room RegionAreaSquareMetres, brief target values,
+    // ValueSquareMetres of area-from-region and unlabelled-region, and the area in the area-from-region messages), in the
+    // last places: the rooms 9 -> 9.000000000000002, 2.812499999999993 -> 2.8125000000000027, 4.50000000000006 ->
+    // 4.500000000000011 and 6 -> 5.999999999999995 m2 (exact: 9, 2.8125, 4.5, 6); over the 22 cells the largest error
+    // fell from 6e-14 to 1.1e-14 m2. PinnedWithout has no region and is unchanged.
+    private const string PinnedWithFlag = "F8D80851562E080B";
     private const string PinnedWithout = "A8F37BBE600200F5";
     private const string PinnedCodesWithFlag = "area-from-regionx4,area-missingx3,unlabelled-regionx18";
     private const string PinnedCodesWithout = "area-missingx7";
