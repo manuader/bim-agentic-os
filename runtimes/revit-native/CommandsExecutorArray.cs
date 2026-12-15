@@ -21,15 +21,17 @@ namespace Bim.Revit;
 //     arguments (Group and Associate; return the array), ArrayAnchorMember.Second (the vector or angle reaches the second
 //     member), BaseArray.NumMembers / GetOriginalMemberIds / GetCopiedMemberIds, Group.GetMemberIds, Document.ActiveView,
 //     Line.CreateBound, XYZ.BasisZ
-//   P9-23: View.ViewType / IsTemplate, HostObject.FindInserts(addRectOpenings, includeShadows, includeEmbeddedWalls,
+//   P9-23: View.ViewType / IsTemplate / ViewDirection, View3D.IsPerspective, FamilyInstance.Host (Level, ReferencePlane, Grid), HostObject.FindInserts(addRectOpenings, includeShadows, includeEmbeddedWalls,
 //   includeSharedEmbeddedInserts), LocationCurve.Curve as Arc (Center, Radius, Normal, Evaluate) or Curve.Tessellate,
 //   FamilyInstance.HostFace
-// Unverified in Revit (owner session required): that the active view may be any plan or 3D view for model elements and
-//   that a radial array about a vertical axis is accepted in it, and a linear one in a section, elevation or detail
-//   view (any other view is refused view_cannot_hold_array before the write; Revit's own refusal is answered
+// Unverified in Revit (owner session required): that the active view may be any plan or orthographic 3D view for model
+//   elements and that a radial array about a vertical axis is accepted in it (in a 3D view especially), and a linear
+//   one in a section, elevation or detail view with a step in its plane (ViewDirection, within 1e-6 of the step; any
+//   other view or a perspective 3D view is refused view_cannot_hold_array before the write; Revit's own refusal is answered
 //   element_not_arrayable at args.element_uids with nothing kept); that FindInserts(true, false, true, true) lists
 //   exactly the elements Revit copies with a host (the count after the write stays as a backstop); that a face-hosted
-//   instance reports HostFace; that ArrayAnchorMember.Second makes the vector and the angle the step between
+//   instance reports HostFace and its host element, while a work-plane-based instance placed on a level, reference
+//   plane or grid reports that datum as its Host (accepted alone; HostFace may be set for it too); that ArrayAnchorMember.Second makes the vector and the angle the step between
 //   neighbours; that the ids returned without association are the copies (and the hosted elements copied with their
 //   hosts), in any order; that a grouped array's original member is a new model group holding the targets, and each
 //   copied member a model group holding one copy of each (a member that is not a group is read as holding itself);
@@ -86,20 +88,34 @@ internal static partial class CommandExecutor
         }
         catch (Autodesk.Revit.Exceptions.ApplicationException) { }
         var faceHosted = element is FamilyInstance { HostFace: not null };
-        return new ArrayTargetFacts(facts, inserts, arc, points, faceHosted);
+        var onDatum = element is FamilyInstance { Host: Level or ReferencePlane or Grid };
+        return new ArrayTargetFacts(facts, inserts, arc, points, faceHosted, onDatum);
+    }
+
+    // The active view as the array rules read it; null when there is none (or it is a template).
+    static ArrayViewFacts? ArrayView(View? view)
+    {
+        if (view is not { IsTemplate: false }) return null;
+        double[] direction;
+        try { direction = new[] { view.ViewDirection.X, view.ViewDirection.Y, view.ViewDirection.Z }; }
+        catch (Autodesk.Revit.Exceptions.ApplicationException) { direction = new[] { 0.0, 0, 0 }; }
+        return new ArrayViewFacts(view.ViewType.ToString(), direction, view is View3D { IsPerspective: true });
     }
 
     static WritePlan ArrayPlan(Document d, ElementArrayArgs args)
     {
-        var (targets, facts) = PlanTargets(d, args.ElementUids);
         var pattern = CommandRulesArray.PatternOf(args);
-        var arrayFacts = targets.Select((element, i) => ArrayFacts(d, element, facts[i])).ToArray();
-        CommandRulesArray.CheckTargets(arrayFacts, pattern, args.Grouped);
-        // P9-23: the active view and the new elements with the inserts copied with each target, before any write.
+        // P9-23: before any write, the active view first; then the targets are resolved and their facts read (inserts,
+        // arc or curve points, face host) and checked; then the new elements with the inserts copied with each target.
         var active = d.ActiveView;
-        CommandRulesArray.CheckView(active is { IsTemplate: false } ? active.ViewType.ToString() : null, pattern.Turn is not null);
+        var targets = Array.Empty<RevitElement>();
+        var facts = Array.Empty<TransformTargetFacts>();
+        CommandRulesArray.CheckPlan(ArrayView(active), () =>
+        {
+            (targets, facts) = PlanTargets(d, args.ElementUids);
+            return targets.Select((element, i) => ArrayFacts(d, element, facts[i])).ToArray();
+        }, pattern, args.Grouped);
         var view = active!;
-        CommandRulesArray.CheckPlanned(arrayFacts, args.Count);
         var sources = targets.Select((element, i) => new TransformCandidate(facts[i].Uid, CandidateKey(d, element), facts[i].Location)).ToArray();
         var ids = TransformedIds(targets, facts);
         var made = Array.Empty<ElementId>();

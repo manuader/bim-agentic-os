@@ -9,7 +9,7 @@ namespace Bim.Revit;
 // reads the Revit facts (with the move/copy readers in CommandsExecutorTransform.cs) and calls the Revit API. Locations
 // are the move/copy TransformLocation (CommandsTransform.cs); radial copies are turned with the element.rotate rules
 // (CommandsRotateMirror.cs). Every copy is compared within 0.5 mm (RevitArrayRules.ToleranceMm). P9-23: before the write,
-// the active view (CheckView), the new elements with the inserts copied with each target (CheckPlanned), the farthest
+// the active view (CheckView: type, direction, perspective; first, in CheckPlan), the new elements with the inserts copied with each target (CheckPlanned), the farthest
 // point of an arc or curve in a radial array (Reach) and face-hosted targets alone (CheckTargets).
 
 // Count members in all; Vector: the linear step [dx, dy, dz] mm, or Turn: the radial step (centre and angle per member).
@@ -34,8 +34,11 @@ public sealed record ArrayArc(double CenterX, double CenterY, double RadiusMm, d
 // P9-23: a target's array facts beyond the move/copy ones. InsertUids: the elements Revit copies with it (a wall's doors,
 // windows, openings and embedded walls; HostObject.FindInserts). Arc: its location curve when that is a horizontal arc;
 // CurvePoints: the tessellated points of any other curve that is no line (null for lines and other locations).
-// FaceHosted: a family instance hosted on a face of its host (FamilyInstance.HostFace).
+// FaceHosted: a family instance hosted on a face of its host (FamilyInstance.HostFace); HostIsDatum: that host is a
+// level, reference plane or grid (a work-plane instance placed on a datum, free to array alone).
 public sealed record ArrayTargetFacts(TransformTargetFacts Transform, IReadOnlyList<string> InsertUids, ArrayArc? Arc = null, IReadOnlyList<double[]>? CurvePoints = null, bool FaceHosted = false, bool HostIsDatum = false);
+// P9-23: the active view: its Revit ViewType name, its view direction (toward the viewer) and whether it is a
+// perspective 3D view.
 public sealed record ArrayViewFacts(string ViewType, double[] ViewDirection, bool Perspective);
 
 public static class CommandRulesArray
@@ -46,23 +49,47 @@ public static class CommandRulesArray
     static readonly string[] PlanViews = { "FloorPlan", "CeilingPlan", "EngineeringPlan", "AreaPlan", "ThreeD" };
     static readonly string[] VerticalViews = { "Section", "Elevation", "Detail" };
 
+    // A linear step in a section, elevation or detail view must lie in the view's plane: its component along the view
+    // direction at most this fraction of its length (about 0.2 seconds of arc; Revit's direction noise is far below).
+    public const double MaxOffPlaneRatio = 1e-6;
+
     // The active view (null: none) must hold the array: view_cannot_hold_array at the target list, before the write.
-    public static void CheckView(string? viewType, bool radial)
+    // Plans and orthographic 3D views take both layouts; sections, elevations and detail views a linear step in their
+    // plane; perspective 3D views and every other view (sheets, schedules, legends, drafting views...) none.
+    public static void CheckView(ArrayViewFacts? view, ArrayPattern pattern)
     {
-        if (viewType is null)
-            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "Revit has no active view to array in; open a plan or 3D view of the document");
-        if (PlanViews.Contains(viewType, StringComparer.Ordinal)) return;
-        if (!radial && VerticalViews.Contains(viewType, StringComparer.Ordinal)) return;
+        const string field = "args.element_uids";
+        if (view is null)
+            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "Revit has no active view to array in; open a plan or 3D view of the document");
+        var radial = pattern.Turn is not null;
         var kind = radial ? "a radial" : "a linear";
+        if (view.Perspective)
+            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the active view is a perspective 3D view, which cannot hold " + kind + " array: open a plan or an orthographic 3D view and try again; nothing was arrayed");
+        if (PlanViews.Contains(view.ViewType, StringComparer.Ordinal)) return;
+        if (!radial && VerticalViews.Contains(view.ViewType, StringComparer.Ordinal))
+        {
+            var step = pattern.Vector!;
+            var direction = view.ViewDirection;
+            var length = Math.Sqrt(step.Sum(value => value * value));
+            var unit = Math.Sqrt(direction.Sum(value => value * value));
+            var along = unit > 0 ? Math.Abs(step[0] * direction[0] + step[1] * direction[1] + step[2] * direction[2]) / unit : length;
+            if (along <= MaxOffPlaneRatio * length) return;
+            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the step leaves the plane of the " + view.ViewType + " view: " + along.ToString("0.###", CultureInfo.InvariantCulture)
+                + " mm of each step is along its view direction (at most 1e-6 of the step): give a step parallel to the view, or open a plan or 3D view, and try again; nothing was arrayed");
+        }
         var open = radial ? "open a plan or 3D view (a radial array turns about a vertical axis)" : "open a plan, 3D, section or elevation view";
-        throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + viewType + " view, which cannot hold " + kind + " array: " + open + " and try again; nothing was arrayed");
+        throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the active view is a " + view.ViewType + " view, which cannot hold " + kind + " array: " + open + " and try again; nothing was arrayed");
     }
 
-    public static void CheckView(ArrayViewFacts? view, ArrayPattern pattern) => CheckView(view?.ViewType, pattern.Turn is not null);
+    // Everything before the write, in order: the active view; then the targets' facts are read (read: resolving the
+    // targets, their inserts, arcs and face hosts) and each target checked; then the planned new elements. Returns the
+    // facts read.
     public static IReadOnlyList<ArrayTargetFacts> CheckPlan(ArrayViewFacts? view, Func<IReadOnlyList<ArrayTargetFacts>> read, ArrayPattern pattern, bool grouped)
     {
+        CheckView(view, pattern);
         var facts = read();
         CheckTargets(facts, pattern, grouped);
+        CheckPlanned(facts, pattern.Count);
         return facts;
     }
 
@@ -150,11 +177,11 @@ public static class CommandRulesArray
         var hostTargeted = facts.HostUid is not null && targetUids.Contains(facts.HostUid, StringComparer.OrdinalIgnoreCase);
         if ((radial || grouped) && facts.HostedPlacement && !hostTargeted)
             return "is hosted by " + (facts.HostUid ?? "another element") + ", which is not a target: in a " + layout + " array a hosted element goes only with its host; include the host";
-        if ((radial || grouped) && target.FaceHosted && !hostTargeted)
+        if ((radial || grouped) && FaceHostedOnElement(target) && !hostTargeted)
             return "is face-hosted on " + (facts.HostUid ?? "a face of another element") + ", which is not a target: in a " + layout + " array a face-hosted element goes only with its host; include the host";
         if (grouped && facts.HostedPlacement && hostTargeted)
             return "is hosted by " + facts.HostUid + ", which is also a target: in a grouped array Revit groups a host's doors and windows with it; array the host alone";
-        if (grouped && target.FaceHosted && hostTargeted)
+        if (grouped && FaceHostedOnElement(target) && hostTargeted)
             return "is face-hosted on " + facts.HostUid + ", which is also a target: in a grouped array Revit groups a host's face-hosted elements with it; array the host alone";
         if (!radial) return null;
         if (location.Kind == TransformLocationKinds.Box) return "is read back only by its bounding box, which does not turn with the element: it cannot be arrayed radially";
@@ -167,6 +194,9 @@ public static class CommandRulesArray
                 return "would have copy " + step.ToString(CultureInfo.InvariantCulture) + " within 0.5 mm of itself and no readable rotation: the readback could not tell the copy from the original; use another angle or a centre farther from it";
         return null;
     }
+
+    // Face-hosted on an element it goes with; a work-plane instance on a level, reference plane or grid is free.
+    static bool FaceHostedOnElement(ArrayTargetFacts target) => target.FaceHosted && !target.HostIsDatum;
 
     static double PlanDistance(double[] point, double x, double y) => Math.Sqrt((point[0] - x) * (point[0] - x) + (point[1] - y) * (point[1] - y));
 

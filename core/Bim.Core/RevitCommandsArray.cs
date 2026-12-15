@@ -57,8 +57,9 @@ public static class RevitArrayCodes
     // with their walls; the member groups and the array element are not counted): counted before the write from the
     // targets' inserts (P9-23), and again after it, when everything is rolled back.
     public const string ArrayTooLarge = "array_too_large";
-    // P9-23: the active view cannot hold the array (none, a sheet, schedule, legend, drafting or other non-model view, or
-    // a section, elevation or detail view for a radial array); checked before the write.
+    // P9-23: the active view cannot hold the array (none, a sheet, schedule, legend, drafting or other non-model view, a
+    // perspective 3D view, or a section, elevation or detail view for a radial array or a step out of its plane);
+    // checked before the write, first.
     public const string ViewCannotHoldArray = "view_cannot_hold_array";
     public static IReadOnlyList<string> All { get; } = new[] { ElementNotArrayable, ArrayTooLarge, ViewCannotHoldArray };
 }
@@ -82,7 +83,7 @@ public static partial class RevitCommandCatalogue
                 + "The reply maps every copy to its source and member number (readback copies[].source_unique_id / step / copy_unique_id) and lists any extra element Revit copied with them (hosted doors and windows) in also_created; each copy must sit where the array puts it within 0.5 mm (a radial copy also turned by its angle) and the sources must not move, else everything is rolled back. "
                 + "Example: five columns 3 m apart is element_uids [column], count 5, grouped false, linear {vector_mm: [3000, 0, 0]}; eight chairs round a table at (0, 0) is count 8, radial {center: [0, 0], angle_deg: 45}. "
                 + "A count under 2, a zero step or angle, a radial array that turns a full circle or more, or more than 1000 new elements is refused before Revit; pinned, view-specific and group member elements and hosted elements whose host is missing are refused with typed codes, and elements that cannot be arrayed and read back (no location, a hosted or face-hosted element without its host in a radial or grouped array, a radial reach past 1 km counting the farthest point of an arc) are element_not_arrayable. "
-                + "The doors, windows and openings Revit copies with their walls are counted before the write towards the 1000 new elements (array_too_large). The array is made in the active view: none, a sheet, schedule, legend or drafting view, or a section or elevation for a radial array, is view_cannot_hold_array (open a plan or 3D view). Allowed only on enabled test copies.",
+                + "The doors, windows, openings and embedded walls Revit copies with their hosts (the host's inserts) are counted before the write towards the 1000 new elements (array_too_large); anything else Revit copies is caught after the write, when everything is rolled back. The array is made in the active view: none, a sheet, schedule, legend or drafting view, a perspective 3D view, a section or elevation for a radial array or for a step out of its plane, is view_cannot_hold_array (open a plan or 3D view). Allowed only on enabled test copies.",
                 schema, BindArray),
         };
     }
