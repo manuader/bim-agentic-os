@@ -79,7 +79,7 @@ static class CatalogueRailingChecks
         return bound;
     }
     // Runs a rule that returns a value; an unexpected exception is a failed check, not a crash of the whole run.
-    static T? Safe<T>(string name, Func<T> call) where T : class
+    static T? Safe<T>(string name, Func<T?> call) where T : class
     {
         try { return call(); }
         catch (Exception error) { Check(false, name, error.GetType().Name + ": " + error.Message); return null; }
