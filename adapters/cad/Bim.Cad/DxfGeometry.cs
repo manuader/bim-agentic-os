@@ -192,32 +192,79 @@ public static class DxfGeometry
     // failure "spline-flattening-limit" when more than maxPoints points would be needed or a chord still fails after
     // SplineDepth halvings, or "spline-non-finite" as soon as a point evaluated is not finite (a curve whose ends are
     // finite can overflow in between). The points are on the curve.
+    // P6-100: at an interior knot of multiplicity at least p + 1 the curve may jump: the end of the span before it and
+    // the start of the span after it are compared first, for every such knot, and when one pair is farther apart than
+    // distance the result is null with failure "spline-discontinuous" (a jump is not a curve to flatten). Pieces that
+    // meet within distance are flattened span by span from their own ends; when the start of the next span differs from
+    // the end of the previous one, it is added as a point of its own (the short jump becomes a chord). Splines without
+    // such knots are flattened exactly as before.
     internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints, out string? failure)
     {
         failure = null;
         var knots = spline.Knots;
+        var p = spline.Degree;
         var start = spline.PointAt(spline.DomainStart);
         if (!PointFinite(start))
         {
             failure = "spline-non-finite";
             return null;
         }
-        var points = new List<Point2> { start };
-        for (var i = spline.Degree; i < spline.ControlPoints.Count; i++)
+        // The non-empty knot spans in order; a jump may happen between two of them at least p + 1 knots apart.
+        var spans = new List<int>();
+        for (var i = p; i < spline.ControlPoints.Count; i++)
+            if (knots[i + 1] > knots[i]) spans.Add(i);
+        for (var s = 1; s < spans.Count; s++)
         {
+            if (spans[s] - spans[s - 1] < p + 1) continue;
+            var before = SpanPoint(spline, spans[s - 1], knots[spans[s]]);
+            var after = SpanPoint(spline, spans[s], knots[spans[s]]);
+            if (!PointFinite(before) || !PointFinite(after))
+            {
+                failure = "spline-non-finite";
+                return null;
+            }
+            if (!((after - before).Length <= distance))
+            {
+                failure = "spline-discontinuous";
+                return null;
+            }
+        }
+        var points = new List<Point2> { start };
+        for (var s = 0; s < spans.Count; s++)
+        {
+            var i = spans[s];
             double a = knots[i], b = knots[i + 1];
-            if (!(b > a)) continue;
+            if (s > 0 && i - spans[s - 1] >= p + 1)
+            {
+                var first = SpanPoint(spline, i, a);
+                if (first != points[^1])
+                {
+                    if (points.Count >= maxPoints)
+                    {
+                        failure = "spline-flattening-limit";
+                        return null;
+                    }
+                    points.Add(first);
+                }
+            }
+            // The last chord ends at this span's own end when a jump may follow, else at the curve point there.
+            var jumpAfter = s + 1 < spans.Count && spans[s + 1] - i >= p + 1;
             var t0 = a;
             for (var j = 1; j <= SplineSegments; j++)
             {
                 var t1 = j == SplineSegments ? b : a + (b - a) * j / SplineSegments;
-                failure = Subdivide(spline, i, points, t0, t1, spline.PointAt(t1), distance, 0, maxPoints);
+                var end = j == SplineSegments && jumpAfter ? SpanPoint(spline, i, b) : spline.PointAt(t1);
+                failure = Subdivide(spline, i, points, t0, t1, end, distance, 0, maxPoints);
                 if (failure is not null) return null;
                 t0 = t1;
             }
         }
         return points;
     }
+
+    // P6-100: the point at t of the polynomial piece of knot span k (t may be an end of the span; at a knot where the
+    // curve jumps, the span before and the span after give its two sides).
+    private static Point2 SpanPoint(DxfSpline spline, int k, double t) => Blossom(spline, k, t, t, 0);
 
     // See FlattenSpline(spline, distance, maxPoints, out failure); null on either failure.
     internal static IReadOnlyList<Point2>? FlattenSpline(DxfSpline spline, double distance, int maxPoints) => FlattenSpline(spline, distance, maxPoints, out _);

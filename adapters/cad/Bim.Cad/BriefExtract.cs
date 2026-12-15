@@ -31,7 +31,13 @@ namespace Bim.Cad;
 //    16384 points; one needing more, or a chord still too far after 10 halvings, is reported spline-flattening-limit,
 //    one with a curve point that is not finite spline-non-finite, and neither is a region nor counts vertices); the flattened area is within about the distance times the perimeter of the curve's. An open
 //    spline that would otherwise be read is reported spline-open at its start point, or spline-ends-apart when it has
-//    the closed flag (P6-99: never closed by an undrawn straight line). Without a scale (MetresPerUnit
+//    the closed flag (P6-99: never closed by an undrawn straight line). P6-100: a spline whose curve jumps farther than
+//    the flattening distance at an interior knot of multiplicity degree + 1 is reported spline-discontinuous (pieces
+//    that meet within it are flattened as one outline); a closed outline (polyline, ellipse or spline) whose points are
+//    finite but whose area, in drawing units or in square metres, is not a finite number is reported
+//    region-area-non-finite at its first point, is not a region, adds nothing to the region vertex count and never trips
+//    region-limit: an outline over a limit is built first, charged to MaxWork, to find out. An ellipse's pi a b is taken
+//    without squaring a semi-axis when the square overflows. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -370,6 +376,9 @@ public static class BriefExtract
                     // P6-99: a curve point that overflows between finite ends is reported before any vertex is counted.
                     if (failure == "spline-non-finite")
                         report.Add("spline-non-finite", "a spline has a curve point that is not a finite number, so it is not a region", null, null, Source(provenance, spline.Start, null));
+                    // P6-100: a jump at a knot of multiplicity p + 1 is not a curve to flatten, nor a flattening limit.
+                    else if (failure == "spline-discontinuous")
+                        report.Add("spline-discontinuous", "a spline jumps farther than " + F(SplineTolerance) + " of its extent at a knot of multiplicity degree + 1, so it is not a region", null, null, Source(provenance, spline.Start, null));
                     else
                         report.Add("spline-flattening-limit", "a spline needs more than " + I(MaxSplinePoints) + " points, or more than " + I(DxfGeometry.SplineDepth) + " halvings of a chord, to be flattened within " + F(SplineTolerance) + " of its extent, so it is not a region", null, null, Source(provenance, spline.Start, null));
                     continue;
@@ -378,18 +387,40 @@ public static class BriefExtract
                 count = flattened.Count;
             }
             if (count < 2) continue;
+            (List<Point2> Points, double AreaUnits)? Outline(Budget work) => entity switch
+            {
+                DxfEllipse whole => EllipseRegion(whole, work),
+                DxfSpline => SplineRegion(flattened!),
+                _ => BuildRegion((DxfPolyline)entity, regions.Count, work),
+            };
+            // P6-100: finite points whose area (in drawing units, or in square metres with the scale) is not a finite
+            // number are reported at their first point and add nothing to the region vertex count.
+            bool Overflows((List<Point2> Points, double AreaUnits)? candidate) =>
+                candidate is { } b && (!double.IsFinite(b.AreaUnits) || (scale is { } f && !double.IsFinite(b.AreaUnits * f * f)));
+            void ReportOverflow(List<Point2> outline) =>
+                report.Add("region-area-non-finite", "a closed outline has an area that is not a finite number (its coordinates are too large), so it is not a region", null, null, Source(provenance, outline[0], null));
             if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
             {
+                // P6-100: an outline over a limit is first built, charged to MaxWork like any other; one whose area
+                // overflows is reported and skipped, so it neither trips the limit nor hides later regions. When MaxWork
+                // runs out while building it, the extraction stops with work-limit alone.
+                var probe = Outline(budget);
+                if (budget.Exhausted) break;
+                if (Overflows(probe))
+                {
+                    ReportOverflow(probe!.Value.Points);
+                    continue;
+                }
                 report.Add("region-limit", "more than " + I(options.MaxRegions) + " regions or " + I(options.MaxRegionVertices) + " region vertices; the rest were not read", null, null);
                 break;
             }
-            vertexCount += count;
-            var region = entity switch
+            var region = Outline(budget);
+            if (Overflows(region))
             {
-                DxfEllipse whole => EllipseRegion(whole, budget),
-                DxfSpline => SplineRegion(flattened!),
-                _ => BuildRegion((DxfPolyline)entity, regions.Count, budget),
-            };
+                ReportOverflow(region!.Value.Points);
+                continue;
+            }
+            vertexCount += count;
             if (region is not { } built) continue;
             var (points, areaUnits) = built;
             double? squareMetres = scale is { } s ? areaUnits * s * s : null;
@@ -591,7 +622,18 @@ public static class BriefExtract
         }
         var major = ellipse.MajorAxis.Length;
         var area = Math.PI * major * major * ellipse.Ratio;
-        if (!(area > 0) || !double.IsFinite(area) || points.Any(p => !Finite(p))) return null;
+        if (!double.IsFinite(area))
+        {
+            // P6-100: a squared semi-axis can overflow while pi a b does not; the length is taken without squares.
+            var axis = ellipse.MajorAxis;
+            var size = Math.Max(Math.Abs(axis.X), Math.Abs(axis.Y));
+            var length = size * Math.Sqrt((axis.X / size) * (axis.X / size) + (axis.Y / size) * (axis.Y / size));
+            area = Math.PI * length * (length * ellipse.Ratio);
+        }
+        if (points.Any(p => !Finite(p))) return null;
+        // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
+        if (!double.IsFinite(area)) return (points, area);
+        if (!(area > 0)) return null;
         return (points, area);
     }
 
@@ -609,7 +651,10 @@ public static class BriefExtract
             shoelace += a.X * b.Y - b.X * a.Y;
         }
         var area = Math.Abs(shoelace / 2);
-        if (points.Count < 3 || !(area > 0) || !double.IsFinite(area) || points.Any(p => !Finite(p))) return null;
+        if (points.Count < 3 || points.Any(p => !Finite(p))) return null;
+        // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
+        if (!double.IsFinite(area)) return (points, area);
+        if (!(area > 0)) return null;
         return (points, area);
     }
 
@@ -638,7 +683,10 @@ public static class BriefExtract
             }
         }
         var area = Math.Abs(shoelace / 2 + segments);
-        if (points.Count < 3 || !(area > 0) || !double.IsFinite(area) || points.Any(p => !Finite(p))) return null;
+        if (points.Count < 3 || points.Any(p => !Finite(p))) return null;
+        // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
+        if (!double.IsFinite(area)) return (points, area);
+        if (!(area > 0)) return null;
         return (points, area);
     }
 

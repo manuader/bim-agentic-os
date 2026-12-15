@@ -19,7 +19,9 @@ using System.Text.Json;
 // one with a curve point that overflows between finite ends spline-non-finite without counting its vertices; cad-draft reports spline-not-wall and keeps splines out of wall pairs; typed warnings for
 // inconsistent knots, weights, degrees and counts, values that are not finite numbers, fit-point-only and non-planar
 // splines, and placed copies that overflow, each without swallowing the next entity; drawings without a visible SPLINE
-// give the same cad-draft and cad-brief bytes. Unit-tested evidence only.
+// give the same cad-draft and cad-brief bytes. P6-100: a curve jump at an interior knot of multiplicity p + 1 farther than
+// the flattening distance is spline-discontinuous (pieces that meet stay a region); a closed outline whose area overflows
+// is region-area-non-finite and counts no region vertices, with or without a scale. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -743,6 +745,124 @@ internal static class SplineTests
                 string.Join(";", hb.Uncertainties.Select(u => u.Code + " " + u.Message)) + " rooms " + string.Join(";", hb.Rooms.Select(r => r.Region?.Handle ?? "-")));
         }
         catch (Exception error) { C(false, "P6-99 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-100: knot jumps (interior knot of multiplicity p + 1) and region areas that overflow ----------
+        try
+        {
+            // A degree-1 closed spline over knots 0 0 1 2 2 3 4 4: the knot 2 has multiplicity 2 = p + 1, so the curve ends
+            // its second span at control point 2 and starts its third at control point 3. Its ends meet at (0, 0).
+            static string Jump(string handle, double x3, double y3) =>
+                Spline(handle, "ROOMS", 1, 9, P(0, 0, 2000, 0, 2000, 2000, x3, y3, 0, 2000, 0, 0), new double[] { 0, 0, 1, 2, 2, 3, 4, 4 });
+            var label = G("0 TEXT|5 T7|8 T|10 1000|20 1000|40 200|1 Dormitorio");
+            // A jump of 100 sideways (a chord that never flattens) and one of 100 along the next span (a chord that would
+            // flatten over the jump): both are spline-discontinuous at the spline's start, never a region nor a flattening limit.
+            foreach (var (handle, x3, y3) in new[] { ("J1", 2100.0, 2000.0), ("J2", 2000.0, 2100.0) })
+            {
+                var d = Read(Jump(handle, x3, y3) + label);
+                var s = d.Entities.OfType<DxfSpline>().Single();
+                var flat = s.Flatten(FlatteningTolerance * s.Extent, 16_384, out var failure);
+                var b = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+                var jump = b.Uncertainties.Where(u => u.Code == "spline-discontinuous").ToList();
+                C(flat is null && failure == "spline-discontinuous" && s.IsClosedCurve
+                    && jump.Count == 1 && jump[0].Sources.Single() is { Handle: var h, EntityType: "SPLINE" } && h == handle && Math.Abs(jump[0].Sources[0].At.X) <= 1e-9 && Math.Abs(jump[0].Sources[0].At.Y) <= 1e-9
+                    && !b.Uncertainties.Any(u => u.Code is "spline-flattening-limit" or "unlabelled-region") && b.Rooms.Count == 1 && b.Rooms[0].Region is null,
+                    "P6-100: a closed spline whose curve jumps " + F(x3 - 2000 + y3 - 2000) + " at a knot of multiplicity p + 1 is reported spline-discontinuous at its start and is not a region (" + handle + ")",
+                    (flat is null ? "null" : I(flat.Count) + " points") + " " + (failure ?? "-") + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)))) + " rooms " + string.Join(";", b.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            }
+            // Pieces that meet (control points 2 and 3 equal), or are closer than the flattening distance (0.01 < 0.021),
+            // still bound the 2 m x 2 m room, its area within the flattening distance times the perimeter.
+            foreach (var (handle, x3, y3) in new[] { ("J3", 2000.0, 2000.0), ("J4", 2000.01, 2000.0) })
+            {
+                var d = Read(Jump(handle, x3, y3) + label);
+                var s = d.Entities.OfType<DxfSpline>().Single();
+                var flat = s.Flatten(FlatteningTolerance * s.Extent, 16_384, out var failure);
+                var b = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+                C(flat is not null && failure is null && b.Rooms.Count == 1 && b.Rooms[0].Region is { Handle: var h } && h == handle && b.Rooms[0].RegionAreaSquareMetres is { } m2 && Math.Abs(m2 - 4) <= FlatteningTolerance * s.Extent * 8000 * 1e-6
+                    && !b.Uncertainties.Any(u => u.Code is "spline-discontinuous" or "spline-flattening-limit"),
+                    "P6-100: a spline whose pieces meet within the flattening distance at a knot of multiplicity p + 1 stays a region (" + handle + ")",
+                    (flat is null ? "null" : I(flat.Count) + " points") + " " + (failure ?? "-") + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code)) + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + " " + r.RegionAreaSquareMetres)));
+            }
+            // A rational quadratic with an interior knot of multiplicity 3 whose pieces are 50 apart: discontinuous too.
+            var q = Read(Spline("J5", "ROOMS", 2, 13, P(0, 0, 1000, 0, 1000, 1000, 1000, 1050, 0, 1000, 0, 0), new double[] { 0, 0, 0, 1, 1, 1, 2, 2, 2 }, new double[] { 1, 2, 1, 1, 2, 1 })).Entities.OfType<DxfSpline>().Single();
+            var qFlat = q.Flatten(FlatteningTolerance * q.Extent, 16_384, out var qFailure);
+            C(qFlat is null && qFailure == "spline-discontinuous", "P6-100: a rational quadratic that jumps 50 at a knot of multiplicity 3 gives spline-discontinuous", (qFlat is null ? "null" : I(qFlat.Count) + " points") + " " + (qFailure ?? "-"));
+
+            // Finite but huge coordinates: the square at +-1e154 has an area of 4e308 drawing units, which is not a finite
+            // number (its flattening chords, 5e153 long, still square to finite numbers). It is reported region-area-non-finite at its first vertex and its vertices do not count towards
+            // MaxRegionVertices, so the room after it is still read, with a scale (millimetres) and without one.
+            static DxfDrawing Bare(string entities) => DxfReader.Parse(G("0 SECTION|2 ENTITIES") + entities + G("0 ENDSEC|0 EOF"), "spline.dxf");
+            var room = G("0 LWPOLYLINE|5 Q2|8 ROOMS|90 4|70 1|10 10000|20 0|10 14000|20 0|10 14000|20 4000|10 10000|20 4000") + G("0 TEXT|5 T8|8 T|10 12000|20 2000|40 200|1 Cocina");
+            var hugeSquare = G("0 LWPOLYLINE|5 P1|8 ROOMS|90 4|70 1|10 -1e154|20 -1e154|10 1e154|20 -1e154|10 1e154|20 1e154|10 -1e154|20 1e154");
+            var hugeSpline = Spline("P2", "ROOMS", 1, 9, P(-1e154, -1e154, 1e154, -1e154, 1e154, 1e154, -1e154, 1e154, -1e154, -1e154), new double[] { 0, 0, 1, 2, 3, 4, 4 });
+            foreach (var (name, entities, type, vertices) in new[] { ("polyline", hugeSquare, "LWPOLYLINE", 4), ("spline", hugeSpline, "SPLINE", 17) })
+            {
+                foreach (var scaled in new[] { true, false })
+                {
+                    var d = scaled ? Read(entities + room) : Bare(entities + room);
+                    var b = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = vertices + 4 - 1 });
+                    var over = b.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+                    C((b.MetresPerUnit is not null) == scaled && over.Count == 1 && over[0].Sources.Single() is { EntityType: var t, Handle: "P1" or "P2" } && t == type
+                        && over[0].Sources[0].At.X == -1e154 && over[0].Sources[0].At.Y == -1e154 && over[0].ValueSquareMetres is null
+                        && !b.Uncertainties.Any(u => u.Code is "region-limit" or "unlabelled-region") && b.Rooms.Count == 1 && b.Rooms[0].Region is { Handle: "Q2" },
+                        "P6-100: a closed " + name + " whose area overflows is reported region-area-non-finite and adds nothing to the region vertex count (" + (scaled ? "with" : "without") + " a scale)",
+                        State(d) + " / " + string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)))) + " rooms " + string.Join(";", b.Rooms.Select(r => r.Region?.Handle ?? "-")));
+                }
+            }
+            // After a room, the overflowing square is still reported and never trips the limits: with MaxRegionVertices 7
+            // the triangle room after it (4 + 3 vertices) is read; with MaxRegions 1 the square is reported and the
+            // region-limit comes at the triangle. With a scale and without one (review finding of P6-100).
+            var triangle = G("0 LWPOLYLINE|5 Q3|8 ROOMS|90 3|70 1|10 20000|20 0|10 24000|20 0|10 20000|20 4000") + G("0 TEXT|5 T9|8 T|10 21000|20 1000|40 200|1 Dormitorio");
+            foreach (var scaled in new[] { true, false })
+            {
+                var d = scaled ? Read(room + hugeSquare + triangle) : Bare(room + hugeSquare + triangle);
+                var vb = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 7 });
+                C(vb.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P1") == 1 && !vb.Uncertainties.Any(u => u.Code == "region-limit")
+                    && vb.Rooms.Count == 2 && vb.Rooms[0].Region is { Handle: "Q2" } && vb.Rooms[1].Region is { Handle: "Q3" },
+                    "P6-100: an overflowing outline after a room does not trip MaxRegionVertices and the room after it is read (" + (scaled ? "with" : "without") + " a scale)",
+                    string.Join(";", vb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", vb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+                var rb = BriefExtract.FromDxf(d, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1 });
+                C(rb.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P1") == 1 && rb.Uncertainties.Count(u => u.Code == "region-limit") == 1
+                    && rb.Rooms.Count == 2 && rb.Rooms[0].Region is { Handle: "Q2" } && rb.Rooms[1].Region is null,
+                    "P6-100: with MaxRegions 1 an overflowing outline after a room is reported region-area-non-finite and the limit is reached at the next region (" + (scaled ? "with" : "without") + " a scale)",
+                    string.Join(";", rb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", rb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            }
+            // Over the limit, an outline that overflows only in square metres (finite in drawing units) is reported too, and
+            // the limit comes at the next region.
+            var metresOver = Read(room + G("0 LWPOLYLINE|5 P4|8 ROOMS|90 4|70 1|10 -9e153|20 -9e153|10 0|20 -9e153|10 0|20 0|10 -9e153|20 0") + triangle);
+            var mo = BriefExtract.FromDxf(metresOver, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1, MetresPerUnit = 1000 });
+            C(mo.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P4") == 1 && mo.Uncertainties.Count(u => u.Code == "region-limit") == 1
+                && mo.Rooms.Count == 2 && mo.Rooms[0].Region is { Handle: "Q2" } && mo.Rooms[1].Region is null,
+                "P6-100: over MaxRegions an outline whose area overflows only in square metres is reported region-area-non-finite and the limit comes at the next region",
+                string.Join(";", mo.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", mo.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            // Over MaxRegions, building the outlines that overflow is charged to MaxWork: ten huge squares at +-1e154 of
+            // eight semicircular sides (each chord 1e154 long, so its length squares to a finite number; 8 + 8 x 15 points
+            // each) after the room exhaust MaxWork 300, which is reported work-limit.
+            var bulged = string.Concat(Enumerable.Range(0, 10).Select(k => G("0 LWPOLYLINE|5 B" + I(k) + "|8 ROOMS|90 8|70 1|10 -1e154|20 -1e154|42 1|10 0|20 -1e154|42 1|10 1e154|20 -1e154|42 1|10 1e154|20 0|42 1"
+                + "|10 1e154|20 1e154|42 1|10 0|20 1e154|42 1|10 -1e154|20 1e154|42 1|10 -1e154|20 0|42 1")));
+            var wb = BriefExtract.FromDxf(Read(room + bulged), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegions = 1, MaxWork = 300 });
+            var wOver = wb.Uncertainties.Count(u => u.Code == "region-area-non-finite");
+            C(wb.Uncertainties.Any(u => u.Code == "work-limit") && wOver is > 0 and < 10 && !wb.Uncertainties.Any(u => u.Code == "region-limit") && wb.Rooms.Count == 1,
+                "P6-100: over MaxRegions, overflowing bulged outlines are built within MaxWork and exhaust it (work-limit)",
+                string.Join(";", wb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))));
+            // An area finite in drawing units (8.1e307) that overflows in square metres (MetresPerUnit 1000) is reported too.
+            var metres = Read(G("0 LWPOLYLINE|5 P3|8 ROOMS|90 4|70 1|10 -9e153|20 -9e153|10 0|20 -9e153|10 0|20 0|10 -9e153|20 0") + room);
+            var mb = BriefExtract.FromDxf(metres, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MaxRegionVertices = 7, MetresPerUnit = 1000 });
+            C(mb.Uncertainties.Count(u => u.Code == "region-area-non-finite" && u.Sources.Single().Handle == "P3") == 1 && !mb.Uncertainties.Any(u => u.Code == "region-limit") && mb.Rooms.Count == 1 && mb.Rooms[0].Region is { Handle: "Q2" },
+                "P6-100: a region whose area in square metres overflows is reported region-area-non-finite and adds nothing to the region vertex count",
+                string.Join(";", mb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)))) + " rooms " + string.Join(";", mb.Rooms.Select(r => r.Region?.Handle ?? "-")));
+            // A full ellipse of semi-axes 1e200 overflows (pi a b is not finite) and is reported; one of semi-axes 1e200 and
+            // 1e10 has the finite area pi 1e210 even though a squared overflows, so it is a region.
+            var ellipses = Read(G("0 ELLIPSE|5 E1|8 ROOMS|10 0|20 0|30 0|11 1e200|21 0|31 0|40 1|41 0|42 " + F(2 * Math.PI))
+                + G("0 ELLIPSE|5 E2|8 ROOMS|10 0|20 0|30 0|11 1e200|21 0|31 0|40 1e-190|41 0|42 " + F(2 * Math.PI)));
+            var eb = BriefExtract.FromDxf(ellipses, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 });
+            var eOver = eb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            var eRegion = eb.Uncertainties.Where(u => u.Code == "unlabelled-region").ToList();
+            C(Handles(ellipses.Entities) == "E1,E2" && eOver.Count == 1 && eOver[0].Sources.Single().Handle == "E1" && eRegion.Count == 1 && eRegion[0].Sources.Single().Handle == "E2"
+                && eRegion[0].ValueSquareMetres is { } ea && Math.Abs(ea / (Math.PI * 1e204) - 1) <= 1e-12,
+                "P6-100: a full ellipse whose area overflows is reported region-area-non-finite; one whose area is finite is a region of area pi a b",
+                State(ellipses) + " / " + string.Join(";", eb.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle)) + " " + u.ValueSquareMetres)));
+        }
+        catch (Exception error) { C(false, "P6-100 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
