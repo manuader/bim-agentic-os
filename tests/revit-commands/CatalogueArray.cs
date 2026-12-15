@@ -462,6 +462,23 @@ static class CatalogueArrayChecks
         Refuses("a step 0.001 rad out of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", slanted), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "leaves the plane");
         // 1e-9 rad off (noise in Revit's direction): 0.000003 mm along it, accepted.
         AcceptsArray("a step within 1e-6 of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 1e-9, -1, 0 }), east));
+        // Review P9-23: an absolute bound, not a ratio. A section on the line (0,0)-(3000,1000) looks along
+        // (-0.316228, 0.948683, 0); a 1 m step rounded to 0.1 mm, [948.7, 316.2, 0], has
+        // -0.316228 x 948.7 + 0.948683 x 316.2 = -300.004 + 299.974 = -0.0316 mm along it per step: 2 steps 0.063 mm, accepted.
+        var skew = new[] { -0.316228, 0.948683, 0 };
+        AcceptsArray("a rounded 1 m step along a skewed section (0.032 mm off its plane per step)", () => CommandRulesArray.CheckView(ViewOf("Section", skew), new ArrayPattern(3, new[] { 948.7, 316.2, 0 }, null)));
+        // 1 mm along the view direction per step, 3 members: the last member 2 mm out of the plane (at most 0.5 mm).
+        Refuses("a step 1 mm off the plane of a section, 3 members", () => CommandRulesArray.CheckView(ViewOf("Section", north), new ArrayPattern(3, new[] { 3000.0, 1, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the last member would be 2 mm out of its plane");
+        // 0.2 mm per step: 2 members 0.2 mm out, accepted; 4 members 0.6 mm out, refused.
+        AcceptsArray("0.2 mm off the plane per step, 2 members", () => CommandRulesArray.CheckView(ViewOf("Elevation", north), new ArrayPattern(2, new[] { 3000.0, 0.2, 0 }, null)));
+        Refuses("0.2 mm off the plane per step, 4 members", () => CommandRulesArray.CheckView(ViewOf("Elevation", north), new ArrayPattern(4, new[] { 3000.0, 0.2, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "0.6 mm out of its plane");
+        // A view direction that could not be read (zero or not a number) says so.
+        foreach (var unreadable in new[] { new[] { 0.0, 0, 0 }, new[] { double.NaN, 0, 0 } })
+            Refuses("a section whose view direction could not be read (" + unreadable[0] + ")", () => CommandRulesArray.CheckView(ViewOf("Section", unreadable), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the view direction of the Section view could not be read");
+        // A detail view looking down (a plan detail callout) is a plan: radial and any step accepted.
+        AcceptsArray("a radial array in a detail view looking down", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, 1 }), Round));
+        AcceptsArray("a linear array across levels in a detail view looking down", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, -1 }), new ArrayPattern(3, new[] { 1000.0, 0, 3000 }, null)));
+        Refuses("a radial array in a section looking down is still refused", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, 0, 1 }), Round), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "cannot hold a radial array");
         foreach (var pattern in new[] { Along, Round })
             Refuses("a " + (pattern.Turn is null ? "linear" : "radial") + " array in a perspective 3D view", () => CommandRulesArray.CheckView(ViewOf("ThreeD", new[] { 0.5, 0.5, -0.7071 }, perspective: true), pattern), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "perspective");
         foreach (var type in new[] { "DrawingSheet", "Schedule", "PanelSchedule", "ColumnSchedule", "Legend", "DraftingView", "Walkthrough", "Rendering", "Report", "CostReport", "LoadsReport", "ProjectBrowser", "SystemBrowser", "Internal", "Undefined" })
@@ -565,7 +582,7 @@ static class CatalogueArrayChecks
         var resolve = plan < 0 ? -1 : text.IndexOf("PlanTargets(", plan, StringComparison.Ordinal);
         Check(Before("CommandRulesArray.CheckPlan(") >= 0 && resolve > Before("CommandRulesArray.CheckPlan(") && resolve < write && !text.Contains("CommandRulesArray.CheckTargets(", StringComparison.Ordinal) && !text.Contains("CommandRulesArray.CheckPlanned(", StringComparison.Ordinal)
             && text.Contains("ViewType.ToString()", StringComparison.Ordinal) && text.Contains("ViewDirection", StringComparison.Ordinal) && text.Contains("IsPerspective", StringComparison.Ordinal)
-            && text.Contains("FindInserts(", StringComparison.Ordinal) && text.Contains("HostFace", StringComparison.Ordinal) && text.Contains("ReferencePlane", StringComparison.Ordinal) && text.Contains("Level", StringComparison.Ordinal)
+            && text.Contains("FindInserts(", StringComparison.Ordinal) && text.Contains("HostFace", StringComparison.Ordinal) && text.Contains("Host: Level or ReferencePlane or Grid", StringComparison.Ordinal)
             && text.Contains("new ArrayArc(", StringComparison.Ordinal) && text.Contains("Tessellate()", StringComparison.Ordinal) && text.Contains("new ArrayTargetFacts(", StringComparison.Ordinal)
             && text.Contains("new ArrayViewFacts(", StringComparison.Ordinal) && !text.Contains("RevitCommandCodes.ArgsInvalid", StringComparison.Ordinal),
             "before the write the array executor checks the active view (type, direction, perspective), then reads each target's inserts, arc or curve points and face host, then bounds the planned new elements",
