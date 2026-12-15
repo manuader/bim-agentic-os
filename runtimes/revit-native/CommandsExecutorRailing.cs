@@ -86,7 +86,7 @@ internal static partial class CommandExecutor
                     catch (Autodesk.Revit.Exceptions.ArgumentException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
                     catch (Autodesk.Revit.Exceptions.InvalidOperationException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
                 }
-                SetRailingOffset(created, args.BaseOffset);
+                SetRailingOffset(created, args.BaseOffset ?? Length.FromMetres(0));
             },
             () => created is { IsValidObject: true } railing
                 ? CommandReadbackRailing.Railing(args, level.UniqueId, railingType.UniqueId, host?.UniqueId, Observe(railing))

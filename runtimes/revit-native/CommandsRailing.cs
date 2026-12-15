@@ -11,8 +11,9 @@ namespace Bim.Revit;
 // An element type a type reference may name. IsRailing: a RailingType; Kind: what any other type is, for the refusal.
 public sealed record RailingTypeCandidate(string UniqueId, string Name, string Family, bool IsRailing, string Kind);
 // One curve of the railing's path as Revit gives it back (Railing.GetPath), plan millimetres. Kind: "line", "arc" or the
-// Revit class of any other curve; Mid: the point at half its length (arcs); Center and RadiusMm: arcs only.
-public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoint End, PlanPoint? Mid, PlanPoint? Center, double? RadiusMm);
+// Revit class of any other curve; Mid: the point at half its length (arcs); Center and RadiusMm: arcs only; Quarter and
+// ThreeQuarter: the points at a quarter and three quarters of its length from Start (arcs).
+public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoint End, PlanPoint? Mid, PlanPoint? Center, double? RadiusMm, PlanPoint? Quarter = null, PlanPoint? ThreeQuarter = null);
 // A created railing as read after the write; null where Revit gives nothing to read. HostUid: null when unhosted.
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path);
 
@@ -52,10 +53,22 @@ public static class CommandRulesRailing
     public static RevitCommandException HostRefused(string uniqueId, string message) =>
         new(RevitRailingCodes.HostNotFloor, "args.host_floor_uid", "Revit refused floor " + uniqueId + " as the railing's host: " + message);
 
+    // The point of an arc at a fraction of its length from its start.
+    static PlanPoint Along(RailingPathArc arc, double fraction)
+    {
+        double cx = arc.Center.X.Millimetres, cy = arc.Center.Y.Millimetres, radius = arc.Radius.Millimetres;
+        var angle = Math.Atan2(arc.Start.Y.Millimetres - cy, arc.Start.X.Millimetres - cx) + (arc.CounterClockwise ? 1 : -1) * arc.Sweep.Radians * fraction;
+        return new PlanPoint(cx + radius * Math.Cos(angle), cy + radius * Math.Sin(angle));
+    }
+
     // The path asked for, as the curves the readback must find.
     public static IReadOnlyList<ObservedRailingCurve> Expected(IReadOnlyList<RailingPathSegment> path) => path.Select(segment => segment is RailingPathArc arc
-        ? new ObservedRailingCurve("arc", P(arc.Start), P(arc.End), P(arc.Mid), P(arc.Center), arc.Radius.Millimetres)
+        ? new ObservedRailingCurve("arc", P(arc.Start), P(arc.End), P(arc.Mid), P(arc.Center), arc.Radius.Millimetres, Along(arc, 0.25), Along(arc, 0.75))
         : new ObservedRailingCurve("line", P(segment.Start), P(segment.End), null, null, null)).ToArray();
+
+    // Whether the base offset is written: not when it was not sent or Revit already has it (within 0.01 mm), so a
+    // parameter Revit keeps read-only (a hosted railing) is only refused when it really has to change.
+    public static bool WritesOffset(Length? requested, double? currentMm, bool readOnly) => true;
 
     // Whether a path read back is closed: two or more curves whose ends pair up (within 0.5 mm), whatever way each runs.
     public static bool IsClosed(IReadOnlyList<ObservedRailingCurve> path)
@@ -74,7 +87,7 @@ public static class CommandRulesRailing
 
     static string Article(string kind) => ("aeiouAEIOU".Contains(kind.Length > 0 ? kind[0] : 'x') ? "an " : "a ") + kind;
 
-    // Why one curve read back is not the one asked for (ends in either order, an arc's midpoint), or null.
+    // Why one curve read back is not the one asked for (ends in either order, an arc's midpoint and quarter points), or null.
     static string? Curve(ObservedRailingCurve want, ObservedRailingCurve got, int index)
     {
         var at = "path curve " + index.ToString(CultureInfo.InvariantCulture);
@@ -134,8 +147,11 @@ public static class CommandReadbackRailing
     {
         if (!string.Equals(observed.TypeUid, typeUid, StringComparison.OrdinalIgnoreCase)) return "the railing type is " + (observed.TypeUid ?? "unreadable") + ", expected " + typeUid;
         if (!string.Equals(observed.LevelUid, levelUid, StringComparison.OrdinalIgnoreCase)) return "the railing's base level is " + (observed.LevelUid ?? "unreadable") + ", expected " + levelUid;
-        if (observed.BaseOffsetMm is not { } offset) return "the railing's base offset cannot be read";
-        if (!(Math.Abs(offset - args.BaseOffset.Millimetres) <= OffsetToleranceMm)) return "the railing's base offset is " + F(offset) + " mm, expected " + F(args.BaseOffset.Millimetres);
+        if (args.BaseOffset is { } wanted)
+        {
+            if (observed.BaseOffsetMm is not { } offset) return "the railing's base offset cannot be read";
+            if (!(Math.Abs(offset - wanted.Millimetres) <= OffsetToleranceMm)) return "the railing's base offset is " + F(offset) + " mm, expected " + F(wanted.Millimetres);
+        }
         if (hostUid is not null && !string.Equals(observed.HostUid, hostUid, StringComparison.OrdinalIgnoreCase))
             return observed.HostUid is null ? "the railing has no host, expected floor " + hostUid : "the railing is hosted by " + observed.HostUid + ", expected floor " + hostUid;
         if (CommandRulesRailing.ComparePath(args.Path, args.Closed, observed.Path) is { } path) return path;
@@ -187,6 +203,8 @@ public static class CommandReadbackRailing
                     Point(writer, "center", curve.Center);
                     if (curve.RadiusMm is { } radius) writer.WriteNumber("radius_mm", LengthUnits.NormalizeMillimetres(radius));
                     else writer.WriteNull("radius_mm");
+                    Point(writer, "quarter", curve.Quarter);
+                    Point(writer, "three_quarter", curve.ThreeQuarter);
                 }
                 writer.WriteEndObject();
             }

@@ -97,6 +97,7 @@ static class CatalogueRailingChecks
         Hosts();
         Compare();
         Readback();
+        Offsets();
         Json();
         NativeSource();
         Census();
@@ -129,14 +130,14 @@ static class CatalogueRailingChecks
     static void Binding()
     {
         var bound = Accepts("a line, a centre arc and a line are accepted", With(With(Sample(), "base_offset_mm", 150), "host_floor_uid", FloorUid));
-        Check(bound is { Level: "Level 1", Type: "Railing: 1100mm", Closed: false, HostFloorUid: FloorUid, Path.Count: 3 } && Near(bound.BaseOffset.Millimetres, 150)
+        Check(bound is { Level: "Level 1", Type: "Railing: 1100mm", Closed: false, HostFloorUid: FloorUid, Path.Count: 3 } && bound.BaseOffset is { } sent && Near(sent.Millimetres, 150)
             && bound.Path[0] is RailingPathLine first && At(first.Start, 0, 0) && At(first.End, 4000, 0)
             && bound.Path[1] is RailingPathArc { CounterClockwise: true } arc && At(arc.Start, 4000, 0) && At(arc.End, 5000, 1000) && At(arc.Mid, 4000 + Diagonal, 1000 - Diagonal) && At(arc.Center, 4000, 1000)
             && Near(arc.Radius.Millimetres, 1000) && Near(arc.Sweep.Degrees, 90)
             && bound.Path[2] is RailingPathLine last && At(last.Start, 5000, 1000) && At(last.End, 5000, 3000),
             "level, type, the path in order (the arc with its centre, midpoint, radius and sweep), the base offset and the host bind", bound?.ToString() ?? "");
         var plain = Accepts("no offset and no host", Sample());
-        Check(plain is { HostFloorUid: null } && Near(plain.BaseOffset.Millimetres, 0), "an omitted base offset binds as 0 and an omitted host as none");
+        Check(plain is { HostFloorUid: null, BaseOffset: null }, "an omitted base offset binds as none (Revit's value is kept) and an omitted host as none");
         var through = Accepts("the same arc through its midpoint", Request(L(0, 0, 4000, 0), A(4000, 0, 5000, 1000, 4000 + Diagonal, 1000 - Diagonal), L(5000, 1000, 5000, 3000)));
         Check(through?.Path[1] is RailingPathArc { CounterClockwise: true } same && At(same.Center, 4000, 1000, 1e-6) && Near(same.Radius.Millimetres, 1000, 1e-6) && At(same.Mid, 4000 + Diagonal, 1000 - Diagonal, 1e-6),
             "a three-point arc binds to the same centre, radius and midpoint as the centre arc");
@@ -160,7 +161,7 @@ static class CatalogueRailingChecks
         Rejects("a base offset that is not a number", With(Sample(), "base_offset_mm", "100"), RevitCommandCodes.ArgsInvalid, "args.base_offset_mm");
         Rejects("a host given by name", With(Sample(), "host_floor_uid", "Floor 1"), RevitCommandCodes.ArgsInvalid, "args.host_floor_uid");
         Rejects("an unknown member", With(Sample(), "closed", true), RevitCommandCodes.ArgsInvalid, "args.closed");
-        Check(Accepts("a negative base offset", With(Sample(), "base_offset_mm", -300)) is { } negative && Near(negative.BaseOffset.Millimetres, -300), "a negative base offset binds");
+        Check(Accepts("a negative base offset", With(Sample(), "base_offset_mm", -300)) is { } negative && negative.BaseOffset?.Millimetres is { } down && Near(down, -300), "a negative base offset binds");
     }
 
     static void Paths()
@@ -264,10 +265,15 @@ static class CatalogueRailingChecks
 
     static PlanPoint P(double x, double y) => new(x, y);
     static ObservedRailingCurve OL(double x0, double y0, double x1, double y1) => new("line", P(x0, y0), P(x1, y1), null, null, null);
-    static ObservedRailingCurve OA(double x0, double y0, double x1, double y1, double mx, double my, double cx, double cy, double radius) => new("arc", P(x0, y0), P(x1, y1), P(mx, my), P(cx, cy), radius);
-    static ObservedRailingCurve Reverse(ObservedRailingCurve curve) => curve with { Start = curve.End, End = curve.Start };
+    static ObservedRailingCurve OA(double x0, double y0, double x1, double y1, double mx, double my, double cx, double cy, double radius, PlanPoint? quarter = null, PlanPoint? threeQuarter = null) => new("arc", P(x0, y0), P(x1, y1), P(mx, my), P(cx, cy), radius, quarter, threeQuarter);
+    // A curve read the other way round: its ends swap and it meets its three-quarter point first.
+    static ObservedRailingCurve Reverse(ObservedRailingCurve curve) => curve with { Start = curve.End, End = curve.Start, Quarter = curve.ThreeQuarter, ThreeQuarter = curve.Quarter };
+    // The sample arc runs counter-clockwise about (4000,1000) from -90 to 0 degrees: a quarter of its length is at -67.5
+    // degrees, (4000 + 382.683, 1000 - 923.880); three quarters at -22.5 degrees, (4000 + 923.880, 1000 - 382.683).
+    const double Cos675 = 382.68343236508977, Sin675 = 923.87953251128676;
+    static readonly PlanPoint SampleQuarter = new(4000 + Cos675, 1000 - Sin675), SampleThreeQuarter = new(4000 + Sin675, 1000 - Cos675);
     // The sample path as Revit would give it back.
-    static ObservedRailingCurve[] SamplePath() => new[] { OL(0, 0, 4000, 0), OA(4000, 0, 5000, 1000, 4000 + Diagonal, 1000 - Diagonal, 4000, 1000, 1000), OL(5000, 1000, 5000, 3000) };
+    static ObservedRailingCurve[] SamplePath() => new[] { OL(0, 0, 4000, 0), OA(4000, 0, 5000, 1000, 4000 + Diagonal, 1000 - Diagonal, 4000, 1000, 1000, SampleQuarter, SampleThreeQuarter), OL(5000, 1000, 5000, 3000) };
     static ObservedRailingCurve[] RectanglePath() => new[] { OL(0, 0, 4000, 0), OL(4000, 0, 4000, 3000), OL(4000, 3000, 0, 3000), OL(0, 3000, 0, 0) };
 
     static void Matches(string name, string? mismatch) => Check(mismatch is null, name, mismatch ?? "");
@@ -284,7 +290,23 @@ static class CatalogueRailingChecks
         string? Path(RailingCreateArgs args, IReadOnlyList<ObservedRailingCurve> observed) => CommandRulesRailing.ComparePath(args.Path, args.Closed, observed);
         var seen = SamplePath();
         Matches("the path as asked matches", Path(sample, seen));
-        Matches("every curve 0.4 mm off matches", Path(sample, new[] { OL(0.4, 0, 4000, 0.4), OA(4000, 0.4, 5000.4, 1000, 4000 + Diagonal + 0.4, 1000 - Diagonal, 4000, 1000, 1000), OL(5000, 1000.4, 5000.4, 3000) }));
+        Matches("every curve 0.4 mm off matches", Path(sample, new[] { OL(0.4, 0, 4000, 0.4), OA(4000, 0.4, 5000.4, 1000, 4000 + Diagonal + 0.4, 1000 - Diagonal, 4000, 1000, 1000, P(SampleQuarter.X + 0.4, SampleQuarter.Y), P(SampleThreeQuarter.X, SampleThreeQuarter.Y - 0.4)), OL(5000, 1000.4, 5000.4, 3000) }));
+        Check(expected[1] is { Quarter: { } q1, ThreeQuarter: { } q3 } && Near(q1.X, SampleQuarter.X) && Near(q1.Y, SampleQuarter.Y) && Near(q3.X, SampleThreeQuarter.X) && Near(q3.Y, SampleThreeQuarter.Y) && expected[0].Quarter is null,
+            "an expected arc carries its quarter and three-quarter points; a line none");
+        Differs("an arc whose quarter points cannot be read is a mismatch", Path(sample, new[] { seen[0], seen[1] with { Quarter = null }, seen[2] }), "quarter points cannot be read");
+        // A half circle over the top, (0,0) to (2000,0) through (1000,1000), clockwise about (1000,0): its quarter points are
+        // (1000 - 707.107, 707.107) and (1000 + 707.107, 707.107). A wide curve through the same ends and midpoint whose
+        // quarter point is 0.9 mm off is not that arc.
+        var half = Safe("half circle binds", () => Parse(Command, Request(A(0, 0, 2000, 0, 1000, 1000))) as RailingCreateArgs);
+        if (half is not null)
+        {
+            var round = OA(0, 0, 2000, 0, 1000, 1000, 1000, 0, 1000, P(1000 - Diagonal, Diagonal), P(1000 + Diagonal, Diagonal));
+            Matches("the half circle read back matches", Path(half, new[] { round }));
+            Matches("the half circle read back the other way round matches", Path(half, new[] { Reverse(round) }));
+            Differs("a wide arc through the same ends and midpoint but off at a quarter is a mismatch", Path(half, new[] { round with { Quarter = P(1000 - Diagonal, Diagonal + 0.9) } }), "path curve 0 passes through (292.893, 708.007) at a quarter of its length");
+            Differs("a wide arc off at three quarters is a mismatch", Path(half, new[] { round with { ThreeQuarter = P(1000 + Diagonal + 0.6, Diagonal) } }), "at three quarters of its length");
+            Differs("a reversed arc whose quarter points were not swapped is a mismatch", Path(half, new[] { round with { Start = round.End, End = round.Start, Quarter = P(1000 - Diagonal, Diagonal), ThreeQuarter = P(1000 + Diagonal, Diagonal) } }), "at a quarter of its length");
+        }
         Matches("each curve running the other way matches", Path(sample, seen.Select(Reverse).ToArray()));
         Matches("the whole path in reverse matches", Path(sample, Enumerable.Reverse(seen).Select(Reverse).ToArray()));
         Differs("an end 0.6 mm off is a mismatch", Path(sample, new[] { OL(0, 0.6, 4000, 0), seen[1], seen[2] }), "path curve 0 runs from (0, 0.6) to (4000, 0), expected (0, 0) to (4000, 0)");
@@ -327,11 +349,24 @@ static class CatalogueRailingChecks
         Matches("a hosted railing read back on its floor matches", Compare(unhosted with { HostUid = FloorUid.ToUpperInvariant() }, hosted, FloorUid));
         Differs("a railing left without its host is a mismatch", Compare(unhosted, hosted, FloorUid), "has no host, expected floor " + FloorUid);
         Differs("a railing on another floor is a mismatch", Compare(unhosted with { HostUid = OtherFloorUid }, hosted, FloorUid), "hosted by " + OtherFloorUid + ", expected floor " + FloorUid);
-        Matches("without a host in the request any host is reported, not compared", Compare(Seen() with { HostUid = OtherFloorUid }));
+        Differs("a host Revit gives that was not asked for is a mismatch", Compare(Seen() with { HostUid = OtherFloorUid }), "hosted by " + OtherFloorUid + ", which was not asked for");
+        Matches("without a base offset in the request Revit's offset is reported, not compared", Compare(Seen() with { BaseOffsetMm = 37 }, args with { BaseOffset = null }));
+        Matches("without a base offset in the request an unreadable offset is no mismatch", Compare(Seen() with { BaseOffsetMm = null }, args with { BaseOffset = null }));
         var rectangle = Safe("rectangle binds", () => Parse(Command, Rectangle()) as RailingCreateArgs);
         if (rectangle is null) return;
         Matches("a closed railing read back closed matches", Compare(Seen(RectanglePath()) with { BaseOffsetMm = 0 }, rectangle));
         Differs("a path read back open when asked closed is a mismatch", Compare(Seen(SamplePath()) with { BaseOffsetMm = 0 }, args with { Closed = true, BaseOffset = Length.FromMillimetres(0) }), "path is open, expected closed");
+    }
+
+    // The base offset is written only when sent and different from Revit's value; a read-only one is refused only then.
+    static void Offsets()
+    {
+        bool? Writes(double? requested, double? current, bool readOnly) { try { return CommandRulesRailing.WritesOffset(requested is { } r ? Length.FromMillimetres(r) : null, current, readOnly); } catch (RevitCommandException) { return null; } }
+        Check(Writes(null, 0, true) == false && Writes(null, null, true) == false, "a base offset not sent is never written, whatever Revit has");
+        Check(Writes(0, 0.004, true) == false && Writes(150, 150.009, true) == false, "a read-only base offset that already has the value sent (within 0.01 mm) is not written and not refused");
+        Check(Writes(150, 0, false) == true && Writes(-20, 0.02, false) == true, "a writable base offset that differs is written");
+        Refuses("a read-only base offset that differs is refused", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), 0, true), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "read-only at 0 mm");
+        Refuses("a missing base offset parameter is refused when an offset is sent", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), null, false), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "cannot be set");
     }
 
     static void Json()
@@ -341,13 +376,13 @@ static class CatalogueRailingChecks
         Check((string?)json["unique_id"] == RailingUid && (string?)json["type_unique_id"] == TypeUid && (string?)json["level_unique_id"] == LevelUid && (double?)json["base_offset_mm"] == 150 && (string?)json["host_unique_id"] == FloorUid
             && (bool?)json["closed"] == false && path.Count == 3 && (string?)path[0]!["kind"] == "line" && path[0]!["start"]!.ToJsonString() == "[0,0]" && path[0]!["end"]!.ToJsonString() == "[4000,0]" && !path[0]!.AsObject().ContainsKey("mid")
             && (string?)path[1]!["kind"] == "arc" && path[1]!["center"]!.ToJsonString() == "[4000,1000]" && (double?)path[1]!["radius_mm"] == 1000 && Near((double)path[1]!["mid"]![0]!, 4000 + Diagonal, 1e-3) && Near((double)path[1]!["mid"]![1]!, 1000 - Diagonal, 1e-3)
-            && path[2]!["end"]!.ToJsonString() == "[5000,3000]",
+            && path[2]!["end"]!.ToJsonString() == "[5000,3000]" && Near((double)path[1]!["quarter"]![0]!, SampleQuarter.X, 1e-3) && Near((double)path[1]!["three_quarter"]![1]!, SampleThreeQuarter.Y, 1e-3) && !path[0]!.AsObject().ContainsKey("quarter"),
             "readback JSON: the railing, its type, level, base offset, host, closed flag and every path curve as read", json.ToJsonString());
         var closed = JsonNode.Parse(CommandReadbackRailing.RailingJson(Seen(RectanglePath())))!["railing"]!;
         Check((bool?)closed["closed"] == true && closed["path"]!.AsArray().Count == 4, "a closed path read back is reported closed", closed.ToJsonString());
-        var unread = JsonNode.Parse(CommandReadbackRailing.RailingJson(new ObservedRailing(RailingUid, null, null, null, null, new[] { SamplePath()[1] with { Mid = null, Center = null, RadiusMm = null } })))!["railing"]!;
+        var unread = JsonNode.Parse(CommandReadbackRailing.RailingJson(new ObservedRailing(RailingUid, null, null, null, null, new[] { SamplePath()[1] with { Mid = null, Center = null, RadiusMm = null, Quarter = null, ThreeQuarter = null } })))!["railing"]!;
         Check(unread["type_unique_id"] is null && unread.AsObject().ContainsKey("type_unique_id") && unread["level_unique_id"] is null && unread.AsObject().ContainsKey("level_unique_id") && unread["base_offset_mm"] is null && unread.AsObject().ContainsKey("base_offset_mm")
-            && unread["host_unique_id"] is null && unread.AsObject().ContainsKey("host_unique_id") && unread["path"]![0]!["mid"] is null && unread["path"]![0]!.AsObject().ContainsKey("mid") && unread["path"]![0]!["radius_mm"] is null,
+            && unread["host_unique_id"] is null && unread.AsObject().ContainsKey("host_unique_id") && unread["path"]![0]!["mid"] is null && unread["path"]![0]!.AsObject().ContainsKey("mid") && unread["path"]![0]!["radius_mm"] is null && unread["path"]![0]!["quarter"] is null && unread["path"]![0]!.AsObject().ContainsKey("quarter"),
             "what cannot be read is written as null, never the request", unread.ToJsonString());
     }
 
@@ -359,7 +394,8 @@ static class CatalogueRailingChecks
         var text = path is not null && File.Exists(path) ? File.ReadAllText(path) : "";
         Check(text.Contains("Railing.Create(d, loop, railingType.Id, level.Id)", StringComparison.Ordinal) && text.Contains("BuiltInCategory.OST_StairsRailing", StringComparison.Ordinal) && !text.Contains("OfClass(typeof(RailingType))", StringComparison.Ordinal)
             && text.Contains("CommandRulesRailing.PickType(", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.CheckHost(", StringComparison.Ordinal) && text.Contains(".HostId = host.Id", StringComparison.Ordinal)
-            && text.Contains("GetPath()", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.Railing(", StringComparison.Ordinal) && text.Contains("BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET", StringComparison.Ordinal),
+            && text.Contains("GetPath()", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.Railing(", StringComparison.Ordinal) && text.Contains("BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET", StringComparison.Ordinal)
+            && text.Contains("CommandRulesRailing.WritesOffset(", StringComparison.Ordinal) && text.Contains("Evaluate(0.25, true)", StringComparison.Ordinal) && text.Contains("Evaluate(0.75, true)", StringComparison.Ordinal),
             "the railing executor creates a sketched railing of a type found by category, hosts it, sets its base offset and reads it back", path ?? "source not found");
         var dispatch = root is null ? "" : File.ReadAllText(Path.Combine(root, "runtimes", "revit-native", "CommandsExecutor.cs"));
         Check(dispatch.Contains("RailingCreateArgs railing => RailingWrite(d, railing)", StringComparison.Ordinal) && dispatch.Contains("FamilySymbolQueryArgs { Category: RevitFamilyRules.Railing } => QueryRailingTypes(d)", StringComparison.Ordinal),

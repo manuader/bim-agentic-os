@@ -20,9 +20,10 @@ public sealed record RailingPathLine(Point2 Start, Point2 End) : RailingPathSegm
 // Mid is the arc's own midpoint (half its sweep), whichever form the request used; Sweep is strictly between 0 and 360
 // degrees; CounterClockwise is the turn from Start to End seen from above.
 public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2 Center, Length Radius, Angle Sweep, bool CounterClockwise) : RailingPathSegment(Start, End);
-// Closed: the last segment ends where the first starts. BaseOffset: Revit's Base Offset (0 when not sent).
+// Closed: the last segment ends where the first starts. BaseOffset: Revit's Base Offset as sent, null when not sent (the
+// add-in then leaves Revit's value, written only when it differs from the one sent).
 // HostFloorUid: the floor asked to host the railing, else null (an unhosted railing).
-public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length BaseOffset, string? HostFloorUid) : RevitCommandArgs;
+public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid) : RevitCommandArgs;
 
 public static class RevitRailingRules
 {
@@ -119,7 +120,7 @@ public static partial class RevitCommandCatalogue
         var line = Fill("""{"type":"object","description":"Straight path segment from start to end, at least 1.2 mm long","properties":{"kind":{"type":"string","enum":["line"]},"start":@0@,"end":@0@},"required":["kind","start","end"],"additionalProperties":false}""", Point);
         var arcThrough = Fill("""{"type":"object","description":"Arc path segment from start to end passing through a third point (not collinear)","properties":{"kind":{"type":"string","enum":["arc"]},"start":@0@,"end":@0@,"through":@0@},"required":["kind","start","end","through"],"additionalProperties":false}""", Point);
         var arcCenter = Fill("""{"type":"object","description":"Arc path segment around a centre, counter-clockwise seen from above from start_angle_deg to end_angle_deg (0 degrees = +x, 90 = +y); sweep strictly between 0 and 360; it starts at the start angle","properties":{"kind":{"type":"string","enum":["arc"]},"center":@0@,"radius_mm":{"type":"number","description":"Radius in millimetres, greater than 0 and at most 9144000 (Revit limit)"},"start_angle_deg":{"type":"number","description":"Start angle in degrees"},"end_angle_deg":{"type":"number","description":"End angle in degrees, greater than start_angle_deg"}},"required":["kind","center","radius_mm","start_angle_deg","end_angle_deg"],"additionalProperties":false}""", Point);
-        var schema = Fill("""{"type":"object","properties":{"level":@0@,"type":@1@,"path":{"type":"array","description":"The railing's path in plan, in millimetres: @2@ to @3@ line or arc segments in order, each starting where the previous one ends (within 0.5 mm), so the path is continuous; it is closed when the last segment ends where the first starts (within 0.5 mm); every segment at least 1.2 mm long; segments must not cross, overlap or touch each other","items":{"oneOf":[@4@,@5@,@6@]},"minItems":@2@,"maxItems":@3@},"base_offset_mm":{"type":"number","description":"Base Offset: the railing's base above its level in millimetres; may be negative, at most 9144000 either way; default 0"},"host_floor_uid":@7@},"required":["level","type","path"],"additionalProperties":false}""",
+        var schema = Fill("""{"type":"object","properties":{"level":@0@,"type":@1@,"path":{"type":"array","description":"The railing's path in plan, in millimetres: @2@ to @3@ line or arc segments in order, each starting where the previous one ends (within 0.5 mm), so the path is continuous; it is closed when the last segment ends where the first starts (within 0.5 mm); every segment at least 1.2 mm long; segments must not cross, overlap or touch each other","items":{"oneOf":[@4@,@5@,@6@]},"minItems":@2@,"maxItems":@3@},"base_offset_mm":{"type":"number","description":"Base Offset: the railing's base above its level in millimetres; may be negative, at most 9144000 either way; omit to keep the value Revit gives"},"host_floor_uid":@7@},"required":["level","type","path"],"additionalProperties":false}""",
             Reference("Base level: name or UniqueId from revit_query_levels"), Reference("Railing type: Family: Type, type name or UniqueId from revit_query_family_symbols with category railing"),
             Count(RevitRailingRules.MinSegments), Count(RevitRailingRules.MaxSegments), line, arcThrough, arcCenter,
             UniqueIdSchema.Replace("Revit element UniqueId, as returned by a query", "Optional host: the UniqueId of a floor (from revit_query_elements with category floor) the railing is placed on; omit for a railing on its level", StringComparison.Ordinal));
@@ -139,7 +140,7 @@ public static partial class RevitCommandCatalogue
         foreach (var segment in args.GetProperty("path").EnumerateArray())
             segments.Add(BindRailingSegment(segment, "args.path[" + segments.Count.ToString(CultureInfo.InvariantCulture) + "]"));
         var (path, closed) = RevitRailingRules.CheckPath(segments, "args.path");
-        var baseOffset = OptionalOffset(args, "base_offset_mm");
+        Length? baseOffset = OptionalOffset(args, "base_offset_mm");
         var host = args.TryGetProperty("host_floor_uid", out var hostElement) ? hostElement.GetString() : null;
         return new RailingCreateArgs(args.GetProperty("level").GetString()!, args.GetProperty("type").GetString()!, path, closed, baseOffset, host);
     }

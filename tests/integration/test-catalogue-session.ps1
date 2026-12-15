@@ -924,11 +924,15 @@ foreach ($case in @(
         @{ Fault = 'RailingOffsetIgnored'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*desfase de la base (mm): se pidió 150.0, se observó 0*' },
         @{ Fault = 'RailingTypeOff'; Steps = 'h-open,h-open-retry,h-hosted'; First = 'h-hosted'; Reason = '*tipo de baranda*' },
         @{ Fault = 'RailingHostOff'; Steps = 'h-hosted'; First = 'h-hosted'; Reason = '*suelo anfitrión*' },
+        @{ Fault = 'RailingHostUnrequested'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*sin anfitrión*' },
         @{ Fault = 'RailingUnchecked'; Steps = 'h-type-floor,h-host-wall'; First = 'h-host-wall'; Reason = '*succeeded*' })) {
     $p920Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
     $p920Failed = (@($p920Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
     Assert ($p920Failed -eq $case.Steps -and [string](Get-StepField $p920Off $case.First 'reason') -like $case.Reason) "P9-20 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p920Off)"
 }
+# A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
+$p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
+Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
 # No railing type in the template: the steps that need one are blocked, not failed; the floor type refusal still runs.
 $p920None = (Invoke-FakeSequence @{ NoRailingTypes = $true } -All).Result
 Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-host-wall') "P9-20: a template without a railing type blocks five steps: $(Get-FailedSteps $p920None)"

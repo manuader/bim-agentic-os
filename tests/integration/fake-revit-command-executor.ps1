@@ -60,7 +60,9 @@
 # P9-20: query.family_symbols railing (two railing types) and railing.create (lines and centre arcs read back as asked, a
 # floor type refused as type_not_railing, a host that is not a floor as host_not_floor); RailingPathOff moves every path
 # point 1 mm east, RailingOffsetIgnored reads the base offset as 0, RailingTypeOff reads the other railing type,
-# RailingHostOff reads no host, RailingUnchecked makes a railing of any type on any host, NoRailingTypes lists no railing type;
+# RailingHostOff reads no host, RailingUnchecked makes a railing of any type on any host, NoRailingTypes lists no railing type,
+# RailingHostUnrequested reads a host on a railing asked without one, RailingOffsetReadOnly keeps a hosted railing's base
+# offset read-only at 0 (a different offset sent is transaction_failed, none sent or 0 passes);
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -1087,8 +1089,10 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $typeUid = if ($typeRow.Count) { $typeRow[0].unique_id } else { $reference }
             if ($State.Faults.ContainsKey('RailingTypeOff')) { $typeUid = @($types | Where-Object { $_.unique_id -ne $typeUid })[0].unique_id }
             $offset = Get-FakeArg $a 'base_offset_mm'
+            # CommandRulesRailing.WritesOffset: a read-only offset is refused only when one is sent and differs.
+            if ($State.Faults.ContainsKey('RailingOffsetReadOnly') -and $null -ne $hostUid -and $null -ne $offset -and [Math]::Abs([double]$offset) -gt 0.01) { return ConvertTo-FakeResponseJson (New-FakeFailure 'transaction_failed' 'args.base_offset_mm' 'the base offset of this railing cannot be set (Revit keeps it read-only at 0 mm)') }
             if ($null -eq $offset -or $State.Faults.ContainsKey('RailingOffsetIgnored')) { $offset = 0 }
-            $readHost = if ($State.Faults.ContainsKey('RailingHostOff')) { $null } else { $hostUid }
+            $readHost = if ($State.Faults.ContainsKey('RailingHostOff')) { $null } elseif ($null -eq $hostUid -and $State.Faults.ContainsKey('RailingHostUnrequested')) { [string]$a.level } else { $hostUid }
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Level = [string]$a.level }
             [ordered]@{ railing = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; level_unique_id = [string]$a.level; base_offset_mm = $offset; host_unique_id = $readHost; closed = $closed; path = @($read) } }

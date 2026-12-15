@@ -2415,15 +2415,19 @@ function Test-CatalogueRailingCurve($Curve, [hashtable]$Want) {
 }
 
 # $Curves: @{ Kind; A; B; Mid (arcs) } per expected path curve; each must be found among the curves read back.
-function Test-CatalogueRailing($Response, [hashtable[]]$Curves, [double]$Offset, $HostUid, [bool]$Closed) {
+# $Offset: the base offset asked for, or $null when none was sent (Revit's value is then not compared). $HostUid: the floor
+# asked for, or $null: then the railing must have no host.
+function Test-CatalogueRailing($Response, [hashtable[]]$Curves, $Offset, $HostUid, [bool]$Closed) {
     $railing = Get-CataloguePath $Response 'readback.railing'
     $read = Get-CatalogueList $railing 'path'
     $reasons = [Collections.Generic.List[object]]::new()
     $reasons.Add((Test-CatalogueSame 'baranda = elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $railing 'unique_id')))
     $reasons.Add((Test-CatalogueSame 'tipo de baranda' $picked['railing_type'] (Get-CatalogueMember $railing 'type_unique_id')))
     $reasons.Add((Test-CatalogueSame 'nivel base' $picked['level'] (Get-CatalogueMember $railing 'level_unique_id')))
-    $reasons.Add((Test-CatalogueNumber 'desfase de la base (mm)' $Offset (Get-CatalogueMember $railing 'base_offset_mm') 0.01))
-    if ($null -ne $HostUid) { $reasons.Add((Test-CatalogueSame 'suelo anfitrión' $HostUid (Get-CatalogueMember $railing 'host_unique_id'))) }
+    if ($null -ne $Offset) { $reasons.Add((Test-CatalogueNumber 'desfase de la base (mm)' $Offset (Get-CatalogueMember $railing 'base_offset_mm') 0.01)) }
+    $readHost = Get-CatalogueMember $railing 'host_unique_id'
+    if ($null -ne $HostUid) { $reasons.Add((Test-CatalogueSame 'suelo anfitrión' $HostUid $readHost)) }
+    else { $reasons.Add((Test-CatalogueCondition 'sin anfitrión' $null $readHost ($null -eq $readHost))) }
     $reasons.Add((Test-CatalogueSame 'recorrido cerrado' $Closed (Get-CatalogueMember $railing 'closed')))
     $reasons.Add((Test-CatalogueCondition 'tramos del recorrido' $Curves.Count $read.Count ($read.Count -eq $Curves.Count)))
     for ($i = 0; $i -lt $Curves.Count; $i++) {
@@ -2485,7 +2489,7 @@ function Get-CatalogueRailingSteps {
                     (New-CatalogueRailingLine @(($x + 3500), 2500) @(($x + 500), 2500)),
                     (New-CatalogueRailingLine @(($x + 500), 2500) @(($x + 500), 500))); host_floor_uid = (Created 'h-floor') }
         }
-        Check = { param($r) Test-CatalogueRailing $r (Get-CatalogueRailingRectangleCurves) 0 (Created 'h-floor') $true } })
+        Check = { param($r) Test-CatalogueRailing $r (Get-CatalogueRailingRectangleCurves) $null (Created 'h-floor') $true } })
     $steps.Add(@{ Key = 'h-type-floor'; Es = 'Baranda con un tipo de suelo como tipo: debe rechazarse sin crear nada'; Command = 'railing.create'; Expect = @{ Status = 'failed'; Code = 'type_not_railing' }
         Build = { Need 'level', 'floor_type'; $x = $script:CatalogueRailingX; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; path = @((New-CatalogueRailingLine @($x, -3000) @(($x + 4000), -3000))) } }
         Check = { param($r) Test-CatalogueRefusal $r 'args.type' '*not a railing type*' } })
