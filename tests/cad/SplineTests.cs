@@ -24,7 +24,10 @@ using System.Text.Json;
 // is region-area-non-finite and counts no region vertices, with or without a scale. P6-101: the shoelace is taken
 // relative to the first vertex (a 1 m square at 1e155 is a region of area 1; the last-place rounding change is pinned),
 // an ellipse whose pi a overflows but pi a b does not is a region, and the report code lists of BriefExtractUncertainty
-// and DxfSpline.Flatten are checked against the source. Unit-tested evidence only.
+// and DxfSpline.Flatten are checked against the source. P6-102: a wide thin outline whose width overflows has its finite
+// area (the shoelace halved when it overflows), a bulged segment whose chord length squares to an overflow keeps its arc
+// and one whose arc cannot be drawn is region-area-non-finite, and the code list is checked against every code that
+// reaches the report (helpers, ternaries, locals, new BriefExtractUncertainty), none stale. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -967,6 +970,233 @@ internal static class SplineTests
                 "missing " + string.Join(",", flattenMissing) + " / codes " + string.Join(",", splineCodes) + " / comment " + flattenComment);
         }
         catch (Exception error) { C(false, "P6-101 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-102: wide thin outlines, bulged segments that overflow, a sturdier code-list check ----------
+        try
+        {
+            static DxfDrawing Bare(string entities) => DxfReader.Parse(G("0 SECTION|2 ENTITIES") + entities + G("0 ENDSEC|0 EOF"), "spline.dxf");
+            static string Brief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)) + " " + u.ValueSquareMetres + " '" + u.Message + "'"))
+                + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + " " + (r.RegionAreaSquareMetres is { } m2 ? F(m2) : "null")));
+            var regionOptions = new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 };
+
+            // A closed polyline 2e308 drawing units wide and 1e-300 high (millimetres): its width, a difference of two
+            // finite coordinates, overflows, but its area is 2e8 drawing units = 200 m2, so it is a region of that area.
+            var wide = Read(G("0 LWPOLYLINE|5 W1|8 ROOMS|90 4|70 1|10 -1e308|20 0|10 1e308|20 0|10 1e308|20 1e-300|10 -1e308|20 1e-300"));
+            var wb = BriefExtract.FromDxf(wide, regionOptions);
+            var wRegion = wb.Uncertainties.Where(u => u.Code == "unlabelled-region").ToList();
+            C(wide.MetresPerUnit == 0.001 && double.IsInfinity(1e308 - -1e308) && wRegion.Count == 1 && wRegion[0].Sources.Single().Handle == "W1"
+                && wRegion[0].ValueSquareMetres is { } wideArea && Math.Abs(wideArea / 200 - 1) <= 1e-12 && !wb.Uncertainties.Any(u => u.Code == "region-area-non-finite"),
+                "P6-102: a closed polyline (-1e308,0) (1e308,0) (1e308,1e-300) (-1e308,1e-300) at 0.001 m per unit is a region of its finite area 200 m2", State(wide) + " / " + Brief(wb));
+            // An outline whose area does overflow (a square of side 2e154) is still region-area-non-finite, with a message
+            // about its extent, not its coordinates (a 1 m square at 1e155 is a region since P6-101).
+            var hb = BriefExtract.FromDxf(Bare(G("0 LWPOLYLINE|5 P1|8 ROOMS|90 4|70 1|10 -1e154|20 -1e154|10 1e154|20 -1e154|10 1e154|20 1e154|10 -1e154|20 1e154")), regionOptions);
+            var hOver = hb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(hOver.Count == 1 && hOver[0].Message.Contains("extent", StringComparison.Ordinal) && !hOver[0].Message.Contains("coordinates", StringComparison.Ordinal),
+                "P6-102: region-area-non-finite says the outline's extent is too large, not its coordinates", Brief(hb));
+
+            // A bulged segment (0,0) -> (1e154,1e154), bulge 0.5, closed by a straight chord: its chord length squares to
+            // an overflow (2e308), so the length is taken without squares and the arc stays: the region has the area of
+            // the circular segment r^2/2 (theta - sin theta), r = c (1 + b^2) / (4 b), theta = 4 atan b, c = sqrt 2 1e154.
+            var arc = Read(G("0 LWPOLYLINE|5 A1|8 ROOMS|90 2|70 1|10 0|20 0|42 0.5|10 1e154|20 1e154"));
+            var arcSegments = arc.Entities.OfType<DxfPolyline>().Single().Segments();
+            var chord = Math.Sqrt(2) * 1e154;
+            var radius = chord * (1 + 0.25) / (4 * 0.5);
+            var theta = 4 * Math.Atan(0.5);
+            var arcArea = radius * radius / 2 * (theta - Math.Sin(theta)) * 1e-6;
+            var ab = BriefExtract.FromDxf(arc, regionOptions);
+            var aRegion = ab.Uncertainties.Where(u => u.Code == "unlabelled-region").ToList();
+            C(double.IsInfinity(new Point2(1e154, 1e154).Length) && double.IsFinite(arcArea) && arcSegments.Count == 2 && arcSegments[0].IsArc && Math.Abs(arcSegments[0].Radius / radius - 1) <= 1e-12
+                && arcSegments[0].Center is { } centre && double.IsFinite(centre.X) && double.IsFinite(centre.Y)
+                && aRegion.Count == 1 && aRegion[0].Sources.Single().Handle == "A1" && aRegion[0].ValueSquareMetres is { } aArea && Math.Abs(aArea / arcArea - 1) <= 1e-12
+                && !ab.Uncertainties.Any(u => u.Code == "region-area-non-finite"),
+                "P6-102: a bulged segment (0,0) to (1e154,1e154) with bulge 0.5 keeps its arc (chord length without squares): the region has the circular segment area",
+                State(arc) + " / segments " + string.Join(";", arcSegments.Select(s => s.IsArc + " r " + F(s.Radius) + " c " + s.Center)) + " / " + Brief(ab) + " expected " + F(arcArea));
+            // A bulged segment whose radius overflows ((0,0) -> (1e100,0), bulge 1e-210: r = 2.5e309) cannot be drawn as an
+            // arc; the outline is reported region-area-non-finite at its first vertex, with a message about the bulged
+            // segment, instead of becoming the straight triangle without a report.
+            var bent = Read(G("0 LWPOLYLINE|5 A2|8 ROOMS|90 3|70 1|10 0|20 0|42 1e-210|10 1e100|20 0|10 1e100|20 1e100"));
+            var bb = BriefExtract.FromDxf(bent, regionOptions);
+            var bOver = bb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(double.IsInfinity(1e100 / (4 * 1e-210)) && bOver.Count == 1 && bOver[0].Sources.Single() is { Handle: "A2", At: { X: 0, Y: 0 } } && bOver[0].Message.Contains("bulge", StringComparison.Ordinal)
+                && !bb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-102: a bulged segment whose radius overflows does not drop its arc silently: the outline is reported region-area-non-finite (bulge message)", State(bent) + " / " + Brief(bb));
+
+            // The code-list check, from the source: codes reach the report through report.Add (or any Report-typed
+            // variable's Add), new BriefExtractUncertainty, ternaries, locals and helpers that pass a string parameter on.
+            static List<string> Args(string s, int open)
+            {
+                var args = new List<string>();
+                var depth = 0;
+                var start = open + 1;
+                for (var k = open + 1; k < s.Length; k++)
+                {
+                    var ch = s[k];
+                    if (ch is '"' or '\'')
+                    {
+                        for (k++; k < s.Length && s[k] != ch; k++) if (s[k] == '\\') k++;
+                        continue;
+                    }
+                    if (ch is '(' or '[' or '{') depth++;
+                    else if (ch is ')' or ']' or '}')
+                    {
+                        if (depth == 0) { args.Add(s[start..k].Trim()); return args; }
+                        depth--;
+                    }
+                    else if (ch == ',' && depth == 0) { args.Add(s[start..k].Trim()); start = k + 1; }
+                }
+                return args;
+            }
+            // Top-level branches of an expression: the values of c ? a : b (not c) and of a ?? b, parentheses removed.
+            static List<string> Branches(string expr)
+            {
+                expr = expr.Trim();
+                while (expr.StartsWith('(') && Args(expr, 0) is { Count: 1 } inner && inner[0].Length == expr.Length - 2) expr = inner[0];
+                int depth = 0, question = -1, coalesce = -1;
+                for (var k = 0; k < expr.Length; k++)
+                {
+                    var ch = expr[k];
+                    if (ch is '"' or '\'') { for (k++; k < expr.Length && expr[k] != ch; k++) if (expr[k] == '\\') k++; continue; }
+                    if (ch is '(' or '[' or '{') depth++;
+                    else if (ch is ')' or ']' or '}') depth--;
+                    else if (ch == '?' && depth == 0)
+                    {
+                        if (k + 1 < expr.Length && expr[k + 1] == '?') { if (coalesce < 0) coalesce = k; k++; }
+                        else if (k + 1 < expr.Length && expr[k + 1] is '.' or '[') { }
+                        else { question = k; break; }
+                    }
+                }
+                if (question >= 0)
+                {
+                    var rest = expr[(question + 1)..];
+                    int nested = 0, d = 0;
+                    for (var k = 0; k < rest.Length; k++)
+                    {
+                        var ch = rest[k];
+                        if (ch is '"' or '\'') { for (k++; k < rest.Length && rest[k] != ch; k++) if (rest[k] == '\\') k++; continue; }
+                        if (ch is '(' or '[' or '{') d++;
+                        else if (ch is ')' or ']' or '}') d--;
+                        else if (d == 0 && ch == '?' && !(k + 1 < rest.Length && rest[k + 1] is '?' or '.' or '[') && !(k > 0 && rest[k - 1] == '?')) nested++;
+                        else if (d == 0 && ch == ':')
+                        {
+                            if (nested == 0) return Branches(rest[..k]).Concat(Branches(rest[(k + 1)..])).ToList();
+                            nested--;
+                        }
+                    }
+                    return new List<string> { expr };
+                }
+                if (coalesce >= 0) return Branches(expr[..coalesce]).Concat(Branches(expr[(coalesce + 2)..])).ToList();
+                return new List<string> { expr };
+            }
+            static void Resolve(string s, string expr, int at, int depth, HashSet<string> codes, List<string> unresolved)
+            {
+                foreach (var branch in Branches(expr))
+                {
+                    var literal = System.Text.RegularExpressions.Regex.Match(branch, "^\"([^\"\\\\]*)\"$");
+                    if (literal.Success)
+                    {
+                        if (System.Text.RegularExpressions.Regex.IsMatch(literal.Groups[1].Value, "^[a-z]+(-[a-z]+)*$")) codes.Add(literal.Groups[1].Value);
+                        else unresolved.Add(branch);
+                        continue;
+                    }
+                    if (depth > 6 || !System.Text.RegularExpressions.Regex.IsMatch(branch, "^[A-Za-z_]\\w*$")) { unresolved.Add(branch); continue; }
+                    var name = System.Text.RegularExpressions.Regex.Escape(branch);
+                    var declaration = System.Text.RegularExpressions.Regex.Matches(s[..at], "(\\w+)\\s*\\(([^()]*\\bstring\\??\\s+" + name + "\\b[^()]*)\\)").LastOrDefault();
+                    var assignments = System.Text.RegularExpressions.Regex.Matches(s[..at], "\\b" + name + "\\s*=(?![=>])\\s*([^;]+);").ToList();
+                    if (declaration is not null && (assignments.Count == 0 || assignments[^1].Index < declaration.Index))
+                    {
+                        var helper = declaration.Groups[1].Value;
+                        if (helper == "Add") continue; // the report's own Add: its callers are sinks themselves
+                        var index = declaration.Groups[2].Value.Split(',').ToList().FindIndex(p => System.Text.RegularExpressions.Regex.IsMatch(p, "\\bstring\\??\\s+" + name + "\\b"));
+                        foreach (System.Text.RegularExpressions.Match call in System.Text.RegularExpressions.Regex.Matches(s, "\\b" + System.Text.RegularExpressions.Regex.Escape(helper) + "\\s*\\("))
+                        {
+                            if (call.Index == declaration.Index) continue;
+                            var args = Args(s, call.Index + call.Length - 1);
+                            if (args.Count > index) Resolve(s, args[index], call.Index, depth + 1, codes, unresolved);
+                            else unresolved.Add(helper + " call without argument " + index);
+                        }
+                        continue;
+                    }
+                    if (assignments.Count == 0) { unresolved.Add(branch); continue; }
+                    foreach (var assignment in assignments) Resolve(s, assignment.Groups[1].Value, assignment.Index, depth + 1, codes, unresolved);
+                }
+            }
+            static (HashSet<string> Codes, List<string> Unresolved) ReportCodes(string source)
+            {
+                // Whole-line comments and trailing comments without a quote are not code.
+                var s = System.Text.RegularExpressions.Regex.Replace(source, "(?m)^\\s*//.*$", "");
+                s = System.Text.RegularExpressions.Regex.Replace(s, "(?m)//[^\"\\n]*$", "");
+                var sinks = System.Text.RegularExpressions.Regex.Matches(s, "\\bReport\\s+(\\w+)\\b").Select(m => m.Groups[1].Value)
+                    .Concat(System.Text.RegularExpressions.Regex.Matches(s, "(\\w+)\\s*=\\s*new\\s+Report\\s*\\(").Select(m => m.Groups[1].Value)).Append("report").Distinct().ToList();
+                var pattern = "(?:\\b(?:" + string.Join("|", sinks.Select(System.Text.RegularExpressions.Regex.Escape)) + ")\\s*\\.\\s*Add|\\bnew\\s+BriefExtractUncertainty)\\s*\\(";
+                var codes = new HashSet<string>(StringComparer.Ordinal);
+                var unresolved = new List<string>();
+                foreach (System.Text.RegularExpressions.Match sink in System.Text.RegularExpressions.Regex.Matches(s, pattern))
+                {
+                    var args = Args(s, sink.Index + sink.Length - 1);
+                    if (args.Count == 0 || args[0].Length == 0) { unresolved.Add("empty call at " + sink.Index); continue; }
+                    Resolve(s, args[0], sink.Index, 0, codes, unresolved);
+                }
+                return (codes, unresolved);
+            }
+            static List<string> Listed(string comment)
+            {
+                var start = comment.IndexOf("Codes (ordinal order):", StringComparison.Ordinal);
+                var end = start < 0 ? -1 : comment.IndexOf("uncertainty-limit", start, StringComparison.Ordinal);
+                if (start < 0 || end < 0) return new List<string>();
+                var body = comment[(start + "Codes (ordinal order):".Length)..(end + "uncertainty-limit".Length)];
+                body = System.Text.RegularExpressions.Regex.Replace(body, "\\([^)]*\\)", " ");
+                return body.Split(',').Select(item => System.Text.RegularExpressions.Regex.Replace(item.Trim(), "^and\\s+", "")).ToList();
+            }
+
+            // The scanner itself on a sample: a helper, nested ternaries, new BriefExtractUncertainty, a local, another
+            // Report variable, a commented-out call and a code it cannot see (a method call) that it must name.
+            var sample = string.Join("\n",
+                "class X {",
+                "  void Warn(int n, string code) => report.Add(code, \"m\", null, null);",
+                "  void Run(bool flag, int n, Report other) {",
+                "    Warn(1, \"alpha-one\");",
+                "    report.Add(flag ? \"beta-two\" : (n > 1 ? \"gamma-three\" : \"delta-four\"), \"m, with a comma\", null, null);",
+                "    items.Add(new BriefExtractUncertainty(\"epsilon-five\", \"m\", null, null, none));",
+                "    var picked = flag ? \"zeta-six\" : \"eta-seven\";",
+                "    other.Add(picked, \"m\", null, null);",
+                "    report.Add(Pick(flag), \"m\", null, null);",
+                "    // report.Add(\"commented-out\", \"m\", null, null);",
+                "  }",
+                "}");
+            var (sampleCodes, sampleUnresolved) = ReportCodes(sample);
+            var sampleListed = Listed(" One entry. Codes (ordinal order): alpha-one, beta-two (P1), old-code, and uncertainty-limit (last).");
+            C(string.Join(",", sampleCodes.OrderBy(c => c, StringComparer.Ordinal)) == "alpha-one,beta-two,delta-four,epsilon-five,eta-seven,gamma-three,zeta-six"
+                && string.Join(",", sampleUnresolved) == "Pick(flag)" && string.Join(",", sampleListed) == "alpha-one,beta-two,old-code,uncertainty-limit"
+                && string.Join(",", sampleListed.Where(c => c != "uncertainty-limit" && !sampleCodes.Contains(c))) == "old-code",
+                "P6-102: the code scanner finds codes through helpers, ternaries, locals, other Report variables and new BriefExtractUncertainty, names what it cannot resolve, and a listed code not reported is stale",
+                "codes " + string.Join(",", sampleCodes.OrderBy(c => c, StringComparer.Ordinal)) + " / unresolved " + string.Join("|", sampleUnresolved) + " / listed " + string.Join("|", sampleListed));
+
+            // The real source: every code is resolved, every reported code is listed, every listed code is reported, the
+            // list is in ordinal order with uncertainty-limit last, and the always-reported codes are reported codes.
+            var adapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
+            var extractSource = File.ReadAllText(Path.Combine(adapter, "BriefExtract.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var modelSource = File.ReadAllText(Path.Combine(adapter, "BriefExtractModel.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var otherSinks = Directory.GetFiles(adapter, "*.cs").Where(f => Path.GetFileName(f) != "BriefExtract.cs" && File.ReadAllText(f).Contains("new BriefExtractUncertainty(", StringComparison.Ordinal)).Select(Path.GetFileName).ToList();
+            var (codes, unresolved) = ReportCodes(extractSource);
+            var at = modelSource.IndexOf("public sealed record BriefExtractUncertainty(", StringComparison.Ordinal);
+            var commentLines = new List<string>();
+            var modelLines = at < 0 ? Array.Empty<string>() : modelSource[..at].Split('\n');
+            for (var k = modelLines.Length - 2; k >= 0 && modelLines[k].TrimStart().StartsWith("//", StringComparison.Ordinal); k--) commentLines.Insert(0, modelLines[k].TrimStart()[2..]);
+            var listed = Listed(string.Join(" ", commentLines));
+            var malformed = listed.Where(c => !System.Text.RegularExpressions.Regex.IsMatch(c, "^[a-z]+(-[a-z]+)*$")).ToList();
+            var missing = codes.Where(c => !listed.Contains(c)).OrderBy(c => c, StringComparer.Ordinal).ToList();
+            var stale = listed.Where(c => !codes.Contains(c)).ToList();
+            var ordered = listed.Take(Math.Max(listed.Count - 1, 0)).ToList();
+            var unordered = ordered.Zip(ordered.Skip(1)).Where(p => string.CompareOrdinal(p.First, p.Second) >= 0).Select(p => p.First + ">" + p.Second).ToList();
+            var alwaysDeclaration = System.Text.RegularExpressions.Regex.Match(extractSource, "AlwaysReported\\s*=\\s*new[^{]*\\{([^}]*)\\}");
+            var always = System.Text.RegularExpressions.Regex.Matches(alwaysDeclaration.Groups[1].Value, "\"([^\"]+)\"").Select(m => m.Groups[1].Value).ToList();
+            C(codes.Count >= 26 && unresolved.Count == 0 && otherSinks.Count == 0 && malformed.Count == 0 && missing.Count == 0 && stale.Count == 0 && unordered.Count == 0
+                && listed.LastOrDefault() == "uncertainty-limit" && codes.Contains("uncertainty-limit") && always.Count >= 6 && always.All(codes.Contains),
+                "P6-102: the BriefExtractUncertainty code list matches the codes cad-brief reports (through helpers, ternaries and new BriefExtractUncertainty), none stale, ordinal order, uncertainty-limit last",
+                "unresolved " + string.Join("|", unresolved) + " / other files " + string.Join(",", otherSinks) + " / malformed " + string.Join("|", malformed) + " / missing " + string.Join(",", missing)
+                + " / stale " + string.Join(",", stale) + " / out of order " + string.Join(",", unordered) + " / always " + string.Join(",", always) + " / codes " + string.Join(",", codes.OrderBy(c => c, StringComparer.Ordinal)) + " / listed " + string.Join(",", listed));
+        }
+        catch (Exception error) { C(false, "P6-102 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
