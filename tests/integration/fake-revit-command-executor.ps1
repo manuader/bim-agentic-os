@@ -57,6 +57,12 @@
 # host in a radial or grouped array is element_not_arrayable); ArrayLinearOff puts linear copy k at k + 1 steps,
 # ArrayRadialWrongWay turns radial copies clockwise, ArrayGroupMissing reads no array element, ArrayUnchecked arrays a
 # hosted element without its host;
+# P9-20: query.family_symbols railing (two railing types) and railing.create (lines and centre arcs read back as asked, a
+# floor type refused as type_not_railing, a host that is not a floor as host_not_floor); RailingPathOff moves every path
+# point 1 mm east, RailingOffsetIgnored reads the base offset as 0, RailingTypeOff reads the other railing type,
+# RailingHostOff reads no host, RailingUnchecked makes a railing of any type on any host, NoRailingTypes lists no railing type,
+# RailingHostUnrequested reads a host on a railing asked without one, RailingOffsetReadOnly keeps a hosted railing's base
+# offset read-only at 0 (a different offset sent is transaction_failed, none sent or 0 passes);
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -380,6 +386,12 @@ function Get-FakeSlabEdgeTypes($State) {
         [ordered]@{ family = 'Slab Edge'; type = 'Thickened 300'; reference = 'Slab Edge: Thickened 300'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false }
         [ordered]@{ family = 'Slab Edge'; type = 'Rectangular'; reference = 'Slab Edge: Rectangular'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false } })
 }
+function Get-FakeRailingTypes($State) {
+    if ($State.Faults.ContainsKey('NoRailingTypes')) { return , @() }
+    return , (Get-FakeCached $State 'symbols:railing' {
+        [ordered]@{ family = 'Railing'; type = '1100mm'; reference = 'Railing: 1100mm'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false }
+        [ordered]@{ family = 'Railing'; type = '900mm Pipe'; reference = 'Railing: 900mm Pipe'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false } })
+}
 # Only types a query already listed (no UniqueId is drawn here, so the ids of every other element stay as before).
 function Get-FakeListedColumns($State) { if ($State.Cache.ContainsKey('symbols:column')) { return , @($State.Cache['symbols:column']) }; return , @() }
 function Get-FakeStructuralColumns($State) { if ($State.Cache.ContainsKey('structural:column')) { return , @($State.Cache['structural:column']) }; return , @() }
@@ -459,6 +471,32 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                     elseif ($null -eq $iIndex -and $null -eq $jIndex) { $a0 = @($edges[$i].line); $b0 = @($edges[$j].line); ((ConvertTo-Json $a0 -Compress) -eq (ConvertTo-Json $b0 -Compress)) -or ((ConvertTo-Json $a0 -Compress) -eq (ConvertTo-Json @($b0[1], $b0[0]) -Compress)) }
                     else { $false }
                     if ($same) { return New-FakeFailure 'args_invalid' "args.edges[$j]" "the same floor edge as args.edges[$i]; name each edge once" }
+                }
+            }
+        }
+        'railing.create' {
+            # RevitCommandCatalogue.BindRailing for line paths, as the CLI checks the cases the owner sequence sends: every line at
+            # least 1.2 mm, each starting within 0.5 mm of the previous end, no two lines that are not neighbours crossing.
+            $path = @($Arguments.path)
+            for ($i = 0; $i -lt $path.Count; $i++) {
+                if ([string]$path[$i].kind -ne 'line') { continue }
+                $p = @($path[$i].start); $q = @($path[$i].end)
+                if ([Math]::Sqrt([Math]::Pow([double]$q[0] - [double]$p[0], 2) + [Math]::Pow([double]$q[1] - [double]$p[1], 2)) -lt 1.2) { return New-FakeFailure 'curve_too_short' "args.path[$i]" 'line shorter than 1.2 mm' }
+            }
+            for ($i = 1; $i -lt $path.Count; $i++) {
+                if ([string]$path[$i].kind -ne 'line' -or [string]$path[$i - 1].kind -ne 'line') { continue }
+                $p = @($path[$i - 1].end); $q = @($path[$i].start)
+                $gap = [Math]::Sqrt([Math]::Pow([double]$q[0] - [double]$p[0], 2) + [Math]::Pow([double]$q[1] - [double]$p[1], 2))
+                if ($gap -gt 0.5) { return New-FakeFailure 'args_invalid' "args.path[$i]" ("the path is not continuous: segment $i starts {0} mm away from the end of segment $($i - 1); each segment must start where the previous one ends (within 0.5 mm), in order" -f $gap.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) }
+            }
+            # A closed path's last line meets its first one where the path starts: neighbours, not a crossing.
+            $n = $path.Count
+            $ring = $n -ge 3 -and [string]$path[0].kind -eq 'line' -and [string]$path[$n - 1].kind -eq 'line' -and [Math]::Abs([double]@($path[0].start)[0] - [double]@($path[$n - 1].end)[0]) -le 0.5 -and [Math]::Abs([double]@($path[0].start)[1] - [double]@($path[$n - 1].end)[1]) -le 0.5
+            for ($j = 2; $j -lt $n; $j++) {
+                for ($i = 0; $i -lt $j - 1; $i++) {
+                    if ($ring -and $i -eq 0 -and $j -eq $n - 1) { continue }
+                    if ([string]$path[$i].kind -ne 'line' -or [string]$path[$j].kind -ne 'line') { continue }
+                    if (Test-FakeSegmentsCross $path[$i].start $path[$i].end $path[$j].start $path[$j].end) { return New-FakeFailure 'boundary_self_intersecting' "args.path[$j]" "segments $i and $j intersect, overlap or come within 1.2 mm of each other; the path must not cross itself" }
                 }
             }
         }
@@ -658,6 +696,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $category = [string]$a.category
             if ($category -eq 'column') { [ordered]@{ category = $category; family_symbols = (Get-FakeColumnSymbols $State) } }
             elseif ($category -eq 'slab_edge') { [ordered]@{ category = $category; family_symbols = (Get-FakeSlabEdgeTypes $State) } }
+            elseif ($category -eq 'railing') { [ordered]@{ category = $category; family_symbols = (Get-FakeRailingTypes $State) } }
             else { [ordered]@{ category = $category; family_symbols = (Get-FakeCached $State "symbols:$category" {
                 [ordered]@{ family = 'A Face Based'; type = 'Default'; reference = 'A Face Based: Default'; unique_id = (New-FakeUniqueId $State); active = $true; wall_hosted = $false }
                 [ordered]@{ family = "M_$category"; type = 'Standard'; reference = "M_${category}: Standard"; unique_id = (New-FakeUniqueId $State); active = $false; wall_hosted = $true } }) } }
@@ -1011,6 +1050,52 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'slab_edge' @{ Type = $typeUid }
             [ordered]@{ slab_edge = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_floor_unique_ids = $hosts; vertical_offset_mm = $vertical; horizontal_offset_mm = $horizontal; edges = @($read); box_min = $null; box_max = $null } }
+        }
+        # --- P9-20 railings: a listed railing type by UniqueId or Family: Type; a floor type by UniqueId is refused as such; a
+        # host must be a floor. The path is read back as asked (lines, centre arcs with their midpoint). ---
+        'railing.create' {
+            $types = @(if ($State.Cache.Contains('symbols:railing')) { $State.Cache['symbols:railing'] })
+            $reference = [string]$a.type
+            $typeRow = @($types | Where-Object { $_.unique_id -eq $reference -or $_.reference -ceq $reference -or $_.type -ceq $reference })
+            $unchecked = $State.Faults.ContainsKey('RailingUnchecked')
+            if (!$typeRow.Count) {
+                $floorTypes = @(if ($State.Cache.Contains('floor_types')) { $State.Cache['floor_types'] })
+                $isFloorType = @($floorTypes | Where-Object { $_.unique_id -eq $reference }).Count -gt 0
+                if ($isFloorType -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'type_not_railing' 'args.type' "'$reference' is a Floors type, not a railing type; pick one from revit_query_family_symbols with category railing") }
+                if (!$isFloorType) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no railing type named $reference") }
+            }
+            $hostUid = Get-FakeArg $a 'host_floor_uid'
+            if ($null -ne $hostUid) {
+                $hostUid = [string]$hostUid
+                if (!$State.Elements.Contains($hostUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.host_floor_uid' $hostUid) }
+                $hostElement = $State.Elements[$hostUid]
+                if ($hostElement.Category -ne 'floor' -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_not_floor' 'args.host_floor_uid' "the element $hostUid is a $(if ($hostElement.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$hostElement.Category }), not a floor; host_floor_uid takes a floor") }
+            }
+            $shift = if ($State.Faults.ContainsKey('RailingPathOff')) { 1.0 } else { 0.0 }
+            $read = [Collections.Generic.List[object]]::new()
+            foreach ($segment in @($a.path)) {
+                if ([string]$segment.kind -eq 'line') {
+                    $p = @($segment.start); $q = @($segment.end)
+                    $read.Add([ordered]@{ kind = 'line'; start = @(([double]$p[0] + $shift), [double]$p[1]); end = @(([double]$q[0] + $shift), [double]$q[1]) })
+                    continue
+                }
+                $c = @($segment.center); $radius = [double]$segment.radius_mm
+                $a0 = [double]$segment.start_angle_deg * [Math]::PI / 180; $a1 = [double]$segment.end_angle_deg * [Math]::PI / 180; $am = ($a0 + $a1) / 2
+                $at = { param($angle) @(([double]$c[0] + $radius * [Math]::Cos($angle) + $shift), ([double]$c[1] + $radius * [Math]::Sin($angle))) }
+                $read.Add([ordered]@{ kind = 'arc'; start = (& $at $a0); end = (& $at $a1); mid = (& $at $am); center = @(([double]$c[0] + $shift), [double]$c[1]); radius_mm = $radius })
+            }
+            $first = @($read[0].start); $last = @($read[$read.Count - 1].end)
+            $closed = $read.Count -ge 2 -and [Math]::Abs([double]$first[0] - [double]$last[0]) -le 0.5 -and [Math]::Abs([double]$first[1] - [double]$last[1]) -le 0.5
+            $typeUid = if ($typeRow.Count) { $typeRow[0].unique_id } else { $reference }
+            if ($State.Faults.ContainsKey('RailingTypeOff')) { $typeUid = @($types | Where-Object { $_.unique_id -ne $typeUid })[0].unique_id }
+            $offset = Get-FakeArg $a 'base_offset_mm'
+            # CommandRulesRailing.WritesOffset: a read-only offset is refused only when one is sent and differs.
+            if ($State.Faults.ContainsKey('RailingOffsetReadOnly') -and $null -ne $hostUid -and $null -ne $offset -and [Math]::Abs([double]$offset) -gt 0.01) { return ConvertTo-FakeResponseJson (New-FakeFailure 'transaction_failed' 'args.base_offset_mm' 'the base offset of this railing cannot be set (Revit keeps it read-only at 0 mm)') }
+            if ($null -eq $offset -or $State.Faults.ContainsKey('RailingOffsetIgnored')) { $offset = 0 }
+            $readHost = if ($State.Faults.ContainsKey('RailingHostOff')) { $null } elseif ($null -eq $hostUid -and $State.Faults.ContainsKey('RailingHostUnrequested')) { [string]$a.level } else { $hostUid }
+            $uid = New-FakeUniqueId $State; $created = @($uid)
+            Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Level = [string]$a.level }
+            [ordered]@{ railing = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; level_unique_id = [string]$a.level; base_offset_mm = $offset; host_unique_id = $readHost; closed = $closed; path = @($read) } }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
         { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {

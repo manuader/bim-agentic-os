@@ -1,0 +1,111 @@
+using Autodesk.Revit.DB;
+using Autodesk.Revit.DB.Architecture;
+using Bim.Core;
+using RevitElement = Autodesk.Revit.DB.Element;
+namespace Bim.Revit;
+
+// railing.create (P9-20) Revit executor and the railing types of query.family_symbols. Same admission, receipts,
+// transaction group, failure handling and readback-before-receipt as every write (CommandsExecutor.cs Write); the type
+// choice, the host check, the path comparison and the readback rules are in CommandsRailing.cs (unit-tested).
+// Evidence level: compiled against the Revit 2025 reference assemblies in CI; it has not run in Revit.
+//
+// Revit 2025 API used (https://www.revitapidocs.com/2025/):
+//   Railing.Create(Document, CurveLoop, ElementId railingTypeId, ElementId baseLevelId) (sketched railing; the loop may be
+//   open and must be continuous), Railing.GetPath(), Railing.HostId (get and set), RailingType (element type of
+//   OST_StairsRailing), BuiltInParameter.STAIRS_RAILING_BASE_LEVEL_PARAM and STAIRS_RAILING_HEIGHT_OFFSET (Base Level and
+//   Base Offset), CurveLoop.Append, Line.CreateBound, Arc.Create(end0, end1, pointOnArc), Curve.Evaluate(0.5, true)
+// Unverified in Revit (owner session required): that GetPath gives the sketch back curve for curve; that the loop drawn
+//   at the level's elevation keeps the railing on that level; that STAIRS_RAILING_HEIGHT_OFFSET is the Base Offset of a
+//   sketched railing and stays settable once hosted; that HostId accepts a floor. Each is read back and rolls back on a
+//   difference, or Revit's own refusal is answered with nothing kept.
+internal static partial class CommandExecutor
+{
+    // Railing types are found by category, like slab edge types (no class filter on element types of this kind).
+    static RailingType[] RailingTypes(Document d) => new FilteredElementCollector(d).OfCategory(BuiltInCategory.OST_StairsRailing).WhereElementIsElementType().OfType<RailingType>().ToArray();
+
+    // query.family_symbols with category railing: element types, not family symbols, in the same rows.
+    static string QueryRailingTypes(Document d) =>
+        CommandReadback.SymbolsJson(RevitFamilyRules.Railing, RailingTypes(d).Select(type => new SymbolRow(type.FamilyName, type.Name, type.UniqueId, true, false)));
+
+    // The path as one curve loop (open or closed) in the level's plane, z in internal units.
+    static CurveLoop RailingLoop(IReadOnlyList<RailingPathSegment> path, double z)
+    {
+        var loop = new CurveLoop();
+        foreach (var segment in path)
+            loop.Append(segment is RailingPathArc arc
+                ? Arc.Create(At(arc.Start, z), At(arc.End, z), At(arc.Mid, z))
+                : Line.CreateBound(At(segment.Start, z), At(segment.End, z)));
+        return loop;
+    }
+
+    static ObservedRailingCurve RailingCurve(Curve curve) => curve switch
+    {
+        Line line => new ObservedRailingCurve("line", Plan(line.GetEndPoint(0)), Plan(line.GetEndPoint(1)), null, null, null),
+        Arc arc => new ObservedRailingCurve("arc", Plan(arc.GetEndPoint(0)), Plan(arc.GetEndPoint(1)), Plan(arc.Evaluate(0.5, true)), Plan(arc.Center), Mm(arc.Radius),
+            Plan(arc.Evaluate(0.25, true)), Plan(arc.Evaluate(0.75, true))),
+        _ => new ObservedRailingCurve(curve.GetType().Name, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), Plan(curve.Evaluate(0.5, true)), null, null,
+            Plan(curve.Evaluate(0.25, true)), Plan(curve.Evaluate(0.75, true))),
+    };
+
+    static string? RailingLevelUid(Document d, Railing railing)
+    {
+        if (railing.get_Parameter(BuiltInParameter.STAIRS_RAILING_BASE_LEVEL_PARAM) is { HasValue: true, StorageType: StorageType.ElementId } level && level.AsElementId() != ElementId.InvalidElementId)
+            return d.GetElement(level.AsElementId())?.UniqueId;
+        return railing.LevelId == ElementId.InvalidElementId ? null : d.GetElement(railing.LevelId)?.UniqueId;
+    }
+
+    static WritePlan RailingWrite(Document d, RailingCreateArgs args)
+    {
+        var level = ResolveLevel(d, args.Level, "args.level");
+        var railingTypes = RailingTypes(d);
+        var candidates = railingTypes.Select(type => (Type: (ElementType)type, IsRailing: true))
+            .Concat(new FilteredElementCollector(d).WhereElementIsElementType().Cast<ElementType>().Where(type => type is not RailingType).Select(type => (Type: type, IsRailing: false))).ToArray();
+        var picked = CommandRulesRailing.PickType(candidates.Select(candidate => new RailingTypeCandidate(candidate.Type.UniqueId, candidate.Type.Name, candidate.Type.FamilyName,
+            candidate.IsRailing, (candidate.Type.Category?.Name ?? candidate.Type.GetType().Name) + " type")).ToArray(), args.Type);
+        var railingType = candidates[picked].Type;
+
+        Floor? host = null;
+        if (args.HostFloorUid is { } hostUid)
+        {
+            var element = d.GetElement(hostUid) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.host_floor_uid", "no element with UniqueId " + hostUid);
+            host = element as Floor;
+            CommandRulesRailing.CheckHost(element.UniqueId, host is null ? element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : "") : null);
+        }
+        var loop = RailingLoop(args.Path, level.ProjectElevation);
+
+        Railing? created = null;
+        ObservedRailing Observe(Railing railing) => new(railing.UniqueId, d.GetElement(railing.GetTypeId())?.UniqueId, RailingLevelUid(d, railing),
+            LengthParameter(railing, BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET),
+            railing.HostId == ElementId.InvalidElementId ? null : d.GetElement(railing.HostId)?.UniqueId,
+            railing.GetPath().Select(RailingCurve).ToArray());
+        return new WritePlan(
+            () =>
+            {
+                created = Railing.Create(d, loop, railingType.Id, level.Id) ?? throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.path", "Revit made no railing along this path");
+                if (host is not null)
+                {
+                    try { created.HostId = host.Id; }
+                    catch (Autodesk.Revit.Exceptions.ArgumentException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
+                    catch (Autodesk.Revit.Exceptions.InvalidOperationException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
+                }
+                SetRailingOffset(created, args.BaseOffset);
+            },
+            () => created is { IsValidObject: true } railing
+                ? CommandReadbackRailing.Railing(args, level.UniqueId, railingType.UniqueId, host?.UniqueId, Observe(railing))
+                : "the railing no longer exists",
+            () => CommandReadbackRailing.RailingJson(Observe(created!)),
+            () => new[] { created!.UniqueId },
+            Array.Empty<string>);
+    }
+
+    // Written only when sent and different from Revit's value (CommandRulesRailing.WritesOffset): a hosted railing may keep
+    // its Base Offset read-only.
+    static void SetRailingOffset(RevitElement railing, Length? offset)
+    {
+        var value = railing.get_Parameter(BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET);
+        var current = value is { HasValue: true, StorageType: StorageType.Double } ? Mm(value.AsDouble()) : (double?)null;
+        if (!CommandRulesRailing.WritesOffset(offset, value is not null, current, value is null || value.IsReadOnly)) return;
+        if (!value!.Set(U(offset!.Value.Millimetres)))
+            throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set");
+    }
+}

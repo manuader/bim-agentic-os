@@ -174,7 +174,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'barandas', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -352,7 +352,7 @@ foreach ($m in [regex]::Matches($coreSource, 'new RevitCommandSpec\(\s*(?:"(?<na
 }
 Assert ($catalogue.Count -ge 60 -and $catalogue.Contains('wall.create') -and $catalogue.Contains('element.mirror') -and $catalogue.Contains('document.save_copy') -and $catalogue.Contains('roof.create_extrusion')) "catalogue command names parsed from core/Bim.Core: $($catalogue.Count)"
 $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes', 'RevitCalloutCodes', 'RevitSlabEdgeCodes', 'RevitArrayCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
+foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes', 'RevitCalloutCodes', 'RevitSlabEdgeCodes', 'RevitArrayCodes', 'RevitRailingCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
 $clientSide = Get-CoreList 'RevitCommandCodes' 'ClientSide'
 $copyReasons = Get-CoreList 'RevitSaveCopyGuard' 'Reasons'
 $saveAsReasons = Get-CoreList 'RevitSaveAsGuard' 'Reasons'
@@ -393,7 +393,7 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,col-no-top,l-callout-flat,b-edge-twice,m-count-one,m-angle-zero,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,col-no-top,l-callout-flat,b-edge-twice,m-count-one,m-angle-zero,h-gap,h-crossed,h-short,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
@@ -906,6 +906,37 @@ foreach ($case in @(
     Assert ($p921Failed -eq $case.Steps -and [string](Get-StepField $p921Off $case.First 'reason') -like $case.Reason) "P9-21 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p921Off)"
 }
 
+# --- P9-20: railings (barandas, after matrices) along sketched paths, one hosted by a floor of their own ---
+$p920Outcomes = [ordered]@{ 'h-types' = 'ok'; 'h-floor' = 'ok'; 'h-open' = 'ok'; 'h-open-retry' = 'ok'; 'h-hosted' = 'ok'; 'h-type-floor' = 'type_not_railing'; 'h-host-wall' = 'host_not_floor'; 'h-gap' = 'args_invalid'; 'h-crossed' = 'boundary_self_intersecting'; 'h-short' = 'curve_too_short' }
+$p920Order = (@($full.steps | Where-Object { $_.group -eq 'barandas' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p920Order -eq (@($p920Outcomes.Keys) -join ',')) "P9-20: group barandas steps in order: got '$p920Order'"
+foreach ($entry in $p920Outcomes.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-20 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+# An open path of a line, a centre arc and a line with a base offset, and a closed rectangle hosted by the floor without
+# one: a readback that repeats the request, drops the arc, the offset or the host cannot pass both.
+$p920Open = @(Get-RequestValue $full 'h-open' 'args.path')
+$p920Hosted = @(Get-RequestValue $full 'h-hosted' 'args.path')
+Assert ($p920Open.Count -eq 3 -and [string]$p920Open[1].kind -eq 'arc' -and [double]$p920Open[1].radius_mm -eq 1000 -and [double](Get-RequestValue $full 'h-open' 'args.base_offset_mm') -eq 150 -and $null -eq (Get-RequestValue $full 'h-open' 'args.host_floor_uid')) 'P9-20: an open railing of a line, an arc and a line, 150 mm up, unhosted'
+Assert ($p920Hosted.Count -eq 4 -and [string](Get-RequestValue $full 'h-hosted' 'args.host_floor_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'h-floor' 'response')) -and [double]$p920Hosted[3].end[0] -eq [double]$p920Hosted[0].start[0] -and [double]$p920Hosted[3].end[1] -eq [double]$p920Hosted[0].start[1]) 'P9-20: a closed railing hosted by the floor of the group'
+Assert ([string](Get-RequestValue $full 'h-open' 'args.type') -eq [string]$full.picked['railing_type'] -and [string](Get-RequestValue $full 'h-type-floor' 'args.type') -eq [string]$full.picked['floor_type'] -and [string](Get-RequestValue $full 'h-host-wall' 'args.host_floor_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'wall-arc' 'response'))) 'P9-20: the railings ask the listed railing type, the refusals the floor type and the curved wall'
+# One wrong effect per check.
+foreach ($case in @(
+        @{ Fault = 'RailingPathOff'; Steps = 'h-open,h-open-retry,h-hosted'; First = 'h-open'; Reason = '*tramo 1 (mm, 0.5)*' },
+        @{ Fault = 'RailingOffsetIgnored'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*desfase de la base (mm): se pidió 150.0, se observó 0*' },
+        @{ Fault = 'RailingTypeOff'; Steps = 'h-open,h-open-retry,h-hosted'; First = 'h-hosted'; Reason = '*tipo de baranda*' },
+        @{ Fault = 'RailingHostOff'; Steps = 'h-hosted'; First = 'h-hosted'; Reason = '*suelo anfitrión*' },
+        @{ Fault = 'RailingHostUnrequested'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*sin anfitrión*' },
+        @{ Fault = 'RailingUnchecked'; Steps = 'h-type-floor,h-host-wall'; First = 'h-host-wall'; Reason = '*succeeded*' })) {
+    $p920Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p920Failed = (@($p920Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p920Failed -eq $case.Steps -and [string](Get-StepField $p920Off $case.First 'reason') -like $case.Reason) "P9-20 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p920Off)"
+}
+# A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
+$p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
+Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
+# No railing type in the template: the steps that need one are blocked, not failed; the floor type refusal still runs.
+$p920None = (Invoke-FakeSequence @{ NoRailingTypes = $true } -All).Result
+Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-host-wall') "P9-20: a template without a railing type blocks five steps: $(Get-FailedSteps $p920None)"
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -1122,7 +1153,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'barandas', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },

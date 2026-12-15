@@ -453,6 +453,8 @@ try
     CatalogueSlabEdgeChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- element.array (P9-21) ----
     CatalogueArrayChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- railing.create and the railing types of query.family_symbols (P9-20) ----
+    CatalogueRailingChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();
