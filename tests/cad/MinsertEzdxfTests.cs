@@ -662,7 +662,7 @@ internal static class MinsertEzdxfTests
                     c(written.Length > 0 && Hash16(written) == pinned && !text.Contains("non-planar", StringComparison.Ordinal) && !text.Contains("ocs-", StringComparison.Ordinal),
                         "cli " + name + ": document digest pinned " + pinned + " and no reader warning in it",
                         "digest " + (written.Length > 0 ? Hash16(written) : "-") + " bytes " + written.Length.ToString(CultureInfo.InvariantCulture));
-                    c(false, "PROBE P6-101 " + name, "raw " + (written.Length > 0 ? Hash16(written) : "-") + " normalized " + (written.Length > 0 ? Normalized16(written) : "-") + " areas " + (written.Length > 0 ? AreaNumbers(written) : "-"));
+                    if (flag) c(false, "PROBE2 P6-101 " + name, Encoding.UTF8.GetString(written));
                 }
             }
             finally
