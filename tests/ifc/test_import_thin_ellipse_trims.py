@@ -27,13 +27,16 @@ from test_import_trimmed_ellipses import arc, exact
 THIN_A, THIN_B = 1.2, 0.04
 THIN_CENTRE = (1.2, 0.4)
 # name -> (eccentric angles of both trim points in degrees, how far from the centre they are pushed, whether each of the
-# two readings gives a side of the box that neither the other nor the points give)
+# two readings gives a side of the box that neither the other nor the points give, whether the kernel draws the arc).
+# Trimmed near both tips, the IfcOpenShell 0.9.0.post1 kernel draws only the straight side, whether that side ends at the
+# points or at the feet (CI runs 49424845955 and 49426501850, all three OS): the box still holds that solid, but nothing
+# checks the arc against the kernel there.
 VARIANTS = {
-    'pushed 0.09% outwards, high on the ellipse': ((100, 170), 1.0009, True),
-    'pushed 0.09% outwards, near its tip': ((3, 60), 1.0009, True),
-    'pushed 0.09% outwards, near both tips': ((3, 177), 1.0009, False),
-    'pulled 0.09% inwards, high on the ellipse': ((100, 170), 0.9991, False),
-    'pulled 0.09% inwards, near both tips': ((2, 178), 0.9991, False),
+    'pushed 0.09% outwards, high on the ellipse': ((100, 170), 1.0009, True, True),
+    'pushed 0.09% outwards, near its tip': ((3, 60), 1.0009, True, True),
+    'pushed 0.09% outwards, near both tips': ((3, 177), 1.0009, False, False),
+    'pulled 0.09% inwards, high on the ellipse': ((100, 170), 0.9991, False, True),
+    'pulled 0.09% inwards, near both tips': ((2, 178), 0.9991, False, False),
 }
 
 
@@ -89,19 +92,19 @@ class ThinEllipseTrims(Annotated):
 
     def outline(self, m, ends, k, centre=THIN_CENTRE, a=THIN_A, b=THIN_B):
         """The thin elliptical arc between the pushed points, closed by a straight line between the feet of their normals,
-        where the kernel ends the arc (it cannot close the outline across both gaps near the tips, CI run 49424845955)."""
+        where a kernel that projects the points ends the arc."""
         first, second = (pushed(centre, a, b, t, k) for t in ends)
         feet = [(centre[0] + a * math.cos(f), centre[1] + b * math.sin(f)) for f in (foot(centre, a, b, p) for p in (first, second))]
         return m.polygon(segment_of(m, arc(m, centre, a, b, first, second), *feet))
 
     def assertReadBothWays(self, schema, scale):
         m = self.model(schema, scale)
-        made = {name: self.bare(m, m.wall(), [across(m, self.outline(m, ends, k), 2, 1)]) for name, (ends, k, _) in VARIANTS.items()}
+        made = {name: self.bare(m, m.wall(), [across(m, self.outline(m, ends, k), 2, 1)]) for name, (ends, k, *_) in VARIANTS.items()}
         written = ifcopenshell.open(str(m.write(self.dir / 'model.ifc')))
         reader = self.ifc.Reader(written)
         failures = []
         for name, opening in made.items():
-            ends, k, both_matter = VARIANTS[name]
+            ends, k, both_matter, drawn = VARIANTS[name]
             eccentric, feet, points = readings(THIN_CENTRE, THIN_A, THIN_B, ends, k)
             whole = union(eccentric, feet, points)
             try:
@@ -119,7 +122,7 @@ class ThinEllipseTrims(Annotated):
                     failures.append(('not the box of both arcs and the points',) + where)
                 if not (lo <= k_lo + 1e-6 and k_hi <= hi + 1e-6):
                     failures.append(('smaller than the solid',) + where)
-                if not (k_lo <= want_lo + 0.01 and k_hi >= want_hi - 0.01):
+                if drawn and not (k_lo <= want_lo + 0.01 and k_hi >= want_hi - 0.01):
                     failures.append(('the kernel draws another arc',) + where)
             if not (got[1][0] <= kernel[1][0] + 1e-6 and kernel[1][1] <= got[1][1] + 1e-6):
                 failures.append(('smaller than the solid across the wall', name, got[1], kernel[1]))

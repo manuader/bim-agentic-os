@@ -32,6 +32,7 @@ ARCHES = {
     'half a circle, rational': ([(0, 0.4), (0, 0.9), (0.5, 0.9), (1, 0.9), (1, 0.4)], 2, [3, 2, 3], [0, 0.5, 1], [1, HALF, 1, HALF, 1]),
     'rational with a heavy weight': ([(0, 0.4), (0.2, 1.0), (0.8, 1.0), (1, 0.4)], 2, [3, 1, 3], [0, 0.5, 1], [1, 8, 0.5, 1]),
     'rational, all weights equal': ([(0, 0.4), (0.3, 0.8), (0.7, 0.8), (1, 0.4)], 3, [4, 4], [0, 1], [2, 2, 2, 2]),
+    'cubic, control points given in 3D': ([(0, 0.4, 0), (0, 0.7, 0), (0.5, 0.85, 0), (1, 0.7, 0), (1, 0.4, 0)], 3, [4, 1, 4], [0, 0.5, 1], None),
 }
 # Closed curves that are the whole outline: a degree 1 triangle, and a quadratic spline with uniform, unclamped knots whose
 # first two control points are repeated at its end.
@@ -113,7 +114,11 @@ class SplineArches(Annotated):
             except Exception as error:  # noqa: BLE001 - every variant is reported, not only the first
                 failures.append((name, 'refused', str(error)))
                 continue
-            kernel = kernel_bounds(opening)
+            try:
+                kernel = kernel_bounds(opening)
+            except RuntimeError as error:
+                failures.append((name, 'the kernel makes no solid', str(error)[:160]))
+                continue
             for axis, (lo, hi), (want_lo, want_hi), (c_lo, c_hi), (k_lo, k_hi) in zip('sh', (got[0], got[2]), hull, curve, (kernel[0], kernel[2])):
                 shift = 2 if axis == 's' else 1
                 want_lo, want_hi, c_lo, c_hi = want_lo + shift, want_hi + shift, c_lo + shift, c_hi + shift
