@@ -26,7 +26,7 @@ namespace Bim.Revit;
 //   FamilyInstance.HostFace
 // Unverified in Revit (owner session required): that the active view may be any plan or orthographic 3D view for model
 //   elements and that a radial array about a vertical axis is accepted in it (in a 3D view especially), and a linear
-//   one in a section, elevation or detail view with a step in its plane (ViewDirection, within 1e-6 of the step; any
+//   one in a section, elevation or detail view with a step in its plane (ViewDirection, the last member at most 0.5 mm out of it; a detail view looking straight down held like a plan; any
 //   other view or a perspective 3D view is refused view_cannot_hold_array before the write; Revit's own refusal is answered
 //   element_not_arrayable at args.element_uids with nothing kept); that FindInserts(true, false, true, true) lists
 //   exactly the elements Revit copies with a host (the count after the write stays as a backstop); that a face-hosted

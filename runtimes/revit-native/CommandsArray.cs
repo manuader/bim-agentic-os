@@ -49,13 +49,17 @@ public static class CommandRulesArray
     static readonly string[] PlanViews = { "FloorPlan", "CeilingPlan", "EngineeringPlan", "AreaPlan", "ThreeD" };
     static readonly string[] VerticalViews = { "Section", "Elevation", "Detail" };
 
-    // A linear step in a section, elevation or detail view must lie in the view's plane: its component along the view
-    // direction at most this fraction of its length (about 0.2 seconds of arc; Revit's direction noise is far below).
-    public const double MaxOffPlaneRatio = 1e-6;
+    // A linear step in a section, elevation or detail view must lie in the view's plane: the last member's offset along
+    // the view direction, (count - 1) x |step . direction|, at most RevitArrayRules.ToleranceMm (0.5 mm, the readback
+    // tolerance), an absolute bound so a step rounded to 0.1 mm along a skewed view is accepted.
+    public const double MaxOffPlaneMm = RevitArrayRules.ToleranceMm;
+    // A detail view whose direction is vertical within this fraction (a plan detail callout) is held like a plan.
+    const double VerticalDirectionRatio = 1e-6;
 
     // The active view (null: none) must hold the array: view_cannot_hold_array at the target list, before the write.
-    // Plans and orthographic 3D views take both layouts; sections, elevations and detail views a linear step in their
-    // plane; perspective 3D views and every other view (sheets, schedules, legends, drafting views...) none.
+    // Plans, orthographic 3D views and detail views looking straight down or up take both layouts; sections, elevations
+    // and other detail views a linear step in their plane (their view direction must be readable: not zero, not NaN);
+    // perspective 3D views and every other view (sheets, schedules, legends, drafting views...) none.
     public static void CheckView(ArrayViewFacts? view, ArrayPattern pattern)
     {
         const string field = "args.element_uids";
@@ -66,16 +70,24 @@ public static class CommandRulesArray
         if (view.Perspective)
             throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the active view is a perspective 3D view, which cannot hold " + kind + " array: open a plan or an orthographic 3D view and try again; nothing was arrayed");
         if (PlanViews.Contains(view.ViewType, StringComparer.Ordinal)) return;
-        if (!radial && VerticalViews.Contains(view.ViewType, StringComparer.Ordinal))
+        if (VerticalViews.Contains(view.ViewType, StringComparer.Ordinal))
         {
-            var step = pattern.Vector!;
             var direction = view.ViewDirection;
-            var length = Math.Sqrt(step.Sum(value => value * value));
-            var unit = Math.Sqrt(direction.Sum(value => value * value));
-            var along = unit > 0 ? Math.Abs(step[0] * direction[0] + step[1] * direction[1] + step[2] * direction[2]) / unit : length;
-            if (along <= MaxOffPlaneRatio * length) return;
-            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the step leaves the plane of the " + view.ViewType + " view: " + along.ToString("0.###", CultureInfo.InvariantCulture)
-                + " mm of each step is along its view direction (at most 1e-6 of the step): give a step parallel to the view, or open a plan or 3D view, and try again; nothing was arrayed");
+            var unit = direction is { Length: 3 } ? Math.Sqrt(direction.Sum(value => value * value)) : double.NaN;
+            if (!(unit > 0) || !double.IsFinite(unit))
+                throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the view direction of the " + view.ViewType + " view could not be read, so whether it can hold " + kind + " array is unknown: open a plan or 3D view and try again; nothing was arrayed");
+            var level = Math.Sqrt(direction[0] * direction[0] + direction[1] * direction[1]) / unit;
+            if (view.ViewType == "Detail" && level <= VerticalDirectionRatio) return;
+            if (!radial)
+            {
+                var step = pattern.Vector!;
+                var along = Math.Abs(step[0] * direction[0] + step[1] * direction[1] + step[2] * direction[2]) / unit;
+                var offset = (pattern.Count - 1) * along;
+                if (offset <= MaxOffPlaneMm) return;
+                throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the step leaves the plane of the " + view.ViewType + " view: the last member would be " + offset.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " mm out of its plane (" + along.ToString("0.###", CultureInfo.InvariantCulture) + " mm along its view direction per step, at most " + MaxOffPlaneMm.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " mm in all): give a step parallel to the view, or open a plan or 3D view, and try again; nothing was arrayed");
+            }
         }
         var open = radial ? "open a plan or 3D view (a radial array turns about a vertical axis)" : "open a plan, 3D, section or elevation view";
         throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the active view is a " + view.ViewType + " view, which cannot hold " + kind + " array: " + open + " and try again; nothing was arrayed");
