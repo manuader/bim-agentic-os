@@ -42,6 +42,8 @@ public static class RevitFamilyRules
     // P9-19: slab edge types (OST_EdgeSlab) are element types, not family symbols; query.family_symbols lists them in the
     // same row shape for slab_edge.create.
     public const string SlabEdge = "slab_edge";
+    // P9-20 red: not listed yet.
+    public const string Railing = "railing";
 
     // family_instance.place categories: model families placed free on a level, without a host. Planting (RPC trees
     // and shrubs), site and entourage stand on terrain through offset_mm: the caller gives the terrain height above

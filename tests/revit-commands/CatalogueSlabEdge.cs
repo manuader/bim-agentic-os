@@ -91,7 +91,7 @@ static class CatalogueSlabEdgeChecks
             "slab_edge.create says where its types come from and what an edge index counts");
         var all = RevitCommandCatalogue.All.ToList();
         var calloutAt = all.FindIndex(candidate => candidate.Name == "view.create_callout");
-        Check(calloutAt >= 0 && all.Skip(calloutAt + 1).SequenceEqual(RevitCommandCatalogue.SlabEdges.Concat(RevitCommandCatalogue.Arrays).Concat(RevitCommandCatalogue.Batch)), "All lists slab_edge.create after the callout commands (P9-18), then element.array (P9-21), before command.batch");
+        Check(calloutAt >= 0 && all.Skip(calloutAt + 1).SequenceEqual(RevitCommandCatalogue.SlabEdges.Concat(RevitCommandCatalogue.Arrays).Concat(RevitCommandCatalogue.Railings).Concat(RevitCommandCatalogue.Batch)), "All lists slab_edge.create after the callout commands (P9-18), then element.array (P9-21) and railing.create (P9-20), before command.batch");
         Check(RevitSlabEdgeCodes.EdgeNotFloorTopEdge == "edge_not_floor_top_edge" && RevitSlabEdgeCodes.TypeNotSlabEdge == "type_not_slab_edge"
             && new[] { RevitSlabEdgeCodes.EdgeNotFloorTopEdge, RevitSlabEdgeCodes.TypeNotSlabEdge }.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code)),
             "a wrong edge and a wrong type have codes of their own, never answered by the client");

@@ -115,7 +115,7 @@ static class CatalogueArrayChecks
             "element.array says what count counts, what grouped means, that one layout is given and how close each copy is read back");
         var all = RevitCommandCatalogue.All.ToList();
         var slabEdgeAt = all.FindIndex(candidate => candidate.Name == "slab_edge.create");
-        Check(slabEdgeAt >= 0 && all.Skip(slabEdgeAt + 1).SequenceEqual(RevitCommandCatalogue.Arrays.Concat(RevitCommandCatalogue.Batch)), "All lists element.array after slab_edge.create (P9-19), before command.batch");
+        Check(slabEdgeAt >= 0 && all.Skip(slabEdgeAt + 1).SequenceEqual(RevitCommandCatalogue.Arrays.Concat(RevitCommandCatalogue.Railings).Concat(RevitCommandCatalogue.Batch)), "All lists element.array after slab_edge.create (P9-19), then railing.create (P9-20), before command.batch");
         Check(RevitArrayCodes.ElementNotArrayable == "element_not_arrayable" && RevitArrayCodes.ArrayTooLarge == "array_too_large" && RevitArrayCodes.All.SequenceEqual(new[] { "element_not_arrayable", "array_too_large" })
             && RevitArrayCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitTransformCodes.All.Contains(code) && !RevitRotateMirrorCodes.All.Contains(code)),
             "an element that cannot be arrayed and a result above the bound have codes of their own, never answered by the client");
