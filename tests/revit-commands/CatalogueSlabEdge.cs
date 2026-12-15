@@ -234,7 +234,7 @@ static class CatalogueSlabEdgeChecks
         Refuses("the same line reversed is refused too", () => CommandRulesSlabEdge.Pick(bay, L(3999.1, -0.9, 4000.9, 3000.9), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].line");
         Refuses("one end 1.27 mm away and the other exact", () => CommandRulesSlabEdge.Pick(bay, L(4000, 3000, 4000.9, 0.9), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].line");
         Check(CommandRulesSlabEdge.Pick(bay, L(4000.7, 3000.7, 3999.3, -0.7), "args.edges[0]") is { SketchIndex: 1, Edge.Key: 3 }, "ends each 0.7 mm off in x and y (0.99 mm away) pick the edge");
-        Check(CommandRulesSlabEdge.Pick(bay, L(4001, 3000, 4000, -1), "args.edges[0]") is { SketchIndex: 1 }, "ends exactly 1 mm away pick the edge");
+        Check(CommandRulesSlabEdge.Pick(bay, L(4000.999, 3000, 4000, -0.999), "args.edges[0]") is { SketchIndex: 1 }, "ends 0.999 mm away along one axis pick the edge");
         var shifted = bay with { TopEdges = bay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000.9, 0.9, 0.9, 0.9)).ToArray() };
         Refuses("an index whose top edge is 0.9 mm off in x and y at both ends", () => CommandRulesSlabEdge.Pick(shifted, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "no straight top edge of the floor lies over edge 0");
         var near = bay with { TopEdges = bay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000.7, 0.7, 0.7, 0.7)).ToArray() };

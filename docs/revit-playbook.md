@@ -97,9 +97,10 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   tries them in its group `llamadas`.
 - **Slab edges**: `slab_edge.create {type, edges, vertical_offset_mm, horizontal_offset_mm}` (P9-19, unit-tested, executor
   compiled only, not yet run in Revit) runs one slab edge along straight top edges of floors. Take the type from
-  `query.family_symbols {category: slab_edge}`; name each edge as `{floor_uid, index}` (edge i of the boundary given to
-  `floor.create`, from vertex i to vertex i + 1) or `{floor_uid, line: [[x, y], [x, y]]}` (its two ends in plan, within
-  1 mm, either way). `edge_not_floor_top_edge` means the element is not a floor or no straight top edge lies there
+  `query.family_symbols {category: slab_edge}`; name each edge as `{floor_uid, index}` (edge i of the outer boundary given to
+  `floor.create`, from vertex i to vertex i + 1) or `{floor_uid, line: [[x, y], [x, y]]}` (its two ends in plan, each
+  within 1 mm measured as a distance, either way). Edges of a hole drawn in the floor's sketch have no index: pick them
+  by line (P9-22). `edge_not_floor_top_edge` means the element is not a floor or no straight top edge lies there
   (the message lists the top edges); `type_not_slab_edge` means the type is another kind (a floor type, say). The
   owner `-Catalogue` session tries it in its group `bordes`. The reply's `edges` are the floor edges as read before the
   write, not traced on the slab edge itself; its box only shows it reaches them. Never filter slab edges, fascias,
