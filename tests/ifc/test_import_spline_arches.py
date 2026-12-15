@@ -6,9 +6,10 @@ degree), a degree below 1, control points off the plane of the profile, or that 
 composite curve that says so) leaves the extent not known, so the door or window stays opening_outside_host with the
 cause.
 
-Fixtures are authored here with IfcOpenShell (IFC4 in m and mm; IFC2X3 has no such curve) and the geometry kernel checks
-that each bound holds the solid it makes; the curve itself is evaluated here (de Boor) to check the box holds it. No file
-from a real authoring tool is used. Wall coordinates are those of P8-10.
+Fixtures are authored here with IfcOpenShell (IFC4 in m and mm; IFC2X3 has no such curve); the curve itself is evaluated
+here (de Boor) to check the box holds it, and the geometry kernel checks that each bound holds the solid it makes of a
+closed spline (it makes none where the spline is a segment of a composite curve). No file from a real authoring tool is
+used. Wall coordinates are those of P8-10.
 """
 import math
 import unittest
@@ -34,14 +35,21 @@ ARCHES = {
     'rational, all weights equal': ([(0, 0.4), (0.3, 0.8), (0.7, 0.8), (1, 0.4)], 3, [4, 4], [0, 1], [2, 2, 2, 2]),
     'cubic, control points given in 3D': ([(0, 0.4, 0), (0, 0.7, 0), (0.5, 0.85, 0), (1, 0.7, 0), (1, 0.4, 0)], 3, [4, 1, 4], [0, 0.5, 1], None),
 }
-# Closed curves that are the whole outline: a degree 1 triangle, and a quadratic spline with uniform, unclamped knots whose
-# first two control points are repeated at its end.
+# Closed curves that are the whole outline: a degree 1 triangle, a quadratic spline with uniform, unclamped knots whose
+# first two control points are repeated at its end, and a whole arch as one quadratic spline, its corners and the ends of
+# its top knots of multiplicity 2 (its sides straight, its top two quarters of a circle when rational).
 LOOP = [(0.5, 0), (1, 0.3), (0.9, 0.9), (0.4, 1), (0, 0.5), (0.1, 0.1)]
+WHOLE = [(0, 0.4), (0, 0.2), (0, 0), (0.5, 0), (1, 0), (1, 0.2), (1, 0.4), (1, 0.9), (0.5, 0.9), (0, 0.9), (0, 0.4)]
 CLOSED = {
     'triangle of degree 1': ([(0, 0), (1, 0), (0, 1), (0, 0)], 1, [2, 1, 1, 2], [0, 1, 2, 3], None),
     'closed, unclamped knots': (LOOP + LOOP[:2], 2, [1] * 11, list(range(11)), None),
     'closed, unclamped knots, rational': (LOOP + LOOP[:2], 2, [1] * 11, list(range(11)), [1, 3, 1, 0.5, 1, 2, 1, 3]),
+    'whole arch, one spline': (WHOLE, 2, [3, 2, 2, 2, 2, 3], [0, 1, 2, 3, 4, 5], None),
+    'whole arch, one rational spline': (WHOLE, 2, [3, 2, 2, 2, 2, 3], [0, 1, 2, 3, 4, 5], [1] * 7 + [HALF, 1, HALF, 1]),
 }
+# The IfcOpenShell 0.9.0.post1 kernel makes no solid of an outline with a spline as a segment of an IfcCompositeCurve
+# (CI runs 49426501850 and 49427918748, every form of ARCHES, 2D or 3D control points): those are checked against their
+# curve only, the closed ones against the kernel too.
 BASE = [(1, 0.4), (1, 0), (0, 0), (0, 0.4)]
 
 
@@ -97,16 +105,17 @@ class SplineArches(Annotated):
 
     def assertHullsHoldTheKernel(self, scale):
         m = self.model('IFC4', scale)
-        made = {}  # name -> (opening, form, the other points of the outline)
+        made = {}  # name -> (opening, form, the other points of the outline, whether the kernel must make its solid)
         for name, form in ARCHES.items():
-            made[name] = self.bare(m, m.wall(), [across(m, m.polygon(arch(m, form)), 2, 1)]), form, BASE
-            made[name + ', drawn the other way'] = self.bare(m, m.wall(), [across(m, m.polygon(arch(m, form, same_sense=False)), 2, 1)]), form, BASE
+            made[name] = self.bare(m, m.wall(), [across(m, m.polygon(arch(m, form)), 2, 1)]), form, BASE, False
+            made[name + ', drawn the other way'] = self.bare(m, m.wall(), [across(m, m.polygon(arch(m, form, same_sense=False)), 2, 1)]), form, BASE, False
         for name, form in CLOSED.items():
-            made[name] = self.bare(m, m.wall(), [across(m, m.polygon(spline(m, *form, closed=True)), 2, 1)]), form, []
+            made[name] = self.bare(m, m.wall(), [across(m, m.polygon(spline(m, *form, closed=True)), 2, 1)]), form, [], True
         written = ifcopenshell.open(str(m.write(self.dir / 'model.ifc')))
         reader = self.ifc.Reader(written)
         failures = []
-        for name, (opening, form, others) in made.items():
+        drawn = []
+        for name, (opening, form, others, required) in made.items():
             hull = box(form[0] + others)
             curve = box(evaluate(*form) + others)
             try:
@@ -116,10 +125,12 @@ class SplineArches(Annotated):
                 continue
             try:
                 kernel = kernel_bounds(opening)
+                drawn.append(name)
             except RuntimeError as error:
-                failures.append((name, 'the kernel makes no solid', str(error)[:160]))
-                continue
-            for axis, (lo, hi), (want_lo, want_hi), (c_lo, c_hi), (k_lo, k_hi) in zip('sh', (got[0], got[2]), hull, curve, (kernel[0], kernel[2])):
+                if required:
+                    failures.append((name, 'the kernel makes no solid', str(error)[:160]))
+                kernel = None
+            for axis, (lo, hi), (want_lo, want_hi), (c_lo, c_hi), (k_lo, k_hi) in zip('sh', (got[0], got[2]), hull, curve, (kernel[0], kernel[2]) if kernel else ((-math.inf, math.inf),) * 2):
                 shift = 2 if axis == 's' else 1
                 want_lo, want_hi, c_lo, c_hi = want_lo + shift, want_hi + shift, c_lo + shift, c_hi + shift
                 where = (name, axis, 'got', (round(lo, 7), round(hi, 7)), 'control points', (round(want_lo, 7), round(want_hi, 7)),
@@ -128,13 +139,14 @@ class SplineArches(Annotated):
                     failures.append(('not the box of the control points',) + where)
                 if not (lo <= c_lo and c_hi <= hi):
                     failures.append(('smaller than the curve',) + where)
-                if not (lo <= k_lo + 1e-6 and k_hi <= hi + 1e-6):
+                if kernel and not (lo <= k_lo + 1e-6 and k_hi <= hi + 1e-6):
                     failures.append(('smaller than the solid',) + where)
-                if not (k_lo <= c_lo + 0.02 and k_hi >= c_hi - 0.02):
+                if kernel and not (k_lo <= c_lo + 0.02 and k_hi >= c_hi - 0.02):
                     failures.append(('the kernel draws another curve',) + where)
-            if not (got[1][0] <= kernel[1][0] + 1e-6 and kernel[1][1] <= got[1][1] + 1e-6):
+            if kernel and not (got[1][0] <= kernel[1][0] + 1e-6 and kernel[1][1] <= got[1][1] + 1e-6):
                 failures.append(('smaller than the solid across the wall', name, got[1], kernel[1]))
         self.assertEqual([], failures, scale)
+        self.assertTrue(set(CLOSED) <= set(drawn), drawn)
 
     def test_ifc4_metre_spline_arches_are_bounded_by_their_control_points(self):
         self.assertHullsHoldTheKernel(1)
