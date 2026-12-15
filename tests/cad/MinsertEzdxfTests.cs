@@ -425,41 +425,18 @@ internal static class MinsertEzdxfTests
 
     // First 16 hex digits of the SHA-256 of the cad-brief document of Drawing() (with / without the flag), and the
     // in-process uncertainty codes; measured in CI by the P6-32 probe run 44825236825 (identical on Linux and Windows).
-    private const string PinnedWithFlag = "8411ECC467B1097C";
+    // P6-101: the shoelace is taken relative to each outline's first vertex, which changes the last places of the
+    // rotated block regions' areas, so PinnedWithFlag was re-measured (run 49506295513, identical on Linux and Windows;
+    // before: 8411ECC467B1097C). Probe runs 49511269439 (main) and 49511290953 (P6-101) compared the document: the room
+    // region areas went 9 -> 9.000000000000002, 2.812499999999993 -> 2.8125000000000027, 4.50000000000006 ->
+    // 4.500000000000011 and 6 -> 5.999999999999995 m2 (exact: 9, 2.8125, 4.5, 6), with the same values in the brief
+    // targets and the area-from-region messages; PinnedWithout has no region and is unchanged.
+    private const string PinnedWithFlag = "F8D80851562E080B";
     private const string PinnedWithout = "A8F37BBE600200F5";
     private const string PinnedCodesWithFlag = "area-from-regionx4,area-missingx3,unlabelled-regionx18";
     private const string PinnedCodesWithout = "area-missingx7";
 
     private static string Hash16(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes))[..16];
-
-    // P6-101: the document with every number rounded to 12 significant digits (so a last-place rounding change of an
-    // area does not change it), and the numbers of its area members (name containing "area", in document order).
-    private static string Normalized16(byte[] json)
-    {
-        static System.Text.Json.Nodes.JsonNode? Round(System.Text.Json.Nodes.JsonNode? node) => node switch
-        {
-            System.Text.Json.Nodes.JsonObject o => new System.Text.Json.Nodes.JsonObject(o.Select(p => KeyValuePair.Create(p.Key, Round(p.Value)))),
-            System.Text.Json.Nodes.JsonArray a => new System.Text.Json.Nodes.JsonArray(a.Select(Round).ToArray()),
-            System.Text.Json.Nodes.JsonValue v when v.GetValueKind() == JsonValueKind.Number => System.Text.Json.Nodes.JsonValue.Create(double.Parse(v.GetValue<double>().ToString("G12", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)),
-            null => null,
-            _ => node.DeepClone(),
-        };
-        return Hash16(Encoding.UTF8.GetBytes(Round(System.Text.Json.Nodes.JsonNode.Parse(json))!.ToJsonString()));
-    }
-
-    private static string AreaNumbers(byte[] json)
-    {
-        var found = new List<string>();
-        void Walk(JsonElement e, string name)
-        {
-            if (e.ValueKind == JsonValueKind.Object) foreach (var p in e.EnumerateObject()) Walk(p.Value, p.Name);
-            else if (e.ValueKind == JsonValueKind.Array) foreach (var x in e.EnumerateArray()) Walk(x, name);
-            else if (e.ValueKind == JsonValueKind.Number && name.Contains("area", StringComparison.OrdinalIgnoreCase)) found.Add(name + "=" + e.GetDouble().ToString("R", CultureInfo.InvariantCulture));
-        }
-        using var document = JsonDocument.Parse(json);
-        Walk(document.RootElement, "");
-        return string.Join(" ", found);
-    }
 
     private static string RepoRoot()
     {
@@ -662,7 +639,6 @@ internal static class MinsertEzdxfTests
                     c(written.Length > 0 && Hash16(written) == pinned && !text.Contains("non-planar", StringComparison.Ordinal) && !text.Contains("ocs-", StringComparison.Ordinal),
                         "cli " + name + ": document digest pinned " + pinned + " and no reader warning in it",
                         "digest " + (written.Length > 0 ? Hash16(written) : "-") + " bytes " + written.Length.ToString(CultureInfo.InvariantCulture));
-                    if (flag) c(false, "PROBE2 P6-101 " + name, Encoding.UTF8.GetString(written));
                 }
             }
             finally
