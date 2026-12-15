@@ -289,8 +289,9 @@ class ArchedOpenings(Annotated):
         space = f.create_entity('IfcHalfSpaceSolid', BaseSurface=f.create_entity('IfcPlane', Position=m.placement3((0, 0, 1))), AgreementFlag=False)
         tapered = f.create_entity('IfcExtrudedAreaSolidTapered', SweptArea=profile(m, 'IfcCircleProfileDef', 0, 0, Radius=0.1), Position=m.placement3((2, -0.2, 1), (0, 1, 0), (1, 0, 0)),
                                   ExtrudedDirection=m.direction(0, 0, 1), Depth=400.0, EndSweptArea=profile(m, 'IfcCircleProfileDef', 0, 0, Radius=0.2))
+        # Since P8-19 a spline is bounded by its control points; this one's multiplicities add up to 5, not 4 + 1 + 1.
         spline = f.create_entity('IfcBSplineCurveWithKnots', Degree=1, ControlPointsList=[m.pt(*p) for p in ((0, 0), (1, 0), (0, 1), (0, 0))], CurveForm='UNSPECIFIED', ClosedCurve=True, SelfIntersect=False,
-                                 KnotMultiplicities=[2, 1, 1, 2], Knots=[0.0, 1.0, 2.0, 3.0], KnotSpec='UNSPECIFIED')
+                                 KnotMultiplicities=[2, 1, 1, 1], Knots=[0.0, 1.0, 2.0, 3.0], KnotSpec='UNSPECIFIED')
         parameters = line(m, (1, 0), (1, 1))
         parameters.Trim2, parameters.MasterRepresentation = [f.create_entity('IfcParameterValue', 5000.0)], 'PARAMETER'
         ring = [(0.5 + 0.5 * math.cos(math.tau * i / 600), 0.5 + 0.5 * math.sin(math.tau * i / 600)) for i in range(600)]
