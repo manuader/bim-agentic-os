@@ -67,10 +67,13 @@ public static class CommandRulesRailing
         : new ObservedRailingCurve("line", P(segment.Start), P(segment.End), null, null, null)).ToArray();
 
     // Whether the base offset is written: not when it was not sent or Revit already has it (within 0.01 mm), so a
-    // parameter Revit keeps read-only (a hosted railing) is only refused when it really has to change.
-    public static bool WritesOffset(Length? requested, double? currentMm, bool readOnly)
+    // parameter Revit keeps read-only (a hosted railing) is only refused when it really has to change. exists: the railing
+    // has the Base Offset parameter; currentMm: its value, null when it has none to read (a writable one is then written
+    // and the readback checks it); readOnly: Revit keeps it read-only.
+    public static bool WritesOffset(Length? requested, bool exists, double? currentMm, bool readOnly)
     {
         if (requested is not { } wanted) return false;
+        if (!exists) throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set");
         if (currentMm is { } current && Math.Abs(current - wanted.Millimetres) <= CommandReadbackRailing.OffsetToleranceMm) return false;
         if (currentMm is null || readOnly)
             throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set" + (currentMm is { } now ? " (Revit keeps it read-only at " + F(now) + " mm)" : ""));
@@ -108,9 +111,12 @@ public static class CommandRulesRailing
         }
         if (want.Quarter is { } quarter && want.ThreeQuarter is { } threeQuarter)
         {
-            // A curve read back the other way round meets the three-quarter point first.
+            // A curve read back the other way round meets the three-quarter point first. When both end orders fit (an arc
+            // whose ends lie within 0.5 mm of each other), its quarter points tell which way it runs.
             var forward = Near(got.Start, want.Start) && Near(got.End, want.End);
+            var backward = Near(got.Start, want.End) && Near(got.End, want.Start);
             if (got.Quarter is not { } first || got.ThreeQuarter is not { } second) return at + ": the arc's quarter points cannot be read";
+            _ = backward;
             var (a, b) = forward ? (quarter, threeQuarter) : (threeQuarter, quarter);
             if (!Near(first, a)) return at + " passes through " + F(first) + " at a quarter of its length, expected " + F(a) + " (within 0.5 mm)";
             if (!Near(second, b)) return at + " passes through " + F(second) + " at three quarters of its length, expected " + F(b) + " (within 0.5 mm)";

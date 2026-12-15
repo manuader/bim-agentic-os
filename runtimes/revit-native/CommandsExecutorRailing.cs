@@ -104,7 +104,7 @@ internal static partial class CommandExecutor
     {
         var value = railing.get_Parameter(BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET);
         var current = value is { HasValue: true, StorageType: StorageType.Double } ? Mm(value.AsDouble()) : (double?)null;
-        if (!CommandRulesRailing.WritesOffset(offset, current, value is null || value.IsReadOnly)) return;
+        if (!CommandRulesRailing.WritesOffset(offset, value is not null, current, value is null || value.IsReadOnly)) return;
         if (!value!.Set(U(offset!.Value.Millimetres)))
             throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "the base offset of this railing cannot be set");
     }

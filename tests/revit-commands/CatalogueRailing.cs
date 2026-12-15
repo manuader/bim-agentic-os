@@ -305,6 +305,16 @@ static class CatalogueRailingChecks
             Matches("the half circle read back the other way round matches", Path(half, new[] { Reverse(round) }));
             Differs("a wide arc through the same ends and midpoint but off at a quarter is a mismatch", Path(half, new[] { round with { Quarter = P(1000 - Diagonal, Diagonal + 0.9) } }), "path curve 0 passes through (292.893, 708.007) at a quarter of its length");
             Differs("a wide arc off at three quarters is a mismatch", Path(half, new[] { round with { ThreeQuarter = P(1000 + Diagonal + 0.6, Diagonal) } }), "at three quarters of its length");
+            // Nearly a full circle about (0,1000), radius 1000, counter-clockwise from (0,0) through 359.98 degrees: its two
+            // ends lie 0.35 mm apart, so both end orders fit and only its quarter points tell which way it runs.
+            static PlanPoint On(double degrees) => new(1000 * Math.Cos(degrees * Math.PI / 180), 1000 + 1000 * Math.Sin(degrees * Math.PI / 180));
+            const double sweep = 359.98;
+            static Point2 Q(PlanPoint p) => new(Length.FromMillimetres(p.X), Length.FromMillimetres(p.Y));
+            var loop = new RailingPathArc(Q(On(-90)), Q(On(-90 + sweep)), Q(On(-90 + sweep / 2)), Q(new PlanPoint(0, 1000)), Length.FromMillimetres(1000), Angle.FromDegrees(sweep), true);
+            var ring = new ObservedRailingCurve("arc", On(-90), On(-90 + sweep), On(-90 + sweep / 2), new PlanPoint(0, 1000), 1000, On(-90 + sweep / 4), On(-90 + sweep * 3 / 4));
+            Matches("a nearly closed arc read back as asked matches", CommandRulesRailing.ComparePath(new[] { loop }, false, new[] { ring }));
+            Matches("a nearly closed arc read back the other way round matches", CommandRulesRailing.ComparePath(new[] { loop }, false, new[] { Reverse(ring) }));
+            Differs("a nearly closed arc with its quarter points crossed over is a mismatch", CommandRulesRailing.ComparePath(new[] { loop }, false, new[] { ring with { Quarter = ring.ThreeQuarter } }), "at three quarters of its length");
             Differs("a reversed arc whose quarter points were not swapped is a mismatch", Path(half, new[] { round with { Start = round.End, End = round.Start, Quarter = P(1000 - Diagonal, Diagonal), ThreeQuarter = P(1000 + Diagonal, Diagonal) } }), "at a quarter of its length");
         }
         Matches("each curve running the other way matches", Path(sample, seen.Select(Reverse).ToArray()));
@@ -361,12 +371,14 @@ static class CatalogueRailingChecks
     // The base offset is written only when sent and different from Revit's value; a read-only one is refused only then.
     static void Offsets()
     {
-        bool? Writes(double? requested, double? current, bool readOnly) { try { return CommandRulesRailing.WritesOffset(requested is { } r ? Length.FromMillimetres(r) : null, current, readOnly); } catch (RevitCommandException) { return null; } }
-        Check(Writes(null, 0, true) == false && Writes(null, null, true) == false, "a base offset not sent is never written, whatever Revit has");
+        bool? Writes(double? requested, double? current, bool readOnly, bool exists = true) { try { return CommandRulesRailing.WritesOffset(requested is { } r ? Length.FromMillimetres(r) : null, exists, current, readOnly); } catch (RevitCommandException) { return null; } }
+        Check(Writes(null, 0, true) == false && Writes(null, null, true) == false && Writes(null, null, true, exists: false) == false, "a base offset not sent is never written, whatever Revit has");
         Check(Writes(0, 0.004, true) == false && Writes(150, 150.009, true) == false, "a read-only base offset that already has the value sent (within 0.01 mm) is not written and not refused");
         Check(Writes(150, 0, false) == true && Writes(-20, 0.02, false) == true, "a writable base offset that differs is written");
-        Refuses("a read-only base offset that differs is refused", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), 0, true), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "read-only at 0 mm");
-        Refuses("a missing base offset parameter is refused when an offset is sent", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), null, false), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "cannot be set");
+        Refuses("a read-only base offset that differs is refused", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), true, 0, true), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "read-only at 0 mm");
+        Refuses("a missing base offset parameter is refused when an offset is sent", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), false, null, false), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "no Base Offset parameter");
+        Check(Writes(150, null, false) == true, "a writable base offset with no value to read is written (the readback checks it)");
+        Refuses("a read-only base offset with no value to read is refused when an offset is sent", () => CommandRulesRailing.WritesOffset(Length.FromMillimetres(150), true, null, true), RevitCommandCodes.TransactionFailed, "args.base_offset_mm", "read-only, with no value to read");
     }
 
     static void Json()
