@@ -11,6 +11,7 @@ of an outline with a spline segment (P8-19). No file from a real authoring tool 
 P8-10; each outline is placed at s 2, h 1.
 """
 import math
+import time
 import unittest
 
 import ifcopenshell
@@ -329,6 +330,53 @@ class SplineTrims(Annotated):
                     lambda m, f=form, make=make: composite(m, m.polyline(BASE, closed=False), make(m, f[0], f[1]) if make else spline(m, *f)), form, [(0, 1)], form[0], BASE)
             for scale in (1, 1000):
                 self.assertBounded(schema, scale, cases)
+
+    def test_pieces_that_do_not_quite_meet_are_joined(self):
+        # Second review of P8-21: an outline whose next piece starts a little off the end of a spline, above or below
+        # it, is read as joined there, not as crossing it (trim points are taken as on a curve up to ~2.4e-3 of its size).
+        meeting = ([(0, 0), (0, 0.5), (0.5, 0.5), (1, 0.5)], 3, [4, 4], [0, 1], None)
+        cubic = FORMS['cubic, clamped']
+        cases = {}
+        for d in (1e-7, 1e-5, 1e-3):
+            for said, sign in (('above', 1), ('below', -1)):
+                others = [(1 - d, 0.5 + sign * d), (1, 0), (0, 0)]
+                cases[f'a line starting {d} m {said} the end of a spline'] = (lambda m, others=others: composite(m, spline(m, *meeting), m.polyline(others, closed=False)), meeting, [(0, 1)], meeting[0], others)
+        for off in (1e-3, -1e-3):
+            others = [(at(cubic, 0.7)[0], at(cubic, 0.7)[1] + off), (at(cubic, 0.2)[0], at(cubic, 0.2)[1] + off)]
+            cases[f'a trimmed spline closed by a line {off} m off its ends'] = (lambda m, others=others: composite(m, trimmed(m, spline(m, *cubic), ('t', 0.2), ('t', 0.7)), m.polyline(others, closed=False)),
+                                                                              cubic, [(0.2, 0.7)], part(cubic, 0.2, 0.7), others)
+        for scale in (1, 1000):
+            self.assertBounded('IFC4', scale, cases)
+
+    def test_detailed_splines_in_a_large_outline_take_little_time(self):
+        # Second review of P8-21: a spline of many control points in a corner of a 1000 m square, and a zigzag across
+        # the square closed by one spline, are read or refused for their size in seconds, never minutes.
+        m = self.model('IFC4')
+        wiggle = [(i * 0.02, i % 2) for i in range(1000)]
+
+        def clustered(points):
+            n = len(points)
+            return spline(m, points, 3, [4] + [1] * (n - 4) + [4], list(range(n - 2)))
+
+        zigzag = [(i * 0.5, (i % 2) * 1000) for i in range(2001)]
+        cases = {
+            '1000 control points': composite(m, clustered(wiggle), m.polyline([wiggle[-1], (1000, 1), (1000, 1000), (0, 1000), (0, 0)], closed=False)),
+            '300 control points': composite(m, clustered(wiggle[:300]), m.polyline([wiggle[299], (1000, 1), (1000, 1000), (0, 1000), (0, 0)], closed=False)),
+            'a zigzag of 2001 points': composite(m, m.polyline(zigzag, closed=False), spline(m, [(1000, 0), (700, -300), (300, -300), (0, 0)], 3, [4, 4], [0, 1])),
+        }
+        made = {name: self.bare(m, m.wall(), [across(m, m.polygon(outline), 2, 1)]) for name, outline in cases.items()}
+        written = ifcopenshell.open(str(m.write(self.dir / 'model.ifc')))
+        reader = self.ifc.Reader(written)
+        found = {}
+        for name, opening in made.items():
+            start = time.perf_counter()
+            try:
+                reader.extent(written.by_guid(opening.GlobalId), LINES)
+                said = 'bounded'
+            except self.ifc.Unmappable as refused:
+                said = refused.detail
+            found[name] = (round(time.perf_counter() - start, 1), said)
+        self.assertTrue(all(seconds < 30 and (said == 'bounded' or 'too many parts' in said) for seconds, said in found.values()), found)
 
     def test_the_planted_crossings_are_real_and_the_bounded_outlines_have_none(self):
         # The fixtures themselves, checked on the evaluated curves: the refused ones cross, the others only touch.
