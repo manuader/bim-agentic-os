@@ -153,6 +153,8 @@ public sealed record DxfPolyline(DxfProvenance Provenance, IReadOnlyList<DxfVert
 }
 
 // One polyline segment. For an arc segment (non-zero bulge) Center, Radius and the counter-clockwise angle span are set.
+// P6-102: a bulged segment whose chord length squares to an overflow keeps its arc (its length is taken without squares);
+// one whose centre or radius is still not a finite number has Center null like a straight one (see DxfGeometry.Segment).
 public sealed record DxfPolylineSegment(int Index, Point2 Start, Point2 End, double Bulge, Point2? Center, double Radius, double StartAngleDegrees, double EndAngleDegrees)
 {
     public bool IsArc => Center is not null;
