@@ -88,9 +88,11 @@ class ThinEllipseTrims(Annotated):
         (ROOT / '.bim/ifc-tests').mkdir(parents=True, exist_ok=True)
 
     def outline(self, m, ends, k, centre=THIN_CENTRE, a=THIN_A, b=THIN_B):
-        """The thin elliptical arc between the pushed points, closed by a straight line between the same points."""
+        """The thin elliptical arc between the pushed points, closed by a straight line between the feet of their normals,
+        where the kernel ends the arc (it cannot close the outline across both gaps near the tips, CI run 49424845955)."""
         first, second = (pushed(centre, a, b, t, k) for t in ends)
-        return m.polygon(segment_of(m, arc(m, centre, a, b, first, second), first, second))
+        feet = [(centre[0] + a * math.cos(f), centre[1] + b * math.sin(f)) for f in (foot(centre, a, b, p) for p in (first, second))]
+        return m.polygon(segment_of(m, arc(m, centre, a, b, first, second), *feet))
 
     def assertReadBothWays(self, schema, scale):
         m = self.model(schema, scale)

@@ -16,8 +16,9 @@ IfcTriangulatedFaceSet) that is exactly a closed box with two horizontal faces i
 a wall whose solid is exactly that box already cut by all the openings (IfcOpeningElement) of the wall.
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall. What
 sticks out past the base, the top or an end of the wall is clipped, if the other openings of the wall take nothing from
-what is left: those that are no box count with an outer bounding box, a trimmed circle or ellipse with its arc. One
-with only a Reference shape is read when the wall's Body is already cut by it.
+what is left: those that are no box count with an outer bounding box, a trimmed circle or ellipse with its arc, a
+B-spline curve with its control points. One with only a Reference shape is read when the wall's Body is already cut
+by it.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
@@ -72,6 +73,8 @@ MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
 # flatter arc, or of one with two points close together, is not exact enough.
 MAX_EXTENT_PARTS = 8192
 MAX_ARC_RADIUS = 100
+# Curves of an outline bounded by the convex hull of their control points (P8-19).
+SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots')
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
 # from both, the wider way. Trims closer than this give the whole curve.
@@ -578,8 +581,9 @@ class Reader:
             _refuse(f'it has an {entity.is_a()} without a positive size')
         return sizes
 
-    def _outline(self, curve, frame, depth, spend):
-        """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing."""
+    def _outline(self, curve, frame, depth, spend, crossing=False):
+        """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing. `crossing`: it is a
+        segment of a composite curve that says it intersects itself."""
         if depth > 16:
             _refuse('it nests more than 16 curves')
         spend()
@@ -632,13 +636,18 @@ class Reader:
                     _refuse('it has a line that is not trimmed by two points')
                 for p in points:
                     yield vertex(self.point(p))
+        elif kind in SPLINES:
+            if crossing:
+                _refuse(f'it has an {kind} in an outline that intersects itself (SelfIntersect TRUE)')
+            for p in self._spline(curve, spend):
+                yield vertex(p)
         elif kind == 'IfcCompositeCurve':
             segments = self._listed(curve, 'Segments')
             spend(len(segments))
             for segment in segments:
                 if segment.is_a() != 'IfcCompositeCurveSegment':
                     _refuse(f'it has an {segment.is_a()}, which is not bounded')
-                yield from self._outline(segment.ParentCurve, frame, depth + 1, spend)
+                yield from self._outline(segment.ParentCurve, frame, depth + 1, spend, crossing or curve.SelfIntersect is True)
         else:
             _refuse(f'it has an {kind}, which is not bounded')
 
@@ -710,6 +719,43 @@ class Reader:
             pieces.append((placed, IDENTITY[3], (a, b), (ends[0], (side[0] / size, side[1] / size))))
         spend(len(pieces))
         yield from pieces
+
+    def _spline(self, curve, spend):
+        """The control points (local, metres) of an IfcBSplineCurveWithKnots or IfcRationalBSplineCurveWithKnots: over
+        its whole domain the curve lies in their convex hull, when its knot vector is one and its weights are positive.
+        Refused otherwise, or when it is off the plane of its profile or says it intersects itself."""
+        kind = curve.is_a()
+        degree = curve.Degree
+        if type(degree) is not int or degree < 1:
+            _refuse(f'it has an {kind} of degree {degree}; a degree of at least 1 is read')
+        listed = self._listed(curve, 'ControlPointsList')
+        spend(len(listed))
+        if len(listed) < degree + 1:
+            _refuse(f'it has an {kind} of degree {degree} with {len(listed)} control points; it needs at least {degree + 1}')
+        if curve.SelfIntersect is True:
+            _refuse(f'it has an {kind} that intersects itself (SelfIntersect TRUE)')
+        multiplicities, knots = self._listed(curve, 'KnotMultiplicities'), self._listed(curve, 'Knots')
+        spend(len(knots))
+        if len(multiplicities) != len(knots) or len(knots) < 2:
+            _refuse(f'it has an {kind} whose knot vector is not one: {len(knots)} knots and {len(multiplicities)} multiplicities')
+        knots = [float(k) for k in knots]
+        if not all(math.isfinite(k) for k in knots) or any(b <= a for a, b in zip(knots, knots[1:])):
+            _refuse(f'it has an {kind} whose knot vector is not one: its knots do not increase')
+        inner = multiplicities[1:-1]
+        if any(type(n) is not int for n in multiplicities) or not all(1 <= n <= degree + 1 for n in (multiplicities[0], multiplicities[-1])) or not all(1 <= n <= degree for n in inner):
+            _refuse(f'it has an {kind} whose knot vector is not one: multiplicities {list(multiplicities)} for degree {degree} (1 to {degree + 1} at the ends, 1 to {degree} between)')
+        if sum(multiplicities) != len(listed) + degree + 1:
+            _refuse(f'it has an {kind} whose knot vector is not one: its multiplicities add up to {sum(multiplicities)}, not {len(listed)} control points + degree {degree} + 1')
+        if kind == 'IfcRationalBSplineCurveWithKnots':
+            weights = self._listed(curve, 'WeightsData')
+            if weights is None or len(weights) != len(listed):
+                _refuse(f'it has an {kind} with {len(weights or ())} weights for {len(listed)} control points')
+            if not all(math.isfinite(float(w)) and float(w) > 0 for w in weights):
+                _refuse(f'it has an {kind} with a weight that is not positive; its control points bound it only when all are')
+        points = [self.point(p) for p in listed]
+        if any(p[2] for p in points):
+            _refuse(f'it has an {kind} with a control point outside the plane of its profile')
+        return points
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
