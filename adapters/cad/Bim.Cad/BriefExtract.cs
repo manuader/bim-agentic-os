@@ -37,7 +37,8 @@ namespace Bim.Cad;
 //    finite but whose area, in drawing units or in square metres, is not a finite number is reported
 //    region-area-non-finite at its first point, is not a region, adds nothing to the region vertex count and never trips
 //    region-limit: an outline over a limit is built first, charged to MaxWork, to find out. An ellipse's pi a b is taken
-//    without squaring a semi-axis when the square overflows. Without a scale (MetresPerUnit
+//    without squaring a semi-axis when the square overflows (P6-101: a b first, then pi). P6-101: the shoelace of a
+//    polygon (polyline or flattened spline) is taken relative to its first vertex. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -625,10 +626,11 @@ public static class BriefExtract
         if (!double.IsFinite(area))
         {
             // P6-100: a squared semi-axis can overflow while pi a b does not; the length is taken without squares.
+            // P6-101: a b first, then pi, so a semi-axis between MaxValue / pi and MaxValue does not overflow pi a.
             var axis = ellipse.MajorAxis;
             var size = Math.Max(Math.Abs(axis.X), Math.Abs(axis.Y));
             var length = size * Math.Sqrt((axis.X / size) * (axis.X / size) + (axis.Y / size) * (axis.Y / size));
-            area = Math.PI * length * (length * ellipse.Ratio);
+            area = Math.PI * (length * (length * ellipse.Ratio));
         }
         if (points.Any(p => !Finite(p))) return null;
         // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
@@ -638,18 +640,14 @@ public static class BriefExtract
     }
 
     // P6-98: a closed spline as a region: its flattening (the last point dropped when it repeats the first; otherwise the
-    // closing chord joins them) for containment and the shoelace area of that polygon.
+    // closing chord joins them) for containment and the shoelace area of that polygon (P6-101: relative to its first point).
     private static (List<Point2> Points, double AreaUnits)? SplineRegion(IReadOnlyList<Point2> flattened)
     {
         var points = flattened.ToList();
         if (points.Count > 1 && points[^1] == points[0]) points.RemoveAt(points.Count - 1);
         double shoelace = 0;
         for (var i = 0; i < points.Count; i++)
-        {
-            var a = points[i];
-            var b = points[(i + 1) % points.Count];
-            shoelace += a.X * b.Y - b.X * a.Y;
-        }
+            shoelace += Cross(points[i], points[(i + 1) % points.Count], points[0]);
         var area = Math.Abs(shoelace / 2);
         if (points.Count < 3 || points.Any(p => !Finite(p))) return null;
         // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
@@ -658,16 +656,23 @@ public static class BriefExtract
         return (points, area);
     }
 
+    // P6-101: the shoelace term of the edge a -> b taken relative to the origin o (the outline's first vertex), so the
+    // products are of coordinate differences: an outline far from the drawing origin has a finite area when its own size
+    // allows one (a 1 m square at 1e155 is 1 m2). The area is the same up to the last place of rounding.
+    private static double Cross(Point2 a, Point2 b, Point2 o) => (a.X - o.X) * (b.Y - o.Y) - (b.X - o.X) * (a.Y - o.Y);
+
     private static (List<Point2> Points, double AreaUnits)? BuildRegion(DxfPolyline polyline, int index, Budget budget)
     {
         var points = new List<Point2>();
         double shoelace = 0, segments = 0;
+        Point2? origin = null;
         foreach (var segment in polyline.Segments())
         {
             if (!Finite(segment.Start) || !Finite(segment.End)) return null;
             if (!budget.Spend()) return null;
             points.Add(segment.Start);
-            shoelace += segment.Start.X * segment.End.Y - segment.End.X * segment.Start.Y;
+            origin ??= segment.Start;
+            shoelace += Cross(segment.Start, segment.End, origin.Value);
             if (segment.Center is { } center && segment.Radius > 0 && double.IsFinite(segment.Radius))
             {
                 var sweep = 4 * Math.Atan(segment.Bulge);
