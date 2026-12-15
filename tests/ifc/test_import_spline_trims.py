@@ -36,6 +36,27 @@ DIPPING = ([(0, 0.4), (0.2, -0.6), (0.8, -0.6), (1, 0.4)], 3, [4, 4], [0, 1], No
 LOOPING = ([(0, 0), (1.5, 1), (-0.5, 1), (1, 0)], 3, [4, 4], [0, 1], None)
 # A closed spline of degree 1 drawn as a bow tie: it crosses itself at (0.5, 0.5).
 BOW_TIE = ([(0, 0), (1, 1), (1, 0), (0, 1), (0, 0)], 1, [2, 1, 1, 1, 2], [0, 1, 2, 3, 4], None)
+# Crossings exactly where the curve is halved to flatten it (review of P8-21): closed by the line from (1, 0) to (0, 0),
+# the first crosses it at t 0.5, at (0.5, 0), the second at t 0.25, where y = 10 t (1 - t) (4 t - 1) / 10 is 0.
+HALVED = ([(0, 0), (0.3, 0.4), (0.7, -0.4), (1, 0)], 3, [4, 4], [0, 1], None)
+QUARTER = ([(0, 0), (1 / 3, -1 / 3), (2 / 3, 1), (1, 0)], 3, [4, 4], [0, 1], None)
+# An arch whose top, (0.5, 0.6) at t 0.5, is a corner of a polyline that passes through it there and nowhere else.
+CAP = ([(0, 0), (0, 0.8), (1, 0.8), (1, 0)], 3, [4, 4], [0, 1], None)
+CAP_LINE = [(1, 0), (0.5, 0.3), (0.5, 0.6), (0.5, 0.9), (-0.1, 0.9), (-0.1, 0), (0, 0)]
+# Two splines that cross at their middles, (0.5, 0.5), where both are halved; closed by lines on the right and the left.
+RISING = ([(0, 0), (0.2, 0.4), (0.8, 0.6), (1, 1)], 3, [4, 4], [0, 1], None)
+FALLING = ([(1, 0), (0.8, 0.4), (0.2, 0.6), (0, 1)], 3, [4, 4], [0, 1], None)
+CROSSING_TOLERANCE = 1e-4  # of the importer: a share of the diagonal of the box of the points of the outline
+
+
+def near_miss(times):
+    """An arch that dips towards its base, h 0, and comes `times` CROSSING_TOLERANCE of the size of its outline above
+    it at t 0.5 (y = 0.1 + 0.75 c there), without touching it."""
+    low = -0.5
+    for _ in range(60):
+        size = math.hypot(1, 0.4 - low)
+        low = (times * CROSSING_TOLERANCE * size - 0.1) / 0.75
+    return [(0, 0.4), (0.2, low), (0.8, low), (1, 0.4)], 3, [4, 4], [0, 1], None
 
 
 def expanded(form):
@@ -158,10 +179,10 @@ class SplineTrims(Annotated):
             'by both': ([('p', at(form, a)), ('t', a)], [('t', b), ('p', at(form, b))], True, (a, b), [(a, b)], part(form, a, b)),
             'from its start': (('t', lo), ('t', b), True, (lo, b), [(lo, b)], part(form, lo, b)),
             'to its end': (('t', a), end, True, (a, hi), [(a, hi)], part(form, a, hi)),
-            # Trim1 after Trim2 in its sense: the curve goes on past its end; the whole curve bounds it either way.
-            'past its end': (('t', b), ('t', a), True, (b, a), [(b, hi), (lo, a)], form[0]),
             'trims that meet': (('t', a), ('t', a), True, (a, hi), [(lo, hi)], form[0]),
         }
+        if closed:  # Trim1 after Trim2 in its sense: the curve goes on through its end; the whole curve bounds it.
+            rows['past its end'] = (('t', b), ('t', a), True, (b, a), [(b, hi), (lo, a)], form[0])
         if knot is not None:
             rows['at an inner knot'] = (('t', a), ('t', knot), True, (a, knot), [(a, knot)], part(form, a, knot))
 
@@ -203,6 +224,7 @@ class SplineTrims(Annotated):
         # The planted trims are tighter than the whole curve: a box of all its control points would not pass.
         tighter = [case for case, (_, form, _, wanted, _) in cases.items() if box(wanted) != box(form[0])]
         self.assertGreater(len(tighter), 30, tighter)
+        self.assertEqual(2, sum(case.endswith('past its end') for case in cases))
 
     def test_ifc4_metre_trimmed_splines_are_bounded_by_the_control_points_of_their_part(self):
         self.assertTrimsBounded(1)
@@ -270,6 +292,10 @@ class SplineTrims(Annotated):
                     f'an arch that dips through its base, SelfIntersect {said}': flagged(composite(m, m.polyline(BASE, closed=False), curve(DIPPING)), flag),
                     f'a loop, SelfIntersect {said}': flagged(composite(m, curve(LOOPING), m.polyline([(1, 0), (0, 0)], closed=False)), flag),
                     f'a closed spline drawn as a bow tie, SelfIntersect {said}': flagged(curve(BOW_TIE, closed=True), flag),
+                    f'a crossing where the curve is halved, SelfIntersect {said}': flagged(composite(m, curve(HALVED), m.polyline([(1, 0), (0, 0)], closed=False)), flag),
+                    f'a crossing at a quarter of the curve, SelfIntersect {said}': flagged(composite(m, curve(QUARTER), m.polyline([(1, 0), (0, 0)], closed=False)), flag),
+                    f'a polyline corner on the curve, passing through it, SelfIntersect {said}': flagged(composite(m, curve(CAP), m.polyline(CAP_LINE, closed=False)), flag),
+                    f'two splines crossing where both are halved, SelfIntersect {said}': flagged(composite(m, curve(RISING), m.polyline([(1, 1), (1, 0)], closed=False), curve(FALLING), m.polyline([(0, 1), (0, 0)], closed=False)), flag),
                 })
             # Two splines that cross each other once, each clear of the base and of itself: the second runs back over the first
             # and under it.
@@ -280,13 +306,29 @@ class SplineTrims(Annotated):
             if schema == 'IFC4':
                 a, b = lo + 0.05 * (hi - lo), lo + 0.95 * (hi - lo)
                 cases['a trimmed spline that crosses the base'] = composite(m, trimmed(m, curve(DIPPING), ('t', a), ('t', b)), m.polyline([at(DIPPING, b), (1, 0), (0, 0), at(DIPPING, a)], closed=False))
+                # An open curve trimmed from 0.95 past its end to 0.05: a kernel draws it from 0.05 to 0.95, which
+                # crosses the base; it is refused for its trims, never read as the two ends.
+                cases['an open spline trimmed past its end'] = composite(m, trimmed(m, curve(DIPPING), ('t', b), ('t', a)), m.polyline([at(DIPPING, a), (0, 0), (1, 0), at(DIPPING, b)], closed=False))
             made = {name: self.beside(m, [across(m, m.polygon(outline), 2, 1)]) for name, outline in cases.items()}
             report, outcome = self.read(m)
             self.assertOutcomes(dict.fromkeys(made, OUTSIDE), {name: outcome(window) for name, window in made.items()})
             details = self.details(report)
             for name in cases:
                 extent = details[made[name].GlobalId].partition('its extent is not known')
-                self.assertTrue(extent[1] and 'crosses' in extent[2], (schema, name, details[made[name].GlobalId]))
+                said = 'past its end' if name == 'an open spline trimmed past its end' else 'crosses'
+                self.assertTrue(extent[1] and said in extent[2], (schema, name, details[made[name].GlobalId]))
+
+    def test_splines_that_come_near_without_crossing_are_bounded(self):
+        # 1.2 and 2 times CROSSING_TOLERANCE of the size of the outline above its base: not a crossing.
+        for schema in ('IFC4', 'IFC2X3'):
+            cases = {}
+            for times in (1.2, 2):
+                form = near_miss(times)
+                make = bezier_curve if schema == 'IFC2X3' else None
+                cases[f'{times} tolerances above the base'] = (
+                    lambda m, f=form, make=make: composite(m, m.polyline(BASE, closed=False), make(m, f[0], f[1]) if make else spline(m, *f)), form, [(0, 1)], form[0], BASE)
+            for scale in (1, 1000):
+                self.assertBounded(schema, scale, cases)
 
     def test_the_planted_crossings_are_real_and_the_bounded_outlines_have_none(self):
         # The fixtures themselves, checked on the evaluated curves: the refused ones cross, the others only touch.
@@ -303,6 +345,17 @@ class SplineTrims(Annotated):
 
         lo, hi = domain(DIPPING)
         self.assertGreater(crossings([between(DIPPING, lo, hi, 200), BASE]), 0)
+        # 199 samples, so that no sample is the very point where the curve crosses.
+        for form, line in ((HALVED, [(1, 0), (0, 0)]), (QUARTER, [(1, 0), (0, 0)]), (CAP, CAP_LINE)):
+            self.assertGreater(crossings([between(form, 0, 1, 199), line]), 0, form)
+        self.assertGreater(crossings([between(RISING, 0, 1, 199), between(FALLING, 0, 1, 199)]), 0)
+        self.assertEqual((0.5, 0.0), tuple(round(v, 12) + 0.0 for v in at(HALVED, 0.5)))
+        self.assertAlmostEqual(0.0, at(QUARTER, 0.25)[1], 12)
+        self.assertEqual((0.5, 0.6), tuple(round(v, 12) for v in at(CAP, 0.5)))
+        for times in (1.2, 2):
+            form = near_miss(times)
+            size = math.hypot(1, 0.4 - form[0][1][1])
+            self.assertAlmostEqual(times * CROSSING_TOLERANCE * size, min(p[1] for p in between(form, 0, 1, 400)), 12)
         self.assertGreater(crossings([between(LOOPING, 0, 1, 200), [(1, 0), (0, 0)]]), 0)
         for name, form in FORMS.items():
             lo, hi = domain(form)
@@ -317,6 +370,7 @@ class SplineTrims(Annotated):
         pa, pb = at(cubic, 0.3), at(cubic, 0.6)
         off = (pa[0], pa[1] + 0.02)  # 2 % of the size of the curve above it
         cases = {  # name -> (outline, what the detail says)
+            'an open curve trimmed past its end': (chord(m, trimmed(m, spline(m, *cubic), ('t', 0.6), ('t', 0.3)), pb, pa), 'past its end'),
             'a parameter past its end': (chord(m, trimmed(m, spline(m, *cubic), ('t', 0.3), ('t', 1.5)), pa, at(cubic, 1)), 'outside'),
             'a parameter before its start': (chord(m, trimmed(m, spline(m, *loop), ('t', lo - 1), ('t', lo + 3)), at(loop, lo), at(loop, lo + 3)), 'outside'),
             'a point off it': (chord(m, trimmed(m, spline(m, *cubic), ('p', off), ('p', pb)), off, pb), 'off its'),
