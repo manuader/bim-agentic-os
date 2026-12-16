@@ -47,6 +47,7 @@ COMPARED = {
     'square millimetres': ('IfcAreaMeasure', 2e6, lambda a: a.unit('AREAUNIT', 'SQUARE_METRE', 'MILLI'), '2'),
     'cubic metres': ('IfcVolumeMeasure', 1.5, lambda a: a.unit('VOLUMEUNIT', 'CUBIC_METRE'), '1.5'),
     'kilograms': ('IfcMassMeasure', 2400.0, lambda a: a.unit('MASSUNIT', 'GRAM', 'KILO'), '2400'),
+    'grams': ('IfcMassMeasure', 2400.0, lambda a: a.unit('MASSUNIT', 'GRAM'), '2.4'),  # scaled by its prefix (P10-135)
     'seconds': ('IfcTimeMeasure', 60.0, lambda a: a.unit('TIMEUNIT', 'SECOND'), '60'),
     'pascals': ('IfcPressureMeasure', 50.0, lambda a: a.unit('PRESSUREUNIT', 'PASCAL'), '50'),
     'kelvin': ('IfcThermodynamicTemperatureMeasure', 293.0, lambda a: a.unit('THERMODYNAMICTEMPERATUREUNIT', 'KELVIN'), '293'),
@@ -58,7 +59,6 @@ COMPARED = {
 REFUSED = {
     'length in an area unit': ('IfcLengthMeasure', 3.0, lambda a: a.unit('AREAUNIT', 'SQUARE_METRE'), '3'),
     'length in a currency': ('IfcLengthMeasure', 3.0, lambda a: a.currency('EUR'), '3'),
-    'grams': ('IfcMassMeasure', 2400.0, lambda a: a.unit('MASSUNIT', 'GRAM'), '2400'),
     'time in kilograms': ('IfcTimeMeasure', 60.0, lambda a: a.unit('MASSUNIT', 'GRAM', 'KILO'), '60'),
     'kilopascals': ('IfcPressureMeasure', 50.0, lambda a: a.unit('PRESSUREUNIT', 'PASCAL', 'KILO'), '50'),
     'degrees Celsius': ('IfcThermodynamicTemperatureMeasure', 20.0, lambda a: a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS'), '20'),

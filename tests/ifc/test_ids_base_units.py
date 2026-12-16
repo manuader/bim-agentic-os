@@ -3,8 +3,9 @@ IfcOpenShell.
 
 A project in millimetres or feet, with angles in degrees, as Revit exports them, may still give mass, time and temperature their
 SI base units: the kilogram, the second and the kelvin. Those values are then SI as stored and compared, in properties, quantities
-and plain-number attributes alike. A pound, a gram, an hour, degrees Celsius or no unit of that type at all still refuse them
-with IFC_UNSUPPORTED_UNIT. Lengths of a coordinate operation in such a project are in the MapUnit of its target CRS."""
+and plain-number attributes alike. A pound, a gram, an hour or a millisecond is converted through its prefix or conversion factor,
+as a foot is (P10-135); degrees Celsius, a gram inside a derived unit or no unit of that type at all still refuse them with
+IFC_UNSUPPORTED_UNIT. Lengths of a coordinate operation in such a project are in the MapUnit of its target CRS."""
 import unittest
 
 import test_ids_attribute_measures as measures
@@ -62,23 +63,34 @@ def gram_density(a):
     return a.file.create_entity('IfcDerivedUnit', Elements=elements, UnitType='MASSDENSITYUNIT')
 
 
-# label -> (how the project units are changed, the names it refuses: the others stay compared)
+def celsius_transmittance(a):
+    """A thermal transmittance unit in watts per square metre and degree Celsius: a temperature difference, as in kelvin."""
+    elements = [a.file.create_entity('IfcDerivedUnitElement', Unit=unit, Exponent=exponent)
+                for unit, exponent in [(a.unit('POWERUNIT', 'WATT'), 1), (a.unit('LENGTHUNIT', 'METRE'), -2),
+                                       (a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS'), -1)]]
+    return a.file.create_entity('IfcDerivedUnit', Elements=elements, UnitType='THERMALTRANSMITTANCEUNIT')
+
+
+# label -> (how the project units are changed, the names it refuses, {name: (SI literal of the property, of the quantity)} it
+# converts: the others stay compared as stored)
 CHANGES = {
-    'pound': (lambda a: replace(a, 'MASSUNIT', pound(a)), {'mass'}),
-    'gram': (lambda a: replace(a, 'MASSUNIT', a.unit('MASSUNIT', 'GRAM')), {'mass'}),
-    'hour': (lambda a: replace(a, 'TIMEUNIT', hour(a)), {'time'}),
-    'millisecond': (lambda a: replace(a, 'TIMEUNIT', a.unit('TIMEUNIT', 'SECOND', 'MILLI')), {'time'}),
-    'no mass unit': (lambda a: replace(a, 'MASSUNIT', None), {'mass'}),
-    'no temperature unit': (lambda a: replace(a, 'THERMODYNAMICTEMPERATUREUNIT', None), {'temperature'}),
-    'degrees Celsius': (lambda a: replace(a, 'THERMODYNAMICTEMPERATUREUNIT', a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS')), {'temperature'}),
-    'kelvin and degrees Celsius': (lambda a: a.assign(a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS')), {'temperature'}),
+    'pound': (lambda a: replace(a, 'MASSUNIT', pound(a)), set(), {'mass': ('1088.621688', '1088.621688')}),
+    'gram': (lambda a: replace(a, 'MASSUNIT', a.unit('MASSUNIT', 'GRAM')), set(), {'mass': ('2.4', '2.4')}),
+    'hour': (lambda a: replace(a, 'TIMEUNIT', hour(a)), set(), {'time': ('216000', '12960000')}),
+    'millisecond': (lambda a: replace(a, 'TIMEUNIT', a.unit('TIMEUNIT', 'SECOND', 'MILLI')), set(), {'time': ('0.06', '3.6')}),
+    'no mass unit': (lambda a: replace(a, 'MASSUNIT', None), {'mass'}, {}),
+    'no temperature unit': (lambda a: replace(a, 'THERMODYNAMICTEMPERATUREUNIT', None), {'temperature'}, {}),
+    'degrees Celsius': (lambda a: replace(a, 'THERMODYNAMICTEMPERATUREUNIT', a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS')), {'temperature'}, {}),
+    'kelvin and degrees Celsius': (lambda a: a.assign(a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS')), {'temperature'}, {}),
     # As in a project in plain SI units: a gram anywhere refuses the measures that may hold mass.
-    'density in grams': (lambda a: a.assign(gram_density(a)), {'mass'}),
+    'density in grams': (lambda a: a.assign(gram_density(a)), {'mass'}, {}),
+    # Degrees Celsius inside a derived unit measure a difference; the project's temperature unit is still the kelvin (P10-135).
+    'Celsius inside a derived unit': (lambda a: a.assign(celsius_transmittance(a)), set(), {}),
 }
 
 
 # The changes also tried on the metric project (every change is tried on the project in feet).
-METRIC_CHANGES = {'pound', 'hour', 'no temperature unit'}
+METRIC_CHANGES = {'pound', 'hour', 'no temperature unit', 'Celsius inside a derived unit'}
 
 
 def fill(project, change=None):
@@ -105,6 +117,20 @@ class BaseUnits(conversions.Case):
             self.assertValue(model, entity, quantity, entity[len('IFCQUANTITY'):].title() + 'Value', str(value))
             self.assertValue(model, entity, quantity, entity[len('IFCQUANTITY'):].title() + 'Value', str(value + 1), found=False)
 
+    def assertBaseScaled(self, model, name, literal, quantity_literal=None):
+        """Property `name` (mass, time or temperature), and its quantity, compared after conversion to `literal` (the quantity
+        to `quantity_literal`), never as stored, in both facets."""
+        stored = BASE[name][1]
+        self.assertCompared(model, name, literal, repr(stored))
+        self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
+        self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', repr(stored), found=False)
+        for quantity, value, entity in [QUANTITIES[kind] for kind, of in (('Weight', 'mass'), ('Time', 'time')) if of == name]:
+            attribute = entity[len('IFCQUANTITY'):].title() + 'Value'
+            self.assertParts(*model, 'IFCWALL', ['w'], ['w'], quantity, quantity_literal, None, QTO)
+            self.assertParts(*model, 'IFCWALL', ['w'], [], quantity, str(value), None, QTO)
+            self.assertValue(model, entity, quantity, attribute, quantity_literal)
+            self.assertValue(model, entity, quantity, attribute, str(value), found=False)
+
     def assertBaseRefused(self, model, name):
         stored = BASE[name][1]
         self.assertUnitRefused(model, name, repr(stored))
@@ -125,11 +151,13 @@ class BaseUnits(conversions.Case):
                         self.assertBaseCompared(model, name)
                 self.assertUnitRefused(model, 'pressure', '50')
 
-    def test_another_unit_or_none_still_refuses_its_measure(self):
-        """A pound still refuses mass (and an hour time, degrees Celsius a temperature); the other two stay compared."""
+    def test_another_unit_is_converted_or_refuses_its_measure(self):
+        """A pound, a gram, an hour or a millisecond is converted (P10-135); degrees Celsius refuse a temperature, a gram inside
+        a derived unit a mass, and no unit of that type its measure in a project not otherwise in SI base units; degrees Celsius
+        inside a derived unit leave the kelvin of the project alone. The other two stay compared."""
         for schema in SCHEMAS:
             for label, (milli, project) in PROJECTS.items():
-                for change, (how, refused) in CHANGES.items():
+                for change, (how, refused, scaled) in CHANGES.items():
                     if milli and change not in METRIC_CHANGES:
                         continue
                     model = self.author(f'base-{label}-{change.replace(" ", "-")}', fill(project, how), schema, milli=milli)
@@ -137,21 +165,24 @@ class BaseUnits(conversions.Case):
                         with self.subTest(project=label, change=change, value=name):
                             if name in refused:
                                 self.assertBaseRefused(model, name)
+                            elif name in scaled:
+                                self.assertBaseScaled(model, name, *scaled[name])
                             else:
                                 self.assertBaseCompared(model, name)
-                    if 'mass' in refused and change != 'no mass unit':  # nor is the value in pounds or grams taken for kilograms
-                        self.assertUnitRefused(model, 'mass', '1088.621688' if change == 'pound' else '2.4')
+                    if change == 'density in grams':  # nor is the value taken for grams
+                        self.assertUnitRefused(model, 'mass', '2.4')
 
     def test_plain_number_attributes_follow_the_same_rule(self):
         """IfcDoor-style attributes holding a bare number of a mass, time or temperature measure are compared as stored where
-        the project gives that measure its SI base unit, and refused where it does not; a ratio has no unit and is compared in
-        any project (P10-134)."""
+        the project gives that measure its SI base unit, converted where it gives a pound or an hour (P10-135), and refused where
+        it gives degrees Celsius or none; a ratio has no unit and is compared in any project (P10-134)."""
         values = {m: (lambda a, v=v: v) for m, v in ATTRIBUTES.items()}
-        variants = {label: (milli, project, set()) for label, (milli, project) in PROJECTS.items()}
-        variants.update({f'ft-{change}': (False, lambda a, how=how: (feet_and_degrees(a), how(a)), refused)
-                         for change, (how, refused) in CHANGES.items() if change in ('pound', 'hour', 'degrees Celsius', 'no temperature unit')})
+        variants = {label: (milli, project, set(), {}) for label, (milli, project) in PROJECTS.items()}
+        variants.update({f'ft-{change}': (False, lambda a, how=how: (feet_and_degrees(a), how(a)), refused, scaled)
+                         for change, (how, refused, scaled) in CHANGES.items()
+                         if change in ('pound', 'hour', 'degrees Celsius', 'no temperature unit', 'Celsius inside a derived unit')})
         for schema in SCHEMAS:
-            for label, (milli, project, refused) in variants.items():
+            for label, (milli, project, refused, scaled) in variants.items():
                 model, found = measures.SchemaMeasures.author_measures(self, f'base-attributes-{label.replace(" ", "-")}', schema, milli, project, values)
                 self.assertEqual([], sorted(NEEDED - set(found)), f'{schema}: found {sorted(found)}')
                 for measure, (entity, attribute) in found.items():
@@ -160,6 +191,9 @@ class BaseUnits(conversions.Case):
                         if NAMES.get(measure) in refused:
                             self.assertAttributeRefused(model, entity, None, attribute, literal)
                             self.assertValue(model, entity, None, attribute)  # present, nothing to convert
+                        elif NAMES.get(measure) in scaled:  # the attribute holds what the property holds
+                            self.assertValue(model, entity, None, attribute, scaled[NAMES[measure]][0])
+                            self.assertValue(model, entity, None, attribute, literal, found=False)
                         else:
                             self.assertValue(model, entity, None, attribute, literal)
                             self.assertValue(model, entity, None, attribute, '1e9', found=False)
