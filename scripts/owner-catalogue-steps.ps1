@@ -2494,7 +2494,7 @@ function Test-CatalogueRailingOnHost($Response, $StairUid) {
     $created = Get-CatalogueList $Response 'created'
     $reasons = [Collections.Generic.List[object]]::new()
     $reasons.Add((Test-CatalogueCondition 'barandas colocadas' 'al menos 1' $railings.Count ($railings.Count -ge 1 -and $created.Count -eq $railings.Count)))
-    $existing = @(Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'existing_railing_unique_ids' | ForEach-Object { [string]$_ })
+    $existing = @(Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'existing_railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
     $shared = @($existing | Where-Object { @($created | ForEach-Object { [string]$_ }) -contains $_ })
     $reasons.Add((Test-CatalogueCondition 'barandas ya existentes (ninguna, y ninguna entre las creadas)' 'ninguna' $existing ($existing.Count -eq 0 -and $shared.Count -eq 0)))
     foreach ($railing in $railings) {
@@ -2526,7 +2526,7 @@ function Get-CatalogueStairRailingSteps {
             $reason = Join-CatalogueReasons @(
                 (Test-CatalogueSame 'simulacro' $true (Get-CatalogueMember $delete 'dry_run')),
                 (Test-CatalogueCondition 'deleted vacío en simulacro' 0 (Get-CatalogueList $r 'deleted').Count ((Get-CatalogueList $r 'deleted').Count -eq 0)))
-            if ($null -eq $reason) { $picked['h_stair_railing_dependents'] = @(Get-CatalogueList $delete 'dependents' | ForEach-Object { [string]$_ }) }
+            if ($null -eq $reason) { $picked['h_stair_railing_dependents'] = @(Get-CatalogueList $delete 'dependents' | ForEach-Object { $_ } | ForEach-Object { [string]$_ }) }
             $reason
         } })
     $steps.Add(@{ Key = 'm-stair-railings-delete'; Es = 'Borrar las barandas que trajo la escalera, confirmando los dependientes del simulacro'; Command = 'element.delete'; Expect = @{ Status = 'succeeded' }
@@ -2589,7 +2589,7 @@ function Get-CatalogueRailingSteps {
         Check = {
             param($r)
             # The railings Revit made with the stair: the destructive group deletes them before Place on Host (P9-24 review).
-            $picked['h_stair_railings'] = @(Get-CatalogueList (Get-CataloguePath $r 'readback.stairs') 'railing_unique_ids' | ForEach-Object { [string]$_ })
+            $picked['h_stair_railings'] = @(Get-CatalogueList (Get-CataloguePath $r 'readback.stairs') 'railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
             Test-CatalogueContains 'escalera entre los elementos creados' (Get-CataloguePath $r 'readback.stairs.unique_id') (Get-CatalogueList $r 'created')
         } })
     $steps.Add(@{ Key = 'h-type-floor'; Es = 'Baranda con un tipo de suelo como tipo: debe rechazarse sin crear nada'; Command = 'railing.create'; Expect = @{ Status = 'failed'; Code = 'type_not_railing' }
