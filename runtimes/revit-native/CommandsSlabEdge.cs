@@ -14,7 +14,7 @@ public sealed record SlabEdgeTypeCandidate(string UniqueId, string Name, string 
 // which closed loop of the sketch it belongs to (0 for the first loop Revit lists, which need not be the outer one).
 // Through: plan points along a curved edge between its ends (its tessellation), so its extent shows; null for a line.
 // Centre and Radius: a circular arc's plan centre and radius in millimetres (P9-25), null for any other curve.
-public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End, int Loop = 0, IReadOnlyList<PlanPoint>? Through = null, PlanPoint? Centre = null, double? Radius = null);
+public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End, int Loop = 0, IReadOnlyList<PlanPoint>? Through = null, PlanPoint? Centre = null, double? Radius = null, double? RadiusAcross = null, PlanPoint? Axis = null);
 // One straight edge of a top face of the floor as Revit's geometry gives it, ends in model millimetres. Key: the
 // executor's handle on the edge's Reference.
 public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
