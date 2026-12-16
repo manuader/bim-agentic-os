@@ -36,7 +36,10 @@ using System.Text.Json;
 // stays refused as nearly straight (its centre and radius overflow, so its segment has no arc), a bulge-1 chord of about
 // 1e-323 reaches the radius-underflow branch (finite centre, radius 0), a bulge on an overflowing chord stays refused
 // for its chord (no centre at half scale either), and the exploder reports a bulged segment without a finite centre
-// under a non-uniform insert scale as arc-drawn-straight. Unit-tested evidence only.
+// under a non-uniform insert scale as arc-drawn-straight. P6-106: under a uniform insert scale (mirrored or not) that
+// bulge-1e-310 polyline keeps its bulge with no arc-drawn-straight and no arc-tessellated warning, the arc-drawn-straight
+// message says the chord, centre or radius is not finite, and the BriefExtract comment scopes the straight drawing to
+// a non-uniform insert scale. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -1491,18 +1494,22 @@ internal static class SplineTests
             // A unit square whose bottom edge has bulge 1e-310 stays refused as a nearly straight arc, and the reason is
             // pinned: its centre offset c / 2 (1 - b^2) / (2 b) = 2.5e309 and its radius c (1 + b^2) / (4 b) = 2.5e309
             // overflow, so DxfGeometry.Segment gives the segment no arc (no centre, IsArc false): every reader of the
-            // outline's segments, and the exploder (which draws it straight and says so), sees a straight edge, and the
-            // brief measures only arcs that the segments have.
+            // outline's segments sees a straight edge (the exploder keeps the bulge under a uniform insert scale and draws
+            // it straight, saying so, only under a non-uniform one), and the brief measures only arcs that the segments have.
             var subnormal = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1, 0), 1e-310);
             var square = Read(G("0 LWPOLYLINE|5 S1|8 ROOMS|90 4|70 1|10 0|20 0|42 1e-310|10 1|20 0|10 1|20 1|10 0|20 1"));
             var sb = BriefExtract.FromDxf(square, regionOptions);
             var sOver = sb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
-            C(subnormal.Center is null && !subnormal.IsArc && double.IsInfinity(0.5 * (1 / (2 * 1e-310))) && double.IsInfinity(1 / (4 * 1e-310))
+            // P6-106: the overflow is shown by product code, not plain arithmetic: the same chord with bulge 1e-300 still
+            // has a centre and a finite radius of about 2.5e299, while bulge 1e-310 has neither (no centre, radius 0).
+            var bent = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1, 0), 1e-300);
+            C(subnormal.Center is null && !subnormal.IsArc && subnormal.Radius == 0
+                && bent.Center is { } bc && double.IsFinite(bc.X) && double.IsFinite(bc.Y) && double.IsFinite(bent.Radius) && Math.Abs(bent.Radius / 2.5e299 - 1) < 1e-12
                 && square.Entities.OfType<DxfPolyline>().Single().Segments()[0].Center is null
                 && sOver.Count == 1 && sOver[0].Sources.Single() is { Handle: "S1", At: { X: 0, Y: 0 } } && sOver[0].Message.Contains("nearly straight", StringComparison.Ordinal)
                 && sOver[0].Message.Contains("arc radius is too large", StringComparison.Ordinal) && !sb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
                 "P6-105: a unit square with one bulge 1e-310 stays refused as nearly straight: its centre and radius (2.5e309) overflow, so its segment has no arc",
-                Seg(subnormal) + " / " + Brief(sb));
+                Seg(subnormal) + " / bulge 1e-300 " + Seg(bent) + " / " + Brief(sb));
 
             // The radius-underflow branch: a bulge-1 chord (0,0) -> (5e-324, 5e-324), about 7e-324 long (its length rounds
             // to one subnormal unit): the radius, length (1 + 1) / 4, is half a unit and rounds to 0, while the centre is
@@ -1529,11 +1536,13 @@ internal static class SplineTests
             var wide = Read(G("0 LWPOLYLINE|5 W1|8 ROOMS|90 4|70 1|10 -1e308|20 0|42 1e-310|10 1e308|20 0|10 1e308|20 1e-300|10 -1e308|20 1e-300"));
             var wb = BriefExtract.FromDxf(wide, regionOptions);
             var wOver = wb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
-            C(double.IsInfinity(1e308 - -1e308) && halfChord.Center is null && double.IsFinite(halfArea) && halfArea > 0
+            // P6-106: the chord's overflow is read from the outline's own segment (product code), not plain arithmetic.
+            var wideSegment = wide.Entities.OfType<DxfPolyline>().Single().Segments()[0];
+            C(wideSegment.Center is null && !double.IsFinite((wideSegment.End - wideSegment.Start).X) && halfChord.Center is null && double.IsFinite(halfArea) && halfArea > 0
                 && wOver.Count == 1 && wOver[0].Sources.Single() is { Handle: "W1", At: { X: -1e308, Y: 0 } } && wOver[0].Message.Contains("chord", StringComparison.Ordinal)
                 && !wOver[0].Message.Contains("nearly straight", StringComparison.Ordinal) && !wb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
                 "P6-105: a bulged segment on an overflowing chord (finite area at half scale) stays refused for its chord: at half scale it has no centre either",
-                Seg(halfChord) + " half area " + F(halfArea) + " / " + Brief(wb));
+                Seg(wideSegment) + " / half " + Seg(halfChord) + " half area " + F(halfArea) + " / " + Brief(wb));
 
             // The SegmentArea doc comment names the order of the products: (c times factor) times c.
             var geometry = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad", "DxfGeometry.cs"));
@@ -1567,6 +1576,52 @@ internal static class SplineTests
             }
         }
         catch (Exception error) { C(false, "P6-105 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-106: uniform-scale pin, arc-drawn-straight wording, comment scope ----------
+        try
+        {
+            var block = G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0") + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|10 0|20 0|42 1e-310|10 1|20 0|10 1|20 1|10 0|20 1") + G("0 ENDBLK|5 B2|8 0");
+            static string Warnings(DxfExplodedDrawing x) => string.Join(";", x.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + " " + w.Message));
+
+            // Under a uniform insert scale (a similarity, mirrored or not) the exploder keeps the polyline's bulges and
+            // tessellates nothing: the unit square with one bulge 1e-310 gets neither arc-drawn-straight nor
+            // arc-tessellated. Its vertices are scaled exactly, its bulge is kept (negated under the mirror) and its placed
+            // segment still has no centre, so every reader sees the same straight edge as before the insert.
+            foreach (var (scale, expected, bulge, name) in new (string Scale, Point2[] Expected, double Bulge, string Name)[]
+            {
+                ("41 2|42 2", new[] { new Point2(0, 0), new Point2(2, 0), new Point2(2, 2), new Point2(0, 2) }, 1e-310, "scale (2, 2)"),
+                ("41 -2|42 2", new[] { new Point2(0, 0), new Point2(-2, 0), new Point2(-2, 2), new Point2(0, 2) }, -1e-310, "mirrored scale (-2, 2)"),
+            })
+            {
+                var placed = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + scale), block);
+                var exploded = placed.Explode();
+                var outline = exploded.Entities.OfType<DxfPolyline>().ToList();
+                var pts = outline.Count == 1 ? outline[0].Vertices.Select(v => v.Point).ToList() : new List<Point2>();
+                var bulges = outline.Count == 1 ? outline[0].Vertices.Select(v => v.Bulge).ToList() : new List<double>();
+                var ok = outline.Count == 1 && pts.SequenceEqual(expected) && bulges.SequenceEqual(new[] { bulge, 0.0, 0.0, 0.0 })
+                    && outline[0].Segments()[0] is { Center: null, IsArc: false }
+                    && !exploded.Warnings.Any(w => w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated");
+                C(ok, "P6-106: under a uniform insert scale, " + name + ", the bulge-1e-310 polyline keeps its bulge with no arc-drawn-straight and no arc-tessellated warning",
+                    string.Join(" ", pts.Select(p => F(p.X) + "," + F(p.Y))) + " bulges " + string.Join(",", bulges.Select(b => F(b))) + " / " + Warnings(exploded));
+            }
+
+            // Under a non-uniform insert scale the arc-drawn-straight message says the segment's chord, centre or radius
+            // is not finite (the overflowing-chord case of P6-105 is reported with the same code).
+            var bentPlaced = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|41 2|42 1"), block).Explode();
+            var drawnStraight = bentPlaced.Warnings.Where(w => w.Code == "arc-drawn-straight").ToList();
+            C(drawnStraight.Count == 1 && drawnStraight[0].Message.Contains("its chord, centre or radius is not finite", StringComparison.Ordinal)
+                && drawnStraight[0].Message.Contains("segment 0", StringComparison.Ordinal) && drawnStraight[0].Message.Contains("drawn straight under a non-uniform insert scale", StringComparison.Ordinal)
+                && !drawnStraight[0].Message.Contains("centre or radius overflows", StringComparison.Ordinal),
+                "P6-106: the arc-drawn-straight message says its chord, centre or radius is not finite", Warnings(bentPlaced));
+
+            // The BriefExtract comment scopes the exploder's straight drawing to a non-uniform insert scale.
+            var adapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
+            var brief = File.ReadAllText(Path.Combine(adapter, "BriefExtract.cs"));
+            C(brief.Contains("draws it straight with arc-drawn-straight only under a non-uniform insert scale", StringComparison.Ordinal)
+                && !brief.Contains("and the exploder (which draws it", StringComparison.Ordinal),
+                "P6-106: the BriefExtract comment says the exploder draws such segments straight only under a non-uniform insert scale", "");
+        }
+        catch (Exception error) { C(false, "P6-106 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try

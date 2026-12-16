@@ -744,9 +744,10 @@ public static class BriefExtract
             halfExact &= HalvesExactly(segment.Start) && HalvesExactly(segment.End);
             // P6-104: a bulged segment whose chord itself overflows is named for its chord (its centre is then not finite).
             // P6-105: a bulged segment without a finite centre stays refused, not measured from its chord: its segment
-            // (DxfGeometry.Segment) has no arc, so every reader of the outline's segments and the exploder (which draws it
-            // straight with arc-drawn-straight) see a straight edge, and the brief measures only the arcs the segments
-            // have. A unit square with one bulge 1e-310 is refused so (centre offset and radius 2.5e309 overflow). On an
+            // (DxfGeometry.Segment) has no arc, so every reader of the outline's segments sees a straight edge, and the
+            // brief measures only the arcs the segments have. P6-106: the exploder keeps such a bulge under a uniform
+            // insert scale (no warning) and draws it straight with arc-drawn-straight only under a non-uniform insert scale.
+            // A unit square with one bulge 1e-310 is refused so (centre offset and radius 2.5e309 overflow). On an
             // overflowing chord it is not measured at half scale either: on a chord c above MaxValue the segment area is
             // at least about |b| c^2 / 3, finite only for |b| below about 3 / MaxValue, and then the radius at half scale
             // (c / 2) / (4 |b|) is far above MaxValue, so the segment has no centre at half scale too.
