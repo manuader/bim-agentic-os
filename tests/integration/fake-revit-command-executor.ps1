@@ -1074,7 +1074,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 if (!$State.Elements.Contains($hostUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.host_floor_uid' $hostUid) }
                 $hostElement = $State.Elements[$hostUid]
                 if ($hostElement.Category -ne 'floor' -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_not_floor' 'args.host_floor_uid' "the element $hostUid is a $(if ($hostElement.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$hostElement.Category }), not a floor; host_floor_uid takes a floor") }
-                if ($hostElement.Category -eq 'floor' -and [string]$hostElement.Level -ne [string]$a.level -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_level_mismatch' 'args.host_floor_uid' "the floor $hostUid is on level $($hostElement.Level), not on the railing's level $($a.level); host_floor_uid takes a floor on args.level") }
+                if ($hostElement.Category -eq 'floor' -and [string]$hostElement['Level'] -ne [string]$a.level -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_level_mismatch' 'args.host_floor_uid' "the floor $hostUid is on level $($hostElement['Level']), not on the railing's level $($a.level); host_floor_uid takes a floor on args.level") }
             }
             $shift = if ($State.Faults.ContainsKey('RailingPathOff')) { 1.0 } else { 0.0 }
             $read = [Collections.Generic.List[object]]::new()
@@ -1116,7 +1116,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             if (!$typeRow.Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no railing type named $reference") }
             $typeUid = $typeRow[0].unique_id
             if ($State.Faults.ContainsKey('RailingTypeOff')) { $typeUid = @($types | Where-Object { $_.unique_id -ne $typeUid })[0].unique_id }
-            $existing = @(foreach ($key in @($State.Elements.Keys)) { if ($State.Elements[$key].Category -eq 'railing' -and [string]$State.Elements[$key].Host -eq $hostUid) { $key } })
+            $existing = @(foreach ($key in @($State.Elements.Keys)) { if ($State.Elements[$key]['Category'] -eq 'railing' -and [string]$State.Elements[$key]['Host'] -eq $hostUid) { $key } })
             $readHost = if ($State.Faults.ContainsKey('RailingOnHostOff')) { $null } else { $hostUid }
             $railings = [Collections.Generic.List[object]]::new()
             foreach ($side in 1, 2) {
