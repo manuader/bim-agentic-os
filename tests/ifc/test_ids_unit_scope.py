@@ -27,6 +27,12 @@ DERIVED = {'pressure': ('IfcPressureMeasure', 50.0), 'density': ('IfcMassDensity
 MEASURE_OF = {name: kind.upper() for name, (kind, _) in {**base_units.BASE, **DERIVED}.items()}
 
 
+def fahrenheit(a):
+    """Degrees Fahrenheit as a plain conversion-based unit, as IFC2X3 can only write them: 5/9 of a kelvin, offset unknown."""
+    return conversions.conversion(a, TEMPERATURE_UNIT, 'DEGREE FAHRENHEIT', 5 / 9, a.unit(TEMPERATURE_UNIT, 'KELVIN'),
+                                  dimensions=(0, 0, 0, 0, 1, 0, 0), measure='IfcThermodynamicTemperatureMeasure')
+
+
 def sack(a):
     """A context-dependent mass unit: nothing says how many kilograms it is."""
     return a.file.create_entity('IfcContextDependentUnit', Dimensions=a.file.create_entity('IfcDimensionalExponents', 0, 1, 0, 0, 0, 0, 0),
@@ -162,6 +168,32 @@ class UnitScope(conversions.Case):
                 self.assertBaseCompared(model, name)
             for name, (_, stored) in DERIVED.items():
                 self.assertCompared(model, name, repr(stored), repr(stored + 1))
+
+    def test_a_conversion_based_temperature_unit_is_refused(self):
+        """Degrees Fahrenheit written as a plain IfcConversionBasedUnit (IFC2X3 has no unit with an offset): 5/9 K says nothing of
+        the offset from absolute zero, so an absolute temperature in it, of the project or of its own, is refused with the
+        reason, never read as 37.78 K (68 degrees Fahrenheit are 293.15 K); a time in hours of the same project is converted."""
+        for schema in SCHEMAS:
+            def author(a):
+                plain_si(a)
+                base_units.replace(a, TEMPERATURE_UNIT, fahrenheit(a))
+                base_units.replace(a, 'TIMEUNIT', base_units.hour(a))
+                a.wall('w', a.props(a.single('IfcThermodynamicTemperatureMeasure', 68.0, None, 'project'),
+                                    a.single('IfcThermodynamicTemperatureMeasure', 68.0, fahrenheit(a), 'own'),
+                                    a.single('IfcTimeMeasure', 2.0, None, 'time')))
+                if a.schema != 'IFC2X3':
+                    a.file.create_entity('IfcStructuralLoadTemperature', Name='load', DeltaTConstant=68.0)
+            model = self.author('scope-fahrenheit', author, schema)
+            for name in ('project', 'own'):
+                for literal in ('68', '37.77777777777778', '293.15'):
+                    with self.subTest(schema=schema, value=name, literal=literal):
+                        self.assertUnitRefused(model, name, literal)
+                        self.assertAttributeRefused(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
+                report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', name, '293.15', None, 'P')['required'])
+                self.assertIn('offset', (report['error'] or {}).get('message', ''), json.dumps(report))
+            if schema != 'IFC2X3':
+                self.assertAttributeRefused(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', 'DeltaTConstant', '37.77777777777778')
+            self.assertCompared(model, 'time', '7200', '2')
 
     def test_degrees_celsius_inside_a_derived_unit_leave_the_kelvin_of_the_project(self):
         """A thermal transmittance unit per degree Celsius measures a difference: an absolute temperature stays compared in the
@@ -374,6 +406,21 @@ class SharedAsStoredRule(unittest.TestCase):
             with self.subTest(units=given, other=other, measure=measure):
                 self.assertAlmostEqual(expected, self.value(self.units(*given, **other), measure, stored), delta=1e-9 * expected)
 
+    def test_a_conversion_based_temperature_unit_is_refused_on_stand_ins(self):
+        exponents = conversions._Entity('IfcDimensionalExponents', LengthExponent=0, MassExponent=0, TimeExponent=0, ElectricCurrentExponent=0,
+                                        ThermodynamicTemperatureExponent=1, AmountOfSubstanceExponent=0, LuminousIntensityExponent=0)
+        factor = conversions._Entity('IfcMeasureWithUnit', ValueComponent=conversions._Entity('IfcThermodynamicTemperatureMeasure', wrappedValue=5 / 9),
+                                     UnitComponent=self.si(TEMPERATURE_UNIT, 'KELVIN'))
+        fahrenheit = conversions._Entity('IfcConversionBasedUnit', ('IfcNamedUnit',), UnitType=TEMPERATURE_UNIT, Name='DEGREE FAHRENHEIT',
+                                         Dimensions=exponents, ConversionFactor=factor)
+        for label, read in [('project', lambda: self.value(self.ids._Units([self.si('LENGTHUNIT', 'METRE'), fahrenheit]), 'IfcThermodynamicTemperatureMeasure', 68.0)),
+                            ('own', lambda: self.ids._Units([self.si(TEMPERATURE_UNIT, 'KELVIN')]).own_value(
+                                conversions._Entity('IfcThermodynamicTemperatureMeasure', wrappedValue=68.0), fahrenheit, 'x'))]:
+            with self.subTest(unit=label), self.assertRaises(self.ids.IdsError) as caught:
+                read()
+            self.assertEqual('IFC_UNSUPPORTED_UNIT', caught.exception.code)
+            self.assertIn('offset', caught.exception.message)
+
     def test_a_base_unit_that_cannot_be_converted_is_refused_with_the_reason(self):
         sack = conversions._Entity('IfcContextDependentUnit', ('IfcNamedUnit',), UnitType='MASSUNIT', Name='sack')
         units = self.ids._Units([self.si('LENGTHUNIT', 'METRE'), sack])
@@ -424,7 +471,9 @@ class DimensionTable(unittest.TestCase):
                 'IFCTHERMODYNAMICTEMPERATUREMEASURE': (0, 0, 0, 0, 1, 0, 0), 'IFCLENGTHMEASURE': (1, 0, 0, 0, 0, 0, 0),
                 'IFCPRESSUREMEASURE': (-1, 1, -2, 0, 0, 0, 0), 'IFCMASSDENSITYMEASURE': (-3, 1, 0, 0, 0, 0, 0),
                 'IFCVOLUMETRICFLOWRATEMEASURE': (3, 0, -1, 0, 0, 0, 0), 'IFCTHERMALTRANSMITTANCEMEASURE': (0, 1, -3, 0, -1, 0, 0),
-                'IFCLINEARFORCEMEASURE': (0, 1, -2, 0, 0, 0, 0), 'IFCELECTRICVOLTAGEMEASURE': (2, 1, -3, -1, 0, 0, 0)}
+                'IFCLINEARFORCEMEASURE': (0, 1, -2, 0, 0, 0, 0), 'IFCELECTRICVOLTAGEMEASURE': (2, 1, -3, -1, 0, 0, 0),
+                'IFCVAPORPERMEABILITYMEASURE': (0, 0, 1, 0, 0, 0, 0), 'IFCTHERMALRESISTANCEMEASURE': (0, -1, 3, 0, 1, 0, 0),
+                'IFCMOLECULARWEIGHTMEASURE': (0, 1, 0, 0, 0, -1, 0)}
     # Measures whose dimension does not show a mass that their unit holds: a heating value is in joules per kilogram.
     PER_MASS = {'IFCHEATINGVALUEMEASURE', 'IFCSPECIFICHEATCAPACITYMEASURE', 'IFCABSORBEDDOSEMEASURE', 'IFCDOSEEQUIVALENTMEASURE',
                 'IFCVAPORPERMEABILITYMEASURE'}
