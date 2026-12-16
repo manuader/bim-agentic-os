@@ -27,7 +27,9 @@ using System.Text.Json;
 // and DxfSpline.Flatten are checked against the source. P6-102: a wide thin outline whose width overflows has its finite
 // area (the shoelace halved when it overflows), a bulged segment whose chord length squares to an overflow keeps its arc
 // and one whose arc cannot be drawn is region-area-non-finite, and the code list is checked against every code that
-// reaches the report (helpers, ternaries, locals, new BriefExtractUncertainty), none stale. Unit-tested evidence only.
+// reaches the report (helpers, ternaries, locals, new BriefExtractUncertainty), none stale. P6-103: a chord whose squared
+// length underflows gradually has its exact length, a non-finite vertex is reported as a vertex (not a bulge), arc points
+// of a huge-radius bulge are taken from the chord and a subnormal bulge is refused as a nearly straight arc. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -1337,6 +1339,63 @@ internal static class SplineTests
                 + " / stale " + string.Join(",", stale) + " / out of order " + string.Join(",", unordered) + " / always " + string.Join(",", always) + " / codes " + string.Join(",", codes.OrderBy(c => c, StringComparer.Ordinal)) + " / listed " + string.Join(",", listed));
         }
         catch (Exception error) { C(false, "P6-102 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-103: gradual-underflow chords, vertex messages, huge-radius arc points ----------
+        try
+        {
+            static string Brief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)) + " " + u.ValueSquareMetres + " '" + u.Message + "'"))
+                + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + "@" + r.Region?.At + " " + (r.RegionAreaSquareMetres is { } m2 ? F(m2) : "null")));
+            var regionOptions = new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 };
+
+            // A chord (0,0) -> (3e-162,3e-162): its squared length (1.8e-323) is subnormal, so the plain length is off by
+            // about 5 %; the length is taken without squares, so a bulge-1 arc on it has radius exactly half the chord.
+            var exact = Math.Sqrt(2) * 3e-162;
+            var gradual = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(3e-162, 3e-162), 1);
+            C(Math.Abs(new Point2(3e-162, 3e-162).Length / exact - 1) > 1e-3 && gradual.IsArc && Math.Abs(gradual.Radius / (exact / 2) - 1) <= 1e-12,
+                "P6-103: a chord (3e-162, 3e-162) whose squared length underflows gradually has its length within 1e-12 relative of the exact value (bulge-1 radius = length / 2)",
+                "plain " + F(new Point2(3e-162, 3e-162).Length) + " radius " + F(gradual.Radius) + " expected " + F(exact / 2));
+
+            // A closed polyline with a bulged segment and a vertex that is not a finite number (as an insert whose scale
+            // overflows can place one) is reported region-area-non-finite with a message about a vertex, not about a
+            // bulge, at its first finite vertex (a non-finite point cannot be a report location).
+            var parsed = Read(G("0 LWPOLYLINE|5 V1|8 ROOMS|90 3|70 1|10 0|20 0|42 0.5|10 1|20 0|10 0|20 1"));
+            var polyline = parsed.Entities.OfType<DxfPolyline>().Single();
+            var inner = parsed with { Entities = new DxfEntity[] { polyline with { Vertices = new[] { new DxfVertex(new Point2(0, 0), 0.5), new DxfVertex(new Point2(double.PositiveInfinity, 0), 0), new DxfVertex(new Point2(0, 1), 0) } } } };
+            var first = parsed with { Entities = new DxfEntity[] { polyline with { Provenance = polyline.Provenance with { Handle = "V2" }, Vertices = new[] { new DxfVertex(new Point2(double.NaN, 0), 0.5), new DxfVertex(new Point2(1, 0), 0.5), new DxfVertex(new Point2(0, 1), 0) } } } };
+            var ib = BriefExtract.FromDxf(inner, regionOptions);
+            var fb = BriefExtract.FromDxf(first, regionOptions);
+            bool Vertex(BriefDraft b, string handle, Point2 at) => b.Uncertainties.Count(u => u.Code == "region-area-non-finite") == 1
+                && b.Uncertainties.Single(u => u.Code == "region-area-non-finite") is { } v && v.Sources.Single().Handle == handle && v.Sources.Single().At == at
+                && v.Message.Contains("vertex", StringComparison.Ordinal) && !v.Message.Contains("bulge", StringComparison.Ordinal) && !b.Uncertainties.Any(u => u.Code == "unlabelled-region");
+            C(Vertex(ib, "V1", new Point2(0, 0)) && Vertex(fb, "V2", new Point2(1, 0)),
+                "P6-103: a closed outline with a non-finite vertex is reported region-area-non-finite as a vertex, not as a bulge, at its first finite vertex",
+                Brief(ib) + " / " + Brief(fb));
+
+            // A unit square whose bottom edge has bulge 1e-100 (radius 2.5e99): its arc points are taken from the chord,
+            // not as centre + radius (cos, sin), so every one is within 1e-9 of the chord: the region's box centre is
+            // (0.5, 0.5), a label 0.001 above the chord is in it and its area is 1 (the segment area is below rounding).
+            var flat = Read(G("0 LWPOLYLINE|5 Q1|8 ROOMS|90 4|70 1|10 0|20 0|42 1e-100|10 1|20 0|10 1|20 1|10 0|20 1") + G("0 TEXT|5 T1|8 T|10 0.5|20 0.001|40 0.01|1 Cocina"));
+            var flatSegments = flat.Entities.OfType<DxfPolyline>().Single().Segments();
+            var qb = BriefExtract.FromDxf(flat, regionOptions);
+            var qRooms = qb.Rooms.Where(r => r.Region?.Handle == "Q1").ToList();
+            C(flatSegments[0].IsArc && flatSegments[0].Radius > 1e99 && qRooms.Count == 1 && qRooms[0].Region is { } qRegion
+                && Math.Abs(qRegion.At.X - 0.5) <= 1e-9 && Math.Abs(qRegion.At.Y - 0.5) <= 1e-9
+                && qRooms[0].RegionAreaSquareMetres is { } qArea && Math.Abs(qArea / 1e-6 - 1) <= 1e-12 && !qb.Uncertainties.Any(u => u.Code == "region-area-non-finite"),
+                "P6-103: a unit chord with bulge 1e-100 gives region points within 1e-9 of the chord (box centre (0.5, 0.5), a label 0.001 above it inside, area 1)",
+                State(flat) + " / " + Brief(qb));
+
+            // A unit square whose bottom edge has bulge 1e-310 (subnormal; radius 2.5e309 overflows): pinned as a
+            // refusal named as a nearly straight arc (region-area-non-finite, the message names a nearly straight bulged
+            // segment), never a silent straight edge.
+            var subnormal = Read(G("0 LWPOLYLINE|5 Q2|8 ROOMS|90 4|70 1|10 0|20 0|42 1e-310|10 1|20 0|10 1|20 1|10 0|20 1"));
+            var sb = BriefExtract.FromDxf(subnormal, regionOptions);
+            var sOver = sb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(sOver.Count == 1 && sOver[0].Sources.Single() is { Handle: "Q2", At: { X: 0, Y: 0 } } && sOver[0].Message.Contains("nearly straight", StringComparison.Ordinal)
+                && sOver[0].Message.Contains("bulge", StringComparison.Ordinal) && !sb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-103: a unit square with one bulge 1e-310 is pinned: region-area-non-finite named as a nearly straight bulged segment, not a region",
+                State(subnormal) + " / " + Brief(sb));
+        }
+        catch (Exception error) { C(false, "P6-103 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
