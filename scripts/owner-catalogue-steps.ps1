@@ -2505,7 +2505,8 @@ function Test-CatalogueRailingOnHost($Response, $StairUid) {
     return Join-CatalogueReasons $reasons.ToArray()
 }
 
-# P9-24 review: the railings the barandas stair came with (blocked when it came with none: nothing to delete).
+# P9-24 review: the railings the barandas stair came with (blocked when it came with none: nothing to delete). Returned as
+# one array: assign it (`$railings = Get-CatalogueStairRailings`), do not wrap the call in @(), which would nest it.
 function Get-CatalogueStairRailings {
     $null = Created 'h-stair'
     if (!$picked.ContainsKey('h_stair_railings')) { throw 'falta la lista de barandas de la escalera propia (paso h-stair)' }
@@ -2519,7 +2520,7 @@ function Get-CatalogueStairRailings {
 function Get-CatalogueStairRailingSteps {
     $steps = [Collections.Generic.List[hashtable]]::new()
     $steps.Add(@{ Key = 'm-stair-railings-dry'; Es = 'Borrar en simulacro las barandas que trajo la escalera de barandas'; Command = 'element.delete'; Expect = @{ Status = 'succeeded' }
-        Build = { [ordered]@{ element_uids = @(Get-CatalogueStairRailings); dry_run = $true } }
+        Build = { $railings = Get-CatalogueStairRailings; [ordered]@{ element_uids = @($railings); dry_run = $true } }
         Check = {
             param($r)
             $delete = Get-CataloguePath $r 'readback.delete'
@@ -2538,7 +2539,8 @@ function Get-CatalogueStairRailingSteps {
         Check = {
             param($r)
             $deleted = Get-CatalogueList $r 'deleted'
-            Join-CatalogueReasons @(foreach ($railing in @(Get-CatalogueStairRailings)) { Test-CatalogueContains 'deleted incluye la baranda de la escalera' $railing $deleted })
+            $railings = Get-CatalogueStairRailings
+            Join-CatalogueReasons @(foreach ($railing in $railings) { Test-CatalogueContains 'deleted incluye la baranda de la escalera' $railing $deleted })
         } })
     $steps.Add(@{ Key = 'm-on-stair'; Es = 'Barandas colocadas sobre la escalera sin barandas (Colocar en anfitrión), del tipo de baranda elegido'; Command = 'railing.create_on_host'; Expect = @{ Status = 'succeeded' }
         Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
