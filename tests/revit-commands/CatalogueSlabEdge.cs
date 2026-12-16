@@ -481,6 +481,12 @@ static class CatalogueSlabEdgeChecks
             "the slab edge executor finds slab edges and their types by category and reads the hosts among every floor of the document");
         Check(text.Contains("is Ellipse", StringComparison.Ordinal) && text.Contains(".RadiusX", StringComparison.Ordinal) && text.Contains(".RadiusY", StringComparison.Ordinal) && text.Contains(".XDirection", StringComparison.Ordinal),
             "the slab edge executor gives an elliptical sketch edge its centre, radii and axis, so its extremes count (P9-28)");
+        var contracts = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Slab edges (`RevitCommandCatalogue.SlabEdges`", StringComparison.Ordinal)) ?? "";
+        var playbook = root is null ? "" : File.ReadAllText(Path.Combine(root, "docs", "revit-playbook.md"));
+        var slabEdges = playbook.IndexOf("- **Slab edges**", StringComparison.Ordinal);
+        var paragraph = slabEdges < 0 ? "" : playbook[slabEdges..(playbook.IndexOf("\n- **", slabEdges + 1, StringComparison.Ordinal) is var next and > 0 ? next : playbook.Length)];
+        Check(new[] { contracts, paragraph }.All(doc => doc.Contains("arc extremes", StringComparison.Ordinal) && doc.Contains("1 mm box tolerance", StringComparison.Ordinal) && doc.Contains("separate outline", StringComparison.Ordinal)),
+            "the slab edge paragraphs of module-contracts.md and revit-playbook.md name arc extremes, the 1 mm box tolerance and separate outlines (P9-28)", "contracts " + contracts.Length + " chars, playbook " + paragraph.Length + " chars");
     }
 
     static void Json()

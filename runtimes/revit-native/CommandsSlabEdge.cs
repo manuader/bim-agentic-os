@@ -12,8 +12,11 @@ namespace Bim.Revit;
 public sealed record SlabEdgeTypeCandidate(string UniqueId, string Name, string Family, bool IsSlabEdge, string Kind);
 // One edge of the floor's sketch boundary, in sketch order: its plan ends, or Straight false for an arc or spline. Loop:
 // which closed loop of the sketch it belongs to (0 for the first loop Revit lists, which need not be the outer one).
-// Through: plan points along a curved edge between its ends (its tessellation), so its extent shows; null for a line.
-// Centre and Radius: a circular arc's plan centre and radius in millimetres (P9-25), null for any other curve.
+// Through: plan points along a curved edge (its tessellation, ends included, then its parameter midpoint), so its extent
+// and the side of its chord it bulges to show; null for a line.
+// Centre and Radius: a circular arc's plan centre and radius in millimetres (P9-25); for an elliptical edge (P9-28) Radius
+// is its radius along Axis (a plan direction, any length; null means +x) and RadiusAcross its radius across it (null:
+// equal to Radius, a circle). All null for a line, a spline or any other curve.
 public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoint End, int Loop = 0, IReadOnlyList<PlanPoint>? Through = null, PlanPoint? Centre = null, double? Radius = null, double? RadiusAcross = null, PlanPoint? Axis = null);
 // One straight edge of a top face of the floor as Revit's geometry gives it, ends in model millimetres. Key: the
 // executor's handle on the edge's Reference.
@@ -109,10 +112,10 @@ public static class CommandRulesSlabEdge
     }
 
     // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends, the
-    // points along its curved edges and a circular arc's extremes) lies inside no other loop's box, within the 1 mm plan
-    // tolerance; the other loops (holes, or an island in an L's notch) are not numbered. Null when there is not exactly
-    // one such loop (two separate outlines, or two loops whose boxes differ by no more than rounding); outlines: how
-    // many such loops there are.
+    // points along its curved edges and a circular or elliptical arc's extremes) lies inside no other loop's box, within
+    // the 1 mm plan tolerance; the other loops (holes, or an island in an L's notch) are not numbered. Null when there is
+    // not exactly one such loop (two separate outlines, or two loops whose boxes differ by no more than rounding);
+    // outlines: how many such loops there are.
     public static IReadOnlyList<SlabEdgeSketchCurve>? Outer(IReadOnlyList<SlabEdgeSketchCurve> sketch, out int outlines)
     {
         var loops = sketch.GroupBy(curve => curve.Loop).Select(group => group.ToArray()).ToArray();
@@ -130,13 +133,25 @@ public static class CommandRulesSlabEdge
         return outermost.Length == 1 ? loops[outermost[0]] : null;
     }
 
-    // The points of a circular arc furthest along +x, -x, +y and -y (P9-25: a tessellation can miss the apex): each axis
-    // point of its circle that lies on the arc's side of its chord, that side shown by the point along it furthest from
-    // the chord. None without a centre and radius, or with no point along it off the chord; all four for a closed arc.
+    // The points of a circular or elliptical arc furthest along +x, -x, +y and -y (P9-25, P9-28: a tessellation can miss
+    // the apex, and an ellipse's apex need not be at its parameter midpoint): each such point of its whole circle or
+    // ellipse that lies on the arc's side of its chord, that side shown by the point along it furthest from the chord.
+    // On the ellipse centre + a cos t u + b sin t v (u the axis, v across it) x is furthest at t = atan2(b vx, a ux) and
+    // t + pi, y at t = atan2(b vy, a uy) and t + pi. None without a centre and radius, or with no point along it off the
+    // chord; all four for a closed arc.
     static IEnumerable<PlanPoint> Extremes(SlabEdgeSketchCurve curve)
     {
-        if (curve.Straight || curve.Centre is not { } centre || curve.Radius is not { } radius || !(radius > 0)) return Array.Empty<PlanPoint>();
-        var axis = new[] { new PlanPoint(centre.X + radius, centre.Y), new PlanPoint(centre.X - radius, centre.Y), new PlanPoint(centre.X, centre.Y + radius), new PlanPoint(centre.X, centre.Y - radius) };
+        if (curve.Straight || curve.Centre is not { } centre || curve.Radius is not { } a || !(a > 0)) return Array.Empty<PlanPoint>();
+        var b = curve.RadiusAcross ?? a;
+        var direction = curve.Axis ?? new PlanPoint(1, 0);
+        var length = Math.Sqrt(direction.X * direction.X + direction.Y * direction.Y);
+        if (!(b > 0) || !(length > 1e-9)) return Array.Empty<PlanPoint>();
+        var (ux, uy) = (direction.X / length, direction.Y / length);
+        var (vx, vy) = (-uy, ux);
+        PlanPoint At(double t) => new(centre.X + a * Math.Cos(t) * ux + b * Math.Sin(t) * vx, centre.Y + a * Math.Cos(t) * uy + b * Math.Sin(t) * vy);
+        var tx = Math.Atan2(b * vx, a * ux);
+        var ty = Math.Atan2(b * vy, a * uy);
+        var axis = new[] { At(tx), At(tx + Math.PI), At(ty), At(ty + Math.PI) };
         var chord = Math.Sqrt((curve.End.X - curve.Start.X) * (curve.End.X - curve.Start.X) + (curve.End.Y - curve.Start.Y) * (curve.End.Y - curve.Start.Y));
         if (chord <= PlanToleranceMm) return axis;
         // Signed distance from the chord's line, positive on its left.
