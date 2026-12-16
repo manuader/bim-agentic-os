@@ -2389,7 +2389,8 @@ function Get-CatalogueArraySteps {
 # a stair of its own from (158000,0) to (158000,6500) between the low and high levels, whose own railings the destructive
 # group deletes before railing.create_on_host (Revit's Place on Host) places railings on it, each read back on the stair
 # and of the type asked, and Place on Host again is refused host_has_railings. Refused by the add-in: the floor of the
-# group asked on another level (host_level_mismatch) and as a stair host (host_not_stair_or_ramp). ---
+# group asked on another level (host_level_mismatch) and as a stair host (host_not_stair_or_ramp). P9-27: the dry run of
+# the delete of the stair's own railings must name neither the stair nor any other element the run made as a dependent. ---
 $script:CatalogueRailingX = 150000
 $script:CatalogueRailingToleranceMm = 0.5
 $script:CatalogueRailingDiagonal = 707.10678118654752
@@ -2515,6 +2516,13 @@ function Get-CatalogueStairRailings {
     return , $railings
 }
 
+# P9-27: the elements the stair railings' delete must never take with it: the stair, and every element any earlier step of
+# this run reported created (its responses), except the railings being deleted. Compared case-insensitively (-contains).
+function Get-CatalogueGuardedElements([string]$StairUid, [string[]]$Targets, $Responses) {
+    $made = @(foreach ($response in @($Responses)) { Get-CatalogueList $response 'created' | ForEach-Object { $_ } | ForEach-Object { [string]$_ } })
+    return , @(@($StairUid) + $made | Where-Object { $_ -and $Targets -notcontains $_ } | Select-Object -Unique)
+}
+
 # P9-24 review, at the end of the destructive group: the barandas stair's own railings deleted (dry run, then confirmed),
 # Place on Host on the bare stair, then again on the stair that now has railings (host_has_railings).
 function Get-CatalogueStairRailingSteps {
@@ -2524,9 +2532,15 @@ function Get-CatalogueStairRailingSteps {
         Check = {
             param($r)
             $delete = Get-CataloguePath $r 'readback.delete'
+            # P9-27: Revit would also delete these: never the stair, nor any other element this run made (only the stair's own
+            # railings, the targets, may go).
+            $dependents = @(Get-CatalogueList $delete 'dependents' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+            $guarded = Get-CatalogueGuardedElements (Created 'h-stair') (Get-CatalogueStairRailings) $responses.Values
+            $hit = @($dependents | Where-Object { $guarded -contains $_ })
             $reason = Join-CatalogueReasons @(
                 (Test-CatalogueSame 'simulacro' $true (Get-CatalogueMember $delete 'dry_run')),
-                (Test-CatalogueCondition 'deleted vacío en simulacro' 0 (Get-CatalogueList $r 'deleted').Count ((Get-CatalogueList $r 'deleted').Count -eq 0)))
+                (Test-CatalogueCondition 'deleted vacío en simulacro' 0 (Get-CatalogueList $r 'deleted').Count ((Get-CatalogueList $r 'deleted').Count -eq 0)),
+                (Test-CatalogueCondition 'dependientes sin la escalera ni otro elemento del catálogo' 'ninguno de ellos' $hit ($hit.Count -eq 0)))
             if ($null -eq $reason) { $picked['h_stair_railing_dependents'] = @(Get-CatalogueList $delete 'dependents' | ForEach-Object { $_ } | ForEach-Object { [string]$_ }) }
             $reason
         } })

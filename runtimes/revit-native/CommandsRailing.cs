@@ -5,7 +5,7 @@ using System.Text.Json;
 namespace Bim.Revit;
 
 // railing.create (P9-20) and its P9-24 follow-ups (the host floor's level, the flipped side, railing.create_on_host on a
-// stair or ramp): the type choice, the host checks, the path readback comparison and the readback JSON, in millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorRailing.cs reads
+// stair or ramp) and P9-27 ones (the placement position, the top rails and handrails Place on Host returns): the type choice, the host checks, the path readback comparison and the readback JSON, in millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorRailing.cs reads
 // the Revit facts (the railing types, the host element, the created railing and its path).
 
 // An element type a type reference may name. IsRailing: a RailingType; Kind: what any other type is, for the refusal.
@@ -18,7 +18,11 @@ public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoin
 // Flipped: Revit's Railing.Flipped, read along the path as Revit gives it back (P9-24).
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
 // A railing Place on Host made (P9-24): its type, host and Flipped as read, and how many curves its path has.
-public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves);
+// Position (P9-27): its placement position as read ("treads", "stringer" or Revit's own name), null when Revit gives none to read.
+public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves, string? Position = null);
+// P9-27: one id Place on Host returned. Id: its UniqueId (or the ElementId when Revit gives no element); Kind: "railing",
+// "top_rail", "handrail" or what any other element is (its Revit class).
+public sealed record ReturnedElement(string Id, string Kind);
 // A railing the host had before Place on Host, by UniqueId, and as read after the write (Now: null when it no longer exists).
 public sealed record ExistingRailing(string UniqueId, ObservedHostedRailing? Now);
 
@@ -85,6 +89,25 @@ public static class CommandRulesRailing
             throw new RevitCommandException(RevitRailingCodes.HostHasRailings, "args.host_uid", "the stair or ramp " + uniqueId + " already has " + railings.Count.ToString(CultureInfo.InvariantCulture)
                 + " railing(s) (" + string.Join(", ", railings) + "); delete them first (element.delete) to place railings of another type on it");
     }
+
+    // P9-27 kinds of the ids Place on Host returns that are kept: railings, and the top rails and handrails Revit makes with them.
+    public const string RailingKind = "railing";
+    public const string TopRailKind = "top_rail";
+    public const string HandRailKind = "handrail";
+
+    // P9-27: the ids Place on Host returned, split into railings and rails (top rails, handrails); any other element is
+    // transaction_failed (rolled back).
+    public static (IReadOnlyList<string> Railings, IReadOnlyList<ReturnedElement> Rails) SplitReturned(IReadOnlyList<ReturnedElement> returned)
+    {
+        var others = returned.Where(item => item.Kind is not (RailingKind or TopRailKind or HandRailKind)).Select(item => item.Id + " (" + item.Kind + ")").ToArray();
+        if (others.Length > 0)
+            throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.host_uid", "Place on Host returned elements that are not railings, top rails or handrails: " + string.Join(", ", others));
+        return (returned.Where(item => item.Kind == RailingKind).Select(item => item.Id).ToArray(), returned.Where(item => item.Kind != RailingKind).ToArray());
+    }
+
+    // P9-27: the BuiltInParameter names the placement position of a railing on a stair or ramp is looked for under (the
+    // add-in parses each with Enum.TryParse, so a name Revit 2025 does not have is skipped, not a compile error).
+    public static readonly IReadOnlyList<string> PositionParameterNames = new[] { "STAIRS_RAILING_PLACEMENT_POSITION" };
 
     // Revit refused Place on Host on the stair or ramp, or made no railing (nothing is kept).
     public static RevitCommandException OnHostRefused(string uniqueId, string message) =>
@@ -265,10 +288,11 @@ public static class CommandReadbackRailing
         return null;
     }
 
-    // P9-24 Place on Host: at least one railing, each hosted by the stair or ramp asked and of the type asked.
+    // P9-24 Place on Host: at least one railing, each hosted by the stair or ramp asked and of the type asked, and (P9-27)
+    // placed at the position asked when Revit gives its position to read.
     // existing: the railings the host had before (none when the host-bare check held), re-read: each must still exist on the
     // same host and none may be reported as new.
-    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing)
+    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing, string position = RevitRailingRules.Treads)
     {
         if (created.Count == 0) return "Revit made no railing on " + hostUid;
         foreach (var railing in created)
@@ -277,6 +301,8 @@ public static class CommandReadbackRailing
             if (!string.Equals(railing.HostUid, hostUid, StringComparison.OrdinalIgnoreCase)) return "railing " + railing.UniqueId + " is hosted by " + railing.HostUid + ", expected " + hostUid;
             if (!string.Equals(railing.TypeUid, typeUid, StringComparison.OrdinalIgnoreCase)) return "railing " + railing.UniqueId + " is of type " + (railing.TypeUid ?? "unreadable") + ", expected " + typeUid;
             if (existing.Any(before => string.Equals(before.UniqueId, railing.UniqueId, StringComparison.OrdinalIgnoreCase))) return "railing " + railing.UniqueId + " was already on the host before Place on Host";
+            // P9-27: the position asked, where Revit gives one to read (null is reported, not compared).
+            if (railing.Position is { } placed && !string.Equals(placed, position, StringComparison.Ordinal)) return "railing " + railing.UniqueId + " is placed on the " + placed + ", expected the " + position;
         }
         foreach (var before in existing)
         {
@@ -286,8 +312,9 @@ public static class CommandReadbackRailing
         return null;
     }
 
-    // Readback JSON of Place on Host: every new railing as read, and the railings the host already had (untouched).
-    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing)
+    // Readback JSON of Place on Host: every new railing as read, the railings the host already had (untouched) and (P9-27)
+    // the top rails and handrails returned with the new railings.
+    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing, IReadOnlyList<ReturnedElement>? rails = null)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))
@@ -303,11 +330,22 @@ public static class CommandReadbackRailing
                 if (railing.Flipped is { } flipped) writer.WriteBoolean("flipped", flipped);
                 else writer.WriteNull("flipped");
                 writer.WriteNumber("path_curves", railing.PathCurves);
+                Text(writer, "position", railing.Position);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
             writer.WriteStartArray("existing_railing_unique_ids");
             foreach (var uid in existing) writer.WriteStringValue(uid);
+            writer.WriteEndArray();
+            // P9-27: the top rails and handrails Place on Host returned with the railings.
+            writer.WriteStartArray("rails");
+            foreach (var rail in rails ?? Array.Empty<ReturnedElement>())
+            {
+                writer.WriteStartObject();
+                writer.WriteString("unique_id", rail.Id);
+                writer.WriteString("kind", rail.Kind);
+                writer.WriteEndObject();
+            }
             writer.WriteEndArray();
             writer.WriteEndObject();
         }

@@ -3,7 +3,7 @@ using Bim.Revit;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 // railing.create (P9-20) and its P9-24 follow-ups (path_not_continuous, the flipped side, the host floor's level and
-// railing.create_on_host on a stair or ramp) contract oracle: one sketched railing of a railing type along an open or closed path of lines
+// railing.create_on_host on a stair or ramp, P9-27 its position and the rails it returns) contract oracle: one sketched railing of a railing type along an open or closed path of lines
 // and arcs in plan on a level, with a base offset and an optional host floor. Covers the catalogue entry, the schema, the
 // typed binder (continuity with its 0.5 mm snap, closed paths, self-intersection, short segments, arcs, bounds), the
 // guarded client path (fake transport), command.batch steps, the railing category of query.family_symbols, and the
@@ -107,6 +107,8 @@ static class CatalogueRailingChecks
         Sides();
         HostLevels();
         OnHosts();
+        Positions();
+        Rails();
         NativeSource();
         Census();
     }
@@ -147,12 +149,13 @@ static class CatalogueRailingChecks
             && !RevitRailingCodes.All.Contains(RevitCommandCodes.PathNotContinuous), "a path with a gap has its own client-side code path_not_continuous (P9-24)");
         var root = RevitCommandPolicy.RepositoryRoot(AppContext.BaseDirectory);
         var contracts = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Railings (`RevitCommandCatalogue.Railings`", StringComparison.Ordinal)) ?? "";
-        var undocumented = new[] { "`path_not_continuous`", "`railing.create_on_host", "`host_level_mismatch`", "`host_not_stair_or_ramp`", "`railing_host_refused`", "`host_has_railings`", "`flipped`", "`path_reversed`" }.Where(text => !contracts.Contains(text, StringComparison.Ordinal)).ToArray();
+        var undocumented = new[] { "`path_not_continuous`", "`railing.create_on_host", "`host_level_mismatch`", "`host_not_stair_or_ramp`", "`railing_host_refused`", "`host_has_railings`", "`flipped`", "`path_reversed`",
+            "`position`", "`stringer`", "`rails`", "`top_rail`", "`handrail`", "`RailingPlacementPosition.Stringer`" }.Where(text => !contracts.Contains(text, StringComparison.Ordinal)).ToArray();
         var clientCodes = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Client codes: ", StringComparison.Ordinal)) ?? "";
         Check(clientCodes.Contains("`path_not_continuous`", StringComparison.Ordinal), "the general client code list of module-contracts.md names path_not_continuous");
         // The gap is recognised by Connect's own detail, not by any args_invalid (P9-24 review).
         Check(RevitRoofExtrusionRules.GapDetail == "each segment must start where the previous one ends (within 0.5 mm), in order", "Connect names its gap refusal with a detail of its own");
-        Check(contracts.Length > 0 && undocumented.Length == 0, "the railing paragraph of module-contracts.md documents the P9-24 codes, railing.create_on_host and the flipped side", string.Join(",", undocumented));
+        Check(contracts.Length > 0 && undocumented.Length == 0, "the railing paragraph of module-contracts.md documents the P9-24 codes, railing.create_on_host, the flipped side and the P9-27 position and rails", string.Join(",", undocumented));
         Check(RevitRailingRules.Command == Command && RevitRailingRules.MinSegments == 1 && RevitRailingRules.MaxSegments == 100 && RevitRailingRules.ConnectToleranceMm == 0.5 && RevitRailingRules.MinSegmentMm == 1.2 && RevitRailingRules.ToleranceMm == 0.5,
             "the railing bounds: 1 to 100 segments, joined within 0.5 mm, each at least 1.2 mm, read back within 0.5 mm");
     }
@@ -559,6 +562,68 @@ static class CatalogueRailingChecks
     }
     static void RejectsOnHost(string name, JsonObject args, string code, string field, string detail = "") => Refuses(name, () => Parse(OnHost, args), code, field, detail);
 
+    // P9-27: railing.create_on_host takes a position, treads (the default) or stringer, read back where Revit gives it.
+    static void Positions()
+    {
+        var onHost = RevitCommandCatalogue.Find(OnHost);
+        Check(onHost is not null && onHost.ArgsSchemaJson.Contains("\"position\":{\"type\":\"string\",\"enum\":[\"treads\",\"stringer\"]", StringComparison.Ordinal) && onHost.Description.Contains("stringer", StringComparison.Ordinal)
+            && RevitRailingRules.Treads == "treads" && RevitRailingRules.Stringer == "stringer" && RevitRailingRules.Positions.SequenceEqual(new[] { "treads", "stringer" }),
+            "railing.create_on_host takes position, treads or stringer, and says so (P9-27)", onHost?.ArgsSchemaJson ?? "missing");
+        Check(Accepts2("position stringer", With(OnHostRequest(), "position", "stringer")) is { Position: "stringer" }, "position stringer binds as sent");
+        Check(Accepts2("position treads", With(OnHostRequest(), "position", "treads")) is { Position: "treads" } && Accepts2("no position", OnHostRequest()) is { Position: "treads" },
+            "position treads binds as sent and an omitted position as treads");
+        RejectsOnHost("a position that is neither", With(OnHostRequest(), "position", "riser"), RevitCommandCodes.ArgsInvalid, "args.position");
+        RejectsOnHost("a position that is not a string", With(OnHostRequest(), "position", 1), RevitCommandCodes.ArgsInvalid, "args.position");
+
+        string? Read(IReadOnlyList<ObservedHostedRailing> created, string position) { try { return CommandReadbackRailing.OnHost(StairUid, TypeUid, created, Array.Empty<ExistingRailing>(), position); } catch (Exception error) { return "throws " + error.GetType().Name + ": " + error.Message; } }
+        Matches("railings read on the stringer when asked on the stringer match", Read(new[] { Hosted() with { Position = "stringer" }, Hosted(OtherRailingUid) with { Position = "stringer" } }, "stringer"));
+        Matches("railings read on the treads when asked on the treads match", Read(new[] { Hosted() with { Position = "treads" } }, "treads"));
+        Differs("a railing read on the treads when asked on the stringer is a mismatch", Read(new[] { Hosted() with { Position = "stringer" }, Hosted(OtherRailingUid) with { Position = "treads" } }, "stringer"),
+            "railing " + OtherRailingUid + " is placed on the treads, expected the stringer");
+        Differs("a railing read on the stringer when asked on the treads is a mismatch", Read(new[] { Hosted() with { Position = "stringer" } }, "treads"), "railing " + RailingUid + " is placed on the stringer, expected the treads");
+        Matches("a position Revit gives no value for is reported null, not a mismatch", Read(new[] { Hosted() with { Position = null } }, "stringer"));
+        Matches("the default position asked is the treads", Safe("OnHost default", () => CommandReadbackRailing.OnHost(StairUid, TypeUid, new[] { Hosted() with { Position = "treads" } }, Array.Empty<ExistingRailing>())));
+        JsonNode? json = null;
+        try { json = JsonNode.Parse(CommandReadbackRailing.OnHostJson(new[] { Hosted() with { Position = "stringer" }, Hosted(OtherRailingUid) }, Array.Empty<string>())); }
+        catch (Exception error) { Check(false, "OnHostJson throws", error.GetType().Name + ": " + error.Message); }
+        var railings = json?["railings"]?.AsArray();
+        Check(railings is { Count: 2 } && (string?)railings[0]!["position"] == "stringer" && railings[1]!.AsObject().ContainsKey("position") && railings[1]!["position"] is null,
+            "readback JSON of Place on Host reports each railing's position as read, null when unreadable", json?.ToJsonString() ?? "");
+    }
+
+    const string TopRailUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0006b001";
+    const string HandRailUid = "60f91daf-3dd7-4283-a86d-24137b73f3da-0006b002";
+
+    // P9-27: the ids Place on Host returns that are top rails or handrails are reported with the railings, not refused;
+    // any other element still rolls the write back.
+    static void Rails()
+    {
+        (IReadOnlyList<string> Railings, IReadOnlyList<ReturnedElement> Rails)? Split(params ReturnedElement[] returned)
+        {
+            try { return CommandRulesRailing.SplitReturned(returned); }
+            catch (Exception error) { Check(false, "SplitReturned throws", error.GetType().Name + ": " + error.Message); return null; }
+        }
+        Check(CommandRulesRailing.RailingKind == "railing" && CommandRulesRailing.TopRailKind == "top_rail" && CommandRulesRailing.HandRailKind == "handrail", "the kinds of the ids Place on Host returns");
+        var split = Split(new ReturnedElement(RailingUid, "railing"), new ReturnedElement(TopRailUid, "top_rail"), new ReturnedElement(OtherRailingUid, "railing"), new ReturnedElement(HandRailUid, "handrail"));
+        Check(split is { } parts && parts.Railings.SequenceEqual(new[] { RailingUid, OtherRailingUid }) && parts.Rails.SequenceEqual(new[] { new ReturnedElement(TopRailUid, "top_rail"), new ReturnedElement(HandRailUid, "handrail") }),
+            "railings, a top rail and a handrail returned: the railings are the railings, the top rail and handrail are reported as rails, in the order returned");
+        Check(Split(new ReturnedElement(RailingUid, "railing")) is { } only && only.Rails.Count == 0 && only.Railings.Count == 1, "railings alone: no rails");
+        Refuses("a floor among the ids returned rolls back", () => CommandRulesRailing.SplitReturned(new[] { new ReturnedElement(RailingUid, "railing"), new ReturnedElement(TopRailUid, "top_rail"), new ReturnedElement(FloorUid, "Floor") }),
+            RevitCommandCodes.TransactionFailed, "args.host_uid", "Place on Host returned elements that are not railings, top rails or handrails: " + FloorUid + " (Floor)");
+        Refuses("an id Revit gives no element for rolls back", () => CommandRulesRailing.SplitReturned(new[] { new ReturnedElement(RailingUid, "railing"), new ReturnedElement("123456", "missing") }),
+            RevitCommandCodes.TransactionFailed, "args.host_uid", "123456 (missing)");
+        JsonNode? json = null;
+        try { json = JsonNode.Parse(CommandReadbackRailing.OnHostJson(new[] { Hosted() }, Array.Empty<string>(), new[] { new ReturnedElement(TopRailUid, "top_rail"), new ReturnedElement(HandRailUid, "handrail") })); }
+        catch (Exception error) { Check(false, "OnHostJson throws", error.GetType().Name + ": " + error.Message); }
+        var rails = json?["rails"]?.AsArray();
+        Check(rails is { Count: 2 } && (string?)rails[0]!["unique_id"] == TopRailUid && (string?)rails[0]!["kind"] == "top_rail" && (string?)rails[1]!["unique_id"] == HandRailUid && (string?)rails[1]!["kind"] == "handrail"
+            && json?["railings"]?.AsArray().Count == 1, "readback JSON of Place on Host reports the top rails and handrails returned under rails, apart from the railings", json?.ToJsonString() ?? "");
+        JsonNode? none = null;
+        try { none = JsonNode.Parse(CommandReadbackRailing.OnHostJson(new[] { Hosted() }, Array.Empty<string>())); }
+        catch (Exception error) { Check(false, "OnHostJson throws", error.GetType().Name + ": " + error.Message); }
+        Check(none?["rails"] is JsonArray { Count: 0 }, "no rails returned: rails is an empty list", none?.ToJsonString() ?? "");
+    }
+
     // No Revit runs here: the add-in source is checked for the calls this contract describes.
     static void NativeSource()
     {
@@ -572,10 +637,15 @@ static class CatalogueRailingChecks
             "the railing executor creates a sketched railing of a type found by category, hosts it, sets its base offset and reads it back", path ?? "source not found");
         Check(text.Contains("CommandRulesRailing.CheckHostLevel(", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.FlipNeeded(", StringComparison.Ordinal) && text.Contains(".Flip()", StringComparison.Ordinal)
             && text.Contains(".Flipped", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.Reversed(", StringComparison.Ordinal)
-            && text.Contains("Railing.Create(d, stairOrRamp.Id, railingType.Id, RailingPlacementPosition.Treads)", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.CheckStairOrRamp(", StringComparison.Ordinal)
+            && text.Contains("Railing.Create(d, stairOrRamp.Id, railingType.Id, placement)", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.CheckStairOrRamp(", StringComparison.Ordinal)
             && text.Contains("CommandRulesRailing.OnHostRefused(", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.CheckHostBare(", StringComparison.Ordinal) && text.Contains("GetAssociatedRailings()", StringComparison.Ordinal)
-            && text.Contains("new ExistingRailing(", StringComparison.Ordinal) && text.Contains("that are not railings", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHost(", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHostJson(", StringComparison.Ordinal),
+            && text.Contains("new ExistingRailing(", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.SplitReturned(", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHost(", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHostJson(", StringComparison.Ordinal),
             "the railing executor checks the host floor's level, keeps the side asked for (Flip), and places railings on a stair or ramp with Place on Host, read back (P9-24)", path ?? "source not found");
+        Check(text.Contains("RailingPlacementPosition.Stringer", StringComparison.Ordinal) && text.Contains("RailingPlacementPosition.Treads", StringComparison.Ordinal) && text.Contains("RevitRailingRules.Stringer", StringComparison.Ordinal)
+            && text.Contains("CommandRulesRailing.PositionParameterNames", StringComparison.Ordinal) && text.Contains("Enum.TryParse<BuiltInParameter>(", StringComparison.Ordinal)
+            && text.Contains("CommandRulesRailing.SplitReturned(", StringComparison.Ordinal) && text.Contains("TopRail => CommandRulesRailing.TopRailKind", StringComparison.Ordinal) && text.Contains("HandRail => CommandRulesRailing.HandRailKind", StringComparison.Ordinal)
+            && text.Contains("args.Position", StringComparison.Ordinal) && !text.Contains("\"that are not railings: \"", StringComparison.Ordinal),
+            "the railing executor places on the treads or the stringer as asked, reads the position back, and splits the ids Place on Host returns into railings and top rails or handrails (P9-27)", path ?? "source not found");
         var dispatch = root is null ? "" : File.ReadAllText(Path.Combine(root, "runtimes", "revit-native", "CommandsExecutor.cs"));
         Check(dispatch.Contains("RailingCreateArgs railing => RailingWrite(d, railing)", StringComparison.Ordinal) && dispatch.Contains("RailingOnHostArgs onHost => RailingOnHostWrite(d, onHost)", StringComparison.Ordinal) && dispatch.Contains("FamilySymbolQueryArgs { Category: RevitFamilyRules.Railing } => QueryRailingTypes(d)", StringComparison.Ordinal),
             "the add-in dispatches railing.create and the railing types query");

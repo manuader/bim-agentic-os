@@ -26,12 +26,17 @@ public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2
 // Flipped (P9-24): the side of the path asked, as Revit's Flipped read along the path in the order sent; false when not sent.
 public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid, bool Flipped = false) : RevitCommandArgs;
 // railing.create_on_host (P9-24): Revit's Place on Host. Host: the UniqueId of a stair or ramp, as sent; Type: a railing type reference.
-public sealed record RailingOnHostArgs(string Host, string Type) : RevitCommandArgs;
+// Position (P9-27): Revit's placement position, RevitRailingRules.Treads (the default when not sent) or Stringer.
+public sealed record RailingOnHostArgs(string Host, string Type, string Position = RevitRailingRules.Treads) : RevitCommandArgs;
 
 public static class RevitRailingRules
 {
     public const string Command = "railing.create";
     public const string OnHostCommand = "railing.create_on_host";
+    // P9-27: railing.create_on_host's position, Revit's RailingPlacementPosition by name.
+    public const string Treads = "treads";
+    public const string Stringer = "stringer";
+    public static IReadOnlyList<string> Positions { get; } = new[] { Treads, Stringer };
     public const int MinSegments = 1;
     public const int MaxSegments = 100;
     // A segment must start within this distance of the previous end (and a closed path's last end within it of the first
@@ -138,7 +143,7 @@ public static partial class RevitCommandCatalogue
             Reference("Base level: name or UniqueId from revit_query_levels"), Reference("Railing type: Family: Type, type name or UniqueId from revit_query_family_symbols with category railing"),
             Count(RevitRailingRules.MinSegments), Count(RevitRailingRules.MaxSegments), line, arcThrough, arcCenter,
             UniqueIdSchema.Replace("Revit element UniqueId, as returned by a query", "Optional host: the UniqueId of a floor (from revit_query_elements with category floor) the railing is placed on; omit for a railing on its level", StringComparison.Ordinal));
-        var onHostSchema = Fill("""{"type":"object","properties":{"host_uid":@0@,"type":@1@},"required":["host_uid","type"],"additionalProperties":false}""",
+        var onHostSchema = Fill("""{"type":"object","properties":{"host_uid":@0@,"type":@1@,"position":{"type":"string","enum":["treads","stringer"],"description":"Where on the stair or ramp the railings go (Revit's placement position): treads or stringer; omit for treads"}},"required":["host_uid","type"],"additionalProperties":false}""",
             UniqueIdSchema.Replace("Revit element UniqueId, as returned by a query", "The stair or ramp to place the railings on: its UniqueId (from revit_query_elements)", StringComparison.Ordinal),
             Reference("Railing type: Family: Type, type name or UniqueId from revit_query_family_symbols with category railing"));
         return new[]
@@ -149,8 +154,8 @@ public static partial class RevitCommandCatalogue
                 + "A type that is not a railing type, a host that is not a floor or a host floor on another level is refused. The level, the type, the path (every curve within 0.5 mm), the base offset, the host and the side (flipped, read along the path as sent, even when Revit gives the path back reversed) are read back. Railings Revit made with a stair are left as they are. Allowed only on enabled test copies.",
                 schema, BindRailing),
             new RevitCommandSpec(RevitRailingRules.OnHostCommand, true,
-                "Place railings of a railing type on an existing stair or ramp (Revit's Railing: Place on Host, on the treads), on every side Revit chooses. "
-                + "A host that is not a stair or ramp, a host that already has railings (delete them first) or a type that is not a railing type is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host and type. Allowed only on enabled test copies.",
+                "Place railings of a railing type on an existing stair or ramp (Revit's Railing: Place on Host), on the treads (the default) or the stringer (position), on every side Revit chooses. "
+                + "A host that is not a stair or ramp, a host that already has railings (delete them first) or a type that is not a railing type is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host, type and position (null where Revit gives none to read); the top rails and handrails Revit returns with them are reported. Allowed only on enabled test copies.",
                 onHostSchema, BindRailingOnHost),
         };
     }
@@ -167,7 +172,8 @@ public static partial class RevitCommandCatalogue
         return new RailingCreateArgs(args.GetProperty("level").GetString()!, args.GetProperty("type").GetString()!, path, closed, baseOffset, host, flipped);
     }
 
-    static RevitCommandArgs BindRailingOnHost(JsonElement args) => new RailingOnHostArgs(args.GetProperty("host_uid").GetString()!, args.GetProperty("type").GetString()!);
+    static RevitCommandArgs BindRailingOnHost(JsonElement args) => new RailingOnHostArgs(args.GetProperty("host_uid").GetString()!, args.GetProperty("type").GetString()!,
+        args.TryGetProperty("position", out var position) ? position.GetString()! : RevitRailingRules.Treads);
 
     // A plan point of the path within Revit's 30000 ft limit.
     static (double X, double Y) RailingPoint(JsonElement parent, string name, string field)

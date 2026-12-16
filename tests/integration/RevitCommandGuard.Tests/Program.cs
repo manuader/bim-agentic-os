@@ -314,6 +314,21 @@ try
     var boundRailing = CommandWire.Bind(FixturePath, Uid, null, false, Canonical(Envelope("railing.create", railingArgs.DeepClone()))).Envelope;
     Check(boundRailing.Args is RailingCreateArgs { Closed: true, HostFloorUid: Uid, Path: [RailingPathArc { CounterClockwise: false }, RailingPathLine] } railingBound && railingBound.BaseOffset?.Millimetres == 150 && Admit(boundRailing, Facts()) is null
         && Admit(RevitCommandProtocol.Parse(Envelope("railing.create", railingArgs.DeepClone(), RealPath).ToJsonString()), Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled }, "executor re-binds railing.create on an enabled copy and refuses it on a production document");
+    // P9-27: the executor re-binds the railing side (flipped, P9-24) and Place on Host with its position under the same
+    // copies-only admission; a refused binding is a failed check, not a crash.
+    RevitCommandEnvelope? Rebound(JsonObject envelope) { try { return CommandWire.Bind(FixturePath, Uid, null, false, Canonical(envelope)).Envelope; } catch (RevitCommandException error) { Console.WriteLine("re-binding refused: " + error.Code + " at " + error.Field + " (" + error.Detail + ")"); return null; } }
+    RevitCommandEnvelope? Parsed(JsonObject envelope) { try { return RevitCommandProtocol.Parse(envelope.ToJsonString()); } catch (RevitCommandException) { return null; } }
+    var flippedArgs = new JsonObject { ["level"] = "Level 1", ["type"] = "Railing: 1100mm", ["flipped"] = true, ["path"] = new JsonArray(new JsonObject { ["kind"] = "line", ["start"] = Pair(0, 0), ["end"] = Pair(4000, 0) }) };
+    var boundFlipped = Rebound(Envelope("railing.create", flippedArgs.DeepClone()));
+    Check(boundFlipped is { Args: RailingCreateArgs { Flipped: true, Closed: false, Path: [RailingPathLine] } } && boundRailing.Args is RailingCreateArgs { Flipped: false } && Admit(boundFlipped, Facts()) is null
+        && Parsed(Envelope("railing.create", flippedArgs.DeepClone(), RealPath)) is { } realFlipped && Admit(realFlipped, Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled },
+        "executor re-binds railing.create with flipped (an omitted flipped as false) and refuses it on a production document");
+    var onHostArgs = new JsonObject { ["host_uid"] = WallUid, ["type"] = "Railing: 1100mm", ["position"] = "stringer" };
+    var boundOnHost = Rebound(Envelope("railing.create_on_host", onHostArgs.DeepClone()));
+    var boundOnTreads = Rebound(Envelope("railing.create_on_host", new JsonObject { ["host_uid"] = WallUid, ["type"] = "Railing: 1100mm" }));
+    Check(boundOnHost is { Args: RailingOnHostArgs { Host: WallUid, Type: "Railing: 1100mm", Position: "stringer" }, Spec.Writes: true } && boundOnTreads is { Args: RailingOnHostArgs { Position: "treads" } } && Admit(boundOnHost, Facts()) is null
+        && Parsed(Envelope("railing.create_on_host", onHostArgs.DeepClone(), RealPath)) is { } realOnHost && Admit(realOnHost, Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled },
+        "executor re-binds railing.create_on_host with its position (an omitted one as treads) as a write and refuses it on a production document");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 

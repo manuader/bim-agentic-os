@@ -1082,7 +1082,8 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     var hints=listed?["annotations"];
     Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
     var properties=listed?["inputSchema"]?["properties"]?["args"]?["properties"];
-    Check(properties?["host_uid"]?["type"]?.GetValue<string>()=="string" && properties?["type"]?["type"]?.GetValue<string>()=="string" && properties?.AsObject().Count==2,tool+" takes a host UniqueId and a railing type, nothing else");
+    Check(properties?["host_uid"]?["type"]?.GetValue<string>()=="string" && properties?["type"]?["type"]?.GetValue<string>()=="string" && properties?.AsObject().Count==3
+        && properties?["position"]?["enum"]?.AsArray().Select(value=>value?.GetValue<string>()).SequenceEqual(new[]{"treads","stringer"})==true,tool+" takes a host UniqueId, a railing type and (P9-27) a position treads or stringer, nothing else");
     var flipped=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_railing_create")?["inputSchema"]?["properties"]?["args"]?["properties"]?["flipped"];
     Check(flipped?["type"]?.GetValue<string>()=="boolean","revit_railing_create takes flipped as a boolean");
     var before=forwardedLines.Count;
