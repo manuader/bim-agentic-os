@@ -8,7 +8,9 @@ namespace Bim.Revit;
 // (project coordinates). Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorArray.cs
 // reads the Revit facts (with the move/copy readers in CommandsExecutorTransform.cs) and calls the Revit API. Locations
 // are the move/copy TransformLocation (CommandsTransform.cs); radial copies are turned with the element.rotate rules
-// (CommandsRotateMirror.cs). Every copy is compared within 0.5 mm (RevitArrayRules.ToleranceMm).
+// (CommandsRotateMirror.cs). Every copy is compared within 0.5 mm (RevitArrayRules.ToleranceMm). P9-23: before the write,
+// the active view (CheckView: type, direction, perspective; first, in CheckPlan), the new elements with the inserts copied with each target (CheckPlanned), the farthest
+// point of an arc or curve in a radial array (Reach) and face-hosted targets alone (CheckTargets).
 
 // Count members in all; Vector: the linear step [dx, dy, dz] mm, or Turn: the radial step (centre and angle per member).
 // Exactly one of Vector and Turn is set.
@@ -26,8 +28,114 @@ public sealed record ArrayMemberFacts(string UniqueId, IReadOnlyList<string> Ele
 // it reports, the member holding the originals and the copied members.
 public sealed record ArrayGroupFacts(string? ArrayUid, int? NumMembers, IReadOnlyList<ArrayMemberFacts> Originals, IReadOnlyList<ArrayMemberFacts> Copied);
 
+// P9-23: a horizontal arc location curve in plan: its centre, radius and a point between its ends (which of the two arcs
+// of the circle it is), in millimetres.
+public sealed record ArrayArc(double CenterX, double CenterY, double RadiusMm, double[] Mid);
+// P9-23: a target's array facts beyond the move/copy ones. InsertUids: the elements Revit copies with it (a wall's doors,
+// windows, openings and embedded walls; HostObject.FindInserts). Arc: its location curve when that is a horizontal arc;
+// CurvePoints: the tessellated points of any other curve that is no line (null for lines and other locations).
+// FaceHosted: a family instance hosted on a face of its host (FamilyInstance.HostFace); HostIsDatum: that host is a
+// level, reference plane or grid (a work-plane instance placed on a datum, free to array alone).
+public sealed record ArrayTargetFacts(TransformTargetFacts Transform, IReadOnlyList<string> InsertUids, ArrayArc? Arc = null, IReadOnlyList<double[]>? CurvePoints = null, bool FaceHosted = false, bool HostIsDatum = false);
+// P9-23: the active view: its Revit ViewType name, its view direction (toward the viewer) and whether it is a
+// perspective 3D view.
+public sealed record ArrayViewFacts(string ViewType, double[] ViewDirection, bool Perspective);
+
 public static class CommandRulesArray
 {
+    // Revit ViewType names of the views an array of model elements is made in: plans and 3D views take both layouts;
+    // sections, elevations and detail views (which look along a horizontal direction) only a linear one, since a radial
+    // array turns about a vertical axis. Sheets, schedules, legends, drafting views and the rest hold no model element.
+    static readonly string[] PlanViews = { "FloorPlan", "CeilingPlan", "EngineeringPlan", "AreaPlan", "ThreeD" };
+    static readonly string[] VerticalViews = { "Section", "Elevation", "Detail" };
+
+    // A linear step in a section, elevation or detail view must lie in the view's plane: the last member's offset along
+    // the view direction, (count - 1) x |step . direction|, at most RevitArrayRules.ToleranceMm (0.5 mm, the readback
+    // tolerance), an absolute bound so a step rounded to 0.1 mm along a skewed view is accepted.
+    public const double MaxOffPlaneMm = RevitArrayRules.ToleranceMm;
+    // A detail view whose direction is vertical within this fraction (a plan detail callout) is held like a plan.
+    const double VerticalDirectionRatio = 1e-6;
+
+    // The active view (null: none) must hold the array: view_cannot_hold_array at the target list, before the write.
+    // Plans, orthographic 3D views and detail views looking straight down or up take both layouts; sections, elevations
+    // and other detail views a linear step in their plane (their view direction must be readable: not zero, not NaN);
+    // perspective 3D views and every other view (sheets, schedules, legends, drafting views...) none.
+    public static void CheckView(ArrayViewFacts? view, ArrayPattern pattern)
+    {
+        const string field = "args.element_uids";
+        if (view is null)
+            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "Revit has no active view to array in; open a plan or 3D view of the document");
+        var radial = pattern.Turn is not null;
+        var kind = radial ? "a radial" : "a linear";
+        if (view.Perspective)
+            throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the active view is a perspective 3D view, which cannot hold " + kind + " array: open a plan or an orthographic 3D view and try again; nothing was arrayed");
+        if (PlanViews.Contains(view.ViewType, StringComparer.Ordinal)) return;
+        if (VerticalViews.Contains(view.ViewType, StringComparer.Ordinal))
+        {
+            var direction = view.ViewDirection;
+            var unit = direction is { Length: 3 } ? Math.Sqrt(direction.Sum(value => value * value)) : double.NaN;
+            if (!(unit > 0) || !double.IsFinite(unit))
+                throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the view direction of the " + view.ViewType + " view could not be read, so whether it can hold " + kind + " array is unknown: open a plan or 3D view and try again; nothing was arrayed");
+            var level = Math.Sqrt(direction[0] * direction[0] + direction[1] * direction[1]) / unit;
+            if (view.ViewType == "Detail" && level <= VerticalDirectionRatio) return;
+            if (!radial)
+            {
+                var step = pattern.Vector!;
+                var along = Math.Abs(step[0] * direction[0] + step[1] * direction[1] + step[2] * direction[2]) / unit;
+                var offset = (pattern.Count - 1) * along;
+                if (offset <= MaxOffPlaneMm) return;
+                throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the step leaves the plane of the " + view.ViewType + " view: the last member would be " + offset.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " mm out of its plane (" + along.ToString("0.###", CultureInfo.InvariantCulture) + " mm along its view direction per step, at most " + MaxOffPlaneMm.ToString("0.###", CultureInfo.InvariantCulture)
+                    + " mm in all): give a step parallel to the view, or open a plan or 3D view, and try again; nothing was arrayed");
+            }
+        }
+        var open = radial ? "open a plan or 3D view (a radial array turns about a vertical axis)" : "open a plan, 3D, section or elevation view";
+        throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the active view is a " + view.ViewType + " view, which cannot hold " + kind + " array: " + open + " and try again; nothing was arrayed");
+    }
+
+    // Everything before the write, in order: the active view; then the targets' facts are read (read: resolving the
+    // targets, their inserts, arcs and face hosts) and each target checked; then the planned new elements. Returns the
+    // facts read.
+    public static IReadOnlyList<ArrayTargetFacts> CheckPlan(ArrayViewFacts? view, Func<IReadOnlyList<ArrayTargetFacts>> read, ArrayPattern pattern, bool grouped)
+    {
+        CheckView(view, pattern);
+        var facts = read();
+        CheckTargets(facts, pattern, grouped);
+        CheckPlanned(facts, pattern.Count);
+        return facts;
+    }
+
+    // The new elements the write will make: every target and every insert Revit copies with one (each counted once), per
+    // copied member.
+    public static long PlannedNewElements(IReadOnlyList<ArrayTargetFacts> targets, int count)
+    {
+        var made = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets)
+        {
+            made.Add(target.Transform.Uid);
+            foreach (var insert in target.InsertUids) made.Add(insert);
+        }
+        return (long)made.Count * (count - 1);
+    }
+
+    // Above RevitArrayRules.MaxNewElements before the write: array_too_large at args.count, nothing arrayed.
+    public static void CheckPlanned(IReadOnlyList<ArrayTargetFacts> targets, int count)
+    {
+        var planned = PlannedNewElements(targets, count);
+        if (planned <= RevitArrayRules.MaxNewElements) return;
+        var perMember = count > 1 ? planned / (count - 1) : 0;
+        throw new RevitCommandException(RevitArrayCodes.ArrayTooLarge, "args.count", "the array would make " + planned.ToString(CultureInfo.InvariantCulture) + " new elements ("
+            + perMember.ToString(CultureInfo.InvariantCulture) + " per member: the elements and the doors, windows and openings Revit copies with them, x " + (count - 1).ToString(CultureInfo.InvariantCulture)
+            + " copied members); at most 1000 in one request: array fewer elements or members at a time; nothing was arrayed");
+    }
+
+    // Every target in request order (fields args.element_uids[i]), with the array facts.
+    public static void CheckTargets(IReadOnlyList<ArrayTargetFacts> facts, ArrayPattern pattern, bool grouped)
+    {
+        var uids = facts.Select(fact => fact.Transform.Uid).ToArray();
+        for (var i = 0; i < facts.Count; i++) CheckTarget(facts[i], uids, pattern, grouped, "args.element_uids[" + i.ToString(CultureInfo.InvariantCulture) + "]");
+    }
+
     public const double ToleranceMm = RevitArrayRules.ToleranceMm;
     public const double RotationToleranceRad = 1e-6;
 
@@ -39,17 +147,19 @@ public static class CommandRulesArray
     };
 
     // Refusal order: pinned, view-specific, group member, hosted without host (the move/copy codes), then
-    // element_not_arrayable: no location; in a radial or grouped array a hosted element whose host is not a target; in a
-    // grouped array a hosted element whose host is also a target (the array call gets only the host, which carries it,
-    // while Revit would group its inserts with it); in a radial array a box-only location (a box does not turn), a point
-    // farther than 1 km from the axis, or a copy the 0.5 mm readback could not tell from the original.
-    public static void CheckTarget(TransformTargetFacts facts, IReadOnlyCollection<string> targetUids, ArrayPattern pattern, bool grouped, string field)
+    // element_not_arrayable: no location; in a radial or grouped array a hosted or face-hosted element whose host is not
+    // a target; in a grouped array a hosted or face-hosted element whose host is also a target (the array call gets only
+    // the host, which carries it, while Revit would group its inserts with it); in a radial array a box-only location (a
+    // box does not turn), a point of it (the farthest point of an arc or curve included) farther than 1 km from the axis,
+    // or a copy the 0.5 mm readback could not tell from the original.
+    public static void CheckTarget(ArrayTargetFacts target, IReadOnlyCollection<string> targetUids, ArrayPattern pattern, bool grouped, string field)
     {
+        var facts = target.Transform;
         if (facts.Pinned) throw new RevitCommandException(RevitTransformCodes.ElementPinned, field, facts.Uid + " is pinned; unpin it in Revit first");
         if (facts.ViewSpecific) throw new RevitCommandException(RevitTransformCodes.ElementViewSpecific, field, facts.Uid + " is view-specific (annotation or detail); only model elements are arrayed");
         if (facts.Grouped) throw new RevitCommandException(RevitTransformCodes.ElementInGroup, field, facts.Uid + " is a group member; edit or ungroup the group in Revit first");
         if (facts.HostedPlacement && !facts.HostPresent) throw new RevitCommandException(RevitTransformCodes.HostMissing, field, facts.Uid + " is a hosted element whose host is missing");
-        if (Unarrayable(facts, targetUids, pattern, grouped) is { } reason) throw new RevitCommandException(RevitArrayCodes.ElementNotArrayable, field, facts.Uid + " " + reason);
+        if (Unarrayable(target, targetUids, pattern, grouped) is { } reason) throw new RevitCommandException(RevitArrayCodes.ElementNotArrayable, field, facts.Uid + " " + reason);
     }
 
     // Revit's own refusal of the array call, answered with the array code at the whole target list.
@@ -58,37 +168,79 @@ public static class CommandRulesArray
 
     // The new elements the write made (the copies, and the doors and windows Revit copied with their walls; not the member
     // groups or the array element) above RevitArrayRules.MaxNewElements: array_too_large, and the write is rolled back.
+    // A backstop for CheckPlanned, which counts the inserts before the write.
     public static void CheckTotal(int newElements)
     {
         if (newElements > RevitArrayRules.MaxNewElements)
             throw new RevitCommandException(RevitArrayCodes.ArrayTooLarge, "args.count", "the array made " + newElements.ToString(CultureInfo.InvariantCulture) + " new elements (the copies and the doors and windows copied with them); at most 1000 in one request: array fewer elements or members at a time; nothing was kept");
     }
 
-    // Every target in request order (fields args.element_uids[i]).
-    public static void CheckTargets(IReadOnlyList<TransformTargetFacts> facts, ArrayPattern pattern, bool grouped)
-    {
-        var uids = facts.Select(fact => fact.Uid).ToArray();
-        for (var i = 0; i < facts.Count; i++) CheckTarget(facts[i], uids, pattern, grouped, "args.element_uids[" + i.ToString(CultureInfo.InvariantCulture) + "]");
-    }
+    // Every target in request order (fields args.element_uids[i]), with only the move/copy facts (no inserts, arc, curve
+    // points or face host).
+    public static void CheckTargets(IReadOnlyList<TransformTargetFacts> facts, ArrayPattern pattern, bool grouped) =>
+        CheckTargets(facts.Select(fact => new ArrayTargetFacts(fact, Array.Empty<string>())).ToArray(), pattern, grouped);
 
-    static string? Unarrayable(TransformTargetFacts facts, IReadOnlyCollection<string> targetUids, ArrayPattern pattern, bool grouped)
+    static string? Unarrayable(ArrayTargetFacts target, IReadOnlyCollection<string> targetUids, ArrayPattern pattern, bool grouped)
     {
+        var facts = target.Transform;
         if (facts.Location is not { } location) return "has no location point, location curve, sketch profile or bounding box to array and read back";
         var radial = pattern.Turn is not null;
-        if ((radial || grouped) && facts.HostedPlacement && (facts.HostUid is null || !targetUids.Contains(facts.HostUid, StringComparer.OrdinalIgnoreCase)))
-            return "is hosted by " + (facts.HostUid ?? "another element") + ", which is not a target: in a " + (radial ? "radial" : "grouped") + " array a hosted element goes only with its host; include the host";
-        if (grouped && facts.HostedPlacement && facts.HostUid is not null && targetUids.Contains(facts.HostUid, StringComparer.OrdinalIgnoreCase))
+        var layout = radial ? "radial" : "grouped";
+        var hostTargeted = facts.HostUid is not null && targetUids.Contains(facts.HostUid, StringComparer.OrdinalIgnoreCase);
+        if ((radial || grouped) && facts.HostedPlacement && !hostTargeted)
+            return "is hosted by " + (facts.HostUid ?? "another element") + ", which is not a target: in a " + layout + " array a hosted element goes only with its host; include the host";
+        if ((radial || grouped) && FaceHostedOnElement(target) && !hostTargeted)
+            return "is face-hosted on " + (facts.HostUid ?? "a face of another element") + ", which is not a target: in a " + layout + " array a face-hosted element goes only with its host; include the host";
+        if (grouped && facts.HostedPlacement && hostTargeted)
             return "is hosted by " + facts.HostUid + ", which is also a target: in a grouped array Revit groups a host's doors and windows with it; array the host alone";
+        if (grouped && FaceHostedOnElement(target) && hostTargeted)
+            return "is face-hosted on " + facts.HostUid + ", which is also a target: in a grouped array Revit groups a host's face-hosted elements with it; array the host alone";
         if (!radial) return null;
         if (location.Kind == TransformLocationKinds.Box) return "is read back only by its bounding box, which does not turn with the element: it cannot be arrayed radially";
         var turn = pattern.Turn!;
-        var reach = PointsOf(location).Max(point => Math.Sqrt((point[0] - turn.CenterX) * (point[0] - turn.CenterX) + (point[1] - turn.CenterY) * (point[1] - turn.CenterY)));
+        var reach = Reach(target, turn.CenterX, turn.CenterY);
         if (reach > RevitArrayRules.MaxExtentMm)
             return "reaches " + reach.ToString("0.###", CultureInfo.InvariantCulture) + " mm from the radial axis; at most 1000000 mm (1 km)";
         for (var step = 1; step < pattern.Count; step++)
             if (Compare(Expected(location, pattern, step), location, "x") is null)
                 return "would have copy " + step.ToString(CultureInfo.InvariantCulture) + " within 0.5 mm of itself and no readable rotation: the readback could not tell the copy from the original; use another angle or a centre farther from it";
         return null;
+    }
+
+    // Face-hosted on an element it goes with; a work-plane instance on a level, reference plane or grid is free.
+    static bool FaceHostedOnElement(ArrayTargetFacts target) => target.FaceHosted && !target.HostIsDatum;
+
+    static double PlanDistance(double[] point, double x, double y) => Math.Sqrt((point[0] - x) * (point[0] - x) + (point[1] - y) * (point[1] - y));
+
+    // Angle in [0, 2 pi) from a to b, counter-clockwise.
+    static double Sweep(double from, double to)
+    {
+        var turn = 2 * Math.PI;
+        var sweep = (to - from) % turn;
+        return sweep < 0 ? sweep + turn : sweep;
+    }
+
+    // The largest plan distance from the vertical axis through (x, y) to any point of the target's location: its points,
+    // the tessellated points of a curve, and for an arc the point of its circle farthest from the axis when that point is
+    // on the arc (the arc from its start to its end through Mid).
+    public static double Reach(ArrayTargetFacts target, double x, double y)
+    {
+        var location = target.Transform.Location;
+        var reach = location is null ? 0 : PointsOf(location).Select(point => PlanDistance(point, x, y)).DefaultIfEmpty(0).Max();
+        if (location is null || location.Kind != TransformLocationKinds.Curve) return reach;
+        foreach (var point in target.CurvePoints ?? Array.Empty<double[]>()) reach = Math.Max(reach, PlanDistance(point, x, y));
+        if (target.Arc is not { } arc || location.B is null) return reach;
+        reach = Math.Max(reach, PlanDistance(arc.Mid, x, y));
+        var offset = Math.Sqrt((arc.CenterX - x) * (arc.CenterX - x) + (arc.CenterY - y) * (arc.CenterY - y));
+        // Centred on the axis: every point of the arc is RadiusMm away.
+        if (offset < 1e-9) return Math.Max(reach, arc.RadiusMm);
+        double Angle(double px, double py) => Math.Atan2(py - arc.CenterY, px - arc.CenterX);
+        var start = Angle(location.A[0], location.A[1]);
+        var span = Sweep(start, Angle(location.B[0], location.B[1]));
+        var counterClockwise = Sweep(start, Angle(arc.Mid[0], arc.Mid[1])) <= span;
+        var farthest = Sweep(start, Math.Atan2(arc.CenterY - y, arc.CenterX - x));
+        if ((farthest <= span) == counterClockwise) reach = Math.Max(reach, offset + arc.RadiusMm);
+        return reach;
     }
 
     // Where copy `step` of a location belongs: shifted by step x the vector, or turned by step x the angle (a point's own
