@@ -746,9 +746,10 @@ def _may_hold(kind, unit_type):
 
 
 # Attribute types that carry no unit: a plain-number attribute of one of them (IfcMapConversion.Scale, the factors of
-# IfcMapConversionScaled, a ratio) is compared as stored in any project. IfcParameterValue (a trimming parameter may be an angle)
-# and IfcMonetaryMeasure (a currency) are not among them (P10-134).
-_UNITLESS_ATTRIBUTES = _UNITLESS - {'IFCPARAMETERVALUE', 'IFCMONETARYMEASURE'}
+# IfcMapConversionScaled, a ratio) is compared as stored in any project. IfcParameterValue (a trimming parameter may be an angle),
+# IfcMonetaryMeasure (a currency) and IfcNumericMeasure (the value of an IfcQuantityNumber, whose unit may be implied) are not
+# among them (P10-134).
+_UNITLESS_ATTRIBUTES = _UNITLESS - {'IFCPARAMETERVALUE', 'IFCMONETARYMEASURE', 'IFCNUMERICMEASURE'}
 
 
 # The measures whose unit type has another name than theirs, in IfcUnitEnum and IfcDerivedUnitEnum of every schema.
