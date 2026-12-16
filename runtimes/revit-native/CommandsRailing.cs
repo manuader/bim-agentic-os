@@ -19,6 +19,7 @@ public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoin
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
 // A railing Place on Host made (P9-24): its type, host and Flipped as read, and how many curves its path has.
 public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves);
+public sealed record ExistingRailing(string UniqueId, ObservedHostedRailing? Now);
 
 public static class CommandRulesRailing
 {
@@ -74,6 +75,9 @@ public static class CommandRulesRailing
         if (builtInCategory is null || !StairOrRampCategories.Contains(builtInCategory, StringComparer.Ordinal))
             throw new RevitCommandException(RevitRailingCodes.HostNotStairOrRamp, "args.host_uid", "the element " + uniqueId + " is a " + what + ", not a stair or ramp; host_uid takes a stair or a ramp (Place on Host)");
     }
+
+    // P9-24 review red: signature only.
+    public static void CheckHostBare(string uniqueId, IReadOnlyList<string> railings) { }
 
     // Revit refused Place on Host on the stair or ramp, or made no railing (nothing is kept).
     public static RevitCommandException OnHostRefused(string uniqueId, string message) =>
@@ -255,7 +259,7 @@ public static class CommandReadbackRailing
     }
 
     // P9-24 Place on Host: at least one railing, each hosted by the stair or ramp asked and of the type asked.
-    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created)
+    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing)
     {
         if (created.Count == 0) return "Revit made no railing on " + hostUid;
         foreach (var railing in created)

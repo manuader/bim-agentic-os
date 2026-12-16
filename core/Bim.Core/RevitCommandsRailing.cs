@@ -115,6 +115,7 @@ public static class RevitRailingCodes
     public const string HostNotStairOrRamp = "host_not_stair_or_ramp";
     // P9-24 railing.create_on_host: Revit refused Place on Host on the stair or ramp, or made no railing; nothing is kept.
     public const string HostRefused = "railing_host_refused";
+    public const string HostHasRailings = "host_has_railings";
     public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor, HostLevelMismatch, HostNotStairOrRamp, HostRefused };
 }
 

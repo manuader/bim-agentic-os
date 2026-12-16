@@ -139,15 +139,19 @@ static class CatalogueRailingChecks
         var arrayAt = all.FindIndex(candidate => candidate.Name == "element.array");
         Check(arrayAt >= 0 && all.Skip(arrayAt + 1).SequenceEqual(RevitCommandCatalogue.Railings.Concat(RevitCommandCatalogue.Batch)), "All lists railing.create after element.array (P9-21), before command.batch");
         Check(RevitRailingCodes.TypeNotRailing == "type_not_railing" && RevitRailingCodes.HostNotFloor == "host_not_floor" && RevitRailingCodes.HostLevelMismatch == "host_level_mismatch"
-            && RevitRailingCodes.HostNotStairOrRamp == "host_not_stair_or_ramp" && RevitRailingCodes.HostRefused == "railing_host_refused"
-            && RevitRailingCodes.All.SequenceEqual(new[] { "type_not_railing", "host_not_floor", "host_level_mismatch", "host_not_stair_or_ramp", "railing_host_refused" })
+            && RevitRailingCodes.HostNotStairOrRamp == "host_not_stair_or_ramp" && RevitRailingCodes.HostRefused == "railing_host_refused" && RevitRailingCodes.HostHasRailings == "host_has_railings"
+            && RevitRailingCodes.All.SequenceEqual(new[] { "type_not_railing", "host_not_floor", "host_level_mismatch", "host_not_stair_or_ramp", "railing_host_refused", "host_has_railings" })
             && RevitRailingCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && code != RevitSlabEdgeCodes.TypeNotSlabEdge && code != RevitSlabEdgeCodes.EdgeNotFloorTopEdge),
             "a type that is not a railing type, a host that is not a floor, a host floor on another level, a host that is not a stair or ramp and Revit's refusal of one have codes of their own, never answered by the client");
         Check(RevitCommandCodes.PathNotContinuous == "path_not_continuous" && RevitCommandCodes.ClientSide.Contains(RevitCommandCodes.PathNotContinuous) && !RevitCommandCodes.ExecutorReserved.Contains(RevitCommandCodes.PathNotContinuous)
             && !RevitRailingCodes.All.Contains(RevitCommandCodes.PathNotContinuous), "a path with a gap has its own client-side code path_not_continuous (P9-24)");
         var root = RevitCommandPolicy.RepositoryRoot(AppContext.BaseDirectory);
         var contracts = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Railings (`RevitCommandCatalogue.Railings`", StringComparison.Ordinal)) ?? "";
-        var undocumented = new[] { "`path_not_continuous`", "`railing.create_on_host", "`host_level_mismatch`", "`host_not_stair_or_ramp`", "`railing_host_refused`", "`flipped`", "`path_reversed`" }.Where(text => !contracts.Contains(text, StringComparison.Ordinal)).ToArray();
+        var undocumented = new[] { "`path_not_continuous`", "`railing.create_on_host", "`host_level_mismatch`", "`host_not_stair_or_ramp`", "`railing_host_refused`", "`host_has_railings`", "`flipped`", "`path_reversed`" }.Where(text => !contracts.Contains(text, StringComparison.Ordinal)).ToArray();
+        var clientCodes = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Client codes: ", StringComparison.Ordinal)) ?? "";
+        Check(clientCodes.Contains("`path_not_continuous`", StringComparison.Ordinal), "the general client code list of module-contracts.md names path_not_continuous");
+        // The gap is recognised by Connect's own detail, not by any args_invalid (P9-24 review).
+        Check(RevitRoofExtrusionRules.GapDetail == "each segment must start where the previous one ends (within 0.5 mm), in order", "Connect names its gap refusal with a detail of its own");
         Check(contracts.Length > 0 && undocumented.Length == 0, "the railing paragraph of module-contracts.md documents the P9-24 codes, railing.create_on_host and the flipped side", string.Join(",", undocumented));
         Check(RevitRailingRules.Command == Command && RevitRailingRules.MinSegments == 1 && RevitRailingRules.MaxSegments == 100 && RevitRailingRules.ConnectToleranceMm == 0.5 && RevitRailingRules.MinSegmentMm == 1.2 && RevitRailingRules.ToleranceMm == 0.5,
             "the railing bounds: 1 to 100 segments, joined within 0.5 mm, each at least 1.2 mm, read back within 0.5 mm");
@@ -201,6 +205,7 @@ static class CatalogueRailingChecks
         Rejects("a start 0.6 mm from the previous end", Request(L(0, 0, 4000, 0), L(4000.6, 0, 4000.6, 2000)), RevitCommandCodes.PathNotContinuous, "args.path[1]", "not continuous");
         Rejects("segments out of order", Request(L(0, 0, 4000, 0), L(5000, 1000, 5000, 3000), C(4000, 1000, 1000, -90, 0)), RevitCommandCodes.PathNotContinuous, "args.path[1]", "not continuous");
         Rejects("an arc that does not start where the line ends", Request(L(0, 0, 4000, 0), C(4000, 1010, 1000, -90, 0)), RevitCommandCodes.PathNotContinuous, "args.path[1]", "10 mm away");
+        Rejects("a gap names Connect's own detail", Request(L(0, 0, 4000, 0), L(4000.6, 0, 4000.6, 2000)), RevitCommandCodes.PathNotContinuous, "args.path[1]", RevitRoofExtrusionRules.GapDetail);
         // Snapping (3999.6,0)-(4001,0) onto (4000,0) leaves 1 mm.
         Rejects("a segment snapped below 1.2 mm", Request(L(0, 0, 4000, 0), L(3999.6, 0, 4001, 0)), RevitCommandCodes.CurveTooShort, "args.path[1]");
         // Self-intersection: (4000,2000)-(2000,-1000) crosses the first line at (2666.7, 0).
@@ -513,7 +518,12 @@ static class CatalogueRailingChecks
         Check(refused.Code == RevitRailingCodes.HostRefused && refused.Field == "args.host_uid" && (refused.Detail ?? "").Contains("Revit placed no railing on " + StairUid, StringComparison.Ordinal) && (refused.Detail ?? "").Contains("The stairs already has railings.", StringComparison.Ordinal),
             "Revit's own refusal of Place on Host is railing_host_refused with Revit's words", refused.Detail ?? "");
 
-        string? Read(IReadOnlyList<ObservedHostedRailing> created, string host = StairUid) { try { return CommandReadbackRailing.OnHost(host, TypeUid, created); } catch (Exception error) { return "throws " + error.GetType().Name + ": " + error.Message; } }
+        // P9-24 review: a host that already has railings is refused before the write (Revit refuses Place on Host there).
+        Check(Thrown(() => CommandRulesRailing.CheckHostBare(StairUid, Array.Empty<string>())) is null, "a stair without railings takes Place on Host");
+        Refuses("a stair that already has railings", () => CommandRulesRailing.CheckHostBare(StairUid, new[] { RailingUid, OtherRailingUid }), RevitRailingCodes.HostHasRailings, "args.host_uid",
+            "the stair or ramp " + StairUid + " already has 2 railing(s) (" + RailingUid + ", " + OtherRailingUid + ")");
+
+        string? Read(IReadOnlyList<ObservedHostedRailing> created, string host = StairUid, IReadOnlyList<ExistingRailing>? existing = null) { try { return CommandReadbackRailing.OnHost(host, TypeUid, created, existing ?? Array.Empty<ExistingRailing>()); } catch (Exception error) { return "throws " + error.GetType().Name + ": " + error.Message; } }
         Matches("two railings on the stair of the type asked match", Read(new[] { Hosted(), Hosted(OtherRailingUid) }));
         Matches("a host and type UniqueId in other capitals match", Read(new[] { Hosted(host: StairUid.ToUpperInvariant(), type: TypeUid.ToUpperInvariant()) }));
         Differs("no railing is a mismatch", Read(Array.Empty<ObservedHostedRailing>()), "Revit made no railing on " + StairUid);
@@ -521,6 +531,14 @@ static class CatalogueRailingChecks
         Differs("a railing without a host is a mismatch", Read(new[] { Hosted(host: null) }), "railing " + RailingUid + " has no host, expected " + StairUid);
         Differs("a railing of another type is a mismatch", Read(new[] { Hosted(type: OtherTypeUid) }), "railing " + RailingUid + " is of type " + OtherTypeUid + ", expected " + TypeUid);
         Differs("a railing of an unreadable type is a mismatch", Read(new[] { Hosted(type: null) }), "is of type unreadable");
+        // P9-24 review: the railings the host had before are re-read: still there on the same host, none of them reported as new.
+        const string Before = "60f91daf-3dd7-4283-a86d-24137b73f3da-0006a000";
+        Matches("a railing the host had before, still on it, matches", Read(new[] { Hosted() }, existing: new[] { new ExistingRailing(Before, Hosted(Before)) }));
+        Differs("a new railing that the host had before is a mismatch", Read(new[] { Hosted(), Hosted(OtherRailingUid) }, existing: new[] { new ExistingRailing(OtherRailingUid.ToUpperInvariant(), Hosted(OtherRailingUid)) }),
+            "railing " + OtherRailingUid + " was already on the host");
+        Differs("a railing the host had before that is gone is a mismatch", Read(new[] { Hosted() }, existing: new[] { new ExistingRailing(Before, null) }), "railing " + Before + " the host had before no longer exists");
+        Differs("a railing the host had before now on another host is a mismatch", Read(new[] { Hosted() }, existing: new[] { new ExistingRailing(Before, Hosted(Before, host: FloorUid)) }),
+            "railing " + Before + " the host had before is now hosted by " + FloorUid);
 
         JsonNode? json = null;
         try { json = JsonNode.Parse(CommandReadbackRailing.OnHostJson(new[] { Hosted(), Hosted(OtherRailingUid) with { Flipped = null } }, new[] { "60f91daf-3dd7-4283-a86d-24137b73f3da-0006a000" })); }
@@ -555,7 +573,8 @@ static class CatalogueRailingChecks
         Check(text.Contains("CommandRulesRailing.CheckHostLevel(", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.FlipNeeded(", StringComparison.Ordinal) && text.Contains(".Flip()", StringComparison.Ordinal)
             && text.Contains(".Flipped", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.Reversed(", StringComparison.Ordinal)
             && text.Contains("Railing.Create(d, stairOrRamp.Id, railingType.Id, RailingPlacementPosition.Treads)", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.CheckStairOrRamp(", StringComparison.Ordinal)
-            && text.Contains("CommandRulesRailing.OnHostRefused(", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHost(", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHostJson(", StringComparison.Ordinal),
+            && text.Contains("CommandRulesRailing.OnHostRefused(", StringComparison.Ordinal) && text.Contains("CommandRulesRailing.CheckHostBare(", StringComparison.Ordinal) && text.Contains("GetAssociatedRailings()", StringComparison.Ordinal)
+            && text.Contains("new ExistingRailing(", StringComparison.Ordinal) && text.Contains("that are not railings", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHost(", StringComparison.Ordinal) && text.Contains("CommandReadbackRailing.OnHostJson(", StringComparison.Ordinal),
             "the railing executor checks the host floor's level, keeps the side asked for (Flip), and places railings on a stair or ramp with Place on Host, read back (P9-24)", path ?? "source not found");
         var dispatch = root is null ? "" : File.ReadAllText(Path.Combine(root, "runtimes", "revit-native", "CommandsExecutor.cs"));
         Check(dispatch.Contains("RailingCreateArgs railing => RailingWrite(d, railing)", StringComparison.Ordinal) && dispatch.Contains("RailingOnHostArgs onHost => RailingOnHostWrite(d, onHost)", StringComparison.Ordinal) && dispatch.Contains("FamilySymbolQueryArgs { Category: RevitFamilyRules.Railing } => QueryRailingTypes(d)", StringComparison.Ordinal),

@@ -142,7 +142,7 @@ internal static partial class CommandExecutor
                 if (created.Count == 0) throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, "Revit made no railing");
             },
             () => created.All(railing => railing.IsValidObject)
-                ? CommandReadbackRailing.OnHost(stairOrRamp.UniqueId, railingType.UniqueId, created.Select(Observe).ToArray())
+                ? CommandReadbackRailing.OnHost(stairOrRamp.UniqueId, railingType.UniqueId, created.Select(Observe).ToArray(), Array.Empty<ExistingRailing>())
                 : "a railing placed on the host no longer exists",
             () => CommandReadbackRailing.OnHostJson(created.Select(Observe).ToArray(), existing),
             () => created.Select(railing => railing.UniqueId).ToArray(),

@@ -53,6 +53,8 @@ public static class RevitRoofExtrusionRules
 
     // Connected chain: each segment starts within ConnectToleranceMm of the previous end. Returns the profile with
     // every start snapped onto the previous end. A gap is args_invalid at args.profile[i].
+    // P9-24 red: signature only.
+    public const string GapDetail = "";
     public static IReadOnlyList<RoofProfileSegment> Connect(IReadOnlyList<RoofProfileSegment> profile, string field)
     {
         var connected = new List<RoofProfileSegment>(profile.Count);
