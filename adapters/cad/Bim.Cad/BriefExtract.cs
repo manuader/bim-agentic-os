@@ -48,7 +48,10 @@ namespace Bim.Cad;
 //    vertex that is not a finite number is reported region-area-non-finite with a message about the vertex, at its
 //    first finite vertex; a bulged segment whose arc radius overflows with |bulge| at most 1e-9 is reported with a
 //    message naming a nearly straight bulged segment (a unit square with one bulge 1e-310 is refused, not area 1); arc
-//    points of a bulge up to 1 in size are taken from the chord, so a huge radius (bulge 1e-100) keeps them on it. Without a scale (MetresPerUnit
+//    points of a bulge up to 1 in size are taken from the chord, so a huge radius (bulge 1e-100) keeps them on it.
+//    P6-104: the area between a bulged segment's arc and its chord is taken from the chord without squaring the radius
+//    (a unit square with one bulge 1e-160 or 1e-300 is a region of area 1), and a bulged segment whose chord overflows
+//    is reported with a message naming its chord. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -421,11 +424,14 @@ public static class BriefExtract
             // or the bulged segment whose arc has no usable centre, radius or point; it does not claim the true area is
             // infinite (it may be finite, only not computable here). P6-103: a vertex that is not a finite number is named
             // as a vertex (the source is then the first finite vertex), and a bulged segment whose arc radius overflows
-            // with |bulge| at most NearlyStraightBulge as a nearly straight arc.
+            // with |bulge| at most NearlyStraightBulge as a nearly straight arc. P6-104: a bulged segment whose chord
+            // overflows is named for its chord.
             void ReportOverflow(List<Point2> outline)
             {
                 var message = outlineFailure == OutlineFailure.Vertex
                     ? "a closed outline has a vertex that is not a finite number, so it is not a region"
+                    : outlineFailure == OutlineFailure.Chord
+                    ? "a closed outline has a bulged segment whose chord (the distance between its end points) is too long for double precision, so it is not a region"
                     : outlineFailure == OutlineFailure.NearlyStraight
                     ? "a closed outline has a nearly straight bulged segment (bulge at most 1e-9 in size) whose arc radius is too large for double precision, so it is not a region"
                     : outlineFailure == OutlineFailure.Arc
@@ -711,6 +717,8 @@ public static class BriefExtract
     // the outline is returned as its first finite vertex alone (the drawing origin when none is) with an infinite area;
     // an arc whose radius overflows with |bulge| at most NearlyStraightBulge is failure NearlyStraight. Arc points of a
     // segment with |bulge| at most 1 are taken from the chord (DxfGeometry.ArcPoint), so a huge radius keeps them exact.
+    // P6-104: a bulged segment whose chord overflows is failure Chord; the segment area is taken from the chord
+    // (DxfGeometry.SegmentArea), so a unit square with one bulge 1e-160 or 1e-300 is a region of area 1.
     private static (List<Point2> Points, double AreaUnits)? BuildRegion(DxfPolyline polyline, int index, Budget budget, out OutlineFailure failure)
     {
         failure = OutlineFailure.None;
@@ -732,18 +740,21 @@ public static class BriefExtract
             shoelace += Cross(segment.Start, segment.End, origin.Value);
             halfShoelace += Cross(segment.Start * 0.5, segment.End * 0.5, origin.Value * 0.5);
             halfExact &= HalvesExactly(segment.Start) && HalvesExactly(segment.End);
-            var nearlyStraight = Math.Abs(segment.Bulge) <= NearlyStraightBulge;
+            // P6-104: a bulged segment whose chord itself overflows is named for its chord (its centre is then not finite).
             if (segment.Center is null && segment.Bulge != 0 && double.IsFinite(segment.Bulge) && segment.Start != segment.End && failure == OutlineFailure.None)
-                failure = nearlyStraight ? OutlineFailure.NearlyStraight : OutlineFailure.Arc;
-            // P6-102: a centre with a radius that underflows to 0 (or is not finite) is no drawable arc either.
+                failure = !Finite(segment.End - segment.Start) ? OutlineFailure.Chord
+                    : Math.Abs(segment.Bulge) <= NearlyStraightBulge ? OutlineFailure.NearlyStraight : OutlineFailure.Arc;
+            // P6-102: a centre with a radius that underflows to 0 (or is not finite) is no drawable arc either. P6-104: a
+            // finite centre has a finite radius (both are about the chord / (4 bulge)), so this is an underflow: Arc.
             if (segment.Center is not null && !(segment.Radius > 0 && double.IsFinite(segment.Radius)) && failure == OutlineFailure.None)
-                failure = nearlyStraight && double.IsInfinity(segment.Radius) ? OutlineFailure.NearlyStraight : OutlineFailure.Arc;
+                failure = OutlineFailure.Arc;
             if (segment.Center is { } center && segment.Radius > 0 && double.IsFinite(segment.Radius))
             {
                 var sweep = 4 * Math.Atan(segment.Bulge);
-                var theta = Math.Abs(sweep);
-                segments += Math.Sign(segment.Bulge) * segment.Radius * segment.Radius / 2 * (theta - Math.Sin(theta));
-                halfSegments += Math.Sign(segment.Bulge) * (segment.Radius * 0.5) * (segment.Radius * 0.5) / 2 * (theta - Math.Sin(theta));
+                // P6-104: the segment area from the chord, without squaring the radius (R^2 overflows for a unit chord with
+                // bulge 1e-160 while theta - sin theta is 0, which made the area NaN).
+                segments += DxfGeometry.SegmentArea(segment.Start, segment.End, segment.Bulge);
+                halfSegments += DxfGeometry.SegmentArea(segment.Start * 0.5, segment.End * 0.5, segment.Bulge);
                 halfExact &= (segment.Radius * 0.5) * 2 == segment.Radius;
                 var startAngle = Math.Atan2(segment.Start.Y - center.Y, segment.Start.X - center.X);
                 for (var k = 1; k < ArcSteps; k++)
@@ -1028,7 +1039,7 @@ public static class BriefExtract
     private enum TagRole { None, Name, Area }
 
     // P6-103: why a closed polyline is reported region-area-non-finite instead of becoming a region.
-    private enum OutlineFailure { None, Vertex, NearlyStraight, Arc }
+    private enum OutlineFailure { None, Vertex, Chord, NearlyStraight, Arc }
 
     private sealed record Region(int Index, BriefTextSource Source, IReadOnlyList<Point2> Points, double MinX, double MinY, double MaxX, double MaxY, double AreaUnits, double? SquareMetres);
 

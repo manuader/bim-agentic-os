@@ -5,7 +5,8 @@ namespace Bim.Cad;
 // world = parent ∘ translate(insertion) ∘ rotate(rotation) ∘ scale(sx, sy) ∘ translate(-block base point).
 // Under a similarity (uniform scale, rotation, mirror) arcs and circles stay arcs and circles (a mirror keeps the
 // counter-clockwise sense by swapping the end angles, and negates polyline bulges); under a non-uniform scale they
-// and bulged polyline segments are tessellated into straight polylines with an arc-tessellated warning. Missing
+// and bulged polyline segments are tessellated into straight polylines with an arc-tessellated warning (P6-104: points
+// of a bulged segment up to half a turn taken from its chord, so a huge radius keeps them on the arc). Missing
 // blocks and block cycles are skipped with warnings; nesting deeper than MaxDepth or more than MaxEntities output
 // entities raise explode-limit. Every visited entity or INSERT and every warning also counts against MaxWork, so
 // exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks. P6-96:
@@ -306,7 +307,15 @@ public static class DxfExploder
             foreach (var segment in segments)
             {
                 if (points.Count == 0) points.Add(segment.Start);
-                if (segment.Center is { } center)
+                // P6-104: up to half a turn (|bulge| at most 1) the arc points are taken from the chord
+                // (DxfGeometry.ArcPoint), not centre + radius (cos, sin): a bulge 1e-100 (radius 2.5e99) has end angles
+                // that round equal, which read as a full circle, and points that cancellation moves far off the chord.
+                if (segment.Center is not null && Math.Abs(segment.Bulge) <= 1)
+                {
+                    var steps = Steps(Math.Abs(4 * Math.Atan(segment.Bulge)) * 180 / Math.PI);
+                    for (var k = 1; k < steps; k++) points.Add(DxfGeometry.ArcPoint(segment.Start, segment.End, segment.Bulge, (double)k / steps));
+                }
+                else if (segment.Center is { } center)
                 {
                     var arc = segment.Bulge > 0
                         ? ArcPoints(center, segment.Radius, segment.StartAngleDegrees, DxfGeometry.Span(segment.StartAngleDegrees, segment.EndAngleDegrees), false)
@@ -322,11 +331,14 @@ public static class DxfExploder
 
         private List<Point2> ArcPoints(Point2 center, double radius, double startDegrees, double spanDegrees, bool closed)
         {
-            var steps = Math.Max(4, (int)Math.Ceiling(options.ArcTessellationSegments * spanDegrees / 360));
+            var steps = Steps(spanDegrees);
             var points = new List<Point2>(steps + 1);
             var count = closed ? steps : steps + 1;
             for (var k = 0; k < count; k++) points.Add(DxfGeometry.PointAt(center, radius, startDegrees + spanDegrees * k / steps));
             return points;
         }
+
+        // Segments for an arc of spanDegrees: ArcTessellationSegments per full turn, at least 4.
+        private int Steps(double spanDegrees) => Math.Max(4, (int)Math.Ceiling(options.ArcTessellationSegments * spanDegrees / 360));
     }
 }
