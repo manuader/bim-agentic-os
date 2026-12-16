@@ -89,9 +89,9 @@ static class CatalogueSlabEdgeChecks
         Check(problem is null && spec is not null && !spec.ArgsSchemaJson.Contains('@'), "slab_edge.create args schema uses only enforced keywords", problem ?? "");
         Check(spec is not null && spec.ArgsSchemaJson.Contains("category slab_edge", StringComparison.Ordinal) && spec.ArgsSchemaJson.Contains("edge i runs from vertex i to vertex i + 1", StringComparison.Ordinal),
             "slab_edge.create says where its types come from and what an edge index counts");
-        Check(spec is not null && spec.ArgsSchemaJson.Contains("index of the edge in the floor's outer boundary", StringComparison.Ordinal) && spec.ArgsSchemaJson.Contains("edges of openings in the floor's sketch are not numbered: pick them by line", StringComparison.Ordinal)
+        Check(spec is not null && spec.ArgsSchemaJson.Contains("index of the edge in the floor's outer boundary", StringComparison.Ordinal) && spec.ArgsSchemaJson.Contains("edges of openings, or of separate outlines within the outer boundary's box, in the floor's sketch are not numbered: pick them by line", StringComparison.Ordinal)
             && spec.ArgsSchemaJson.Contains("each end within 1 mm of the edge's end (a distance in plan)", StringComparison.Ordinal),
-            "slab_edge.create says an index counts the outer boundary only and that the 1 mm is a distance from each end (P9-22)", spec?.ArgsSchemaJson ?? "");
+            "slab_edge.create says an index counts the outer boundary only, not openings or separate outlines (P9-28), and that the 1 mm is a distance from each end (P9-22)", spec?.ArgsSchemaJson ?? "");
         var all = RevitCommandCatalogue.All.ToList();
         var calloutAt = all.FindIndex(candidate => candidate.Name == "view.create_callout");
         Check(calloutAt >= 0 && all.Skip(calloutAt + 1).SequenceEqual(RevitCommandCatalogue.SlabEdges.Concat(RevitCommandCatalogue.Arrays).Concat(RevitCommandCatalogue.Railings).Concat(RevitCommandCatalogue.Batch)), "All lists slab_edge.create after the callout commands (P9-18), then element.array (P9-21) and railing.create (P9-20), before command.batch");
@@ -222,6 +222,7 @@ static class CatalogueSlabEdgeChecks
         Outlines(bay);
         Wording(bay);
         ApexExtent();
+        EllipseExtent();
 
         var picked = new[] { first, CommandRulesSlabEdge.Pick(bay, L(4000, 3000, 0, 3000), "args.edges[1]"), CommandRulesSlabEdge.Pick(bay, L(4000, 0, 0, 0), "args.edges[2]") };
         Refuses("an index and a line naming the same edge", () => CommandRulesSlabEdge.CheckDistinct(picked), RevitCommandCodes.ArgsInvalid, "args.edges[2]", "args.edges[0]");
@@ -272,7 +273,6 @@ static class CatalogueSlabEdgeChecks
         Check(CommandRulesSlabEdge.Pick(apart, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "on a floor of two outlines a picked line has no index");
     }
 
-    // P9-22: a floor that does not own exactly one sketch has no boundary to number; the refusal prints no range.
     // P9-22 review: an arc's box is not the box of its ends. A round floor (R 2000, two arcs ending at 45 and 225 degrees)
     // around a diamond hole wider than the arcs' ends: the outer loop is the round one, from the points along the arcs.
     static SlabEdgeSketchCurve Arc(double x0, double y0, double x1, double y1, int loop, params (double X, double Y)[] through) =>
@@ -302,8 +302,9 @@ static class CatalogueSlabEdgeChecks
             RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "edge 1 of the floor's outer boundary is curved");
     }
 
-    // An outline whose box lies inside another's counts as an opening, even a separate region in an L's notch; two
-    // loops with the same box leave no one outer boundary.
+    // Every loop whose box lies inside another's (within the 1 mm plan tolerance) is left unnumbered, an opening or a
+    // separate outline such as a square in an L's notch, and is named a loop, not an opening; two loops whose boxes hold
+    // each other (the same box, or boxes that differ only by rounding) leave no one outer boundary.
     static void Outlines(SlabEdgeFloorFacts bay)
     {
         var ell = bay with
@@ -373,6 +374,38 @@ static class CatalogueSlabEdgeChecks
             "an arc's extremes count only on its own side of its chord: a half-round floor below y 0 does not hold a hole up to y 1999.5", "outlines " + bowl);
     }
 
+    // P9-28: a floor bounded by a half-ellipse (centre (0, 0), radius 3000 along a major axis turned 30 degrees, 1500
+    // across it, from (2598.076, 1500) to (-2598.076, -1500) on the axis's left) and its chord. Its apex (1472.971,
+    // 1984.313) is at parameter 40.9 degrees, not at the midpoint (-750, 1299.038) Curve.Evaluate(0.5) gives; its
+    // tessellated points stop 2 mm short, at y 1982.313; its leftmost point (-2704.163, -1080.865) is 106 mm past them.
+    // A triangular hole is listed first, its vertex at (x, y).
+    static SlabEdgeFloorFacts HalfEllipse(double x, double y, bool leftward = false) => new(FloorUid, null,
+        (leftward ? new[] { S(x, y, -2300, -900), S(-2300, -900, -2300, -1200), S(-2300, -1200, x, y) } : new[] { S(x, y, x - 300, 1484.313), S(x - 300, 1484.313, x + 300, 1484.313), S(x + 300, 1484.313, x, y) })
+            .Concat(new[]
+            {
+                new SlabEdgeSketchCurve(false, P(2598.076, 1500), P(-2598.076, -1500), 1,
+                    new[] { P(2598.076, 1500), P(1573.279, 1982.313), P(1369.693, 1982.313), P(1306.787, 1979.219), P(-2367.447, -142.102), P(-2598.076, -1500), P(-750, 1299.038) },
+                    P(0, 0), 3000, 1500, P(Math.Cos(Math.PI / 6), Math.Sin(Math.PI / 6))),
+                S(-2598.076, -1500, 2598.076, 1500, loop: 1),
+            }).ToArray(),
+        Array.Empty<SlabEdgeTopEdge>(), 1);
+
+    static void EllipseExtent()
+    {
+        void Numbers(string name, SlabEdgeFloorFacts floor)
+        {
+            var outer = CommandRulesSlabEdge.Outer(floor.Sketch, out var outlines);
+            Check(outer is { Count: 2 } && outer.All(curve => curve.Loop == 1) && outlines == 1, name, "outlines " + outlines + ", outer loop " + (outer is null ? "none" : outer[0].Loop.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            Refuses(name + ": index 0 is its elliptical edge", () => CommandRulesSlabEdge.Pick(floor, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "edge 0 of the floor's outer boundary is curved");
+        }
+        Numbers("a rotated half-ellipse floor whose tessellation stops 2 mm short of its off-midpoint apex numbers the outer loop around a hole vertex 1.5 mm below the apex", HalfEllipse(1472.971, 1982.813));
+        Numbers("the half-ellipse floor numbers the outer loop around a hole vertex 0.5 mm below the apex, 1.5 mm above its tessellated points (the ellipse's extremes from centre, radii and axis)", HalfEllipse(1472.971, 1983.813));
+        Numbers("the half-ellipse floor numbers the outer loop around a hole vertex 0.66 mm inside its leftmost point, 105 mm past its tessellated points", HalfEllipse(-2703.5, -1080.865, leftward: true));
+        Check(CommandRulesSlabEdge.Outer(HalfEllipse(1472.971, 1985.813).Sketch, out var above) is null && above == 2,
+            "the ellipse's extremes are not overstated: a hole vertex 1.5 mm above the half-ellipse's apex is outside its box (a circle of radius 3000 would hold it)", "outlines " + above);
+    }
+
+    // P9-22: a floor that does not own exactly one sketch has no boundary to number; the refusal prints no range.
     static void Sketches(SlabEdgeFloorFacts bay)
     {
         void NoRange(string name, SlabEdgeFloorFacts floor, string detail)
@@ -446,6 +479,14 @@ static class CatalogueSlabEdgeChecks
         var text = executor is null ? "" : File.ReadAllText(executor);
         Check(text.Contains("BuiltInCategory.OST_EdgeSlab", StringComparison.Ordinal) && text.Contains("CommandRulesSlabEdge.Hosts(", StringComparison.Ordinal) && text.Contains("OfClass(typeof(Floor))", StringComparison.Ordinal),
             "the slab edge executor finds slab edges and their types by category and reads the hosts among every floor of the document");
+        Check(text.Contains("is Ellipse", StringComparison.Ordinal) && text.Contains(".RadiusX", StringComparison.Ordinal) && text.Contains(".RadiusY", StringComparison.Ordinal) && text.Contains(".XDirection", StringComparison.Ordinal),
+            "the slab edge executor gives an elliptical sketch edge its centre, radii and axis, so its extremes count (P9-28)");
+        var contracts = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Slab edges (`RevitCommandCatalogue.SlabEdges`", StringComparison.Ordinal)) ?? "";
+        var playbook = root is null ? "" : File.ReadAllText(Path.Combine(root, "docs", "revit-playbook.md"));
+        var slabEdges = playbook.IndexOf("- **Slab edges**", StringComparison.Ordinal);
+        var paragraph = slabEdges < 0 ? "" : playbook[slabEdges..(playbook.IndexOf("\n- **", slabEdges + 1, StringComparison.Ordinal) is var next and > 0 ? next : playbook.Length)];
+        Check(new[] { contracts, paragraph }.All(doc => doc.Contains("arc extremes", StringComparison.Ordinal) && doc.Contains("1 mm box tolerance", StringComparison.Ordinal) && doc.Contains("separate outline", StringComparison.Ordinal)),
+            "the slab edge paragraphs of module-contracts.md and revit-playbook.md name arc extremes, the 1 mm box tolerance and separate outlines (P9-28)", "contracts " + contracts.Length + " chars, playbook " + paragraph.Length + " chars");
     }
 
     static void Json()
