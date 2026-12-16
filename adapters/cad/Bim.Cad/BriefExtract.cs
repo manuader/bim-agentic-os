@@ -38,7 +38,12 @@ namespace Bim.Cad;
 //    region-area-non-finite at its first point, is not a region, adds nothing to the region vertex count and never trips
 //    region-limit: an outline over a limit is built first, charged to MaxWork, to find out. An ellipse's pi a b is taken
 //    without squaring a semi-axis when the square overflows (P6-101: a b first, then pi). P6-101: the shoelace of a
-//    polygon (polyline or flattened spline) is taken relative to its first vertex. Without a scale (MetresPerUnit
+//    polygon (polyline or flattened spline) is taken relative to its first vertex. P6-102: when that area overflows it
+//    is taken at half scale (times 4) when every value halves exactly (otherwise, a subnormal value, it is reported), so
+//    a wide thin outline whose width overflows has its finite area; a bulged segment whose chord length squares to an
+//    overflow keeps its arc (length without squares), and an outline with a bulged segment whose arc centre, radius or
+//    points overflow or underflow (a radius of 0) is reported region-area-non-finite (message about the bulge;
+//    otherwise the message names the outline's extent and says its area cannot be computed in double precision). Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -388,18 +393,28 @@ public static class BriefExtract
                 count = flattened.Count;
             }
             if (count < 2) continue;
-            (List<Point2> Points, double AreaUnits)? Outline(Budget work) => entity switch
+            var arcOverflow = false;
+            (List<Point2> Points, double AreaUnits)? Outline(Budget work)
             {
-                DxfEllipse whole => EllipseRegion(whole, work),
-                DxfSpline => SplineRegion(flattened!),
-                _ => BuildRegion((DxfPolyline)entity, regions.Count, work),
-            };
+                arcOverflow = false;
+                return entity switch
+                {
+                    DxfEllipse whole => EllipseRegion(whole, work),
+                    DxfSpline => SplineRegion(flattened!),
+                    _ => BuildRegion((DxfPolyline)entity, regions.Count, work, out arcOverflow),
+                };
+            }
             // P6-100: finite points whose area (in drawing units, or in square metres with the scale) is not a finite
             // number are reported at their first point and add nothing to the region vertex count.
             bool Overflows((List<Point2> Points, double AreaUnits)? candidate) =>
                 candidate is { } b && (!double.IsFinite(b.AreaUnits) || (scale is { } f && !double.IsFinite(b.AreaUnits * f * f)));
+            // P6-102: the message names the extent (not the coordinates: since P6-101 a small outline far away is a region),
+            // or the bulged segment whose arc has no usable centre, radius or point; it does not claim the true area is
+            // infinite (it may be finite, only not computable here).
             void ReportOverflow(List<Point2> outline) =>
-                report.Add("region-area-non-finite", "a closed outline has an area that is not a finite number (its coordinates are too large), so it is not a region", null, null, Source(provenance, outline[0], null));
+                report.Add("region-area-non-finite", arcOverflow
+                    ? "a closed outline has a bulged segment whose arc cannot be computed in double precision (its centre, radius or points overflow or underflow), so it is not a region"
+                    : "a closed outline's area cannot be computed in double precision (its extent is too large, or its detail too fine at that extent), so it is not a region", null, null, Source(provenance, outline[0], null));
             if (regions.Count >= options.MaxRegions || vertexCount + count > options.MaxRegionVertices)
             {
                 // P6-100: an outline over a limit is first built, charged to MaxWork like any other; one whose area
@@ -649,6 +664,14 @@ public static class BriefExtract
         for (var i = 0; i < points.Count; i++)
             shoelace += Cross(points[i], points[(i + 1) % points.Count], points[0]);
         var area = Math.Abs(shoelace / 2);
+        // P6-102: as for a polyline, an extent that overflows while the area does not is taken at half scale.
+        if (!double.IsFinite(area) && points.Count > 0)
+        {
+            double half = 0;
+            for (var i = 0; i < points.Count; i++)
+                half += Cross(points[i] * 0.5, points[(i + 1) % points.Count] * 0.5, points[0] * 0.5);
+            area = points.All(HalvesExactly) ? Math.Abs(half / 2) * 4 : double.PositiveInfinity;
+        }
         if (points.Count < 3 || points.Any(p => !Finite(p))) return null;
         // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
         if (!double.IsFinite(area)) return (points, area);
@@ -656,15 +679,22 @@ public static class BriefExtract
         return (points, area);
     }
 
+    // P6-102: whether halving both coordinates loses nothing (false for an odd subnormal value).
+    private static bool HalvesExactly(Point2 p) => (p.X * 0.5) * 2 == p.X && (p.Y * 0.5) * 2 == p.Y;
+
     // P6-101: the shoelace term of the edge a -> b taken relative to the origin o (the outline's first vertex), so the
     // products are of coordinate differences: an outline far from the drawing origin has a finite area when its own size
     // allows one (a 1 m square at 1e155 is 1 m2). The area is the same up to the last place of rounding.
     private static double Cross(Point2 a, Point2 b, Point2 o) => (a.X - o.X) * (b.Y - o.Y) - (b.X - o.X) * (a.Y - o.Y);
 
-    private static (List<Point2> Points, double AreaUnits)? BuildRegion(DxfPolyline polyline, int index, Budget budget)
+    // P6-102: arcOverflow is set when a bulged segment has no finite arc (its centre, radius or a tessellated point is not
+    // a finite number); the outline is then returned with an infinite area for the caller to report.
+    private static (List<Point2> Points, double AreaUnits)? BuildRegion(DxfPolyline polyline, int index, Budget budget, out bool arcOverflow)
     {
+        arcOverflow = false;
         var points = new List<Point2>();
-        double shoelace = 0, segments = 0;
+        double shoelace = 0, segments = 0, halfShoelace = 0, halfSegments = 0;
+        var halfExact = true;
         Point2? origin = null;
         foreach (var segment in polyline.Segments())
         {
@@ -673,11 +703,18 @@ public static class BriefExtract
             points.Add(segment.Start);
             origin ??= segment.Start;
             shoelace += Cross(segment.Start, segment.End, origin.Value);
+            halfShoelace += Cross(segment.Start * 0.5, segment.End * 0.5, origin.Value * 0.5);
+            halfExact &= HalvesExactly(segment.Start) && HalvesExactly(segment.End);
+            if (segment.Center is null && segment.Bulge != 0 && double.IsFinite(segment.Bulge) && segment.Start != segment.End) arcOverflow = true;
+            // P6-102: a centre with a radius that underflows to 0 (or is not finite) is no drawable arc either.
+            if (segment.Center is not null && !(segment.Radius > 0 && double.IsFinite(segment.Radius))) arcOverflow = true;
             if (segment.Center is { } center && segment.Radius > 0 && double.IsFinite(segment.Radius))
             {
                 var sweep = 4 * Math.Atan(segment.Bulge);
                 var theta = Math.Abs(sweep);
                 segments += Math.Sign(segment.Bulge) * segment.Radius * segment.Radius / 2 * (theta - Math.Sin(theta));
+                halfSegments += Math.Sign(segment.Bulge) * (segment.Radius * 0.5) * (segment.Radius * 0.5) / 2 * (theta - Math.Sin(theta));
+                halfExact &= (segment.Radius * 0.5) * 2 == segment.Radius;
                 var startAngle = Math.Atan2(segment.Start.Y - center.Y, segment.Start.X - center.X);
                 for (var k = 1; k < ArcSteps; k++)
                 {
@@ -688,7 +725,14 @@ public static class BriefExtract
             }
         }
         var area = Math.Abs(shoelace / 2 + segments);
-        if (points.Count < 3 || points.Any(p => !Finite(p))) return null;
+        // P6-102: an outline whose extent (a coordinate difference or a product of two) overflows while its area does
+        // not: the area is taken at half scale and multiplied by 4 (exact, as halving is unless a value is subnormal).
+        // A value that does not halve exactly (subnormal) would make that area wrong: it is then not computed (reported).
+        if (!double.IsFinite(area)) area = halfExact ? Math.Abs(halfShoelace / 2 + halfSegments) * 4 : double.PositiveInfinity;
+        // P6-102: an arc that cannot be drawn is not dropped silently: the outline is reported, never a straight-sided region.
+        if (points.Any(p => !Finite(p))) arcOverflow = true;
+        if (arcOverflow) return (points, double.PositiveInfinity);
+        if (points.Count < 3) return null;
         // P6-100: an area that is not finite is returned for the caller to report (region-area-non-finite).
         if (!double.IsFinite(area)) return (points, area);
         if (!(area > 0)) return null;

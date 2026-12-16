@@ -27,6 +27,10 @@ public static class DxfGeometry
     {
         var chord = end - start;
         var length = chord.Length;
+        // P6-102: a chord whose squared length overflows (or underflows to zero) has its length taken without squares, so
+        // its arc is not dropped: (0,0) -> (1e154,1e154) is sqrt 2 1e154 long. A centre or radius that is still not finite
+        // leaves the segment without an arc (Center null; cad-brief reports such an outline region-area-non-finite).
+        if (!double.IsFinite(length) || (length == 0 && (chord.X != 0 || chord.Y != 0))) length = Hypot(chord);
         if (bulge == 0 || !(length > 0) || !double.IsFinite(bulge)) return new DxfPolylineSegment(index, start, end, bulge, null, 0, 0, 0);
         var mid = (start + end) * 0.5;
         var normal = new Point2(-chord.Y / length, chord.X / length);
@@ -39,6 +43,16 @@ public static class DxfGeometry
         return bulge > 0
             ? new DxfPolylineSegment(index, start, end, bulge, center, radius, a0, a1)
             : new DxfPolylineSegment(index, start, end, bulge, center, radius, a1, a0);
+    }
+
+    // P6-102: the length of v without squaring a component: infinite only when a component is.
+    internal static double Hypot(Point2 v)
+    {
+        var size = Math.Max(Math.Abs(v.X), Math.Abs(v.Y));
+        if (size == 0 || !double.IsFinite(size)) return size;
+        var x = v.X / size;
+        var y = v.Y / size;
+        return size * Math.Sqrt(x * x + y * y);
     }
 
     public static Point2 SegmentMidpoint(DxfPolylineSegment segment)
