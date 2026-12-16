@@ -30,7 +30,9 @@ public static class DxfGeometry
         // P6-102: a chord whose squared length overflows (or underflows to zero) has its length taken without squares, so
         // its arc is not dropped: (0,0) -> (1e154,1e154) is sqrt 2 1e154 long. A centre or radius that is still not finite
         // leaves the segment without an arc (Center null; cad-brief reports such an outline region-area-non-finite).
-        if (!double.IsFinite(length) || (length == 0 && (chord.X != 0 || chord.Y != 0))) length = Hypot(chord);
+        // P6-103: so is one whose squared length underflows gradually (a subnormal sum of squares, below 1e-150 for the
+        // length), whose plain length is off by several per cent: (3e-162, 3e-162) is sqrt 2 3e-162 long.
+        if (!double.IsFinite(length) || (length < SmallChord && (chord.X != 0 || chord.Y != 0))) length = Hypot(chord);
         if (bulge == 0 || !(length > 0) || !double.IsFinite(bulge)) return new DxfPolylineSegment(index, start, end, bulge, null, 0, 0, 0);
         var mid = (start + end) * 0.5;
         var normal = new Point2(-chord.Y / length, chord.X / length);
@@ -43,6 +45,25 @@ public static class DxfGeometry
         return bulge > 0
             ? new DxfPolylineSegment(index, start, end, bulge, center, radius, a0, a1)
             : new DxfPolylineSegment(index, start, end, bulge, center, radius, a1, a0);
+    }
+
+    // P6-103: below this length a chord's sum of squares may be subnormal (it is below 2.2e-308 under about 1.5e-154), so
+    // its length is taken without squares.
+    internal const double SmallChord = 1e-150;
+
+    // P6-103: the point at fraction t (0 to 1) of the arc of a bulged segment start -> end, taken from its chord without
+    // a centre or radius: with the signed sweep theta = 4 atan bulge, the chord from the start to that point is the
+    // segment's chord turned by -theta (1 - t) / 2 and scaled by sin(theta t / 2) / sin(theta / 2) (inscribed angles).
+    // A nearly straight arc (radius 2.5e99 for a unit chord with bulge 1e-100) keeps its points within rounding of the
+    // chord, where centre + radius (cos, sin) loses them to cancellation. Used for |bulge| at most 1 (half a turn).
+    internal static Point2 ArcPoint(Point2 start, Point2 end, double bulge, double t)
+    {
+        var chord = end - start;
+        var sweep = 4 * Math.Atan(bulge);
+        var turn = -sweep * (1 - t) / 2;
+        var scale = Math.Sin(sweep * t / 2) / Math.Sin(sweep / 2);
+        double cos = Math.Cos(turn), sin = Math.Sin(turn);
+        return new Point2(start.X + scale * (chord.X * cos - chord.Y * sin), start.Y + scale * (chord.X * sin + chord.Y * cos));
     }
 
     // P6-102: the length of v without squaring a component: infinite only when a component is.
