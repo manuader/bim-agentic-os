@@ -99,7 +99,7 @@ function exportFixture(c) {
   const hash = sha(bytes);
   if (envelope.format !== c.ext || envelope.sha256 !== hash || envelope.bytes !== bytes.length) fail('gltf-validator-export', `${c.fixture}.${c.ext}: envelope ${r.stdout.trim()} does not match the written file (sha256 ${hash}, ${bytes.length} bytes)`);
   else if (c.golden && hash !== c.golden) fail('gltf-validator-export', `${c.fixture}.${c.ext}: sha256 ${hash} is not the tests/gltf golden ${c.golden}, so the fixture JSON is not the tests/gltf fixture`);
-  else pass(`export-gltf ${c.fixture}.${c.ext}: ${bytes.length} bytes, sha256 ${hash}${c.golden ? ' (tests/gltf golden)' : ''}`);
+  else { pass(`export-gltf ${c.fixture}.${c.ext}: ${bytes.length} bytes, sha256 ${hash}${c.golden ? ' (tests/gltf golden)' : ''}`); c.bytesNote = `${bytes.length} bytes, ${c.golden ? 'sha256 = tests/gltf golden' : 'no tests/gltf golden'}`; }
   return bytes;
 }
 
@@ -127,7 +127,7 @@ for (const c of cases) {
   if (i.numErrors !== 0 || i.truncated) fail('gltf-validator-errors', `${name}: ${counts}: ${bySeverity(0).map(describe).join('; ').slice(0, 800)}`);
   else pass(`${name}: Khronos glTF-Validator reports ${counts}`);
   const listed = messages.filter((m) => m.severity >= 2).map((m) => `${Severity[m.severity]} ${m.code}`);
-  annotate('notice', 'gltf-validator-report', `${name}: ${counts}; generator ${report.info?.generator ?? '-'}; ${listed.length ? 'infos/hints: ' + [...new Set(listed)].join(', ') : 'no infos or hints'}`);
+  annotate('notice', 'gltf-validator-report', `${name} (${c.bytesNote ?? 'export check failed'}): ${counts}; generator ${report.info?.generator ?? '-'}; ${listed.length ? 'infos/hints: ' + [...new Set(listed)].join(', ') : 'no infos or hints'}`);
 }
 if (warningsSeen.length) annotate('warning', 'gltf-validator-warnings', `${warningsSeen.length} validator warnings on the exported fixtures:\n` + warningsSeen.join('\n').slice(0, 3000));
 else annotate('notice', 'gltf-validator-warnings', 'validator warnings on the exported fixtures: none');

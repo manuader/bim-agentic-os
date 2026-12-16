@@ -4,6 +4,8 @@
 
 Regressions: `dotnet run --project tests/gltf --configuration Release` (registered in `scripts/verify.ps1`, so CI runs it on Linux and Windows); the CLI verb is covered by `tests/cli`.
 
+Khronos glTF-Validator (P8-20): the CI job `gltf-validator` fetches the Khronos glTF-Validator (npm `gltf-validator` 2.0.0-dev.3.10, Apache-2.0, exact version pinned in `.github/workflows/ci.yml`, installed under the runner temp directory with `--no-save`, never committed) on Node 22.12.0, builds the CLI and runs `node tests/gltf/validator/validate.mjs --require`. The harness exports `tests/gltf/validator/fixtures/{walls,openings,empty}.json` (the `tests/gltf` fixtures) through `export-gltf` as `.glb` and `.gltf`, checks each envelope and the bytes against the golden SHA-256 values it reads from `tests/gltf/Program.cs` (the empty `.gltf` has no golden), and requires 0 validator errors per file. Warnings, infos and hints are printed per file and summarised as annotations (one warning annotation lists all warnings; none so far). A planted broken copy of the openings `.gltf` and `.glb` (its POSITION accessor 1000 vertices longer than its buffer view) must be reported as an `ACCESSOR_TOO_LONG` error. It also checks the package licence is `Apache-2.0`. Run locally with `--validator <dir holding node_modules/gltf-validator> --cli interfaces/cli/bin/Release/net8.0/Bim.Cli.dll --work <dir>`; without the validator, the CLI build or `dotnet` it prints a `SKIP` line with the reason and exits 0 (`--require` turns that into an error).
+
 ## CLI
 
 `dotnet interfaces/cli/bin/Release/net8.0/Bim.Cli.dll export-gltf project.json output.glb` (or `output.gltf`). Arguments are positional like the other CLI verbs. `project.json` is a BIM-IR `Project` in the default `System.Text.Json` form the other verbs read, read through the CLI's bounded reader (8 MiB, regular file, no links; `input_*` codes). The output path must end in `.glb` or `.gltf` (any case), hold no `:` other than a leading Windows drive designator (refused on every OS; on Windows `host.txt:model.glb` would be an NTFS alternate data stream of `host.txt`), sit in an existing directory that is not a link, not be a link itself (dangling links included) or a Windows `\\.\`/`\\?\` device path, and not exist: the file is created exclusively and never replaced. The output path is checked before the input is read.
@@ -36,7 +38,7 @@ The same `Project` gives the same bytes on every OS and culture: fixed member or
 
 ## Limits
 
-- Not exercised in Blender itself; evidence is unit-tested structural validation against the glTF 2.0 rules implemented in `tests/gltf` (not the Khronos glTF-Validator).
+- Not exercised in Blender itself; evidence is the structural validation in `tests/gltf` plus the Khronos glTF-Validator run on the three CLI-exported fixtures in CI (integration-tested (gltf validator), P8-20). Other projects (diagonal walls, stacked openings, compiled layouts) are checked by `tests/gltf` only, not by the Khronos validator.
 - The CLI link check covers the output path and its immediate parent directory only; links further up the parent chain (for example macOS `/var` → `/private/var`) are followed.
 - Openings are rectangular through-cuts only: no frames, panels, glass, swing or reveal geometry, and the opening's own level is not used (its sill is measured from the host base, as `IntentCompiler` emits it).
 - Wall joins are not resolved: corner walls overlap by half a thickness, as their centre-line boxes do.
