@@ -963,3 +963,8 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay429 (2026-12-16T08:59:52Z, cloud)
 - No hay pasos nuevos de Revit: sigue pendiente la corrida de relay428 (`-Catalogue`, `total 218/218`). P9-25 cambió cómo se reconoce el contorno exterior de un suelo con bordes curvos (cuenta la parte más alta del arco y 1 mm de tolerancia); si en esa corrida un paso de `bordes` falla, copiar la línea acá.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, borrar las ramas `relay425-P6-101-probe` y `relay425-P6-101-probe-new`, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
+
+## Relay430 (2026-12-16T12:56:17Z, cloud)
+- No hay pasos nuevos de Revit: sigue pendiente la corrida de relay428 (`-Catalogue`, `total 218/218`). P9-26 cambió cómo se revisa la vista activa en las matrices (acepta direcciones de vista de cualquier largo y muestra el desvío con los decimales necesarios); si en esa corrida un paso de `matrices` falla, copiar la línea acá.
+- Nuevo en IFC/IDS: una temperatura en Fahrenheit (o cualquier unidad de temperatura por conversión) se rechaza con el motivo; masa y tiempo en libras, gramos, horas o kilosegundos ahora se convierten. Si tenés un IFC real de Revit en unidades imperiales, sirve para probarlo.
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, borrar las ramas `relay425-P6-101-probe` y `relay425-P6-101-probe-new`, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
