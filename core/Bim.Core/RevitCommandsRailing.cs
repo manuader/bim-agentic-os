@@ -26,12 +26,17 @@ public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2
 // Flipped (P9-24): the side of the path asked, as Revit's Flipped read along the path in the order sent; false when not sent.
 public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid, bool Flipped = false) : RevitCommandArgs;
 // railing.create_on_host (P9-24): Revit's Place on Host. Host: the UniqueId of a stair or ramp, as sent; Type: a railing type reference.
-public sealed record RailingOnHostArgs(string Host, string Type) : RevitCommandArgs;
+// Position (P9-27): Revit's placement position, RevitRailingRules.Treads (the default when not sent) or Stringer.
+public sealed record RailingOnHostArgs(string Host, string Type, string Position = RevitRailingRules.Treads) : RevitCommandArgs;
 
 public static class RevitRailingRules
 {
     public const string Command = "railing.create";
     public const string OnHostCommand = "railing.create_on_host";
+    // P9-27: railing.create_on_host's position, Revit's RailingPlacementPosition by name.
+    public const string Treads = "treads";
+    public const string Stringer = "stringer";
+    public static IReadOnlyList<string> Positions { get; } = new[] { Treads, Stringer };
     public const int MinSegments = 1;
     public const int MaxSegments = 100;
     // A segment must start within this distance of the previous end (and a closed path's last end within it of the first

@@ -18,7 +18,11 @@ public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoin
 // Flipped: Revit's Railing.Flipped, read along the path as Revit gives it back (P9-24).
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
 // A railing Place on Host made (P9-24): its type, host and Flipped as read, and how many curves its path has.
-public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves);
+// Position (P9-27): its placement position as read ("treads", "stringer" or Revit's own name), null when Revit gives none to read.
+public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves, string? Position = null);
+// P9-27: one id Place on Host returned. Id: its UniqueId (or the ElementId when Revit gives no element); Kind: "railing",
+// "top_rail", "handrail" or what any other element is (its Revit class).
+public sealed record ReturnedElement(string Id, string Kind);
 // A railing the host had before Place on Host, by UniqueId, and as read after the write (Now: null when it no longer exists).
 public sealed record ExistingRailing(string UniqueId, ObservedHostedRailing? Now);
 
@@ -85,6 +89,25 @@ public static class CommandRulesRailing
             throw new RevitCommandException(RevitRailingCodes.HostHasRailings, "args.host_uid", "the stair or ramp " + uniqueId + " already has " + railings.Count.ToString(CultureInfo.InvariantCulture)
                 + " railing(s) (" + string.Join(", ", railings) + "); delete them first (element.delete) to place railings of another type on it");
     }
+
+    // P9-27 kinds of the ids Place on Host returns that are kept: railings, and the top rails and handrails Revit makes with them.
+    public const string RailingKind = "railing";
+    public const string TopRailKind = "top_rail";
+    public const string HandRailKind = "handrail";
+
+    // P9-27: the ids Place on Host returned, split into railings and rails (top rails, handrails); any other element is
+    // transaction_failed (rolled back).
+    public static (IReadOnlyList<string> Railings, IReadOnlyList<ReturnedElement> Rails) SplitReturned(IReadOnlyList<ReturnedElement> returned)
+    {
+        var others = returned.Where(item => item.Kind != RailingKind).Select(item => item.Id + " (" + item.Kind + ")").ToArray();
+        if (others.Length > 0)
+            throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.host_uid", "Place on Host returned elements that are not railings: " + string.Join(", ", others));
+        return (returned.Select(item => item.Id).ToArray(), Array.Empty<ReturnedElement>());
+    }
+
+    // P9-27: the BuiltInParameter names the placement position of a railing on a stair or ramp is looked for under (the
+    // add-in parses each with Enum.TryParse, so a name Revit 2025 does not have is skipped, not a compile error).
+    public static readonly IReadOnlyList<string> PositionParameterNames = new[] { "STAIRS_RAILING_PLACEMENT_POSITION" };
 
     // Revit refused Place on Host on the stair or ramp, or made no railing (nothing is kept).
     public static RevitCommandException OnHostRefused(string uniqueId, string message) =>
@@ -268,7 +291,7 @@ public static class CommandReadbackRailing
     // P9-24 Place on Host: at least one railing, each hosted by the stair or ramp asked and of the type asked.
     // existing: the railings the host had before (none when the host-bare check held), re-read: each must still exist on the
     // same host and none may be reported as new.
-    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing)
+    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing, string position = RevitRailingRules.Treads)
     {
         if (created.Count == 0) return "Revit made no railing on " + hostUid;
         foreach (var railing in created)
@@ -287,7 +310,7 @@ public static class CommandReadbackRailing
     }
 
     // Readback JSON of Place on Host: every new railing as read, and the railings the host already had (untouched).
-    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing)
+    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing, IReadOnlyList<ReturnedElement>? rails = null)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))

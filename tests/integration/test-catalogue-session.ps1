@@ -938,6 +938,25 @@ $p924Placed = @(Get-CatalogueList (Get-StepField $full 'm-on-stair' 'response') 
 $p924Existing = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $full 'm-on-stair' 'response') 'readback') 'existing_railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
 Assert ($p924StairRailings.Count -ge 1 -and (@(Get-RequestValue $full 'm-stair-railings-delete' 'args.element_uids') -join ',') -eq ($p924StairRailings -join ',') -and @($p924StairRailings | Where-Object { $_ -notin $p924Deleted }).Count -eq 0) 'P9-24: the railings stair.create made are deleted before Place on Host'
 Assert ($p924Placed.Count -ge 1 -and $p924Existing.Count -eq 0 -and @($p924Placed | Where-Object { $_ -in $p924Existing }).Count -eq 0 -and [string](Get-RequestValue $full 'm-on-stair-again' 'args.host_uid') -eq $p924Stair) 'P9-24: Place on Host on the bare stair, created and existing railings disjoint, then again on the same stair'
+# P9-27: the dry run of that delete names neither the stair nor any other element the catalogue made among its
+# dependents (checked on the clean run); a dry run that does fails, and the delete is then not sent.
+$p927Guard = 'dependientes sin la escalera ni otro elemento del catálogo'
+Assert (@(Get-StepField $full 'm-stair-railings-dry' 'comparisons' | ForEach-Object { $_ } | Where-Object { [string]$_.check -eq $p927Guard -and $_.ok -eq $true }).Count -eq 1) "P9-27: the stair railings' dry run checks its dependents against the stair and the catalogue's elements: $(Get-StepField $full 'm-stair-railings-dry' 'reason')"
+foreach ($p927Case in @(@{ Key = 'h-stair'; Name = 'the stair' }, @{ Key = 'h-floor'; Name = 'the floor of the railings group' })) {
+    $p927State = @{ Uid = $null }
+    $p927Run = (Invoke-FakeSequence -All -Wrap {
+            param($index, $key, $json, $inner)
+            $reply = & $inner $index $key $json
+            if ($key -eq $p927Case.Key) { $p927State.Uid = [string](Get-CatalogueFirstCreated ($reply.output | ConvertFrom-Json)) }
+            if ($key -eq 'm-stair-railings-dry' -and $p927State.Uid) {
+                $tampered = $reply.output | ConvertFrom-Json
+                $tampered.readback.delete.dependents = @($p927State.Uid)
+                $reply.output = $tampered | ConvertTo-Json -Depth 64 -Compress
+            }
+            $reply
+        }).Result
+    Assert ($p927State.Uid -and (Get-StepField $p927Run 'm-stair-railings-dry' 'passed') -ne $true -and [string](Get-StepField $p927Run 'm-stair-railings-dry' 'reason') -like "*$p927Guard*$($p927State.Uid)*" -and $null -eq (Get-StepField $p927Run 'm-stair-railings-delete' 'request')) "P9-27: a dry run naming $($p927Case.Name) among the stair railings' dependents fails and nothing is deleted: $(Get-StepField $p927Run 'm-stair-railings-dry' 'reason')"
+}
 Assert ([string](Get-RequestValue $full 'h-host-level' 'args.host_floor_uid') -eq $p924Floor -and [string](Get-RequestValue $full 'h-host-level' 'args.level') -ne [string]$full.picked['level'] -and [string](Get-RequestValue $full 'h-on-floor' 'args.host_uid') -eq $p924Floor) 'P9-24: the floor of the group asked on another level, and as a stair host'
 # One wrong effect per check.
 foreach ($case in @(
