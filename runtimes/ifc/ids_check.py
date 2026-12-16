@@ -607,7 +607,8 @@ def parse_ids(text):
 # --------------------------------------------------------------------------- IFC evaluation
 
 def _attr(element, name):
-    if not re.fullmatch(r'[A-Z][A-Za-z0-9]*', name):
+    # An IFC attribute name: a capital, then letters, digits and underscores (DeltaT_Constant of IFC2X3; P10-136).
+    if not re.fullmatch(r'[A-Z][A-Za-z0-9_]*', name):
         return None
     try:
         return getattr(element, name)
