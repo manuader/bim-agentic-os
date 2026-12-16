@@ -750,6 +750,8 @@ def _may_hold(kind, unit_type):
 # IfcMonetaryMeasure (a currency) and IfcNumericMeasure (the value of an IfcQuantityNumber, whose unit may be implied) are not
 # among them (P10-134).
 _UNITLESS_ATTRIBUTES = _UNITLESS - {'IFCPARAMETERVALUE', 'IFCMONETARYMEASURE', 'IFCNUMERICMEASURE'}
+# Numbers whose type says nothing of their dimension: as stored only in a project whose every unit is an SI base unit.
+_ANY_DIMENSION = {'IFCPARAMETERVALUE', 'IFCNUMERICMEASURE'}
 
 
 # The measures whose unit type has another name than theirs, in IfcUnitEnum and IfcDerivedUnitEnum of every schema.
@@ -835,6 +837,8 @@ class _Units:
             if unit_type in self.deviant or (kind == _TEMPERATURE and self.celsius):
                 return False
             return unit_type in self.given or self.si_base
+        if not kind.endswith('MEASURE') or kind in _ANY_DIMENSION:
+            return self.plain  # a bare REAL, an IfcNumericMeasure or an IfcParameterValue may hold any dimension
         return self.si_base and not any(_may_hold(kind, deviant) for deviant in self.deviant)
 
     def _in_plain_metres(self):
