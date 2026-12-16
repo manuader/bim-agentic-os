@@ -43,7 +43,7 @@ namespace Bim.Revit;
 // text_note.create, detail_line.create and filled_region.create are in CommandsExecutorDetailItems.cs;
 // view.create_drafting and view.create_callout are in CommandsExecutorCallout.cs; slab_edge.create and the slab edge
 // types of query.family_symbols are in CommandsExecutorSlabEdge.cs; element.array is in CommandsExecutorArray.cs;
-// railing.create and the railing types of query.family_symbols are in CommandsExecutorRailing.cs.
+// railing.create, railing.create_on_host and the railing types of query.family_symbols are in CommandsExecutorRailing.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -104,6 +104,7 @@ internal static partial class CommandExecutor
             ElementMirrorArgs mirror => MirrorPlan(d, mirror),
             ElementArrayArgs array => ArrayPlan(d, array),
             RailingCreateArgs railing => RailingWrite(d, railing),
+            RailingOnHostArgs onHost => RailingOnHostWrite(d, onHost),
             CurtainWallCreateArgs curtain => CurtainWallPlan(d, curtain),
             FloorOpeningCreateArgs opening => FloorOpeningPlan(d, opening),
             ViewPlanCreateArgs view => ViewPlanWrite(d, view),

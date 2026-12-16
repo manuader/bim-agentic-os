@@ -63,6 +63,10 @@
 # RailingHostOff reads no host, RailingUnchecked makes a railing of any type on any host, NoRailingTypes lists no railing type,
 # RailingHostUnrequested reads a host on a railing asked without one, RailingOffsetReadOnly keeps a hosted railing's base
 # offset read-only at 0 (a different offset sent is transaction_failed, none sent or 0 passes);
+# P9-24: railing.create reads Revit's Flipped as asked and the path not reversed, refuses a host floor on another level
+# (host_level_mismatch); railing.create_on_host places two railings on a stair or ramp (host_not_stair_or_ramp
+# otherwise) and lists the railings the host already had; RailingFlipIgnored reads every railing unflipped,
+# RailingOnHostOff reads the placed railings without a host, RailingTypeOff and RailingUnchecked apply to both commands;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -487,7 +491,7 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                 if ([string]$path[$i].kind -ne 'line' -or [string]$path[$i - 1].kind -ne 'line') { continue }
                 $p = @($path[$i - 1].end); $q = @($path[$i].start)
                 $gap = [Math]::Sqrt([Math]::Pow([double]$q[0] - [double]$p[0], 2) + [Math]::Pow([double]$q[1] - [double]$p[1], 2))
-                if ($gap -gt 0.5) { return New-FakeFailure 'args_invalid' "args.path[$i]" ("the path is not continuous: segment $i starts {0} mm away from the end of segment $($i - 1); each segment must start where the previous one ends (within 0.5 mm), in order" -f $gap.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) }
+                if ($gap -gt 0.5) { return New-FakeFailure 'path_not_continuous' "args.path[$i]" ("the path is not continuous: segment $i starts {0} mm away from the end of segment $($i - 1); each segment must start where the previous one ends (within 0.5 mm), in order" -f $gap.ToString('0.###', [Globalization.CultureInfo]::InvariantCulture)) }
             }
             # A closed path's last line meets its first one where the path starts: neighbours, not a crossing.
             $n = $path.Count
@@ -1070,6 +1074,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 if (!$State.Elements.Contains($hostUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.host_floor_uid' $hostUid) }
                 $hostElement = $State.Elements[$hostUid]
                 if ($hostElement.Category -ne 'floor' -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_not_floor' 'args.host_floor_uid' "the element $hostUid is a $(if ($hostElement.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$hostElement.Category }), not a floor; host_floor_uid takes a floor") }
+                if ($hostElement.Category -eq 'floor' -and [string]$hostElement.Level -ne [string]$a.level -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_level_mismatch' 'args.host_floor_uid' "the floor $hostUid is on level $($hostElement.Level), not on the railing's level $($a.level); host_floor_uid takes a floor on args.level") }
             }
             $shift = if ($State.Faults.ContainsKey('RailingPathOff')) { 1.0 } else { 0.0 }
             $read = [Collections.Generic.List[object]]::new()
@@ -1095,7 +1100,32 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $readHost = if ($State.Faults.ContainsKey('RailingHostOff')) { $null } elseif ($null -eq $hostUid -and $State.Faults.ContainsKey('RailingHostUnrequested')) { [string]$a.level } else { $hostUid }
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Level = [string]$a.level }
-            [ordered]@{ railing = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; level_unique_id = [string]$a.level; base_offset_mm = $offset; host_unique_id = $readHost; closed = $closed; path = @($read) } }
+            $flipped = ($true -eq (Get-FakeArg $a 'flipped')) -and !$State.Faults.ContainsKey('RailingFlipIgnored')
+            [ordered]@{ railing = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; level_unique_id = [string]$a.level; base_offset_mm = $offset; host_unique_id = $readHost; flipped = $flipped; path_reversed = $false; closed = $closed; path = @($read) } }
+        }
+        # --- P9-24 Place on Host: a listed railing type; the host must be a stair (or ramp); two railings, one per side. ---
+        'railing.create_on_host' {
+            $types = @(if ($State.Cache.Contains('symbols:railing')) { $State.Cache['symbols:railing'] })
+            $reference = [string]$a.type
+            $unchecked = $State.Faults.ContainsKey('RailingUnchecked')
+            $hostUid = [string]$a.host_uid
+            if (!$State.Elements.Contains($hostUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.host_uid' $hostUid) }
+            $hostElement = $State.Elements[$hostUid]
+            if ($hostElement.Category -notin 'stair', 'ramp' -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_not_stair_or_ramp' 'args.host_uid' "the element $hostUid is a $(if ($hostElement.Category -eq 'floor') { 'Floor (Floors)' } else { [string]$hostElement.Category }), not a stair or ramp; host_uid takes a stair or a ramp") }
+            $typeRow = @($types | Where-Object { $_.unique_id -eq $reference -or $_.reference -ceq $reference -or $_.type -ceq $reference })
+            if (!$typeRow.Count) { return ConvertTo-FakeResponseJson (New-FakeFailure 'reference_not_found' 'args.type' "no railing type named $reference") }
+            $typeUid = $typeRow[0].unique_id
+            if ($State.Faults.ContainsKey('RailingTypeOff')) { $typeUid = @($types | Where-Object { $_.unique_id -ne $typeUid })[0].unique_id }
+            $existing = @(foreach ($key in @($State.Elements.Keys)) { if ($State.Elements[$key].Category -eq 'railing' -and [string]$State.Elements[$key].Host -eq $hostUid) { $key } })
+            $readHost = if ($State.Faults.ContainsKey('RailingOnHostOff')) { $null } else { $hostUid }
+            $railings = [Collections.Generic.List[object]]::new()
+            foreach ($side in 1, 2) {
+                $uid = New-FakeUniqueId $State
+                Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Host = $hostUid }
+                $railings.Add([ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_unique_id = $readHost; flipped = $false; path_curves = 1 })
+            }
+            $created = @($railings | ForEach-Object { $_.unique_id })
+            [ordered]@{ railings = @($railings); existing_railing_unique_ids = @($existing) }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
         { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {

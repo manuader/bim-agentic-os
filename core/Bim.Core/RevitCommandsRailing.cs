@@ -10,7 +10,7 @@ namespace Bim.Core;
 //
 // The path: segments in order, each starting where the previous one ends (within 0.5 mm; it is then snapped onto that
 // end), closed when the last one ends where the first starts (within 0.5 mm, snapped too). Refused before the pipe: a
-// segment that does not start where the previous one ends (args_invalid, "not continuous"), a segment shorter than
+// segment that does not start where the previous one ends (path_not_continuous since P9-24, "not continuous"), a segment shorter than
 // 1.2 mm (curve_too_short), segments that cross, overlap, fold back or come within 1.2 mm of each other
 // (boundary_self_intersecting), and the arc rules of wall.create (arc_collinear, arc_sweep_invalid, arc_radius_invalid).
 
@@ -22,8 +22,10 @@ public sealed record RailingPathLine(Point2 Start, Point2 End) : RailingPathSegm
 public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2 Center, Length Radius, Angle Sweep, bool CounterClockwise) : RailingPathSegment(Start, End);
 // Closed: the last segment ends where the first starts. BaseOffset: Revit's Base Offset as sent, null when not sent (the
 // add-in then leaves Revit's value, written only when it differs from the one sent).
-// HostFloorUid: the floor asked to host the railing, else null (an unhosted railing).
+// HostFloorUid: the floor asked to host the railing (on args.level), else null (an unhosted railing).
+// Flipped (P9-24): the side of the path asked, as Revit's Flipped read along the path in the order sent; false when not sent.
 public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid, bool Flipped = false) : RevitCommandArgs;
+// railing.create_on_host (P9-24): Revit's Place on Host. Host: the UniqueId of a stair or ramp, as sent; Type: a railing type reference.
 public sealed record RailingOnHostArgs(string Host, string Type) : RevitCommandArgs;
 
 public static class RevitRailingRules
@@ -64,7 +66,8 @@ public static class RevitRailingRules
         try { profile = RevitRoofExtrusionRules.Connect(segments.Select(ToProfile).ToArray(), field); }
         catch (RevitCommandException error) when (error.Code == RevitCommandCodes.ArgsInvalid)
         {
-            throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, error.Field, "the path is not continuous: " + error.Detail);
+            // Connect refuses only a gap with args_invalid; a railing path names it with a code of its own (P9-24).
+            throw new RevitCommandException(RevitCommandCodes.PathNotContinuous, error.Field, "the path is not continuous: " + error.Detail);
         }
         var closed = false;
         if (profile.Count >= 2)
@@ -106,10 +109,13 @@ public static class RevitRailingCodes
     public const string TypeNotRailing = "type_not_railing";
     // host_floor_uid names an element that is not a floor, or Revit refused the floor as the railing's host; nothing is created.
     public const string HostNotFloor = "host_not_floor";
+    // P9-24: host_floor_uid names a floor whose level is not args.level (or cannot be read); nothing is created.
     public const string HostLevelMismatch = "host_level_mismatch";
+    // P9-24 railing.create_on_host: host_uid names an element that is not a stair or ramp; nothing is created.
     public const string HostNotStairOrRamp = "host_not_stair_or_ramp";
+    // P9-24 railing.create_on_host: Revit refused Place on Host on the stair or ramp, or made no railing; nothing is kept.
     public const string HostRefused = "railing_host_refused";
-    public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor };
+    public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor, HostLevelMismatch, HostNotStairOrRamp, HostRefused };
 }
 
 public static partial class RevitCommandCatalogue
@@ -125,17 +131,24 @@ public static partial class RevitCommandCatalogue
         var line = Fill("""{"type":"object","description":"Straight path segment from start to end, at least 1.2 mm long","properties":{"kind":{"type":"string","enum":["line"]},"start":@0@,"end":@0@},"required":["kind","start","end"],"additionalProperties":false}""", Point);
         var arcThrough = Fill("""{"type":"object","description":"Arc path segment from start to end passing through a third point (not collinear)","properties":{"kind":{"type":"string","enum":["arc"]},"start":@0@,"end":@0@,"through":@0@},"required":["kind","start","end","through"],"additionalProperties":false}""", Point);
         var arcCenter = Fill("""{"type":"object","description":"Arc path segment around a centre, counter-clockwise seen from above from start_angle_deg to end_angle_deg (0 degrees = +x, 90 = +y); sweep strictly between 0 and 360; it starts at the start angle","properties":{"kind":{"type":"string","enum":["arc"]},"center":@0@,"radius_mm":{"type":"number","description":"Radius in millimetres, greater than 0 and at most 9144000 (Revit limit)"},"start_angle_deg":{"type":"number","description":"Start angle in degrees"},"end_angle_deg":{"type":"number","description":"End angle in degrees, greater than start_angle_deg"}},"required":["kind","center","radius_mm","start_angle_deg","end_angle_deg"],"additionalProperties":false}""", Point);
-        var schema = Fill("""{"type":"object","properties":{"level":@0@,"type":@1@,"path":{"type":"array","description":"The railing's path in plan, in millimetres: @2@ to @3@ line or arc segments in order, each starting where the previous one ends (within 0.5 mm), so the path is continuous; it is closed when the last segment ends where the first starts (within 0.5 mm); every segment at least 1.2 mm long; segments must not cross, overlap or touch each other","items":{"oneOf":[@4@,@5@,@6@]},"minItems":@2@,"maxItems":@3@},"base_offset_mm":{"type":"number","description":"Base Offset: the railing's base above its level in millimetres; may be negative, at most 9144000 either way; omit to keep the value Revit gives"},"host_floor_uid":@7@},"required":["level","type","path"],"additionalProperties":false}""",
+        var schema = Fill("""{"type":"object","properties":{"level":@0@,"type":@1@,"flipped":{"type":"boolean","description":"The side of the path: Revit's Flipped, read along the path in the order sent; omit for false"},"path":{"type":"array","description":"The railing's path in plan, in millimetres: @2@ to @3@ line or arc segments in order, each starting where the previous one ends (within 0.5 mm), so the path is continuous; it is closed when the last segment ends where the first starts (within 0.5 mm); every segment at least 1.2 mm long; segments must not cross, overlap or touch each other","items":{"oneOf":[@4@,@5@,@6@]},"minItems":@2@,"maxItems":@3@},"base_offset_mm":{"type":"number","description":"Base Offset: the railing's base above its level in millimetres; may be negative, at most 9144000 either way; omit to keep the value Revit gives"},"host_floor_uid":@7@},"required":["level","type","path"],"additionalProperties":false}""",
             Reference("Base level: name or UniqueId from revit_query_levels"), Reference("Railing type: Family: Type, type name or UniqueId from revit_query_family_symbols with category railing"),
             Count(RevitRailingRules.MinSegments), Count(RevitRailingRules.MaxSegments), line, arcThrough, arcCenter,
             UniqueIdSchema.Replace("Revit element UniqueId, as returned by a query", "Optional host: the UniqueId of a floor (from revit_query_elements with category floor) the railing is placed on; omit for a railing on its level", StringComparison.Ordinal));
+        var onHostSchema = Fill("""{"type":"object","properties":{"host_uid":@0@,"type":@1@},"required":["host_uid","type"],"additionalProperties":false}""",
+            UniqueIdSchema.Replace("Revit element UniqueId, as returned by a query", "The stair or ramp to place the railings on: its UniqueId (from revit_query_elements)", StringComparison.Ordinal),
+            Reference("Railing type: Family: Type, type name or UniqueId from revit_query_family_symbols with category railing"));
         return new[]
         {
             new RevitCommandSpec(RevitRailingRules.Command, true,
-                "Create one railing of a railing type along a sketched path in plan (Revit's Railing: Sketch Path): 1 to 100 line and arc segments in millimetres on a level, open or closed, with an optional base offset in millimetres and an optional host floor. "
-                + "The path must be continuous (each segment starting where the previous one ends), must not cross itself, and every segment must be at least 1.2 mm long; otherwise it is refused before Revit is touched. "
-                + "A type that is not a railing type or a host that is not a floor is refused. The level, the type, the path (every curve within 0.5 mm), the base offset and the host are read back. Railings Revit made with a stair are left as they are. Allowed only on enabled test copies.",
+                "Create one railing of a railing type along a sketched path in plan (Revit's Railing: Sketch Path): 1 to 100 line and arc segments in millimetres on a level, open or closed, with an optional base offset in millimetres, an optional host floor on that level and an optional flipped side. "
+                + "The path must be continuous (each segment starting where the previous one ends, else path_not_continuous), must not cross itself, and every segment must be at least 1.2 mm long; otherwise it is refused before Revit is touched. "
+                + "A type that is not a railing type, a host that is not a floor or a host floor on another level is refused. The level, the type, the path (every curve within 0.5 mm), the base offset, the host and the side (flipped, read along the path as sent, even when Revit gives the path back reversed) are read back. Railings Revit made with a stair are left as they are. Allowed only on enabled test copies.",
                 schema, BindRailing),
+            new RevitCommandSpec(RevitRailingRules.OnHostCommand, true,
+                "Place railings of a railing type on an existing stair or ramp (Revit's Railing: Place on Host, on the treads), on every side Revit chooses. "
+                + "A host that is not a stair or ramp, or a type that is not a railing type, is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host and type. Allowed only on enabled test copies.",
+                onHostSchema, BindRailingOnHost),
         };
     }
 
@@ -147,8 +160,11 @@ public static partial class RevitCommandCatalogue
         var (path, closed) = RevitRailingRules.CheckPath(segments, "args.path");
         Length? baseOffset = args.TryGetProperty("base_offset_mm", out _) ? OptionalOffset(args, "base_offset_mm") : null;
         var host = args.TryGetProperty("host_floor_uid", out var hostElement) ? hostElement.GetString() : null;
-        return new RailingCreateArgs(args.GetProperty("level").GetString()!, args.GetProperty("type").GetString()!, path, closed, baseOffset, host);
+        var flipped = args.TryGetProperty("flipped", out var side) && side.GetBoolean();
+        return new RailingCreateArgs(args.GetProperty("level").GetString()!, args.GetProperty("type").GetString()!, path, closed, baseOffset, host, flipped);
     }
+
+    static RevitCommandArgs BindRailingOnHost(JsonElement args) => new RailingOnHostArgs(args.GetProperty("host_uid").GetString()!, args.GetProperty("type").GetString()!);
 
     // A plan point of the path within Revit's 30000 ft limit.
     static (double X, double Y) RailingPoint(JsonElement parent, string name, string field)

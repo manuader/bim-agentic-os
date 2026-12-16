@@ -4,8 +4,8 @@ using System.Text;
 using System.Text.Json;
 namespace Bim.Revit;
 
-// railing.create (P9-20): the type choice, the host check, the path readback comparison and the readback JSON, in
-// millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorRailing.cs reads
+// railing.create (P9-20) and its P9-24 follow-ups (the host floor's level, the flipped side, railing.create_on_host on a
+// stair or ramp): the type choice, the host checks, the path readback comparison and the readback JSON, in millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorRailing.cs reads
 // the Revit facts (the railing types, the host element, the created railing and its path).
 
 // An element type a type reference may name. IsRailing: a RailingType; Kind: what any other type is, for the refusal.
@@ -15,7 +15,9 @@ public sealed record RailingTypeCandidate(string UniqueId, string Name, string F
 // ThreeQuarter: the points at a quarter and three quarters of its length from Start (arcs).
 public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoint End, PlanPoint? Mid, PlanPoint? Center, double? RadiusMm, PlanPoint? Quarter = null, PlanPoint? ThreeQuarter = null);
 // A created railing as read after the write; null where Revit gives nothing to read. HostUid: null when unhosted.
+// Flipped: Revit's Railing.Flipped, read along the path as Revit gives it back (P9-24).
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
+// A railing Place on Host made (P9-24): its type, host and Flipped as read, and how many curves its path has.
 public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves);
 
 public static class CommandRulesRailing
@@ -54,12 +56,51 @@ public static class CommandRulesRailing
     public static RevitCommandException HostRefused(string uniqueId, string message) =>
         new(RevitRailingCodes.HostNotFloor, "args.host_floor_uid", "Revit refused floor " + uniqueId + " as the railing's host: " + message);
 
-    // P9-24 red: signatures only.
-    public static void CheckHostLevel(string hostUid, string? hostLevelUid, string levelUid) { }
-    public static void CheckStairOrRamp(string uniqueId, string? builtInCategory, string what) { }
-    public static RevitCommandException OnHostRefused(string uniqueId, string message) => new(RevitCommandCodes.TransactionFailed, null, message);
-    public static bool? Reversed(IReadOnlyList<RailingPathSegment> path, bool closed, IReadOnlyList<ObservedRailingCurve> observed) => null;
-    public static bool FlipNeeded(bool requested, bool flipped, bool? reversed) => false;
+    // P9-24: the host floor must stand on the railing's level (args.level); hostLevelUid: the floor's level, null when
+    // Revit gives none to read.
+    public static void CheckHostLevel(string hostUid, string? hostLevelUid, string levelUid)
+    {
+        if (hostLevelUid is null)
+            throw new RevitCommandException(RevitRailingCodes.HostLevelMismatch, "args.host_floor_uid", "the floor " + hostUid + " gives no level to read (its level cannot be read); host_floor_uid takes a floor on args.level " + levelUid);
+        if (!string.Equals(hostLevelUid, levelUid, StringComparison.OrdinalIgnoreCase))
+            throw new RevitCommandException(RevitRailingCodes.HostLevelMismatch, "args.host_floor_uid", "the floor " + hostUid + " is on level " + hostLevelUid + ", not on the railing's level " + levelUid + "; host_floor_uid takes a floor on args.level");
+    }
+
+    // P9-24 railing.create_on_host: Place on Host takes a stair or a ramp. builtInCategory: the host's BuiltInCategory
+    // name, null when it has none; what: its Revit class (and category), for the refusal.
+    public static readonly IReadOnlyList<string> StairOrRampCategories = new[] { "OST_Stairs", "OST_Ramps" };
+    public static void CheckStairOrRamp(string uniqueId, string? builtInCategory, string what)
+    {
+        if (builtInCategory is null || !StairOrRampCategories.Contains(builtInCategory, StringComparer.Ordinal))
+            throw new RevitCommandException(RevitRailingCodes.HostNotStairOrRamp, "args.host_uid", "the element " + uniqueId + " is a " + what + ", not a stair or ramp; host_uid takes a stair or a ramp (Place on Host)");
+    }
+
+    // Revit refused Place on Host on the stair or ramp, or made no railing (nothing is kept).
+    public static RevitCommandException OnHostRefused(string uniqueId, string message) =>
+        new(RevitRailingCodes.HostRefused, "args.host_uid", "Revit placed no railing on " + uniqueId + ": " + message);
+
+    // Whether the path read back runs the other way round from the one asked: true when every curve of the matching order
+    // runs end to start, false when every one runs start to end, null when the path does not match or its curves run
+    // both ways (then no side can be told).
+    public static bool? Reversed(IReadOnlyList<RailingPathSegment> path, bool closed, IReadOnlyList<ObservedRailingCurve> observed)
+    {
+        var want = Expected(path);
+        var n = want.Count;
+        if (n == 0 || observed.Count != n) return null;
+        foreach (var order in Orders(n, closed))
+        {
+            if (!Enumerable.Range(0, n).All(i => Curve(want[i], observed[order(i)], i) is null)) continue;
+            var forward = Enumerable.Range(0, n).Select(i => Forward(want[i], observed[order(i)])).ToArray();
+            if (forward.All(way => way)) return false;
+            if (forward.All(way => !way)) return true;
+        }
+        return null;
+    }
+
+    // Whether the railing is flipped once (Railing.Flip) to stand on the side asked: Flipped read along the path asked is
+    // Flipped as read, the other way when Revit gave the path back reversed. A path with no direction is left (the
+    // readback refuses it).
+    public static bool FlipNeeded(bool requested, bool flipped, bool? reversed) => reversed is { } back && (flipped ^ back) != requested;
 
     // The point of an arc at a fraction of its length from its start.
     static PlanPoint Along(RailingPathArc arc, double fraction)
@@ -105,6 +146,38 @@ public static class CommandRulesRailing
 
     static string Article(string kind) => ("aeiouAEIOU".Contains(kind.Length > 0 ? kind[0] : 'x') ? "an " : "a ") + kind;
 
+    // Whether a curve that matches runs from the start asked to the end asked; when both end orders fit (an arc whose ends
+    // lie within 0.5 mm of each other), its quarter points tell.
+    static bool Forward(ObservedRailingCurve want, ObservedRailingCurve got)
+    {
+        var forward = Near(got.Start, want.Start) && Near(got.End, want.End);
+        var backward = Near(got.Start, want.End) && Near(got.End, want.Start);
+        if (forward && backward && want.Quarter is { } quarter && want.ThreeQuarter is { } threeQuarter && got.Quarter is { } first && got.ThreeQuarter is { } second)
+            return Near(first, quarter) && Near(second, threeQuarter);
+        return forward;
+    }
+
+    // The orders a path may be read back in: as asked or reversed, and for a closed path from any curve.
+    static List<Func<int, int>> Orders(int n, bool closed)
+    {
+        var orders = new List<Func<int, int>>();
+        if (closed)
+        {
+            for (var k = 0; k < n; k++)
+            {
+                var shift = k;
+                orders.Add(i => (i + shift) % n);
+                orders.Add(i => ((shift - i) % n + n) % n);
+            }
+        }
+        else
+        {
+            orders.Add(i => i);
+            orders.Add(i => n - 1 - i);
+        }
+        return orders;
+    }
+
     // Why one curve read back is not the one asked for (ends in either order, an arc's midpoint and quarter points), or null.
     static string? Curve(ObservedRailingCurve want, ObservedRailingCurve got, int index)
     {
@@ -141,22 +214,7 @@ public static class CommandRulesRailing
         var n = want.Count;
         if (observed.Count != n) return "the railing path has " + observed.Count.ToString(CultureInfo.InvariantCulture) + " curves, expected " + n.ToString(CultureInfo.InvariantCulture);
         if (n == 0) return null;
-        var orders = new List<Func<int, int>>();
-        if (closed)
-        {
-            for (var k = 0; k < n; k++)
-            {
-                var shift = k;
-                orders.Add(i => (i + shift) % n);
-                orders.Add(i => ((shift - i) % n + n) % n);
-            }
-        }
-        else
-        {
-            orders.Add(i => i);
-            orders.Add(i => n - 1 - i);
-        }
-        foreach (var order in orders)
+        foreach (var order in Orders(n, closed))
             if (Enumerable.Range(0, n).All(i => Curve(want[i], observed[order(i)], i) is null)) return null;
         for (var i = 0; i < n; i++)
             if (Curve(want[i], observed[i], i) is { } why) return why;
@@ -188,7 +246,53 @@ public static class CommandReadbackRailing
         if (CommandRulesRailing.ComparePath(args.Path, args.Closed, observed.Path) is { } path) return path;
         var closed = CommandRulesRailing.IsClosed(observed.Path);
         if (closed != args.Closed) return "the railing path is " + (closed ? "closed" : "open") + ", expected " + (args.Closed ? "closed" : "open");
+        // P9-24: the side. Flipped read along the path asked is Flipped as read, the other way when the path came back reversed.
+        if (observed.Flipped is not { } flipped) return "the railing's Flipped cannot be read, so its side is unknown";
+        if (CommandRulesRailing.Reversed(args.Path, args.Closed, observed.Path) is not { } reversed) return "the railing path's curves do not all run one way, so its side cannot be told";
+        var side = flipped ^ reversed;
+        if (side != args.Flipped) return "the railing is on the other side of its path: flipped read along the path asked for is " + (side ? "true" : "false") + ", expected " + (args.Flipped ? "true" : "false");
         return null;
+    }
+
+    // P9-24 Place on Host: at least one railing, each hosted by the stair or ramp asked and of the type asked.
+    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created)
+    {
+        if (created.Count == 0) return "Revit made no railing on " + hostUid;
+        foreach (var railing in created)
+        {
+            if (railing.HostUid is null) return "railing " + railing.UniqueId + " has no host, expected " + hostUid;
+            if (!string.Equals(railing.HostUid, hostUid, StringComparison.OrdinalIgnoreCase)) return "railing " + railing.UniqueId + " is hosted by " + railing.HostUid + ", expected " + hostUid;
+            if (!string.Equals(railing.TypeUid, typeUid, StringComparison.OrdinalIgnoreCase)) return "railing " + railing.UniqueId + " is of type " + (railing.TypeUid ?? "unreadable") + ", expected " + typeUid;
+        }
+        return null;
+    }
+
+    // Readback JSON of Place on Host: every new railing as read, and the railings the host already had (untouched).
+    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing)
+    {
+        using var buffer = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("railings");
+            foreach (var railing in created)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("unique_id", railing.UniqueId);
+                Text(writer, "type_unique_id", railing.TypeUid);
+                Text(writer, "host_unique_id", railing.HostUid);
+                if (railing.Flipped is { } flipped) writer.WriteBoolean("flipped", flipped);
+                else writer.WriteNull("flipped");
+                writer.WriteNumber("path_curves", railing.PathCurves);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartArray("existing_railing_unique_ids");
+            foreach (var uid in existing) writer.WriteStringValue(uid);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(buffer.ToArray());
     }
 
     // ---- Readback JSON (snake_case, millimetres): what was read from Revit, never the request. ----
@@ -207,10 +311,8 @@ public static class CommandReadbackRailing
         else writer.WriteString(name, value);
     }
 
-    // P9-24 red: signatures only.
-    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created) => null;
-    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing) => "{}";
-
+    // pathReversed (P9-24): whether Revit gave the path back the other way round from the one asked
+    // (CommandRulesRailing.Reversed), null when not worked out.
     public static string RailingJson(ObservedRailing observed, bool? pathReversed = null)
     {
         using var buffer = new MemoryStream();
@@ -224,6 +326,10 @@ public static class CommandReadbackRailing
             if (observed.BaseOffsetMm is { } offset) writer.WriteNumber("base_offset_mm", LengthUnits.NormalizeMillimetres(offset));
             else writer.WriteNull("base_offset_mm");
             Text(writer, "host_unique_id", observed.HostUid);
+            if (observed.Flipped is { } flipped) writer.WriteBoolean("flipped", flipped);
+            else writer.WriteNull("flipped");
+            if (pathReversed is { } reversed) writer.WriteBoolean("path_reversed", reversed);
+            else writer.WriteNull("path_reversed");
             writer.WriteBoolean("closed", CommandRulesRailing.IsClosed(observed.Path));
             writer.WriteStartArray("path");
             foreach (var curve in observed.Path)

@@ -465,7 +465,8 @@
       "area": "architecture",
       "revit_function": "Railing: Sketch Path / Place on Host",
       "commands": [
-        "railing.create"
+        "railing.create",
+        "railing.create_on_host"
       ],
       "state": "compiled",
       "features": [],
@@ -473,7 +474,7 @@
         "tests/revit-commands/CatalogueRailing.cs",
         "runtimes/revit-native/CommandsExecutorRailing.cs"
       ],
-      "notes": "P9-20: one sketched railing of a railing type along an open or closed path of 1 to 100 lines and arcs on a level, with a base offset and an optional host floor; a path that is not continuous (args_invalid), crosses itself (boundary_self_intersecting) or has a segment under 1.2 mm (curve_too_short) is refused before Revit; a non-railing type (type_not_railing) or a host that is not a floor (host_not_floor) is refused by the add-in; level, type, every path curve within 0.5 mm, base offset and host read back. Contract, refusals and readback unit-tested, executor compiled only; no Place on Host of stairs or ramps, no railing type editing, no top rail or baluster settings. Railings created by stair.create with the stair stay as they are (read back only). Not recorded in docs/features.json, so not claimed beyond compiled."
+      "notes": "P9-20: one sketched railing of a railing type along an open or closed path of 1 to 100 lines and arcs on a level, with a base offset and an optional host floor; a path that is not continuous (path_not_continuous, P9-24), crosses itself (boundary_self_intersecting) or has a segment under 1.2 mm (curve_too_short) is refused before Revit; a non-railing type (type_not_railing), a host that is not a floor (host_not_floor) or a host floor on another level (host_level_mismatch, P9-24) is refused by the add-in; level, type, every path curve within 0.5 mm, base offset, host and the side of the path (Revit's Flipped read along the path asked; flipped once when Revit gives the path back reversed, P9-24) read back. P9-24: railing.create_on_host is Place on Host on a stair or ramp (host_not_stair_or_ramp otherwise, railing_host_refused when Revit refuses), every new railing read back on that host and of that type. Contract, refusals and readback unit-tested, executor compiled only; no railing type editing, no top rail or baluster settings, Place on Host always on the treads. Railings created by stair.create with the stair stay as they are (read back only). Not recorded in docs/features.json, so not claimed beyond compiled."
     },
     {
       "id": "arch.ramp.create",

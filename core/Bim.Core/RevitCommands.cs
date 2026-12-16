@@ -76,7 +76,7 @@ public static class RevitCommandCodes
     {
         EnvelopeInvalid, ProtocolVersionUnsupported, OperationIdInvalid, DocumentPathInvalid, DocumentIdentityInvalid, CommandUnknown,
         ArgsInvalid, LengthInvalid, AngleInvalid, CurveTooShort, ArcCollinear, ArcRadiusInvalid, ArcSweepInvalid,
-        BoundaryTooFewPoints, BoundaryEdgeTooShort, BoundaryZeroArea, BoundarySelfIntersecting, BoundaryCollinearVertices, LevelsNotDistinct,
+        BoundaryTooFewPoints, BoundaryEdgeTooShort, BoundaryZeroArea, BoundarySelfIntersecting, BoundaryCollinearVertices, LevelsNotDistinct, PathNotContinuous,
         DocumentNotEnabled, DocumentLinkRefused, AllowlistInvalid, FamilySourceRefused, SaveCopyRefused, SaveAsRefused,
         CursorMalformed, CursorTampered, CursorStale, CursorForeignDocument, CursorFilterMismatch, ExplicitProcessPipeRequired, RequestTooLarge, PipeConnectTimeout, PipeIoError, PipeReadTimeout, NoResponse, ResponseInvalid,
         ReadTimeoutInvalid, McpOptionUnknown,
