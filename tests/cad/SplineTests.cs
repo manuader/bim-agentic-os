@@ -32,7 +32,11 @@ using System.Text.Json;
 // of a huge-radius bulge are taken from the chord and a subnormal bulge is refused as a nearly straight arc. P6-104: the
 // segment area of a bulge is taken from the chord without squaring the radius (unit squares with one bulge 1e-160 or
 // 1e-300 have area 1), a bulge on a chord that overflows is refused named for its chord, and the exploder takes the arc
-// points of a bulge up to 1 from the chord under a non-uniform insert scale. Unit-tested evidence only.
+// points of a bulge up to 1 from the chord under a non-uniform insert scale. P6-105: a unit square with one bulge 1e-310
+// stays refused as nearly straight (its centre and radius overflow, so its segment has no arc), a bulge-1 chord of about
+// 1e-323 reaches the radius-underflow branch (finite centre, radius 0), a bulge on an overflowing chord stays refused
+// for its chord (no centre at half scale either), and the exploder reports a bulged segment without a finite centre
+// under a non-uniform insert scale as arc-drawn-straight. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -1475,6 +1479,94 @@ internal static class SplineTests
             }
         }
         catch (Exception error) { C(false, "P6-104 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-105: arcs without a finite centre, the radius-underflow branch, exploder straight-drawn bulges ----------
+        try
+        {
+            static string Brief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)) + " " + u.ValueSquareMetres + " '" + u.Message + "'"))
+                + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + "@" + r.Region?.At + " " + (r.RegionAreaSquareMetres is { } m2 ? F(m2) : "null")));
+            static string Seg(DxfPolylineSegment s) => s.IsArc + " c " + s.Center + " r " + F(s.Radius);
+            var regionOptions = new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 };
+
+            // A unit square whose bottom edge has bulge 1e-310 stays refused as a nearly straight arc, and the reason is
+            // pinned: its centre offset c / 2 (1 - b^2) / (2 b) = 2.5e309 and its radius c (1 + b^2) / (4 b) = 2.5e309
+            // overflow, so DxfGeometry.Segment gives the segment no arc (no centre, IsArc false): every reader of the
+            // outline's segments, and the exploder (which draws it straight and says so), sees a straight edge, and the
+            // brief measures only arcs that the segments have.
+            var subnormal = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1, 0), 1e-310);
+            var square = Read(G("0 LWPOLYLINE|5 S1|8 ROOMS|90 4|70 1|10 0|20 0|42 1e-310|10 1|20 0|10 1|20 1|10 0|20 1"));
+            var sb = BriefExtract.FromDxf(square, regionOptions);
+            var sOver = sb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(subnormal.Center is null && !subnormal.IsArc && double.IsInfinity(0.5 * (1 / (2 * 1e-310))) && double.IsInfinity(1 / (4 * 1e-310))
+                && square.Entities.OfType<DxfPolyline>().Single().Segments()[0].Center is null
+                && sOver.Count == 1 && sOver[0].Sources.Single() is { Handle: "S1", At: { X: 0, Y: 0 } } && sOver[0].Message.Contains("nearly straight", StringComparison.Ordinal)
+                && sOver[0].Message.Contains("arc radius is too large", StringComparison.Ordinal) && !sb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-105: a unit square with one bulge 1e-310 stays refused as nearly straight: its centre and radius (2.5e309) overflow, so its segment has no arc",
+                Seg(subnormal) + " / " + Brief(sb));
+
+            // The radius-underflow branch: a bulge-1 chord (0,0) -> (5e-324, 5e-324), about 7e-324 long (its length rounds
+            // to one subnormal unit): the radius, length (1 + 1) / 4, is half a unit and rounds to 0, while the centre is
+            // finite (for bulge 1 the offset c / 2 (1 - b^2) / (2 b) is exactly 0, so the centre is the chord midpoint).
+            // The outline is refused with the message of an arc that cannot be computed, not the nearly straight one.
+            var under = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(5e-324, 5e-324), 1);
+            var tiny = Read(G("0 LWPOLYLINE|5 U1|8 ROOMS|90 3|70 1|10 0|20 0|42 1|10 5e-324|20 5e-324|10 0|20 1"));
+            var ub = BriefExtract.FromDxf(tiny, regionOptions);
+            var uOver = ub.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(under.Center is { } uc && double.IsFinite(uc.X) && double.IsFinite(uc.Y) && under.Radius == 0 && tiny.Entities.OfType<DxfPolyline>().Single().Segments()[0] is { Center: not null, Radius: 0 }
+                && uOver.Count == 1 && uOver[0].Sources.Single() is { Handle: "U1", At: { X: 0, Y: 0 } } && uOver[0].Message.Contains("arc cannot be computed", StringComparison.Ordinal)
+                && !uOver[0].Message.Contains("nearly straight", StringComparison.Ordinal) && !ub.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-105: a bulge-1 chord of about 1e-323 has a finite centre and a radius that underflows to 0: refused with the arc message (radius-underflow branch)",
+                Seg(under) + " / " + Brief(ub));
+
+            // A bulged segment on a chord that overflows ((-1e308, 0) -> (1e308, 0), bulge 1e-310) in an outline whose
+            // straight area is finite (height 1e-300) and whose segment area at half scale is finite too: the refusal
+            // named for its chord is pinned, as at half scale the segment still has no centre (its radius 1e308 / (4
+            // 1e-310) overflows). No bulge can be measured there with a finite centre: on a chord c above MaxValue the
+            // segment area is at least about |b| c^2 / 3, finite only for |b| below about 3 / MaxValue, and then even
+            // the half-scale radius (c / 2) / (4 |b|) is far above MaxValue.
+            var halfChord = DxfGeometry.Segment(0, new Point2(-5e307, 0), new Point2(5e307, 0), 1e-310);
+            var halfArea = 4 * DxfGeometry.SegmentArea(new Point2(-5e307, 0), new Point2(5e307, 0), 1e-310);
+            var wide = Read(G("0 LWPOLYLINE|5 W1|8 ROOMS|90 4|70 1|10 -1e308|20 0|42 1e-310|10 1e308|20 0|10 1e308|20 1e-300|10 -1e308|20 1e-300"));
+            var wb = BriefExtract.FromDxf(wide, regionOptions);
+            var wOver = wb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(double.IsInfinity(1e308 - -1e308) && halfChord.Center is null && double.IsFinite(halfArea) && halfArea > 0
+                && wOver.Count == 1 && wOver[0].Sources.Single() is { Handle: "W1", At: { X: -1e308, Y: 0 } } && wOver[0].Message.Contains("chord", StringComparison.Ordinal)
+                && !wOver[0].Message.Contains("nearly straight", StringComparison.Ordinal) && !wb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-105: a bulged segment on an overflowing chord (finite area at half scale) stays refused for its chord: at half scale it has no centre either",
+                Seg(halfChord) + " half area " + F(halfArea) + " / " + Brief(wb));
+
+            // The SegmentArea doc comment names the order of the products: (c times factor) times c.
+            var geometry = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad", "DxfGeometry.cs"));
+            C(geometry.Contains("(c times factor) times c is multiplied in that order", StringComparison.Ordinal) && !geometry.Contains("(c factor) c is", StringComparison.Ordinal),
+                "P6-105: the SegmentArea doc comment reads (c times factor) times c", "");
+
+            // The exploder under a non-uniform insert scale draws a bulged segment without a finite centre straight (its
+            // arc points cannot be placed) and reports it as drawn straight, one warning per segment at the polyline's
+            // line: a unit chord with bulge 1e-310 scaled (2, 1) and a chord that overflows scaled (0.5, 1). A bulge 0.5
+            // (with a centre) is tessellated without that warning.
+            foreach (var (vertices, scale, expected, name) in new (string Vertices, string Scale, Point2[]? Expected, string Name)[]
+            {
+                ("10 0|20 0|42 1e-310|10 1|20 0|10 1|20 1|10 0|20 1", "41 2|42 1", new[] { new Point2(0, 0), new Point2(2, 0), new Point2(2, 1), new Point2(0, 1) }, "bulge 1e-310"),
+                ("10 -1e308|20 0|42 0.5|10 1e308|20 0|10 1e308|20 1|10 -1e308|20 1", "41 0.5|42 1", new[] { new Point2(-5e307, 0), new Point2(5e307, 0), new Point2(5e307, 1), new Point2(-5e307, 1) }, "an overflowing chord"),
+                ("10 0|20 0|42 0.5|10 1|20 0|10 1|20 1|10 0|20 1", "41 2|42 1", null, "bulge 0.5"),
+            })
+            {
+                var block = G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0") + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|" + vertices) + G("0 ENDBLK|5 B2|8 0");
+                var placed = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + scale), block);
+                var exploded = placed.Explode();
+                var outline = exploded.Entities.OfType<DxfPolyline>().ToList();
+                var pts = outline.Count == 1 ? outline[0].Vertices.Select(v => v.Point).ToList() : new List<Point2>();
+                var tessellated = exploded.Warnings.Where(w => w.Code == "arc-tessellated").ToList();
+                var straight = exploded.Warnings.Where(w => w.Code == "arc-drawn-straight").ToList();
+                var ok = expected is null
+                    ? outline.Count == 1 && tessellated.Count == 1 && straight.Count == 0 && pts.Count > 4
+                    : outline.Count == 1 && tessellated.Count == 1 && pts.SequenceEqual(expected) && straight.Count == 1 && straight[0].Line == tessellated[0].Line
+                        && straight[0].Message.Contains("drawn straight", StringComparison.Ordinal) && straight[0].Message.Contains("segment 0", StringComparison.Ordinal);
+                C(ok, "P6-105: under a non-uniform insert scale a polyline with " + name + (expected is null ? " is tessellated without arc-drawn-straight" : " is drawn straight and reported arc-drawn-straight"),
+                    string.Join(" ", pts.Select(p => F(p.X) + "," + F(p.Y))) + " / " + string.Join(";", exploded.Warnings.Select(w => w.Code + "@" + I(w.Line) + " " + w.Message)));
+            }
+        }
+        catch (Exception error) { C(false, "P6-105 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
