@@ -1261,10 +1261,13 @@ def _crossings(chain, spend):
         """How near a join, at `point`, whose ends were `gap` apart a crossing passes: moving an end that far can make one
         only where the pieces come within it of each other. Pieces that leave the join at an angle a are within gap +
         CROSSING_TOLERANCE (for the flattening) of each other up to that over sin a from it, an angle past a right one
-        taken as a right one; never more than END_TOLERANCE of the size."""
+        taken as a right one; never more than END_TOLERANCE of the size. A join with no segment on one side (only an
+        open outline that starts or ends with a piece of no length has one) has no angle and nothing to fold onto: it
+        gets the gap allowance, as at a right angle (P8-24; it had the cap before). The angle is that of the flattened
+        segments next to the join, so a spline that curves back towards it gets no more for that."""
         out = turns(*vertices[id(point)]) if id(point) in vertices else None
         if out is None:
-            return join
+            return min(join, gap + tolerance)
         angle = abs(out[0] - out[1]) % math.tau
         reach = math.sin(min(angle, math.tau - angle, math.pi / 2))
         return min(join, (gap + tolerance) / reach) if reach > 0 else join
