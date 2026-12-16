@@ -325,9 +325,10 @@ public static class DxfExploder
                 }
                 // P6-105: a bulged segment without a finite centre (its centre or radius overflows, as for a unit chord
                 // with bulge 1e-310 or a chord that overflows) has no arc to tessellate: it is drawn straight and reported.
+                // P6-106: only here, under a non-uniform insert scale; a similarity keeps the bulge as written, unwarned.
                 else if (segment.Bulge != 0 && segment.Start != segment.End)
                     Warn("arc-drawn-straight", p.Line, p.EntityType + " bulged segment " + segment.Index.ToString(CultureInfo.InvariantCulture)
-                        + " has no arc centre that is a finite number (its centre or radius overflows), so it is drawn straight under a non-uniform insert scale");
+                        + " has no arc: its chord, centre or radius is not finite, so it is drawn straight under a non-uniform insert scale");
                 points.Add(segment.End);
             }
             // A closed polyline's last segment returns to the first vertex, which is already the first point.

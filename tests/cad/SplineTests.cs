@@ -1494,8 +1494,8 @@ internal static class SplineTests
             // A unit square whose bottom edge has bulge 1e-310 stays refused as a nearly straight arc, and the reason is
             // pinned: its centre offset c / 2 (1 - b^2) / (2 b) = 2.5e309 and its radius c (1 + b^2) / (4 b) = 2.5e309
             // overflow, so DxfGeometry.Segment gives the segment no arc (no centre, IsArc false): every reader of the
-            // outline's segments, and the exploder (which draws it straight and says so), sees a straight edge, and the
-            // brief measures only arcs that the segments have.
+            // outline's segments sees a straight edge (the exploder keeps the bulge under a uniform insert scale and draws
+            // it straight, saying so, only under a non-uniform one), and the brief measures only arcs that the segments have.
             var subnormal = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1, 0), 1e-310);
             var square = Read(G("0 LWPOLYLINE|5 S1|8 ROOMS|90 4|70 1|10 0|20 0|42 1e-310|10 1|20 0|10 1|20 1|10 0|20 1"));
             var sb = BriefExtract.FromDxf(square, regionOptions);
