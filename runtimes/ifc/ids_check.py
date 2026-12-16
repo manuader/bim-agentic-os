@@ -720,8 +720,9 @@ _BASE_NAMES = {'GRAM': 'MASSUNIT', 'SECOND': 'TIMEUNIT', 'KELVIN': 'THERMODYNAMI
 _EXPONENTS = ('LengthExponent', 'MassExponent', 'TimeExponent', 'ElectricCurrentExponent', 'ThermodynamicTemperatureExponent',
               'AmountOfSubstanceExponent', 'LuminousIntensityExponent')
 _DIMENSIONS = {'LENGTHUNIT': (1, 0, 0, 0, 0, 0, 0), 'AREAUNIT': (2, 0, 0, 0, 0, 0, 0), 'VOLUMEUNIT': (3, 0, 0, 0, 0, 0, 0),
-               'PLANEANGLEUNIT': (0, 0, 0, 0, 0, 0, 0), 'MASSUNIT': (0, 1, 0, 0, 0, 0, 0), 'TIMEUNIT': (0, 0, 1, 0, 0, 0, 0),
-               'THERMODYNAMICTEMPERATUREUNIT': (0, 0, 0, 0, 1, 0, 0)}
+               'PLANEANGLEUNIT': (0, 0, 0, 0, 0, 0, 0), 'MASSUNIT': (0, 1, 0, 0, 0, 0, 0), 'TIMEUNIT': (0, 0, 1, 0, 0, 0, 0)}
+# No conversion-based temperature unit: a factor (5/9 K for degrees Fahrenheit, which IFC2X3 can only write without its offset)
+# says nothing of where the scale starts, so an absolute temperature in it is refused (P10-135 review).
 _CONVERSION_DEPTH = 3
 # The types a ConversionFactor's ValueComponent may have: a unitless number (Revit writes IfcRatioMeasure), or the measure of
 # the unit type converted. Any other measure (a length factor of a square foot, a mass factor of a foot) is refused.
@@ -729,7 +730,7 @@ _FACTOR_NUMBERS = {'IFCRATIOMEASURE', 'IFCPOSITIVERATIOMEASURE', 'IFCNORMALISEDR
 _FACTOR_MEASURES = {'LENGTHUNIT': {'IFCLENGTHMEASURE', 'IFCPOSITIVELENGTHMEASURE', 'IFCNONNEGATIVELENGTHMEASURE'},
                     'AREAUNIT': {'IFCAREAMEASURE'}, 'VOLUMEUNIT': {'IFCVOLUMEMEASURE'},
                     'PLANEANGLEUNIT': {'IFCPLANEANGLEMEASURE', 'IFCPOSITIVEPLANEANGLEMEASURE'}, 'MASSUNIT': {'IFCMASSMEASURE'},
-                    'TIMEUNIT': {'IFCTIMEMEASURE'}, 'THERMODYNAMICTEMPERATUREUNIT': {_TEMPERATURE}}
+                    'TIMEUNIT': {'IFCTIMEMEASURE'}}
 
 
 def _si_factor(unit, unit_type, base_name, power, label, depth=0):
@@ -883,7 +884,7 @@ class _Units:
         """How many kilograms, seconds or kelvin one stored unit of a mass, time or temperature measure `kind` is: 1 when it is
         SI as stored, else the SI prefix or conversion factor of the project's one unit of its type, read as a foot is (a gram,
         a pound, a kilosecond, an hour, a millikelvin; P10-135). Refused when that unit cannot be converted (a context-dependent
-        unit, degrees Celsius for an absolute temperature), when the project gives none or several, or when a derived unit holds
+        unit, degrees Celsius or any conversion-based unit, such as degrees Fahrenheit, for an absolute temperature), when the project gives none or several, or when a derived unit holds
         another unit of that type."""
         if self._as_stored(kind):
             return 1.0
@@ -899,6 +900,8 @@ class _Units:
             refuse(f'a derived unit holds a {unit_type} other than the {base}')
         if len(given) != 1:
             refuse(f'it assigns {"no" if not given else "more than one"} {unit_type}' + ('' if given else ' and not every other unit is an SI base unit'))
+        if kind == _TEMPERATURE and not given[0].is_a('IfcSIUnit'):
+            refuse(f'{given[0].is_a()} {_attr(given[0], "Name")!r} gives no offset from absolute zero; only the kelvin, with any prefix, is converted')
         scale = _si_factor(given[0], unit_type, base, 1, f'{label}: the project gives {kind} no SI base unit, and its unit')
         return scale / _PREFIX[prefix] if prefix else scale
 
