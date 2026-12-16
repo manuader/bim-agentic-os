@@ -1397,6 +1397,81 @@ internal static class SplineTests
         }
         catch (Exception error) { C(false, "P6-103 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
+        // ---------- P6-104: segment area without squaring the radius, chord-named refusals, exploder arc points ----------
+        try
+        {
+            static string Brief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(u => u.Code + " " + string.Join(",", u.Sources.Select(x => x.Handle + "@" + x.At)) + " " + u.ValueSquareMetres + " '" + u.Message + "'"))
+                + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + "@" + r.Region?.At + " " + (r.RegionAreaSquareMetres is { } m2 ? F(m2) : "null")));
+            var regionOptions = new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 };
+
+            // A unit square (mm, so 1e-6 m2) whose bottom edge has bulge 1e-160 or 1e-300: the radius (2.5e159, 2.5e299)
+            // squares to an overflow while theta - sin theta is 0, so R^2 / 2 (theta - sin theta) was NaN. The segment
+            // area is taken from the chord without squaring the radius: each is a region of area 1 within 1e-12.
+            foreach (var (handle, bulge) in new[] { ("K1", "1e-160"), ("K2", "1e-300"), ("K3", "-1e-160"), ("K4", "-1e-300") })
+            {
+                var square = Read(G("0 LWPOLYLINE|5 " + handle + "|8 ROOMS|90 4|70 1|10 0|20 0|42 " + bulge + "|10 1|20 0|10 1|20 1|10 0|20 1"));
+                var kb = BriefExtract.FromDxf(square, regionOptions);
+                var kRegion = kb.Uncertainties.Where(u => u.Code == "unlabelled-region").ToList();
+                C(kRegion.Count == 1 && kRegion[0].Sources.Single().Handle == handle && kRegion[0].ValueSquareMetres is { } kArea && Math.Abs(kArea / 1e-6 - 1) <= 1e-12
+                    && !kb.Uncertainties.Any(u => u.Code == "region-area-non-finite"),
+                    "P6-104: a unit square with one bulge " + bulge + " is a region of area 1 within 1e-12 (segment area from the chord, the radius not squared)",
+                    State(square) + " / " + Brief(kb));
+            }
+
+            // The segment area from the chord equals R^2 / 2 (theta - sin theta) where that is accurate: bulges 1e-3 to 1
+            // and above (both signs) on a chord of 3 within 1e-12, and a bulge-1 arc is a half disc of area pi c^2 / 8.
+            foreach (var b in new[] { 1e-3, 0.01, 0.1, 0.25, 0.5, 0.75, 1, 2, 10, -0.3, -1, -5 })
+            {
+                var r = 3 * (1 + b * b) / (4 * Math.Abs(b));
+                var t = Math.Abs(4 * Math.Atan(b));
+                var expected = Math.Sign(b) * r * r / 2 * (t - Math.Sin(t));
+                var got = DxfGeometry.SegmentArea(new Point2(1, 1), new Point2(1, 4), b);
+                C(Math.Abs(got / expected - 1) <= 1e-12, "P6-104: the segment area of bulge " + F(b) + " on a chord of 3 matches R^2 / 2 (theta - sin theta) within 1e-12",
+                    F(got) + " expected " + F(expected));
+            }
+            C(Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(2, 0), 1) / Math.PI - 1) <= 1e-14
+                && Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-160) / (1e-160 / 3) - 1) <= 1e-12
+                && Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-8) / (1e-8 / 3) - 1) <= 1e-12,
+                "P6-104: a bulge-1 segment on a chord of 2 has area pi; a bulge b near 0 on a unit chord has area b / 3 within 1e-12",
+                F(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(2, 0), 1)) + " " + F(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-160)) + " " + F(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-8)));
+
+            // A tiny bulge on a chord that overflows ((-1e308, 0) -> (1e308, 0)) is refused named for its chord, not as a
+            // nearly straight arc whose radius is too large.
+            var wideBulge = Read(G("0 LWPOLYLINE|5 K5|8 ROOMS|90 4|70 1|10 -1e308|20 0|42 1e-12|10 1e308|20 0|10 1e308|20 1|10 -1e308|20 1"));
+            var wbb = BriefExtract.FromDxf(wideBulge, regionOptions);
+            var wbOver = wbb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
+            C(double.IsInfinity(1e308 - -1e308) && wbOver.Count == 1 && wbOver[0].Sources.Single() is { Handle: "K5", At: { X: -1e308, Y: 0 } }
+                && wbOver[0].Message.Contains("chord", StringComparison.Ordinal) && wbOver[0].Message.Contains("bulge", StringComparison.Ordinal)
+                && !wbOver[0].Message.Contains("nearly straight", StringComparison.Ordinal) && !wbb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
+                "P6-104: a tiny bulge on a chord that overflows is refused region-area-non-finite named for its chord, not as nearly straight",
+                State(wideBulge) + " / " + Brief(wbb));
+
+            // The exploder tessellates bulges under a non-uniform insert scale: for |bulge| up to 1 the arc points come
+            // from the chord, so a bulge 1e-100 (radius 2.5e99) on a unit chord, scaled (2, 1), stays within 1e-9 of its
+            // chord (0,0) -> (2,0), where centre + radius (cos, sin) made a full circle of radius 2.5e99. Bulges 0.5 and
+            // -0.5 stay on their scaled circles within 1e-9.
+            foreach (var (bulge, name) in new[] { (1e-100, "1e-100"), (-1e-100, "-1e-100"), (0.5, "0.5"), (-0.5, "-0.5") })
+            {
+                var block = G("0 BLOCK|5 B1|8 0|2 FLAT|70 0|10 0|20 0|30 0") + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|10 0|20 0|42 " + name + "|10 1|20 0|10 1|20 1|10 0|20 1") + G("0 ENDBLK|5 B2|8 0");
+                var placed = Read(G("0 INSERT|5 I1|8 ROOMS|2 FLAT|10 0|20 0|30 0|41 2|42 1"), block);
+                var exploded = placed.Explode();
+                var outline = exploded.Entities.OfType<DxfPolyline>().ToList();
+                var pts = outline.Count == 1 ? outline[0].Vertices.Select(v => v.Point).ToList() : new List<Point2>();
+                // Points of the first segment: the vertices between (0,0) and (2,0) in order.
+                var edge = pts.TakeWhile(p => p != new Point2(2, 0)).ToList();
+                var radius = (1 + bulge * bulge) / (4 * Math.Abs(bulge));
+                var offset = (1 - bulge * bulge) / (4 * bulge);
+                bool OnArc(Point2 q) => Math.Abs(bulge) < 1e-50
+                    ? Math.Abs(q.Y) <= 1e-9 && q.X >= -1e-9 && q.X <= 2 + 1e-9
+                    : Math.Abs(Math.Sqrt((q.X / 2 - 0.5) * (q.X / 2 - 0.5) + (q.Y - offset) * (q.Y - offset)) - radius) <= 1e-9 && (bulge > 0 ? q.Y <= 1e-9 : q.Y >= -1e-9);
+                C(outline.Count == 1 && exploded.Warnings.Any(w => w.Code == "arc-tessellated") && edge.Count >= 4 && edge[0] == new Point2(0, 0) && pts.Contains(new Point2(2, 0))
+                    && edge.All(OnArc) && pts.All(p => double.IsFinite(p.X) && double.IsFinite(p.Y)) && edge.Zip(edge.Skip(1)).All(z => z.Second.X > z.First.X),
+                    "P6-104: a polyline with bulge " + name + " under a non-uniform insert scale (2, 1) is tessellated on its arc within 1e-9 (points from the chord), in order",
+                    string.Join(" ", pts.Select(p => F(p.X) + "," + F(p.Y))));
+            }
+        }
+        catch (Exception error) { C(false, "P6-104 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
         {

@@ -66,6 +66,14 @@ public static class DxfGeometry
         return new Point2(start.X + scale * (chord.X * cos - chord.Y * sin), start.Y + scale * (chord.X * sin + chord.Y * cos));
     }
 
+    // P6-104: signed area between a bulged segment's arc and its chord (positive for a positive bulge).
+    internal static double SegmentArea(Point2 start, Point2 end, double bulge)
+    {
+        var segment = Segment(0, start, end, bulge);
+        var theta = Math.Abs(4 * Math.Atan(bulge));
+        return Math.Sign(bulge) * segment.Radius * segment.Radius / 2 * (theta - Math.Sin(theta));
+    }
+
     // P6-102: the length of v without squaring a component: infinite only when a component is.
     internal static double Hypot(Point2 v)
     {
