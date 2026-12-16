@@ -1,11 +1,13 @@
-"""IDS unit follow-ups (P10-134), on models authored with IfcOpenShell.
+"""IDS unit follow-ups (P10-134, P10-135), on models authored with IfcOpenShell.
 
-A mass, time or temperature unit that is not the SI base unit (a millikelvin, a kilosecond, a context-dependent mass unit, a
-pound) refuses only the measures that hold it: its own, and the derived measures that may hold that dimension. The others stay
-compared where the project is otherwise in plain SI units. A value with a kilogram of its own is compared in a project in
-pounds. Degrees Celsius refuse an absolute temperature in the same as-stored rule. Unitless REAL attributes (the Scale and the
-factors of a map conversion) and ratio measures carry no unit and are compared in any project. A refused measure says that the
-project gives it no SI base unit."""
+A mass, time or temperature unit that is not the SI base unit converts its own measure through its SI prefix or conversion
+factor (a millikelvin, a kilosecond, a milligram, a pound; P10-135) or, when it cannot be converted (a context-dependent mass
+unit), refuses it with the reason; the derived measures that may hold that dimension are refused, those free of it stay compared
+where the project is otherwise in plain SI units. Which measures are free of mass, time or temperature comes from one dimension
+table, checked against the measure types of the schemas. A value with a kilogram of its own is compared in a project in pounds.
+Degrees Celsius refuse an absolute temperature in the same as-stored rule, unless they only appear inside a derived unit beside
+the kelvin, and refuse numbers of any dimension. Unitless REAL attributes (the Scale and the factors of a map conversion) and
+ratio measures carry no unit and are compared in any project. A refused measure says that the project gives it no SI base unit."""
 import json
 import unittest
 
@@ -31,12 +33,14 @@ def sack(a):
                                 UnitType='MASSUNIT', Name='sack')
 
 
-# label -> (how the project unit is changed, the base measure it refuses, the derived measures free of it, compared in plain SI)
+# label -> (how the project unit is changed, the base measure it concerns, (SI literal of its property, of its quantity) when it
+# is converted or None when it is refused, the derived measures free of it, compared in plain SI)
 CHANGES = {
-    'millikelvin': (lambda a: base_units.replace(a, TEMPERATURE_UNIT, a.unit(TEMPERATURE_UNIT, 'KELVIN', 'MILLI')), 'temperature',
+    'millikelvin': (lambda a: base_units.replace(a, TEMPERATURE_UNIT, a.unit(TEMPERATURE_UNIT, 'KELVIN', 'MILLI')), 'temperature', ('0.293',),
                     {'pressure', 'density', 'flow'}),
-    'kilosecond': (lambda a: base_units.replace(a, 'TIMEUNIT', a.unit('TIMEUNIT', 'SECOND', 'KILO')), 'time', {'density'}),
-    'context-dependent mass': (lambda a: base_units.replace(a, 'MASSUNIT', sack(a)), 'mass', {'flow'}),
+    'kilosecond': (lambda a: base_units.replace(a, 'TIMEUNIT', a.unit('TIMEUNIT', 'SECOND', 'KILO')), 'time', ('60000', '3600000'), {'density'}),
+    'milligram': (lambda a: base_units.replace(a, 'MASSUNIT', a.unit('MASSUNIT', 'GRAM', 'MILLI')), 'mass', ('0.0024', '0.0024'), {'flow'}),
+    'context-dependent mass': (lambda a: base_units.replace(a, 'MASSUNIT', sack(a)), 'mass', None, {'flow'}),
 }
 
 
@@ -62,9 +66,10 @@ def fill(project, change):
 class UnitScope(conversions.Case):
     assertBaseCompared = base_units.BaseUnits.assertBaseCompared
     assertBaseRefused = base_units.BaseUnits.assertBaseRefused
+    assertBaseScaled = base_units.BaseUnits.assertBaseScaled
 
-    def assertSaysNoBaseUnit(self, model, name, literal):
-        """The refusal of property `name`, in both facets, says the project gives its measure no SI base unit."""
+    def assertSaysNoBaseUnit(self, model, name, literal, reason=None):
+        """The refusal of property `name`, in both facets, says the project gives its measure no SI base unit (and `reason`)."""
         expected = f'the project gives {MEASURE_OF[name]} no SI base unit'
         usages = {f'property {k}': v for k, v in quantities.QuantityCase.usages(self, 'IFCWALL', name, literal, None, 'P').items()}
         usages.update({f'attribute {k}': v for k, v in values.AttributeCase.usages(self, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal).items()})
@@ -73,22 +78,27 @@ class UnitScope(conversions.Case):
                 report = self.report(*model[:2], body, applies)
                 self.assertEqual('IFC_UNSUPPORTED_UNIT', (report['error'] or {}).get('code'), json.dumps(report))
                 self.assertIn(expected, report['error']['message'], json.dumps(report))
+                if reason:
+                    self.assertIn(reason, report['error']['message'], json.dumps(report))
 
-    def test_a_prefixed_or_context_dependent_base_unit_refuses_only_its_own_measure(self):
-        """A millikelvin refuses temperatures, a kilosecond times and a context-dependent mass unit masses; the other two base
-        measures stay compared. In a project otherwise in plain SI units the derived measures free of that dimension stay
-        compared too, and those that may hold it are refused."""
+    def test_a_prefixed_base_unit_is_scaled_and_a_context_dependent_one_refused(self):
+        """A millikelvin, a kilosecond and a milligram convert their own measure by their SI prefix (P10-135); a context-dependent
+        mass unit refuses masses and says why; the other two base measures stay compared. In a project otherwise in plain SI units
+        the derived measures free of that dimension stay compared too, and those that may hold it are refused."""
         for schema in SCHEMAS:
             for label, (milli, project, plain) in PROJECTS.items():
-                for change, (how, refused, free) in CHANGES.items():
+                for change, (how, concerned, scaled, free) in CHANGES.items():
                     model = self.author(f'scope-{label}-{change.replace(" ", "-")}', fill(project, how), schema, milli=milli)
                     for name in base_units.BASE:
                         with self.subTest(project=label, change=change, value=name):
-                            if name == refused:
-                                self.assertBaseRefused(model, name)
-                            else:
+                            if name != concerned:
                                 self.assertBaseCompared(model, name)
-                    self.assertSaysNoBaseUnit(model, refused, repr(base_units.BASE[refused][1]))
+                            elif scaled:
+                                self.assertBaseScaled(model, name, *scaled)
+                            else:
+                                self.assertBaseRefused(model, name)
+                    if not scaled:
+                        self.assertSaysNoBaseUnit(model, concerned, repr(base_units.BASE[concerned][1]), 'IfcContextDependentUnit cannot be converted to SI')
                     for name, (_, stored) in DERIVED.items():
                         with self.subTest(project=label, change=change, value=name):
                             if plain and name in free:
@@ -96,28 +106,31 @@ class UnitScope(conversions.Case):
                             else:
                                 self.assertUnitRefused(model, name, repr(stored))
 
-    def test_plain_number_attributes_are_refused_only_for_the_measure_of_that_unit(self):
-        """A plain-number attribute of a mass, time or temperature measure is refused only where its own unit is not the SI
-        base unit; a ratio is compared whatever the units."""
+    def test_plain_number_attributes_are_scaled_or_refused_only_for_the_measure_of_that_unit(self):
+        """A plain-number attribute of a mass, time or temperature measure is converted by the prefix of its project unit, or
+        refused where that unit cannot be converted; a ratio is compared whatever the units."""
         values_given = {m: (lambda a, v=v: v) for m, v in base_units.ATTRIBUTES.items()}
         for schema in SCHEMAS:
             for label, (milli, project, _) in PROJECTS.items():
-                for change, (how, refused, _) in CHANGES.items():
+                for change, (how, concerned, scaled, _) in CHANGES.items():
                     model, found = measures.SchemaMeasures.author_measures(
                         self, f'scope-attributes-{label}-{change.replace(" ", "-")}', schema, milli, lambda a, p=project, h=how: (p(a), h(a)), values_given)
                     self.assertEqual([], sorted(base_units.NEEDED - set(found)), f'{schema}: found {sorted(found)}')
                     for measure, (entity, attribute) in found.items():
                         literal = repr(base_units.ATTRIBUTES[measure])
                         with self.subTest(project=label, change=change, measure=measure, entity=entity, attribute=attribute):
-                            if base_units.NAMES.get(measure) == refused:
+                            if base_units.NAMES.get(measure) == concerned and not scaled:
                                 self.assertAttributeRefused(model, entity, None, attribute, literal)
+                            elif base_units.NAMES.get(measure) == concerned:  # the attribute holds what the property holds
+                                self.assertValue(model, entity, None, attribute, scaled[0])
+                                self.assertValue(model, entity, None, attribute, literal, found=False)
                             else:
                                 self.assertValue(model, entity, None, attribute, literal)
                                 self.assertValue(model, entity, None, attribute, '1e9', found=False)
 
     def test_a_kilogram_of_its_own_is_compared_in_a_pound_project(self):
         """The own unit replaces the project's: a property or quantity in kilograms is compared in a project in pounds, where a
-        mass without a unit of its own is still refused."""
+        mass without a unit of its own is in pounds and converted (P10-135)."""
         for schema in SCHEMAS:
             for label, (milli, project, _) in PROJECTS.items():
                 def author(a, project=project):
@@ -134,8 +147,8 @@ class UnitScope(conversions.Case):
                     self.assertParts(*model, 'IFCWALL', ['w'], ['w'], 'NetWeight', '2400', None, QTO)
                     self.assertParts(*model, 'IFCWALL', ['w'], [], 'NetWeight', '1088.621688', None, QTO)
                     self.assertValue(model, 'IFCQUANTITYWEIGHT', 'NetWeight', 'WeightValue', '2400')
-                    self.assertUnitRefused(model, 'project', '2400')
-                    self.assertUnitRefused(model, 'project', '1088.621688')
+                    self.assertCompared(model, 'project', '1088.621688', '2400')
+                    self.assertValue(model, 'IFCPROPERTYSINGLEVALUE', 'project', 'NominalValue', '1088.621688')
 
     def test_degrees_celsius_refuse_only_absolute_temperatures(self):
         """A temperature difference is the same in kelvin and in degrees Celsius: a thermal transmittance stays compared in a
@@ -149,6 +162,24 @@ class UnitScope(conversions.Case):
                 self.assertBaseCompared(model, name)
             for name, (_, stored) in DERIVED.items():
                 self.assertCompared(model, name, repr(stored), repr(stored + 1))
+
+    def test_degrees_celsius_inside_a_derived_unit_leave_the_kelvin_of_the_project(self):
+        """A thermal transmittance unit per degree Celsius measures a difference: an absolute temperature stays compared in the
+        project's kelvin (P10-135), in a project in metres, millimetres or feet; without a temperature unit it is refused."""
+        for schema in SCHEMAS:
+            for label, (milli, project, plain) in PROJECTS.items():
+                how = lambda a: a.assign(base_units.celsius_transmittance(a))
+                model = self.author(f'scope-celsius-inside-{label}', fill(project, how), schema, milli=milli)
+                with self.subTest(project=label):
+                    for name in base_units.BASE:
+                        self.assertBaseCompared(model, name)
+                    if plain:
+                        for name, (_, stored) in DERIVED.items():
+                            self.assertCompared(model, name, repr(stored), repr(stored + 1))
+            how = lambda a: (a.assign(base_units.celsius_transmittance(a)), base_units.replace(a, TEMPERATURE_UNIT, None))
+            model = self.author('scope-celsius-inside-no-kelvin', fill(lambda a: None, how), schema)
+            self.assertBaseRefused(model, 'temperature')
+            self.assertSaysNoBaseUnit(model, 'temperature', '293.0')
 
 
 # schema -> {entity: {attribute: stored}}: unitless REAL attributes of a coordinate operation.
@@ -207,6 +238,9 @@ OTHER_BASE_UNITS = {
     'pound': lambda a: base_units.replace(a, 'MASSUNIT', base_units.pound(a)),
     'millikelvin': CHANGES['millikelvin'][0],
     'kilosecond': CHANGES['kilosecond'][0],
+    # Degrees Celsius, of the project or inside a derived unit beside the kelvin, refuse numbers of any dimension too (P10-135).
+    'degrees Celsius': lambda a: base_units.replace(a, TEMPERATURE_UNIT, a.unit(TEMPERATURE_UNIT, 'DEGREE_CELSIUS')),
+    'Celsius inside a derived unit': lambda a: a.assign(base_units.celsius_transmittance(a)),
 }
 
 
@@ -230,6 +264,36 @@ class NumbersOfAnyDimension(conversions.Case):
                     self.assertValue(model, 'IFCQUANTITYNUMBER', 'n', 'NumberValue', '3', found=False)
                 else:
                     self.assertAttributeRefused(model, 'IFCQUANTITYNUMBER', 'n', 'NumberValue', '2')
+
+    def test_a_parameter_value_attribute_needs_a_project_in_plain_si(self):
+        """IfcSweptDiskSolid.StartParam, an IfcParameterValue, may be a length or an angle: refused beside any unit of mass,
+        time or temperature other than its SI base unit, degrees Celsius included."""
+        def author(change):
+            def fill(a):
+                plain_si(a)
+                if change:
+                    change(a)
+                a.file.create_entity('IfcSweptDiskSolid', Radius=0.1, StartParam=0.5)
+            return fill
+        for schema in SCHEMAS:
+            for label, change in {'plain SI': None, **OTHER_BASE_UNITS}.items():
+                model = self.author(f'parameter-{label.replace(" ", "-")}', author(change), schema)
+                with self.subTest(schema=schema, project=label):
+                    if change is None:
+                        self.assertValue(model, 'IFCSWEPTDISKSOLID', None, 'StartParam', '0.5')
+                        self.assertValue(model, 'IFCSWEPTDISKSOLID', None, 'StartParam', '0.6', found=False)
+                    else:
+                        self.assertAttributeRefused(model, 'IFCSWEPTDISKSOLID', None, 'StartParam', '0.5')
+
+    def test_the_parameter_value_attribute_is_one_in_the_schemas(self):
+        """The test above needs StartParam typed IfcParameterValue; a schema that typed it otherwise would test nothing."""
+        import ifcopenshell
+        for schema in SCHEMAS:
+            declared = ifcopenshell.ifcopenshell_wrapper.schema_by_name('IFC4X3_ADD2' if schema == 'IFC4X3' else schema)
+            types = {a.name(): a.type_of_attribute().as_named_type().declared_type().name()
+                     for a in declared.declaration_by_name('IfcSweptDiskSolid').as_entity().all_attributes() if a.type_of_attribute().as_named_type()}
+            with self.subTest(schema=schema):
+                self.assertEqual('IfcParameterValue', types.get('StartParam'), f'{schema}: {types}')
 
     def test_a_derived_measure_attribute_is_refused_only_by_a_unit_it_may_hold(self):
         """IfcStructuralLoadLinearForce.LinearForceX, a force per length (kg/s2), holds time but no temperature."""
@@ -262,10 +326,23 @@ class SharedAsStoredRule(unittest.TestCase):
     def si(unit_type, name, prefix=None):
         return conversions._Entity('IfcSIUnit', ('IfcNamedUnit',), UnitType=unit_type, Name=name, Prefix=prefix)
 
-    def rule(self, *temperature_units, time=('SECOND', None), mass=('GRAM', 'KILO')):
+    def units(self, *temperature_units, time=('SECOND', None), mass=('GRAM', 'KILO'), extra=()):
         units = [self.si('LENGTHUNIT', 'METRE'), self.si('MASSUNIT', *mass), self.si('TIMEUNIT', *time),
-                 *(self.si(TEMPERATURE_UNIT, *unit) for unit in temperature_units)]
-        return self.ids._Units(units)._as_stored
+                 *(self.si(TEMPERATURE_UNIT, *unit) for unit in temperature_units), *extra]
+        return self.ids._Units(units)
+
+    def rule(self, *temperature_units, **given):
+        return self.units(*temperature_units, **given)._as_stored
+
+    def celsius_inside(self):
+        """W/(m2 degree Celsius): degrees Celsius inside a derived unit."""
+        elements = [conversions._Entity('IfcDerivedUnitElement', Unit=unit, Exponent=exponent)
+                    for unit, exponent in [(self.si('POWERUNIT', 'WATT'), 1), (self.si('LENGTHUNIT', 'METRE'), -2),
+                                           (self.si(TEMPERATURE_UNIT, 'DEGREE_CELSIUS'), -1)]]
+        return conversions._Entity('IfcDerivedUnit', Elements=elements, UnitType='THERMALTRANSMITTANCEUNIT')
+
+    def value(self, units, kind, stored):
+        return units.property_value(conversions._Entity(kind, wrappedValue=stored), 'x')
 
     def test_degrees_celsius_are_refused_in_the_as_stored_rule(self):
         for given in [(('DEGREE_CELSIUS', None),), (('KELVIN', None), ('DEGREE_CELSIUS', None))]:
@@ -275,6 +352,40 @@ class SharedAsStoredRule(unittest.TestCase):
                 self.assertTrue(rule('IFCTHERMALTRANSMITTANCEMEASURE'))  # a difference is the same in both
                 self.assertTrue(rule('IFCTIMEMEASURE'))
         self.assertTrue(self.rule(('KELVIN', None))('IFCTHERMODYNAMICTEMPERATUREMEASURE'))
+
+    def test_degrees_celsius_inside_a_derived_unit_leave_the_kelvin_of_the_project(self):
+        """P10-135: only the project's temperature unit says what an absolute temperature is in."""
+        rule = self.rule(('KELVIN', None), extra=[self.celsius_inside()])
+        self.assertTrue(rule('IFCTHERMODYNAMICTEMPERATUREMEASURE'))
+        self.assertTrue(rule('IFCTHERMALTRANSMITTANCEMEASURE'))
+        self.assertAlmostEqual(293.0, self.value(self.units(('KELVIN', None), extra=[self.celsius_inside()]), 'IfcThermodynamicTemperatureMeasure', 293.0))
+        self.assertAlmostEqual(0.293, self.value(self.units(('KELVIN', 'MILLI'), extra=[self.celsius_inside()]), 'IfcThermodynamicTemperatureMeasure', 293.0))
+        self.assertFalse(self.rule(extra=[self.celsius_inside()])('IFCTHERMODYNAMICTEMPERATUREMEASURE'))  # no kelvin beside them
+
+    def test_a_prefixed_base_unit_scales_its_own_measure(self):
+        """P10-135: a millikelvin, a kilosecond, a milligram and a gram are converted by their SI prefix."""
+        kelvin = (('KELVIN', None),)
+        for given, other, measure, stored, expected in [
+                ((('KELVIN', 'MILLI'),), {}, 'IfcThermodynamicTemperatureMeasure', 293.0, 0.293),
+                (kelvin, {'time': ('SECOND', 'KILO')}, 'IfcTimeMeasure', 60.0, 60000.0),
+                (kelvin, {'mass': ('GRAM', 'MILLI')}, 'IfcMassMeasure', 2400.0, 0.0024),
+                (kelvin, {'mass': ('GRAM', None)}, 'IfcMassMeasure', 2400.0, 2.4),
+                (kelvin, {}, 'IfcMassMeasure', 2400.0, 2400.0)]:
+            with self.subTest(units=given, other=other, measure=measure):
+                self.assertAlmostEqual(expected, self.value(self.units(*given, **other), measure, stored), delta=1e-9 * expected)
+
+    def test_a_base_unit_that_cannot_be_converted_is_refused_with_the_reason(self):
+        sack = conversions._Entity('IfcContextDependentUnit', ('IfcNamedUnit',), UnitType='MASSUNIT', Name='sack')
+        units = self.ids._Units([self.si('LENGTHUNIT', 'METRE'), sack])
+        with self.assertRaises(self.ids.IdsError) as caught:
+            self.value(units, 'IfcMassMeasure', 2400.0)
+        self.assertEqual('IFC_UNSUPPORTED_UNIT', caught.exception.code)
+        self.assertIn('the project gives IFCMASSMEASURE no SI base unit', caught.exception.message)
+        self.assertIn('IfcContextDependentUnit cannot be converted to SI', caught.exception.message)
+        for celsius in [self.units(('DEGREE_CELSIUS', None)), self.units(('KELVIN', None), ('DEGREE_CELSIUS', None)), self.units(extra=[self.celsius_inside()])]:
+            with self.subTest(units=celsius.units), self.assertRaises(self.ids.IdsError) as caught:
+                self.value(celsius, 'IfcThermodynamicTemperatureMeasure', 293.0)
+            self.assertIn('the project gives IFCTHERMODYNAMICTEMPERATUREMEASURE no SI base unit', caught.exception.message)
 
     def test_a_prefixed_base_unit_refuses_only_the_measures_that_hold_it(self):
         rule = self.rule(('KELVIN', 'MILLI'))
@@ -294,23 +405,67 @@ class SharedAsStoredRule(unittest.TestCase):
                 self.assertFalse(self.rule(('KELVIN', 'MILLI'))(kind))
                 self.assertFalse(self.rule(('KELVIN', None), time=('SECOND', 'KILO'))(kind))
                 self.assertFalse(self.rule(('KELVIN', None), mass=('GRAM', None))(kind))
+                # Degrees Celsius, of the project or inside a derived unit beside the kelvin (P10-135).
+                self.assertFalse(self.rule(('DEGREE_CELSIUS', None))(kind))
+                self.assertFalse(self.rule(('KELVIN', None), extra=[self.celsius_inside()])(kind))
 
     def test_the_measures_listed_free_of_time_and_temperature_are_measures(self):
-        for name in ('_TIME_FREE', '_TEMPERATURE_FREE'):
+        for name in ('_MASS_FREE', '_TIME_FREE', '_TEMPERATURE_FREE'):
             listed = getattr(self.ids, name)
             with self.subTest(listed=name):
                 self.assertEqual([], sorted(k for k in listed if not (k.startswith('IFC') and k.endswith('MEASURE'))))
 
-    def test_the_measures_listed_free_of_time_and_temperature_exist(self):
+
+class DimensionTable(unittest.TestCase):
+    """The free-of-mass, time and temperature lists come from one table of the SI dimensions of each measure (P10-135)."""
+
+    # (length, mass, time, electric current, temperature, amount of substance, luminous intensity)
+    EXPECTED = {'IFCMASSMEASURE': (0, 1, 0, 0, 0, 0, 0), 'IFCTIMEMEASURE': (0, 0, 1, 0, 0, 0, 0),
+                'IFCTHERMODYNAMICTEMPERATUREMEASURE': (0, 0, 0, 0, 1, 0, 0), 'IFCLENGTHMEASURE': (1, 0, 0, 0, 0, 0, 0),
+                'IFCPRESSUREMEASURE': (-1, 1, -2, 0, 0, 0, 0), 'IFCMASSDENSITYMEASURE': (-3, 1, 0, 0, 0, 0, 0),
+                'IFCVOLUMETRICFLOWRATEMEASURE': (3, 0, -1, 0, 0, 0, 0), 'IFCTHERMALTRANSMITTANCEMEASURE': (0, 1, -3, 0, -1, 0, 0),
+                'IFCLINEARFORCEMEASURE': (0, 1, -2, 0, 0, 0, 0), 'IFCELECTRICVOLTAGEMEASURE': (2, 1, -3, -1, 0, 0, 0)}
+    # Measures whose dimension does not show a mass that their unit holds: a heating value is in joules per kilogram.
+    PER_MASS = {'IFCHEATINGVALUEMEASURE', 'IFCSPECIFICHEATCAPACITYMEASURE', 'IFCABSORBEDDOSEMEASURE', 'IFCDOSEEQUIVALENTMEASURE',
+                'IFCVAPORPERMEABILITYMEASURE'}
+
+    def setUp(self):
+        self.ids = base.load('bim_ids_check', base.CHECKER)
+        self.table = self.ids._MEASURE_DIMENSIONS
+
+    def test_the_table_gives_the_si_dimensions_of_the_measures(self):
+        for measure, exponents in self.EXPECTED.items():
+            with self.subTest(measure=measure):
+                self.assertEqual(exponents, self.table[measure][0])
+        for measure, entry in self.table.items():
+            with self.subTest(measure=measure):
+                if entry is not None:
+                    self.assertEqual(7, len(entry[0]))
+                    self.assertTrue(all(isinstance(e, int) for e in entry[0]))
+                    self.assertTrue(set(entry[1]) <= {'mass', 'time', 'temperature'})
+
+    def test_the_free_lists_come_from_the_table(self):
+        for name, index in (('_MASS_FREE', 1), ('_TIME_FREE', 2), ('_TEMPERATURE_FREE', 4)):
+            dimension = name[1:-5].lower()
+            expected = {m for m, entry in self.table.items() if entry is not None and entry[0][index] == 0 and dimension not in entry[1]}
+            with self.subTest(listed=name):
+                self.assertEqual(sorted(expected), sorted(getattr(self.ids, name)))
+        self.assertEqual([], sorted(self.PER_MASS & set(self.ids._MASS_FREE)))
+        self.assertIn('IFCVOLUMETRICFLOWRATEMEASURE', self.ids._MASS_FREE)
+        self.assertIn('IFCMASSDENSITYMEASURE', self.ids._TIME_FREE)
+        self.assertNotIn('IFCTHERMALTRANSMITTANCEMEASURE', self.ids._TEMPERATURE_FREE)
+        self.assertIn('IFCPRESSUREMEASURE', self.ids._TEMPERATURE_FREE)
+
+    def test_the_table_holds_every_measure_type_of_the_schemas_and_no_other(self):
         try:
             import ifcopenshell
         except ImportError:
             self.skipTest('IfcOpenShell is not installed')
-        schemas = [ifcopenshell.ifcopenshell_wrapper.schema_by_name(v) for v in self.ids.IFC_VERSIONS]
-        known = {declaration.name().upper() for schema in schemas for declaration in schema.declarations()}
-        for name in ('_TIME_FREE', '_TEMPERATURE_FREE'):
-            with self.subTest(listed=name):
-                self.assertEqual([], sorted(set(getattr(self.ids, name)) - known))
+        measures = set()
+        for version in self.ids.IFC_VERSIONS:
+            schema = ifcopenshell.ifcopenshell_wrapper.schema_by_name(version)
+            measures |= {d.name().upper() for d in schema.declarations() if d.as_type_declaration() and d.name().endswith('Measure')}
+        self.assertEqual(([], []), (sorted(measures - set(self.table)), sorted(set(self.table) - measures)))
 
 
 if __name__ == '__main__':

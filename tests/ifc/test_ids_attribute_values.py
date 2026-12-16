@@ -148,9 +148,10 @@ class QuantityValues(AttributeCase):
                'kilometres': ('Length', 3, lambda a: a.unit('LENGTHUNIT', 'METRE', 'KILO'), '3000'),
                'square metres': ('Area', 6, lambda a: a.unit('AREAUNIT', 'SQUARE_METRE'), '6'),
                'kilograms': ('Weight', 2400, lambda a: a.unit('MASSUNIT', 'GRAM', 'KILO'), '2400'),
+               'grams': ('Weight', 2400, lambda a: a.unit('MASSUNIT', 'GRAM'), '2.4'),  # scaled by its prefix (P10-135)
                'seconds': ('Time', 60, lambda a: a.unit('TIMEUNIT', 'SECOND'), '60'), 'feet': ('Length', 3, units.UnitAuthor.foot, '0.9144')}
         refused = {'area unit': ('Length', 3, lambda a: a.unit('AREAUNIT', 'SQUARE_METRE'), '3'),
-                   'grams': ('Weight', 2400, lambda a: a.unit('MASSUNIT', 'GRAM'), '2400'), 'count in percent': ('Count', 2, units.UnitAuthor.percent, '2')}
+                   'count in percent': ('Count', 2, units.UnitAuthor.percent, '2')}
 
         def fill(a):
             a.wall('w', a.qto(*(a.quantity(kind, value, name, unit(a)) for name, (kind, value, unit, _) in {**own, **refused}.items())))

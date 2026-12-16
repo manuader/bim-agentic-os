@@ -3,7 +3,8 @@
 A length, area, volume or plane-angle value whose unit is an IfcConversionBasedUnit (the project's, its own, or the MapUnit of
 a coordinate operation) is converted through its ConversionFactor, an IfcMeasureWithUnit over an SI unit or over another
 conversion-based unit, at most three deep, and compared in SI. A factor that is missing, not a positive finite number, of
-another dimension or not reducible to SI is IFC_UNSUPPORTED_UNIT. Mass, time and temperature are not converted."""
+another dimension or not reducible to SI is IFC_UNSUPPORTED_UNIT. Mass and time in pounds or hours are converted the same way
+(P10-135)."""
 import math
 import unittest
 
@@ -159,11 +160,12 @@ class OwnConversionUnits(Case):
                 'feet as a real': ('IfcLengthMeasure', 3.0, lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcReal'), '0.9144'),
                 'feet as a positive ratio': ('IfcLengthMeasure', 3.0, lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcPositiveRatioMeasure'), '0.9144'),
                 'feet as a positive length': ('IfcLengthMeasure', 3.0, lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), measure='IfcPositiveLengthMeasure'), '0.9144'),
-                'square feet as a ratio': ('IfcAreaMeasure', 100.0, lambda a: conversion(a, 'AREAUNIT', 'SQUARE FOOT', 0.09290304, si(a, 'AREAUNIT'), measure='IfcRatioMeasure'), '9.290304')}
-    # Mass and time in conversion-based units, and a type without a unit of its own, stay refused.
-    REFUSED = {'pounds': ('IfcMassMeasure', 10.0, lambda a: conversion(a, 'MASSUNIT', 'POUND', 0.45359237, si(a, 'MASSUNIT', 'KILO')), '4.5359237'),
-               'hours': ('IfcTimeMeasure', 2.0, lambda a: conversion(a, 'TIMEUNIT', 'HOUR', 3600.0, si(a, 'TIMEUNIT')), '7200'),
-               'real in feet': ('IfcReal', 3.0, foot, '0.9144'),
+                'square feet as a ratio': ('IfcAreaMeasure', 100.0, lambda a: conversion(a, 'AREAUNIT', 'SQUARE FOOT', 0.09290304, si(a, 'AREAUNIT'), measure='IfcRatioMeasure'), '9.290304'),
+                # Mass and time in conversion-based units are converted like lengths (P10-135).
+                'pounds': ('IfcMassMeasure', 10.0, lambda a: conversion(a, 'MASSUNIT', 'POUND', 0.45359237, si(a, 'MASSUNIT', 'KILO')), '4.5359237'),
+                'hours': ('IfcTimeMeasure', 2.0, lambda a: conversion(a, 'TIMEUNIT', 'HOUR', 3600.0, si(a, 'TIMEUNIT')), '7200')}
+    # A type without a unit of its own, and a unit of another dimension, stay refused.
+    REFUSED = {'real in feet': ('IfcReal', 3.0, foot, '0.9144'),
                'length in degrees': ('IfcLengthMeasure', 3.0, degree, '3'),
                'length in square feet': ('IfcLengthMeasure', 3.0, square_foot, '3')}
 

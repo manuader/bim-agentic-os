@@ -224,9 +224,11 @@ class QuantityDetails(QuantityCase):
         for schema in SCHEMAS:
             for label, milli in [('own-m', False), ('own-mm', True)]:
                 model = self.author(label, fill, schema, milli=milli)
-                for name, literal in [('metres', '3'), ('kilometres', '3000'), ('square metres', '6'), ('kilograms', '2400'), ('seconds', '60'), ('feet', '0.9144')]:
+                for name, literal in [('metres', '3'), ('kilometres', '3000'), ('square metres', '6'), ('kilograms', '2400'), ('seconds', '60'), ('feet', '0.9144'),
+                                      ('grams', '2.4')]:  # grams scaled by their prefix (P10-135)
                     self.assertParts(*model, 'IFCWALL', ['w'], ['w'], name, literal)
-                for name, literal in [('area unit', '3'), ('grams', '2400')]:
+                self.assertParts(*model, 'IFCWALL', ['w'], [], 'grams', '2400')
+                for name, literal in [('area unit', '3')]:
                     self.assertRefused(*model[:2], 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', name, literal)
 
 
@@ -248,11 +250,14 @@ class PartialUnits(QuantityCase):
         report = self.report(*model[:2], base.requirement(facet), partof.applicability(entity))
         return (report['error'] or {}).get('code'), report['status']
 
-    def assertMassRefused(self, model):
+    def assertMassRefused(self, model, mass=True):
+        """The measures that may hold mass are refused; `mass`: the mass measure too, not only those derived from it."""
         for kind, value in self.WITH_MASS.items():
-            self.assertRefused(*model[:2], 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', kind, str(value), None, 'P')
-        self.assertRefused(*model[:2], 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', 'NetWeight', '2400')
-        self.assertEqual(('IFC_UNSUPPORTED_UNIT', 'invalid'), self.attribute(model, 'IFCQUANTITYWEIGHT', 'WeightValue', '2400'))
+            if mass or kind != 'IfcMassMeasure':
+                self.assertRefused(*model[:2], 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', kind, str(value), None, 'P')
+        if mass:
+            self.assertRefused(*model[:2], 'IFC_UNSUPPORTED_UNIT', 'IFCWALL', 'NetWeight', '2400')
+            self.assertEqual(('IFC_UNSUPPORTED_UNIT', 'invalid'), self.attribute(model, 'IFCQUANTITYWEIGHT', 'WeightValue', '2400'))
 
     def assertOthersCompared(self, model):
         for kind, value in self.WITHOUT_MASS.items():
@@ -264,11 +269,16 @@ class PartialUnits(QuantityCase):
         self.assertEqual((None, 'fail'), self.attribute(model, 'IFCDOOR', 'OverallHeight', '2.2'))
         self.assertEqual((None, 'pass'), self.attribute(model, 'IFCQUANTITYLENGTH', 'LengthValue', '3'))
 
-    def test_a_gram_project_refuses_only_measures_that_hold_mass(self):
+    def test_a_gram_project_refuses_only_measures_derived_from_mass(self):
+        """The mass measure itself is scaled by the prefix of the gram (P10-135): 2400 g are 2.4 kg."""
         for schema in SCHEMAS:
             model = self.author('gram', self.fill, schema, gram=True)
-            self.assertMassRefused(model)
+            self.assertMassRefused(model, mass=False)
             self.assertOthersCompared(model)
+            for literal, found in [('2.4', ['w']), ('2400', [])]:
+                self.assertParts(*model, 'IFCWALL', ['w'], found, 'IfcMassMeasure', literal, None, 'P')
+                self.assertParts(*model, 'IFCWALL', ['w'], found, 'NetWeight', literal)
+                self.assertEqual((None, 'pass' if found else 'fail'), self.attribute(model, 'IFCQUANTITYWEIGHT', 'WeightValue', literal))
 
     def test_a_derived_unit_in_grams_refuses_only_measures_that_hold_mass(self):
         def fill(a):
