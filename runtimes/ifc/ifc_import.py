@@ -17,8 +17,8 @@ a wall whose solid is exactly that box already cut by all the openings (IfcOpeni
 An opening may be extruded vertically or, standing in the wall plane, horizontally through the whole wall. What
 sticks out past the base, the top or an end of the wall is clipped, if the other openings of the wall take nothing from
 what is left: those that are no box count with an outer bounding box, a trimmed circle or ellipse with its arc, a
-B-spline curve with its control points. One with only a Reference shape is read when the wall's Body is already cut
-by it.
+B-spline or Bezier curve with its control points (those of its trimmed part when trimmed; refused when it crosses its
+outline). One with only a Reference shape is read when the wall's Body is already cut by it.
 Those are exact (status imported). Walls extruded vertically may be approximated, with the loss stated: other clips
 are ignored (boolean_clipping_ignored) and a polygon profile filling at least 90% of its bounding rectangle along
 its longest edge becomes that rectangle (profile_bounding_rectangle; less is profile_fill_too_low). Doors and
@@ -73,8 +73,18 @@ MAX_CUT_OPENINGS = MAX_MESH_CORNERS // 8
 # flatter arc, or of one with two points close together, is not exact enough.
 MAX_EXTENT_PARTS = 8192
 MAX_ARC_RADIUS = 100
-# Curves of an outline bounded by the convex hull of their control points (P8-19).
-SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots')
+# Curves of an outline bounded by the convex hull of their control points (P8-19), whole or trimmed (P8-21); IFC2X3
+# Bezier curves are B-splines whose knots are implied.
+BEZIERS = ('IfcBezierCurve', 'IfcRationalBezierCurve')
+SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZIERS
+# An outline with a spline is refused when a spline crosses itself or another of its segments (`_crossings`); curves
+# farther apart than this share of the size of the outline (the diagonal of the box of its points) never are, and a
+# crossing shallower than it may pass: its splines are flattened within half of it.
+CROSSING_TOLERANCE = 1e-4
+# Ends of curves this share of a size apart meet: the two ends of a spline (of the size of its control points), for it to
+# be closed, and pieces of an outline (of its size), which are joined there and not refused for crossing within it.
+# A trim point is taken as on its spline up to about (1 + sqrt 2) TRIM_TOLERANCE of its size off it.
+END_TOLERANCE = 2.5e-3
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
 # from both, the wider way. Trims closer than this give the whole curve.
@@ -561,7 +571,10 @@ class Reader:
         if profile.ProfileType != 'AREA':
             _refuse(f'it has an {kind} that is not an AREA')
         if kind in ('IfcArbitraryClosedProfileDef', 'IfcArbitraryProfileDefWithVoids'):
-            yield from self._outline(profile.OuterCurve, frame, 0, spend)
+            chain = []
+            pieces = list(self._outline(profile.OuterCurve, frame, 0, spend, chain=chain))
+            _crossings(chain, spend)
+            yield from pieces
             return
         names = {'IfcRectangleProfileDef': ('XDim', 'YDim'), 'IfcRoundedRectangleProfileDef': ('XDim', 'YDim'), 'IfcRectangleHollowProfileDef': ('XDim', 'YDim'),
                  'IfcCircleProfileDef': ('Radius', 'Radius'), 'IfcCircleHollowProfileDef': ('Radius', 'Radius'), 'IfcEllipseProfileDef': ('SemiAxis1', 'SemiAxis2')}.get(kind)
@@ -581,9 +594,12 @@ class Reader:
             _refuse(f'it has an {entity.is_a()} without a positive size')
         return sizes
 
-    def _outline(self, curve, frame, depth, spend, crossing=False):
+    def _outline(self, curve, frame, depth, spend, crossing=False, chain=None):
         """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing. `crossing`: it is a
-        segment of a composite curve that says it intersects itself."""
+        segment of a composite curve that says it intersects itself. `chain` gets its straight lines ('line', points)
+        and its splines ('spline', clamped spline), whose crossings `_crossings` looks for; circles, ellipses and their
+        arcs are not added."""
+        chain = [] if chain is None else chain
         if depth > 16:
             _refuse('it nests more than 16 curves')
         spend()
@@ -594,8 +610,11 @@ class Reader:
             return frame, p, (0.0, 0.0), None
 
         if kind == 'IfcPolyline':
+            line = []
             for p in self._listed(curve, 'Points'):
-                yield vertex(self.point(p))
+                line.append(self.point(p))
+                yield vertex(line[-1])
+            chain.append(('line', line))
         elif kind == 'IfcIndexedPolyCurve':
             listed = self._listed(curve.Points, 'CoordList')
             spend(len(listed))  # converted whole on every use
@@ -618,9 +637,12 @@ class Reader:
                     yield vertex(points[-1])
                 if segment.is_a('IfcArcIndex'):
                     yield frame, *_arc(*points)
+                else:
+                    chain.append(('line', points))
             if not segments:
-                for index in range(1, len(listed) + 1):
-                    yield vertex(at(index))
+                chain.append(('line', [at(index) for index in range(1, len(listed) + 1)]))
+                for p in chain[-1][1]:
+                    yield vertex(p)
         elif kind in ('IfcCircle', 'IfcEllipse'):
             sizes = self._sizes(curve, ('Radius', 'Radius') if kind == 'IfcCircle' else ('SemiAxis1', 'SemiAxis2'))
             yield _compose(frame, self.axis_placement(curve.Position)), IDENTITY[3], sizes, None
@@ -629,17 +651,25 @@ class Reader:
             points = [trim for trim in trims if trim.is_a('IfcCartesianPoint')]
             if curve.BasisCurve.is_a() in ('IfcCircle', 'IfcEllipse'):
                 yield from self._trimmed_conic(curve, frame, spend)
+            elif curve.BasisCurve.is_a() in SPLINES:
+                if crossing:
+                    _refuse(f'it has a trimmed {curve.BasisCurve.is_a()} in an outline that intersects itself (SelfIntersect TRUE)')
+                for p in self._trimmed_spline(curve, spend, chain):
+                    yield vertex(p)
             elif curve.BasisCurve.is_a() != 'IfcLine':
                 _refuse(f'it has a trimmed {curve.BasisCurve.is_a()}, which is not bounded')
             else:
                 if len(points) != 2 or not all(any(trim.is_a('IfcCartesianPoint') for trim in side) for side in (curve.Trim1, curve.Trim2)) or (len(trims) > 2 and curve.MasterRepresentation != 'CARTESIAN'):
                     _refuse('it has a line that is not trimmed by two points')
-                for p in points:
-                    yield vertex(self.point(p))
+                chain.append(('line', [self.point(p) for p in points]))
+                for p in chain[-1][1]:
+                    yield vertex(p)
         elif kind in SPLINES:
             if crossing:
                 _refuse(f'it has an {kind} in an outline that intersects itself (SelfIntersect TRUE)')
-            for p in self._spline(curve, spend):
+            form, points = self._spline(curve, spend)
+            chain.append(('spline', _spline_part(form, form[1][form[0]], form[1][-form[0] - 1])))
+            for p in points:
                 yield vertex(p)
         elif kind == 'IfcCompositeCurve':
             segments = self._listed(curve, 'Segments')
@@ -647,7 +677,7 @@ class Reader:
             for segment in segments:
                 if segment.is_a() != 'IfcCompositeCurveSegment':
                     _refuse(f'it has an {segment.is_a()}, which is not bounded')
-                yield from self._outline(segment.ParentCurve, frame, depth + 1, spend, crossing or curve.SelfIntersect is True)
+                yield from self._outline(segment.ParentCurve, frame, depth + 1, spend, crossing or curve.SelfIntersect is True, chain)
         else:
             _refuse(f'it has an {kind}, which is not bounded')
 
@@ -721,9 +751,12 @@ class Reader:
         yield from pieces
 
     def _spline(self, curve, spend):
-        """The control points (local, metres) of an IfcBSplineCurveWithKnots or IfcRationalBSplineCurveWithKnots: over
-        its whole domain the curve lies in their convex hull, when its knot vector is one and its weights are positive.
-        Refused otherwise, or when it is off the plane of its profile or says it intersects itself."""
+        """((degree, knots each repeated by its multiplicity, homogeneous control points (w x, w y, w)), control points
+        (local, metres)) of an IfcBSplineCurveWithKnots, an IfcRationalBSplineCurveWithKnots or an IFC2X3 IfcBezierCurve
+        or IfcRationalBezierCurve: over its whole domain the curve lies in the convex hull of its control points, when its
+        knot vector is one and its weights are positive. A Bezier curve of degree p has p x pieces + 1 control points and
+        knots 0 to pieces, p + 1 times at its ends and p times between (ISO 10303-42). Refused otherwise, or when it is
+        off the plane of its profile or says it intersects itself."""
         kind = curve.is_a()
         degree = curve.Degree
         if type(degree) is not int or degree < 1:
@@ -734,28 +767,104 @@ class Reader:
             _refuse(f'it has an {kind} of degree {degree} with {len(listed)} control points; it needs at least {degree + 1}')
         if curve.SelfIntersect is True:
             _refuse(f'it has an {kind} that intersects itself (SelfIntersect TRUE)')
-        multiplicities, knots = self._listed(curve, 'KnotMultiplicities'), self._listed(curve, 'Knots')
-        spend(len(knots))
-        if len(multiplicities) != len(knots) or len(knots) < 2:
-            _refuse(f'it has an {kind} whose knot vector is not one: {len(knots)} knots and {len(multiplicities)} multiplicities')
-        knots = [float(k) for k in knots]
-        if not all(math.isfinite(k) for k in knots) or any(b <= a for a, b in zip(knots, knots[1:])):
-            _refuse(f'it has an {kind} whose knot vector is not one: its knots do not increase')
-        inner = multiplicities[1:-1]
-        if any(type(n) is not int for n in multiplicities) or not all(1 <= n <= degree + 1 for n in (multiplicities[0], multiplicities[-1])) or not all(1 <= n <= degree for n in inner):
-            _refuse(f'it has an {kind} whose knot vector is not one: multiplicities {list(multiplicities)} for degree {degree} (1 to {degree + 1} at the ends, 1 to {degree} between)')
-        if sum(multiplicities) != len(listed) + degree + 1:
-            _refuse(f'it has an {kind} whose knot vector is not one: its multiplicities add up to {sum(multiplicities)}, not {len(listed)} control points + degree {degree} + 1')
-        if kind == 'IfcRationalBSplineCurveWithKnots':
+        if kind in BEZIERS:
+            if (len(listed) - 1) % degree:
+                _refuse(f'it has an {kind} of degree {degree} with {len(listed)} control points; a Bezier curve has degree x pieces + 1')
+            pieces = (len(listed) - 1) // degree
+            multiplicities, knots = [degree + 1] + [degree] * (pieces - 1) + [degree + 1], [float(k) for k in range(pieces + 1)]
+        else:
+            multiplicities, knots = self._listed(curve, 'KnotMultiplicities'), self._listed(curve, 'Knots')
+            spend(len(knots))
+            if len(multiplicities) != len(knots) or len(knots) < 2:
+                _refuse(f'it has an {kind} whose knot vector is not one: {len(knots)} knots and {len(multiplicities)} multiplicities')
+            knots = [float(k) for k in knots]
+            if not all(math.isfinite(k) for k in knots) or any(b <= a for a, b in zip(knots, knots[1:])):
+                _refuse(f'it has an {kind} whose knot vector is not one: its knots do not increase')
+            inner = multiplicities[1:-1]
+            if any(type(n) is not int for n in multiplicities) or not all(1 <= n <= degree + 1 for n in (multiplicities[0], multiplicities[-1])) or not all(1 <= n <= degree for n in inner):
+                _refuse(f'it has an {kind} whose knot vector is not one: multiplicities {list(multiplicities)} for degree {degree} (1 to {degree + 1} at the ends, 1 to {degree} between)')
+            if sum(multiplicities) != len(listed) + degree + 1:
+                _refuse(f'it has an {kind} whose knot vector is not one: its multiplicities add up to {sum(multiplicities)}, not {len(listed)} control points + degree {degree} + 1')
+        weights = [1.0] * len(listed)
+        if kind in ('IfcRationalBSplineCurveWithKnots', 'IfcRationalBezierCurve'):
             weights = self._listed(curve, 'WeightsData')
             if weights is None or len(weights) != len(listed):
                 _refuse(f'it has an {kind} with {len(weights or ())} weights for {len(listed)} control points')
             if not all(math.isfinite(float(w)) and float(w) > 0 for w in weights):
                 _refuse(f'it has an {kind} with a weight that is not positive; its control points bound it only when all are')
+            weights = [float(w) for w in weights]
         points = [self.point(p) for p in listed]
         if any(p[2] for p in points):
             _refuse(f'it has an {kind} with a control point outside the plane of its profile')
-        return points
+        expanded = [k for k, n in zip(knots, multiplicities) for _ in range(n)]
+        return (degree, expanded, [(w * p[0], w * p[1], w) for p, w in zip(points, weights)]), points
+
+    def _trimmed_spline(self, curve, spend, chain):
+        """The control points (local, metres) of the part of a spline (`_spline`) between the trims of an IfcTrimmedCurve,
+        found by inserting its trim parameters as knots, and its trim points; the curve between its trims lies in their
+        convex hull. A trim is a parameter of the curve (its knot values; not read on a Bezier curve, whose parameters
+        tools do not agree on) or a point on it, found to TRIM_TOLERANCE of the size of its control points; a point and a
+        parameter at the same end must agree. SenseAgreement FALSE draws it from Trim1 back to Trim2. Trims that meet,
+        or a Trim1 past Trim2 in its sense on a closed curve (it goes on through its end), give the whole curve. Refused
+        when a trim is off the curve or outside its domain, a trim point is on it more than once, or an open curve (its
+        ends farther apart than that) is trimmed past its end."""
+        basis = curve.BasisCurve
+        kind = basis.is_a()
+        form, whole = self._spline(basis, spend)
+        degree, knots = form[0], form[1]
+        lo, hi = knots[degree], knots[-degree - 1]
+        if curve.SenseAgreement not in (True, False):
+            _refuse(f'it has a trimmed {kind} whose SenseAgreement is {curve.SenseAgreement}')
+        clamped = _spline_part(form, lo, hi)
+        size = math.dist(*zip(*((min(c), max(c)) for c in zip(*whole))))
+        near, slack = TRIM_TOLERANCE * size, TRIM_TOLERANCE * (hi - lo)
+        ends, points = [], []
+        for side in (curve.Trim1, curve.Trim2):
+            side = list(side or ())
+            spend(len(side))
+            given = [t for t in side if t.is_a('IfcCartesianPoint')]
+            values = [t for t in side if t.is_a('IfcParameterValue')]
+            if not side or len(given) > 1 or len(values) > 1 or len(given) + len(values) != len(side):
+                _refuse(f'it has an {kind} trimmed by {len(side)} entries at one end ({len(given)} points, {len(values)} parameters)')
+            found = []
+            for value in values:
+                if kind in BEZIERS:
+                    _refuse(f'it has an {kind} trimmed by a parameter, which is not read: tools do not agree on the parameters of a Bezier curve')
+                t = float(value.wrappedValue)
+                if not math.isfinite(t):
+                    _refuse('it has a trim parameter that is not finite')
+                if not lo - slack <= t <= hi + slack:
+                    _refuse(f'it has an {kind} trimmed at parameter {t}, outside its domain {lo} to {hi}')
+                found.append(min(max(t, lo), hi))
+            for p in given:
+                q = self.point(p)
+                runs = []
+                for a, b in (_locate(clamped, q, near, spend) if abs(q[2]) <= near else ()):
+                    if runs and a <= runs[-1][1]:
+                        runs[-1][1] = b
+                    else:
+                        runs.append([a, b])
+                if not runs:
+                    _refuse(f'it has a trim point off its {kind}')
+                if len(runs) > 1:
+                    _refuse(f'it has a trim point that is on its {kind} more than once')
+                found.append(_nearest(clamped, q, *runs[0]))
+                points.append(q)  # the point itself, too
+            if len(found) == 2 and abs(found[0] - found[1]) > slack:
+                _refuse(f'it has an {kind} whose point and parameter trims disagree')
+            ends.append((min(found), max(found)))
+        first, last = ends if curve.SenseAgreement else ends[::-1]
+        if first[0] > last[1] and math.dist(_at(clamped, lo), _at(clamped, hi)) > END_TOLERANCE * size:
+            _refuse(f'it has an open {kind} trimmed past its end: Trim1 comes after Trim2 in its sense, which only a closed curve goes on through')
+        if first[1] < last[0]:
+            parts = [_spline_part(form, first[0], last[1])]
+            bound = [(x / w, y / w, 0.0) for x, y, w in parts[0][2]]
+        else:
+            parts = [_spline_part(form, a, b) for a, b in ((first[0], hi), (lo, last[1])) if a < b]
+            bound = whole
+        chain.extend(('spline', made) for made in parts)
+        spend(len(bound) + len(points))
+        return bound + points
 
     def _horizontal_cut(self, space, frame):
         """('top'|'bottom', world height) for an unbounded IfcHalfSpaceSolid on a horizontal IfcPlane, else None.
@@ -923,6 +1032,269 @@ def _arc(a, through, b):
         _refuse('it has an arc too flat, or through points too close together, to find its circle')
     side = (-qy / q, qx / q) if turn < 0 else (qy / q, -qx / q)
     return (a[0] + x, a[1] + y, 0.0), (radius, radius), (a, side)
+
+
+def _spline_part(form, a, b):
+    """The spline `form` (`Reader._spline`) over [a, b] within its domain, as a clamped spline of its own: a and b are
+    inserted as knots (Boehm) up to its degree, and its control points are those whose basis functions are not 0 between
+    them, the first and the last on the curve."""
+    degree, knots, points = form
+    for t in (a, b):
+        while knots.count(t) < degree:
+            share = [1.0 if knots[i + degree] <= t else 0.0 if knots[i] >= t else (t - knots[i]) / (knots[i + degree] - knots[i]) for i in range(len(points) + 1)]
+            points = [points[i] if s == 1.0 else points[i - 1] if s == 0.0 else tuple((1 - s) * x + s * y for x, y in zip(points[i - 1], points[i])) for i, s in enumerate(share)]
+            knots = sorted(knots + [t])
+    chosen = [points[i] for i in range(len(points)) if knots[i] < b and knots[i + degree + 1] > a]
+    return degree, [a] * (degree + 1) + [k for k in knots if a < k < b] + [b] * (degree + 1), chosen
+
+
+def _flat(points):
+    return [(x / w, y / w) for x, y, w in points]
+
+
+def _halves(part):
+    degree, knots, _ = part
+    a, b = knots[degree], knots[-degree - 1]
+    return _spline_part(part, a, (a + b) / 2), _spline_part(part, (a + b) / 2, b)
+
+
+def _locate(part, q, near, spend, depth=0):
+    """(a, b) parameter intervals, in order, of a clamped spline whose control points are within `near` of the point q
+    and together within `near` of each other: where the curve passes q."""
+    flat = _flat(part[2])
+    lows, highs = [min(c) for c in zip(*flat)], [max(c) for c in zip(*flat)]
+    if any(q[i] < lows[i] - near or q[i] > highs[i] + near for i in (0, 1)):
+        return []
+    if math.dist(lows, highs) <= near or depth >= 60:
+        return [(part[1][part[0]], part[1][-part[0] - 1])]
+    spend()
+    return [found for half in _halves(part) for found in _locate(half, q, near, spend, depth + 1)]
+
+
+def _at(part, t):
+    """The point of a clamped spline at parameter t (de Boor)."""
+    degree, knots, points = part
+    span = max(j for j in range(degree, len(points)) if knots[j] <= t and knots[j] < knots[j + 1])
+    d = list(points[span - degree:span + 1])
+    for r in range(1, degree + 1):
+        for j in range(degree, r - 1, -1):
+            k = j + span - degree
+            s = (t - knots[k]) / (knots[k + degree + 1 - r] - knots[k])
+            d[j] = tuple((1 - s) * x + s * y for x, y in zip(d[j - 1], d[j]))
+    return d[degree][0] / d[degree][2], d[degree][1] / d[degree][2]
+
+
+def _nearest(part, q, a, b):
+    """The parameter of the point of a clamped spline nearest q, around the interval [a, b] where it passes q."""
+    lo, hi = part[1][part[0]], part[1][-part[0] - 1]
+    a, b = max(lo, a - (b - a)), min(hi, b + (b - a))
+    golden = (math.sqrt(5) - 1) / 2
+    for _ in range(200):
+        if b - a <= 1e-15 * max(1.0, abs(a), abs(b)):
+            break
+        x, y = b - golden * (b - a), a + golden * (b - a)
+        if math.dist(_at(part, x), q[:2]) <= math.dist(_at(part, y), q[:2]):
+            b = y
+        else:
+            a = x
+    return (a + b) / 2
+
+
+def _flatten(part, tolerance, spend, depth=0):
+    """Segments within `tolerance` of a clamped spline, from its start to its end: halved until every control point is
+    that near the chord, so the curve, in their convex hull, is too."""
+    flat = _flat(part[2])
+    if all(_off(p, flat[0], flat[-1]) <= tolerance for p in flat[1:-1]):
+        return [(flat[0], flat[-1])]
+    if depth >= 40:
+        _refuse('it has a spline too winding to find whether it crosses its outline')
+    spend()
+    return [segment for half in _halves(part) for segment in _flatten(half, tolerance, spend, depth + 1)]
+
+
+def _off(p, a, b):
+    """Distance from p to the segment ab."""
+    d = (b[0] - a[0], b[1] - a[1])
+    length = d[0] * d[0] + d[1] * d[1]
+    s = min(1.0, max(0.0, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / length)) if length else 0.0
+    return math.hypot(p[0] - a[0] - s * d[0], p[1] - a[1] - s * d[1])
+
+
+def _crossings(chain, spend):
+    """Refused when, in an outline with a spline, a spline crosses itself or another of its segments. Its pieces are
+    joined end to end into polylines where their ends are within END_TOLERANCE of the size of the outline (the diagonal
+    of the box of its points and control points), the start of each moved onto the end before it; each spline is
+    flattened within half of CROSSING_TOLERANCE of that size. A pair of segments, one at least from a spline, crosses
+    when each has its ends on both sides of the other; where an end of one lies on the other (to 1e-9 of the size), the
+    polyline crosses there when its vertices before and after it, past those on the other's line, are on both sides of
+    it, or, at a vertex of both, when their directions out of it alternate around it. Ends that meet, touching, running
+    along and anything within END_TOLERANCE of a join that is not exact are not crossing. So curves farther apart than
+    CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are not
+    checked against each other. Pairs are found through a tree of boxes over the segments in their order, every 16
+    boxes or pairs compared charged as a part. Whatever SelfIntersect says: TRUE is refused before."""
+    if not any(kind == 'spline' for kind, _ in chain):
+        return
+    corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
+    size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
+    tolerance, eps, join = CROSSING_TOLERANCE * size, 1e-9 * size, END_TOLERANCE * size
+    gaps = []  # where pieces were joined though their ends are apart
+
+    def near(a, b, within=eps):
+        return math.dist(a, b) <= within
+
+    def extend(line, points, curved):
+        """`points` after `line`, their first moved onto its end."""
+        if not near(points[0], line[0][-1]):
+            gaps.append(line[0][-1])
+        for q in points[1:]:
+            if not near(q, line[0][-1]):
+                line[0].append(q)
+                line[1].append(curved)
+
+    lines = []  # [points, curved flag of the segment after each point, pieces joined, closed]
+    for kind, part in chain:
+        if kind == 'line':
+            points, curved = [p[:2] for p in part], False
+        else:
+            flat = _flatten(part, tolerance / 2, spend)
+            points, curved = [flat[0][0]] + [q for _, q in flat], True
+        if lines:
+            line = lines[-1]
+            end = line[0][-1]
+            if line[2] == 1 and not (near(end, points[0], join) or near(end, points[-1], join)) and (near(line[0][0], points[0], join) or near(line[0][0], points[-1], join)):
+                line[0].reverse()
+                line[1].reverse()
+                end = line[0][-1]
+            if math.dist(end, points[-1]) < math.dist(end, points[0]) and near(end, points[-1], join):
+                points = points[::-1]
+            if near(end, points[0], join):
+                extend(line, points, curved)
+                line[2] += 1
+                continue
+        line = [[points[0]], [], 1, False]
+        extend(line, points, curved)
+        lines.append(line)
+    if len(lines) > 1 and near(lines[-1][0][-1], lines[0][0][0], join):
+        last, first = lines.pop(), lines[0]
+        if not near(first[0][0], last[0][-1]):
+            gaps.append(last[0][-1])
+        last[0] += first[0][1:]
+        last[1] += first[1]
+        last[2] += first[2]
+        lines[0] = last
+    for line in lines:
+        if len(line[0]) > 2 and near(line[0][0], line[0][-1], join):
+            if not near(line[0][0], line[0][-1]):
+                gaps.append(line[0][0])
+            line[0].pop()  # the last segment ends at the first point
+            line[3] = True
+
+    def step(line, i, way):
+        n = len(line[0])
+        i += way
+        if 0 <= i < n:
+            return i
+        return i % n if line[3] else None
+
+    def side(a, b, p):
+        return ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) / math.dist(a, b)
+
+    def segment(line, j):
+        return line[0][j], line[0][(j + 1) % len(line[0])]
+
+    def beyond(line, i, way, a, b):
+        """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none)."""
+        for _ in range(len(line[0])):
+            i = step(line, i, way)
+            if i is None:
+                return 0
+            off = side(a, b, line[0][i])
+            if abs(off) > eps:
+                return 1 if off > 0 else -1
+        return 0
+
+    def turns(line, i):
+        ends = [step(line, i, way) for way in (-1, 1)]
+        x = line[0][i]
+        return None if None in ends else [math.atan2(line[0][k][1] - x[1], line[0][k][0] - x[0]) for k in ends]
+
+    def crosses(line, i, other, k):
+        """Whether `line` crosses `other` at its vertex i, which lies on segment k of `other`."""
+        a, b = segment(other, k)
+        x = line[0][i]
+        if near(x, a) or near(x, b):  # a vertex of both: their directions out of it must alternate
+            mine, theirs = turns(line, i), turns(other, k if near(x, a) else (k + 1) % len(other[0]))
+            if mine is None or theirs is None:
+                return False
+            around = sorted([(t, 0) for t in mine] + [(t, 1) for t in theirs])
+            if any(abs(t - u) <= 1e-12 for (t, _), (u, _) in zip(around, around[1:] + [(around[0][0] + math.tau, 0)])):
+                return False
+            return [w for _, w in around] in ([0, 1, 0, 1], [1, 0, 1, 0])
+        return beyond(line, i, -1, a, b) * beyond(line, i, 1, a, b) < 0
+
+    def meeting(number, other):
+        """Where segments `number` and `other` cross, or None."""
+        (line, j), (them, k) = segments[number], segments[other]
+        if not (line[1][j] or them[1][k]):
+            return None
+        if line is them:
+            n = len(line[1]) if line[3] else None
+            if abs(j - k) <= 1 or (n and (j - k) % n in (1, n - 1)):
+                return None
+        p, q = segment(line, j)
+        c, d = segment(them, k)
+        x, y, u, v = side(p, q, c), side(p, q, d), side(c, d, p), side(c, d, q)
+        if min(abs(x), abs(y), abs(u), abs(v)) > eps and x * y < 0 and u * v < 0:
+            return c[0] + x / (x - y) * (d[0] - c[0]), c[1] + x / (x - y) * (d[1] - c[1])
+        for mine, i, off, theirs, at in ((line, j, u, them, k), (line, (j + 1) % len(line[0]), v, them, k), (them, k, x, line, j), (them, (k + 1) % len(them[0]), y, line, j)):
+            a, b = segment(theirs, at)
+            point = mine[0][i]
+            along = ((point[0] - a[0]) * (b[0] - a[0]) + (point[1] - a[1]) * (b[1] - a[1])) / math.dist(a, b)
+            if abs(off) <= eps and -eps <= along <= math.dist(a, b) + eps and crosses(mine, i, theirs, at):
+                return point
+        return None
+
+    segments = [(line, j) for line in lines for j in range(len(line[1]))]
+    spend(len(segments))
+
+    def tree(lo, hi):
+        """(box, whether a segment of it is from a spline, first, past the last, halves or None) over segments lo:hi."""
+        if hi - lo <= 4:
+            ends = [p for line, j in segments[lo:hi] for p in segment(line, j)]
+            box = (min(p[0] for p in ends) - eps, min(p[1] for p in ends) - eps, max(p[0] for p in ends) + eps, max(p[1] for p in ends) + eps)
+            return box, any(line[1][j] for line, j in segments[lo:hi]), lo, hi, None
+        halves = tree(lo, (lo + hi) // 2), tree((lo + hi) // 2, hi)
+        box = tuple(f(halves[0][0][i], halves[1][0][i]) for i, f in enumerate((min, min, max, max)))
+        return box, halves[0][1] or halves[1][1], lo, hi, halves
+
+    work = [0]
+
+    def charge(count=1):
+        work[0] += count
+        while work[0] >= 16:
+            work[0] -= 16
+            spend()
+
+    stack = [(tree(0, len(segments)),) * 2] if segments else []
+    while stack:
+        a, b = stack.pop()
+        charge()
+        if not (a[1] or b[1]) or a[0][0] > b[0][2] or b[0][0] > a[0][2] or a[0][1] > b[0][3] or b[0][1] > a[0][3]:
+            continue
+        if a[4] is None and b[4] is None:
+            pairs = [(i, j) for i in range(a[2], a[3]) for j in range(b[2], b[3]) if a is not b or i < j]
+            charge(len(pairs))
+            for i, j in pairs:
+                where = meeting(i, j)
+                if where and not any(near(where, g, join) for g in gaps):
+                    said = 'itself or another spline' if segments[i][0][1][segments[i][1]] and segments[j][0][1][segments[j][1]] else 'another segment'
+                    _refuse(f'it has an outline whose spline crosses {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
+        elif a is b:
+            stack += [(a[4][0], a[4][0]), (a[4][0], a[4][1]), (a[4][1], a[4][1])]
+        elif b[4] is None or (a[4] is not None and a[3] - a[2] >= b[3] - b[2]):
+            stack += [(a[4][0], b), (a[4][1], b)]
+        else:
+            stack += [(a, b[4][0]), (a, b[4][1])]
 
 
 def _upright_box(points, faces, openings=()):
