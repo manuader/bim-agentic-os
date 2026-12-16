@@ -712,6 +712,11 @@ _TEMPERATURE = 'IFCTHERMODYNAMICTEMPERATUREMEASURE'
 _BASE_DIMENSIONS = {'MASSUNIT': ('IFCMASSMEASURE', 'GRAM', 'KILO', _MASS_FREE), 'TIMEUNIT': ('IFCTIMEMEASURE', 'SECOND', None, _TIME_FREE),
                     'THERMODYNAMICTEMPERATUREUNIT': (_TEMPERATURE, 'KELVIN', None, _TEMPERATURE_FREE)}
 _BASE_MEASURES = {measure: unit_type for unit_type, (measure, *_) in _BASE_DIMENSIONS.items()}
+# The measures a plain-number attribute is converted as, also through a defined type over one of them (P10-136).
+_CONVERTED_MEASURES = frozenset(_SCALED_MEASURES) | frozenset(_BASE_MEASURES)
+# Attributes typed as an absolute temperature that hold a difference of temperatures, the same in kelvin and in degrees Celsius
+# (P10-136): the uniform and the non-uniform temperature changes of a structural load (DeltaT_Constant and so on in IFC2X3).
+_TEMPERATURE_DIFFERENCES = {'IfcStructuralLoadTemperature': ('DeltaTConstant', 'DeltaTY', 'DeltaTZ', 'DeltaT_Constant', 'DeltaT_Y', 'DeltaT_Z')}
 # The SI unit names of those unit types, for an IfcSIUnit inside a derived unit whatever UnitType it was given.
 _BASE_NAMES = {'GRAM': 'MASSUNIT', 'SECOND': 'TIMEUNIT', 'KELVIN': 'THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS': 'THERMODYNAMICTEMPERATUREUNIT'}
 
@@ -834,15 +839,18 @@ class _Units:
         self.given = {_attr(u, 'UnitType') for u in units}
         self.deviant = set()  # mass, time and temperature unit types with a unit, anywhere, other than their SI base unit
         self.inside = set()  # those of them with such a unit inside a derived unit
+        self.outside = set()  # those of them with such a unit among the project units themselves
         self.celsius = False  # degrees Celsius anywhere: SI, but not from zero kelvin, so only an absolute temperature differs
         # Every unit is an SI base unit, apart from those of mass, time and temperature, which only concern the measures that hold them.
         self.si_base = all([self._scan(u) for u in units])  # a list: every unit is scanned
-        self.plain = self.si_base and not self.deviant and not self.celsius
         # An absolute temperature is in degrees Celsius when the project gives them as its temperature unit, or has them inside a
         # derived unit and no kelvin of its own; inside a derived unit beside the kelvin they measure a difference (P10-135).
         temperatures = [u for u in units if _attr(u, 'UnitType') == 'THERMODYNAMICTEMPERATUREUNIT']
         names = [_attr(u, 'Name') if u.is_a('IfcSIUnit') else None for u in temperatures]
         self.celsius_absolute = 'DEGREE_CELSIUS' in names or (self.celsius and 'KELVIN' not in names)
+        # A number of any dimension is SI as stored in a project wholly in SI base units; degrees Celsius only inside a derived unit
+        # beside the kelvin measure differences, as kelvin do, so they leave it compared (P10-136).
+        self.plain = self.si_base and not self.deviant and not self.celsius_absolute
 
     def _scan(self, unit, inside=False):
         """Whether `unit` is an SI base unit, alone or derived from such units, leaving those of mass, time and temperature to
@@ -857,36 +865,39 @@ class _Units:
                 self.celsius = True
             elif name != base or _attr(unit, 'Prefix') != prefix:
                 self.deviant.add(unit_type)
-                if inside:
-                    self.inside.add(unit_type)
+                (self.inside if inside else self.outside).add(unit_type)
             return True
         if unit.is_a('IfcSIUnit'):
             return _attr(unit, 'Prefix') is None
         return unit.is_a('IfcMonetaryUnit')
 
-    def _as_stored(self, kind):
-        """Whether a number of measure `kind` is SI as stored. A mass, time or temperature measure is when no unit of its type
-        is anything but its SI base unit (the kilogram, the second, the kelvin; degrees Celsius refuse an absolute temperature
-        unless they are only inside a derived unit beside the kelvin) and the project gives it that unit or every other unit is an
-        SI base unit (P10-133). Any other measure is when every project unit is an SI base unit, apart from mass, time and
-        temperature units that it cannot hold (P10-134). A mass, time or temperature not SI as stored may still be converted:
-        see _base_scale."""
+    def _as_stored(self, kind, difference=False):
+        """Whether a number of measure `kind` is SI as stored. A mass, time or temperature measure is when no project unit of
+        its type is anything but its SI base unit (the kilogram, the second, the kelvin; degrees Celsius refuse an absolute
+        temperature unless they are only inside a derived unit beside the kelvin, and never a temperature `difference`) and the
+        project gives it that unit or every other unit is an SI base unit (P10-133). Another unit of its type inside a derived
+        unit (grams per cubic metre) leaves it alone when the project gives it its own unit, and refuses it otherwise (P10-136).
+        Any other measure is when every project unit is an SI base unit, apart from mass, time and temperature units that it
+        cannot hold (P10-134). A mass, time or temperature not SI as stored may still be converted: see _base_scale."""
         unit_type = _BASE_MEASURES.get(kind)
         if unit_type:
-            if unit_type in self.deviant or (kind == _TEMPERATURE and self.celsius_absolute):
+            if unit_type in self.outside or (unit_type in self.inside and unit_type not in self.given):
+                return False
+            if kind == _TEMPERATURE and self.celsius_absolute and not difference:
                 return False
             return unit_type in self.given or self.si_base
         if not kind.endswith('MEASURE') or kind in _ANY_DIMENSION:
             return self.plain  # a bare REAL, an IfcNumericMeasure or an IfcParameterValue may hold any dimension
         return self.si_base and not any(_may_hold(kind, deviant) for deviant in self.deviant)
 
-    def _base_scale(self, kind, label):
+    def _base_scale(self, kind, label, difference=False):
         """How many kilograms, seconds or kelvin one stored unit of a mass, time or temperature measure `kind` is: 1 when it is
         SI as stored, else the SI prefix or conversion factor of the project's one unit of its type, read as a foot is (a gram,
         a pound, a kilosecond, an hour, a millikelvin; P10-135). Refused when that unit cannot be converted (a context-dependent
-        unit, degrees Celsius or any conversion-based unit, such as degrees Fahrenheit, for an absolute temperature), when the project gives none or several, or when a derived unit holds
-        another unit of that type."""
-        if self._as_stored(kind):
+        unit, degrees Celsius or any conversion-based unit, such as degrees Fahrenheit, for an absolute temperature; any
+        conversion-based unit for a temperature `difference`, which degrees Celsius give as kelvin do), when the project gives
+        none or several, or when it gives none and a derived unit holds another unit of that type (P10-136)."""
+        if self._as_stored(kind, difference):
             return 1.0
         unit_type = _BASE_MEASURES[kind]
         _, base, prefix, _ = _BASE_DIMENSIONS[unit_type]
@@ -894,13 +905,15 @@ class _Units:
         def refuse(why):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the project gives {kind} no SI base unit, and it is not converted: {why}')
         given = [u for u in self.units if _attr(u, 'UnitType') == unit_type]
-        if kind == _TEMPERATURE and self.celsius_absolute:
+        if kind == _TEMPERATURE and self.celsius_absolute and not difference:
             refuse('degrees Celsius do not count from absolute zero')
-        if unit_type in self.inside:
-            refuse(f'a derived unit holds a {unit_type} other than the {base}')
+        if unit_type in self.inside and not given:
+            refuse(f'a derived unit holds a {unit_type} other than the {base}, and the project gives none of its own')
         if len(given) != 1:
             refuse(f'it assigns {"no" if not given else "more than one"} {unit_type}' + ('' if given else ' and not every other unit is an SI base unit'))
         if kind == _TEMPERATURE and not given[0].is_a('IfcSIUnit'):
+            if difference:
+                refuse(f'{given[0].is_a()} {_attr(given[0], "Name")!r} is not converted, even for a temperature difference; only the kelvin, with any prefix, and degrees Celsius are')
             refuse(f'{given[0].is_a()} {_attr(given[0], "Name")!r} gives no offset from absolute zero; only the kelvin, with any prefix, is converted')
         scale = _si_factor(given[0], unit_type, base, 1, f'{label}: the project gives {kind} no SI base unit, and its unit')
         return scale / _PREFIX[prefix] if prefix else scale
@@ -987,7 +1000,8 @@ class _Units:
         if _is_number(raw) and kind() in _SCALED_MEASURES:
             return raw * self._scale(*_SCALED_MEASURES[kind()], label)
         if _is_number(raw) and kind() in _BASE_MEASURES:
-            return raw * self._base_scale(kind(), label)
+            difference = kind() == _TEMPERATURE and any(element.is_a(owner) and name in names for owner, names in _TEMPERATURE_DIFFERENCES.items())
+            return raw * self._base_scale(kind(), label, difference)
         if isinstance(raw, float) and kind() not in _UNITLESS_ATTRIBUTES and not self._as_stored(kind()):
             raise self._no_base_unit(kind(), label)
         return raw
@@ -1198,19 +1212,20 @@ def _schema_name(model):
 
 def _attribute_type(model, element, name):
     """The declared type of an attribute in upper case, or '' when it is a plain number such as REAL. A defined type over a
-    measure that the project unit converts (TYPE X = IfcLengthMeasure) reads as that measure."""
+    measure that the project unit converts (TYPE X = IfcLengthMeasure, or IfcMassMeasure, IfcTimeMeasure or
+    IfcThermodynamicTemperatureMeasure; P10-136) reads as that measure."""
     for attribute in _entity(_schema_name(model), element.is_a()).all_attributes():
         if attribute.name() == name:
             named = attribute.type_of_attribute().as_named_type()
             if not named:
                 return ''
             kind = declared = named.declared_type()
-            while declared.name().upper() not in _SCALED_MEASURES and declared.as_type_declaration():
+            while declared.name().upper() not in _CONVERTED_MEASURES and declared.as_type_declaration():
                 named = declared.as_type_declaration().declared_type().as_named_type()
                 if not named:
                     break
                 declared = named.declared_type()
-            return (declared if declared.name().upper() in _SCALED_MEASURES else kind).name().upper()
+            return (declared if declared.name().upper() in _CONVERTED_MEASURES else kind).name().upper()
     return 'UNKNOWN MEASURE'
 
 
