@@ -13,7 +13,8 @@ namespace Bim.Revit;
 //   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
 //   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
 //   Element.GetDependentElements(ElementClassFilter(Sketch)) and (ElementCategoryFilter(OST_EdgeSlab)), Sketch.Profile,
-//   Curve.Tessellate() (points along a curved sketch edge, so the outer loop is found by its true plan extent),
+//   Curve.Tessellate() and Curve.Evaluate(0.5, true) (points along a curved sketch edge), Arc.Center and Arc.Radius (its
+//   extremes, P9-25: a tessellation can miss an arc's apex), so the outer loop is found by its true plan extent,
 //   FilteredElementCollector.WherePasses(ElementCategoryFilter(OST_EdgeSlab)).WhereElementIsElementType() (slab edge types)
 // Unverified in Revit (owner session required): that the edges of the floor's solid whose face is one of GetTopFaces
 //   carry the references NewSlabEdge takes; that the floor's sketch keeps the order floor.create gave its boundary; that
@@ -43,7 +44,8 @@ internal static partial class CommandExecutor
         {
             foreach (Curve curve in loop)
                 curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
-                    curve is Line ? null : curve.Tessellate().Select(Plan).ToArray()));
+                    curve is Line ? null : curve.Tessellate().Select(Plan).Append(Plan(curve.Evaluate(0.5, true))).ToArray(),
+                    curve is Arc arc ? Plan(arc.Center) : null, curve is Arc circle ? Mm(circle.Radius) : null));
             number++;
         }
         return (curves.ToArray(), 1);

@@ -76,19 +76,23 @@ public static class CommandRulesSlabEdge
             var outer = Outer(floor.Sketch, out var outlines);
             if (outer is null)
                 throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", (outlines > 1 ? "the floor's sketch has " + outlines.ToString(CultureInfo.InvariantCulture) + " separate outlines" : "the floor's sketch has no one outer boundary") + ", so its edges are not numbered; " + ByLine);
+            // Every other loop: a hole, or a separate outline whose box lies within the outer one's (an island in an L's
+            // notch); both are named loops (P9-25). The boundary is called outer whenever there are other loops.
+            var others = floor.Sketch.Select(item => item.Loop).Distinct().Count() - 1;
+            var boundary = others > 0 ? "outer boundary" : "boundary";
             if (index >= outer.Count)
             {
-                var holes = floor.Sketch.Select(item => item.Loop).Distinct().Count() - 1;
-                var holeEdges = floor.Sketch.Count - outer.Count;
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's " + (holes > 0 ? "outer " : "") + "boundary has " + outer.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (outer.Count - 1).ToString(CultureInfo.InvariantCulture) + ")"
-                    + (holes > 0 ? "; the " + holeEdges.ToString(CultureInfo.InvariantCulture) + " edges of the " + holes.ToString(CultureInfo.InvariantCulture) + (holes == 1 ? " opening" : " openings") + " in its sketch are not numbered: pick them by line" : ""));
+                var otherEdges = floor.Sketch.Count - outer.Count;
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's " + boundary + " has " + outer.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (outer.Count - 1).ToString(CultureInfo.InvariantCulture) + ")"
+                    + (others > 0 ? "; the " + otherEdges.ToString(CultureInfo.InvariantCulture) + " edges of the " + others.ToString(CultureInfo.InvariantCulture)
+                        + (others == 1 ? " other loop in its sketch (an opening, or a separate outline" : " other loops in its sketch (openings, or separate outlines") + " within the outer boundary's box) are not numbered: pick them by line" : ""));
             }
             var curve = outer[index];
             if (!curve.Straight)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "edge " + index.ToString(CultureInfo.InvariantCulture) + " of the floor's boundary is curved; slab_edge.create takes straight edges only");
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "edge " + index.ToString(CultureInfo.InvariantCulture) + " of the floor's " + boundary + " is curved; slab_edge.create takes straight edges only");
             var over = floor.TopEdges.Where(top => Over(top, curve.Start, curve.End)).ToArray();
             if (over.Length == 0)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "no straight top edge of the floor lies over edge " + index.ToString(CultureInfo.InvariantCulture) + " of its boundary, " + F(curve.Start) + " to " + F(curve.End) + " (a join or cut may have changed it); top edges: " + List(floor));
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "no straight top edge of the floor lies over edge " + index.ToString(CultureInfo.InvariantCulture) + " of its " + boundary + ", " + F(curve.Start) + " to " + F(curve.End) + " (a join or cut may have changed it); top edges: " + List(floor));
             return new ResolvedSlabEdge(floor.UniqueId, index, Highest(over));
         }
         if (edge.Start is not { } first || edge.End is not { } last) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "an edge needs index or line");
@@ -104,24 +108,42 @@ public static class CommandRulesSlabEdge
         return new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
     }
 
-    // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends and the
-    // points along its curved edges) lies inside no other loop's box; the others, an island in an L's notch included,
-    // count as openings. Null when there is not exactly one such loop (two separate outlines, or two loops of one box);
-    // outlines: how many such loops there are.
+    // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends, the
+    // points along its curved edges and a circular arc's extremes) lies inside no other loop's box, within the 1 mm plan
+    // tolerance; the other loops (holes, or an island in an L's notch) are not numbered. Null when there is not exactly
+    // one such loop (two separate outlines, or two loops whose boxes differ by no more than rounding); outlines: how
+    // many such loops there are.
     public static IReadOnlyList<SlabEdgeSketchCurve>? Outer(IReadOnlyList<SlabEdgeSketchCurve> sketch, out int outlines)
     {
         var loops = sketch.GroupBy(curve => curve.Loop).Select(group => group.ToArray()).ToArray();
         static (double MinX, double MinY, double MaxX, double MaxY) Box(SlabEdgeSketchCurve[] loop)
         {
-            var points = loop.SelectMany(curve => new[] { curve.Start, curve.End }.Concat(curve.Through ?? Array.Empty<PlanPoint>())).ToArray();
+            var points = loop.SelectMany(curve => new[] { curve.Start, curve.End }.Concat(curve.Through ?? Array.Empty<PlanPoint>()).Concat(Extremes(curve))).ToArray();
             return (points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.X), points.Max(p => p.Y));
         }
         var boxes = loops.Select(Box).ToArray();
+        // P9-25: within the tolerance, so boxes that differ only by rounding hold each other (and neither is outer).
         static bool Inside((double MinX, double MinY, double MaxX, double MaxY) a, (double MinX, double MinY, double MaxX, double MaxY) b) =>
-            a.MinX >= b.MinX && a.MinY >= b.MinY && a.MaxX <= b.MaxX && a.MaxY <= b.MaxY;
+            a.MinX >= b.MinX - PlanToleranceMm && a.MinY >= b.MinY - PlanToleranceMm && a.MaxX <= b.MaxX + PlanToleranceMm && a.MaxY <= b.MaxY + PlanToleranceMm;
         var outermost = Enumerable.Range(0, loops.Length).Where(i => !Enumerable.Range(0, loops.Length).Any(j => j != i && Inside(boxes[i], boxes[j]))).ToArray();
         outlines = outermost.Length;
         return outermost.Length == 1 ? loops[outermost[0]] : null;
+    }
+
+    // The points of a circular arc furthest along +x, -x, +y and -y (P9-25: a tessellation can miss the apex): each axis
+    // point of its circle that lies on the arc's side of its chord, that side shown by the point along it furthest from
+    // the chord. None without a centre and radius, or with no point along it off the chord; all four for a closed arc.
+    static IEnumerable<PlanPoint> Extremes(SlabEdgeSketchCurve curve)
+    {
+        if (curve.Straight || curve.Centre is not { } centre || curve.Radius is not { } radius || !(radius > 0)) return Array.Empty<PlanPoint>();
+        var axis = new[] { new PlanPoint(centre.X + radius, centre.Y), new PlanPoint(centre.X - radius, centre.Y), new PlanPoint(centre.X, centre.Y + radius), new PlanPoint(centre.X, centre.Y - radius) };
+        var chord = Math.Sqrt((curve.End.X - curve.Start.X) * (curve.End.X - curve.Start.X) + (curve.End.Y - curve.Start.Y) * (curve.End.Y - curve.Start.Y));
+        if (chord <= PlanToleranceMm) return axis;
+        // Signed distance from the chord's line, positive on its left.
+        double Side(PlanPoint p) => ((curve.End.X - curve.Start.X) * (p.Y - curve.Start.Y) - (curve.End.Y - curve.Start.Y) * (p.X - curve.Start.X)) / chord;
+        var along = (curve.Through ?? Array.Empty<PlanPoint>()).Select(Side).OrderByDescending(distance => Math.Abs(distance)).FirstOrDefault();
+        if (Math.Abs(along) <= PlanToleranceMm) return Array.Empty<PlanPoint>();
+        return axis.Where(point => Side(point) * along > 0 && Math.Abs(Side(point)) > 1e-9).ToArray();
     }
 
     // Two top faces can share a plan segment only on a stepped floor: the upper one is the edge a slab edge would follow.
