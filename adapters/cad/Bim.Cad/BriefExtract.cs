@@ -51,7 +51,9 @@ namespace Bim.Cad;
 //    points of a bulge up to 1 in size are taken from the chord, so a huge radius (bulge 1e-100) keeps them on it.
 //    P6-104: the area between a bulged segment's arc and its chord is taken from the chord without squaring the radius
 //    (a unit square with one bulge 1e-160 or 1e-300 is a region of area 1), and a bulged segment whose chord overflows
-//    is reported with a message naming its chord. Without a scale (MetresPerUnit
+//    is reported with a message naming its chord. P6-105: a bulged segment without a finite centre stays refused (its
+//    segment has no arc; on an overflowing chord it has none at half scale either), and a finite centre whose radius
+//    underflows to 0 is reported with the message of an arc that cannot be computed. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -741,11 +743,21 @@ public static class BriefExtract
             halfShoelace += Cross(segment.Start * 0.5, segment.End * 0.5, origin.Value * 0.5);
             halfExact &= HalvesExactly(segment.Start) && HalvesExactly(segment.End);
             // P6-104: a bulged segment whose chord itself overflows is named for its chord (its centre is then not finite).
+            // P6-105: a bulged segment without a finite centre stays refused, not measured from its chord: its segment
+            // (DxfGeometry.Segment) has no arc, so every reader of the outline's segments and the exploder (which draws it
+            // straight with arc-drawn-straight) see a straight edge, and the brief measures only the arcs the segments
+            // have. A unit square with one bulge 1e-310 is refused so (centre offset and radius 2.5e309 overflow). On an
+            // overflowing chord it is not measured at half scale either: on a chord c above MaxValue the segment area is
+            // at least about |b| c^2 / 3, finite only for |b| below about 3 / MaxValue, and then the radius at half scale
+            // (c / 2) / (4 |b|) is far above MaxValue, so the segment has no centre at half scale too.
             if (segment.Center is null && segment.Bulge != 0 && double.IsFinite(segment.Bulge) && segment.Start != segment.End && failure == OutlineFailure.None)
                 failure = !Finite(segment.End - segment.Start) ? OutlineFailure.Chord
                     : Math.Abs(segment.Bulge) <= NearlyStraightBulge ? OutlineFailure.NearlyStraight : OutlineFailure.Arc;
             // P6-102: a centre with a radius that underflows to 0 (or is not finite) is no drawable arc either. P6-104: a
             // finite centre has a finite radius (both are about the chord / (4 bulge)), so this is an underflow: Arc.
+            // P6-105: the centre is finite because its offset from the chord midpoint, c / 2 (1 - b^2) / (2 b), is never
+            // larger than the radius c (1 + b^2) / (4 |b|) (exactly 0 for bulge 1), so it underflows with the radius: a
+            // bulge-1 chord (0,0) -> (5e-324, 5e-324) has its midpoint as centre and a radius of half a subnormal unit, 0.
             if (segment.Center is not null && !(segment.Radius > 0 && double.IsFinite(segment.Radius)) && failure == OutlineFailure.None)
                 failure = OutlineFailure.Arc;
             if (segment.Center is { } center && segment.Radius > 0 && double.IsFinite(segment.Radius))

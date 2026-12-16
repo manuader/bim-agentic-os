@@ -71,7 +71,7 @@ public static class DxfGeometry
     // for |bulge| up to 1 every factor but c is of order 1 (theta / b is 4 for a tiny bulge), so a unit chord with bulge
     // 1e-160 (R^2 = 6.25e318 overflows, theta - sin theta is 0) has area b / 3, not NaN. g is summed from its series
     // (sum of (-1)^k theta^2k / (2k + 3)!) below theta 1, where theta - sin theta cancels, and taken directly above.
-    // (c factor) c is multiplied in that order, so the area overflows only when it is too large itself.
+    // (c times factor) times c is multiplied in that order, so the area overflows only when it is too large itself.
     internal static double SegmentArea(Point2 start, Point2 end, double bulge)
     {
         if (bulge == 0 || !double.IsFinite(bulge)) return 0;
