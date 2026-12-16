@@ -53,7 +53,9 @@ namespace Bim.Cad;
 //    (a unit square with one bulge 1e-160 or 1e-300 is a region of area 1), and a bulged segment whose chord overflows
 //    is reported with a message naming its chord. P6-105: a bulged segment without a finite centre stays refused (its
 //    segment has no arc; on an overflowing chord it has none at half scale either), and a finite centre whose radius
-//    underflows to 0 is reported with the message of an arc that cannot be computed. Without a scale (MetresPerUnit
+//    underflows to 0 is reported with the message of an arc that cannot be computed. P6-107: an outline whose bulge loses
+//    its centre under a uniform insert scale is refused (as nearly straight for a bulge at most 1e-9), after the arc-centre-lost
+//    explode-warning. Without a scale (MetresPerUnit
 //    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
 //    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
 //    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
@@ -747,6 +749,9 @@ public static class BriefExtract
             // (DxfGeometry.Segment) has no arc, so every reader of the outline's segments sees a straight edge, and the
             // brief measures only the arcs the segments have. P6-106: the exploder keeps such a bulge under a uniform
             // insert scale (no warning) and draws it straight with arc-drawn-straight only under a non-uniform insert scale.
+            // P6-107: a uniform insert scale that takes away a centre the block's segment had (bulge 1e-300 on a unit
+            // chord scaled 1e10) keeps the bulge with an arc-centre-lost warning (here an explode-warning), and the
+            // outline is refused here as nearly straight; a rotated uniform insert of bulge 1e-310 is refused so, unwarned.
             // A unit square with one bulge 1e-310 is refused so (centre offset and radius 2.5e309 overflow). On an
             // overflowing chord it is not measured at half scale either: on a chord c above MaxValue the segment area is
             // at least about |b| c^2 / 3, finite only for |b| below about 3 / MaxValue, and then the radius at half scale

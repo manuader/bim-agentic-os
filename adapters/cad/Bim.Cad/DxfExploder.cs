@@ -7,7 +7,9 @@ namespace Bim.Cad;
 // counter-clockwise sense by swapping the end angles, and negates polyline bulges); under a non-uniform scale they
 // and bulged polyline segments are tessellated into straight polylines with an arc-tessellated warning (P6-104: points
 // of a bulged segment up to half a turn taken from its chord, so a huge radius keeps them on the arc; P6-105: a bulged
-// segment without a finite centre is drawn straight with an arc-drawn-straight warning per segment). Missing
+// segment without a finite centre is drawn straight with an arc-drawn-straight warning per segment; P6-107: under a
+// similarity a bulged segment whose block segment had a centre and whose placed segment has none, as a unit chord with
+// bulge 1e-300 under a uniform scale 1e10, keeps its bulge with an arc-centre-lost warning per segment). Missing
 // blocks and block cycles are skipped with warnings; nesting deeper than MaxDepth or more than MaxEntities output
 // entities raise explode-limit. Every visited entity or INSERT and every warning also counts against MaxWork, so
 // exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks. P6-96:
@@ -268,7 +270,11 @@ public static class DxfExploder
                     }
                 case DxfPolyline polyline:
                     if (m.IsConformal || polyline.Vertices.All(v => v.Bulge == 0))
-                        return new DxfPolyline(p, polyline.Vertices.Select(v => new DxfVertex(m.Apply(v.Point), mirrored ? -v.Bulge : v.Bulge)).ToArray(), polyline.Closed);
+                    {
+                        var kept = new DxfPolyline(p, polyline.Vertices.Select(v => new DxfVertex(m.Apply(v.Point), mirrored ? -v.Bulge : v.Bulge)).ToArray(), polyline.Closed);
+                        WarnLostCentres(p, polyline, kept);
+                        return kept;
+                    }
                     return TessellatePolyline(p, m, polyline);
                 case DxfText text:
                     {
@@ -291,6 +297,21 @@ public static class DxfExploder
             var direction = m.ApplyVector(new Point2(Math.Cos(rotationDegrees * Math.PI / 180), Math.Sin(rotationDegrees * Math.PI / 180)));
             var up = m.ApplyVector(new Point2(-Math.Sin(rotationDegrees * Math.PI / 180), Math.Cos(rotationDegrees * Math.PI / 180)));
             return (m.Apply(insertion), height * up.Length, DxfGeometry.Degrees(direction));
+        }
+
+        // P6-107: a similarity keeps the bulges, but its scale can take away a centre the block's segment had: a unit chord
+        // with bulge 1e-300 (radius about 2.5e299) under a uniform insert scale 1e10 has a placed centre offset and radius
+        // of about 2.5e309, which overflow, so every reader of the placed segments sees a straight edge. Each such
+        // segment is reported once with arc-centre-lost (the bulge is kept as written; nothing is tessellated).
+        private void WarnLostCentres(DxfProvenance p, DxfPolyline source, DxfPolyline placed)
+        {
+            if (source.Vertices.All(v => v.Bulge == 0)) return;
+            var before = source.Segments();
+            var after = placed.Segments();
+            for (var k = 0; k < before.Count && k < after.Count; k++)
+                if (before[k].Center is not null && after[k].Center is null)
+                    Warn("arc-centre-lost", p.Line, p.EntityType + " bulged segment " + k.ToString(CultureInfo.InvariantCulture)
+                        + " has an arc in its block, but placed by the insert its chord, centre or radius is not finite (or its chord is zero), so it has no arc: its bulge is kept and it reads as straight");
         }
 
         private DxfPolyline Tessellate(DxfProvenance p, Affine m, Point2 center, double radius, double startDegrees, double spanDegrees, bool closed)

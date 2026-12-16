@@ -39,7 +39,11 @@ using System.Text.Json;
 // under a non-uniform insert scale as arc-drawn-straight. P6-106: under a uniform insert scale (mirrored or not) that
 // bulge-1e-310 polyline keeps its bulge with no arc-drawn-straight and no arc-tessellated warning, the arc-drawn-straight
 // message says the chord, centre or radius is not finite, and the BriefExtract comment scopes the straight drawing to
-// a non-uniform insert scale. Unit-tested evidence only.
+// a non-uniform insert scale. P6-107: a bulge 1e-300 on a unit chord under a uniform insert scale 1e10 (a centre before,
+// none after) keeps its bulge with one arc-centre-lost warning and its brief refuses it as nearly straight; a rotated
+// uniform insert of the bulge-1e-310 square keeps its bulge with corners within 1e-12 and no arc-drawn-straight; the
+// briefs of the exploded uniform-scale results are pinned; the overflowing-chord check asserts only product values.
+// Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -1536,9 +1540,10 @@ internal static class SplineTests
             var wide = Read(G("0 LWPOLYLINE|5 W1|8 ROOMS|90 4|70 1|10 -1e308|20 0|42 1e-310|10 1e308|20 0|10 1e308|20 1e-300|10 -1e308|20 1e-300"));
             var wb = BriefExtract.FromDxf(wide, regionOptions);
             var wOver = wb.Uncertainties.Where(u => u.Code == "region-area-non-finite").ToList();
-            // P6-106: the chord's overflow is read from the outline's own segment (product code), not plain arithmetic.
+            // P6-106: the outline's own segment (product code) has no arc. P6-107: only product values are asserted (Center
+            // null, IsArc false, Radius 0); the chord's overflow is shown by the brief's chord-named refusal below.
             var wideSegment = wide.Entities.OfType<DxfPolyline>().Single().Segments()[0];
-            C(wideSegment.Center is null && !double.IsFinite((wideSegment.End - wideSegment.Start).X) && halfChord.Center is null && double.IsFinite(halfArea) && halfArea > 0
+            C(wideSegment is { Center: null, IsArc: false, Radius: 0 } && halfChord.Center is null && double.IsFinite(halfArea) && halfArea > 0
                 && wOver.Count == 1 && wOver[0].Sources.Single() is { Handle: "W1", At: { X: -1e308, Y: 0 } } && wOver[0].Message.Contains("chord", StringComparison.Ordinal)
                 && !wOver[0].Message.Contains("nearly straight", StringComparison.Ordinal) && !wb.Uncertainties.Any(u => u.Code == "unlabelled-region"),
                 "P6-105: a bulged segment on an overflowing chord (finite area at half scale) stays refused for its chord: at half scale it has no centre either",
@@ -1622,6 +1627,101 @@ internal static class SplineTests
                 "P6-106: the BriefExtract comment says the exploder draws such segments straight only under a non-uniform insert scale", "");
         }
         catch (Exception error) { C(false, "P6-106 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-107: uniform scales that remove a centre, a rotated uniform insert, briefs of exploded results ----------
+        try
+        {
+            static string XWarnings(DxfExplodedDrawing x) => string.Join(";", x.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + " " + w.Message));
+            static string XBrief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(e => e.Code + " " + string.Join(",", e.Sources.Select(x => x.Handle + "@" + x.At)) + " '" + e.Message + "'"))
+                + " rooms " + string.Join(";", b.Rooms.Select(r => (r.Region?.Handle ?? "-") + " " + (r.RegionAreaSquareMetres is { } m2 ? F(m2) : "null")));
+            static string XBlock(string bulge) => G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0") + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|10 0|20 0|42 " + bulge + "|10 1|20 0|10 1|20 1|10 0|20 1") + G("0 ENDBLK|5 B2|8 0");
+            // Block regions are read (IncludeBlockRegions): the outlines here are all drawn through an insert.
+            var xOptions = new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0, IncludeBlockRegions = true };
+            // The brief of an exploded outline whose bottom segment has no centre: one region-area-non-finite at the
+            // placed polyline's first vertex (0, 0), named as nearly straight, and no region.
+            static bool NearlyStraightRefusal(BriefDraft b) =>
+                b.Uncertainties.Count(e => e.Code == "region-area-non-finite") == 1
+                && b.Uncertainties.Single(e => e.Code == "region-area-non-finite") is { } refusal
+                && refusal.Sources.Single() is { Handle: "B3", At: { X: 0, Y: 0 } }
+                && refusal.Message.Contains("nearly straight", StringComparison.Ordinal) && refusal.Message.Contains("arc radius is too large", StringComparison.Ordinal)
+                && !b.Rooms.Any(r => r.Region is not null) && !b.Uncertainties.Any(e => e.Code == "unlabelled-region");
+
+            // A unit square with bulge 1e-300 has a centre in its block (radius about 2.5e299); a uniform insert scale 1e10
+            // keeps the bulge but makes the chord 1e10 long, so the placed centre offset and radius (about 2.5e309)
+            // overflow and the placed segment has no centre. The exploder says so with one arc-centre-lost warning for
+            // segment 0 at the polyline's line, and the brief of the drawing refuses the outline as a nearly straight arc.
+            var xBefore = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1, 0), 1e-300);
+            var xLarge = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|41 1e10|42 1e10"), XBlock("1e-300"));
+            var xLargeExploded = xLarge.Explode();
+            var xLargeOutline = xLargeExploded.Entities.OfType<DxfPolyline>().ToList();
+            var xLost = xLargeExploded.Warnings.Where(w => w.Code == "arc-centre-lost").ToList();
+            var xLargeBrief = BriefExtract.FromDxf(xLarge, xOptions);
+            // Without IncludeBlockRegions the outline is not read as a region, but the warning still reaches the brief.
+            var xDefaultBrief = BriefExtract.FromDxf(xLarge, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0 });
+            C(xBefore.Center is not null && xLargeOutline.Count == 1
+                && xLargeOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(1e10, 0), new Point2(1e10, 1e10), new Point2(0, 1e10) })
+                && xLargeOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { 1e-300, 0.0, 0.0, 0.0 })
+                && xLargeOutline[0].Segments()[0] is { Center: null, IsArc: false }
+                && xLost.Count == 1 && xLost[0].Line == xLargeOutline[0].Provenance.Line && xLost[0].Message.Contains("segment 0", StringComparison.Ordinal)
+                && xLost[0].Message.Contains("centre or radius is not finite", StringComparison.Ordinal)
+                && !xLargeExploded.Warnings.Any(w => w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated")
+                && NearlyStraightRefusal(xLargeBrief)
+                && xLargeBrief.Uncertainties.Count(e => e.Code == "explode-warning") == 1
+                && xLargeBrief.Uncertainties.Single(e => e.Code == "explode-warning").Message.StartsWith("arc-centre-lost at line ", StringComparison.Ordinal)
+                && xDefaultBrief.Uncertainties.Count(e => e.Code == "explode-warning") == 1 && !xDefaultBrief.Uncertainties.Any(e => e.Code == "region-area-non-finite"),
+                "P6-107: a bulge 1e-300 under a uniform insert scale 1e10 (finite centre before, none after) is warned arc-centre-lost and its brief refuses it as nearly straight",
+                XWarnings(xLargeExploded) + " / " + XBrief(xLargeBrief) + " / default " + XBrief(xDefaultBrief));
+
+            // A uniform scale that keeps every centre gives no arc-centre-lost: bulge 1e-300 scaled (2, 2) and bulge 0.5
+            // scaled (1e10, 1e10) keep their arcs; and the bulge-1e-310 square, which has no centre in its block either,
+            // gets no such warning under (2, 2).
+            foreach (var (xBulge, xScale) in new[] { ("1e-300", "41 2|42 2"), ("0.5", "41 1e10|42 1e10"), ("1e-310", "41 2|42 2") })
+            {
+                var xKept = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + xScale), XBlock(xBulge)).Explode();
+                C(!xKept.Warnings.Any(w => w.Code == "arc-centre-lost" || w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated"),
+                    "P6-107: bulge " + xBulge + " under the uniform insert scale " + xScale + " gives no arc-centre-lost warning", XWarnings(xKept));
+            }
+
+            // A rotated uniform insert (rotation 30, scale (2, 2)) of the bulge-1e-310 square: the polyline keeps its bulge,
+            // its vertices are the rotated and scaled corners within 1e-12, segment 0 has no centre and there is no
+            // arc-drawn-straight, arc-tessellated or arc-centre-lost warning; its brief refuses it as nearly straight.
+            var xRotated = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|41 2|42 2|50 30"), XBlock("1e-310"));
+            var xRotatedExploded = xRotated.Explode();
+            var xRotatedOutline = xRotatedExploded.Entities.OfType<DxfPolyline>().ToList();
+            var xRoot3 = Math.Sqrt(3);
+            var xCorners = new[] { new Point2(0, 0), new Point2(xRoot3, 1), new Point2(xRoot3 - 1, 1 + xRoot3), new Point2(-1, xRoot3) };
+            var xRotatedPoints = xRotatedOutline.Count == 1 ? xRotatedOutline[0].Vertices.Select(v => v.Point).ToList() : new List<Point2>();
+            var xRotatedBrief = BriefExtract.FromDxf(xRotated, xOptions);
+            C(xRotatedOutline.Count == 1 && xRotatedPoints.Count == 4
+                && xRotatedPoints.Zip(xCorners).All(z => Math.Abs(z.First.X - z.Second.X) <= 1e-12 && Math.Abs(z.First.Y - z.Second.Y) <= 1e-12)
+                && xRotatedPoints[0] == new Point2(0, 0)
+                && xRotatedOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { 1e-310, 0.0, 0.0, 0.0 })
+                && xRotatedOutline[0].Segments()[0] is { Center: null, IsArc: false }
+                && !xRotatedExploded.Warnings.Any(w => w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated" || w.Code == "arc-centre-lost")
+                && NearlyStraightRefusal(xRotatedBrief) && !xRotatedBrief.Uncertainties.Any(e => e.Code == "explode-warning"),
+                "P6-107: a rotated uniform insert (30 degrees, scale 2) of the bulge-1e-310 square keeps its bulge, corners within 1e-12, with no arc-drawn-straight",
+                string.Join(" ", xRotatedPoints.Select(p => F(p.X) + "," + F(p.Y))) + " / " + XWarnings(xRotatedExploded) + " / " + XBrief(xRotatedBrief));
+
+            // BriefExtract on the exploded uniform-scale (2, 2) result of P6-106 (mirrored or not): the outline is refused
+            // as nearly straight at the placed first vertex, with no explode-warning (the exploder said nothing).
+            foreach (var xScale in new[] { "41 2|42 2", "41 -2|42 2" })
+            {
+                var xUniformBrief = BriefExtract.FromDxf(Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + xScale), XBlock("1e-310")), xOptions);
+                C(NearlyStraightRefusal(xUniformBrief) && !xUniformBrief.Uncertainties.Any(e => e.Code == "explode-warning"),
+                    "P6-107: BriefExtract on the bulge-1e-310 square exploded under the uniform insert scale " + xScale + " refuses it as nearly straight, without explode-warning",
+                    XBrief(xUniformBrief));
+            }
+
+            // The overflowing-chord check of P6-105 asserts only product values (the segment's Center null), and the
+            // exploder and BriefExtract comments name the arc-centre-lost warning.
+            var xTests = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "tests", "cad", "SplineTests.cs"));
+            var xAdapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
+            C(!xTests.Contains("!double.IsFinite((wideSegment.End" + " - wideSegment.Start).X)", StringComparison.Ordinal)
+                && File.ReadAllText(Path.Combine(xAdapter, "DxfExploder.cs")).Contains("arc-centre-lost", StringComparison.Ordinal)
+                && File.ReadAllText(Path.Combine(xAdapter, "BriefExtract.cs")).Contains("arc-centre-lost", StringComparison.Ordinal),
+                "P6-107: the overflowing-chord check asserts only product values and the comments name arc-centre-lost", "");
+        }
+        catch (Exception error) { C(false, "P6-107 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
