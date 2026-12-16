@@ -290,7 +290,12 @@ class PartialUnits(QuantityCase):
             assignment.Units = [*assignment.Units, density]
         for schema in SCHEMAS:
             model = self.author('gram-density', fill, schema)
-            self.assertMassRefused(model)
+            # The mass itself is in the project's kilogram: a gram inside a derived unit no longer refuses it (P10-136).
+            self.assertMassRefused(model, mass=False)
+            self.assertParts(*model, 'IFCWALL', ['w'], ['w'], 'IfcMassMeasure', '2400.0', None, 'P')
+            self.assertParts(*model, 'IFCWALL', ['w'], [], 'IfcMassMeasure', '2.4', None, 'P')
+            self.assertParts(*model, 'IFCWALL', ['w'], ['w'], 'NetWeight', '2400')
+            self.assertEqual((None, 'pass'), self.attribute(model, 'IFCQUANTITYWEIGHT', 'WeightValue', '2400'))
             self.assertOthersCompared(model)
 
     def test_a_kilogram_project_compares_every_measure(self):

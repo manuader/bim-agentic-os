@@ -162,6 +162,8 @@ class OwnUnits(PropertyCase):
             self.assertCompared(model, 'time', '60', '61')
 
     def test_temperature_attributes_are_refused_in_a_project_in_degrees_celsius(self):
+        """An absolute temperature attribute (BoilingPoint in IFC2X3, the ColourTemperature of a light source after it) is
+        refused; DeltaTConstant, a change of temperature, the same in kelvin and in degrees Celsius, is compared (P10-136)."""
         def fill(scale):
             def author(a):
                 a.assign(a.unit('THERMODYNAMICTEMPERATUREUNIT', scale))
@@ -169,13 +171,15 @@ class OwnUnits(PropertyCase):
                 if a.schema == 'IFC2X3':
                     a.file.create_entity('IfcThermalMaterialProperties', Material=a.file.create_entity('IfcMaterial', Name='water'), BoilingPoint=100.0)
                 else:
+                    a.file.create_entity('IfcLightSourceGoniometric', ColourTemperature=100.0)
                     a.file.create_entity('IfcStructuralLoadTemperature', DeltaTConstant=100.0)
             return author
         for schema in SCHEMAS:
-            kind, name = ('IFCTHERMALMATERIALPROPERTIES', 'BoilingPoint') if schema == 'IFC2X3' else ('IFCSTRUCTURALLOADTEMPERATURE', 'DeltaTConstant')
+            kind, name = ('IFCTHERMALMATERIALPROPERTIES', 'BoilingPoint') if schema == 'IFC2X3' else ('IFCLIGHTSOURCEGONIOMETRIC', 'ColourTemperature')
+            differences = [] if schema == 'IFC2X3' else [('IFCSTRUCTURALLOADTEMPERATURE', 'DeltaTConstant', '100', None)]
             for scale, want in [('KELVIN', None), ('DEGREE_CELSIUS', 'IFC_UNSUPPORTED_UNIT')]:
                 model = self.author(f'attribute-{scale}', fill(scale), schema)
-                for entity, attribute, literal, code in [(kind, name, '100', want), ('IFCDOOR', 'OverallHeight', '2.1', None)]:
+                for entity, attribute, literal, code in [(kind, name, '100', want), ('IFCDOOR', 'OverallHeight', '2.1', None), *differences]:
                     facet = f'<ids:attribute><ids:name>{partof.simple(attribute)}</ids:name><ids:value>{partof.simple(literal)}</ids:value></ids:attribute>'
                     with self.subTest(schema=schema, scale=scale, attribute=attribute):
                         report = self.report(*model[:2], base.requirement(facet), partof.applicability(entity, occurs='minOccurs="1" maxOccurs="unbounded"'))
