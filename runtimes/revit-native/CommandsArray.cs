@@ -56,9 +56,22 @@ public static class CommandRulesArray
     // A detail view whose direction is vertical within this fraction (a plan detail callout) is held like a plan.
     const double VerticalDirectionRatio = 1e-6;
 
+    // P9-26: value (above limit) in millimetres to 0.001 mm, or to as many more places as it takes to print it above the
+    // limit (0.5004 is "0.5004", not "0.5", the limit itself).
+    static string Above(double value, double limit)
+    {
+        for (var places = 3; places <= 15; places++)
+        {
+            var text = value.ToString("0." + new string('#', places), CultureInfo.InvariantCulture);
+            if (double.Parse(text, CultureInfo.InvariantCulture) > limit) return text;
+        }
+        return value.ToString("R", CultureInfo.InvariantCulture);
+    }
+
     // The active view (null: none) must hold the array: view_cannot_hold_array at the target list, before the write.
     // Plans, orthographic 3D views and detail views looking straight down or up take both layouts; sections, elevations
-    // and other detail views a linear step in their plane (their view direction must be readable: not zero, not NaN);
+    // and other detail views a linear step in their plane (their view direction must be readable: not zero, every
+    // component finite; it need not be a unit vector);
     // perspective 3D views and every other view (sheets, schedules, legends, drafting views...) none.
     public static void CheckView(ArrayViewFacts? view, ArrayPattern pattern)
     {
@@ -72,10 +85,14 @@ public static class CommandRulesArray
         if (PlanViews.Contains(view.ViewType, StringComparer.Ordinal)) return;
         if (VerticalViews.Contains(view.ViewType, StringComparer.Ordinal))
         {
-            var direction = view.ViewDirection;
-            var unit = direction is { Length: 3 } ? Math.Sqrt(direction.Sum(value => value * value)) : double.NaN;
-            if (!(unit > 0) || !double.IsFinite(unit))
+            // P9-26: Revit's direction need not be a unit vector; it is scaled by its largest component first, so a huge or
+            // tiny but readable direction neither overflows nor underflows, and every component must be finite.
+            var raw = view.ViewDirection;
+            var scale = raw is { Length: 3 } && raw.All(double.IsFinite) ? raw.Max(value => Math.Abs(value)) : double.NaN;
+            if (!(scale > 0) || !double.IsFinite(scale))
                 throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the view direction of the " + view.ViewType + " view could not be read, so whether it can hold " + kind + " array is unknown: open a plan or 3D view and try again; nothing was arrayed");
+            var direction = raw.Select(value => value / scale).ToArray();
+            var unit = Math.Sqrt(direction.Sum(value => value * value));
             var level = Math.Sqrt(direction[0] * direction[0] + direction[1] * direction[1]) / unit;
             if (view.ViewType == "Detail" && level <= VerticalDirectionRatio) return;
             if (!radial)
@@ -84,7 +101,7 @@ public static class CommandRulesArray
                 var along = Math.Abs(step[0] * direction[0] + step[1] * direction[1] + step[2] * direction[2]) / unit;
                 var offset = (pattern.Count - 1) * along;
                 if (offset <= MaxOffPlaneMm) return;
-                throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the step leaves the plane of the " + view.ViewType + " view: the last member would be " + offset.ToString("0.###", CultureInfo.InvariantCulture)
+                throw new RevitCommandException(RevitArrayCodes.ViewCannotHoldArray, field, "the step leaves the plane of the " + view.ViewType + " view: the last member would be " + Above(offset, MaxOffPlaneMm)
                     + " mm out of its plane (" + along.ToString("0.###", CultureInfo.InvariantCulture) + " mm along its view direction per step, at most " + MaxOffPlaneMm.ToString("0.###", CultureInfo.InvariantCulture)
                     + " mm in all): give a step parallel to the view, or open a plan or 3D view, and try again; nothing was arrayed");
             }

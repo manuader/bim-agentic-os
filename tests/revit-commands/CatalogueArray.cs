@@ -129,6 +129,9 @@ static class CatalogueArrayChecks
         Check(spec is not null && spec.Description.Contains("view_cannot_hold_array", StringComparison.Ordinal) && spec.Description.Contains("face-hosted", StringComparison.Ordinal) && spec.Description.Contains("counted before the write", StringComparison.Ordinal)
             && spec.Description.Contains("embedded walls", StringComparison.Ordinal) && spec.Description.Contains("after the write", StringComparison.Ordinal),
             "element.array says which views are refused, that face-hosted families go only with their host and that inserts are counted before the write", spec?.Description ?? "");
+        // P9-26: a detail view looking up is held like a plan as well as one looking down (CheckView), and the text says so.
+        Check(spec is not null && spec.Description.Contains("a detail view looking straight down or up is held like a plan", StringComparison.Ordinal),
+            "element.array says a detail view looking straight down or up is held like a plan", spec?.Description ?? "");
         Check(RevitArrayRules.MinCount == 2 && RevitArrayRules.MaxCount == 100 && RevitArrayRules.MaxNewElements == 1000 && RevitArrayRules.ToleranceMm == 0.5 && RevitArrayRules.NewElements(11, 100) == 1089,
             "the array bounds: 2 to 100 members, at most 1000 new elements, copies read back within 0.5 mm");
     }
@@ -457,11 +460,28 @@ static class CatalogueArrayChecks
             Refuses("a linear array along the view direction of a " + type + " view", () => CommandRulesArray.CheckView(ViewOf(type, north), Along), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the step leaves the plane of the " + type + " view");
             Refuses("a radial array in a " + type + " view", () => CommandRulesArray.CheckView(ViewOf(type, north), Round), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the active view is a " + type + " view, which cannot hold a radial array");
         }
-        // Looking north 0.001 rad off: a 3000 mm step along x has 3 mm along the view direction, more than 1e-6 of its length.
+        // Looking north 0.001 rad off: a 3000 mm step along x has 3 mm along the view direction per step, so the last of
+        // 3 members is 6 mm out of the plane, more than the 0.5 mm absolute bound.
         var slanted = new[] { 0.001, -1, 0 }.Select(value => value / Math.Sqrt(1 + 1e-6)).ToArray();
-        Refuses("a step 0.001 rad out of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", slanted), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "leaves the plane");
-        // 1e-9 rad off (noise in Revit's direction): 0.000003 mm along it, accepted.
-        AcceptsArray("a step within 1e-6 of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 1e-9, -1, 0 }), east));
+        Refuses("a step 0.001 rad out of the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", slanted), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the last member would be 6 mm out of its plane");
+        // 1e-9 rad off (noise in Revit's direction): 0.000003 mm along it per step, 0.000006 mm for the last member, well
+        // within the 0.5 mm bound, accepted.
+        AcceptsArray("a step 1e-9 rad off the plane of a section", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 1e-9, -1, 0 }), east));
+        // P9-26: an offset just past the bound is printed past it, never rounded to the bound itself: 0.2502 mm per step,
+        // 3 members, the last member 0.5004 mm out (not "0.5 mm ... at most 0.5 mm").
+        Refuses("a last member 0.5004 mm out of the plane is reported above the 0.5 mm limit", () => CommandRulesArray.CheckView(ViewOf("Section", north), new ArrayPattern(3, new[] { 3000.0, 0.2502, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the last member would be 0.5004 mm out of its plane");
+        // P9-26: the view direction need not be a unit vector. (0, -2, 0) is north: 0.2 mm along it per step, 3 members,
+        // the last 0.4 mm out of the plane, accepted (not 0.8 mm from the unnormalised dot product).
+        AcceptsArray("a view direction (0, -2, 0) with 3 members and step [3000, 0.2, 0] (0.4 mm off the plane)", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, -2, 0 }), new ArrayPattern(3, new[] { 3000.0, 0.2, 0 }, null)));
+        Refuses("a view direction (0, -2, 0) with 4 members and step [3000, 0.2, 0] (0.6 mm off the plane)", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, -2, 0 }), new ArrayPattern(4, new[] { 3000.0, 0.2, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "0.6 mm out of its plane");
+        // Huge or tiny but readable directions are scaled before their length is taken, so they neither overflow nor
+        // underflow into an unreadable direction.
+        foreach (var scale in new[] { 1e200, 1e-200 })
+        {
+            AcceptsArray("a view direction north scaled by " + scale + " holds a step along x", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, -scale, 0 }), east));
+            Refuses("a view direction north scaled by " + scale + " refuses a step along it", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, -scale, 0 }), Along), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the step leaves the plane of the Section view");
+        }
+        AcceptsArray("a radial array in a detail view looking down, direction scaled by 1e200", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, 1e200 }), Round));
         // Review P9-23: an absolute bound, not a ratio. A section on the line (0,0)-(3000,1000) looks along
         // (-0.316228, 0.948683, 0); a 1 m step rounded to 0.1 mm, [948.7, 316.2, 0], has
         // -0.316228 x 948.7 + 0.948683 x 316.2 = -300.004 + 299.974 = -0.0316 mm along it per step: 2 steps 0.063 mm, accepted.
@@ -473,9 +493,10 @@ static class CatalogueArrayChecks
         AcceptsArray("0.2 mm off the plane per step, 2 members", () => CommandRulesArray.CheckView(ViewOf("Elevation", north), new ArrayPattern(2, new[] { 3000.0, 0.2, 0 }, null)));
         Refuses("0.2 mm off the plane per step, 4 members", () => CommandRulesArray.CheckView(ViewOf("Elevation", north), new ArrayPattern(4, new[] { 3000.0, 0.2, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "0.6 mm out of its plane");
         // A view direction that could not be read (zero or not a number) says so.
-        foreach (var unreadable in new[] { new[] { 0.0, 0, 0 }, new[] { double.NaN, 0, 0 } })
-            Refuses("a section whose view direction could not be read (" + unreadable[0] + ")", () => CommandRulesArray.CheckView(ViewOf("Section", unreadable), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the view direction of the Section view could not be read");
-        // A detail view looking down (a plan detail callout) is a plan: radial and any step accepted.
+        // P9-26: an infinite component is unreadable too (pinned).
+        foreach (var unreadable in new[] { new[] { 0.0, 0, 0 }, new[] { double.NaN, 0, 0 }, new[] { double.PositiveInfinity, 0, 0 }, new[] { 0.0, double.NegativeInfinity, 0 } })
+            Refuses("a section whose view direction could not be read (" + string.Join(", ", unreadable) + ")", () => CommandRulesArray.CheckView(ViewOf("Section", unreadable), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the view direction of the Section view could not be read");
+        // A detail view looking straight down or up (a plan detail callout) is a plan: radial and any step accepted.
         AcceptsArray("a radial array in a detail view looking down", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, 1 }), Round));
         AcceptsArray("a linear array across levels in a detail view looking down", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, -1 }), new ArrayPattern(3, new[] { 1000.0, 0, 3000 }, null)));
         Refuses("a radial array in a section looking down is still refused", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, 0, 1 }), Round), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "cannot hold a radial array");
