@@ -10,7 +10,8 @@ makes a 10 mm loop about 25 mm before its end, where a line starts 1e-3 m below 
   and is left open): there is no angle there, so it gets the gap allowance, as at a right angle, and the loop is refused
   (it was given the cap before P8-24 and passed);
 - a spline that leaves its join square to the next line and curves back towards it: the angle is read from the
-  flattened segments next to the join, so the allowance is that of a right angle, 5 mm for a 4 mm gap. Where the line
+  flattened segments next to the join, which meet the line at about 80.5 degrees, so the allowance is about 5 mm for a
+  4 mm gap. Where the line
   moved onto the join cuts the hook 8 to 15 mm from it, the outline is refused though its curves stay 1.5 mm apart: a
   refusal, never a wrong box. A hook that stays behind the join is bounded; one that really crosses the line is refused.
 
@@ -151,8 +152,9 @@ class SplineJoinAngles(Annotated):
         whole = size(controls + others)
         self.assertTrue(GAP + CROSSING_TOLERANCE * whole + 0.02 < math.dist(found[0], QUIET) < END_TOLERANCE * whole, (found, whole))
         self.assertEqual([], crossings([[QUIET], between(STRAIGHT, START, 3, 999), open_after(STRAIGHT)]))
-        # The hooks leave the join along -s, square to the line that comes down into it; read there, the allowance is
-        # the gap plus the flattening, 5 mm. Moved onto the join, the line cuts the hook between them 8 to 15 mm from it;
+        # The hooks leave the join along -s, square to the line that comes down into it; their flattened segment next
+        # to the join meets the line at about 80.5 degrees, so the allowance is about 5 mm (the gap plus the flattening
+        # at a right angle, 5.04 mm, checked here). Moved onto the join, the line cuts the hook between them 8 to 15 mm from it;
         # the line where it is crosses only the hook across it; the hook behind the join meets neither.
         line, moved = AROUND[-2:], [AROUND[-2], JOIN]
         self.assertEqual((JOIN[0], BOTTOM), AROUND[-2])
