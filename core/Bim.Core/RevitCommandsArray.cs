@@ -42,6 +42,25 @@ public static class RevitArrayRules
     public const double ToleranceMm = 0.5;
 
     public static long NewElements(int targets, int count) => (long)targets * (count - 1);
+
+    // P9-26/P9-29: value (above limit) to 0.001, or to as many more places as it takes to print it above the limit
+    // (0.5004 is "0.5004" and 1000000.0004 is "1000000.0004", never the limit itself); past the 15 digits of a custom
+    // format, the shortest round-trip text.
+    public static string Above(double value, double limit) => Places(value, text => text > limit);
+
+    // P9-29: the figure of one of steps equal parts of a total above limit, printed so that steps x the printed figure
+    // is still above limit (0.2502 mm per step for 2 steps and 0.5004 mm, never 0.25).
+    public static string PerStep(double figure, int steps, double limit) => Places(figure, text => text * steps > limit);
+
+    static string Places(double value, Func<double, bool> enough)
+    {
+        for (var places = 3; places <= 15; places++)
+        {
+            var text = value.ToString("0." + new string('#', places), CultureInfo.InvariantCulture);
+            if (enough(double.Parse(text, CultureInfo.InvariantCulture))) return text;
+        }
+        return value.ToString("R", CultureInfo.InvariantCulture);
+    }
 }
 
 // Refusals the add-in reports for a target it will not array (Field is args.element_uids[i]; Detail names the UniqueId).
@@ -121,7 +140,7 @@ public static partial class RevitCommandCatalogue
         if (magnitude == 0) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "zero vector: every member would sit on the originals");
         if (!(magnitude >= RevitArrayRules.MinStepMm)) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "step shorter than 1.2 mm (" + magnitude.ToString("0.###", CultureInfo.InvariantCulture) + " mm)");
         var extent = magnitude * (count - 1);
-        if (extent > RevitArrayRules.MaxExtentMm) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "the last member would be " + extent.ToString("0.###", CultureInfo.InvariantCulture) + " mm from the originals; at most 1000000 mm (1 km)");
+        if (extent > RevitArrayRules.MaxExtentMm) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "the last member would be " + RevitArrayRules.Above(extent, RevitArrayRules.MaxExtentMm) + " mm from the originals; at most 1000000 mm (1 km)");
         return new LinearArrayLayout(new TranslationVector(Length.FromMillimetres(components[0]), Length.FromMillimetres(components[1]), Length.FromMillimetres(components[2])));
     }
 

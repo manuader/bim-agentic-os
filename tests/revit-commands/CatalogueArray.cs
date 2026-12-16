@@ -176,6 +176,8 @@ static class CatalogueArrayChecks
         Rejects("a component beyond 1e8 mm", Linear(Uids(WallUid), 2, 2e8, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm[0]");
         Accepts("the last member 1 km away", Linear(Uids(WallUid), 3, 0, 500_000, 0));
         Rejects("the last member past 1 km", Linear(Uids(WallUid), 3, 0, 500_001, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "1000002 mm from the originals");
+        // P9-29: an extent just past 1 km is printed past it, never rounded to the limit itself (500000.0002 x 2).
+        Rejects("the last member 1000000.0004 mm away is printed above the 1 km limit", Linear(Uids(WallUid), 3, 0, 500_000.0002, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "the last member would be 1000000.0004 mm from the originals; at most 1000000 mm");
         Rejects("a zero angle", Radial(Uids(ChairUid), 4, 0, 0, 0), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "zero angle");
         Rejects("an angle under 0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, 0.005), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "under 0.01");
         Rejects("4 members 120 degrees apart (a full turn)", Radial(Uids(ChairUid), 4, 0, 0, 120), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "a full turn or more: (count - 1) x angle_deg is 360");
@@ -260,6 +262,10 @@ static class CatalogueArrayChecks
         // Review P9-21: a radial reach like the linear 1 km: no point of a target farther than 1000000 mm from the axis.
         var far = new ArrayPattern(2, null, new PlanRotation(0, 0, Math.PI / 2, 90));
         RefusesTargets("a wall reaching 1000000.5 mm from the axis", new[] { Facts(WallUid, Curve(0, 10, 1_000_000.5, 0)) }, far, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "1000000.5 mm from the radial axis; at most 1000000 mm");
+        // P9-29: a reach just past 1 km is printed past it, never as the limit itself: 1000000.0004 mm, and the double right
+        // after 1000000 (1000000.0000000001, past the 15 digits of a custom format) through the round-trip fallback.
+        RefusesTargets("a wall reaching 1000000.0004 mm is printed above the 1 km limit", new[] { Facts(WallUid, Curve(0, 10, 1_000_000.0004, 0)) }, far, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1000000.0004 mm from the radial axis; at most 1000000 mm");
+        RefusesTargets("a wall reaching the double after 1000000 mm is printed above the 1 km limit", new[] { Facts(WallUid, Curve(0, 10, Math.BitIncrement(1_000_000.0), 0)) }, far, false, RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1000000.0000000001 mm from the radial axis");
         AcceptsTargets("a wall reaching 999999 mm from the axis", new[] { Facts(WallUid, Curve(0, 10, 999_999, 0)) }, far, false);
         AcceptsTargets("a linear array is not bound by a radial reach", new[] { Facts(WallUid, Curve(0, 10, 2_000_000, 0)) }, Along, false);
         var revit = CommandRulesArray.RevitRefused("One or more elements cannot be arrayed.");
@@ -470,6 +476,9 @@ static class CatalogueArrayChecks
         // P9-26: an offset just past the bound is printed past it, never rounded to the bound itself: 0.2502 mm per step,
         // 3 members, the last member 0.5004 mm out (not "0.5 mm ... at most 0.5 mm").
         Refuses("a last member 0.5004 mm out of the plane is reported above the 0.5 mm limit", () => CommandRulesArray.CheckView(ViewOf("Section", north), new ArrayPattern(3, new[] { 3000.0, 0.2502, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the last member would be 0.5004 mm out of its plane");
+        // P9-29: the per-step figure is printed precisely enough that steps x figure exceeds the limit: 0.2502 mm, never
+        // 0.25 mm (2 x 0.25 is the 0.5 mm limit itself).
+        Refuses("the 0.5004 mm refusal prints 0.2502 mm per step", () => CommandRulesArray.CheckView(ViewOf("Section", north), new ArrayPattern(3, new[] { 3000.0, 0.2502, 0 }, null)), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "(0.2502 mm along its view direction per step, at most 0.5 mm in all)");
         // P9-26: the view direction need not be a unit vector. (0, -2, 0) is north: 0.2 mm along it per step, 3 members,
         // the last 0.4 mm out of the plane, accepted (not 0.8 mm from the unnormalised dot product).
         AcceptsArray("a view direction (0, -2, 0) with 3 members and step [3000, 0.2, 0] (0.4 mm off the plane)", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, -2, 0 }), new ArrayPattern(3, new[] { 3000.0, 0.2, 0 }, null)));
@@ -496,6 +505,13 @@ static class CatalogueArrayChecks
         // P9-26: an infinite component is unreadable too (pinned).
         foreach (var unreadable in new[] { new[] { 0.0, 0, 0 }, new[] { double.NaN, 0, 0 }, new[] { double.PositiveInfinity, 0, 0 }, new[] { 0.0, double.NegativeInfinity, 0 } })
             Refuses("a section whose view direction could not be read (" + string.Join(", ", unreadable) + ")", () => CommandRulesArray.CheckView(ViewOf("Section", unreadable), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the view direction of the Section view could not be read");
+        // P9-29: a direction made only of subnormal components (largest under 2.2250738585072014E-308, double's smallest
+        // normal) is unreadable: it carries a few bits at most, so its direction is rounding noise, not Revit's view
+        // (4.9e-324 and 1e-323 are 1 and 2 units of the last place). Refused, while the smallest normal scale is read.
+        foreach (var subnormal in new[] { new[] { 0.0, -double.Epsilon, 0 }, new[] { double.Epsilon, -2 * double.Epsilon, 0 }, new[] { 0.0, -1e-310, 1e-315 } })
+            Refuses("a section whose view direction is only subnormal components (" + string.Join(", ", subnormal) + ")", () => CommandRulesArray.CheckView(ViewOf("Section", subnormal), east), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "the view direction of the Section view could not be read");
+        Refuses("a detail view whose direction is a subnormal straight down is not held like a plan", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, -double.Epsilon }), Round), RevitArrayCodes.ViewCannotHoldArray, "args.element_uids", "could not be read");
+        AcceptsArray("a view direction north scaled to double's smallest normal holds a step along x", () => CommandRulesArray.CheckView(ViewOf("Section", new[] { 0.0, -2.2250738585072014E-308, 0 }), east));
         // A detail view looking straight down or up (a plan detail callout) is a plan: radial and any step accepted.
         AcceptsArray("a radial array in a detail view looking down", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, 1 }), Round));
         AcceptsArray("a linear array across levels in a detail view looking down", () => CommandRulesArray.CheckView(ViewOf("Detail", new[] { 0.0, 0, -1 }), new ArrayPattern(3, new[] { 1000.0, 0, 3000 }, null)));
