@@ -144,7 +144,8 @@ class BaseUnits(conversions.Case):
 
     def test_plain_number_attributes_follow_the_same_rule(self):
         """IfcDoor-style attributes holding a bare number of a mass, time or temperature measure are compared as stored where
-        the project gives that measure its SI base unit, and refused where it does not; a ratio still needs plain SI."""
+        the project gives that measure its SI base unit, and refused where it does not; a ratio has no unit and is compared in
+        any project (P10-134)."""
         values = {m: (lambda a, v=v: v) for m, v in ATTRIBUTES.items()}
         variants = {label: (milli, project, set()) for label, (milli, project) in PROJECTS.items()}
         variants.update({f'ft-{change}': (False, lambda a, how=how: (feet_and_degrees(a), how(a)), refused)
@@ -156,7 +157,7 @@ class BaseUnits(conversions.Case):
                 for measure, (entity, attribute) in found.items():
                     literal = repr(ATTRIBUTES[measure])
                     with self.subTest(project=label, measure=measure, entity=entity, attribute=attribute):
-                        if measure not in NAMES or NAMES[measure] in refused:
+                        if NAMES.get(measure) in refused:
                             self.assertAttributeRefused(model, entity, None, attribute, literal)
                             self.assertValue(model, entity, None, attribute)  # present, nothing to convert
                         else:
