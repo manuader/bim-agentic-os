@@ -79,20 +79,20 @@ public static class CommandRulesSlabEdge
             // Every other loop: a hole, or a separate outline whose box lies within the outer one's (an island in an L's
             // notch); both are named loops (P9-25). The boundary is called outer whenever there are other loops.
             var others = floor.Sketch.Select(item => item.Loop).Distinct().Count() - 1;
-            var boundary = others > 0 ? "outer boundary" : "boundary";
+            var named = others > 0 ? "outer boundary" : "boundary";
             if (index >= outer.Count)
             {
                 var otherEdges = floor.Sketch.Count - outer.Count;
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's " + boundary + " has " + outer.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (outer.Count - 1).ToString(CultureInfo.InvariantCulture) + ")"
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's " + named + " has " + outer.Count.ToString(CultureInfo.InvariantCulture) + " edges (index 0 to " + (outer.Count - 1).ToString(CultureInfo.InvariantCulture) + ")"
                     + (others > 0 ? "; the " + otherEdges.ToString(CultureInfo.InvariantCulture) + " edges of the " + others.ToString(CultureInfo.InvariantCulture)
                         + (others == 1 ? " other loop in its sketch (an opening, or a separate outline" : " other loops in its sketch (openings, or separate outlines") + " within the outer boundary's box) are not numbered: pick them by line" : ""));
             }
             var curve = outer[index];
             if (!curve.Straight)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "edge " + index.ToString(CultureInfo.InvariantCulture) + " of the floor's " + boundary + " is curved; slab_edge.create takes straight edges only");
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "edge " + index.ToString(CultureInfo.InvariantCulture) + " of the floor's " + named + " is curved; slab_edge.create takes straight edges only");
             var over = floor.TopEdges.Where(top => Over(top, curve.Start, curve.End)).ToArray();
             if (over.Length == 0)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "no straight top edge of the floor lies over edge " + index.ToString(CultureInfo.InvariantCulture) + " of its " + boundary + ", " + F(curve.Start) + " to " + F(curve.End) + " (a join or cut may have changed it); top edges: " + List(floor));
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "no straight top edge of the floor lies over edge " + index.ToString(CultureInfo.InvariantCulture) + " of its " + named + ", " + F(curve.Start) + " to " + F(curve.End) + " (a join or cut may have changed it); top edges: " + List(floor));
             return new ResolvedSlabEdge(floor.UniqueId, index, Highest(over));
         }
         if (edge.Start is not { } first || edge.End is not { } last) throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field, "an edge needs index or line");
