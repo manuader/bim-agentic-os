@@ -6,7 +6,8 @@ namespace Bim.Cad;
 // Under a similarity (uniform scale, rotation, mirror) arcs and circles stay arcs and circles (a mirror keeps the
 // counter-clockwise sense by swapping the end angles, and negates polyline bulges); under a non-uniform scale they
 // and bulged polyline segments are tessellated into straight polylines with an arc-tessellated warning (P6-104: points
-// of a bulged segment up to half a turn taken from its chord, so a huge radius keeps them on the arc). Missing
+// of a bulged segment up to half a turn taken from its chord, so a huge radius keeps them on the arc; P6-105: a bulged
+// segment without a finite centre is drawn straight with an arc-drawn-straight warning per segment). Missing
 // blocks and block cycles are skipped with warnings; nesting deeper than MaxDepth or more than MaxEntities output
 // entities raise explode-limit. Every visited entity or INSERT and every warning also counts against MaxWork, so
 // exponential nesting raises explode-limit quickly even when its leaves are empty, unsupported or missing blocks. P6-96:
@@ -322,6 +323,11 @@ public static class DxfExploder
                         : ArcPoints(center, segment.Radius, segment.StartAngleDegrees, DxfGeometry.Span(segment.StartAngleDegrees, segment.EndAngleDegrees), false).AsEnumerable().Reverse().ToList();
                     for (var k = 1; k < arc.Count - 1; k++) points.Add(arc[k]);
                 }
+                // P6-105: a bulged segment without a finite centre (its centre or radius overflows, as for a unit chord
+                // with bulge 1e-310 or a chord that overflows) has no arc to tessellate: it is drawn straight and reported.
+                else if (segment.Bulge != 0 && segment.Start != segment.End)
+                    Warn("arc-drawn-straight", p.Line, p.EntityType + " bulged segment " + segment.Index.ToString(CultureInfo.InvariantCulture)
+                        + " has no arc centre that is a finite number (its centre or radius overflows), so it is drawn straight under a non-uniform insert scale");
                 points.Add(segment.End);
             }
             // A closed polyline's last segment returns to the first vertex, which is already the first point.
