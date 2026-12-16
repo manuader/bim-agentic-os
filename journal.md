@@ -3547,3 +3547,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay432
 - 2026-12-16T17:52:49Z lock taken (session_014pxpsREDk5SiZvzMDQ2uJ7 relay432; was FREE, relay431 released 2026-12-16T17:12:06Z).
+- 2026-12-16T17:53:13Z picked P10-136 (phase 10, IDS unit follow-ups 3; oldest touched relay430), P6-106 (phase 6, cad region follow-ups 6) and P9-28 (phase 9, slab edge follow-ups 3; oldest phase 9 row, relay429). P8-25 stays ready (shares tests/ifc and docs/ifc.md with P10-136). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. Disjoint files. Heartbeat loop running.
