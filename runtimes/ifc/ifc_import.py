@@ -81,13 +81,14 @@ SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZ
 # farther apart than this share of the size of the outline (the diagonal of the box of its points) never are, and a
 # crossing shallower than it may pass: its splines are flattened within half of it.
 CROSSING_TOLERANCE = 1e-4
-# Ends of curves this share of a size apart meet: the two ends of a spline (of the size of its control points), for it to
-# be closed, and pieces of an outline (of its size), which are joined there and not refused for crossing within it.
-# A trim point is taken as on its spline up to about (1 + sqrt 2) TRIM_TOLERANCE of its size off it.
+# Pieces of an outline whose ends are this share of its size apart meet: they are joined there, and a crossing near the
+# join passes only where moving an end that far could make one (P8-22), never farther from it than this. A trim point is
+# taken as on its spline up to about (1 + sqrt 2) TRIM_TOLERANCE of its size off it, so a piece may start that far off.
 END_TOLERANCE = 2.5e-3
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
-# from both, the wider way. Trims closer than this give the whole curve.
+# from both, the wider way. Trims closer than this give the whole curve. A spline is closed when its ends are this share
+# of the size of its control points apart (P8-22: not END_TOLERANCE, so one trimmed past an end that is open is refused).
 TRIM_TOLERANCE = 1e-3
 # Values read back from placements and profiles carry ~1e-15 m of transform noise; they are snapped to the
 # nanometre grid. Export refuses values off that grid (ifc_precision), so the roundtrip is exact.
@@ -805,9 +806,9 @@ class Reader:
         convex hull. A trim is a parameter of the curve (its knot values; not read on a Bezier curve, whose parameters
         tools do not agree on) or a point on it, found to TRIM_TOLERANCE of the size of its control points; a point and a
         parameter at the same end must agree. SenseAgreement FALSE draws it from Trim1 back to Trim2. Trims that meet,
-        or a Trim1 past Trim2 in its sense on a closed curve (it goes on through its end), give the whole curve. Refused
-        when a trim is off the curve or outside its domain, a trim point is on it more than once, or an open curve (its
-        ends farther apart than that) is trimmed past its end."""
+        or a Trim1 past Trim2 in its sense on a closed curve (its ends within TRIM_TOLERANCE of that size; it goes on
+        through its end), give the whole curve. Refused when a trim is off the curve or outside its domain, a trim point
+        is on it more than once, or an open curve (its ends farther apart than that) is trimmed past its end."""
         basis = curve.BasisCurve
         kind = basis.is_a()
         form, whole = self._spline(basis, spend)
@@ -854,7 +855,7 @@ class Reader:
                 _refuse(f'it has an {kind} whose point and parameter trims disagree')
             ends.append((min(found), max(found)))
         first, last = ends if curve.SenseAgreement else ends[::-1]
-        if first[0] > last[1] and math.dist(_at(clamped, lo), _at(clamped, hi)) > END_TOLERANCE * size:
+        if first[0] > last[1] and math.dist(_at(clamped, lo), _at(clamped, hi)) > near:
             _refuse(f'it has an open {kind} trimmed past its end: Trim1 comes after Trim2 in its sense, which only a closed curve goes on through')
         if first[1] < last[0]:
             parts = [_spline_part(form, first[0], last[1])]
@@ -1128,7 +1129,7 @@ def _crossings(chain, spend):
     when each has its ends on both sides of the other; where an end of one lies on the other (to 1e-9 of the size), the
     polyline crosses there when its vertices before and after it, past those on the other's line, are on both sides of
     it, or, at a vertex of both, when their directions out of it alternate around it. Ends that meet, touching, running
-    along and anything within END_TOLERANCE of a join that is not exact are not crossing. So curves farther apart than
+    along and anything near a join that is not exact (`allowance`) are not crossing. So curves farther apart than
     CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are not
     checked against each other. Pairs are found through a tree of boxes over the segments in their order, every 16
     boxes or pairs compared charged as a part. Whatever SelfIntersect says: TRUE is refused before."""
@@ -1137,7 +1138,7 @@ def _crossings(chain, spend):
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
     size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
     tolerance, eps, join = CROSSING_TOLERANCE * size, 1e-9 * size, END_TOLERANCE * size
-    gaps = []  # where pieces were joined though their ends are apart
+    gaps = []  # (vertex, how far apart the ends were) where pieces were joined though their ends are apart
 
     def near(a, b, within=eps):
         return math.dist(a, b) <= within
@@ -1145,7 +1146,7 @@ def _crossings(chain, spend):
     def extend(line, points, curved):
         """`points` after `line`, their first moved onto its end."""
         if not near(points[0], line[0][-1]):
-            gaps.append(line[0][-1])
+            gaps.append((line[0][-1], math.dist(points[0], line[0][-1])))
         for q in points[1:]:
             if not near(q, line[0][-1]):
                 line[0].append(q)
@@ -1177,7 +1178,7 @@ def _crossings(chain, spend):
     if len(lines) > 1 and near(lines[-1][0][-1], lines[0][0][0], join):
         last, first = lines.pop(), lines[0]
         if not near(first[0][0], last[0][-1]):
-            gaps.append(last[0][-1])
+            gaps.append((last[0][-1], math.dist(first[0][0], last[0][-1])))
         last[0] += first[0][1:]
         last[1] += first[1]
         last[2] += first[2]
@@ -1185,7 +1186,7 @@ def _crossings(chain, spend):
     for line in lines:
         if len(line[0]) > 2 and near(line[0][0], line[0][-1], join):
             if not near(line[0][0], line[0][-1]):
-                gaps.append(line[0][0])
+                gaps.append((line[0][0], math.dist(line[0][0], line[0][-1])))
             line[0].pop()  # the last segment ends at the first point
             line[3] = True
 
@@ -1254,6 +1255,21 @@ def _crossings(chain, spend):
                 return point
         return None
 
+    vertices = {id(p): (line, i) for line in lines for i, p in enumerate(line[0])}
+
+    def allowance(point, gap):
+        """How near a join, at `point`, whose ends were `gap` apart a crossing passes: moving an end that far can make one
+        only where the pieces come within it of each other. Pieces that leave the join at an angle a are within gap +
+        CROSSING_TOLERANCE (for the flattening) of each other up to that over sin a from it, an angle past a right one
+        taken as a right one; never more than END_TOLERANCE of the size."""
+        out = turns(*vertices[id(point)]) if id(point) in vertices else None
+        if out is None:
+            return join
+        angle = abs(out[0] - out[1]) % math.tau
+        reach = math.sin(min(angle, math.tau - angle, math.pi / 2))
+        return min(join, (gap + tolerance) / reach) if reach > 0 else join
+
+    excused = [(point, allowance(point, gap)) for point, gap in gaps]
     segments = [(line, j) for line in lines for j in range(len(line[1]))]
     spend(len(segments))
 
@@ -1286,7 +1302,7 @@ def _crossings(chain, spend):
             charge(len(pairs))
             for i, j in pairs:
                 where = meeting(i, j)
-                if where and not any(near(where, g, join) for g in gaps):
+                if where and not any(near(where, point, radius) for point, radius in excused):
                     said = 'itself or another spline' if segments[i][0][1][segments[i][1]] and segments[j][0][1][segments[j][1]] else 'another segment'
                     _refuse(f'it has an outline whose spline crosses {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
         elif a is b:
