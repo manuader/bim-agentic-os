@@ -657,11 +657,37 @@ _MASS_FREE = {
     'IFCTEMPERATUREGRADIENTMEASURE', 'IFCTEMPERATURERATEOFCHANGEMEASURE', 'IFCTHERMALEXPANSIONCOEFFICIENTMEASURE', 'IFCPHMEASURE',
 }
 
+# Measures that no time unit enters, and measures that no temperature unit enters (a difference of temperature, as in a
+# thermal transmittance, holds one; only an absolute temperature tells degrees Celsius from kelvin). A measure not listed is taken
+# to hold that dimension, so a project unit of it other than the SI base unit refuses the measure (P10-134).
+_TIME_FREE = {
+    'IFCMASSMEASURE', 'IFCTHERMODYNAMICTEMPERATUREMEASURE', 'IFCSOLIDANGLEMEASURE', 'IFCELECTRICCURRENTMEASURE', 'IFCLUMINOUSINTENSITYMEASURE',
+    'IFCLUMINOUSFLUXMEASURE', 'IFCILLUMINANCEMEASURE', 'IFCAMOUNTOFSUBSTANCEMEASURE', 'IFCMASSDENSITYMEASURE', 'IFCCURVATUREMEASURE',
+    'IFCMOMENTOFINERTIAMEASURE', 'IFCSECTIONMODULUSMEASURE', 'IFCWARPINGCONSTANTMEASURE', 'IFCTEMPERATUREGRADIENTMEASURE',
+    'IFCTHERMALEXPANSIONCOEFFICIENTMEASURE', 'IFCPHMEASURE', 'IFCMASSPERLENGTHMEASURE',
+}
+_TEMPERATURE_FREE = {
+    'IFCMASSMEASURE', 'IFCTIMEMEASURE', 'IFCSOLIDANGLEMEASURE', 'IFCELECTRICCURRENTMEASURE', 'IFCELECTRICCHARGEMEASURE', 'IFCELECTRICVOLTAGEMEASURE',
+    'IFCELECTRICRESISTANCEMEASURE', 'IFCELECTRICCAPACITANCEMEASURE', 'IFCELECTRICCONDUCTANCEMEASURE', 'IFCINDUCTANCEMEASURE',
+    'IFCMAGNETICFLUXMEASURE', 'IFCMAGNETICFLUXDENSITYMEASURE', 'IFCLUMINOUSINTENSITYMEASURE', 'IFCLUMINOUSFLUXMEASURE', 'IFCILLUMINANCEMEASURE',
+    'IFCAMOUNTOFSUBSTANCEMEASURE', 'IFCRADIOACTIVITYMEASURE', 'IFCFREQUENCYMEASURE', 'IFCROTATIONALFREQUENCYMEASURE', 'IFCLINEARVELOCITYMEASURE',
+    'IFCANGULARVELOCITYMEASURE', 'IFCACCELERATIONMEASURE', 'IFCVOLUMETRICFLOWRATEMEASURE', 'IFCMASSFLOWRATEMEASURE', 'IFCKINEMATICVISCOSITYMEASURE',
+    'IFCDYNAMICVISCOSITYMEASURE', 'IFCMOISTUREDIFFUSIVITYMEASURE', 'IFCCURVATUREMEASURE', 'IFCMOMENTOFINERTIAMEASURE', 'IFCSECTIONMODULUSMEASURE',
+    'IFCWARPINGCONSTANTMEASURE', 'IFCPHMEASURE', 'IFCMASSDENSITYMEASURE', 'IFCPRESSUREMEASURE', 'IFCFORCEMEASURE', 'IFCPOWERMEASURE',
+    'IFCENERGYMEASURE', 'IFCTORQUEMEASURE', 'IFCLINEARFORCEMEASURE', 'IFCPLANARFORCEMEASURE', 'IFCMODULUSOFELASTICITYMEASURE',
+    'IFCSHEARMODULUSMEASURE', 'IFCMASSPERLENGTHMEASURE', 'IFCHEATFLUXDENSITYMEASURE', 'IFCLINEARMOMENTMEASURE',
+}
+
 _TEMPERATURE = 'IFCTHERMODYNAMICTEMPERATUREMEASURE'
-# The measures of mass, time and temperature alone, and their SI base unit (unit type, name, prefix): a project that gives them
-# that unit, and no other of its type, has them in SI whatever its other units are (millimetres, feet, degrees; P10-133).
-_BASE_UNITS = {'IFCMASSMEASURE': ('MASSUNIT', 'GRAM', 'KILO'), 'IFCTIMEMEASURE': ('TIMEUNIT', 'SECOND', None),
-               _TEMPERATURE: ('THERMODYNAMICTEMPERATUREUNIT', 'KELVIN', None)}
+# The unit types of mass, time and temperature, their measure, their SI base unit (name, prefix) and the measures free of them.
+# A project that gives one of them that unit, and no other of its type anywhere (also inside a derived unit), has its measure
+# in SI whatever its other units are (millimetres, feet, degrees; P10-133). Any other unit of that type (a gram, a pound, a
+# millikelvin, a kilosecond, a context-dependent unit) refuses only that measure and those that may hold it (P10-134).
+_BASE_DIMENSIONS = {'MASSUNIT': ('IFCMASSMEASURE', 'GRAM', 'KILO', _MASS_FREE), 'TIMEUNIT': ('IFCTIMEMEASURE', 'SECOND', None, _TIME_FREE),
+                    'THERMODYNAMICTEMPERATUREUNIT': (_TEMPERATURE, 'KELVIN', None, _TEMPERATURE_FREE)}
+_BASE_MEASURES = {measure: unit_type for unit_type, (measure, *_) in _BASE_DIMENSIONS.items()}
+# The SI unit names of those unit types, for an IfcSIUnit inside a derived unit whatever UnitType it was given.
+_BASE_NAMES = {'GRAM': 'MASSUNIT', 'SECOND': 'TIMEUNIT', 'KELVIN': 'THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS': 'THERMODYNAMICTEMPERATUREUNIT'}
 
 # The dimensional exponents (length, mass, time, current, temperature, substance, luminous intensity) of each unit type a
 # conversion-based unit may be converted in, and how many conversion-based units may lead to the SI unit.
@@ -714,8 +740,15 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     return scale
 
 
-def _may_hold_mass(kind):
-    return kind.endswith('MEASURE') and kind not in _SCALED_MEASURES and kind not in _UNITLESS and kind not in _MASS_FREE
+def _may_hold(kind, unit_type):
+    """Whether a measure may hold the dimension of `unit_type` (mass, time or temperature): it is not known to be free of it."""
+    return kind.endswith('MEASURE') and kind not in _SCALED_MEASURES and kind not in _UNITLESS and kind not in _BASE_DIMENSIONS[unit_type][3]
+
+
+# Attribute types that carry no unit: a plain-number attribute of one of them (IfcMapConversion.Scale, the factors of
+# IfcMapConversionScaled, a ratio) is compared as stored in any project. IfcParameterValue (a trimming parameter may be an angle)
+# and IfcMonetaryMeasure (a currency) are not among them (P10-134).
+_UNITLESS_ATTRIBUTES = _UNITLESS - {'IFCPARAMETERVALUE', 'IFCMONETARYMEASURE'}
 
 
 # The measures whose unit type has another name than theirs, in IfcUnitEnum and IfcDerivedUnitEnum of every schema.
@@ -766,38 +799,42 @@ class _Units:
 
     def __init__(self, units):
         self.units = units
-        self.si_base = all(self._is_si_base(u) for u in units)  # apart from grams, which only concern measures that hold mass
-        self.kilograms = not any(self._in_grams(u) for u in units)
-        self.celsius = any(u.is_a('IfcSIUnit') and _attr(u, 'Name') == 'DEGREE_CELSIUS' for u in units)  # SI, but not from zero kelvin
+        self.given = {_attr(u, 'UnitType') for u in units}
+        self.deviant = set()  # mass, time and temperature unit types with a unit, anywhere, other than their SI base unit
+        self.celsius = False  # degrees Celsius: SI, but not from zero kelvin, so only an absolute temperature differs
+        # Every unit is an SI base unit, apart from those of mass, time and temperature, which only concern the measures that hold them.
+        self.si_base = all([self._scan(u) for u in units])  # a list: every unit is scanned
+        self.plain = self.si_base and not self.deviant and not self.celsius
 
-    @staticmethod
-    def _is_si_base(unit):
-        if unit.is_a('IfcSIUnit'):
-            return _attr(unit, 'Prefix') is None or _attr(unit, 'Name') == 'GRAM'
+    def _scan(self, unit):
+        """Whether `unit` is an SI base unit, alone or derived from such units, leaving those of mass, time and temperature to
+        self.deviant and self.celsius."""
         if unit.is_a('IfcDerivedUnit'):
-            return all(_Units._is_si_base(e.Unit) for e in _attr(unit, 'Elements') or ())
+            return all([self._scan(e.Unit) for e in _attr(unit, 'Elements') or ()])
+        name = _attr(unit, 'Name') if unit.is_a('IfcSIUnit') else None
+        unit_type = _BASE_NAMES.get(name) or _attr(unit, 'UnitType')
+        if unit_type in _BASE_DIMENSIONS:
+            _, base, prefix, _ = _BASE_DIMENSIONS[unit_type]
+            if name == 'DEGREE_CELSIUS' and _attr(unit, 'Prefix') is None:
+                self.celsius = True
+            elif name != base or _attr(unit, 'Prefix') != prefix:
+                self.deviant.add(unit_type)
+            return True
+        if unit.is_a('IfcSIUnit'):
+            return _attr(unit, 'Prefix') is None
         return unit.is_a('IfcMonetaryUnit')
 
-    @staticmethod
-    def _in_grams(unit):
-        """Whether a unit is, or is derived from, any gram but the kilogram, the SI unit of mass."""
-        if unit.is_a('IfcDerivedUnit'):
-            return any(_Units._in_grams(e.Unit) for e in _attr(unit, 'Elements') or ())
-        return unit.is_a('IfcSIUnit') and _attr(unit, 'Name') == 'GRAM' and _attr(unit, 'Prefix') != 'KILO'
-
-    def _in_base_unit(self, kind):
-        """Whether the project gives `kind`, a mass, time or temperature measure, its SI base unit (the kilogram, the second, the
-        kelvin) and no other unit of that type. A gram anywhere still refuses mass, as in a project in plain SI units."""
-        if kind not in _BASE_UNITS or (kind == 'IFCMASSMEASURE' and not self.kilograms):
-            return False
-        unit_type, name, prefix = _BASE_UNITS[kind]
-        given = [u for u in self.units if _attr(u, 'UnitType') == unit_type]
-        return bool(given) and all(u.is_a('IfcSIUnit') and _attr(u, 'Name') == name and _attr(u, 'Prefix') == prefix for u in given)
-
     def _as_stored(self, kind):
-        """Whether a number of measure `kind` is SI as stored: every project unit is an SI base unit (grams only matter to the
-        measures that may hold mass), or the project gives this mass, time or temperature measure its SI base unit."""
-        return (self.si_base and (self.kilograms or not _may_hold_mass(kind))) or self._in_base_unit(kind)
+        """Whether a number of measure `kind` is SI as stored. A mass, time or temperature measure is when no unit of its type
+        is anything but its SI base unit (the kilogram, the second, the kelvin; degrees Celsius refuse an absolute temperature)
+        and the project gives it that unit or every other unit is an SI base unit (P10-133). Any other measure is when every
+        project unit is an SI base unit, apart from mass, time and temperature units that it cannot hold (P10-134)."""
+        unit_type = _BASE_MEASURES.get(kind)
+        if unit_type:
+            if unit_type in self.deviant or (kind == _TEMPERATURE and self.celsius):
+                return False
+            return unit_type in self.given or self.si_base
+        return self.si_base and not any(_may_hold(kind, deviant) for deviant in self.deviant)
 
     def _in_plain_metres(self):
         return any(u.is_a('IfcSIUnit') and _attr(u, 'Name') == 'METRE' and _attr(u, 'Prefix') is None for u in self.units)
@@ -822,7 +859,7 @@ class _Units:
         if kind.endswith('MEASURE') and kind not in _UNITLESS and _attr(unit, 'UnitType') != _unit_type(kind):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the unit of the value is not a {_unit_type(kind)}')
         own = _Units([unit])
-        if kind not in _SCALED_MEASURES and (unit.is_a('IfcMonetaryUnit') or own.celsius or not own.si_base or not own.kilograms):
+        if kind not in _SCALED_MEASURES and (unit.is_a('IfcMonetaryUnit') or not own.plain):
             raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} with a unit of its own that is not an SI base unit')
         return own.property_value(nominal, label)
 
@@ -835,11 +872,12 @@ class _Units:
             return int(raw)  # a NUMBER before IFC4X3, so whole counts are stored as reals there
         if kind in _SCALED_MEASURES:
             return raw * self._scale(*_SCALED_MEASURES[kind], label)
-        if kind == _TEMPERATURE and self.celsius:
-            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: a temperature in degrees Celsius is not converted to kelvin')
         if kind in _UNITLESS or not kind.endswith('MEASURE') or self._as_stored(kind):
             return raw
-        raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {kind} compared in a model whose units are not SI base units, nor its own')
+        raise self._no_base_unit(kind, label)
+
+    def _no_base_unit(self, kind, label):
+        return IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: the project gives {kind or "a plain number"} no SI base unit, and it is not converted')
 
     def _map_value(self, element, raw, measure, label):
         """A length of a coordinate operation (Eastings, Height, ...) is in the MapUnit of its target CRS, not the project unit."""
@@ -876,8 +914,8 @@ class _Units:
             return self.own_value(raw, own, label)
         if _is_number(raw) and kind() in _SCALED_MEASURES:
             return raw * self._scale(*_SCALED_MEASURES[kind()], label)
-        if isinstance(raw, float) and not (self._as_stored(kind()) and not (self.celsius and kind() == _TEMPERATURE)):
-            raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: numeric attribute compared in a model whose units are not SI base units')
+        if isinstance(raw, float) and kind() not in _UNITLESS_ATTRIBUTES and not self._as_stored(kind()):
+            raise self._no_base_unit(kind(), label)
         return raw
 
 
