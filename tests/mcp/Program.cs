@@ -220,6 +220,7 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["view.create_drafting"]=()=>new JsonObject{["name"]="Detalle encuentro",["scale"]=5},
     ["view.create_callout"]=()=>new JsonObject{["parent"]="floor_plan: Level 1",["rectangle"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(1000,1000)),["name"]="Llamada A",["scale"]=20},
     ["railing.create"]=()=>new JsonObject{["level"]="Level 1",["type"]="Railing: 1100mm",["path"]=new JsonArray(new JsonObject{["kind"]="line",["start"]=new JsonArray(0,0),["end"]=new JsonArray(4000,0)},new JsonObject{["kind"]="arc",["center"]=new JsonArray(4000,1000),["radius_mm"]=1000,["start_angle_deg"]=-90,["end_angle_deg"]=0}),["base_offset_mm"]=150},
+    ["railing.create_on_host"]=()=>new JsonObject{["host_uid"]=McpUid,["type"]="Railing: 1100mm"},
     ["element.array"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["count"]=4,["grouped"]=false,["radial"]=new JsonObject{["center"]=new JsonArray(0,0),["angle_deg"]=90}},
     ["slab_edge.create"]=()=>new JsonObject{["type"]="Slab Edge: Thickened 300",["edges"]=new JsonArray(new JsonObject{["floor_uid"]=McpUid,["index"]=0},new JsonObject{["floor_uid"]=McpUid,["line"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(4000,0))}),["vertical_offset_mm"]=-50},
 };
@@ -1061,7 +1062,7 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Check(FailureCode(Guarded(tool,sampleArgs["railing.create"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
     JsonObject Line(double x0,double y0,double x1,double y1)=>new JsonObject{["kind"]="line",["start"]=new JsonArray(x0,y0),["end"]=new JsonArray(x1,y1)};
     foreach(var (what,path,code) in new (string,JsonArray,string)[]{
-        ("a path that is not continuous",new JsonArray(Line(0,0,4000,0),Line(4010,0,4010,2000)),RevitCommandCodes.ArgsInvalid),
+        ("a path that is not continuous",new JsonArray(Line(0,0,4000,0),Line(4010,0,4010,2000)),RevitCommandCodes.PathNotContinuous),
         ("a path crossing itself",new JsonArray(Line(0,0,4000,0),Line(4000,0,4000,2000),Line(4000,2000,2000,-1000)),RevitCommandCodes.BoundarySelfIntersecting),
         ("a segment under 1.2 mm",new JsonArray(Line(0,0,4000,0),Line(4000,0,4001,0)),RevitCommandCodes.CurveTooShort)})
     {
@@ -1072,6 +1073,26 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Guarded(tool,sampleArgs["railing.create"](),McpCopy);
     var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
     Check(sent?["command"]?.GetValue<string>()=="railing.create" && sent?["args"]?["path"]?.AsArray().Count==2 && sent?["args"]?["base_offset_mm"]?.GetValue<double>()==150,tool+" on an enabled copy forwards the command with its path and base offset");
+}
+// P9-24 railing.create flipped and railing.create_on_host: Place on Host on a stair or ramp, a generated additive write tool
+// taking the host by UniqueId and a railing type; a host given by name is refused before the pipe.
+{
+    const string tool="revit_railing_create_on_host";
+    var listed=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool);
+    var hints=listed?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var properties=listed?["inputSchema"]?["properties"]?["args"]?["properties"];
+    Check(properties?["host_uid"]?["type"]?.GetValue<string>()=="string" && properties?["type"]?["type"]?.GetValue<string>()=="string" && properties?.AsObject().Count==2,tool+" takes a host UniqueId and a railing type, nothing else");
+    var flipped=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()=="revit_railing_create")?["inputSchema"]?["properties"]?["args"]?["properties"]?["flipped"];
+    Check(flipped?["type"]?.GetValue<string>()=="boolean","revit_railing_create takes flipped as a boolean");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs["railing.create_on_host"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    var named=sampleArgs["railing.create_on_host"]().AsObject();
+    named["host_uid"]="Stair 1";
+    Check(FailureCode(Guarded(tool,named,McpCopy))==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before,tool+": a host given by name is args_invalid before the pipe");
+    Guarded(tool,sampleArgs["railing.create_on_host"](),McpCopy);
+    var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
+    Check(sent?["command"]?.GetValue<string>()=="railing.create_on_host" && sent?["args"]?["host_uid"]?.GetValue<string>()==McpUid,tool+" on an enabled copy forwards the command with its host");
 }
 // P9-12 view.export_pdf: a generated read tool that writes files; forwarded on any document, a repeated view or a path as
 // output name is refused before the pipe.

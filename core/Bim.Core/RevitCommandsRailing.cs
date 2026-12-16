@@ -23,11 +23,13 @@ public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2
 // Closed: the last segment ends where the first starts. BaseOffset: Revit's Base Offset as sent, null when not sent (the
 // add-in then leaves Revit's value, written only when it differs from the one sent).
 // HostFloorUid: the floor asked to host the railing, else null (an unhosted railing).
-public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid) : RevitCommandArgs;
+public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid, bool Flipped = false) : RevitCommandArgs;
+public sealed record RailingOnHostArgs(string Host, string Type) : RevitCommandArgs;
 
 public static class RevitRailingRules
 {
     public const string Command = "railing.create";
+    public const string OnHostCommand = "railing.create_on_host";
     public const int MinSegments = 1;
     public const int MaxSegments = 100;
     // A segment must start within this distance of the previous end (and a closed path's last end within it of the first
@@ -104,6 +106,9 @@ public static class RevitRailingCodes
     public const string TypeNotRailing = "type_not_railing";
     // host_floor_uid names an element that is not a floor, or Revit refused the floor as the railing's host; nothing is created.
     public const string HostNotFloor = "host_not_floor";
+    public const string HostLevelMismatch = "host_level_mismatch";
+    public const string HostNotStairOrRamp = "host_not_stair_or_ramp";
+    public const string HostRefused = "railing_host_refused";
     public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor };
 }
 

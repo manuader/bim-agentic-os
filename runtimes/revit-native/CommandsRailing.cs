@@ -15,7 +15,8 @@ public sealed record RailingTypeCandidate(string UniqueId, string Name, string F
 // ThreeQuarter: the points at a quarter and three quarters of its length from Start (arcs).
 public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoint End, PlanPoint? Mid, PlanPoint? Center, double? RadiusMm, PlanPoint? Quarter = null, PlanPoint? ThreeQuarter = null);
 // A created railing as read after the write; null where Revit gives nothing to read. HostUid: null when unhosted.
-public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path);
+public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
+public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves);
 
 public static class CommandRulesRailing
 {
@@ -52,6 +53,13 @@ public static class CommandRulesRailing
     // Revit refused the floor as the railing's host (nothing is kept).
     public static RevitCommandException HostRefused(string uniqueId, string message) =>
         new(RevitRailingCodes.HostNotFloor, "args.host_floor_uid", "Revit refused floor " + uniqueId + " as the railing's host: " + message);
+
+    // P9-24 red: signatures only.
+    public static void CheckHostLevel(string hostUid, string? hostLevelUid, string levelUid) { }
+    public static void CheckStairOrRamp(string uniqueId, string? builtInCategory, string what) { }
+    public static RevitCommandException OnHostRefused(string uniqueId, string message) => new(RevitCommandCodes.TransactionFailed, null, message);
+    public static bool? Reversed(IReadOnlyList<RailingPathSegment> path, bool closed, IReadOnlyList<ObservedRailingCurve> observed) => null;
+    public static bool FlipNeeded(bool requested, bool flipped, bool? reversed) => false;
 
     // The point of an arc at a fraction of its length from its start.
     static PlanPoint Along(RailingPathArc arc, double fraction)
@@ -199,7 +207,11 @@ public static class CommandReadbackRailing
         else writer.WriteString(name, value);
     }
 
-    public static string RailingJson(ObservedRailing observed)
+    // P9-24 red: signatures only.
+    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created) => null;
+    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing) => "{}";
+
+    public static string RailingJson(ObservedRailing observed, bool? pathReversed = null)
     {
         using var buffer = new MemoryStream();
         using (var writer = new Utf8JsonWriter(buffer))

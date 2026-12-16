@@ -31,6 +31,8 @@ public static class RevitCommandCodes
     public const string BoundarySelfIntersecting = "boundary_self_intersecting";
     // P9-16 filled_region.create: a vertex on the line through its two neighbours (Revit may merge the two edges).
     public const string BoundaryCollinearVertices = "boundary_collinear_vertices";
+    // P9-24 railing.create: a path segment that does not start where the previous one ends (more than 0.5 mm away).
+    public const string PathNotContinuous = "path_not_continuous";
     // Catalogue v2: a stair's base and top level must differ (the executor also requires top above base).
     public const string LevelsNotDistinct = "levels_not_distinct";
     // Copies-only guard.
