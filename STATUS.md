@@ -1,6 +1,6 @@
-# Status (2026-12-16T06:07:11Z, relay428)
-- LOCK FREE (relay428 released). main = e57e7ee7 (CI 49726973026 10/10 green on relay428-integration).
-- Relay428 merged P10-134 (IDS units: only measures that may hold a non-base mass, time or temperature unit refused, IfcReal and ratio attributes compared everywhere; integration-tested (ifc), 3 OS), P8-20 (Khronos glTF-Validator 2.0.0-dev.3.10 in a new CI job, 0 errors on the exported fixtures, planted break caught) and P9-24 (railing follow-ups and railing.create_on_host on stairs; compiled + unit-tested contracts, -Catalogue 218). Two review rounds found real silent errors, all closed with tests. Board 802/829 (96.7 %; new P10-135, P8-23, P9-27).
-- Phases (board rows): P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (91/93) · P4 ~99 % (77/78) · P5 ~98 % (78/80) · P6 ~97 % (100/103) · P7 ~98 % (93/95) · P8 ~87 % (20/23, 🔒 Blender) · P9 ~85 % (23/27) · P10 ~98 % (132/135). Rows are not coverage: many Revit functions in the parity census are still unsupported.
+# Status (2026-12-16T08:59:52Z, relay429)
+- LOCK FREE (relay429 released). main = 1e7bce0c (CI 49752011506 10/10 green on relay429-integration).
+- Relay429 merged P6-103 (DXF region: tiny chords exact, non-finite vertices reported as vertices, arc points from the chord for tiny bulges; unit-tested), P8-22 (IFC spline crossing allowance near a join tied to its gap and angle, splines closed within 0.1 %; integration-tested (ifc), 3 OS) and P9-25 (slab edge outer loop with arc extremes and 1 mm tolerance, clearer wording; compiled + unit-tested contracts, owner run 🔒). Reviews approved in one round. Board 805/832 (96.8 %; new P6-104, P8-24, P9-28).
+- Phases (board rows): P1 ~97 % (84/87) · P2 ~98 % (82/84) · P3 ~98 % (91/93) · P4 ~99 % (77/78) · P5 ~98 % (78/80) · P6 ~97 % (101/104) · P7 ~98 % (93/95) · P8 ~88 % (21/24, 🔒 Blender) · P9 ~86 % (24/28) · P10 ~98 % (132/135). Rows are not coverage: many Revit functions in the parity census are still unsupported.
 - Owner: one -Catalogue run (218 steps); delete two probe branches; decide on the 15 test-of-test follow-ups (OWNER-TODO relay412); ADR0010/ADR0011; N21 run 3.
-- Next: P8-22 (tests/ifc free now), P6-103 (phase 6 oldest), one of P9-25/P9-26/P9-27, P10-135.
+- Next: P10-135 (phase 10 oldest), P6-104 or P8-24 (P8-24 shares tests/ifc with P10-135), one of P9-26/P9-27/P9-28.
