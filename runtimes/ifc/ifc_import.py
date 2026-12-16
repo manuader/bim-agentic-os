@@ -1187,7 +1187,13 @@ def _crossings(chain, spend):
         if len(line[0]) > 2 and near(line[0][0], line[0][-1], join):
             if not near(line[0][0], line[0][-1]):
                 gaps.append((line[0][0], math.dist(line[0][0], line[0][-1])))
-            line[0].pop()  # the last segment ends at the first point
+            dropped = {id(line[0].pop())}  # the last segment ends at the first point
+            # A last piece of no length, or one onto the start, off the end before it leaves that end on the start: it
+            # goes too, so no segment has no length (P8-25).
+            while len(line[0]) > 3 and near(line[0][0], line[0][-1]):
+                dropped.add(id(line[0].pop()))
+                line[1].pop()
+            gaps = [(line[0][0] if id(point) in dropped else point, gap) for point, gap in gaps]
             line[3] = True
 
     def step(line, i, way):
@@ -1264,8 +1270,28 @@ def _crossings(chain, spend):
         taken as a right one; never more than END_TOLERANCE of the size. A join with no segment on one side (only an
         open outline that starts or ends with a piece of no length has one) has no angle and nothing to fold onto: it
         gets the gap allowance, as at a right angle (P8-24; it had the cap before). The angle is that of the flattened
-        segments next to the join, so a spline that curves back towards it gets no more for that."""
-        out = turns(*vertices[id(point)]) if id(point) in vertices else None
+        segments next to the join, so a spline that curves back towards it gets no more for that. Straight segments are
+        passed while they stay within gap + CROSSING_TOLERANCE of the join, where the pieces are anyway, and any vertex
+        on it: a piece of no length or a straight stub that short, left in the join, does not set its angle, and a
+        vertex on the join is never taken as a direction (P8-25)."""
+        out = None
+        if id(point) in vertices:
+            line, i = vertices[id(point)]
+            out = []
+            for way in (-1, 1):
+                j = i
+                while True:
+                    k = step(line, j, way)
+                    if k is None or k == i:
+                        break
+                    away = math.dist(line[0][k], point)
+                    if away > eps and (line[1][j if way == 1 else k] or away > gap + tolerance):
+                        break
+                    j = k
+                if k is None or k == i:
+                    out = None
+                    break
+                out.append(math.atan2(line[0][k][1] - point[1], line[0][k][0] - point[0]))
         if out is None:
             return min(join, gap + tolerance)
         angle = abs(out[0] - out[1]) % math.tau
