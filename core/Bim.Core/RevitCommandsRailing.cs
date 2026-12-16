@@ -64,9 +64,9 @@ public static class RevitRailingRules
     {
         IReadOnlyList<RoofProfileSegment> profile;
         try { profile = RevitRoofExtrusionRules.Connect(segments.Select(ToProfile).ToArray(), field); }
-        catch (RevitCommandException error) when (error.Code == RevitCommandCodes.ArgsInvalid)
+        catch (RevitCommandException error) when (error.Code == RevitCommandCodes.ArgsInvalid && (error.Detail ?? "").EndsWith(RevitRoofExtrusionRules.GapDetail, StringComparison.Ordinal))
         {
-            // Connect refuses only a gap with args_invalid; a railing path names it with a code of its own (P9-24).
+            // Connect's gap refusal (recognised by its own detail): a railing path names it with a code of its own (P9-24).
             throw new RevitCommandException(RevitCommandCodes.PathNotContinuous, error.Field, "the path is not continuous: " + error.Detail);
         }
         var closed = false;
@@ -115,8 +115,10 @@ public static class RevitRailingCodes
     public const string HostNotStairOrRamp = "host_not_stair_or_ramp";
     // P9-24 railing.create_on_host: Revit refused Place on Host on the stair or ramp, or made no railing; nothing is kept.
     public const string HostRefused = "railing_host_refused";
+    // P9-24 review, railing.create_on_host: the stair or ramp already has railings (Revit refuses Place on Host there);
+    // refused before the write, nothing is created.
     public const string HostHasRailings = "host_has_railings";
-    public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor, HostLevelMismatch, HostNotStairOrRamp, HostRefused };
+    public static IReadOnlyList<string> All { get; } = new[] { TypeNotRailing, HostNotFloor, HostLevelMismatch, HostNotStairOrRamp, HostRefused, HostHasRailings };
 }
 
 public static partial class RevitCommandCatalogue
@@ -148,7 +150,7 @@ public static partial class RevitCommandCatalogue
                 schema, BindRailing),
             new RevitCommandSpec(RevitRailingRules.OnHostCommand, true,
                 "Place railings of a railing type on an existing stair or ramp (Revit's Railing: Place on Host, on the treads), on every side Revit chooses. "
-                + "A host that is not a stair or ramp, or a type that is not a railing type, is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host and type. Allowed only on enabled test copies.",
+                + "A host that is not a stair or ramp, a host that already has railings (delete them first) or a type that is not a railing type is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host and type. Allowed only on enabled test copies.",
                 onHostSchema, BindRailingOnHost),
         };
     }

@@ -67,6 +67,10 @@
 # (host_level_mismatch); railing.create_on_host places two railings on a stair or ramp (host_not_stair_or_ramp
 # otherwise) and lists the railings the host already had; RailingFlipIgnored reads every railing unflipped,
 # RailingOnHostOff reads the placed railings without a host, RailingTypeOff and RailingUnchecked apply to both commands;
+# P9-24 review: a stair or ramp that already has railings is refused host_has_railings (RailingUnchecked places them
+# anyway), RailingOnHostOverlap lists a placed railing among the existing ones, RailingPathReversed gives every path back
+# reversed with Flipped toggled (side kept) and RailingPathReversedUnflipped without (side lost), both answering
+# path_reversed false;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -1089,6 +1093,17 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 $at = { param($angle) @(([double]$c[0] + $radius * [Math]::Cos($angle) + $shift), ([double]$c[1] + $radius * [Math]::Sin($angle))) }
                 $read.Add([ordered]@{ kind = 'arc'; start = (& $at $a0); end = (& $at $a1); mid = (& $at $am); center = @(([double]$c[0] + $shift), [double]$c[1]); radius_mm = $radius })
             }
+            $reversedPath = $State.Faults.ContainsKey('RailingPathReversed') -or $State.Faults.ContainsKey('RailingPathReversedUnflipped')
+            if ($reversedPath) {
+                $back = [Collections.Generic.List[object]]::new()
+                for ($i = $read.Count - 1; $i -ge 0; $i--) {
+                    $curve = [ordered]@{}
+                    foreach ($entry in $read[$i].GetEnumerator()) { $curve[$entry.Key] = $entry.Value }
+                    $curve['start'] = $read[$i]['end']; $curve['end'] = $read[$i]['start']
+                    $back.Add($curve)
+                }
+                $read = $back
+            }
             $first = @($read[0].start); $last = @($read[$read.Count - 1].end)
             $closed = $read.Count -ge 2 -and [Math]::Abs([double]$first[0] - [double]$last[0]) -le 0.5 -and [Math]::Abs([double]$first[1] - [double]$last[1]) -le 0.5
             $typeUid = if ($typeRow.Count) { $typeRow[0].unique_id } else { $reference }
@@ -1101,6 +1116,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Level = [string]$a.level }
             $flipped = ($true -eq (Get-FakeArg $a 'flipped')) -and !$State.Faults.ContainsKey('RailingFlipIgnored')
+            if ($State.Faults.ContainsKey('RailingPathReversed')) { $flipped = !$flipped }
             [ordered]@{ railing = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; level_unique_id = [string]$a.level; base_offset_mm = $offset; host_unique_id = $readHost; flipped = $flipped; path_reversed = $false; closed = $closed; path = @($read) } }
         }
         # --- P9-24 Place on Host: a listed railing type; the host must be a stair (or ramp); two railings, one per side. ---
@@ -1117,6 +1133,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $typeUid = $typeRow[0].unique_id
             if ($State.Faults.ContainsKey('RailingTypeOff')) { $typeUid = @($types | Where-Object { $_.unique_id -ne $typeUid })[0].unique_id }
             $existing = @(foreach ($key in @($State.Elements.Keys)) { if ($State.Elements[$key]['Category'] -eq 'railing' -and [string]$State.Elements[$key]['Host'] -eq $hostUid) { $key } })
+            if ($existing.Count -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_has_railings' 'args.host_uid' "the stair or ramp $hostUid already has $($existing.Count) railing(s) ($($existing -join ', ')); delete them first (element.delete) to place railings of another type on it") }
             $readHost = if ($State.Faults.ContainsKey('RailingOnHostOff')) { $null } else { $hostUid }
             $railings = [Collections.Generic.List[object]]::new()
             foreach ($side in 1, 2) {
@@ -1125,6 +1142,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 $railings.Add([ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_unique_id = $readHost; flipped = $false; path_curves = 1 })
             }
             $created = @($railings | ForEach-Object { $_.unique_id })
+            if ($State.Faults.ContainsKey('RailingOnHostOverlap')) { $existing = @($existing) + @($created[0]) }
             [ordered]@{ railings = @($railings); existing_railing_unique_ids = @($existing) }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---

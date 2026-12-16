@@ -131,8 +131,9 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   the add-in flips the railing itself when Revit gives the path back the other way round.
   Railings on a stair or ramp: `railing.create_on_host {host_uid, type}` (P9-24, Place on Host, always on the treads;
   compiled only) places railings on every side Revit chooses; a host that is not a stair or ramp is
-  `host_not_stair_or_ramp`, Revit's refusal (for example, possibly, a stair that already has railings) is
-  `railing_host_refused`. The reply lists the new railings and the ones the host already had.
+  `host_not_stair_or_ramp`, a host that already has railings (a stair usually comes with its own from `stair.create`)
+  is `host_has_railings`: delete those first (`element.delete`, dry run then confirmed), then place; any other Revit
+  refusal is `railing_host_refused`. The reply lists the new railings and the ones the host already had.
   Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked

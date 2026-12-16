@@ -19,6 +19,7 @@ public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoin
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
 // A railing Place on Host made (P9-24): its type, host and Flipped as read, and how many curves its path has.
 public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves);
+// A railing the host had before Place on Host, by UniqueId, and as read after the write (Now: null when it no longer exists).
 public sealed record ExistingRailing(string UniqueId, ObservedHostedRailing? Now);
 
 public static class CommandRulesRailing
@@ -76,8 +77,14 @@ public static class CommandRulesRailing
             throw new RevitCommandException(RevitRailingCodes.HostNotStairOrRamp, "args.host_uid", "the element " + uniqueId + " is a " + what + ", not a stair or ramp; host_uid takes a stair or a ramp (Place on Host)");
     }
 
-    // P9-24 review red: signature only.
-    public static void CheckHostBare(string uniqueId, IReadOnlyList<string> railings) { }
+    // P9-24 review: Place on Host only on a stair or ramp without railings (Revit refuses one that has some). railings: the
+    // railings the host has (Stairs.GetAssociatedRailings and every railing whose HostId is the host).
+    public static void CheckHostBare(string uniqueId, IReadOnlyList<string> railings)
+    {
+        if (railings.Count > 0)
+            throw new RevitCommandException(RevitRailingCodes.HostHasRailings, "args.host_uid", "the stair or ramp " + uniqueId + " already has " + railings.Count.ToString(CultureInfo.InvariantCulture)
+                + " railing(s) (" + string.Join(", ", railings) + "); delete them first (element.delete) to place railings of another type on it");
+    }
 
     // Revit refused Place on Host on the stair or ramp, or made no railing (nothing is kept).
     public static RevitCommandException OnHostRefused(string uniqueId, string message) =>
@@ -259,6 +266,8 @@ public static class CommandReadbackRailing
     }
 
     // P9-24 Place on Host: at least one railing, each hosted by the stair or ramp asked and of the type asked.
+    // existing: the railings the host had before (none when the host-bare check held), re-read: each must still exist on the
+    // same host and none may be reported as new.
     public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing)
     {
         if (created.Count == 0) return "Revit made no railing on " + hostUid;
@@ -267,6 +276,12 @@ public static class CommandReadbackRailing
             if (railing.HostUid is null) return "railing " + railing.UniqueId + " has no host, expected " + hostUid;
             if (!string.Equals(railing.HostUid, hostUid, StringComparison.OrdinalIgnoreCase)) return "railing " + railing.UniqueId + " is hosted by " + railing.HostUid + ", expected " + hostUid;
             if (!string.Equals(railing.TypeUid, typeUid, StringComparison.OrdinalIgnoreCase)) return "railing " + railing.UniqueId + " is of type " + (railing.TypeUid ?? "unreadable") + ", expected " + typeUid;
+            if (existing.Any(before => string.Equals(before.UniqueId, railing.UniqueId, StringComparison.OrdinalIgnoreCase))) return "railing " + railing.UniqueId + " was already on the host before Place on Host";
+        }
+        foreach (var before in existing)
+        {
+            if (before.Now is not { } now) return "railing " + before.UniqueId + " the host had before no longer exists";
+            if (!string.Equals(now.HostUid, hostUid, StringComparison.OrdinalIgnoreCase)) return "railing " + before.UniqueId + " the host had before is now hosted by " + (now.HostUid ?? "nothing") + ", expected " + hostUid;
         }
         return null;
     }

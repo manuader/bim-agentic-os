@@ -127,7 +127,12 @@ internal static partial class CommandExecutor
         CommandRulesRailing.CheckStairOrRamp(stairOrRamp.UniqueId, category is null || category.BuiltInCategory == BuiltInCategory.INVALID ? null : category.BuiltInCategory.ToString(),
             stairOrRamp.GetType().Name + (category is null ? "" : " (" + category.Name + ")"));
         var railingType = PickRailingType(d, args.Type);
-        var existing = new FilteredElementCollector(d).OfClass(typeof(Railing)).Cast<Railing>().Where(railing => railing.HostId == stairOrRamp.Id).Select(railing => railing.UniqueId).ToArray();
+        // The railings the host already has: a stair's own (GetAssociatedRailings) and any railing hosted by it. Revit
+        // refuses Place on Host on a host with railings, so that is refused before the write (host_has_railings).
+        var associated = stairOrRamp is Stairs stairs ? stairs.GetAssociatedRailings().Select(id => Uid(d, id)).OfType<string>() : Enumerable.Empty<string>();
+        var existing = associated.Concat(new FilteredElementCollector(d).OfClass(typeof(Railing)).Cast<Railing>().Where(railing => railing.HostId == stairOrRamp.Id).Select(railing => railing.UniqueId))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        CommandRulesRailing.CheckHostBare(stairOrRamp.UniqueId, existing);
 
         var created = new List<Railing>();
         ObservedHostedRailing Observe(Railing railing) => new(railing.UniqueId, Uid(d, railing.GetTypeId()), Uid(d, railing.HostId), railing.Flipped, railing.GetPath().Count);
@@ -138,11 +143,16 @@ internal static partial class CommandExecutor
                 try { ids = Railing.Create(d, stairOrRamp.Id, railingType.Id, RailingPlacementPosition.Treads); }
                 catch (Autodesk.Revit.Exceptions.ArgumentException error) { throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, error.Message); }
                 catch (Autodesk.Revit.Exceptions.InvalidOperationException error) { throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, error.Message); }
-                created.AddRange(ids.Select(id => d.GetElement(id)).OfType<Railing>());
+                var returned = ids.Select(id => (Id: id, Element: d.GetElement(id))).ToArray();
+                var others = returned.Where(item => item.Element is not Railing).Select(item => item.Element?.UniqueId ?? item.Id.ToString()).ToArray();
+                if (others.Length > 0)
+                    throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.host_uid", "Place on Host returned elements that are not railings: " + string.Join(", ", others));
+                created.AddRange(returned.Select(item => item.Element).OfType<Railing>());
                 if (created.Count == 0) throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, "Revit made no railing");
             },
             () => created.All(railing => railing.IsValidObject)
-                ? CommandReadbackRailing.OnHost(stairOrRamp.UniqueId, railingType.UniqueId, created.Select(Observe).ToArray(), Array.Empty<ExistingRailing>())
+                ? CommandReadbackRailing.OnHost(stairOrRamp.UniqueId, railingType.UniqueId, created.Select(Observe).ToArray(),
+                    existing.Select(uid => new ExistingRailing(uid, d.GetElement(uid) is Railing { IsValidObject: true } before ? Observe(before) : null)).ToArray())
                 : "a railing placed on the host no longer exists",
             () => CommandReadbackRailing.OnHostJson(created.Select(Observe).ToArray(), existing),
             () => created.Select(railing => railing.UniqueId).ToArray(),

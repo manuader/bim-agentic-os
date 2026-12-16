@@ -53,8 +53,8 @@ public static class RevitRoofExtrusionRules
 
     // Connected chain: each segment starts within ConnectToleranceMm of the previous end. Returns the profile with
     // every start snapped onto the previous end. A gap is args_invalid at args.profile[i].
-    // P9-24 red: signature only.
-    public const string GapDetail = "";
+    // The end of Connect's gap refusal detail; railing.create (P9-24) recognises the gap by it.
+    public const string GapDetail = "each segment must start where the previous one ends (within 0.5 mm), in order";
     public static IReadOnlyList<RoofProfileSegment> Connect(IReadOnlyList<RoofProfileSegment> profile, string field)
     {
         var connected = new List<RoofProfileSegment>(profile.Count);
@@ -67,7 +67,7 @@ public static class RevitRoofExtrusionRules
                 var gap = Distance(previous.U.Millimetres, previous.Z.Millimetres, segment.Start.U.Millimetres, segment.Start.Z.Millimetres);
                 if (!(gap <= ConnectToleranceMm))
                     throw new RevitCommandException(RevitCommandCodes.ArgsInvalid, field + "[" + i + "]",
-                        "segment " + i + " starts " + gap.ToString("0.###", CultureInfo.InvariantCulture) + " mm away from the end of segment " + (i - 1) + "; each segment must start where the previous one ends (within 0.5 mm), in order");
+                        "segment " + i + " starts " + gap.ToString("0.###", CultureInfo.InvariantCulture) + " mm away from the end of segment " + (i - 1) + "; " + GapDetail);
                 segment = segment switch
                 {
                     RoofProfileArc arc when arc.Start == previous => arc,
