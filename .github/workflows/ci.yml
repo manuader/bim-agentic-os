@@ -307,6 +307,38 @@ jobs:
           languages: python
           build-mode: none
       - uses: github/codeql-action/analyze@v3
+  gltf-validator:
+    # P8-20: the glTF files the export-gltf verb writes for the tests/gltf fixtures (walls, openings, empty model) are run
+    # through the Khronos glTF-Validator (npm gltf-validator, Apache-2.0, exact version, fetched here, never committed);
+    # a planted broken file (accessor out of range) must be reported as an error. Results are annotations.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.12.0'
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Fetch the Khronos glTF-Validator (pinned, outside the checkout)
+        run: |
+          dir="$RUNNER_TEMP/gltf-validator"
+          mkdir -p "$dir"
+          cd "$dir"
+          npm init -y > /dev/null
+          npm install --no-save --no-audit --no-fund --ignore-scripts gltf-validator@2.0.0-dev.3.10
+          echo "::notice title=gltf-validator-package::$(node -p "const p = require('./node_modules/gltf-validator/package.json'); p.name + ' ' + p.version + ' licence ' + p.license")"
+          echo "GLTF_VALIDATOR_DIR=$dir" >> "$GITHUB_ENV"
+      - name: Build the CLI (export-gltf verb)
+        run: dotnet build interfaces/cli --configuration Release --warnaserror
+      - name: Validate the exported fixtures and the planted broken file
+        run: |
+          if [ ! -f tests/gltf/validator/validate.mjs ]; then
+            echo "::error title=gltf-validator::harness tests/gltf/validator/validate.mjs is missing, so no exported file was validated"
+            exit 1
+          fi
+          node tests/gltf/validator/validate.mjs --require --validator "$GLTF_VALIDATOR_DIR" --cli interfaces/cli/bin/Release/net8.0/Bim.Cli.dll --work "$RUNNER_TEMP/gltf-out"
 # native-build only compiles the add-in against build-only reference assemblies (ADR 0009 point 5).
 # Native execution CI stays BLOCKED: no licensed Windows/Revit runner; guarded executable probes run locally.
 # Do not add a green placeholder or require Autodesk secrets on public runners.

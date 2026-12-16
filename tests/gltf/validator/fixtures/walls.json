@@ -1,0 +1,8 @@
+{"Id":"3f0c1d2e-0000-4000-8000-000000000001","Revision":7,"Elements":[
+{"Id":"0a000000-0000-4000-8000-000000000001","Kind":"level","GeometryMetres":[0],"Dependencies":[],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0a000000-0000-4000-8000-000000000002","Kind":"level","GeometryMetres":[3],"Dependencies":[],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0b000000-0000-4000-8000-000000000001","Kind":"wall","GeometryMetres":[0,0,4,0,3,0.25],"Dependencies":["0a000000-0000-4000-8000-000000000001"],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0b000000-0000-4000-8000-000000000002","Kind":"wall","GeometryMetres":[4,0,4,3,3,0.25],"Dependencies":["0a000000-0000-4000-8000-000000000001"],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0b000000-0000-4000-8000-000000000003","Kind":"wall","GeometryMetres":[0,0,0,3,2.5,0.5],"Dependencies":["0a000000-0000-4000-8000-000000000002"],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0c000000-0000-4000-8000-000000000001","Kind":"space","GeometryMetres":[0.125,0.125,3.75,2.75],"Dependencies":["0b000000-0000-4000-8000-000000000001","0b000000-0000-4000-8000-000000000002"],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0d000000-0000-4000-8000-000000000001","Kind":"plan","GeometryMetres":[],"Dependencies":["0a000000-0000-4000-8000-000000000001","0c000000-0000-4000-8000-000000000001"],"Provenance":{"Source":"test","Approval":"approved"}}]}
