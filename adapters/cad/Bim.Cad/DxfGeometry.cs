@@ -26,13 +26,12 @@ public static class DxfGeometry
     internal static DxfPolylineSegment Segment(int index, Point2 start, Point2 end, double bulge)
     {
         var chord = end - start;
-        var length = chord.Length;
         // P6-102: a chord whose squared length overflows (or underflows to zero) has its length taken without squares, so
         // its arc is not dropped: (0,0) -> (1e154,1e154) is sqrt 2 1e154 long. A centre or radius that is still not finite
         // leaves the segment without an arc (Center null; cad-brief reports such an outline region-area-non-finite).
         // P6-103: so is one whose squared length underflows gradually (a subnormal sum of squares, below 1e-150 for the
         // length), whose plain length is off by several per cent: (3e-162, 3e-162) is sqrt 2 3e-162 long.
-        if (!double.IsFinite(length) || (length < SmallChord && (chord.X != 0 || chord.Y != 0))) length = Hypot(chord);
+        var length = ChordLength(chord);
         if (bulge == 0 || !(length > 0) || !double.IsFinite(bulge)) return new DxfPolylineSegment(index, start, end, bulge, null, 0, 0, 0);
         var mid = (start + end) * 0.5;
         var normal = new Point2(-chord.Y / length, chord.X / length);
@@ -66,12 +65,37 @@ public static class DxfGeometry
         return new Point2(start.X + scale * (chord.X * cos - chord.Y * sin), start.Y + scale * (chord.X * sin + chord.Y * cos));
     }
 
-    // P6-104: signed area between a bulged segment's arc and its chord (positive for a positive bulge).
+    // P6-104: the signed area between a bulged segment's arc and its chord (positive for a positive bulge), taken from
+    // the chord without squaring the radius. With theta = 4 atan |bulge|, R = c (1 + b^2) / (4 |b|) and
+    // g = (theta - sin theta) / theta^3, the area R^2 / 2 (theta - sin theta) is c^2 theta (theta / b)^2 g (1 + b^2)^2 / 32:
+    // for |bulge| up to 1 every factor but c is of order 1 (theta / b is 4 for a tiny bulge), so a unit chord with bulge
+    // 1e-160 (R^2 = 6.25e318 overflows, theta - sin theta is 0) has area b / 3, not NaN. g is summed from its series
+    // (sum of (-1)^k theta^2k / (2k + 3)!) below theta 1, where theta - sin theta cancels, and taken directly above.
+    // (c factor) c is multiplied in that order, so the area overflows only when it is too large itself.
     internal static double SegmentArea(Point2 start, Point2 end, double bulge)
     {
-        var segment = Segment(0, start, end, bulge);
+        if (bulge == 0 || !double.IsFinite(bulge)) return 0;
+        var length = ChordLength(end - start);
         var theta = Math.Abs(4 * Math.Atan(bulge));
-        return Math.Sign(bulge) * segment.Radius * segment.Radius / 2 * (theta - Math.Sin(theta));
+        double g;
+        if (theta < 1)
+        {
+            var t2 = theta * theta;
+            g = 1.0 / 6.0 + t2 * (-1.0 / 120.0 + t2 * (1.0 / 5040.0 + t2 * (-1.0 / 362880.0 + t2 * (1.0 / 39916800.0 + t2 * (-1.0 / 6227020800.0
+                + t2 * (1.0 / 1307674368000.0 + t2 * (-1.0 / 355687428096000.0 + t2 * (1.0 / 121645100408832000.0 + t2 * (-1.0 / 51090942171709440000.0)))))))));
+        }
+        else g = (theta - Math.Sin(theta)) / (theta * theta * theta);
+        var ratio = theta / Math.Abs(bulge);
+        var widen = 1 + bulge * bulge;
+        var factor = theta * ratio * ratio * g * (widen * widen) / 32;
+        return Math.Sign(bulge) * (length * factor) * length;
+    }
+
+    // P6-102/P6-103: the length of a chord, taken without squares when its squared length overflows or underflows.
+    internal static double ChordLength(Point2 chord)
+    {
+        var length = chord.Length;
+        return !double.IsFinite(length) || (length < SmallChord && (chord.X != 0 || chord.Y != 0)) ? Hypot(chord) : length;
     }
 
     // P6-102: the length of v without squaring a component: infinite only when a component is.

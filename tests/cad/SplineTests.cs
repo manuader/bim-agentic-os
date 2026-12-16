@@ -29,7 +29,10 @@ using System.Text.Json;
 // and one whose arc cannot be drawn is region-area-non-finite, and the code list is checked against every code that
 // reaches the report (helpers, ternaries, locals, new BriefExtractUncertainty), none stale. P6-103: a chord whose squared
 // length underflows gradually has its exact length, a non-finite vertex is reported as a vertex (not a bulge), arc points
-// of a huge-radius bulge are taken from the chord and a subnormal bulge is refused as a nearly straight arc. Unit-tested evidence only.
+// of a huge-radius bulge are taken from the chord and a subnormal bulge is refused as a nearly straight arc. P6-104: the
+// segment area of a bulge is taken from the chord without squaring the radius (unit squares with one bulge 1e-160 or
+// 1e-300 have area 1), a bulge on a chord that overflows is refused named for its chord, and the exploder takes the arc
+// points of a bulge up to 1 from the chord under a non-uniform insert scale. Unit-tested evidence only.
 internal static class SplineTests
 {
     private const double Eps = 1e-6;
@@ -1418,9 +1421,10 @@ internal static class SplineTests
                     State(square) + " / " + Brief(kb));
             }
 
-            // The segment area from the chord equals R^2 / 2 (theta - sin theta) where that is accurate: bulges 1e-3 to 1
-            // and above (both signs) on a chord of 3 within 1e-12, and a bulge-1 arc is a half disc of area pi c^2 / 8.
-            foreach (var b in new[] { 1e-3, 0.01, 0.1, 0.25, 0.5, 0.75, 1, 2, 10, -0.3, -1, -5 })
+            // The segment area from the chord equals R^2 / 2 (theta - sin theta) where that is accurate (theta - sin theta
+            // loses about 6e-16 / theta^2 relative to cancellation, so from bulge 0.1 up): bulges 0.1 to 10 (both signs) on
+            // a chord of 3 within 1e-12; a bulge-1 arc is a half disc, and a bulge b near 0 on a unit chord has area b / 3.
+            foreach (var b in new[] { 0.1, 0.25, 0.5, 0.75, 1, 2, 10, -0.3, -1, -5 })
             {
                 var r = 3 * (1 + b * b) / (4 * Math.Abs(b));
                 var t = Math.Abs(4 * Math.Atan(b));
@@ -1429,10 +1433,10 @@ internal static class SplineTests
                 C(Math.Abs(got / expected - 1) <= 1e-12, "P6-104: the segment area of bulge " + F(b) + " on a chord of 3 matches R^2 / 2 (theta - sin theta) within 1e-12",
                     F(got) + " expected " + F(expected));
             }
-            C(Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(2, 0), 1) / Math.PI - 1) <= 1e-14
+            C(Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(2, 0), 1) / (Math.PI / 2) - 1) <= 1e-14
                 && Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-160) / (1e-160 / 3) - 1) <= 1e-12
                 && Math.Abs(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-8) / (1e-8 / 3) - 1) <= 1e-12,
-                "P6-104: a bulge-1 segment on a chord of 2 has area pi; a bulge b near 0 on a unit chord has area b / 3 within 1e-12",
+                "P6-104: a bulge-1 segment on a chord of 2 (a half disc of radius 1) has area pi / 2; a bulge b near 0 on a unit chord has area b / 3 within 1e-12",
                 F(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(2, 0), 1)) + " " + F(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-160)) + " " + F(DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1, 0), 1e-8)));
 
             // A tiny bulge on a chord that overflows ((-1e308, 0) -> (1e308, 0)) is refused named for its chord, not as a
