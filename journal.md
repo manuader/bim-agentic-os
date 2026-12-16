@@ -3501,3 +3501,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay427
 - 2026-12-15T23:52:45Z lock taken (session_014pxpsUYFn8qZKU3PnGVkp2 relay427; relay426 lock stale since 2026-12-15T21:54:19Z heartbeat, never released; its branches relay426-P8-21, relay426-P9-23, relay426-P6-102 have green fixes awaiting the second review round).
+- 2026-12-16T00:38:51Z review: P6-102 and P8-21 approved (relay426 round-2 fixes at ac1a63ea, nits to P6-103 and P8-22); P9-23 round-2 red 27240d5 fixed by a relay427 worker at e9526508 (green 49678306005, 0 failed), final review approved (nits to P9-26). Integration b3e3ebe0 pushed on relay427-integration (merges + board, features, session, HANDOFF); waiting CI.
