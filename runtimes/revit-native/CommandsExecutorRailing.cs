@@ -4,7 +4,8 @@ using Bim.Core;
 using RevitElement = Autodesk.Revit.DB.Element;
 namespace Bim.Revit;
 
-// railing.create (P9-20) Revit executor and the railing types of query.family_symbols. Same admission, receipts,
+// railing.create (P9-20, P9-24 side and host level), railing.create_on_host (P9-24, Place on Host on a stair or ramp)
+// Revit executor and the railing types of query.family_symbols. Same admission, receipts,
 // transaction group, failure handling and readback-before-receipt as every write (CommandsExecutor.cs Write); the type
 // choice, the host check, the path comparison and the readback rules are in CommandsRailing.cs (unit-tested).
 // Evidence level: compiled against the Revit 2025 reference assemblies in CI; it has not run in Revit.
@@ -13,11 +14,15 @@ namespace Bim.Revit;
 //   Railing.Create(Document, CurveLoop, ElementId railingTypeId, ElementId baseLevelId) (sketched railing; the loop may be
 //   open and must be continuous), Railing.GetPath(), Railing.HostId (get and set), RailingType (element type of
 //   OST_StairsRailing), BuiltInParameter.STAIRS_RAILING_BASE_LEVEL_PARAM and STAIRS_RAILING_HEIGHT_OFFSET (Base Level and
-//   Base Offset), CurveLoop.Append, Line.CreateBound, Arc.Create(end0, end1, pointOnArc), Curve.Evaluate(0.5, true)
+//   Base Offset), CurveLoop.Append, Line.CreateBound, Arc.Create(end0, end1, pointOnArc), Curve.Evaluate(0.5, true);
+//   P9-24: Railing.Flipped and Railing.Flip(), Element.LevelId of the host floor, Railing.Create(Document, ElementId
+//   stairsOrRampId, ElementId railingTypeId, RailingPlacementPosition) (Place on Host, returning the new railing ids),
+//   Category.BuiltInCategory (OST_Stairs, OST_Ramps)
 // Unverified in Revit (owner session required): that GetPath gives the sketch back curve for curve; that the loop drawn
 //   at the level's elevation keeps the railing on that level; that STAIRS_RAILING_HEIGHT_OFFSET is the Base Offset of a
-//   sketched railing and stays settable once hosted; that HostId accepts a floor. Each is read back and rolls back on a
-//   difference, or Revit's own refusal is answered with nothing kept.
+//   sketched railing and stays settable once hosted; that HostId accepts a floor; that Flipped reads along GetPath() as
+//   given back and Flip() turns it; whether Place on Host accepts a stair that already has railings. Each is read back
+//   and rolls back on a difference, or Revit's own refusal is answered with nothing kept.
 internal static partial class CommandExecutor
 {
     // Railing types are found by category, like slab edge types (no class filter on element types of this kind).
@@ -54,15 +59,22 @@ internal static partial class CommandExecutor
         return railing.LevelId == ElementId.InvalidElementId ? null : d.GetElement(railing.LevelId)?.UniqueId;
     }
 
+    // The railing type a reference names (CommandRulesRailing.PickType over every element type).
+    static ElementType PickRailingType(Document d, string reference)
+    {
+        var candidates = RailingTypes(d).Select(type => (Type: (ElementType)type, IsRailing: true))
+            .Concat(new FilteredElementCollector(d).WhereElementIsElementType().Cast<ElementType>().Where(type => type is not RailingType).Select(type => (Type: type, IsRailing: false))).ToArray();
+        var picked = CommandRulesRailing.PickType(candidates.Select(candidate => new RailingTypeCandidate(candidate.Type.UniqueId, candidate.Type.Name, candidate.Type.FamilyName,
+            candidate.IsRailing, (candidate.Type.Category?.Name ?? candidate.Type.GetType().Name) + " type")).ToArray(), reference);
+        return candidates[picked].Type;
+    }
+
+    static string? Uid(Document d, ElementId id) => id == ElementId.InvalidElementId ? null : d.GetElement(id)?.UniqueId;
+
     static WritePlan RailingWrite(Document d, RailingCreateArgs args)
     {
         var level = ResolveLevel(d, args.Level, "args.level");
-        var railingTypes = RailingTypes(d);
-        var candidates = railingTypes.Select(type => (Type: (ElementType)type, IsRailing: true))
-            .Concat(new FilteredElementCollector(d).WhereElementIsElementType().Cast<ElementType>().Where(type => type is not RailingType).Select(type => (Type: type, IsRailing: false))).ToArray();
-        var picked = CommandRulesRailing.PickType(candidates.Select(candidate => new RailingTypeCandidate(candidate.Type.UniqueId, candidate.Type.Name, candidate.Type.FamilyName,
-            candidate.IsRailing, (candidate.Type.Category?.Name ?? candidate.Type.GetType().Name) + " type")).ToArray(), args.Type);
-        var railingType = candidates[picked].Type;
+        var railingType = PickRailingType(d, args.Type);
 
         Floor? host = null;
         if (args.HostFloorUid is { } hostUid)
@@ -70,6 +82,8 @@ internal static partial class CommandExecutor
             var element = d.GetElement(hostUid) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.host_floor_uid", "no element with UniqueId " + hostUid);
             host = element as Floor;
             CommandRulesRailing.CheckHost(element.UniqueId, host is null ? element.GetType().Name + (element.Category is { } category ? " (" + category.Name + ")" : "") : null);
+            // P9-24: the floor must stand on the railing's level, refused before the write.
+            CommandRulesRailing.CheckHostLevel(host!.UniqueId, Uid(d, host.LevelId), level.UniqueId);
         }
         var loop = RailingLoop(args.Path, level.ProjectElevation);
 
@@ -77,7 +91,8 @@ internal static partial class CommandExecutor
         ObservedRailing Observe(Railing railing) => new(railing.UniqueId, d.GetElement(railing.GetTypeId())?.UniqueId, RailingLevelUid(d, railing),
             LengthParameter(railing, BuiltInParameter.STAIRS_RAILING_HEIGHT_OFFSET),
             railing.HostId == ElementId.InvalidElementId ? null : d.GetElement(railing.HostId)?.UniqueId,
-            railing.GetPath().Select(RailingCurve).ToArray());
+            railing.GetPath().Select(RailingCurve).ToArray(), railing.Flipped);
+        bool? Reversed(ObservedRailing observed) => CommandRulesRailing.Reversed(args.Path, args.Closed, observed.Path);
         return new WritePlan(
             () =>
             {
@@ -89,12 +104,58 @@ internal static partial class CommandExecutor
                     catch (Autodesk.Revit.Exceptions.InvalidOperationException error) { throw CommandRulesRailing.HostRefused(host.UniqueId, error.Message); }
                 }
                 SetRailingOffset(created, args.BaseOffset);
+                // P9-24: the side asked, read along the path asked. Revit may give the path back reversed, which puts the
+                // railing on the other side of the path asked: flip it once; the readback refuses a side still wrong.
+                d.Regenerate();
+                var path = created.GetPath().Select(RailingCurve).ToArray();
+                if (CommandRulesRailing.FlipNeeded(args.Flipped, created.Flipped, CommandRulesRailing.Reversed(args.Path, args.Closed, path))) created.Flip();
             },
             () => created is { IsValidObject: true } railing
                 ? CommandReadbackRailing.Railing(args, level.UniqueId, railingType.UniqueId, host?.UniqueId, Observe(railing))
                 : "the railing no longer exists",
-            () => CommandReadbackRailing.RailingJson(Observe(created!)),
+            () => { var observed = Observe(created!); return CommandReadbackRailing.RailingJson(observed, Reversed(observed)); },
             () => new[] { created!.UniqueId },
+            Array.Empty<string>);
+    }
+
+    // railing.create_on_host (P9-24): Revit's Place on Host on a stair or ramp, on the treads. The host and the type are
+    // checked before the write; the railings the host already has are listed and left as they are.
+    static WritePlan RailingOnHostWrite(Document d, RailingOnHostArgs args)
+    {
+        var stairOrRamp = d.GetElement(args.Host) ?? throw new RevitCommandException(RevitCommandCodes.ReferenceNotFound, "args.host_uid", "no element with UniqueId " + args.Host);
+        var category = stairOrRamp.Category;
+        CommandRulesRailing.CheckStairOrRamp(stairOrRamp.UniqueId, category is null || category.BuiltInCategory == BuiltInCategory.INVALID ? null : category.BuiltInCategory.ToString(),
+            stairOrRamp.GetType().Name + (category is null ? "" : " (" + category.Name + ")"));
+        var railingType = PickRailingType(d, args.Type);
+        // The railings the host already has: a stair's own (GetAssociatedRailings) and any railing hosted by it. Revit
+        // refuses Place on Host on a host with railings, so that is refused before the write (host_has_railings).
+        var associated = stairOrRamp is Stairs stairs ? stairs.GetAssociatedRailings().Select(id => Uid(d, id)).OfType<string>() : Enumerable.Empty<string>();
+        var existing = associated.Concat(new FilteredElementCollector(d).OfClass(typeof(Railing)).Cast<Railing>().Where(railing => railing.HostId == stairOrRamp.Id).Select(railing => railing.UniqueId))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        CommandRulesRailing.CheckHostBare(stairOrRamp.UniqueId, existing);
+
+        var created = new List<Railing>();
+        ObservedHostedRailing Observe(Railing railing) => new(railing.UniqueId, Uid(d, railing.GetTypeId()), Uid(d, railing.HostId), railing.Flipped, railing.GetPath().Count);
+        return new WritePlan(
+            () =>
+            {
+                ICollection<ElementId> ids;
+                try { ids = Railing.Create(d, stairOrRamp.Id, railingType.Id, RailingPlacementPosition.Treads); }
+                catch (Autodesk.Revit.Exceptions.ArgumentException error) { throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, error.Message); }
+                catch (Autodesk.Revit.Exceptions.InvalidOperationException error) { throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, error.Message); }
+                var returned = ids.Select(id => (Id: id, Element: d.GetElement(id))).ToArray();
+                var others = returned.Where(item => item.Element is not Railing).Select(item => item.Element?.UniqueId ?? item.Id.ToString()).ToArray();
+                if (others.Length > 0)
+                    throw new RevitCommandException(RevitCommandCodes.TransactionFailed, "args.host_uid", "Place on Host returned elements that are not railings: " + string.Join(", ", others));
+                created.AddRange(returned.Select(item => item.Element).OfType<Railing>());
+                if (created.Count == 0) throw CommandRulesRailing.OnHostRefused(stairOrRamp.UniqueId, "Revit made no railing");
+            },
+            () => created.All(railing => railing.IsValidObject)
+                ? CommandReadbackRailing.OnHost(stairOrRamp.UniqueId, railingType.UniqueId, created.Select(Observe).ToArray(),
+                    existing.Select(uid => new ExistingRailing(uid, d.GetElement(uid) is Railing { IsValidObject: true } before ? Observe(before) : null)).ToArray())
+                : "a railing placed on the host no longer exists",
+            () => CommandReadbackRailing.OnHostJson(created.Select(Observe).ToArray(), existing),
+            () => created.Select(railing => railing.UniqueId).ToArray(),
             Array.Empty<string>);
     }
 

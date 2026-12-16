@@ -2381,9 +2381,15 @@ function Get-CatalogueArraySteps {
 # (154000,0) from -90 to 0 degrees ending at (155000,0) through (154707.107,-707.107), and a line north to (155000,3000),
 # 150 mm above its level; its replay; then a closed rectangle (150500,500)-(153500,2500) hosted by the floor. Refused by
 # the add-in: the floor type as railing type (type_not_railing) and the curved wall of v1 as host (host_not_floor); by
-# the CLI: a path with a 10 mm gap (args_invalid, not continuous), a path crossing itself (boundary_self_intersecting)
+# the CLI: a path with a 10 mm gap (path_not_continuous, P9-24), a path crossing itself (boundary_self_intersecting)
 # and a segment 1 mm long (curve_too_short). Every expected curve is looked for in the readback within 0.5 mm, so a
-# readback that repeats the request shifted, a straight arc or a lost host cannot pass. ---
+# readback that repeats the request shifted, a straight arc or a lost host cannot pass.
+# P9-24: every railing's side is read back (Revit's Flipped, read along the path as asked: flipped xor the reversal worked
+# out from the curve ends read back, not the reply's path_reversed); a line (150000,-2000)-(154000,-2000) asked flipped;
+# a stair of its own from (158000,0) to (158000,6500) between the low and high levels, whose own railings the destructive
+# group deletes before railing.create_on_host (Revit's Place on Host) places railings on it, each read back on the stair
+# and of the type asked, and Place on Host again is refused host_has_railings. Refused by the add-in: the floor of the
+# group asked on another level (host_level_mismatch) and as a stair host (host_not_stair_or_ramp). ---
 $script:CatalogueRailingX = 150000
 $script:CatalogueRailingToleranceMm = 0.5
 $script:CatalogueRailingDiagonal = 707.10678118654752
@@ -2414,10 +2420,29 @@ function Test-CatalogueRailingCurve($Curve, [hashtable]$Want) {
     return $true
 }
 
+# P9-24 review: whether the path read back runs the other way round from the one asked, from the curve ends read back
+# (not the reply's path_reversed): $true when every expected curve is found running from B to A, $false when every one
+# runs from A to B, else $null (not found, or curves running both ways).
+function Get-CatalogueRailingReversed($Read, [hashtable[]]$Curves) {
+    $t = $script:CatalogueRailingToleranceMm
+    $near = { param($p, $q) (Test-CatalogueNear $p[0] $q[0] $t) -and (Test-CatalogueNear $p[1] $q[1] $t) }
+    $forward = 0; $backward = 0
+    foreach ($want in $Curves) {
+        $match = @($Read | Where-Object { Test-CatalogueRailingCurve $_ $want }) | Select-Object -First 1
+        if ($null -eq $match) { return $null }
+        $s = Get-CataloguePlan $match 'start'
+        if (& $near $s $want.A) { $forward++ } elseif (& $near $s $want.B) { $backward++ } else { return $null }
+    }
+    if ($forward -eq $Curves.Count) { return $false }
+    if ($backward -eq $Curves.Count) { return $true }
+    return $null
+}
+
 # $Curves: @{ Kind; A; B; Mid (arcs) } per expected path curve; each must be found among the curves read back.
 # $Offset: the base offset asked for, or $null when none was sent (Revit's value is then not compared). $HostUid: the floor
-# asked for, or $null: then the railing must have no host.
-function Test-CatalogueRailing($Response, [hashtable[]]$Curves, $Offset, $HostUid, [bool]$Closed) {
+# asked for, or $null: then the railing must have no host. $Flipped: the side asked (P9-24), read back as Revit's Flipped
+# xor path_reversed (Revit giving the path back the other way round puts the railing on the other side of the path asked).
+function Test-CatalogueRailing($Response, [hashtable[]]$Curves, $Offset, $HostUid, [bool]$Closed, [bool]$Flipped) {
     $railing = Get-CataloguePath $Response 'readback.railing'
     $read = Get-CatalogueList $railing 'path'
     $reasons = [Collections.Generic.List[object]]::new()
@@ -2429,6 +2454,11 @@ function Test-CatalogueRailing($Response, [hashtable[]]$Curves, $Offset, $HostUi
     if ($null -ne $HostUid) { $reasons.Add((Test-CatalogueSame 'suelo anfitrión' $HostUid $readHost)) }
     else { $reasons.Add((Test-CatalogueCondition 'sin anfitrión' $null $readHost ($null -eq $readHost))) }
     $reasons.Add((Test-CatalogueSame 'recorrido cerrado' $Closed (Get-CatalogueMember $railing 'closed')))
+    $readFlipped = Get-CatalogueMember $railing 'flipped'
+    $readReversed = Get-CatalogueRailingReversed $read $Curves
+    $known = ($readFlipped -is [bool]) -and ($readReversed -is [bool])
+    $side = if ($known) { $readFlipped -xor $readReversed } else { $null }
+    $reasons.Add((Test-CatalogueCondition 'lado del recorrido (flipped leído según el recorrido pedido)' $Flipped ([ordered]@{ flipped = $readFlipped; recorrido_invertido = $readReversed }) ($known -and $side -eq $Flipped)))
     $reasons.Add((Test-CatalogueCondition 'tramos del recorrido' $Curves.Count $read.Count ($read.Count -eq $Curves.Count)))
     for ($i = 0; $i -lt $Curves.Count; $i++) {
         $want = $Curves[$i]
@@ -2458,6 +2488,69 @@ function Get-CatalogueRailingRectangleCurves {
         @{ Kind = 'line'; A = @(($x + 500), 2500); B = @(($x + 500), 500) })
 }
 
+# P9-24 Place on Host: every railing read back hosted by the stair asked and of the railing type asked, among the created.
+function Test-CatalogueRailingOnHost($Response, $StairUid) {
+    $railings = Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'railings'
+    $created = Get-CatalogueList $Response 'created'
+    $reasons = [Collections.Generic.List[object]]::new()
+    $reasons.Add((Test-CatalogueCondition 'barandas colocadas' 'al menos 1' $railings.Count ($railings.Count -ge 1 -and $created.Count -eq $railings.Count)))
+    $existing = @(Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'existing_railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+    $shared = @($existing | Where-Object { @($created | ForEach-Object { [string]$_ }) -contains $_ })
+    $reasons.Add((Test-CatalogueCondition 'barandas ya existentes (ninguna, y ninguna entre las creadas)' 'ninguna' $existing ($existing.Count -eq 0 -and $shared.Count -eq 0)))
+    foreach ($railing in $railings) {
+        $reasons.Add((Test-CatalogueContains 'baranda entre los elementos creados' (Get-CatalogueMember $railing 'unique_id') $created))
+        $reasons.Add((Test-CatalogueSame 'escalera anfitriona' $StairUid (Get-CatalogueMember $railing 'host_unique_id')))
+        $reasons.Add((Test-CatalogueSame 'tipo de baranda' $picked['railing_type'] (Get-CatalogueMember $railing 'type_unique_id')))
+    }
+    return Join-CatalogueReasons $reasons.ToArray()
+}
+
+# P9-24 review: the railings the barandas stair came with (blocked when it came with none: nothing to delete). Returned as
+# one array: assign it (`$railings = Get-CatalogueStairRailings`), do not wrap the call in @(), which would nest it.
+function Get-CatalogueStairRailings {
+    $null = Created 'h-stair'
+    if (!$picked.ContainsKey('h_stair_railings')) { throw 'falta la lista de barandas de la escalera propia (paso h-stair)' }
+    $railings = @($picked['h_stair_railings'])
+    if (!$railings.Count) { throw (New-CatalogueBlocked 'barandas propias en la escalera de barandas (no hay nada que borrar antes de Colocar en anfitrión)') }
+    return , $railings
+}
+
+# P9-24 review, at the end of the destructive group: the barandas stair's own railings deleted (dry run, then confirmed),
+# Place on Host on the bare stair, then again on the stair that now has railings (host_has_railings).
+function Get-CatalogueStairRailingSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'm-stair-railings-dry'; Es = 'Borrar en simulacro las barandas que trajo la escalera de barandas'; Command = 'element.delete'; Expect = @{ Status = 'succeeded' }
+        Build = { $railings = Get-CatalogueStairRailings; [ordered]@{ element_uids = @($railings); dry_run = $true } }
+        Check = {
+            param($r)
+            $delete = Get-CataloguePath $r 'readback.delete'
+            $reason = Join-CatalogueReasons @(
+                (Test-CatalogueSame 'simulacro' $true (Get-CatalogueMember $delete 'dry_run')),
+                (Test-CatalogueCondition 'deleted vacío en simulacro' 0 (Get-CatalogueList $r 'deleted').Count ((Get-CatalogueList $r 'deleted').Count -eq 0)))
+            if ($null -eq $reason) { $picked['h_stair_railing_dependents'] = @(Get-CatalogueList $delete 'dependents' | ForEach-Object { $_ } | ForEach-Object { [string]$_ }) }
+            $reason
+        } })
+    $steps.Add(@{ Key = 'm-stair-railings-delete'; Es = 'Borrar las barandas que trajo la escalera, confirmando los dependientes del simulacro'; Command = 'element.delete'; Expect = @{ Status = 'succeeded' }
+        Build = {
+            $railings = Get-CatalogueStairRailings
+            if (!$picked.ContainsKey('h_stair_railing_dependents')) { throw 'falta el simulacro del borrado de las barandas de la escalera' }
+            [ordered]@{ element_uids = @($railings); confirm_dependents = @($picked['h_stair_railing_dependents']) }
+        }
+        Check = {
+            param($r)
+            $deleted = Get-CatalogueList $r 'deleted'
+            $railings = Get-CatalogueStairRailings
+            Join-CatalogueReasons @(foreach ($railing in $railings) { Test-CatalogueContains 'deleted incluye la baranda de la escalera' $railing $deleted })
+        } })
+    $steps.Add(@{ Key = 'm-on-stair'; Es = 'Barandas colocadas sobre la escalera sin barandas (Colocar en anfitrión), del tipo de baranda elegido'; Command = 'railing.create_on_host'; Expect = @{ Status = 'succeeded' }
+        Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
+        Check = { param($r) Test-CatalogueRailingOnHost $r (Created 'h-stair') } })
+    $steps.Add(@{ Key = 'm-on-stair-again'; Es = 'Colocar barandas otra vez en la misma escalera, que ya las tiene: debe rechazarse sin crear nada'; Command = 'railing.create_on_host'; Expect = @{ Status = 'failed'; Code = 'host_has_railings' }
+        Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.host_uid' '*already has*railing*' } })
+    return , $steps.ToArray()
+}
+
 function Get-CatalogueRailingSteps {
     $steps = [Collections.Generic.List[hashtable]]::new()
     $steps.Add(@{ Key = 'h-types'; Es = 'Consultar tipos de baranda (query.family_symbols railing)'; Command = 'query.family_symbols'; Expect = @{ Status = 'succeeded' }
@@ -2476,7 +2569,7 @@ function Get-CatalogueRailingSteps {
     }
     $steps.Add(@{ Key = 'h-open'; Es = 'Baranda abierta: recta al sur del suelo, cuarto de arco y recta al norte, 150 mm sobre el nivel'; Command = 'railing.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
         Build = $open
-        Check = { param($r) Test-CatalogueRailing $r (Get-CatalogueRailingOpenCurves) 150 $null $false } })
+        Check = { param($r) Test-CatalogueRailing $r (Get-CatalogueRailingOpenCurves) 150 $null $false $false } })
     $steps.Add(@{ Key = 'h-open-retry'; Es = 'Repetir la baranda con el mismo identificador (no debe hacer otra)'; Command = 'railing.create'; ReuseOf = 'h-open'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
         Build = $open; Check = { param($r) Test-CatalogueSame 'misma baranda que la primera vez' (Created 'h-open') (Get-CatalogueFirstCreated $r) } })
     $steps.Add(@{ Key = 'h-hosted'; Es = 'Baranda cerrada (rectángulo de 3000 x 2000) sobre el suelo propio, alojada en él'; Command = 'railing.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
@@ -2489,14 +2582,36 @@ function Get-CatalogueRailingSteps {
                     (New-CatalogueRailingLine @(($x + 3500), 2500) @(($x + 500), 2500)),
                     (New-CatalogueRailingLine @(($x + 500), 2500) @(($x + 500), 500))); host_floor_uid = (Created 'h-floor') }
         }
-        Check = { param($r) Test-CatalogueRailing $r (Get-CatalogueRailingRectangleCurves) $null (Created 'h-floor') $true } })
+        Check = { param($r) Test-CatalogueRailing $r (Get-CatalogueRailingRectangleCurves) $null (Created 'h-floor') $true $false } })
+    $steps.Add(@{ Key = 'h-flipped'; Es = 'Baranda recta al sur del suelo, girada al otro lado del recorrido (flipped)'; Command = 'railing.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'railing_type'; $x = $script:CatalogueRailingX; [ordered]@{ level = $picked['level']; type = $picked['railing_type']; path = @((New-CatalogueRailingLine @($x, -2000) @(($x + 4000), -2000))); flipped = $true } }
+        Check = { param($r) Test-CatalogueRailing $r @(@{ Kind = 'line'; A = @($script:CatalogueRailingX, -2000); B = @(($script:CatalogueRailingX + 4000), -2000) }) $null $null $false $true } })
+    $steps.Add(@{ Key = 'h-stair'; Es = 'Escalera propia de un tramo (ancho 1000 mm) del nivel base al superior, para colocarle barandas'; Command = 'stair.create'; Expect = @{ Status = 'succeeded' }
+        Build = { Need 'level_low', 'level_high'; $x = $script:CatalogueRailingX; [ordered]@{ base_level = $picked['level_low']; top_level = $picked['level_high']; run = [ordered]@{ start = @(($x + 8000), 0); end = @(($x + 8000), 6500) }; width_mm = 1000 } }
+        Check = {
+            param($r)
+            # The railings Revit made with the stair: the destructive group deletes them before Place on Host (P9-24 review).
+            $picked['h_stair_railings'] = @(Get-CatalogueList (Get-CataloguePath $r 'readback.stairs') 'railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+            Test-CatalogueContains 'escalera entre los elementos creados' (Get-CataloguePath $r 'readback.stairs.unique_id') (Get-CatalogueList $r 'created')
+        } })
     $steps.Add(@{ Key = 'h-type-floor'; Es = 'Baranda con un tipo de suelo como tipo: debe rechazarse sin crear nada'; Command = 'railing.create'; Expect = @{ Status = 'failed'; Code = 'type_not_railing' }
         Build = { Need 'level', 'floor_type'; $x = $script:CatalogueRailingX; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; path = @((New-CatalogueRailingLine @($x, -3000) @(($x + 4000), -3000))) } }
         Check = { param($r) Test-CatalogueRefusal $r 'args.type' '*not a railing type*' } })
     $steps.Add(@{ Key = 'h-host-wall'; Es = 'Baranda alojada en un muro (el muro curvo de v1): no es un suelo; debe rechazarse sin crear nada'; Command = 'railing.create'; Expect = @{ Status = 'failed'; Code = 'host_not_floor' }
         Build = { Need 'level', 'railing_type'; $x = $script:CatalogueRailingX; [ordered]@{ level = $picked['level']; type = $picked['railing_type']; path = @((New-CatalogueRailingLine @($x, -3000) @(($x + 4000), -3000))); host_floor_uid = (Created 'wall-arc') } }
         Check = { param($r) Test-CatalogueRefusal $r 'args.host_floor_uid' '*not a floor*' } })
-    $steps.Add(@{ Key = 'h-gap'; Es = 'Pedido inválido: recorrido con un salto de 10 mm (no continuo); debe rechazarse sin tocar Revit'; Command = 'railing.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+    $steps.Add(@{ Key = 'h-host-level'; Es = 'Baranda en otro nivel alojada en el suelo propio: el suelo no está en ese nivel; debe rechazarse sin crear nada'; Command = 'railing.create'; Expect = @{ Status = 'failed'; Code = 'host_level_mismatch' }
+        Build = {
+            Need 'level', 'level_low', 'level_high', 'railing_type'
+            $x = $script:CatalogueRailingX
+            $other = @(@($picked['level_low'], $picked['level_high']) | Where-Object { [string]$_ -ne [string]$picked['level'] })[0]
+            [ordered]@{ level = $other; type = $picked['railing_type']; path = @((New-CatalogueRailingLine @(($x + 500), 1000) @(($x + 3500), 1000))); host_floor_uid = (Created 'h-floor') }
+        }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.host_floor_uid' '*not on the railing*level*' } })
+    $steps.Add(@{ Key = 'h-on-floor'; Es = 'Barandas sobre el suelo propio con Colocar en anfitrión: no es escalera ni rampa; debe rechazarse sin crear nada'; Command = 'railing.create_on_host'; Expect = @{ Status = 'failed'; Code = 'host_not_stair_or_ramp' }
+        Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-floor'); type = $picked['railing_type'] } }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.host_uid' '*not a stair or ramp*' } })
+    $steps.Add(@{ Key = 'h-gap'; Es = 'Pedido inválido: recorrido con un salto de 10 mm (no continuo); debe rechazarse sin tocar Revit'; Command = 'railing.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'path_not_continuous' }
         Build = { $x = $script:CatalogueRailingX; [ordered]@{ level = 'Level 1'; type = 'Railing: 1100mm'; path = @((New-CatalogueRailingLine @($x, -4000) @(($x + 4000), -4000)), (New-CatalogueRailingLine @(($x + 4010), -4000) @(($x + 4010), -2000))) } }
         Check = { param($r) Test-CatalogueRefusal $r 'args.path[1]' '*not continuous*' } })
     $steps.Add(@{ Key = 'h-crossed'; Es = 'Pedido inválido: recorrido que se cruza a sí mismo; debe rechazarse sin tocar Revit'; Command = 'railing.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'boundary_self_intersecting' }
@@ -2917,6 +3032,8 @@ function Get-CatalogueModifySteps {
     $steps.Add(@{ Key = 'm-inspect-deleted'; Es = 'Inspeccionar el muro borrado (debe responder reference_not_found)'; Command = 'query.inspect'; Expect = @{ Status = 'failed'; Code = 'reference_not_found' }
         Build = { Need 'wall-south'; [ordered]@{ unique_id = $picked['wall-south'] } }
         Check = { param($r) $null } })
+    # P9-24 review: Place on Host on the barandas stair once its own railings are deleted (destructive, so here at the end).
+    foreach ($step in (Get-CatalogueStairRailingSteps)) { $steps.Add($step) }
     return , $steps.ToArray()
 }
 
@@ -2945,10 +3062,10 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'llamadas'; Es = 'Vistas de diseño y llamadas (P9-18): vista de diseño, llamada de planta y de corte con su recorte; nombre repetido, llamada de vista 3D y rectángulo plano rechazados'; Steps = (Get-CatalogueCalloutSteps) })
         $groups.Add(@{ Key = 'bordes'; Es = 'Bordes de losa (P9-19): arista por índice con desfase vertical y dos aristas elegidas por sus extremos con desfase horizontal; diagonal, muro, tipo de suelo y arista repetida rechazados'; Steps = (Get-CatalogueSlabEdgeSteps) })
         $groups.Add(@{ Key = 'matrices'; Es = 'Matrices (P9-21): lineal y radial de un muro propio, su repetición y una lineal agrupada; muro ya agrupado, puerta sin su muro, un solo miembro y ángulo cero rechazados'; Steps = (Get-CatalogueArraySteps) })
-        $groups.Add(@{ Key = 'barandas'; Es = 'Barandas por recorrido (P9-20): abierta con arco y desfase, su repetición y cerrada alojada en un suelo propio; tipo de suelo, muro como anfitrión, salto, cruce y tramo corto rechazados'; Steps = (Get-CatalogueRailingSteps) })
+        $groups.Add(@{ Key = 'barandas'; Es = 'Barandas por recorrido (P9-20, P9-24): abierta con arco y desfase, su repetición, cerrada alojada en un suelo propio y girada; una escalera propia (sus barandas se reemplazan en modificar); tipo de suelo, muro como anfitrión, suelo de otro nivel, suelo como escalera, salto, cruce y tramo corto rechazados'; Steps = (Get-CatalogueRailingSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
-        $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final)'; Steps = (Get-CatalogueModifySteps) })
+        $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final); barandas de la escalera propia borradas y Colocar en anfitrión (P9-24)'; Steps = (Get-CatalogueModifySteps) })
     }
     return , $groups.ToArray()
 }

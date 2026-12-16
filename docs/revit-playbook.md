@@ -118,14 +118,22 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   compiled only, not yet run in Revit) is Railing: Sketch Path. Take the type from `query.family_symbols {category:
   railing}`. `path` is 1 to 100 segments in plan, each `{kind: line, start, end}` or an arc (`start, end, through` or
   `center, radius_mm, start_angle_deg, end_angle_deg`), each starting where the previous one ends (within 0.5 mm); it is
-  closed when the last one ends where the first starts. Refused before Revit: a gap (`args_invalid`, "not
-  continuous"), a crossing or fold-back (`boundary_self_intersecting`), a segment under 1.2 mm (`curve_too_short`).
+  closed when the last one ends where the first starts. Refused before Revit: a gap (`path_not_continuous` since
+  P9-24, "not continuous"), a crossing or fold-back (`boundary_self_intersecting`), a segment under 1.2 mm (`curve_too_short`).
   A balcony or stair-well guard on a slab is the closed or open outline plus `host_floor_uid`; a host that is not a
-  floor is `host_not_floor`, a floor or wall type as type is `type_not_railing`. The reply's `railing.path` is the
+  floor is `host_not_floor`, a floor on another level than `level` is `host_level_mismatch` (P9-24: send the floor's own
+  level), a floor or wall type as type is `type_not_railing`. The reply's `railing.path` is the
   path as Revit gives it back (it may start elsewhere or run the other way); every curve is checked within 0.5 mm, arcs
   also at their midpoint and quarter points. Leave `base_offset_mm` out to keep Revit's value (it is written only when
   it differs, so a hosted railing whose offset Revit locks is not refused for nothing); a railing Revit hosts without
-  being asked is a mismatch and nothing is kept.
+  being asked is a mismatch and nothing is kept. `flipped: true` (P9-24) puts the railing on the other side of the
+  path as you drew it; the reply reports Revit's `flipped` and `path_reversed` (side = flipped xor path_reversed), and
+  the add-in flips the railing itself when Revit gives the path back the other way round.
+  Railings on a stair or ramp: `railing.create_on_host {host_uid, type}` (P9-24, Place on Host, always on the treads;
+  compiled only) places railings on every side Revit chooses; a host that is not a stair or ramp is
+  `host_not_stair_or_ramp`, a host that already has railings (a stair usually comes with its own from `stair.create`)
+  is `host_has_railings`: delete those first (`element.delete`, dry run then confirmed), then place; any other Revit
+  refusal is `railing_host_refused`. The reply lists the new railings and the ones the host already had.
   Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked

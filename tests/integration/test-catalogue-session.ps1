@@ -907,7 +907,10 @@ foreach ($case in @(
 }
 
 # --- P9-20: railings (barandas, after matrices) along sketched paths, one hosted by a floor of their own ---
-$p920Outcomes = [ordered]@{ 'h-types' = 'ok'; 'h-floor' = 'ok'; 'h-open' = 'ok'; 'h-open-retry' = 'ok'; 'h-hosted' = 'ok'; 'h-type-floor' = 'type_not_railing'; 'h-host-wall' = 'host_not_floor'; 'h-gap' = 'args_invalid'; 'h-crossed' = 'boundary_self_intersecting'; 'h-short' = 'curve_too_short' }
+# P9-24: a flipped railing, a stair of the group, a host floor on another level (host_level_mismatch), a floor as stair host
+# (host_not_stair_or_ramp) and the gap refused path_not_continuous. Place on Host on that stair runs in modificar (below):
+# the railings Revit made with the stair are deleted first, since a host that has railings is refused host_has_railings.
+$p920Outcomes = [ordered]@{ 'h-types' = 'ok'; 'h-floor' = 'ok'; 'h-open' = 'ok'; 'h-open-retry' = 'ok'; 'h-hosted' = 'ok'; 'h-flipped' = 'ok'; 'h-stair' = 'ok'; 'h-type-floor' = 'type_not_railing'; 'h-host-wall' = 'host_not_floor'; 'h-host-level' = 'host_level_mismatch'; 'h-on-floor' = 'host_not_stair_or_ramp'; 'h-gap' = 'path_not_continuous'; 'h-crossed' = 'boundary_self_intersecting'; 'h-short' = 'curve_too_short' }
 $p920Order = (@($full.steps | Where-Object { $_.group -eq 'barandas' } | ForEach-Object { $_.key }) -join ',')
 Assert ($p920Order -eq (@($p920Outcomes.Keys) -join ',')) "P9-20: group barandas steps in order: got '$p920Order'"
 foreach ($entry in $p920Outcomes.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-20 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
@@ -918,14 +921,36 @@ $p920Hosted = @(Get-RequestValue $full 'h-hosted' 'args.path')
 Assert ($p920Open.Count -eq 3 -and [string]$p920Open[1].kind -eq 'arc' -and [double]$p920Open[1].radius_mm -eq 1000 -and [double](Get-RequestValue $full 'h-open' 'args.base_offset_mm') -eq 150 -and $null -eq (Get-RequestValue $full 'h-open' 'args.host_floor_uid')) 'P9-20: an open railing of a line, an arc and a line, 150 mm up, unhosted'
 Assert ($p920Hosted.Count -eq 4 -and [string](Get-RequestValue $full 'h-hosted' 'args.host_floor_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'h-floor' 'response')) -and [double]$p920Hosted[3].end[0] -eq [double]$p920Hosted[0].start[0] -and [double]$p920Hosted[3].end[1] -eq [double]$p920Hosted[0].start[1]) 'P9-20: a closed railing hosted by the floor of the group'
 Assert ([string](Get-RequestValue $full 'h-open' 'args.type') -eq [string]$full.picked['railing_type'] -and [string](Get-RequestValue $full 'h-type-floor' 'args.type') -eq [string]$full.picked['floor_type'] -and [string](Get-RequestValue $full 'h-host-wall' 'args.host_floor_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'wall-arc' 'response'))) 'P9-20: the railings ask the listed railing type, the refusals the floor type and the curved wall'
+# P9-24: the flipped railing, the stair and Place on Host on it, the floor on another level and the floor as stair host.
+$p924Floor = [string](Get-CatalogueFirstCreated (Get-StepField $full 'h-floor' 'response'))
+$p924Stair = [string](Get-CatalogueFirstCreated (Get-StepField $full 'h-stair' 'response'))
+Assert ((Get-RequestValue $full 'h-flipped' 'args.flipped') -eq $true -and @(Get-RequestValue $full 'h-flipped' 'args.path').Count -eq 1 -and $null -eq (Get-RequestValue $full 'h-open' 'args.flipped') -and [string](Get-RequestValue $full 'h-flipped' 'args.type') -eq [string]$full.picked['railing_type']) 'P9-24: one railing asks flipped true, the others leave it out'
+Assert ([string](Get-RequestValue $full 'h-stair' 'args.base_level') -eq [string]$full.picked['level_low'] -and [string](Get-RequestValue $full 'm-on-stair' 'args.host_uid') -eq $p924Stair -and $p924Stair -ne '' -and [string](Get-RequestValue $full 'm-on-stair' 'args.type') -eq [string]$full.picked['railing_type']) 'P9-24: Place on Host asks the stair of the group and the listed railing type'
+# P9-24 review: at the end of modificar, the stair's own railings deleted (dry run, then confirmed), Place on Host on the
+# bare stair, then again on the stair that now has railings (host_has_railings).
+$p924Modify = [ordered]@{ 'm-stair-railings-dry' = 'ok'; 'm-stair-railings-delete' = 'ok'; 'm-on-stair' = 'ok'; 'm-on-stair-again' = 'host_has_railings' }
+$p924Tail = (@($full.steps | Where-Object { $_.group -eq 'modificar' } | Select-Object -Last 4 | ForEach-Object { $_.key }) -join ',')
+Assert ($p924Tail -eq (@($p924Modify.Keys) -join ',')) "P9-24: modificar ends with the stair railings deleted and Place on Host: got '$p924Tail'"
+foreach ($entry in $p924Modify.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-24 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+$p924StairRailings = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $full 'h-stair' 'response') 'readback.stairs') 'railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+$p924Deleted = @(Get-CatalogueList (Get-StepField $full 'm-stair-railings-delete' 'response') 'deleted' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+$p924Placed = @(Get-CatalogueList (Get-StepField $full 'm-on-stair' 'response') 'created' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+$p924Existing = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $full 'm-on-stair' 'response') 'readback') 'existing_railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+Assert ($p924StairRailings.Count -ge 1 -and (@(Get-RequestValue $full 'm-stair-railings-delete' 'args.element_uids') -join ',') -eq ($p924StairRailings -join ',') -and @($p924StairRailings | Where-Object { $_ -notin $p924Deleted }).Count -eq 0) 'P9-24: the railings stair.create made are deleted before Place on Host'
+Assert ($p924Placed.Count -ge 1 -and $p924Existing.Count -eq 0 -and @($p924Placed | Where-Object { $_ -in $p924Existing }).Count -eq 0 -and [string](Get-RequestValue $full 'm-on-stair-again' 'args.host_uid') -eq $p924Stair) 'P9-24: Place on Host on the bare stair, created and existing railings disjoint, then again on the same stair'
+Assert ([string](Get-RequestValue $full 'h-host-level' 'args.host_floor_uid') -eq $p924Floor -and [string](Get-RequestValue $full 'h-host-level' 'args.level') -ne [string]$full.picked['level'] -and [string](Get-RequestValue $full 'h-on-floor' 'args.host_uid') -eq $p924Floor) 'P9-24: the floor of the group asked on another level, and as a stair host'
 # One wrong effect per check.
 foreach ($case in @(
-        @{ Fault = 'RailingPathOff'; Steps = 'h-open,h-open-retry,h-hosted'; First = 'h-open'; Reason = '*tramo 1 (mm, 0.5)*' },
+        @{ Fault = 'RailingPathOff'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped'; First = 'h-open'; Reason = '*tramo 1 (mm, 0.5)*' },
         @{ Fault = 'RailingOffsetIgnored'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*desfase de la base (mm): se pidió 150.0, se observó 0*' },
-        @{ Fault = 'RailingTypeOff'; Steps = 'h-open,h-open-retry,h-hosted'; First = 'h-hosted'; Reason = '*tipo de baranda*' },
+        @{ Fault = 'RailingTypeOff'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped,m-on-stair'; First = 'h-hosted'; Reason = '*tipo de baranda*' },
         @{ Fault = 'RailingHostOff'; Steps = 'h-hosted'; First = 'h-hosted'; Reason = '*suelo anfitrión*' },
-        @{ Fault = 'RailingHostUnrequested'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*sin anfitrión*' },
-        @{ Fault = 'RailingUnchecked'; Steps = 'h-type-floor,h-host-wall'; First = 'h-host-wall'; Reason = '*succeeded*' })) {
+        @{ Fault = 'RailingFlipIgnored'; Steps = 'h-flipped'; First = 'h-flipped'; Reason = '*lado del recorrido*' },
+        @{ Fault = 'RailingHostUnrequested'; Steps = 'h-open,h-open-retry,h-flipped'; First = 'h-open'; Reason = '*sin anfitrión*' },
+        @{ Fault = 'RailingOnHostOff'; Steps = 'm-on-stair'; First = 'm-on-stair'; Reason = '*escalera anfitriona*' },
+        @{ Fault = 'RailingOnHostOverlap'; Steps = 'm-on-stair'; First = 'm-on-stair'; Reason = '*ya existentes*' },
+        @{ Fault = 'RailingPathReversedUnflipped'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped'; First = 'h-hosted'; Reason = '*lado del recorrido*' },
+        @{ Fault = 'RailingUnchecked'; Steps = 'h-type-floor,h-host-wall,h-host-level,h-on-floor,m-on-stair-again'; First = 'h-host-wall'; Reason = '*succeeded*' })) {
     $p920Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
     $p920Failed = (@($p920Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
     Assert ($p920Failed -eq $case.Steps -and [string](Get-StepField $p920Off $case.First 'reason') -like $case.Reason) "P9-20 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p920Off)"
@@ -933,9 +958,13 @@ foreach ($case in @(
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
+# P9-24 review: Revit giving every path back reversed (and reporting path_reversed false): the side is worked out from the
+# curve ends read back, so a railing Revit flipped to keep the side passes.
+$p924Reversed = (Invoke-FakeSequence @{ RailingPathReversed = $true } -All).Result
+Assert ($p924Reversed.all_passed -and $p924Reversed.overall.failed -eq 0) "P9-24: a path given back reversed with the side kept fails nothing: $(Get-FailedSteps $p924Reversed)"
 # No railing type in the template: the steps that need one are blocked, not failed; the floor type refusal still runs.
 $p920None = (Invoke-FakeSequence @{ NoRailingTypes = $true } -All).Result
-Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-host-wall') "P9-20: a template without a railing type blocks five steps: $(Get-FailedSteps $p920None)"
+Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-flipped,h-host-wall,h-host-level,h-on-floor,m-on-stair,m-on-stair-again') "P9-20: a template without a railing type blocks ten steps: $(Get-FailedSteps $p920None)"
 
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then

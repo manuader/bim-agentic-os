@@ -17,4 +17,4 @@ Generated from [revit-parity-census.json](revit-parity-census.json) by `dotnet r
 | collaboration | 0 | 0 | 0 | 0 | 0 | 0 | 3 | 0 | 3 |
 | all | 0 | 57 | 4 | 0 | 10 | 0 | 43 | 0 | 114 |
 
-Entries: 114. Catalogue commands referenced: 77 of 77.
+Entries: 114. Catalogue commands referenced: 78 of 78.
