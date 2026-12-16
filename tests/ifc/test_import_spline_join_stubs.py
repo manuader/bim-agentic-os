@@ -1,20 +1,23 @@
 """P8-25: follow-ups of P8-24 on the angle of a join that a piece of no length, or a tiny stub, sits in.
 
-The crossing allowance near a join whose ends are a gap apart is the gap plus 0.01 % of the size of the outline, over the
-sine of the angle between the pieces there, never more than 0.25 % of that size (P8-22, P8-24). The angle is read from
-the real neighbours of the join: straight segments are passed while they stay within the gap plus 0.01 % of the size
-of it (where the pieces are anyway), so a piece of no length or a straight stub that short, left between the pieces,
-does not set it, and a vertex on the join itself is never taken as a direction (atan2(0, 0)); the flattened segment of
-a spline next to the join still sets it (P8-24). Pinned on the 10.39 m outline of P8-24 whose point-trimmed spline makes a 10 mm loop
-25.4 mm before its end, the line folding back at 2 degrees from 1e-3 m below or past that end, which passes under the
-0.25 % cap (26 mm):
+The crossing allowance near a join whose ends are a gap apart is the gap plus 0.01 % of the size of the outline, over
+the sine of the angle between the pieces there, never more than 0.25 % of that size (P8-22, P8-24). The angle is read
+from the real neighbours of the join: straight segments are passed while they stay within the gap plus 0.01 % of the
+size of it (where the pieces are anyway), so a piece of no length or a straight stub that short, left between the
+pieces, does not set it, and a vertex on the join itself is never taken as a direction (atan2(0, 0)); the flattened
+segment of a spline next to the join still sets it (P8-24). Pinned on the 10.39 m outline of P8-24 whose point-trimmed
+spline makes a 10 mm loop 25.4 mm before its end, the line folding back at 2 degrees from 1e-3 m below or past that
+end, which passes under the 0.25 % cap (26 mm):
 - the same outline drawn from the line, the spline last, closed by a polyline of no length on the start of the line,
   1e-3 m off the end of the spline: the closing join reads the 2 degree fold, not the 1e-3 m step across the gap (square
-  to the spline below it, along it past it, which gave 2 mm and the cap), so it is bounded as without that piece (the
-  loop was refused below the end);
+  to the spline below its end, straight on from it past it, both read as a right angle, 2 mm, so the loop was refused),
+  and it is bounded as without that piece;
 - the outline of P8-24 closed by a polyline of no length 1e-3 m below its start (the start of the spline), or by a
-  stub from there exactly onto its start: the closing segment would have no length, a vertex on the start, and the
-  read failed (division by zero, the direction out of the start atan2(0, 0)); it is bounded as without it;
+  stub from there exactly onto its start: the line ends on the start, so the last vertex is on the first. Given to
+  `_crossings` exactly so, the closing segment had no length and the read failed (division by zero, the direction out
+  of the start atan2(0, 0)); read from IFC, the start of the trimmed spline is evaluated a hair off the trim point, so
+  the closing segment was about 1e-13 m long and its direction arbitrary. Either way the vertex on the start goes and it
+  is bounded as without that piece;
 - a stub from 0.5 mm below the end of the spline down to the line, which starts 1e-3 m below it: the stub stays within
   the gap plus 0.01 % of the size (1.5 mm) of the join, so the join reads the 2 degree fold, not the stub square to the
   spline (1.5 mm, the loop was refused), and it is bounded. A stub down to 3.5 mm below the end leaves that reach and
@@ -34,7 +37,7 @@ from test_import_clipped_openings import OUTSIDE
 from test_import_spline_arches import spline
 from test_import_spline_join_angles import BOTTOM, CROSSING_TOLERANCE, END_TOLERANCE, GAP, JOIN, OFFSETS, folded, size
 from test_import_spline_joins import LOOPED, START, STRAIGHT, crossings
-from test_import_spline_trims import SplineTrims, at, between, part, trimmed
+from test_import_spline_trims import SplineTrims, at, between, expanded, homogeneous, part, trimmed
 from test_import_thirdparty import Annotated
 
 FOLD = 2  # degrees: the line folds back along the spline, so the join gets the 0.25 % cap
@@ -107,6 +110,33 @@ class SplineJoinStubs(Annotated):
         for scale in (1, 1000):
             with mock.patch.object(math, 'atan2', watched):
                 self.assertBounded('IFC4', scale, self.cases())
+        self.assertEqual([], directions, 'a direction out of a vertex was taken towards a vertex on it (atan2(0, 0))')
+
+    def test_a_closing_piece_exactly_onto_the_start_leaves_no_segment_of_no_length(self):
+        """Read from IFC, the start of the trimmed spline is evaluated, a hair (about 1e-13 m) off the trim point where
+        the line ends; given to `_crossings` directly, as the importer's own chain, the line ends exactly on it."""
+        directions, real = [], math.atan2
+
+        def watched(y, x):
+            if y == 0 and x == 0:
+                directions.append((y, x))
+            return real(y, x)
+
+        failures = []
+        for said, form in FORMS.items():
+            piece = self.ifc._spline_part((form[1], expanded(form), homogeneous(form)), START, 3)
+            start = self.ifc._flat(piece[2])[0]
+            quiet = (start[0], start[1] - GAP, 0.0)
+            for where, offset in OFFSETS.items():
+                line = [(x, y, 0.0) for x, y in folded(FOLD, offset)[:-1]] + [(*start, 0.0)]
+                for last, closing in (('a polyline of no length below the start', [quiet, quiet]), ('a stub from below the start onto it', [quiet, (*start, 0.0)])):
+                    chain = [('spline', piece), ('line', line), ('line', closing)]
+                    try:
+                        with mock.patch.object(math, 'atan2', watched):
+                            self.ifc._crossings(chain, lambda count=1: None)
+                    except Exception as error:  # noqa: BLE001 - every case is reported
+                        failures.append((said, where, last, type(error).__name__, str(error)))
+        self.assertEqual([], failures)
         self.assertEqual([], directions, 'a direction out of a vertex was taken towards a vertex on it (atan2(0, 0))')
 
     def test_a_stub_past_the_reach_of_its_join_sets_its_angle(self):
