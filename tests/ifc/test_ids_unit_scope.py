@@ -6,7 +6,8 @@ unit), refuses it with the reason; the derived measures that may hold that dimen
 where the project is otherwise in plain SI units. Which measures are free of mass, time or temperature comes from one dimension
 table, checked against the measure types of the schemas. A value with a kilogram of its own is compared in a project in pounds.
 Degrees Celsius refuse an absolute temperature in the same as-stored rule, unless they only appear inside a derived unit beside
-the kelvin, and refuse numbers of any dimension. Unitless REAL attributes (the Scale and the factors of a map conversion) and
+the kelvin, and refuse numbers of any dimension unless, again, they only appear inside a derived unit beside the kelvin
+(P10-136). Unitless REAL attributes (the Scale and the factors of a map conversion) and
 ratio measures carry no unit and are compared in any project. A refused measure says that the project gives it no SI base unit."""
 import json
 import unittest
@@ -270,9 +271,9 @@ OTHER_BASE_UNITS = {
     'pound': lambda a: base_units.replace(a, 'MASSUNIT', base_units.pound(a)),
     'millikelvin': CHANGES['millikelvin'][0],
     'kilosecond': CHANGES['kilosecond'][0],
-    # Degrees Celsius, of the project or inside a derived unit beside the kelvin, refuse numbers of any dimension too (P10-135).
+    # Degrees Celsius of the project refuse numbers of any dimension too (P10-135); inside a derived unit beside the kelvin they
+    # leave them compared (P10-136, test_ids_unit_followups3).
     'degrees Celsius': lambda a: base_units.replace(a, TEMPERATURE_UNIT, a.unit(TEMPERATURE_UNIT, 'DEGREE_CELSIUS')),
-    'Celsius inside a derived unit': lambda a: a.assign(base_units.celsius_transmittance(a)),
 }
 
 
@@ -452,9 +453,11 @@ class SharedAsStoredRule(unittest.TestCase):
                 self.assertFalse(self.rule(('KELVIN', 'MILLI'))(kind))
                 self.assertFalse(self.rule(('KELVIN', None), time=('SECOND', 'KILO'))(kind))
                 self.assertFalse(self.rule(('KELVIN', None), mass=('GRAM', None))(kind))
-                # Degrees Celsius, of the project or inside a derived unit beside the kelvin (P10-135).
+                # Degrees Celsius of the project (P10-135), or inside a derived unit with no kelvin; beside the kelvin they
+                # measure differences, as kelvin do (P10-136).
                 self.assertFalse(self.rule(('DEGREE_CELSIUS', None))(kind))
-                self.assertFalse(self.rule(('KELVIN', None), extra=[self.celsius_inside()])(kind))
+                self.assertFalse(self.rule(extra=[self.celsius_inside()])(kind))
+                self.assertTrue(self.rule(('KELVIN', None), extra=[self.celsius_inside()])(kind))
 
     def test_the_measures_listed_free_of_time_and_temperature_are_measures(self):
         for name in ('_MASS_FREE', '_TIME_FREE', '_TEMPERATURE_FREE'):

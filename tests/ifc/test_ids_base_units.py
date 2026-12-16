@@ -4,8 +4,8 @@ IfcOpenShell.
 A project in millimetres or feet, with angles in degrees, as Revit exports them, may still give mass, time and temperature their
 SI base units: the kilogram, the second and the kelvin. Those values are then SI as stored and compared, in properties, quantities
 and plain-number attributes alike. A pound, a gram, an hour or a millisecond is converted through its prefix or conversion factor,
-as a foot is (P10-135); degrees Celsius, a gram inside a derived unit or no unit of that type at all still refuse them with
-IFC_UNSUPPORTED_UNIT. Lengths of a coordinate operation in such a project are in the MapUnit of its target CRS."""
+as a foot is (P10-135); degrees Celsius or no unit of that type at all still refuse them with IFC_UNSUPPORTED_UNIT, while a
+gram inside a derived unit leaves the kilogram of the project (P10-136). Lengths of a coordinate operation in such a project are in the MapUnit of its target CRS."""
 import unittest
 
 import test_ids_attribute_measures as measures
@@ -82,8 +82,8 @@ CHANGES = {
     'no temperature unit': (lambda a: replace(a, 'THERMODYNAMICTEMPERATUREUNIT', None), {'temperature'}, {}),
     'degrees Celsius': (lambda a: replace(a, 'THERMODYNAMICTEMPERATUREUNIT', a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS')), {'temperature'}, {}),
     'kelvin and degrees Celsius': (lambda a: a.assign(a.unit('THERMODYNAMICTEMPERATUREUNIT', 'DEGREE_CELSIUS')), {'temperature'}, {}),
-    # As in a project in plain SI units: a gram anywhere refuses the measures that may hold mass.
-    'density in grams': (lambda a: a.assign(gram_density(a)), {'mass'}, {}),
+    # A gram inside a derived unit refuses the measures that may hold mass, but the mass itself is in the project's kilogram (P10-136).
+    'density in grams': (lambda a: a.assign(gram_density(a)), set(), {}),
     # Degrees Celsius inside a derived unit measure a difference; the project's temperature unit is still the kelvin (P10-135).
     'Celsius inside a derived unit': (lambda a: a.assign(celsius_transmittance(a)), set(), {}),
 }
@@ -152,9 +152,9 @@ class BaseUnits(conversions.Case):
                 self.assertUnitRefused(model, 'pressure', '50')
 
     def test_another_unit_is_converted_or_refuses_its_measure(self):
-        """A pound, a gram, an hour or a millisecond is converted (P10-135); degrees Celsius refuse a temperature, a gram inside
-        a derived unit a mass, and no unit of that type its measure in a project not otherwise in SI base units; degrees Celsius
-        inside a derived unit leave the kelvin of the project alone. The other two stay compared."""
+        """A pound, a gram, an hour or a millisecond is converted (P10-135); degrees Celsius refuse a temperature, and no unit
+        of that type its measure in a project not otherwise in SI base units; degrees Celsius or a gram inside a derived unit
+        leave the kelvin or the kilogram of the project alone (P10-135, P10-136). The other two stay compared."""
         for schema in SCHEMAS:
             for label, (milli, project) in PROJECTS.items():
                 for change, (how, refused, scaled) in CHANGES.items():
@@ -169,8 +169,9 @@ class BaseUnits(conversions.Case):
                                 self.assertBaseScaled(model, name, *scaled[name])
                             else:
                                 self.assertBaseCompared(model, name)
-                    if change == 'density in grams':  # nor is the value taken for grams
-                        self.assertUnitRefused(model, 'mass', '2.4')
+                    if change == 'density in grams':  # the mass is not taken for grams
+                        self.assertCompared(model, 'mass', '2400', '2.4')
+                        self.assertUnitRefused(model, 'pressure', '50')
 
     def test_plain_number_attributes_follow_the_same_rule(self):
         """IfcDoor-style attributes holding a bare number of a mass, time or temperature measure are compared as stored where
