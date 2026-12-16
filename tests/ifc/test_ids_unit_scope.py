@@ -201,6 +201,57 @@ class UnitlessAttributes(conversions.Case):
                         self.assertValue(model, entity, None, attribute, '1e9', found=False)
 
 
+# label -> how a project otherwise in plain SI units gets a mass, time or temperature unit other than its SI base unit
+OTHER_BASE_UNITS = {
+    'hour': lambda a: base_units.replace(a, 'TIMEUNIT', base_units.hour(a)),
+    'pound': lambda a: base_units.replace(a, 'MASSUNIT', base_units.pound(a)),
+    'millikelvin': CHANGES['millikelvin'][0],
+    'kilosecond': CHANGES['kilosecond'][0],
+}
+
+
+class NumbersOfAnyDimension(conversions.Case):
+    """A number whose type says nothing of its dimension (IfcNumericMeasure, a bare REAL) may hold mass, time or temperature,
+    so any project unit other than an SI base unit refuses it, also one of mass, time or temperature."""
+
+    def test_a_quantity_number_without_a_unit_needs_a_project_in_plain_si(self):
+        def author(change):
+            def fill(a):
+                plain_si(a)
+                if change:
+                    change(a)
+                a.file.create_entity('IfcQuantityNumber', Name='n', NumberValue=2.0)
+            return fill
+        for label, change in {'plain SI': None, **OTHER_BASE_UNITS}.items():
+            model = self.author(f'number-{label.replace(" ", "-")}', author(change), 'IFC4X3')
+            with self.subTest(project=label):
+                if change is None:
+                    self.assertValue(model, 'IFCQUANTITYNUMBER', 'n', 'NumberValue', '2')
+                    self.assertValue(model, 'IFCQUANTITYNUMBER', 'n', 'NumberValue', '3', found=False)
+                else:
+                    self.assertAttributeRefused(model, 'IFCQUANTITYNUMBER', 'n', 'NumberValue', '2')
+
+    def test_a_derived_measure_attribute_is_refused_only_by_a_unit_it_may_hold(self):
+        """IfcStructuralLoadLinearForce.LinearForceX, a force per length (kg/s2), holds time but no temperature."""
+        def author(change):
+            def fill(a):
+                plain_si(a)
+                if change:
+                    change(a)
+                a.file.create_entity('IfcStructuralLoadLinearForce', Name='f', LinearForceX=5.0)
+            return fill
+        for schema in SCHEMAS:
+            for label, change, refused in [('plain SI', None, False), ('millikelvin', CHANGES['millikelvin'][0], False),
+                                           ('kilosecond', CHANGES['kilosecond'][0], True)]:
+                model = self.author(f'linear-force-{label.replace(" ", "-")}', author(change), schema)
+                with self.subTest(schema=schema, project=label):
+                    if refused:
+                        self.assertAttributeRefused(model, 'IFCSTRUCTURALLOADLINEARFORCE', 'f', 'LinearForceX', '5')
+                    else:
+                        self.assertValue(model, 'IFCSTRUCTURALLOADLINEARFORCE', 'f', 'LinearForceX', '5')
+                        self.assertValue(model, 'IFCSTRUCTURALLOADLINEARFORCE', 'f', 'LinearForceX', '6', found=False)
+
+
 class SharedAsStoredRule(unittest.TestCase):
     """The as-stored rule on stand-ins for project units: it needs no IfcOpenShell, so it runs everywhere."""
 
@@ -234,6 +285,15 @@ class SharedAsStoredRule(unittest.TestCase):
         self.assertEqual((True, False, True, False, True),
                          tuple(rule(k) for k in ('IFCTHERMODYNAMICTEMPERATUREMEASURE', 'IFCTIMEMEASURE', 'IFCMASSMEASURE', 'IFCPRESSUREMEASURE',
                                                  'IFCMASSDENSITYMEASURE')))
+
+    def test_a_number_of_any_dimension_needs_a_project_in_plain_si(self):
+        """A bare REAL (kind ''), an IfcNumericMeasure or an IfcParameterValue may hold any dimension."""
+        for kind in ('', 'IFCNUMERICMEASURE', 'IFCPARAMETERVALUE'):
+            with self.subTest(kind=kind):
+                self.assertTrue(self.rule(('KELVIN', None))(kind))
+                self.assertFalse(self.rule(('KELVIN', 'MILLI'))(kind))
+                self.assertFalse(self.rule(('KELVIN', None), time=('SECOND', 'KILO'))(kind))
+                self.assertFalse(self.rule(('KELVIN', None), mass=('GRAM', None))(kind))
 
     def test_the_measures_listed_free_of_time_and_temperature_are_measures(self):
         for name in ('_TIME_FREE', '_TEMPERATURE_FREE'):
