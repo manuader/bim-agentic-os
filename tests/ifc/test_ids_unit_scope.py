@@ -173,7 +173,8 @@ class UnitScope(conversions.Case):
     def test_a_conversion_based_temperature_unit_is_refused(self):
         """Degrees Fahrenheit written as a plain IfcConversionBasedUnit (IFC2X3 has no unit with an offset): 5/9 K says nothing of
         the offset from absolute zero, so an absolute temperature in it, of the project or of its own, is refused with the
-        reason, never read as 37.78 K (68 degrees Fahrenheit are 293.15 K); a time in hours of the same project is converted."""
+        reason, never read as 37.78 K (68 degrees Fahrenheit are 293.15 K); a time in hours of the same project is converted. A
+        temperature difference (DeltaTConstant = 68) needs no offset: it is 37.78 K (P10-137)."""
         for schema in SCHEMAS:
             def author(a):
                 plain_si(a)
@@ -192,8 +193,9 @@ class UnitScope(conversions.Case):
                         self.assertAttributeRefused(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
                 report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', name, '293.15', None, 'P')['required'])
                 self.assertIn('offset', (report['error'] or {}).get('message', ''), json.dumps(report))
-            if schema != 'IFC2X3':
-                self.assertAttributeRefused(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', 'DeltaTConstant', '37.77777777777778')
+            if schema != 'IFC2X3':  # a temperature difference, converted by the factor alone (P10-137)
+                self.assertValue(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', 'DeltaTConstant', '37.77777777777778')
+                self.assertValue(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', 'DeltaTConstant', '68', found=False)
             self.assertCompared(model, 'time', '7200', '2')
 
     def test_degrees_celsius_inside_a_derived_unit_leave_the_kelvin_of_the_project(self):
