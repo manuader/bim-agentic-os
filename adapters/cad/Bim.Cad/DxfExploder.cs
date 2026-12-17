@@ -231,7 +231,7 @@ public static class DxfExploder
 
         private DxfEntity? Transform(DxfEntity entity, Affine m, DxfProvenance p)
         {
-            var mirrored = m.Determinant < 0;
+            var mirrored = m.IsMirrored;
             switch (entity)
             {
                 case DxfLine line:
@@ -296,7 +296,9 @@ public static class DxfExploder
             if (m.IsIdentity) return (insertion, height, rotationDegrees);
             var direction = m.ApplyVector(new Point2(Math.Cos(rotationDegrees * Math.PI / 180), Math.Sin(rotationDegrees * Math.PI / 180)));
             var up = m.ApplyVector(new Point2(-Math.Sin(rotationDegrees * Math.PI / 180), Math.Cos(rotationDegrees * Math.PI / 180)));
-            return (m.Apply(insertion), height * up.Length, DxfGeometry.Degrees(direction));
+            // P6-110: the length of up, taken without squares when they overflow, so a height under an insert scaled
+            // 1e200 is finite.
+            return (m.Apply(insertion), height * DxfGeometry.ChordLength(up), DxfGeometry.Degrees(direction));
         }
 
         // P6-107: a similarity keeps the bulges, but its scale can take away a centre the block's segment had: a unit chord
@@ -308,7 +310,8 @@ public static class DxfExploder
         // one, radius 2.5e299), unwarned, as the placed arc is then readable; it cannot for a unit chord with bulge
         // 1e-310, whose offset factor (1 - b^2) / (2 b) overflows whatever the chord. P6-109: a uniform scale whose matrix
         // entries square to an overflow (1e200) is a similarity too (Affine.IsConformal), so its lost centres are warned
-        // here the same way and nothing is tessellated or drawn straight.
+        // here the same way and nothing is tessellated or drawn straight. P6-110: the mirror is read with Affine.IsMirrored,
+        // whose sign survives scales whose determinant overflows (1e200, rotated) or underflows (1e-200).
         private void WarnLostCentres(DxfProvenance p, DxfPolyline source, DxfPolyline placed)
         {
             if (source.Vertices.All(v => v.Bulge == 0)) return;
