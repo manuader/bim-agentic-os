@@ -2623,9 +2623,12 @@ function Get-CatalogueStairRailingSteps {
         } })
     $steps.Add(@{ Key = 'm-on-stair-stringer'; Es = 'Barandas colocadas sobre la escalera otra vez sin barandas, en la zanca (position stringer)'; Command = 'railing.create_on_host'; Expect = @{ Status = 'succeeded' }
         Build = {
+            # The stair, the railing type and m-on-stair first, so a missing precondition blocks this step as it blocked them.
             Need 'railing_type'
+            $stair = Created 'h-stair'
+            $null = Created 'm-on-stair'
             if (!$picked.ContainsKey('m_placed_railings_deleted')) { throw 'faltan borrar las barandas colocadas antes (paso m-placed-railings-delete)' }
-            [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type']; position = 'stringer' }
+            [ordered]@{ host_uid = $stair; type = $picked['railing_type']; position = 'stringer' }
         }
         Check = { param($r) Test-CatalogueRailingOnHost $r (Created 'h-stair') 'stringer' } })
     return , $steps.ToArray()
