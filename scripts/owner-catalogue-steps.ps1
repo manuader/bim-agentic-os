@@ -2516,7 +2516,9 @@ function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = '
     $readback = Get-CatalogueMember $Response 'readback'
     $reasons.Add((Test-CatalogueSame 'posición pedida en la respuesta' $Position (Get-CatalogueMember $readback 'position_requested')))
     $placedIds = @($railings | ForEach-Object { [string](Get-CatalogueMember $_ 'unique_id') })
-    foreach ($rail in @(Get-CatalogueList $readback 'rails')) {
+    # Assigned, not wrapped in @(): Get-CatalogueList returns one array, which @() would nest.
+    $returnedRails = Get-CatalogueList $readback 'rails'
+    foreach ($rail in $returnedRails) {
         $railUid = [string](Get-CatalogueMember $rail 'unique_id')
         $reasons.Add((Test-CatalogueCondition 'pasamanos (top_rail o handrail) fuera de los creados' 'top_rail o handrail' "$railUid $(Get-CatalogueMember $rail 'kind')" ([string](Get-CatalogueMember $rail 'kind') -in 'top_rail', 'handrail' -and @($created | ForEach-Object { [string]$_ }) -notcontains $railUid)))
         $railHost = Get-CatalogueMember $rail 'host_railing_unique_id'
