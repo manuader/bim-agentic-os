@@ -1121,6 +1121,15 @@ def _off(p, a, b):
     return math.hypot(p[0] - a[0] - s * d[0], p[1] - a[1] - s * d[1])
 
 
+def _closing_join(start, end, kept, count):
+    """Where the angle of the join closing a polyline, whose start and end are apart, is read when its last vertex went
+    onto the start, `kept` of its `count` vertices left: at that end, as any other join is read at the end before it,
+    from its neighbours as drawn, when only that vertex went (from the start, the last segment moved onto it, short at
+    the end of a flattened spline, would set it; P8-26); None, at the start, when a piece of no length or a stub onto
+    the start went too (P8-25)."""
+    return end if kept == count - 1 else None
+
+
 def _crossings(chain, spend):
     """Refused when, in an outline with a spline, a spline crosses itself or another of its segments. Its pieces are
     joined end to end into polylines where their ends are within END_TOLERANCE of the size of the outline (the diagonal
@@ -1210,11 +1219,7 @@ def _crossings(chain, spend):
                 line[1].pop()
             renumber(line, lambda i, kept=len(line[0]): i if i < kept else 0)
             if not near(start, end):
-                # The join is at the end of the last piece, as any other join is at the end before it, where its angle
-                # is read from its neighbours as drawn: from the start, the last segment moved onto it, short at the end
-                # of a flattened spline, would set it (P8-26). At the start when a piece of no length or a stub onto it
-                # went too (P8-25).
-                gaps.append([line, 0, math.dist(start, end), end if len(line[0]) == count - 1 else None])
+                gaps.append([line, 0, math.dist(start, end), _closing_join(start, end, len(line[0]), count)])
             line[3] = True
 
     def step(line, i, way):
@@ -1324,7 +1329,9 @@ def _crossings(chain, spend):
         reach = math.sin(min(angle, math.tau - angle, math.pi / 2))
         return min(join, (gap + tolerance) / reach) if reach > 0 else join
 
-    excused = [(line[0][i] if at is None else at, allowance(line, i, gap, at)) for line, i, gap, at in gaps]
+    # A join read at the end of its last piece is near both its ends: the start, where its last segment was moved, and
+    # that end, where the pieces are as drawn (P8-26).
+    excused = [(point, radius) for line, i, gap, at in gaps for radius in [allowance(line, i, gap, at)] for point in [line[0][i]] + ([] if at is None else [at])]
     segments = [(line, j) for line in lines for j in range(len(line[1]))]
     spend(len(segments))
 
