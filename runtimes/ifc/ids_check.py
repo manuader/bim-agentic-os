@@ -733,9 +733,11 @@ _DIMENSIONS = {'LENGTHUNIT': (1, 0, 0, 0, 0, 0, 0), 'AREAUNIT': (2, 0, 0, 0, 0, 
                'THERMODYNAMICTEMPERATUREUNIT': (0, 0, 0, 0, 1, 0, 0)}
 # A factor typed IfcThermodynamicTemperatureMeasure (see _FACTOR_MEASURES) is accepted only as a scale, how many kelvin one
 # step of the unit is: never as an absolute temperature, which would need a start from absolute zero (P10-138).
-# A conversion-based temperature unit converts only a temperature difference: its factor (5/9 K for degrees Fahrenheit, which
-# IFC2X3 can only write without its offset) says nothing of where the scale starts, so an absolute temperature in it is refused
-# (P10-135 review); a difference needs no start (P10-137). A unit with a non-zero offset is refused as any other is.
+# A plain conversion-based temperature unit converts only a temperature difference: its factor (5/9 K for degrees Fahrenheit,
+# which IFC2X3 can only write without its offset) says nothing of where the scale starts, so an absolute temperature in it is
+# refused (P10-135 review); a difference needs no start (P10-137). An IfcConversionBasedUnitWithOffset of offset zero over the
+# kelvin (degrees Rankine) says that it starts at absolute zero, so an absolute temperature in it is converted by its factor too
+# (P10-139). A unit with a non-zero offset is refused for that offset as any other is.
 _CONVERSION_DEPTH = 3
 # The types a ConversionFactor's ValueComponent may have: a unitless number (Revit writes IfcRatioMeasure), or the measure of
 # the unit type converted. Any other measure (a length factor of a square foot, a mass factor of a foot) is refused.
@@ -762,8 +764,7 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         if _attr(unit, 'Name') != base_name:
             refuse(f'it is not the {base_name}')
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
-    zero_offset = _is_number(_attr(unit, 'ConversionOffset')) and _attr(unit, 'ConversionOffset') == 0
-    offset = unit.is_a('IfcConversionBasedUnitWithOffset') and not zero_offset
+    offset = unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit)
     if not unit.is_a('IfcConversionBasedUnit') or offset or unit_type not in _DIMENSIONS:
         refuse('only SI and conversion-based units without offset (or with an offset of zero) are converted')
     if depth >= _CONVERSION_DEPTH:
@@ -783,6 +784,28 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     if not math.isfinite(scale) or scale <= 0:
         refuse('its conversion factor is out of range')
     return scale
+
+
+def _zero_offset(unit):
+    """Whether `unit` is an IfcConversionBasedUnitWithOffset whose ConversionOffset is zero (0, 0.0 or -0.0)."""
+    offset = _attr(unit, 'ConversionOffset')
+    return unit.is_a('IfcConversionBasedUnitWithOffset') and _is_number(offset) and offset == 0
+
+
+def _no_absolute_zero(unit):
+    """The unit, `unit` or one its factor is given in, that says nothing of where its scale starts, or None.
+
+    An IfcConversionBasedUnitWithOffset of offset zero starts where its factor's unit starts, which is read in turn; an IfcSIUnit
+    or a unit with a non-zero offset ends the walk with None, for _si_factor to convert or refuse (a degree Celsius, an offset).
+    Any other unit (a plain conversion-based or a context-dependent unit) gives no offset from absolute zero (P10-139)."""
+    for _ in range(_CONVERSION_DEPTH + 1):
+        if unit is None or unit.is_a('IfcSIUnit') or (unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit)):
+            return None
+        if not _zero_offset(unit):
+            return unit
+        factor = _attr(unit, 'ConversionFactor')
+        unit = _attr(factor, 'UnitComponent') if factor is not None else None
+    return None  # deeper than _si_factor reads: it refuses
 
 
 def _may_hold(kind, unit_type):
@@ -911,9 +934,12 @@ class _Units:
         factor is not in the SI unit), when the project gives none or several, or when it gives none and a derived unit holds
         another unit of that type (P10-136).
 
-        An absolute temperature is also refused in degrees Celsius and in any conversion-based unit, such as degrees Fahrenheit,
-        whose factor gives no offset from absolute zero. A temperature `difference` is not: degrees Celsius give it as kelvin
-        do, and a conversion-based unit by its factor alone (P10-137)."""
+        An absolute temperature is also refused in degrees Celsius and in a conversion-based unit that gives no offset from
+        absolute zero: a plain IfcConversionBasedUnit, such as degrees Fahrenheit as IFC2X3 writes them, or one given in such a
+        unit. An IfcConversionBasedUnitWithOffset of offset zero over the kelvin (degrees Rankine) starts at absolute zero and
+        converts it by its factor; one with another offset (degrees Fahrenheit with their -459.67) is refused for that offset
+        (P10-139). A temperature `difference` is not refused in those: degrees Celsius give it as kelvin do, and a
+        conversion-based unit by its factor alone (P10-137)."""
         if self._as_stored(kind, difference):
             return 1.0
         unit_type = _BASE_MEASURES[kind]
@@ -928,8 +954,11 @@ class _Units:
             refuse(f'a derived unit holds a {unit_type} other than the {base}, and the project gives none of its own')
         if len(given) != 1:
             refuse(f'it assigns {"no" if not given else "more than one"} {unit_type}' + ('' if given else ' and not every other unit is an SI base unit'))
-        if kind == _TEMPERATURE and not given[0].is_a('IfcSIUnit') and not difference:
-            refuse(f'{given[0].is_a()} {_attr(given[0], "Name")!r} gives no offset from absolute zero; only the kelvin, with any prefix, is converted')
+        unknown = _no_absolute_zero(given[0]) if kind == _TEMPERATURE and not difference else None
+        if unknown is not None:
+            named = f'{unknown.is_a()} {_attr(unknown, "Name")!r} gives no offset from absolute zero'
+            start = '' if unknown is given[0] else f'{given[0].is_a()} {_attr(given[0], "Name")!r} starts where its factor\'s unit does, and '
+            refuse(f'{start}{named}; only the kelvin, with any prefix, or a unit of offset zero over it is converted')
         scale = _si_factor(given[0], unit_type, base, 1, f'{label}: the project gives {kind} no SI base unit, and its unit')
         return scale / _PREFIX[prefix] if prefix else scale
 

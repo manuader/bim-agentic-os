@@ -88,6 +88,9 @@ class TemperatureDifferences(conversions.Case):
                 model = self.author(f'delta4-{label}', fill, schema)
                 name = followups3.typed(schema, LOAD, TEMPERATURE)[0]
                 with self.subTest(schema=schema, project=label):
+                    # The unit is refused before any value is compared, so the literal may be off in its last digit from the one
+                    # the checker would compute (stored times the factor read back, see test_ids_unit_followups5): any literal is
+                    # refused alike, and these two stand for the value as stored and as 5/9 of it.
                     for literal in ('20', repr(20 * FACTOR)):
                         self.assertAttributeRefused(model, LOAD.upper(), 'load', name, literal)
                     report = self.report(*model[:2], *followups3.values_usage(self, LOAD.upper(), 'load', name, repr(20 * FACTOR)))
@@ -107,7 +110,7 @@ class TemperatureDifferences(conversions.Case):
                     if expected[0].isdigit():
                         self.assertCompared(model, 'DeltaT', expected, '20')
                         continue
-                    for literal in ('20', repr(20 * FACTOR), '293.15'):
+                    for literal in ('20', repr(20 * FACTOR), '293.15'):  # refused whatever the literal, as above
                         self.assertUnitRefused(model, 'DeltaT', literal)
                     report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', 'DeltaT', '20', None, 'P')['required'])
                     self.assertIn(expected, (report['error'] or {}).get('message', ''), json.dumps(report))
@@ -120,20 +123,22 @@ class TemperatureDifferences(conversions.Case):
         self.assertEqual(UNDERSCORED, found)
 
 
-class StandIns(unittest.TestCase):
-    """The rules of P10-137 on stand-ins for project units: they need no IfcOpenShell, so they run everywhere."""
+class TemperatureStandIns:
+    """Stand-ins for project temperature units, shared by the stand-in cases of the unit follow-ups (P10-137 to P10-139):
+    a mixin for a unittest.TestCase, so that no follow-up borrows another's test case."""
 
     def setUp(self):
         self.ids = base.load('bim_ids_check', base.CHECKER)
         self.si = scope.SharedAsStoredRule.si
 
-    def fahrenheit(self, component=None, entity='IfcConversionBasedUnit', **extra):
+    def fahrenheit(self, component=None, entity='IfcConversionBasedUnit', name='DEGREE FAHRENHEIT', **extra):
+        """5/9 of `component` (the kelvin by default), named `name`, as an `entity`; `extra` gives a ConversionOffset."""
         exponents = conversions._Entity('IfcDimensionalExponents', LengthExponent=0, MassExponent=0, TimeExponent=0, ElectricCurrentExponent=0,
                                         ThermodynamicTemperatureExponent=1, AmountOfSubstanceExponent=0, LuminousIntensityExponent=0)
         factor = conversions._Entity('IfcMeasureWithUnit', ValueComponent=conversions._Entity(TEMPERATURE, wrappedValue=FACTOR),
                                      UnitComponent=component or self.si(TEMPERATURE_UNIT, 'KELVIN'))
         parents = ('IfcConversionBasedUnit', 'IfcNamedUnit') if entity != 'IfcConversionBasedUnit' else ('IfcNamedUnit',)
-        return conversions._Entity(entity, parents, UnitType=TEMPERATURE_UNIT, Name='DEGREE FAHRENHEIT', Dimensions=exponents,
+        return conversions._Entity(entity, parents, UnitType=TEMPERATURE_UNIT, Name=name, Dimensions=exponents,
                                    ConversionFactor=factor, **extra)
 
     def units(self, temperature):
@@ -147,6 +152,10 @@ class StandIns(unittest.TestCase):
             read()
         self.assertEqual('IFC_UNSUPPORTED_UNIT', caught.exception.code)
         return caught.exception.message
+
+
+class StandIns(TemperatureStandIns, unittest.TestCase):
+    """The rules of P10-137 on stand-ins for project units: they need no IfcOpenShell, so they run everywhere."""
 
     def test_the_names_of_the_temperature_changes_are_grouped_by_schema(self):
         self.assertEqual(('DeltaTConstant', 'DeltaTY', 'DeltaTZ'), self.ids._DELTA_T)
