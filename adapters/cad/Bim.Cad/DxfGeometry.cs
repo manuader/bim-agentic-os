@@ -432,14 +432,32 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
 
     public Point2 ApplyVector(Point2 v) => new(A * v.X + C * v.Y, B * v.X + D * v.Y);
 
-    public double Determinant => A * D - B * C;
+    // P6-110: the entries are first scaled by the power of two that brings the largest to [1, 2) (exact), so the products
+    // neither overflow (no inf - inf = NaN under a rotated insert scaled 1e200) nor underflow to zero; the result is scaled
+    // back and may then be infinite or zero, but IsMirrored reads the sign before that.
+    public double Determinant => Math.ScaleB(ScaledDeterminant(out var shift), 2 * shift);
+
+    // A mirror (negative determinant), read on the scaled entries, so a mirrored insert scaled 1e-200 (whose determinant
+    // underflows to -0) is still mirrored.
+    public bool IsMirrored => ScaledDeterminant(out _) < 0;
+
+    private double ScaledDeterminant(out int shift)
+    {
+        shift = 0;
+        var largest = Math.Max(Math.Max(Math.Abs(A), Math.Abs(B)), Math.Max(Math.Abs(C), Math.Abs(D)));
+        if (!(largest > 0) || !double.IsFinite(largest)) return A * D - B * C;
+        shift = Math.ILogB(largest);
+        double a = Math.ScaleB(A, -shift), b = Math.ScaleB(B, -shift), c = Math.ScaleB(C, -shift), d = Math.ScaleB(D, -shift);
+        return a * d - b * c;
+    }
 
     public bool IsIdentity => A == 1 && B == 0 && C == 0 && D == 1 && E == 0 && F == 0;
 
     // Similarity (uniform scale, rotation, optional mirror): circles stay circles. P6-109: the entries are first scaled by
-    // the power of two that brings the largest to [1, 2) (exact), so a uniform scale whose squares overflow (1e200, about
-    // 1.34e154 and above), as is one whose squares underflow (below about 1e-154); between, the scaling changes no square
-    // or sum beyond a power of two, so the test reads as on the raw entries.
+    // the power of two that brings the largest to [1, 2) (exact), so a uniform scale whose squares would overflow (1e200;
+    // from about 1.34e154) or underflow (1e-200; below about 1e-154) is read as a similarity, and (1e300, 1e-300) is not.
+    // The test compares the scaled squares relative to each other, so for entries whose raw squares are normal numbers
+    // it gives the verdict of the raw entries (only an entry far below the largest can round differently).
     public bool IsConformal
     {
         get
