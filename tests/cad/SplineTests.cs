@@ -43,6 +43,10 @@ using System.Text.Json;
 // none after) keeps its bulge with one arc-centre-lost warning and its brief refuses it as nearly straight; a rotated
 // uniform insert of the bulge-1e-310 square keeps its bulge with corners within 1e-12 and no arc-drawn-straight; the
 // briefs of the exploded uniform-scale results are pinned; the overflowing-chord check asserts only product values.
+// P6-108: the bulge-1e-300 square under a mirrored scale (-1e10, 1e10) warns arc-centre-lost once; the bulge-1e-310
+// square under a uniform scale 1e-10 still has no centre (its centre offset factor (1 - b^2) / (2 b) overflows whatever
+// the chord), while a bulge-1e-300 square of side 1e10 gains one under 1e-10, unwarned, and is a region; a bulge 1e-8
+// that loses its centre under a uniform scale 1e150 is refused with the message of an arc that cannot be computed.
 // Unit-tested evidence only.
 internal static class SplineTests
 {
@@ -1712,16 +1716,115 @@ internal static class SplineTests
                     XBrief(xUniformBrief));
             }
 
-            // The overflowing-chord check of P6-105 asserts only product values (the segment's Center null), and the
-            // exploder and BriefExtract comments name the arc-centre-lost warning.
-            var xTests = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "tests", "cad", "SplineTests.cs"));
-            var xAdapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
-            C(!xTests.Contains("!double.IsFinite((wideSegment.End" + " - wideSegment.Start).X)", StringComparison.Ordinal)
-                && File.ReadAllText(Path.Combine(xAdapter, "DxfExploder.cs")).Contains("arc-centre-lost", StringComparison.Ordinal)
-                && File.ReadAllText(Path.Combine(xAdapter, "BriefExtract.cs")).Contains("arc-centre-lost", StringComparison.Ordinal),
-                "P6-107: the overflowing-chord check asserts only product values and the comments name arc-centre-lost", "");
         }
         catch (Exception error) { C(false, "P6-107 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-108: mirrored lost centres, centres that appear, the refusal of a bulge above 1e-9 ----------
+        try
+        {
+            static string YWarnings(DxfExplodedDrawing x) => string.Join(";", x.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + " " + w.Message));
+            static string YBrief(BriefDraft b) => string.Join(";", b.Uncertainties.Select(e => e.Code + " " + string.Join(",", e.Sources.Select(x => x.Handle + "@" + x.At)) + " '" + e.Message + "'"));
+            static string YSeg(DxfPolylineSegment s) => "centre " + (s.Center is { } c ? F(c.X) + "," + F(c.Y) : "null") + " radius " + F(s.Radius) + " arc " + s.IsArc;
+            // A closed square of the given side whose bottom edge has the given bulge, in block BENT.
+            static string YBlock(string side, string bulge) => G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0")
+                + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|10 0|20 0|42 " + bulge + "|10 " + side + "|20 0|10 " + side + "|20 " + side + "|10 0|20 " + side) + G("0 ENDBLK|5 B2|8 0");
+            static DxfDrawing YPlaced(string scale, string block) => Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + scale), block);
+            var yOptions = new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0, IncludeBlockRegions = true };
+            static bool Lost(DxfExplodedDrawing x, DxfPolyline outline) =>
+                x.Warnings.Count(w => w.Code == "arc-centre-lost") == 1 && x.Warnings.Single(w => w.Code == "arc-centre-lost") is { } lost
+                && lost.Line == outline.Provenance.Line && lost.Message.Contains("segment 0", StringComparison.Ordinal)
+                && !x.Warnings.Any(w => w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated");
+            static bool Refused(BriefDraft b, string phrase) =>
+                b.Uncertainties.Count(e => e.Code == "region-area-non-finite") == 1
+                && b.Uncertainties.Single(e => e.Code == "region-area-non-finite") is { } refusal
+                && refusal.Sources.Single() is { Handle: "B3", At: { X: 0, Y: 0 } } && refusal.Message == phrase
+                && !b.Uncertainties.Any(e => e.Code == "unlabelled-region");
+            const string NearlyStraight = "a closed outline has a nearly straight bulged segment (bulge at most 1e-9 in size) whose arc radius is too large for double precision, so it is not a region";
+            const string ArcNotComputed = "a closed outline has a bulged segment whose arc cannot be computed in double precision (its centre, radius or points overflow or underflow), so it is not a region";
+
+            // The unit square with bulge 1e-300 under a mirrored uniform scale (-1e10, 1e10): the corners are mirrored, the
+            // bulge negated, and the placed segment 0 has no centre (offset -2.5e309 overflows), so it is warned
+            // arc-centre-lost once at the polyline's line, and the brief refuses it as nearly straight with the warning.
+            var yMirror = YPlaced("41 -1e10|42 1e10", YBlock("1", "1e-300"));
+            var yMirrorExploded = yMirror.Explode();
+            var yMirrorOutline = yMirrorExploded.Entities.OfType<DxfPolyline>().ToList();
+            var yMirrorBrief = BriefExtract.FromDxf(yMirror, yOptions);
+            C(yMirrorOutline.Count == 1
+                && yMirrorOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(-1e10, 0), new Point2(-1e10, 1e10), new Point2(0, 1e10) })
+                && yMirrorOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { -1e-300, 0.0, 0.0, 0.0 })
+                && yMirrorOutline[0].Segments()[0] is { Center: null, IsArc: false, Radius: 0 }
+                && Lost(yMirrorExploded, yMirrorOutline[0])
+                && Refused(yMirrorBrief, NearlyStraight)
+                && yMirrorBrief.Uncertainties.Count(e => e.Code == "explode-warning") == 1
+                && yMirrorBrief.Uncertainties.Single(e => e.Code == "explode-warning").Message.StartsWith("arc-centre-lost at line ", StringComparison.Ordinal),
+                "P6-108: the bulge-1e-300 square under the mirrored scale (-1e10, 1e10) warns arc-centre-lost once and is refused nearly straight",
+                (yMirrorOutline.Count == 1 ? YSeg(yMirrorOutline[0].Segments()[0]) : "outlines " + I(yMirrorOutline.Count)) + " / " + YWarnings(yMirrorExploded) + " / " + YBrief(yMirrorBrief));
+
+            // The unit square with bulge 1e-310 under a uniform scale 1e-10: its block segment has no centre, and the placed
+            // one has none either, because the centre offset factor (1 - b^2) / (2 b) = 1 / 2e-310 overflows whatever the
+            // chord (its radius 1e-10 / 4e-310 = 2.5e299 alone would be finite). The reading: corners scaled exactly, the
+            // bulge kept, no arc warning, refused nearly straight without explode-warning.
+            var yBlockSubnormal = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1, 0), 1e-310);
+            var yDown = YPlaced("41 1e-10|42 1e-10", YBlock("1", "1e-310"));
+            var yDownExploded = yDown.Explode();
+            var yDownOutline = yDownExploded.Entities.OfType<DxfPolyline>().ToList();
+            var yDownBrief = BriefExtract.FromDxf(yDown, yOptions);
+            C(yBlockSubnormal is { Center: null, Radius: 0 } && yDownOutline.Count == 1
+                && yDownOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(1e-10, 0), new Point2(1e-10, 1e-10), new Point2(0, 1e-10) })
+                && yDownOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { 1e-310, 0.0, 0.0, 0.0 })
+                && yDownOutline[0].Segments()[0] is { Center: null, IsArc: false, Radius: 0 }
+                && !yDownExploded.Warnings.Any(w => w.Code == "arc-centre-lost" || w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated")
+                && Refused(yDownBrief, NearlyStraight) && !yDownBrief.Uncertainties.Any(e => e.Code == "explode-warning"),
+                "P6-108: the bulge-1e-310 square under the uniform scale 1e-10 gains no centre (its offset factor overflows), gives no arc warning and is refused nearly straight",
+                (yDownOutline.Count == 1 ? YSeg(yDownOutline[0].Segments()[0]) : "outlines " + I(yDownOutline.Count)) + " / " + YWarnings(yDownExploded) + " / " + YBrief(yDownBrief));
+
+            // A centre that does appear: a square of side 1e10 with bulge 1e-300 has none in its block (offset 2.5e309
+            // overflows); under a uniform scale 1e-10 its chord is 1 and its placed segment has the centre (0.5, 2.5e299)
+            // and radius 2.5e299 (within 1e-12). The exploder does not warn (only lost centres are reported) and the brief
+            // reads it as a region (unlabelled) with no refusal.
+            var yWide = YPlaced("41 1e-10|42 1e-10", YBlock("1e10", "1e-300"));
+            var yWideBlock = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1e10, 0), 1e-300);
+            var yWideExploded = yWide.Explode();
+            var yWideOutline = yWideExploded.Entities.OfType<DxfPolyline>().ToList();
+            var yWideBrief = BriefExtract.FromDxf(yWide, yOptions);
+            var yWideSegment = yWideOutline.Count == 1 ? yWideOutline[0].Segments()[0] : null;
+            C(yWideBlock.Center is null && yWideSegment is { Center: { } yc, IsArc: true }
+                && yWideOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(1e10 * 1e-10, 0), new Point2(1e10 * 1e-10, 1e10 * 1e-10), new Point2(0, 1e10 * 1e-10) })
+                && Math.Abs(yc.X - 0.5) <= 1e-12 && Math.Abs(yc.Y / 2.5e299 - 1) <= 1e-12 && Math.Abs(yWideSegment.Radius / 2.5e299 - 1) <= 1e-12
+                && !yWideExploded.Warnings.Any(w => w.Code == "arc-centre-lost" || w.Code == "arc-drawn-straight" || w.Code == "arc-tessellated")
+                && !yWideBrief.Uncertainties.Any(e => e.Code == "region-area-non-finite" || e.Code == "explode-warning")
+                && yWideBrief.Uncertainties.Count(e => e.Code == "unlabelled-region") == 1
+                && yWideBrief.Uncertainties.Single(e => e.Code == "unlabelled-region").Sources.Single().Handle == "B3",
+                "P6-108: a bulge-1e-300 square of side 1e10 gains a centre under the uniform scale 1e-10, unwarned, and its brief reads a region",
+                (yWideSegment is null ? "outlines " + I(yWideOutline.Count) : YSeg(yWideSegment)) + " / block " + YSeg(yWideBlock) + " / " + YWarnings(yWideExploded) + " / " + YBrief(yWideBrief));
+
+            // A bulge above 1e-9 that loses its centre: a square of side 1e151 with bulge 1e-8 has a centre in its block
+            // (radius 2.5e158); under a uniform scale 1e150 its chord is 1e301 and its offset and radius (2.5e308)
+            // overflow. It is warned arc-centre-lost once, and the brief refuses it with the message of an arc that cannot
+            // be computed (not as nearly straight, its bulge being above 1e-9), after the explode-warning.
+            var yHuge = YPlaced("41 1e150|42 1e150", YBlock("1e151", "1e-8"));
+            var yHugeBlock = DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1e151, 0), 1e-8);
+            var yHugeExploded = yHuge.Explode();
+            var yHugeOutline = yHugeExploded.Entities.OfType<DxfPolyline>().ToList();
+            var yHugeBrief = BriefExtract.FromDxf(yHuge, yOptions);
+            C(yHugeBlock.Center is not null && yHugeOutline.Count == 1
+                && yHugeOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(1e150 * 1e151, 0), new Point2(1e150 * 1e151, 1e150 * 1e151), new Point2(0, 1e150 * 1e151) })
+                && yHugeOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { 1e-8, 0.0, 0.0, 0.0 })
+                && yHugeOutline[0].Segments()[0] is { Center: null, IsArc: false, Radius: 0 }
+                && Lost(yHugeExploded, yHugeOutline[0])
+                && Refused(yHugeBrief, ArcNotComputed)
+                && yHugeBrief.Uncertainties.Count(e => e.Code == "explode-warning") == 1
+                && yHugeBrief.Uncertainties.Single(e => e.Code == "explode-warning").Message.StartsWith("arc-centre-lost at line ", StringComparison.Ordinal),
+                "P6-108: a bulge 1e-8 that loses its centre under the uniform scale 1e150 is warned arc-centre-lost and refused as an arc that cannot be computed",
+                "block " + YSeg(yHugeBlock) + " / " + (yHugeOutline.Count == 1 ? YSeg(yHugeOutline[0].Segments()[0]) : "outlines " + I(yHugeOutline.Count)) + " / " + YWarnings(yHugeExploded) + " / " + YBrief(yHugeBrief));
+
+            // The comment check of P6-107, narrowed to one stable phrase: the BriefExtract header names the arc-centre-lost
+            // explode-warning on one line (the behaviour itself is asserted above and in P6-107).
+            var yBrief = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad", "BriefExtract.cs"));
+            C(yBrief.Contains("the arc-centre-lost explode-warning", StringComparison.Ordinal),
+                "P6-108: the BriefExtract header names the arc-centre-lost explode-warning on one line", "");
+        }
+        catch (Exception error) { C(false, "P6-108 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
