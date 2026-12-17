@@ -8,7 +8,6 @@ is converted as its measure. A gram inside a derived unit (a density in grams pe
 its own mass unit, and still refuses the measures that may hold mass. A number of any dimension (a bare REAL, an
 IfcNumericMeasure, an IfcParameterValue) is compared beside degrees Celsius that appear only inside a derived unit beside the
 kelvin of the project, and refused when the project gives no kelvin."""
-import json
 import unittest
 from unittest import mock
 
@@ -40,16 +39,17 @@ def celsius(a):
     base_units.replace(a, TEMPERATURE_UNIT, a.unit(TEMPERATURE_UNIT, 'DEGREE_CELSIUS'))
 
 
-# label -> (millimetre lengths, how the project units are given, {'DeltaT' stored: its SI literal} or None when refused)
+# label -> (millimetre lengths, how the project units are given, {'DeltaT' stored: its SI literal}, or a function of the authored
+# model that gives them; test_ids_unit_followups4 pins the units that refuse a temperature difference)
 DIFFERENCE_PROJECTS = {
     'celsius': (False, lambda a: (scope.plain_si(a), celsius(a)), {20.0: '20', 5.0: '5'}),
     'kelvin-and-celsius': (False, lambda a: (scope.plain_si(a), a.assign(a.unit(TEMPERATURE_UNIT, 'DEGREE_CELSIUS'))), {20.0: '20', 5.0: '5'}),
     'mm-degree-celsius': (True, lambda a: (base_units.metric_with_degrees(a), celsius(a)), {20.0: '20', 5.0: '5'}),
     'ft-degree-celsius': (False, lambda a: (base_units.feet_and_degrees(a), celsius(a)), {20.0: '20', 5.0: '5'}),
     'millikelvin': (False, lambda a: (scope.plain_si(a), scope.CHANGES['millikelvin'][0](a)), {20.0: '0.02', 5.0: '0.005'}),
-    # converted by the factor alone since P10-137 (refused here before); test_ids_unit_followups4 pins the units still refused
+    # converted by the factor alone since P10-137 (refused here before): the stored value times the factor read back (P10-138)
     'fahrenheit': (False, lambda a: (scope.plain_si(a), base_units.replace(a, TEMPERATURE_UNIT, scope.fahrenheit(a))),
-                   {20.0: repr(20.0 * 5 / 9), 5.0: repr(5.0 * 5 / 9)}),
+                   lambda model: {stored: repr(stored * scope.read_back_factor(model)) for stored in (20.0, 5.0)}),
 }
 
 
@@ -80,16 +80,11 @@ class TemperatureDifferences(conversions.Case):
         for schema in SCHEMAS:
             for label, (milli, project, compared) in DIFFERENCE_PROJECTS.items():
                 model, names = self.author_load(label, schema, milli, project)
+                literals = compared(model) if callable(compared) else compared
                 for name, stored in zip(names, (20.0, 5.0, 5.0)):
                     with self.subTest(schema=schema, project=label, attribute=name):
-                        if compared is None:
-                            for literal in (repr(stored), repr(stored * 5 / 9)):
-                                self.assertAttributeRefused(model, LOAD.upper(), 'load', name, literal)
-                            report = self.report(*model[:2], *values_usage(self, LOAD.upper(), 'load', name, repr(stored * 5 / 9)))
-                            self.assertIn('temperature difference', (report['error'] or {}).get('message', ''), json.dumps(report))
-                            continue
-                        self.assertValue(model, LOAD.upper(), 'load', name, compared[stored])
-                        if float(compared[stored]) != stored:
+                        self.assertValue(model, LOAD.upper(), 'load', name, literals[stored])
+                        if float(literals[stored]) != stored:
                             self.assertValue(model, LOAD.upper(), 'load', name, repr(stored), found=False)
                         self.assertValue(model, LOAD.upper(), 'load', name, repr(stored + 273.15), found=False)
                         self.assertValue(model, LOAD.upper(), 'load', name, '1e9', found=False)

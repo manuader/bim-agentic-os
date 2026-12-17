@@ -34,6 +34,17 @@ def fahrenheit(a):
                                   dimensions=(0, 0, 0, 0, 1, 0, 0), measure='IfcThermodynamicTemperatureMeasure')
 
 
+def read_back_factor(model, name='DEGREE FAHRENHEIT'):
+    """The ConversionFactor of the units `name` of an authored `model` as IfcOpenShell reads it back from the file, as the checker
+    does: the SI literal of a difference stored in degrees Fahrenheit over the kelvin is the stored value times this, which may
+    differ in the last digit from the stored value times 5/9 computed here (P10-138)."""
+    import ifcopenshell
+    factors = {u.ConversionFactor.ValueComponent.wrappedValue for u in ifcopenshell.open(str(model[1])).by_type('IfcConversionBasedUnit')
+               if u.Name == name}
+    assert len(factors) == 1, f'{model[1]}: factors of {name}: {sorted(factors)}'
+    return factors.pop()
+
+
 def sack(a):
     """A context-dependent mass unit: nothing says how many kilograms it is."""
     return a.file.create_entity('IfcContextDependentUnit', Dimensions=a.file.create_entity('IfcDimensionalExponents', 0, 1, 0, 0, 0, 0, 0),
@@ -174,8 +185,11 @@ class UnitScope(conversions.Case):
         """Degrees Fahrenheit written as a plain IfcConversionBasedUnit (IFC2X3 has no unit with an offset): 5/9 K says nothing of
         the offset from absolute zero, so an absolute temperature in it, of the project or of its own, is refused with the
         reason, never read as 37.78 K (68 degrees Fahrenheit are 293.15 K); a time in hours of the same project is converted. A
-        temperature difference (DeltaTConstant = 68) needs no offset: it is 37.78 K (P10-137)."""
+        temperature difference (DeltaTConstant = 68; DeltaT_Constant in IFC2X3) needs no offset: it is 37.78 K (P10-137), 68
+        times the factor read back (P10-138)."""
         for schema in SCHEMAS:
+            delta = 'DeltaT_Constant' if schema == 'IFC2X3' else 'DeltaTConstant'
+
             def author(a):
                 plain_si(a)
                 base_units.replace(a, TEMPERATURE_UNIT, fahrenheit(a))
@@ -183,8 +197,7 @@ class UnitScope(conversions.Case):
                 a.wall('w', a.props(a.single('IfcThermodynamicTemperatureMeasure', 68.0, None, 'project'),
                                     a.single('IfcThermodynamicTemperatureMeasure', 68.0, fahrenheit(a), 'own'),
                                     a.single('IfcTimeMeasure', 2.0, None, 'time')))
-                if a.schema != 'IFC2X3':
-                    a.file.create_entity('IfcStructuralLoadTemperature', Name='load', DeltaTConstant=68.0)
+                a.file.create_entity('IfcStructuralLoadTemperature', Name='load', **{delta: 68.0})
             model = self.author('scope-fahrenheit', author, schema)
             for name in ('project', 'own'):
                 for literal in ('68', '37.77777777777778', '293.15'):
@@ -193,9 +206,10 @@ class UnitScope(conversions.Case):
                         self.assertAttributeRefused(model, 'IFCPROPERTYSINGLEVALUE', name, 'NominalValue', literal)
                 report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', name, '293.15', None, 'P')['required'])
                 self.assertIn('offset', (report['error'] or {}).get('message', ''), json.dumps(report))
-            if schema != 'IFC2X3':  # a temperature difference, converted by the factor alone (P10-137)
-                self.assertValue(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', 'DeltaTConstant', '37.77777777777778')
-                self.assertValue(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', 'DeltaTConstant', '68', found=False)
+            # a temperature difference, converted by the factor alone (P10-137), in IFC2X3 as in IFC4 and IFC4X3
+            with self.subTest(schema=schema, value=delta):
+                self.assertValue(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', delta, repr(68.0 * read_back_factor(model)))
+                self.assertValue(model, 'IFCSTRUCTURALLOADTEMPERATURE', 'load', delta, '68', found=False)
             self.assertCompared(model, 'time', '7200', '2')
 
     def test_degrees_celsius_inside_a_derived_unit_leave_the_kelvin_of_the_project(self):

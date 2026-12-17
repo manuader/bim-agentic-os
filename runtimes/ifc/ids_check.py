@@ -731,9 +731,11 @@ _EXPONENTS = ('LengthExponent', 'MassExponent', 'TimeExponent', 'ElectricCurrent
 _DIMENSIONS = {'LENGTHUNIT': (1, 0, 0, 0, 0, 0, 0), 'AREAUNIT': (2, 0, 0, 0, 0, 0, 0), 'VOLUMEUNIT': (3, 0, 0, 0, 0, 0, 0),
                'PLANEANGLEUNIT': (0, 0, 0, 0, 0, 0, 0), 'MASSUNIT': (0, 1, 0, 0, 0, 0, 0), 'TIMEUNIT': (0, 0, 1, 0, 0, 0, 0),
                'THERMODYNAMICTEMPERATUREUNIT': (0, 0, 0, 0, 1, 0, 0)}
+# A factor typed IfcThermodynamicTemperatureMeasure (see _FACTOR_MEASURES) is accepted only as a scale, how many kelvin one
+# step of the unit is: never as an absolute temperature, which would need a start from absolute zero (P10-138).
 # A conversion-based temperature unit converts only a temperature difference: its factor (5/9 K for degrees Fahrenheit, which
 # IFC2X3 can only write without its offset) says nothing of where the scale starts, so an absolute temperature in it is refused
-# (P10-135 review); a difference needs no start (P10-137). A unit with an offset is refused as any other is.
+# (P10-135 review); a difference needs no start (P10-137). A unit with a non-zero offset is refused as any other is.
 _CONVERSION_DEPTH = 3
 # The types a ConversionFactor's ValueComponent may have: a unitless number (Revit writes IfcRatioMeasure), or the measure of
 # the unit type converted. Any other measure (a length factor of a square foot, a mass factor of a foot) is refused.
@@ -749,7 +751,8 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
 
     An IfcSIUnit of that name gives its prefix; an IfcConversionBasedUnit (foot, square foot, degree, pound, hour) of the same unit type and
     dimensions gives its ConversionFactor: a positive finite number, unitless or a measure of that unit type, times its
-    UnitComponent, which is read the same way, at most _CONVERSION_DEPTH conversion-based units deep (so a cycle ends).
+    UnitComponent, which is read the same way, at most _CONVERSION_DEPTH conversion-based units deep (so a cycle ends). An
+    IfcConversionBasedUnitWithOffset whose ConversionOffset is zero is the same unit and is read the same way (P10-138).
     Anything else is refused."""
     def refuse(why):
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} cannot be converted to SI: {why}')
@@ -759,8 +762,10 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         if _attr(unit, 'Name') != base_name:
             refuse(f'it is not the {base_name}')
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
-    if not unit.is_a('IfcConversionBasedUnit') or unit.is_a('IfcConversionBasedUnitWithOffset') or unit_type not in _DIMENSIONS:
-        refuse('only SI and conversion-based units without offset are converted')
+    zero_offset = _is_number(_attr(unit, 'ConversionOffset')) and _attr(unit, 'ConversionOffset') == 0
+    offset = unit.is_a('IfcConversionBasedUnitWithOffset') and not zero_offset
+    if not unit.is_a('IfcConversionBasedUnit') or offset or unit_type not in _DIMENSIONS:
+        refuse('only SI and conversion-based units without offset (or with an offset of zero) are converted')
     if depth >= _CONVERSION_DEPTH:
         refuse(f'more than {_CONVERSION_DEPTH} conversion-based units lead to SI')
     dimensions = _attr(unit, 'Dimensions')
@@ -902,7 +907,7 @@ class _Units:
         1 when it is SI as stored; else the SI prefix or conversion factor of the project's one unit of its type, read as a foot
         is (a gram, a pound, a kilosecond, an hour, a millikelvin; P10-135).
 
-        Refused when that unit cannot be converted (a context-dependent unit, a conversion-based unit with an offset or whose
+        Refused when that unit cannot be converted (a context-dependent unit, a conversion-based unit with a non-zero offset or whose
         factor is not in the SI unit), when the project gives none or several, or when it gives none and a derived unit holds
         another unit of that type (P10-136).
 
