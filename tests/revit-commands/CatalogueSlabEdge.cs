@@ -223,6 +223,7 @@ static class CatalogueSlabEdgeChecks
         Wording(bay);
         ApexExtent();
         EllipseExtent();
+        SubMillimetreArcs(bay);
 
         var picked = new[] { first, CommandRulesSlabEdge.Pick(bay, L(4000, 3000, 0, 3000), "args.edges[1]"), CommandRulesSlabEdge.Pick(bay, L(4000, 0, 0, 0), "args.edges[2]") };
         Refuses("an index and a line naming the same edge", () => CommandRulesSlabEdge.CheckDistinct(picked), RevitCommandCodes.ArgsInvalid, "args.edges[2]", "args.edges[0]");
@@ -378,14 +379,14 @@ static class CatalogueSlabEdgeChecks
     // across it, from (2598.076, 1500) to (-2598.076, -1500) on the axis's left) and its chord. Its apex (1472.971,
     // 1984.313) is at parameter 40.9 degrees, not at the midpoint (-750, 1299.038) Curve.Evaluate(0.5) gives; its
     // tessellated points stop 2 mm short, at y 1982.313; its leftmost point (-2704.163, -1080.865) is 106 mm past them.
-    // A triangular hole is listed first, its vertex at (x, y).
-    static SlabEdgeFloorFacts HalfEllipse(double x, double y, bool leftward = false) => new(FloorUid, null,
+    // A triangular hole is listed first, its vertex at (x, y). extremes false: the edge carries no centre, radii or axis.
+    static SlabEdgeFloorFacts HalfEllipse(double x, double y, bool leftward = false, bool extremes = true) => new(FloorUid, null,
         (leftward ? new[] { S(x, y, -2300, -900), S(-2300, -900, -2300, -1200), S(-2300, -1200, x, y) } : new[] { S(x, y, x - 300, 1484.313), S(x - 300, 1484.313, x + 300, 1484.313), S(x + 300, 1484.313, x, y) })
             .Concat(new[]
             {
                 new SlabEdgeSketchCurve(false, P(2598.076, 1500), P(-2598.076, -1500), 1,
                     new[] { P(2598.076, 1500), P(1573.279, 1982.313), P(1369.693, 1982.313), P(1306.787, 1979.219), P(-2367.447, -142.102), P(-2598.076, -1500), P(-750, 1299.038) },
-                    P(0, 0), 3000, 1500, P(Math.Cos(Math.PI / 6), Math.Sin(Math.PI / 6))),
+                    extremes ? P(0, 0) : null, extremes ? 3000 : null, extremes ? 1500 : null, extremes ? P(Math.Cos(Math.PI / 6), Math.Sin(Math.PI / 6)) : null),
                 S(-2598.076, -1500, 2598.076, 1500, loop: 1),
             }).ToArray(),
         Array.Empty<SlabEdgeTopEdge>(), 1);
@@ -398,11 +399,53 @@ static class CatalogueSlabEdgeChecks
             Check(outer is { Count: 2 } && outer.All(curve => curve.Loop == 1) && outlines == 1, name, "outlines " + outlines + ", outer loop " + (outer is null ? "none" : outer[0].Loop.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             Refuses(name + ": index 0 is its elliptical edge", () => CommandRulesSlabEdge.Pick(floor, I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "edge 0 of the floor's outer boundary is curved");
         }
-        Numbers("a rotated half-ellipse floor whose tessellation stops 2 mm short of its off-midpoint apex numbers the outer loop around a hole vertex 1.5 mm below the apex", HalfEllipse(1472.971, 1982.813));
+        // P9-31: this first case is 0.5 mm above the tessellated points, so the 1 mm box tolerance alone covers it (pinned
+        // below without centre, radii or axis); the next two need the ellipse's extremes.
+        Numbers("a rotated half-ellipse floor whose tessellation stops 2 mm short of its off-midpoint apex numbers the outer loop around a hole vertex 1.5 mm below the apex, 0.5 mm above its tessellated points (covered by the 1 mm tolerance alone)", HalfEllipse(1472.971, 1982.813));
+        Numbers("the half-ellipse floor without centre, radii or axis still numbers the outer loop around a hole vertex 0.5 mm above its tessellated points (the 1 mm tolerance alone)", HalfEllipse(1472.971, 1982.813, extremes: false));
+        Check(CommandRulesSlabEdge.Outer(HalfEllipse(1472.971, 1983.813, extremes: false).Sketch, out var bare) is null && bare == 2,
+            "without centre, radii or axis a hole vertex 1.5 mm above the half-ellipse's tessellated points is outside its box: the next case needs the extremes", "outlines " + bare);
         Numbers("the half-ellipse floor numbers the outer loop around a hole vertex 0.5 mm below the apex, 1.5 mm above its tessellated points (the ellipse's extremes from centre, radii and axis)", HalfEllipse(1472.971, 1983.813));
         Numbers("the half-ellipse floor numbers the outer loop around a hole vertex 0.66 mm inside its leftmost point, 105 mm past its tessellated points", HalfEllipse(-2703.5, -1080.865, leftward: true));
         Check(CommandRulesSlabEdge.Outer(HalfEllipse(1472.971, 1985.813).Sketch, out var above) is null && above == 2,
             "the ellipse's extremes are not overstated: a hole vertex 1.5 mm above the half-ellipse's apex is outside its box (a circle of radius 3000 would hold it)", "outlines " + above);
+    }
+
+    // P9-31: a sub-millimetre arc of a large circle or ellipse is not a closed curve: its chord is under 1 mm, but so is
+    // every point along it from its start, so it adds no extremes and its loop is not boxed as the whole curve. Closure
+    // needs a small chord and a point along it far from the start. The bay's square hole (1000 to 2000), listed first,
+    // ends its bottom edge in a 0.5 mm arc from (1000.5, 1000) to (1000, 1000) whose whole curve would reach far outside
+    // the bay (a circle R 3000 centred (1000.25, 4000) or an ellipse 3000 by 1500 centred (1000.25, 2500)).
+    static SlabEdgeFloorFacts Notched(SlabEdgeFloorFacts bay, PlanPoint centre, double radius, double? across = null, PlanPoint? axis = null) => bay with
+    {
+        Sketch = new[]
+        {
+            S(1000, 1000, 1000, 2000, loop: 1), S(1000, 2000, 2000, 2000, loop: 1), S(2000, 2000, 2000, 1000, loop: 1), S(2000, 1000, 1000.5, 1000, loop: 1),
+            new SlabEdgeSketchCurve(false, P(1000.5, 1000), P(1000, 1000), 1, new[] { P(1000.5, 1000), P(1000, 1000), P(1000.25, 1000) }, centre, radius, across, axis),
+        }.Concat(bay.Sketch).ToArray(),
+    };
+
+    static void SubMillimetreArcs(SlabEdgeFloorFacts bay)
+    {
+        void StaysHole(string name, SlabEdgeFloorFacts floor)
+        {
+            var outer = CommandRulesSlabEdge.Outer(floor.Sketch, out var outlines);
+            Check(outer is { Count: 4 } && outer.All(curve => curve.Loop == 0) && outlines == 1, name, "outlines " + outlines + ", outer loop " + (outer is null ? "none" : outer[0].Loop.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var first = Thrown(() => Check(CommandRulesSlabEdge.Pick(floor, I(0), "args.edges[0]") is { SketchIndex: 0, Edge.Key: 2 }, name + ": index 0 is the bay's first edge"));
+            Check(first is null, name + ": index 0 is accepted", first is null ? "" : first.Code + " at " + first.Field + " (" + first.Detail + ")");
+            Refuses(name + ": the hole's 5 edges are not numbered", () => CommandRulesSlabEdge.Pick(floor, I(4), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index",
+                "the floor's outer boundary has 4 edges (index 0 to 3); the 5 edges of the 1 other loop in its sketch");
+        }
+        StaysHole("a hole whose 0.5 mm arc belongs to a circle R 3000 reaching past the bay stays a hole of the bay", Notched(bay, P(1000.25, 4000), 3000));
+        StaysHole("a hole whose 0.5 mm arc belongs to an ellipse 3000 by 1500 reaching past the bay stays a hole of the bay", Notched(bay, P(1000.25, 2500), 3000, 1500, P(1, 0)));
+        // A closed arc (chord 0, its points reaching the far side) still adds all four extremes: a full circle R 2000 whose
+        // tessellation (22.5 + 45k degrees) stops at y 1847.759 holds a diamond hole up to y 1999.5.
+        var points = Enumerable.Range(0, 8).Select(k => (22.5 + 45 * k) * Math.PI / 180).Select(t => P(2000 * Math.Cos(t), 2000 * Math.Sin(t))).Prepend(P(2000, 0)).Append(P(2000, 0)).Append(P(-2000, 0)).ToArray();
+        SlabEdgeSketchCurve[] Circle(bool extremes) => new[] { S(0, 1999.5, -500, 1000), S(-500, 1000, 0, 500), S(0, 500, 500, 1000), S(500, 1000, 0, 1999.5),
+            new SlabEdgeSketchCurve(false, P(2000, 0), P(2000, 0), 1, points, extremes ? P(0, 0) : null, extremes ? 2000 : null) };
+        var full = CommandRulesSlabEdge.Outer(Circle(true), out var fullOutlines);
+        Check(full is { Count: 1 } && full[0].Loop == 1 && fullOutlines == 1, "a closed circle whose tessellation misses its apex by 152 mm still holds a hole up to y 1999.5 by its extremes", "outlines " + fullOutlines);
+        Check(CommandRulesSlabEdge.Outer(Circle(false), out var plain) is null && plain == 2, "without centre and radius the closed circle's points alone do not hold that hole", "outlines " + plain);
     }
 
     // P9-22: a floor that does not own exactly one sketch has no boundary to number; the refusal prints no range.
@@ -418,6 +461,12 @@ static class CatalogueSlabEdgeChecks
         NoRange("a floor that owns two sketches is refused without an index range", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Sketches = 2 }, "the floor owns 2 sketches, not one, so its edges are not numbered; pick the edge by line");
         NoRange("a floor whose one sketch has no edges is refused without an index range", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>() }, "the floor's sketch has no edges; pick the edge by line");
         Check(CommandRulesSlabEdge.Pick(bay with { Sketches = 2 }, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "a floor of two sketches: a picked line is found with no index");
+        // P9-31: a sketch curve without ends (Curve.IsBound false, such as a full circle or ellipse) has no GetEndPoint;
+        // the executor reads none of the sketch and counts it, and an index is refused with a message, never a throw.
+        NoRange("a floor whose sketch has an unbound curve is refused without an index range", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 1 },
+            "the floor's sketch has 1 curve without ends (an unbound curve, such as a full circle or ellipse), so its edges are not numbered; pick the edge by line");
+        NoRange("two unbound curves are counted", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 2 }, "the floor's sketch has 2 curves without ends");
+        Check(CommandRulesSlabEdge.Pick(bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 1 }, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "a floor whose sketch has an unbound curve: a picked line is found with no index");
     }
 
     static readonly ResolvedSlabEdge South = new(FloorUid, 0, T(2, 4000, 0, 0, 0));
@@ -481,6 +530,8 @@ static class CatalogueSlabEdgeChecks
             "the slab edge executor finds slab edges and their types by category and reads the hosts among every floor of the document");
         Check(text.Contains("is Ellipse", StringComparison.Ordinal) && text.Contains(".RadiusX", StringComparison.Ordinal) && text.Contains(".RadiusY", StringComparison.Ordinal) && text.Contains(".XDirection", StringComparison.Ordinal),
             "the slab edge executor gives an elliptical sketch edge its centre, radii and axis, so its extremes count (P9-28)");
+        Check(text.Contains(".IsBound", StringComparison.Ordinal) && text.IndexOf(".IsBound", StringComparison.Ordinal) < text.IndexOf(".GetEndPoint(0)", StringComparison.Ordinal),
+            "the slab edge executor checks a sketch curve is bound before reading its ends (P9-31)");
         var contracts = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Slab edges (`RevitCommandCatalogue.SlabEdges`", StringComparison.Ordinal)) ?? "";
         var playbook = root is null ? "" : File.ReadAllText(Path.Combine(root, "docs", "revit-playbook.md"));
         var slabEdges = playbook.IndexOf("- **Slab edges**", StringComparison.Ordinal);
