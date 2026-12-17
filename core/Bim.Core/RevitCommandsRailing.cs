@@ -26,7 +26,8 @@ public sealed record RailingPathArc(Point2 Start, Point2 End, Point2 Mid, Point2
 // Flipped (P9-24): the side of the path asked, as Revit's Flipped read along the path in the order sent; false when not sent.
 public sealed record RailingCreateArgs(string Level, string Type, IReadOnlyList<RailingPathSegment> Path, bool Closed, Length? BaseOffset, string? HostFloorUid, bool Flipped = false) : RevitCommandArgs;
 // railing.create_on_host (P9-24): Revit's Place on Host. Host: the UniqueId of a stair or ramp, as sent; Type: a railing type reference.
-// Position (P9-27): Revit's placement position, RevitRailingRules.Treads (the default when not sent) or Stringer.
+// Position (P9-27): Revit's placement position, RevitRailingRules.Treads (the default when not sent) or Stringer; the reply
+// names it and whether each railing was verified on it (P9-30).
 public sealed record RailingOnHostArgs(string Host, string Type, string Position = RevitRailingRules.Treads) : RevitCommandArgs;
 
 public static class RevitRailingRules
@@ -155,7 +156,7 @@ public static partial class RevitCommandCatalogue
                 schema, BindRailing),
             new RevitCommandSpec(RevitRailingRules.OnHostCommand, true,
                 "Place railings of a railing type on an existing stair or ramp (Revit's Railing: Place on Host), on the treads (the default) or the stringer (position), on every side Revit chooses. "
-                + "A host that is not a stair or ramp, a host that already has railings (delete them first) or a type that is not a railing type is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host, type and position (null where Revit gives none to read); the top rails and handrails Revit returns with them are reported. Allowed only on enabled test copies.",
+                + "A host that is not a stair or ramp, a host that already has railings (delete them first) or a type that is not a railing type is refused; Revit's own refusal keeps nothing. Every new railing is read back with its host, type and position; the reply names the position asked and, per railing, position_verified (false, with a note, when Revit gives no position or an undefined one to read). The top rails and handrails Revit returns with them are re-read and reported with their host railing. Allowed only on enabled test copies.",
                 onHostSchema, BindRailingOnHost),
         };
     }

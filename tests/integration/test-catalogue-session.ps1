@@ -929,7 +929,8 @@ Assert ([string](Get-RequestValue $full 'h-stair' 'args.base_level') -eq [string
 # P9-24 review: at the end of modificar, the stair's own railings deleted (dry run, then confirmed), Place on Host on the
 # bare stair, then again on the stair that now has railings (host_has_railings).
 $p924Modify = [ordered]@{ 'm-stair-railings-dry' = 'ok'; 'm-stair-railings-delete' = 'ok'; 'm-on-stair' = 'ok'; 'm-on-stair-again' = 'host_has_railings' }
-$p924Tail = (@($full.steps | Where-Object { $_.group -eq 'modificar' } | Select-Object -Last 4 | ForEach-Object { $_.key }) -join ',')
+# P9-30: those four are followed only by the P9-30 stringer steps (below), so they are the four before the last three.
+$p924Tail = (@($full.steps | Where-Object { $_.group -eq 'modificar' } | Select-Object -Last 7 | Select-Object -First 4 | ForEach-Object { $_.key }) -join ',')
 Assert ($p924Tail -eq (@($p924Modify.Keys) -join ',')) "P9-24: modificar ends with the stair railings deleted and Place on Host: got '$p924Tail'"
 foreach ($entry in $p924Modify.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-24 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
 $p924StairRailings = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $full 'h-stair' 'response') 'readback.stairs') 'railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
@@ -957,19 +958,38 @@ foreach ($p927Case in @(@{ Key = 'h-stair'; Name = 'the stair' }, @{ Key = 'h-fl
         }).Result
     Assert ($p927State.Uid -and (Get-StepField $p927Run 'm-stair-railings-dry' 'passed') -ne $true -and [string](Get-StepField $p927Run 'm-stair-railings-dry' 'reason') -like "*$p927Guard*$($p927State.Uid)*" -and $null -eq (Get-StepField $p927Run 'm-stair-railings-delete' 'request')) "P9-27: a dry run naming $($p927Case.Name) among the stair railings' dependents fails and nothing is deleted: $(Get-StepField $p927Run 'm-stair-railings-dry' 'reason')"
 }
+# P9-30: modificar ends with the railings Place on Host put on the stair deleted again (dry run, then confirmed) and
+# Place on Host on the bare stair with position stringer; every reply names the position asked and whether each railing
+# was verified on it, and the rails returned with their host railing.
+$p930Modify = [ordered]@{ 'm-placed-railings-dry' = 'ok'; 'm-placed-railings-delete' = 'ok'; 'm-on-stair-stringer' = 'ok' }
+$p930Tail = (@($full.steps | Where-Object { $_.group -eq 'modificar' } | Select-Object -Last 3 | ForEach-Object { $_.key }) -join ',')
+Assert ($p930Tail -eq (@($p930Modify.Keys) -join ',')) "P9-30: modificar ends with the placed railings deleted and Place on Host on the stringer: got '$p930Tail'"
+foreach ($entry in $p930Modify.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-30 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+$p930Deleted = @(Get-CatalogueList (Get-StepField $full 'm-placed-railings-delete' 'response') 'deleted' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+$p930Asked = @(Get-RequestValue $full 'm-placed-railings-delete' 'args.element_uids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+Assert ($p924Placed.Count -ge 1 -and ($p930Asked -join ',') -eq ($p924Placed -join ',') -and (Get-RequestValue $full 'm-placed-railings-dry' 'args.dry_run') -eq $true -and @($p924Placed | Where-Object { $_ -notin $p930Deleted }).Count -eq 0) 'P9-30: every railing m-on-stair placed is deleted (dry run, then confirmed) before the stringer step'
+$p930Stringer = Get-StepField $full 'm-on-stair-stringer' 'response'
+$p930Railings = @(Get-CatalogueList (Get-CataloguePath $p930Stringer 'readback') 'railings' | ForEach-Object { $_ })
+$p930Rails = @(Get-CatalogueList (Get-CataloguePath $p930Stringer 'readback') 'rails' | ForEach-Object { $_ })
+Assert ([string](Get-RequestValue $full 'm-on-stair-stringer' 'args.position') -eq 'stringer' -and [string](Get-RequestValue $full 'm-on-stair-stringer' 'args.host_uid') -eq $p924Stair -and $null -eq (Get-RequestValue $full 'm-on-stair' 'args.position')) 'P9-30: the stringer step asks position stringer on the stair of the group; m-on-stair leaves it out (treads)'
+Assert ([string](Get-CataloguePath $p930Stringer 'readback.position_requested') -eq 'stringer' -and (Get-CataloguePath $p930Stringer 'readback.position_verified') -eq $true -and $p930Railings.Count -ge 1 -and @($p930Railings | Where-Object { [string]$_.position -ne 'stringer' -or $_.position_verified -ne $true }).Count -eq 0 -and [string](Get-CataloguePath (Get-StepField $full 'm-on-stair' 'response') 'readback.position_requested') -eq 'treads') 'P9-30: the fake echoes the position asked and every railing verified on it'
+Assert ($p930Rails.Count -ge 1 -and @($p930Rails | Where-Object { [string]$_.kind -notin 'top_rail', 'handrail' -or [string]$_.host_railing_unique_id -notin @($p930Railings | ForEach-Object { [string]$_.unique_id }) }).Count -eq 0) 'P9-30: the fake echoes the rails returned, each hosted by a railing placed'
 Assert ([string](Get-RequestValue $full 'h-host-level' 'args.host_floor_uid') -eq $p924Floor -and [string](Get-RequestValue $full 'h-host-level' 'args.level') -ne [string]$full.picked['level'] -and [string](Get-RequestValue $full 'h-on-floor' 'args.host_uid') -eq $p924Floor) 'P9-24: the floor of the group asked on another level, and as a stair host'
 # One wrong effect per check.
 foreach ($case in @(
         @{ Fault = 'RailingPathOff'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped'; First = 'h-open'; Reason = '*tramo 1 (mm, 0.5)*' },
         @{ Fault = 'RailingOffsetIgnored'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*desfase de la base (mm): se pidió 150.0, se observó 0*' },
-        @{ Fault = 'RailingTypeOff'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped,m-on-stair'; First = 'h-hosted'; Reason = '*tipo de baranda*' },
+        @{ Fault = 'RailingTypeOff'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped,m-on-stair,m-placed-railings-dry,m-placed-railings-delete,m-on-stair-stringer'; First = 'h-hosted'; Reason = '*tipo de baranda*' },
         @{ Fault = 'RailingHostOff'; Steps = 'h-hosted'; First = 'h-hosted'; Reason = '*suelo anfitrión*' },
         @{ Fault = 'RailingFlipIgnored'; Steps = 'h-flipped'; First = 'h-flipped'; Reason = '*lado del recorrido*' },
         @{ Fault = 'RailingHostUnrequested'; Steps = 'h-open,h-open-retry,h-flipped'; First = 'h-open'; Reason = '*sin anfitrión*' },
-        @{ Fault = 'RailingOnHostOff'; Steps = 'm-on-stair'; First = 'm-on-stair'; Reason = '*escalera anfitriona*' },
-        @{ Fault = 'RailingOnHostOverlap'; Steps = 'm-on-stair'; First = 'm-on-stair'; Reason = '*ya existentes*' },
+        @{ Fault = 'RailingOnHostOff'; Steps = 'm-on-stair,m-placed-railings-dry,m-placed-railings-delete,m-on-stair-stringer'; First = 'm-on-stair'; Reason = '*escalera anfitriona*' },
+        @{ Fault = 'RailingOnHostOverlap'; Steps = 'm-on-stair,m-placed-railings-dry,m-placed-railings-delete,m-on-stair-stringer'; First = 'm-on-stair'; Reason = '*ya existentes*' },
+        # P9-30: a railing read on the treads when asked on the stringer, and a rail hosted by the stair instead of a railing.
+        @{ Fault = 'RailingPositionIgnored'; Steps = 'm-on-stair-stringer'; First = 'm-on-stair-stringer'; Reason = '*posición*stringer*treads*' },
+        @{ Fault = 'RailingRailHostOff'; Steps = 'm-on-stair,m-placed-railings-dry,m-placed-railings-delete,m-on-stair-stringer'; First = 'm-on-stair'; Reason = '*baranda anfitriona del pasamanos*' },
         @{ Fault = 'RailingPathReversedUnflipped'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped'; First = 'h-hosted'; Reason = '*lado del recorrido*' },
-        @{ Fault = 'RailingUnchecked'; Steps = 'h-type-floor,h-host-wall,h-host-level,h-on-floor,m-on-stair-again'; First = 'h-host-wall'; Reason = '*succeeded*' })) {
+        @{ Fault = 'RailingUnchecked'; Steps = 'h-type-floor,h-host-wall,h-host-level,h-on-floor,m-on-stair-again,m-on-stair-stringer'; First = 'h-host-wall'; Reason = '*succeeded*' })) {
     $p920Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
     $p920Failed = (@($p920Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
     Assert ($p920Failed -eq $case.Steps -and [string](Get-StepField $p920Off $case.First 'reason') -like $case.Reason) "P9-20 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p920Off)"
@@ -983,7 +1003,7 @@ $p924Reversed = (Invoke-FakeSequence @{ RailingPathReversed = $true } -All).Resu
 Assert ($p924Reversed.all_passed -and $p924Reversed.overall.failed -eq 0) "P9-24: a path given back reversed with the side kept fails nothing: $(Get-FailedSteps $p924Reversed)"
 # No railing type in the template: the steps that need one are blocked, not failed; the floor type refusal still runs.
 $p920None = (Invoke-FakeSequence @{ NoRailingTypes = $true } -All).Result
-Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-flipped,h-host-wall,h-host-level,h-on-floor,m-on-stair,m-on-stair-again') "P9-20: a template without a railing type blocks ten steps: $(Get-FailedSteps $p920None)"
+Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-flipped,h-host-wall,h-host-level,h-on-floor,m-on-stair,m-on-stair-again,m-placed-railings-dry,m-placed-railings-delete,m-on-stair-stringer') "P9-20: a template without a railing type blocks thirteen steps (P9-30: the stringer steps too): $(Get-FailedSteps $p920None)"
 
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then

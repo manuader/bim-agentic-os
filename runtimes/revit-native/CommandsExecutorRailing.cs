@@ -20,13 +20,15 @@ namespace Bim.Revit;
 //   stairsOrRampId, ElementId railingTypeId, RailingPlacementPosition) (Place on Host, returning the new railing ids),
 //   Category.BuiltInCategory (OST_Stairs, OST_Ramps); P9-27: RailingPlacementPosition.Stringer, TopRail and HandRail (the
 //   continuous rails Place on Host may return with the railings), Enum.TryParse of BuiltInParameter names (the placement
-//   position parameter, looked up by name so a name Revit 2025 lacks compiles and reads nothing)
+//   position parameter, looked up by name so a name Revit 2025 lacks compiles and reads nothing); P9-30: Element.IsValidObject
+//   and ContinuousRail.HostRailingId (the railing a TopRail or HandRail belongs to), read for every rail returned at readback
 // Unverified in Revit (owner session required): that GetPath gives the sketch back curve for curve; that the loop drawn
 //   at the level's elevation keeps the railing on that level; that STAIRS_RAILING_HEIGHT_OFFSET is the Base Offset of a
 //   sketched railing and stays settable once hosted; that HostId accepts a floor; that Flipped reads along GetPath() as
 //   given back and Flip() turns it; whether Place on Host accepts a stair that already has railings; whether Revit gives a
 //   railing's placement position to read under STAIRS_RAILING_PLACEMENT_POSITION (else it is reported null, not compared);
-//   whether Place on Host returns top rail or handrail ids at all. Each is read back
+//   whether Place on Host returns top rail or handrail ids at all, and whether HostRailingId names the new railing (a rail
+//   whose host railing reads invalid is reported host_verified false, not compared). Each is read back
 //   and rolls back on a difference, or Revit's own refusal is answered with nothing kept.
 internal static partial class CommandExecutor
 {
@@ -143,7 +145,16 @@ internal static partial class CommandExecutor
         var placement = args.Position == RevitRailingRules.Stringer ? RailingPlacementPosition.Stringer : RailingPlacementPosition.Treads;
         var created = new List<Railing>();
         IReadOnlyList<ReturnedElement> rails = Array.Empty<ReturnedElement>();
-        ObservedHostedRailing Observe(Railing railing) => new(railing.UniqueId, Uid(d, railing.GetTypeId()), Uid(d, railing.HostId), railing.Flipped, railing.GetPath().Count, RailingPosition(railing));
+        ObservedHostedRailing Observe(Railing railing)
+        {
+            var (position, undefined) = RailingPosition(railing);
+            return new(railing.UniqueId, Uid(d, railing.GetTypeId()), Uid(d, railing.HostId), railing.Flipped, railing.GetPath().Count, position, PositionValue: undefined);
+        }
+        // P9-30: a rail Place on Host returned, re-read: whether it still exists (IsValidObject), what it is now and its host
+        // railing (ContinuousRail.HostRailingId; TopRail and HandRail are continuous rails).
+        ObservedRail ObserveRail(ReturnedElement rail) => d.GetElement(rail.Id) is { IsValidObject: true } element
+            ? new ObservedRail(rail.Id, rail.Kind, ReturnedKind(element), element is ContinuousRail continuous ? Uid(d, continuous.HostRailingId) : null)
+            : new ObservedRail(rail.Id, rail.Kind, null, null);
         return new WritePlan(
             () =>
             {
@@ -160,9 +171,9 @@ internal static partial class CommandExecutor
             },
             () => created.All(railing => railing.IsValidObject)
                 ? CommandReadbackRailing.OnHost(stairOrRamp.UniqueId, railingType.UniqueId, created.Select(Observe).ToArray(),
-                    existing.Select(uid => new ExistingRailing(uid, d.GetElement(uid) is Railing { IsValidObject: true } before ? Observe(before) : null)).ToArray(), args.Position)
+                    existing.Select(uid => new ExistingRailing(uid, d.GetElement(uid) is Railing { IsValidObject: true } before ? Observe(before) : null)).ToArray(), args.Position, rails.Select(ObserveRail).ToArray())
                 : "a railing placed on the host no longer exists",
-            () => CommandReadbackRailing.OnHostJson(created.Select(Observe).ToArray(), existing, rails),
+            () => CommandReadbackRailing.OnHostJson(created.Select(Observe).ToArray(), existing, rails.Select(ObserveRail).ToArray(), args.Position),
             () => created.Select(railing => railing.UniqueId).ToArray(),
             Array.Empty<string>);
     }
@@ -177,16 +188,18 @@ internal static partial class CommandExecutor
     };
 
     // P9-27: a railing's placement position as read, by RailingPlacementPosition name in lower case ("treads", "stringer"),
-    // from the first parameter of CommandRulesRailing.PositionParameterNames this Revit has; null when none gives a value.
-    static string? RailingPosition(Railing railing)
+    // from the first parameter of CommandRulesRailing.PositionParameterNames this Revit has; (null, null) when none gives a
+    // value. P9-30: a value that is no RailingPlacementPosition member is kept as Undefined (reported unverified, with it).
+    static (string? Name, int? Undefined) RailingPosition(Railing railing)
     {
         foreach (var name in CommandRulesRailing.PositionParameterNames)
         {
             if (!Enum.TryParse<BuiltInParameter>(name, false, out var id) || !Enum.IsDefined(id) || railing.get_Parameter(id) is not { HasValue: true, StorageType: StorageType.Integer } value) continue;
-            var position = (RailingPlacementPosition)value.AsInteger();
-            return Enum.IsDefined(position) ? position.ToString().ToLowerInvariant() : null;
+            var raw = value.AsInteger();
+            var position = (RailingPlacementPosition)raw;
+            return Enum.IsDefined(position) ? (position.ToString().ToLowerInvariant(), null) : (null, raw);
         }
-        return null;
+        return (null, null);
     }
 
     // Written only when sent and different from Revit's value (CommandRulesRailing.WritesOffset): a hosted railing may keep

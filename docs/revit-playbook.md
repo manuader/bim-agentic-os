@@ -132,12 +132,18 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   being asked is a mismatch and nothing is kept. `flipped: true` (P9-24) puts the railing on the other side of the
   path as you drew it; the reply reports Revit's `flipped` and `path_reversed` (side = flipped xor path_reversed), and
   the add-in flips the railing itself when Revit gives the path back the other way round.
-  Railings on a stair or ramp: `railing.create_on_host {host_uid, type}` (P9-24, Place on Host, always on the treads;
-  compiled only) places railings on every side Revit chooses; a host that is not a stair or ramp is
+  Railings on a stair or ramp: `railing.create_on_host {host_uid, type, position?}` (P9-24, Place on Host; compiled
+  only) places railings on every side Revit chooses; `position` (P9-27) is `treads` (the default) or `stringer` (on the
+  stair's stringer). A host that is not a stair or ramp is
   `host_not_stair_or_ramp`, a host that already has railings (a stair usually comes with its own from `stair.create`)
-  is `host_has_railings`: delete those first (`element.delete`, dry run then confirmed), then place; any other Revit
-  refusal is `railing_host_refused`. The reply lists the new railings and the ones the host already had.
-  Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`.
+  is `host_has_railings`: delete those first (`element.delete`, dry run then confirmed), then place; to switch from the
+  treads to the stringer, delete the placed railings the same way and place again with `position: stringer`; any other
+  Revit refusal is `railing_host_refused`. The reply lists the new railings and the ones the host already had, names
+  `position_requested` and says per railing whether its position was checked (`position_verified`; false with a
+  `position_note` when Revit gives no position to read, still unproven in Revit 2025, so look at the stair before
+  trusting it); `rails` are the top rails and handrails Revit returned, re-read with their host railing.
+  Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`
+  (Place on Host on the treads, then on the stringer, at the end of `modificar`).
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF
