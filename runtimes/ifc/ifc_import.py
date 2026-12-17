@@ -1121,6 +1121,15 @@ def _off(p, a, b):
     return math.hypot(p[0] - a[0] - s * d[0], p[1] - a[1] - s * d[1])
 
 
+def _closing_join(start, end, kept, count):
+    """Where the angle of the join closing a polyline, whose start and end are apart, is read when its last vertex went
+    onto the start, `kept` of its `count` vertices left: at that end, as any other join is read at the end before it,
+    from its neighbours as drawn, when only that vertex went (from the start, the last segment moved onto it, short at
+    the end of a flattened spline, would set it; P8-26); None, at the start, when a piece of no length or a stub onto
+    the start went too (P8-25)."""
+    return end if kept == count - 1 else None
+
+
 def _crossings(chain, spend):
     """Refused when, in an outline with a spline, a spline crosses itself or another of its segments. Its pieces are
     joined end to end into polylines where their ends are within END_TOLERANCE of the size of the outline (the diagonal
@@ -1138,7 +1147,9 @@ def _crossings(chain, spend):
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
     size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
     tolerance, eps, join = CROSSING_TOLERANCE * size, 1e-9 * size, END_TOLERANCE * size
-    gaps = []  # (vertex, how far apart the ends were) where pieces were joined though their ends are apart
+    # [line, index of its vertex, how far apart the ends were, where its angle is read from (None: that vertex)] where
+    # pieces were joined though their ends are apart
+    gaps = []
 
     def near(a, b, within=eps):
         return math.dist(a, b) <= within
@@ -1146,11 +1157,17 @@ def _crossings(chain, spend):
     def extend(line, points, curved):
         """`points` after `line`, their first moved onto its end."""
         if not near(points[0], line[0][-1]):
-            gaps.append((line[0][-1], math.dist(points[0], line[0][-1])))
+            gaps.append([line, len(line[0]) - 1, math.dist(points[0], line[0][-1]), None])
         for q in points[1:]:
             if not near(q, line[0][-1]):
                 line[0].append(q)
                 line[1].append(curved)
+
+    def renumber(line, moved, into=None):
+        """Gaps noted at vertices of `line` now at moved[index] (of `into`)."""
+        for noted in gaps:
+            if noted[0] is line:
+                noted[0], noted[1] = into or line, moved(noted[1])
 
     lines = []  # [points, curved flag of the segment after each point, pieces joined, closed]
     for kind, part in chain:
@@ -1165,6 +1182,7 @@ def _crossings(chain, spend):
             if line[2] == 1 and not (near(end, points[0], join) or near(end, points[-1], join)) and (near(line[0][0], points[0], join) or near(line[0][0], points[-1], join)):
                 line[0].reverse()
                 line[1].reverse()
+                renumber(line, lambda i, n=len(line[0]): n - 1 - i)
                 end = line[0][-1]
             if math.dist(end, points[-1]) < math.dist(end, points[0]) and near(end, points[-1], join):
                 points = points[::-1]
@@ -1178,22 +1196,30 @@ def _crossings(chain, spend):
     if len(lines) > 1 and near(lines[-1][0][-1], lines[0][0][0], join):
         last, first = lines.pop(), lines[0]
         if not near(first[0][0], last[0][-1]):
-            gaps.append((last[0][-1], math.dist(first[0][0], last[0][-1])))
-        last[0] += first[0][1:]
-        last[1] += first[1]
+            gaps.append([last, len(last[0]) - 1, math.dist(first[0][0], last[0][-1]), None])
+        # The start of the first moved onto the last end, as at any join, and so any vertex of it on that end: a stub of
+        # the first back onto the last end leaves no segment of no length (P8-26).
+        moved = [len(last[0]) - 1]
+        for q, curved in zip(first[0][1:], first[1]):
+            if not near(q, last[0][-1]):
+                last[0].append(q)
+                last[1].append(curved)
+            moved.append(len(last[0]) - 1)
+        renumber(first, moved.__getitem__, last)
         last[2] += first[2]
         lines[0] = last
     for line in lines:
         if len(line[0]) > 2 and near(line[0][0], line[0][-1], join):
-            if not near(line[0][0], line[0][-1]):
-                gaps.append((line[0][0], math.dist(line[0][0], line[0][-1])))
-            dropped = {id(line[0].pop())}  # the last segment ends at the first point
+            start, end, count = line[0][0], line[0][-1], len(line[0])
+            line[0].pop()  # the last segment ends at the first point
             # A last piece of no length, or one onto the start, off the end before it leaves that end on the start: it
             # goes too, so no segment has no length (P8-25).
-            while len(line[0]) > 3 and near(line[0][0], line[0][-1]):
-                dropped.add(id(line[0].pop()))
+            while len(line[0]) > 3 and near(start, line[0][-1]):
+                line[0].pop()
                 line[1].pop()
-            gaps = [(line[0][0] if id(point) in dropped else point, gap) for point, gap in gaps]
+            renumber(line, lambda i, kept=len(line[0]): i if i < kept else 0)
+            if not near(start, end):
+                gaps.append([line, 0, math.dist(start, end), _closing_join(start, end, len(line[0]), count)])
             line[3] = True
 
     def step(line, i, way):
@@ -1261,44 +1287,51 @@ def _crossings(chain, spend):
                 return point
         return None
 
-    vertices = {id(p): (line, i) for line in lines for i, p in enumerate(line[0])}
+    work = [0]
 
-    def allowance(point, gap):
-        """How near a join, at `point`, whose ends were `gap` apart a crossing passes: moving an end that far can make one
-        only where the pieces come within it of each other. Pieces that leave the join at an angle a are within gap +
-        CROSSING_TOLERANCE (for the flattening) of each other up to that over sin a from it, an angle past a right one
-        taken as a right one; never more than END_TOLERANCE of the size. A join with no segment on one side (only an
-        open outline that starts or ends with a piece of no length has one) has no angle and nothing to fold onto: it
-        gets the gap allowance, as at a right angle (P8-24; it had the cap before). The angle is that of the flattened
+    def charge(count=1):
+        work[0] += count
+        while work[0] >= 16:
+            work[0] -= 16
+            spend()
+
+    def allowance(line, i, gap, at):
+        """How near a join, at vertex i of `line` or at `at` if given, whose ends were `gap` apart a crossing passes:
+        moving an end that far can make one only where the pieces come within it of each other. Pieces that leave the
+        join at an angle a are within gap + CROSSING_TOLERANCE (for the flattening) of each other up to that over sin a
+        from it, an angle past a right one taken as a right one; never more than END_TOLERANCE of the size. A join with
+        no segment on one side (only an open outline that starts or ends with a piece of no length has one) has no angle
+        and nothing to fold onto: it gets the gap allowance, as at a right angle (P8-24; it had the cap before). The angle is that of the flattened
         segments next to the join, so a spline that curves back towards it gets no more for that. Straight segments are
         passed while they stay within gap + CROSSING_TOLERANCE of the join, where the pieces are anyway, and any vertex
         on it: a piece of no length or a straight stub that short, left in the join, does not set its angle, and a
-        vertex on the join is never taken as a direction (P8-25)."""
-        out = None
-        if id(point) in vertices:
-            line, i = vertices[id(point)]
-            out = []
-            for way in (-1, 1):
-                j = i
-                while True:
-                    k = step(line, j, way)
-                    if k is None or k == i:
-                        break
-                    away = math.dist(line[0][k], point)
-                    if away > eps and (line[1][j if way == 1 else k] or away > gap + tolerance):
-                        break
-                    j = k
+        vertex on the join is never taken as a direction (P8-25). Every vertex walked past is charged like a pair of
+        segments compared, so vertices packed near many joins cannot make the walks long (P8-26)."""
+        point, out = line[0][i] if at is None else at, []
+        for way in (-1, 1):
+            j = i
+            while True:
+                k = step(line, j, way)
                 if k is None or k == i:
-                    out = None
                     break
-                out.append(math.atan2(line[0][k][1] - point[1], line[0][k][0] - point[0]))
+                charge()
+                away = math.dist(line[0][k], point)
+                if away > eps and (line[1][j if way == 1 else k] or away > gap + tolerance):
+                    break
+                j = k
+            if k is None or k == i:
+                out = None
+                break
+            out.append(math.atan2(line[0][k][1] - point[1], line[0][k][0] - point[0]))
         if out is None:
             return min(join, gap + tolerance)
         angle = abs(out[0] - out[1]) % math.tau
         reach = math.sin(min(angle, math.tau - angle, math.pi / 2))
         return min(join, (gap + tolerance) / reach) if reach > 0 else join
 
-    excused = [(point, allowance(point, gap)) for point, gap in gaps]
+    # A join read at the end of its last piece is near both its ends: the start, where its last segment was moved, and
+    # that end, where the pieces are as drawn (P8-26).
+    excused = [(point, radius) for line, i, gap, at in gaps for radius in [allowance(line, i, gap, at)] for point in [line[0][i]] + ([] if at is None else [at])]
     segments = [(line, j) for line in lines for j in range(len(line[1]))]
     spend(len(segments))
 
@@ -1311,14 +1344,6 @@ def _crossings(chain, spend):
         halves = tree(lo, (lo + hi) // 2), tree((lo + hi) // 2, hi)
         box = tuple(f(halves[0][0][i], halves[1][0][i]) for i, f in enumerate((min, min, max, max)))
         return box, halves[0][1] or halves[1][1], lo, hi, halves
-
-    work = [0]
-
-    def charge(count=1):
-        work[0] += count
-        while work[0] >= 16:
-            work[0] -= 16
-            spend()
 
     stack = [(tree(0, len(segments)),) * 2] if segments else []
     while stack:
