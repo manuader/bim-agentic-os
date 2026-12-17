@@ -71,6 +71,9 @@
 # anyway), RailingOnHostOverlap lists a placed railing among the existing ones, RailingPathReversed gives every path back
 # reversed with Flipped toggled (side kept) and RailingPathReversedUnflipped without (side lost), both answering
 # path_reversed false;
+# P9-30: railing.create_on_host reads back the position asked (treads when omitted) on every railing, verified, names it
+# as position_requested and returns one top rail per railing hosted by it; RailingPositionIgnored places every railing on
+# the treads whatever was asked (still claiming it verified), RailingRailHostOff reads every rail hosted by the stair;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -1135,15 +1138,23 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $existing = @(foreach ($key in @($State.Elements.Keys)) { if ($State.Elements[$key]['Category'] -eq 'railing' -and [string]$State.Elements[$key]['Host'] -eq $hostUid) { $key } })
             if ($existing.Count -and !$unchecked) { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_has_railings' 'args.host_uid' "the stair or ramp $hostUid already has $($existing.Count) railing(s) ($($existing -join ', ')); delete them first (element.delete) to place railings of another type on it") }
             $readHost = if ($State.Faults.ContainsKey('RailingOnHostOff')) { $null } else { $hostUid }
+            # P9-30: the position asked (treads when omitted) is read back on every railing, verified; RailingPositionIgnored
+            # places (and reads) every railing on the treads whatever was asked, still claiming it verified.
+            $position = if ($null -ne (Get-FakeArg $a 'position')) { [string](Get-FakeArg $a 'position') } else { 'treads' }
+            $placed = if ($State.Faults.ContainsKey('RailingPositionIgnored')) { 'treads' } else { $position }
             $railings = [Collections.Generic.List[object]]::new()
+            $rails = [Collections.Generic.List[object]]::new()
             foreach ($side in 1, 2) {
                 $uid = New-FakeUniqueId $State
                 Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Host = $hostUid }
-                $railings.Add([ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_unique_id = $readHost; flipped = $false; path_curves = 1 })
+                $railings.Add([ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_unique_id = $readHost; flipped = $false; path_curves = 1; position = $placed; position_value = $null; position_verified = $true; position_note = "read back as $placed" })
+                # P9-30: one top rail per railing, re-read hosted by it; RailingRailHostOff reads it hosted by the stair.
+                $railHost = if ($State.Faults.ContainsKey('RailingRailHostOff')) { $hostUid } else { $uid }
+                $rails.Add([ordered]@{ unique_id = (New-FakeUniqueId $State); kind = 'top_rail'; host_railing_unique_id = $railHost; host_verified = ($railHost -eq $uid) })
             }
             $created = @($railings | ForEach-Object { $_.unique_id })
             if ($State.Faults.ContainsKey('RailingOnHostOverlap')) { $existing = @($existing) + @($created[0]) }
-            [ordered]@{ railings = @($railings); existing_railing_unique_ids = @($existing) }
+            [ordered]@{ position_requested = $position; position_verified = $true; railings = @($railings); existing_railing_unique_ids = @($existing); rails = @($rails) }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
         { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {

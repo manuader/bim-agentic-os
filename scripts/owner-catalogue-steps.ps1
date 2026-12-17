@@ -2390,7 +2390,10 @@ function Get-CatalogueArraySteps {
 # group deletes before railing.create_on_host (Revit's Place on Host) places railings on it, each read back on the stair
 # and of the type asked, and Place on Host again is refused host_has_railings. Refused by the add-in: the floor of the
 # group asked on another level (host_level_mismatch) and as a stair host (host_not_stair_or_ramp). P9-27: the dry run of
-# the delete of the stair's own railings must name neither the stair nor any other element the run made as a dependent. ---
+# the delete of the stair's own railings must name neither the stair nor any other element the run made as a dependent.
+# P9-30: then the railings Place on Host put on the stair are deleted again the same way and Place on Host runs once more
+# with position stringer; both Place on Host steps check the position named in the reply (verified on it, or unverified
+# with none read, never another) and every rail returned hosted by a railing placed. ---
 $script:CatalogueRailingX = 150000
 $script:CatalogueRailingToleranceMm = 0.5
 $script:CatalogueRailingDiagonal = 707.10678118654752
@@ -2490,7 +2493,10 @@ function Get-CatalogueRailingRectangleCurves {
 }
 
 # P9-24 Place on Host: every railing read back hosted by the stair asked and of the railing type asked, among the created.
-function Test-CatalogueRailingOnHost($Response, $StairUid) {
+# P9-30: the reply names the position asked ($Position) and every railing either verified on it or unverified with its
+# position null (Revit gave none, or an undefined value, to read), never another position; every rail returned is a top
+# rail or handrail, not among the created, hosted (where Revit gives its host railing) by one of the railings placed.
+function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = 'treads') {
     $railings = Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'railings'
     $created = Get-CatalogueList $Response 'created'
     $reasons = [Collections.Generic.List[object]]::new()
@@ -2502,6 +2508,19 @@ function Test-CatalogueRailingOnHost($Response, $StairUid) {
         $reasons.Add((Test-CatalogueContains 'baranda entre los elementos creados' (Get-CatalogueMember $railing 'unique_id') $created))
         $reasons.Add((Test-CatalogueSame 'escalera anfitriona' $StairUid (Get-CatalogueMember $railing 'host_unique_id')))
         $reasons.Add((Test-CatalogueSame 'tipo de baranda' $picked['railing_type'] (Get-CatalogueMember $railing 'type_unique_id')))
+        $placed = Get-CatalogueMember $railing 'position'
+        $verified = Get-CatalogueMember $railing 'position_verified'
+        if ($null -ne $placed -or $verified -eq $true) { $reasons.Add((Test-CatalogueSame 'posición de la baranda' $Position $placed)) }
+        $reasons.Add((Test-CatalogueCondition 'posición verificada o no, con su nota' 'true o false con nota' "$verified / $(Get-CatalogueMember $railing 'position_note')" (($verified -is [bool]) -and [string](Get-CatalogueMember $railing 'position_note'))))
+    }
+    $readback = Get-CatalogueMember $Response 'readback'
+    $reasons.Add((Test-CatalogueSame 'posición pedida en la respuesta' $Position (Get-CatalogueMember $readback 'position_requested')))
+    $placedIds = @($railings | ForEach-Object { [string](Get-CatalogueMember $_ 'unique_id') })
+    foreach ($rail in @(Get-CatalogueList $readback 'rails')) {
+        $railUid = [string](Get-CatalogueMember $rail 'unique_id')
+        $reasons.Add((Test-CatalogueCondition 'pasamanos (top_rail o handrail) fuera de los creados' 'top_rail o handrail' "$railUid $(Get-CatalogueMember $rail 'kind')" ([string](Get-CatalogueMember $rail 'kind') -in 'top_rail', 'handrail' -and @($created | ForEach-Object { [string]$_ }) -notcontains $railUid)))
+        $railHost = Get-CatalogueMember $rail 'host_railing_unique_id'
+        if ($null -ne $railHost) { $reasons.Add((Test-CatalogueContains 'baranda anfitriona del pasamanos' $railHost $placedIds)) }
     }
     return Join-CatalogueReasons $reasons.ToArray()
 }
@@ -2558,11 +2577,63 @@ function Get-CatalogueStairRailingSteps {
         } })
     $steps.Add(@{ Key = 'm-on-stair'; Es = 'Barandas colocadas sobre la escalera sin barandas (Colocar en anfitrión), del tipo de baranda elegido'; Command = 'railing.create_on_host'; Expect = @{ Status = 'succeeded' }
         Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
-        Check = { param($r) Test-CatalogueRailingOnHost $r (Created 'h-stair') } })
+        Check = {
+            param($r)
+            $reason = Test-CatalogueRailingOnHost $r (Created 'h-stair') 'treads'
+            # P9-30: the railings placed here are deleted again before the stringer step.
+            if ($null -eq $reason) { $picked['m_on_stair_railings'] = @(Get-CatalogueList $r 'created' | ForEach-Object { $_ } | ForEach-Object { [string]$_ }) }
+            $reason
+        } })
     $steps.Add(@{ Key = 'm-on-stair-again'; Es = 'Colocar barandas otra vez en la misma escalera, que ya las tiene: debe rechazarse sin crear nada'; Command = 'railing.create_on_host'; Expect = @{ Status = 'failed'; Code = 'host_has_railings' }
         Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
         Check = { param($r) Test-CatalogueRefusal $r 'args.host_uid' '*already has*railing*' } })
+    # P9-30: the railings m-on-stair placed deleted again (dry run, then confirmed; never the stair nor another element of
+    # the run), then Place on Host on the bare stair with position stringer. Nothing is sent to the stair while it still
+    # has railings: the stringer step needs the confirmed delete.
+    $steps.Add(@{ Key = 'm-placed-railings-dry'; Es = 'Borrar en simulacro las barandas colocadas en la escalera (Colocar en anfitrión)'; Command = 'element.delete'; Expect = @{ Status = 'succeeded' }
+        Build = { $railings = Get-CataloguePlacedRailings; [ordered]@{ element_uids = @($railings); dry_run = $true } }
+        Check = {
+            param($r)
+            $delete = Get-CataloguePath $r 'readback.delete'
+            $dependents = @(Get-CatalogueList $delete 'dependents' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
+            $guarded = Get-CatalogueGuardedElements (Created 'h-stair') (Get-CataloguePlacedRailings) $responses.Values
+            $hit = @($dependents | Where-Object { $guarded -contains $_ })
+            $reason = Join-CatalogueReasons @(
+                (Test-CatalogueSame 'simulacro' $true (Get-CatalogueMember $delete 'dry_run')),
+                (Test-CatalogueCondition 'deleted vacío en simulacro' 0 (Get-CatalogueList $r 'deleted').Count ((Get-CatalogueList $r 'deleted').Count -eq 0)),
+                (Test-CatalogueCondition 'dependientes sin la escalera ni otro elemento del catálogo' 'ninguno de ellos' $hit ($hit.Count -eq 0)))
+            if ($null -eq $reason) { $picked['m_placed_railing_dependents'] = $dependents }
+            $reason
+        } })
+    $steps.Add(@{ Key = 'm-placed-railings-delete'; Es = 'Borrar las barandas colocadas en la escalera, confirmando los dependientes del simulacro'; Command = 'element.delete'; Expect = @{ Status = 'succeeded' }
+        Build = {
+            $railings = Get-CataloguePlacedRailings
+            if (!$picked.ContainsKey('m_placed_railing_dependents')) { throw 'falta el simulacro del borrado de las barandas colocadas' }
+            [ordered]@{ element_uids = @($railings); confirm_dependents = @($picked['m_placed_railing_dependents']) }
+        }
+        Check = {
+            param($r)
+            $deleted = Get-CatalogueList $r 'deleted'
+            $railings = Get-CataloguePlacedRailings
+            $reason = Join-CatalogueReasons @(foreach ($railing in $railings) { Test-CatalogueContains 'deleted incluye la baranda colocada' $railing $deleted })
+            if ($null -eq $reason) { $picked['m_placed_railings_deleted'] = $true }
+            $reason
+        } })
+    $steps.Add(@{ Key = 'm-on-stair-stringer'; Es = 'Barandas colocadas sobre la escalera otra vez sin barandas, en la zanca (position stringer)'; Command = 'railing.create_on_host'; Expect = @{ Status = 'succeeded' }
+        Build = {
+            Need 'railing_type'
+            if (!$picked.ContainsKey('m_placed_railings_deleted')) { throw 'faltan borrar las barandas colocadas antes (paso m-placed-railings-delete)' }
+            [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type']; position = 'stringer' }
+        }
+        Check = { param($r) Test-CatalogueRailingOnHost $r (Created 'h-stair') 'stringer' } })
     return , $steps.ToArray()
+}
+
+# P9-30: the railings m-on-stair placed (blocked when that step was blocked). Returned as one array: assign it.
+function Get-CataloguePlacedRailings {
+    $null = Created 'm-on-stair'
+    if (!$picked.ContainsKey('m_on_stair_railings') -or !@($picked['m_on_stair_railings']).Count) { throw 'falta la lista de barandas colocadas en la escalera (paso m-on-stair)' }
+    return , @($picked['m_on_stair_railings'])
 }
 
 function Get-CatalogueRailingSteps {
