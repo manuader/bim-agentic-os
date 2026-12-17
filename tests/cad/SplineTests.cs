@@ -1563,7 +1563,7 @@ internal static class SplineTests
                 "P6-105: a bulged segment on an overflowing chord (finite area at half scale) stays refused for its chord: at half scale it has no centre either",
                 Seg(wideSegment) + " / half " + Seg(halfChord) + " half area " + F(halfArea) + " / " + Brief(wb));
 
-            // P6-110: the SegmentArea comment check of P6-105 is replaced by the behaviour check of the product order there.
+            // P6-110: the SegmentArea comment check of P6-105 is replaced by a behaviour check of the product order below, in P6-110.
 
             // The exploder under a non-uniform insert scale draws a bulged segment without a finite centre straight (its
             // arc points cannot be placed) and reports it as drawn straight, one warning per segment at the polyline's
@@ -1833,7 +1833,7 @@ internal static class SplineTests
                 "P6-108: a bulge 1e-8 that loses its centre under the uniform scale 1e150 is warned arc-centre-lost and refused as an arc that cannot be computed",
                 "block " + YSeg(yHugeBlock) + " / " + (yHugeOutline.Count == 1 ? YSeg(yHugeOutline[0].Segments()[0]) : "outlines " + I(yHugeOutline.Count)) + " / " + YWarnings(yHugeExploded) + " / " + YBrief(yHugeBrief));
 
-            // P6-110: the BriefExtract phrase check of P6-108 is replaced by the behaviour check of the brief there.
+            // P6-110: the BriefExtract phrase check of P6-108 is replaced by a behaviour check of the brief below, in P6-110.
         }
         catch (Exception error) { C(false, "P6-108 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
@@ -1942,6 +1942,25 @@ internal static class SplineTests
             C(tPositive > 0 && tNegative < 0,
                 "P6-110: Affine.Determinant keeps its sign when its products overflow (1e400 positive, -1e400 negative, never NaN)",
                 F(tPositive) + " / " + F(tNegative));
+            // The sign is exact for any finite entries, also when they span a wide range or both products overflow or
+            // underflow: (1e300, 0, 0, -1e-300) has determinant -1 and (2^1000, 2, 2, 2^-1000) -3 (both mirrored);
+            // with e = 1 + 2^-52, (1e200, 1e200 e, 1e200, 1e200) and (1e-200, 1e-200, 1e-200 e, 1e-200) are mirrored
+            // (their products differ in the last place only) and (1e200, 1e200, 1e200, 1e200 e) is not.
+            var tUlp = 1 + Math.ScaleB(1.0, -52);
+            var tSigns = new (Affine M, bool Mirrored)[]
+            {
+                (new Affine(1e300, 0, 0, -1e-300, 0, 0), true),
+                (new Affine(Math.ScaleB(1.0, 1000), 2, 2, Math.ScaleB(1.0, -1000), 0, 0), true),
+                (new Affine(1e200, 1e200 * tUlp, 1e200, 1e200, 0, 0), true),
+                (new Affine(1e-200, 1e-200, 1e-200 * tUlp, 1e-200, 0, 0), true),
+                (new Affine(1e200, 1e200, 1e200, 1e200 * tUlp, 0, 0), false),
+                (new Affine(1e-200, 1e-200, 1e-200, 1e-200 * tUlp, 0, 0), false),
+            };
+            var tSignMisses = tSigns.Where(x => x.M.IsMirrored != x.Mirrored || !(x.Mirrored ? x.M.Determinant < 0 : x.M.Determinant > 0))
+                .Select(x => "(" + F(x.M.A) + ", " + F(x.M.B) + ", " + F(x.M.C) + ", " + F(x.M.D) + ") mirrored " + x.M.IsMirrored + " det " + F(x.M.Determinant)).ToList();
+            C(tSignMisses.Count == 0,
+                "P6-110: Affine.IsMirrored and the sign of Affine.Determinant are exact for entries over a wide range and for products that both overflow or underflow",
+                string.Join("; ", tSignMisses));
 
             // A rotated (30 degrees) insert scaled 1e200, plain, mirrored in x, and the mirrored one scaled 1e-200 (whose
             // determinant products underflow to zero): the circle stays a circle (radius s, centre s (cos 30, sin 30),
