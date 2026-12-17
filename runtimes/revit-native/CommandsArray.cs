@@ -62,6 +62,8 @@ public static class CommandRulesArray
 
     // P9-26: value (above limit) in millimetres to 0.001 mm, or to as many more places as it takes to print it above the
     // limit (0.5004 is "0.5004", not "0.5", the limit itself). P9-29: shared with the client (RevitArrayRules.Above).
+    // P9-32: callers pass only a finite value already found above its limit (Above throws ArgumentOutOfRangeException
+    // otherwise): CheckView's offset and Reach's reach are each printed after their own "> limit" test.
     static string Above(double value, double limit) => RevitArrayRules.Above(value, limit);
 
     // The active view (null: none) must hold the array: view_cannot_hold_array at the target list, before the write.
