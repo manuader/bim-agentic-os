@@ -2,9 +2,9 @@
 
 The temperature changes of a structural load (IfcStructuralLoadTemperature.DeltaTConstant, DeltaTY, DeltaTZ; DeltaT_Constant
 and so on in IFC2X3) are differences of temperature: in a project in degrees Celsius they are compared as stored, as in kelvin,
-while an absolute temperature stays refused; a millikelvin scales them, a conversion-based temperature unit is refused with the
-reason. A defined type over IfcMassMeasure, IfcTimeMeasure or IfcThermodynamicTemperatureMeasure is converted as its measure. A
-gram inside a derived unit (a density in grams per cubic metre) no longer refuses IfcMassMeasure itself where the project gives
+while an absolute temperature stays refused; a millikelvin scales them, and degrees Fahrenheit (refused here before P10-137)
+convert them by their factor alone. A defined type over IfcMassMeasure, IfcTimeMeasure or IfcThermodynamicTemperatureMeasure
+is converted as its measure. A gram inside a derived unit (a density in grams per cubic metre) no longer refuses IfcMassMeasure itself where the project gives
 its own mass unit, and still refuses the measures that may hold mass. A number of any dimension (a bare REAL, an
 IfcNumericMeasure, an IfcParameterValue) is compared beside degrees Celsius that appear only inside a derived unit beside the
 kelvin of the project, and refused when the project gives no kelvin."""
@@ -47,7 +47,9 @@ DIFFERENCE_PROJECTS = {
     'mm-degree-celsius': (True, lambda a: (base_units.metric_with_degrees(a), celsius(a)), {20.0: '20', 5.0: '5'}),
     'ft-degree-celsius': (False, lambda a: (base_units.feet_and_degrees(a), celsius(a)), {20.0: '20', 5.0: '5'}),
     'millikelvin': (False, lambda a: (scope.plain_si(a), scope.CHANGES['millikelvin'][0](a)), {20.0: '0.02', 5.0: '0.005'}),
-    'fahrenheit': (False, lambda a: (scope.plain_si(a), base_units.replace(a, TEMPERATURE_UNIT, scope.fahrenheit(a))), None),
+    # converted by the factor alone since P10-137 (refused here before); test_ids_unit_followups4 pins the units still refused
+    'fahrenheit': (False, lambda a: (scope.plain_si(a), base_units.replace(a, TEMPERATURE_UNIT, scope.fahrenheit(a))),
+                   {20.0: repr(20.0 * 5 / 9), 5.0: repr(5.0 * 5 / 9)}),
 }
 
 
@@ -87,6 +89,8 @@ class TemperatureDifferences(conversions.Case):
                             self.assertIn('temperature difference', (report['error'] or {}).get('message', ''), json.dumps(report))
                             continue
                         self.assertValue(model, LOAD.upper(), 'load', name, compared[stored])
+                        if float(compared[stored]) != stored:
+                            self.assertValue(model, LOAD.upper(), 'load', name, repr(stored), found=False)
                         self.assertValue(model, LOAD.upper(), 'load', name, repr(stored + 273.15), found=False)
                         self.assertValue(model, LOAD.upper(), 'load', name, '1e9', found=False)
                 with self.subTest(schema=schema, project=label, attribute='ColourTemperature'):
