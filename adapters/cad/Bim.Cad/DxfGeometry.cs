@@ -438,32 +438,27 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
     // (each product an exact 106-bit integer times a power of two) rounded once to the nearest double, ties to even:
     // within half an ulp also where it underflows (no product rounded first and then rounded again into the subnormal
     // range) or cancels (it can differ there from A * D - B * C, which rounds each product first). Past MaxValue it is
-    // a signed infinity; a nonzero value that rounds to zero (below half of double.Epsilon) is the signed tiny step
-    // plus or minus double.Epsilon, so its sign is never lost. Scope: no product code reads it (IsMirrored reads
-    // DeterminantSign directly); it states the determinant for tests and diagnostics.
+    // a signed infinity; a nonzero value of at most half of double.Epsilon (ties included), which rounds to zero, is
+    // the signed tiny step plus or minus double.Epsilon, so its sign is never lost. P6-112: an exactly zero determinant
+    // is +0, also where A * D - B * C gives -0 ((-1, 0, 0, 0): -0 - 0): an exact zero has no sign, and IsMirrored reads
+    // it as not mirrored. Each product is split once (Magnitude(A, D) and Magnitude(B, C) below), and the sign is that
+    // of the exact difference, the same sign DeterminantSign gives IsMirrored. Scope: no product code reads it
+    // (IsMirrored reads DeterminantSign directly); it states the determinant for tests and diagnostics.
     public double Determinant
     {
         get
         {
             if (!(double.IsFinite(A) && double.IsFinite(B) && double.IsFinite(C) && double.IsFinite(D))) return A * D - B * C;
-            var sign = DeterminantSign();
-            if (sign == 0) return 0;
-            var exponent = int.MaxValue;
-            if (A != 0 && D != 0) exponent = Magnitude(A, D).Exponent;
-            if (B != 0 && C != 0) exponent = Math.Min(exponent, Magnitude(B, C).Exponent);
+            (UInt128 Mantissa, int Exponent)? ad = A != 0 && D != 0 ? Magnitude(A, D) : null;
+            (UInt128 Mantissa, int Exponent)? bc = B != 0 && C != 0 ? Magnitude(B, C) : null;
+            if (ad is null && bc is null) return 0.0;
+            var exponent = Math.Min(ad?.Exponent ?? int.MaxValue, bc?.Exponent ?? int.MaxValue);
             var exact = System.Numerics.BigInteger.Zero;
-            if (A != 0 && D != 0)
-            {
-                var (mantissa, at) = Magnitude(A, D);
-                exact += Math.Sign(A) * Math.Sign(D) * ((System.Numerics.BigInteger)mantissa << (at - exponent));
-            }
-            if (B != 0 && C != 0)
-            {
-                var (mantissa, at) = Magnitude(B, C);
-                exact -= Math.Sign(B) * Math.Sign(C) * ((System.Numerics.BigInteger)mantissa << (at - exponent));
-            }
+            if (ad is { } p) exact += Math.Sign(A) * Math.Sign(D) * ((System.Numerics.BigInteger)p.Mantissa << (p.Exponent - exponent));
+            if (bc is { } q) exact -= Math.Sign(B) * Math.Sign(C) * ((System.Numerics.BigInteger)q.Mantissa << (q.Exponent - exponent));
+            if (exact.IsZero) return 0.0;
             var value = Round(System.Numerics.BigInteger.Abs(exact), exponent);
-            return sign * (value == 0 ? double.Epsilon : value);
+            return exact.Sign * (value == 0 ? double.Epsilon : value);
         }
     }
 
