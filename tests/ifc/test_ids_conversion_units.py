@@ -225,8 +225,9 @@ BAD_FACTORS = {
     'four deep': lambda a: chain(a, 4),
     'cycle': _cycle,
 }
+# an offset of zero is converted by the factor since P10-138 (test_ids_unit_followups5); any other is refused
 OFFSET = {'with an offset': lambda a: conversion(a, 'LENGTHUNIT', 'FOOT', 0.3048, si(a, 'LENGTHUNIT'), entity='IfcConversionBasedUnitWithOffset',
-                                                ConversionOffset=0.0)}
+                                                ConversionOffset=1.0)}
 
 
 # name -> (measure of the value, stored, how its unit is given): area and plane-angle units with a wrong factor or dimensions.
