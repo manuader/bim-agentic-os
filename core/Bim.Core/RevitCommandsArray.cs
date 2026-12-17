@@ -45,15 +45,37 @@ public static class RevitArrayRules
 
     // P9-26/P9-29: value (above limit) to 0.001, or to as many more places as it takes to print it above the limit
     // (0.5004 is "0.5004" and 1000000.0004 is "1000000.0004", never the limit itself); past the 15 digits of a custom
-    // format, the shortest round-trip text.
-    public static string Above(double value, double limit) => Places(value, text => text > limit);
+    // format, the shortest round-trip text, which is the value itself and so above the limit.
+    // P9-32: precondition, value and limit finite and value above limit; else ArgumentOutOfRangeException (a caller bug).
+    public static string Above(double value, double limit)
+    {
+        if (!double.IsFinite(limit)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "the limit must be finite");
+        if (!double.IsFinite(value) || !(value > limit)) throw new ArgumentOutOfRangeException(nameof(value), value, "Above prints a finite value above its limit");
+        return Places(value, text => text > limit);
+    }
+
+    // P9-32: value (below limit) printed below it the same way: a 1.19996 mm step is "1.19996", never "1.2", the 1.2 mm
+    // minimum itself. Precondition, value and limit finite and value below limit; else ArgumentOutOfRangeException.
+    public static string Below(double value, double limit)
+    {
+        if (!double.IsFinite(limit)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "the limit must be finite");
+        if (!double.IsFinite(value) || !(value < limit)) throw new ArgumentOutOfRangeException(nameof(value), value, "Below prints a finite value below its limit");
+        return Places(value, text => text < limit);
+    }
 
     // P9-29: the figure of one of steps equal parts of a total above limit, printed so that steps x the printed figure
-    // is still above limit (0.2502 mm per step for 2 steps and 0.5004 mm, never 0.25).
-    public static string PerStep(double figure, int steps, double limit) => Places(figure, text => text * steps > limit);
-
-    // P9-32 red stub: replaced by the implementation.
-    public static string Below(double value, double limit) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    // is still above limit (0.2502 mm per step for 2 steps and 0.5004 mm, never 0.25). P9-32: precondition, figure and
+    // limit finite, steps at least 1 and figure x steps finite and above limit (so the round-trip text, the figure itself,
+    // always qualifies); else ArgumentOutOfRangeException.
+    public static string PerStep(double figure, int steps, double limit)
+    {
+        if (!double.IsFinite(limit)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "the limit must be finite");
+        if (steps < 1) throw new ArgumentOutOfRangeException(nameof(steps), steps, "at least one step");
+        var total = figure * steps;
+        if (!double.IsFinite(figure) || !double.IsFinite(total) || !(total > limit))
+            throw new ArgumentOutOfRangeException(nameof(figure), figure, "PerStep prints a finite figure whose finite total over its steps is above the limit");
+        return Places(figure, text => text * steps > limit);
+    }
 
     static string Places(double value, Func<double, bool> enough)
     {
@@ -105,7 +127,7 @@ public static partial class RevitCommandCatalogue
                 + "The reply maps every copy to its source and member number (readback copies[].source_unique_id / step / copy_unique_id) and lists any extra element Revit copied with them (hosted doors and windows) in also_created; each copy must sit where the array puts it within 0.5 mm (a radial copy also turned by its angle) and the sources must not move, else everything is rolled back. "
                 + "Example: five columns 3 m apart is element_uids [column], count 5, grouped false, linear {vector_mm: [3000, 0, 0]}; eight chairs round a table at (0, 0) is count 8, radial {center: [0, 0], angle_deg: 45}. "
                 + "A count under 2, a zero step or angle, a radial array that turns a full circle or more, or more than 1000 new elements is refused before Revit; pinned, view-specific and group member elements and hosted elements whose host is missing are refused with typed codes, and elements that cannot be arrayed and read back (no location, a hosted or face-hosted element without its host in a radial or grouped array, a radial reach past 1 km counting the farthest point of an arc) are element_not_arrayable. "
-                + "The doors, windows, openings and embedded walls Revit copies with their hosts (the host's inserts) are counted before the write towards the 1000 new elements (array_too_large); anything else Revit copies is caught after the write, when everything is rolled back. The array is made in the active view: none, a sheet, schedule, legend or drafting view, a perspective 3D view, a section, elevation or detail view whose direction cannot be read, or for a radial array (a detail view looking straight down or up is held like a plan), or for a step that would put the last member more than 0.5 mm out of its plane, is view_cannot_hold_array (open a plan or 3D view). Allowed only on enabled test copies.",
+                + "The doors, windows, openings and embedded walls Revit copies with their hosts (the host's inserts) are counted before the write towards the 1000 new elements (array_too_large); anything else Revit copies is caught after the write, when everything is rolled back. The array is made in the active view: none, a sheet, schedule, legend or drafting view, a perspective 3D view, a section, elevation or detail view whose direction cannot be read (zero, not finite or made only of subnormal components), or for a radial array (a detail view looking straight down or up is held like a plan), or for a step that would put the last member more than 0.5 mm out of its plane, is view_cannot_hold_array (open a plan or 3D view). Allowed only on enabled test copies.",
                 schema, BindArray),
         };
     }
@@ -141,7 +163,7 @@ public static partial class RevitCommandCatalogue
         }
         var magnitude = Math.Sqrt(components[0] * components[0] + components[1] * components[1] + components[2] * components[2]);
         if (magnitude == 0) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "zero vector: every member would sit on the originals");
-        if (!(magnitude >= RevitArrayRules.MinStepMm)) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "step shorter than 1.2 mm (" + magnitude.ToString("0.###", CultureInfo.InvariantCulture) + " mm)");
+        if (!(magnitude >= RevitArrayRules.MinStepMm)) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "step shorter than 1.2 mm (" + RevitArrayRules.Below(magnitude, RevitArrayRules.MinStepMm) + " mm)");
         var extent = magnitude * (count - 1);
         if (extent > RevitArrayRules.MaxExtentMm) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "the last member would be " + RevitArrayRules.Above(extent, RevitArrayRules.MaxExtentMm) + " mm from the originals; at most 1000000 mm (1 km)");
         return new LinearArrayLayout(new TranslationVector(Length.FromMillimetres(components[0]), Length.FromMillimetres(components[1]), Length.FromMillimetres(components[2])));
