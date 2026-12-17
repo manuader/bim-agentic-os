@@ -992,3 +992,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Nada nuevo para correr en Revit: el catálogo sigue en **221 pasos** (`pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` → esperado `total 221/221`).
 - Nuevo: en IFC, contornos con curvas que antes se caían por una división por cero ahora se leen; en DXF, bloques escalados de forma enorme (1e200) conservan sus arcos; en bordes de losa, un arco minúsculo ya no se confunde con un círculo entero, y si Revit devolviera una curva sin extremos (círculo completo) en el croquis, el comando avisa en vez de fallar.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, borrar las ramas `relay425-P6-101-probe` y `relay425-P6-101-probe-new`, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
+
+## Relay436 (2026-12-17, cloud)
+- No new Revit steps; -Catalogue stays at 221 steps: `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (Load Once). Still open: relay412 question (15 test-of-test follow-ups), ADR0010/ADR0011, N21 run 3.
