@@ -977,3 +977,8 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - No hay pasos nuevos de Revit: sigue pendiente la corrida de relay428 (`-Catalogue`, `total 218/218`). P9-28 cambió cómo "bordes de losa" reconoce el contorno exterior de un piso con un borde elíptico; si en esa corrida el grupo `bordes` da un error con "outer boundary", copiar la línea acá.
 - Nuevo en IFC/IDS: las diferencias de temperatura de cargas estructurales (DeltaT) se comparan bien en proyectos en grados Celsius; una densidad en gramos por m³ ya no bloquea las masas. Un IFC real con cargas de temperatura serviría para probarlo.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, borrar las ramas `relay425-P6-101-probe` y `relay425-P6-101-probe-new`, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
+
+## Relay433 (2026-12-17T00:00:38Z, cloud)
+- No hay pasos nuevos de Revit: sigue pendiente la corrida de relay428 (`-Catalogue`, `total 218/218`). P9-29 solo cambió cómo se escriben los números en los mensajes de rechazo de matrices (arrays), así que esa corrida no cambia.
+- Nuevo en IFC y DXF: contornos con piezas vacías o tramos muy cortos en las uniones ya no se rechazan por error ni rompen la importación; los bloques DXF escalados muchísimo avisan cuando un arco casi recto deja de poder dibujarse como arco.
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, borrar las ramas `relay425-P6-101-probe` y `relay425-P6-101-probe-new`, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
