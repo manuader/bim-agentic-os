@@ -53,6 +53,10 @@ using System.Text.Json;
 // arc-centre-lost once (never arc-tessellated or arc-drawn-straight) and the bulge-1e-310 square keeps its bulge
 // unwarned; a centre that appears under a downscale (side 1e10, bulge 1e-300, scale 1e-10, mirrored or not) is pinned
 // with its vertex bulges; the BriefExtract comment check of P6-106 is replaced by the brief of a non-uniform explode.
+// P6-110: Affine.Determinant keeps its sign when its products overflow; a rotated insert scaled 1e200 (mirrored or
+// not) and a mirrored one scaled 1e-200 keep circles, arcs (ends swapped under the mirror) and negated bulges; text and
+// attribute heights under an insert scaled 1e200 are 1e200 times theirs, not infinite; a uniform scale 1e-200 keeps a
+// circle and (1e300, 1e-300) tessellates it; the SegmentArea and BriefExtract source checks become behaviour checks.
 // Unit-tested evidence only.
 internal static class SplineTests
 {
@@ -1559,10 +1563,7 @@ internal static class SplineTests
                 "P6-105: a bulged segment on an overflowing chord (finite area at half scale) stays refused for its chord: at half scale it has no centre either",
                 Seg(wideSegment) + " / half " + Seg(halfChord) + " half area " + F(halfArea) + " / " + Brief(wb));
 
-            // The SegmentArea doc comment names the order of the products: (c times factor) times c.
-            var geometry = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad", "DxfGeometry.cs"));
-            C(geometry.Contains("(c times factor) times c is multiplied in that order", StringComparison.Ordinal) && !geometry.Contains("(c factor) c is", StringComparison.Ordinal),
-                "P6-105: the SegmentArea doc comment reads (c times factor) times c", "");
+            // P6-110: the SegmentArea comment check of P6-105 is replaced by the behaviour check of the product order there.
 
             // The exploder under a non-uniform insert scale draws a bulged segment without a finite centre straight (its
             // arc points cannot be placed) and reports it as drawn straight, one warning per segment at the polyline's
@@ -1832,11 +1833,7 @@ internal static class SplineTests
                 "P6-108: a bulge 1e-8 that loses its centre under the uniform scale 1e150 is warned arc-centre-lost and refused as an arc that cannot be computed",
                 "block " + YSeg(yHugeBlock) + " / " + (yHugeOutline.Count == 1 ? YSeg(yHugeOutline[0].Segments()[0]) : "outlines " + I(yHugeOutline.Count)) + " / " + YWarnings(yHugeExploded) + " / " + YBrief(yHugeBrief));
 
-            // The comment check of P6-107, narrowed to one stable phrase: the BriefExtract header names the arc-centre-lost
-            // explode-warning on one line (the behaviour itself is asserted above and in P6-107).
-            var yBrief = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad", "BriefExtract.cs"));
-            C(yBrief.Contains("the arc-centre-lost explode-warning", StringComparison.Ordinal),
-                "P6-108: the BriefExtract header names the arc-centre-lost explode-warning on one line", "");
+            // P6-110: the BriefExtract phrase check of P6-108 is replaced by the behaviour check of the brief there.
         }
         catch (Exception error) { C(false, "P6-108 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
@@ -1915,6 +1912,103 @@ internal static class SplineTests
             }
         }
         catch (Exception error) { C(false, "P6-109 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-110: determinant sign, rotated huge inserts, huge text heights, tiny uniform scales ----------
+        try
+        {
+            static string TWarnings(DxfExplodedDrawing x) => string.Join(";", x.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + " " + w.Message));
+            static bool TNear(double got, double expected) => expected == 0 ? Math.Abs(got) <= 1e-300 : Math.Abs(got / expected - 1) <= 1e-12;
+            static bool TAngle(double got, double expected) { var d = Math.Abs(got - expected) % 360; return Math.Min(d, 360 - d) <= 1e-9; }
+            static string TEntity(DxfEntity e) => e switch
+            {
+                DxfCircle c => "CIRCLE " + F(c.Center.X) + "," + F(c.Center.Y) + " r " + F(c.Radius),
+                DxfArc a => "ARC " + F(a.Center.X) + "," + F(a.Center.Y) + " r " + F(a.Radius) + " " + F(a.StartAngleDegrees) + ".." + F(a.EndAngleDegrees),
+                DxfPolyline o => "POLY " + string.Join(" ", o.Vertices.Select(v => F(v.Point.X) + "," + F(v.Point.Y) + " b " + F(v.Bulge))) + " arc0 " + o.Segments()[0].IsArc,
+                DxfAttribute t => "ATTRIB " + F(t.Insertion.X) + "," + F(t.Insertion.Y) + " h " + F(t.Height) + " rot " + F(t.RotationDegrees),
+                DxfText t => "TEXT " + F(t.Insertion.X) + "," + F(t.Insertion.Y) + " h " + F(t.Height) + " rot " + F(t.RotationDegrees),
+                _ => e.GetType().Name,
+            };
+            static string TAll(DxfExplodedDrawing x) => string.Join(" ; ", x.Entities.Select(TEntity)) + " / " + TWarnings(x);
+            static DxfExplodedDrawing TExplode(string scale, string block) => Read(G("0 INSERT|5 I1|8 ROOMS|2 SHAPES|10 0|20 0|30 0|" + scale), block).Explode();
+            // Block SHAPES: a unit circle centred (1, 0), a unit arc 0..90 centred (0, 0) and a unit square whose bottom
+            // edge has bulge 0.5.
+            var tShapes = G("0 BLOCK|5 B1|8 0|2 SHAPES|70 0|10 0|20 0|30 0") + G("0 CIRCLE|5 B3|8 0|10 1|20 0|30 0|40 1") + G("0 ARC|5 B4|8 0|10 0|20 0|30 0|40 1|50 0|51 90")
+                + G("0 LWPOLYLINE|5 B5|8 0|90 4|70 1|10 0|20 0|42 0.5|10 1|20 0|10 1|20 1|10 0|20 1") + G("0 ENDBLK|5 B2|8 0");
+
+            // Affine.Determinant keeps its sign when the products of its entries overflow: (1e200, 1e200, 1e200, 2e200)
+            // has determinant 1e400 (positive, never inf - inf = NaN) and (1e200, 2e200, 1e200, 1e200) -1e400.
+            var tPositive = new Affine(1e200, 1e200, 1e200, 2e200, 0, 0).Determinant;
+            var tNegative = new Affine(1e200, 2e200, 1e200, 1e200, 0, 0).Determinant;
+            C(tPositive > 0 && tNegative < 0,
+                "P6-110: Affine.Determinant keeps its sign when its products overflow (1e400 positive, -1e400 negative, never NaN)",
+                F(tPositive) + " / " + F(tNegative));
+
+            // A rotated (30 degrees) insert scaled 1e200, plain, mirrored in x, and the mirrored one scaled 1e-200 (whose
+            // determinant products underflow to zero): the circle stays a circle (radius s, centre s (cos 30, sin 30),
+            // mirrored -s (cos 30, sin 30)), the arc keeps its arc (30..120; mirrored 120..210, ends swapped), the square
+            // keeps bulge 0.5 (negated under the mirror) with its arc, and nothing is warned.
+            var tCos = Math.Cos(Math.PI / 6);
+            foreach (var (tScale, tSign, tSize) in new[] { ("41 1e200|42 1e200|50 30", 1.0, 1e200), ("41 -1e200|42 1e200|50 30", -1.0, 1e200), ("41 -1e-200|42 1e-200|50 30", -1.0, 1e-200) })
+            {
+                var tExploded = TExplode(tScale, tShapes);
+                var tCircles = tExploded.Entities.OfType<DxfCircle>().ToList();
+                var tArcs = tExploded.Entities.OfType<DxfArc>().ToList();
+                var tOutlines = tExploded.Entities.OfType<DxfPolyline>().ToList();
+                C(tCircles.Count == 1 && tArcs.Count == 1 && tOutlines.Count == 1 && tExploded.Warnings.Count == 0
+                    && TNear(tCircles[0].Radius, tSize) && TNear(tCircles[0].Center.X, tSign * tSize * tCos) && TNear(tCircles[0].Center.Y, tSign * tSize * 0.5)
+                    && TNear(tArcs[0].Radius, tSize) && TAngle(tArcs[0].StartAngleDegrees, tSign > 0 ? 30 : 120) && TAngle(tArcs[0].EndAngleDegrees, tSign > 0 ? 120 : 210)
+                    && tOutlines[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { tSign * 0.5, 0.0, 0.0, 0.0 }) && tOutlines[0].Segments()[0].IsArc,
+                    "P6-110: under the rotated insert " + tScale + " a circle, an arc and a bulge-0.5 square keep their arcs, " + (tSign > 0 ? "unmirrored" : "mirrored") + ", without warning",
+                    TAll(tExploded));
+            }
+
+            // Text and attribute heights under an insert scaled 1e200 (rotated 30, plain and mirrored): a TEXT of height
+            // 2 and a constant ATTDEF of height 3 at (1, 0) are placed at s (cos 30, sin 30) (mirrored -s (cos 30, sin 30))
+            // with heights 2e200 and 3e200 (not infinite) and rotation 30 (mirrored 210).
+            var tLabels = G("0 BLOCK|5 B1|8 0|2 SHAPES|70 2|10 0|20 0|30 0") + G("0 TEXT|5 B3|8 0|10 1|20 0|30 0|40 2|1 Cocina")
+                + G("0 ATTDEF|5 B4|8 0|10 1|20 0|30 0|40 3|1 Living|3 Name|2 NAME|70 2") + G("0 ENDBLK|5 B2|8 0");
+            foreach (var (tScale, tSign) in new[] { ("41 1e200|42 1e200|50 30", 1.0), ("41 -1e200|42 1e200|50 30", -1.0) })
+            {
+                var tExploded = TExplode(tScale, tLabels);
+                var tTexts = tExploded.Entities.OfType<DxfText>().ToList();
+                var tAttributes = tExploded.Entities.OfType<DxfAttribute>().ToList();
+                C(tTexts.Count == 1 && tAttributes.Count == 1
+                    && TNear(tTexts[0].Height, 2e200) && TNear(tAttributes[0].Height, 3e200)
+                    && TNear(tTexts[0].Insertion.X, tSign * 1e200 * tCos) && TNear(tTexts[0].Insertion.Y, tSign * 0.5e200)
+                    && TNear(tAttributes[0].Insertion.X, tSign * 1e200 * tCos) && TNear(tAttributes[0].Insertion.Y, tSign * 0.5e200)
+                    && TAngle(tTexts[0].RotationDegrees, tSign > 0 ? 30 : 210) && TAngle(tAttributes[0].RotationDegrees, tSign > 0 ? 30 : 210),
+                    "P6-110: under the insert " + tScale + " a TEXT of height 2 and a constant ATTDEF of height 3 have heights 2e200 and 3e200",
+                    TAll(tExploded));
+            }
+
+            // A uniform scale 1e-200 is a similarity (a circle stays a circle of radius 1e-200, unwarned); (1e300, 1e-300)
+            // is not (the circle is tessellated with one arc-tessellated warning).
+            var tTiny = TExplode("41 1e-200|42 1e-200", tShapes);
+            var tTinyCircles = tTiny.Entities.OfType<DxfCircle>().ToList();
+            C(Affine.Scale(1e-200, 1e-200).IsConformal && tTinyCircles.Count == 1 && TNear(tTinyCircles[0].Radius, 1e-200) && TNear(tTinyCircles[0].Center.X, 1e-200) && tTinyCircles[0].Center.Y == 0
+                && tTiny.Entities.OfType<DxfArc>().Count() == 1 && tTiny.Warnings.Count == 0,
+                "P6-110: a circle under the uniform insert scale 1e-200 stays a circle of radius 1e-200, unwarned", TAll(tTiny));
+            var tSkew = TExplode("41 1e300|42 1e-300", tShapes);
+            C(!Affine.Scale(1e300, 1e-300).IsConformal && !tSkew.Entities.OfType<DxfCircle>().Any() && !tSkew.Entities.OfType<DxfArc>().Any()
+                && tSkew.Warnings.Count(w => w.Code == "arc-tessellated") >= 2,
+                "P6-110: the insert scale (1e300, 1e-300) is not a similarity: its circle and arc are tessellated with arc-tessellated", TAll(tSkew));
+
+            // The SegmentArea product order, by behaviour: a chord of 1e200 with bulge 1e-250 has the finite area
+            // c^2 b / 3 = 1e150 / 3 (c^2 alone overflows).
+            var tArea = DxfGeometry.SegmentArea(new Point2(0, 0), new Point2(1e200, 0), 1e-250);
+            C(TNear(tArea, 1e150 / 3), "P6-110: a chord of 1e200 with bulge 1e-250 has the segment area 1e150 / 3 (its square alone overflows)", F(tArea));
+
+            // The arc-centre-lost explode-warning in the brief, by behaviour: the bulge-1e-300 unit square under the
+            // uniform insert scale 1e200 is listed once as an explode-warning starting "arc-centre-lost at line ".
+            var tLost = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|41 1e200|42 1e200"),
+                G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0") + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|10 0|20 0|42 1e-300|10 1|20 0|10 1|20 1|10 0|20 1") + G("0 ENDBLK|5 B2|8 0"));
+            var tLostBrief = BriefExtract.FromDxf(tLost, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0, IncludeBlockRegions = true });
+            var tLostWarnings = tLostBrief.Uncertainties.Where(e => e.Code == "explode-warning").ToList();
+            C(tLostWarnings.Count == 1 && tLostWarnings[0].Message.StartsWith("arc-centre-lost at line ", StringComparison.Ordinal),
+                "P6-110: the brief lists the centre lost under the uniform insert scale 1e200 once as an arc-centre-lost explode-warning",
+                string.Join(";", tLostBrief.Uncertainties.Select(e => e.Code + " '" + e.Message + "'")));
+        }
+        catch (Exception error) { C(false, "P6-110 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
