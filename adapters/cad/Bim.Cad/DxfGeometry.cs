@@ -434,9 +434,13 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
 
     // P6-110: the sign is exact for any finite entries (DeterminantSign compares A D with B C exactly), so it is never
     // NaN (no inf - inf under a rotated insert scaled 1e200) and never lost when the entries span a wide range
-    // ((1e300, 0, 0, -1e-300) is -1) or both products overflow or underflow. The magnitude is each product taken as a
-    // mantissa and a power of two, then subtracted, so it is rounded and may saturate to an infinity or, when the true
-    // value underflows, to double.Epsilon with the exact sign. Only IsMirrored reads it in product code, and only its sign.
+    // ((1e300, 0, 0, -1e-300) is -1) or both products overflow or underflow. P6-111: the value is the exact A D - B C
+    // (each product an exact 106-bit integer times a power of two) rounded once to the nearest double, ties to even:
+    // within half an ulp also where it underflows (no product rounded first and then rounded again into the subnormal
+    // range) or cancels (it can differ there from A * D - B * C, which rounds each product first). Past MaxValue it is
+    // a signed infinity; a nonzero value that rounds to zero (below half of double.Epsilon) is the signed tiny step
+    // plus or minus double.Epsilon, so its sign is never lost. Scope: no product code reads it (IsMirrored reads
+    // DeterminantSign directly); it states the determinant for tests and diagnostics.
     public double Determinant
     {
         get
@@ -444,31 +448,44 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
             if (!(double.IsFinite(A) && double.IsFinite(B) && double.IsFinite(C) && double.IsFinite(D))) return A * D - B * C;
             var sign = DeterminantSign();
             if (sign == 0) return 0;
-            var (ad, adExponent) = Product(A, D);
-            var (bc, bcExponent) = Product(B, C);
-            double value;
-            if (ad == 0) value = -Math.ScaleB(bc, bcExponent);
-            else if (bc == 0) value = Math.ScaleB(ad, adExponent);
-            else
+            var exponent = int.MaxValue;
+            if (A != 0 && D != 0) exponent = Magnitude(A, D).Exponent;
+            if (B != 0 && C != 0) exponent = Math.Min(exponent, Magnitude(B, C).Exponent);
+            var exact = System.Numerics.BigInteger.Zero;
+            if (A != 0 && D != 0)
             {
-                var top = Math.Max(adExponent, bcExponent);
-                value = Math.ScaleB(Math.ScaleB(ad, adExponent - top) - Math.ScaleB(bc, bcExponent - top), top);
+                var (mantissa, at) = Magnitude(A, D);
+                exact += Math.Sign(A) * Math.Sign(D) * ((System.Numerics.BigInteger)mantissa << (at - exponent));
             }
-            return Math.Sign(value) == sign ? value : sign * double.Epsilon;
+            if (B != 0 && C != 0)
+            {
+                var (mantissa, at) = Magnitude(B, C);
+                exact -= Math.Sign(B) * Math.Sign(C) * ((System.Numerics.BigInteger)mantissa << (at - exponent));
+            }
+            var value = Round(System.Numerics.BigInteger.Abs(exact), exponent);
+            return sign * (value == 0 ? double.Epsilon : value);
         }
+    }
+
+    // m 2^e (m > 0) rounded once to the nearest double, ties to even (an infinity past MaxValue): the kept bits end at
+    // the last place of a double of that size (2^-1074 for a subnormal), so q 2^low below is exact.
+    private static double Round(System.Numerics.BigInteger m, int e)
+    {
+        var top = (int)m.GetBitLength() - 1 + e;
+        if (top > 1023) return double.PositiveInfinity;
+        var low = Math.Max(top - 52, -1074);
+        var shift = low - e;
+        if (shift <= 0) return Math.ScaleB((double)(m << -shift), low);
+        var q = m >> shift;
+        var rest = m - (q << shift);
+        var half = System.Numerics.BigInteger.One << (shift - 1);
+        if (rest > half || (rest == half && !q.IsEven)) q += 1;
+        return Math.ScaleB((double)q, low);
     }
 
     // A mirror: a negative determinant, read with its exact sign, so a mirrored insert scaled 1e-200 (whose determinant
     // underflows) or (1e300, -1e-300) (whose entries span a wide range) is still mirrored.
     public bool IsMirrored => double.IsFinite(A) && double.IsFinite(B) && double.IsFinite(C) && double.IsFinite(D) ? DeterminantSign() < 0 : A * D - B * C < 0;
-
-    // x y as a mantissa in [1, 4) (rounded) times 2^exponent, or (0, 0) when a factor is zero.
-    private static (double Mantissa, int Exponent) Product(double x, double y)
-    {
-        if (x == 0 || y == 0) return (0, 0);
-        int ex = Math.ILogB(x), ey = Math.ILogB(y);
-        return (Math.ScaleB(x, -ex) * Math.ScaleB(y, -ey), ex + ey);
-    }
 
     // The exact sign of A D - B C for finite entries: each entry is split exactly into a 53-bit integer mantissa (its
     // value scaled into [1, 2)) and a power of two, so each product's magnitude is a 106-bit integer in [2^104, 2^106)
