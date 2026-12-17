@@ -264,6 +264,7 @@ static class CatalogueSlabEdgeChecks
         Refuses("an index past the outer boundary and the hole", () => CommandRulesSlabEdge.Pick(holed, I(9), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "pick them by line");
         var inHole = CommandRulesSlabEdge.Pick(holed, L(1000, 1000, 2000, 1000), "args.edges[0]");
         Check(inHole is { SketchIndex: null, Edge.Key: 7 }, "a hole edge picked by line is found, with no index (an index counts the outer boundary only)", inHole.ToString());
+        Check((inHole.NoIndex ?? "").Contains("the edge is not on the floor's outer boundary, whose edges alone are numbered", StringComparison.Ordinal), "a hole edge picked by line says it is not on the outer boundary (P9-34)", inHole.ToString());
         Check(CommandRulesSlabEdge.Pick(holed, L(4000, 0, 4000, 3000), "args.edges[0]") is { SketchIndex: 1, Edge.Key: 3 }, "an outer edge picked by line on a floor with a hole gets its outer boundary index");
         var twoHoles = holed with { Sketch = holed.Sketch.Concat(new[] { S(3000, 500, 3500, 500, loop: 2), S(3500, 500, 3500, 900, loop: 2), S(3500, 900, 3000, 500, loop: 2) }).ToArray() };
         Refuses("an index into one of two holes", () => CommandRulesSlabEdge.Pick(twoHoles, I(5), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index", "the 7 edges of the 2 other loops in its sketch (openings, or separate outlines within the outer boundary's box) are not numbered");
@@ -271,7 +272,9 @@ static class CatalogueSlabEdgeChecks
         var refused = Thrown(() => CommandRulesSlabEdge.Pick(apart, I(0), "args.edges[0]"));
         Check(refused is { Code: RevitSlabEdgeCodes.EdgeNotFloorTopEdge, Field: "args.edges[0].index" } && (refused.Detail ?? "").Contains("2 separate outlines", StringComparison.Ordinal) && (refused.Detail ?? "").Contains("pick the edge by line", StringComparison.Ordinal),
             "a floor sketch of two separate outlines has no single outer boundary to number: an index is refused, saying to pick by line", refused is null ? "accepted" : refused.Code + " at " + refused.Field + " (" + refused.Detail + ")");
-        Check(CommandRulesSlabEdge.Pick(apart, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "on a floor of two outlines a picked line has no index");
+        var apartLine = CommandRulesSlabEdge.Pick(apart, L(0, 0, 4000, 0), "args.edges[0]");
+        Check(apartLine is { SketchIndex: null, Edge.Key: 2 } && (apartLine.NoIndex ?? "").Contains("the floor's sketch has 2 separate outlines, so its edges are not numbered", StringComparison.Ordinal),
+            "on a floor of two outlines a picked line has no index and says why (P9-34)", apartLine.ToString());
     }
 
     // P9-22 review: an arc's box is not the box of its ends. A round floor (R 2000, two arcs ending at 45 and 225 degrees)
@@ -431,13 +434,39 @@ static class CatalogueSlabEdgeChecks
         {
             var outer = CommandRulesSlabEdge.Outer(floor.Sketch, out var outlines);
             Check(outer is { Count: 4 } && outer.All(curve => curve.Loop == 0) && outlines == 1, name, "outlines " + outlines + ", outer loop " + (outer is null ? "none" : outer[0].Loop.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            var first = Thrown(() => Check(CommandRulesSlabEdge.Pick(floor, I(0), "args.edges[0]") is { SketchIndex: 0, Edge.Key: 2 }, name + ": index 0 is the bay's first edge"));
-            Check(first is null, name + ": index 0 is accepted", first is null ? "" : first.Code + " at " + first.Field + " (" + first.Detail + ")");
+            // P9-34: the pick runs inside Thrown, and its result is checked outside it.
+            ResolvedSlabEdge? picked = null;
+            var refused = Thrown(() => picked = CommandRulesSlabEdge.Pick(floor, I(0), "args.edges[0]"));
+            Check(refused is null && picked is { SketchIndex: 0, Edge.Key: 2 }, name + ": index 0 is accepted as the bay's first edge",
+                refused is null ? picked?.ToString() ?? "" : refused.Code + " at " + refused.Field + " (" + refused.Detail + ")");
             Refuses(name + ": the hole's 5 edges are not numbered", () => CommandRulesSlabEdge.Pick(floor, I(4), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index",
                 "the floor's outer boundary has 4 edges (index 0 to 3); the 5 edges of the 1 other loop in its sketch");
         }
         StaysHole("a hole whose 0.5 mm arc belongs to a circle R 3000 reaching past the bay stays a hole of the bay", Notched(bay, P(1000.25, 4000), 3000));
         StaysHole("a hole whose 0.5 mm arc belongs to an ellipse 3000 by 1500 reaching past the bay stays a hole of the bay", Notched(bay, P(1000.25, 2500), 3000, 1500, P(1, 0)));
+        // P9-34: a separate small outline beside the bay (6000 to 6500 by 1000 to 1500) whose left side holds a 0.5 mm arc
+        // of a circle R 3000 centred (3000, 1250.25): that whole circle (x 0 to 6000, y -1749.75 to 4250.25) would hold
+        // the bay, so boxed as the whole curve the outline would swallow the bay and become the outer boundary. Its arc
+        // is not closed (no point along it is far from its start), so the floor stays two separate outlines.
+        SlabEdgeFloorFacts Beside(bool closed) => bay with
+        {
+            Sketch = bay.Sketch.Concat(new[]
+            {
+                S(6000, 1000, 6500, 1000, loop: 1), S(6500, 1000, 6500, 1500, loop: 1), S(6500, 1500, 6000, 1500, loop: 1), S(6000, 1500, 6000, 1250.5, loop: 1),
+                new SlabEdgeSketchCurve(false, P(6000, 1250.5), P(6000, 1250), 1,
+                    closed ? new[] { P(6000, 1250.5), P(3000, 4250.25), P(0, 1250.25), P(3000, -1749.75), P(6000, 1250) } : new[] { P(6000, 1250.5), P(6000, 1250), P(6000, 1250.25) },
+                    P(3000, 1250.25), 3000),
+                S(6000, 1250, 6000, 1000, loop: 1),
+            }).ToArray(),
+        };
+        var beside = CommandRulesSlabEdge.Outer(Beside(false).Sketch, out var besideOutlines);
+        Check(beside is null && besideOutlines == 2, "a separate small outline whose 0.5 mm arc belongs to a circle that would hold the bay does not become the outer boundary: two separate outlines",
+            "outlines " + besideOutlines + ", outer loop " + (beside is null ? "none" : beside[0].Loop.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Refuses("an index on the bay beside that small outline is refused as two separate outlines", () => CommandRulesSlabEdge.Pick(Beside(false), I(0), "args.edges[0]"), RevitSlabEdgeCodes.EdgeNotFloorTopEdge, "args.edges[0].index",
+            "the floor's sketch has 2 separate outlines, so its edges are not numbered; pick the edge by line");
+        var swallowed = CommandRulesSlabEdge.Outer(Beside(true).Sketch, out var swallowedOutlines);
+        Check(swallowed is { Count: 6 } && swallowed.All(curve => curve.Loop == 1) && swallowedOutlines == 1, "contrast: the same outline whose arc truly goes round that circle (points along it far from its start) holds the bay and is the outer boundary",
+            "outlines " + swallowedOutlines);
         // A closed arc (chord 0, its points reaching the far side) still adds all four extremes: a full circle R 2000 whose
         // tessellation (22.5 + 45k degrees) stops at y 1847.759 holds a diamond hole up to y 1999.5.
         var points = Enumerable.Range(0, 8).Select(k => (22.5 + 45 * k) * Math.PI / 180).Select(t => P(2000 * Math.Cos(t), 2000 * Math.Sin(t))).Prepend(P(2000, 0)).Append(P(2000, 0)).Append(P(-2000, 0)).ToArray();
@@ -467,6 +496,21 @@ static class CatalogueSlabEdgeChecks
             "the floor's sketch has 1 curve without ends (an unbound curve, such as a full circle or ellipse), so its edges are not numbered; pick the edge by line");
         NoRange("two unbound curves are counted", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 2 }, "the floor's sketch has 2 curves without ends");
         Check(CommandRulesSlabEdge.Pick(bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 1 }, L(0, 0, 4000, 0), "args.edges[0]") is { SketchIndex: null, Edge.Key: 2 }, "a floor whose sketch has an unbound curve: a picked line is found with no index");
+        // P9-34: a line pick with no index says why, in the words an index refusal would use.
+        void Why(string name, SlabEdgeFloorFacts floor, SlabEdgeRef line, string detail)
+        {
+            var picked = CommandRulesSlabEdge.Pick(floor, line, "args.edges[0]");
+            Check(picked.SketchIndex is null && (picked.NoIndex ?? "").Contains(detail, StringComparison.Ordinal), name, picked.ToString());
+        }
+        Why("a line picked on a floor whose sketch has an unbound curve says why it has no index", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 1 }, L(0, 0, 4000, 0),
+            "the floor's sketch has 1 curve without ends (an unbound curve, such as a full circle or ellipse), so its edges are not numbered");
+        Why("two unbound curves are counted in a line pick's reason too", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Unbound = 2 }, L(4000, 0, 4000, 3000), "the floor's sketch has 2 curves without ends");
+        Why("a line picked on a floor of two sketches says why it has no index", bay with { Sketches = 2 }, L(0, 0, 4000, 0), "the floor owns 2 sketches, not one, so its edges are not numbered");
+        Why("a line picked on a floor that owns no sketch says why it has no index", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>(), Sketches = 0 }, L(0, 0, 4000, 0), "the floor owns no sketch");
+        Why("a line picked on a floor whose sketch has no edges says why it has no index", bay with { Sketch = Array.Empty<SlabEdgeSketchCurve>() }, L(0, 0, 4000, 0), "the floor's sketch has no edges");
+        var numbered = CommandRulesSlabEdge.Pick(bay, L(0, 0, 4000, 0), "args.edges[0]");
+        Check(numbered is { SketchIndex: 0, NoIndex: null }, "a line picked on a numbered boundary edge has its index and no reason", numbered.ToString());
+        Check(CommandRulesSlabEdge.Pick(bay, I(0), "args.edges[0]") is { SketchIndex: 0, NoIndex: null }, "an index pick carries no reason");
     }
 
     static readonly ResolvedSlabEdge South = new(FloorUid, 0, T(2, 4000, 0, 0, 0));
@@ -530,14 +574,87 @@ static class CatalogueSlabEdgeChecks
             "the slab edge executor finds slab edges and their types by category and reads the hosts among every floor of the document");
         Check(text.Contains("is Ellipse", StringComparison.Ordinal) && text.Contains(".RadiusX", StringComparison.Ordinal) && text.Contains(".RadiusY", StringComparison.Ordinal) && text.Contains(".XDirection", StringComparison.Ordinal),
             "the slab edge executor gives an elliptical sketch edge its centre, radii and axis, so its extremes count (P9-28)");
-        Check(text.Contains(".IsBound", StringComparison.Ordinal) && text.IndexOf(".IsBound", StringComparison.Ordinal) < text.IndexOf(".GetEndPoint(0)", StringComparison.Ordinal),
-            "the slab edge executor checks a sketch curve is bound before reading its ends (P9-31)");
+        Check(BoundBeforeEnds(text), "the slab edge executor's FloorSketch checks a sketch curve is bound before reading its ends, in code (P9-31, P9-34)");
+        // P9-34: planted sources: a comment or a string naming Curve.IsBound does not satisfy the check; code does.
+        const string Header = "//   Curve.IsBound (P9-31: an unbound sketch curve has no ends and is counted, not read),\n";
+        const string Next = "\n    static (SlabEdgeTopEdge[] Edges, Reference[] References) FloorTopEdges(Document d, Floor floor) { var line = curve.IsBound; }\n";
+        string Sketch(string body) => "    static (SlabEdgeSketchCurve[] Curves, int Sketches, int Unbound) FloorSketch(Floor floor)\n    {\n" + body + "    }\n";
+        const string Read = "        foreach (Curve curve in loop) curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number));\n";
+        Check(!BoundBeforeEnds(Header + Sketch(Read) + Next), "planted: a header comment naming Curve.IsBound before a FloorSketch that never checks it fails the check");
+        Check(!BoundBeforeEnds(Sketch("        // skip curves whose curve.IsBound is false\n" + Read) + Next), "planted: a comment inside FloorSketch naming curve.IsBound fails the check");
+        Check(!BoundBeforeEnds(Sketch("        /* curve.IsBound */ var note = \"curve.IsBound\";\n" + Read) + Next), "planted: a block comment and a string naming curve.IsBound fail the check");
+        Check(!BoundBeforeEnds(Sketch(Read + "        foreach (Curve curve in loop) if (!curve.IsBound) unbound++;\n") + Next), "planted: an IsBound check after the ends are read fails the check");
+        Check(BoundBeforeEnds(Header + Sketch("        foreach (Curve curve in loop)\n        {\n            if (!curve.IsBound) { unbound++; continue; } // \"\n" + Read + "        }\n") + Next),
+            "planted: an IsBound check in code before the ends are read passes the check");
+        // P9-34: FloorSketch's unbound/bound choice is braced, so a later line cannot fall outside the else unseen.
+        var sketchCode = System.Text.RegularExpressions.Regex.Replace(Method(CodeOnly(text), "FloorSketch(Floor floor)"), @"\s+", "");
+        Check(sketchCode.Contains("foreach(Curvecurveinloop){if(!curve.IsBound){unbound++;}else{curves.Add(", StringComparison.Ordinal),
+            "the slab edge executor's FloorSketch braces its foreach and its if/else on IsBound (P9-34)", sketchCode.Length > 400 ? sketchCode[..400] : sketchCode);
         var contracts = root is null ? "" : File.ReadAllLines(Path.Combine(root, "docs", "contracts", "module-contracts.md")).FirstOrDefault(line => line.StartsWith("Slab edges (`RevitCommandCatalogue.SlabEdges`", StringComparison.Ordinal)) ?? "";
         var playbook = root is null ? "" : File.ReadAllText(Path.Combine(root, "docs", "revit-playbook.md"));
         var slabEdges = playbook.IndexOf("- **Slab edges**", StringComparison.Ordinal);
         var paragraph = slabEdges < 0 ? "" : playbook[slabEdges..(playbook.IndexOf("\n- **", slabEdges + 1, StringComparison.Ordinal) is var next and > 0 ? next : playbook.Length)];
         Check(new[] { contracts, paragraph }.All(doc => doc.Contains("arc extremes", StringComparison.Ordinal) && doc.Contains("1 mm box tolerance", StringComparison.Ordinal) && doc.Contains("separate outline", StringComparison.Ordinal)),
             "the slab edge paragraphs of module-contracts.md and revit-playbook.md name arc extremes, the 1 mm box tolerance and separate outlines (P9-28)", "contracts " + contracts.Length + " chars, playbook " + paragraph.Length + " chars");
+    }
+
+    // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
+    // code only, never by a comment or a string naming a call.
+    static string CodeOnly(string source)
+    {
+        var code = new System.Text.StringBuilder(source.Length);
+        for (var i = 0; i < source.Length; i++)
+        {
+            var c = source[i];
+            var next = i + 1 < source.Length ? source[i + 1] : '\0';
+            if (c == '/' && next == '/')
+            {
+                while (i < source.Length && source[i] != '\n') i++;
+                code.Append('\n');
+                continue;
+            }
+            if (c == '/' && next == '*')
+            {
+                var close = source.IndexOf("*/", i + 2, StringComparison.Ordinal);
+                i = close < 0 ? source.Length : close + 1;
+                code.Append(' ');
+                continue;
+            }
+            if (c is '"' or '\'')
+            {
+                var verbatim = c == '"' && ((i > 0 && source[i - 1] == '@') || (i > 1 && source[i - 2] == '@'));
+                code.Append(c);
+                for (i++; i < source.Length; i++)
+                {
+                    if (verbatim && source[i] == '"' && i + 1 < source.Length && source[i + 1] == '"') { i++; continue; }
+                    if (!verbatim && source[i] == '\\') { i++; continue; }
+                    if (source[i] == c || (!verbatim && source[i] == '\n')) break;
+                }
+                code.Append(c);
+                continue;
+            }
+            code.Append(c);
+        }
+        return code.ToString();
+    }
+
+    // The code of one member, from its signature to the next member at class depth (four spaces then static); empty
+    // when the signature is not found.
+    static string Method(string code, string signature)
+    {
+        var start = code.IndexOf(signature, StringComparison.Ordinal);
+        if (start < 0) return "";
+        var end = code.IndexOf("\n    static ", start, StringComparison.Ordinal);
+        return end < 0 ? code[start..] : code[start..end];
+    }
+
+    // FloorSketch, in code alone, reads Curve.IsBound before any GetEndPoint (P9-31, P9-34).
+    static bool BoundBeforeEnds(string source)
+    {
+        var body = Method(CodeOnly(source), "FloorSketch(Floor floor)");
+        var bound = body.IndexOf(".IsBound", StringComparison.Ordinal);
+        var ends = body.IndexOf(".GetEndPoint(", StringComparison.Ordinal);
+        return bound >= 0 && ends >= 0 && bound < ends;
     }
 
     static void Json()
@@ -547,8 +664,10 @@ static class CatalogueSlabEdgeChecks
         Check((string?)json["unique_id"] == EdgeUid && (string?)json["type_unique_id"] == TypeUid && json["host_floor_unique_ids"]!.ToJsonString() == "[\"" + FloorUid + "\"]"
             && (double?)json["vertical_offset_mm"] == -50 && (double?)json["horizontal_offset_mm"] == 0 && edges.Count == 2
             && (string?)edges[0]!["floor_unique_id"] == FloorUid && (int?)edges[0]!["index"] == 0 && edges[0]!["start"]!.ToJsonString() == "[4000,0,3000]" && edges[0]!["end"]!.ToJsonString() == "[0,0,3000]"
-            && edges[1]!["index"] is null && edges[1]!.AsObject().ContainsKey("index") && json["box_min"]!.ToJsonString() == "[0,-300,2650]" && json["box_max"]!.ToJsonString() == "[4300,3000,2950]",
+            && edges[1]!["index"] is null && edges[1]!.AsObject().ContainsKey("index") && edges[0]!["index_note"] is null && edges[0]!.AsObject().ContainsKey("index_note") && json["box_min"]!.ToJsonString() == "[0,-300,2650]" && json["box_max"]!.ToJsonString() == "[4300,3000,2950]",
             "readback JSON: the slab edge, its type, hosts, offsets, the edges as read from the floor and its box", json.ToJsonString());
+        var noted = JsonNode.Parse(CommandReadbackSlabEdge.SlabEdgeJson(new[] { East with { SketchIndex = null, NoIndex = "the floor's sketch has 1 curve without ends" } }, Seen))!["slab_edge"]!["edges"]![0]!;
+        Check(noted["index"] is null && (string?)noted["index_note"] == "the floor's sketch has 1 curve without ends", "readback JSON: an edge with no index carries index_note saying why (P9-34)", noted.ToJsonString());
         var unread = JsonNode.Parse(CommandReadbackSlabEdge.SlabEdgeJson(new[] { South }, Seen with { TypeUid = null, VerticalOffsetMm = null, HorizontalOffsetMm = null, BoxMin = null, BoxMax = null, HostFloorUids = Array.Empty<string>() }))!["slab_edge"]!;
         Check(unread["type_unique_id"] is null && unread.AsObject().ContainsKey("type_unique_id") && unread["vertical_offset_mm"] is null && unread["horizontal_offset_mm"] is null && unread["box_min"] is null && unread["box_max"] is null && unread["host_floor_unique_ids"]!.AsArray().Count == 0,
             "what cannot be read is written as null or empty, never the request", unread.ToJsonString());
