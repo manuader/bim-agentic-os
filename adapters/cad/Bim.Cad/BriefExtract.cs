@@ -17,9 +17,9 @@ namespace Bim.Cad;
 //    ':' / '=' makes it negative; a spaced dash as in "Cocina - 12 m2" is a separator; number with decimal comma or point,
 //    optional thousands separators "1.234,5" / "1,234.5", unit m², m2, m^2, mt2, mts2, sq m, sqm; a single separator is
 //    always decimal, and "1.234" / "1,234" (non-zero integer part, exactly three fraction digits) is area-ambiguous) and
-//    a label (the rest,
-//    minus an area prefix Sup., Superficie, Surface, Área/Area or S:, that has a letter other than units, at most
-//    MaxLabelLength characters and MaxLabelWords words). Areas outside (0, MaxAreaSquareMetres] are area-invalid.
+//    a label (the rest, minus an area prefix Sup., Superficie, Surface, Área/Area or S:, that has a letter other than
+//    units, at most MaxLabelLength characters and MaxLabelWords words). Areas outside (0, MaxAreaSquareMetres] are
+//    area-invalid.
 // 2. Regions. Closed LWPOLYLINEs and POLYLINEs and full ELLIPSEs (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
 //    and, unless IncludeBlockRegions, not drawn through a block insert or Form XObject; bulges tessellated for
 //    containment and integrated exactly for area (gross: holes are not subtracted); an ellipse is tessellated into 64
@@ -54,11 +54,12 @@ namespace Bim.Cad;
 //    is reported with a message naming its chord. P6-105: a bulged segment without a finite centre stays refused (its
 //    segment has no arc; on an overflowing chord it has none at half scale either), and a finite centre whose radius
 //    underflows to 0 is reported with the message of an arc that cannot be computed. P6-107: an outline whose bulge loses
-//    its centre under a uniform insert scale is refused (as nearly straight for a bulge at most 1e-9), after the arc-centre-lost
-//    explode-warning. Without a scale (MetresPerUnit
-//    option, DXF units or PDF calibration) the report starts with uncalibrated and region areas are unknown; with one,
-//    regions smaller than MinRegionAreaSquareMetres are ignored. A text belongs to the smallest region holding its
-//    insertion point. A region that also holds a label whose smallest region is another one encloses a labelled region.
+//    its centre under a uniform insert scale, mirrored or not, is refused after the arc-centre-lost explode-warning: as
+//    nearly straight for a bulge at most 1e-9, otherwise (P6-108: bulge 1e-8 on a chord of 1e301) as an arc that cannot
+//    be computed. Without a scale (MetresPerUnit option, DXF units or PDF calibration) the report starts with
+//    uncalibrated and region areas are unknown; with one, regions smaller than MinRegionAreaSquareMetres are ignored. A
+//    text belongs to the smallest region holding its insertion point. A region that also holds a label whose smallest
+//    region is another one encloses a labelled region.
 // 3. Labels. A label is kept when it has a room word (built-in es/en vocabulary plus RoomWords, case- and
 //    accent-insensitive, plural -s/-es accepted, multi-word RoomWords matched as phrases, common es abbreviations dorm,
 //    hab, coc, lav, dep, est, circ, liv, com), or when it lies in a region that holds no room-word label and encloses no
