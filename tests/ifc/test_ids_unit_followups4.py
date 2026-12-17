@@ -5,8 +5,8 @@ IFC2X3) in a project in degrees Fahrenheit written as a plain conversion-based u
 factor alone: no offset is needed for a difference. A conversion-based unit with an offset, or whose factor is not in kelvin,
 still refuses it with the reason. A property typed IfcThermodynamicTemperatureMeasure is read as an absolute temperature even
 when its name says it is a difference: it stays refused in degrees Celsius and degrees Fahrenheit. The IFC2X3 names of the
-temperature changes are listed apart from those of IFC4 and IFC4X3, and another IFC2X3 attribute with an underscore in its
-name is read by the attribute facet."""
+temperature changes are listed apart from those of IFC4 and IFC4X3; they are the only attribute names of the three schemas
+that hold an underscore, so the widened attribute-name pattern is pinned by them and on a stand-in."""
 import json
 import unittest
 
@@ -55,17 +55,17 @@ DIFFERENCE_PROPERTIES = {
     'millikelvin': (lambda a: (scope.plain_si(a), scope.CHANGES['millikelvin'][0](a)), '0.02'),
 }
 
-# An IFC2X3 attribute other than DeltaT_Constant whose name holds an underscore, read through the widened name pattern.
-UNDERSCORE = None
+# The attributes, explicit or inverse, whose name holds an underscore, in each schema: the widened name pattern reads them.
+UNDERSCORED = {'IFC2X3': [f'{LOAD}.{name}' for name in ('DeltaT_Constant', 'DeltaT_Y', 'DeltaT_Z')], 'IFC4': [], 'IFC4X3': []}
 
 
 def underscored(schema):
-    """Every explicit attribute of `schema` whose name holds an underscore, as Entity.Attribute, apart from the DeltaT_ names."""
+    """Every attribute of `schema`, explicit or inverse, whose name holds an underscore, as Entity.Attribute (an inverse one under each entity that has it)."""
     names = set()
     for declaration in followups3.declared(schema).declarations():
         entity = declaration.as_entity()
         if entity:
-            names.update(f'{entity.name()}.{a.name()}' for a in entity.attributes() if '_' in a.name() and not a.name().startswith('DeltaT_'))
+            names.update(f'{entity.name()}.{a.name()}' for a in (*entity.attributes(), *entity.all_inverse_attributes()) if '_' in a.name())
     return sorted(names)
 
 
@@ -112,9 +112,12 @@ class TemperatureDifferences(conversions.Case):
                     report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', 'DeltaT', '20', None, 'P')['required'])
                     self.assertIn(expected, (report['error'] or {}).get('message', ''), json.dumps(report))
 
-    def test_another_ifc2x3_attribute_with_an_underscore_is_read(self):
-        """The attribute-name pattern takes underscores (P10-136): an IFC2X3 attribute other than the DeltaT_ names is read."""
-        self.assertIn(UNDERSCORE, underscored('IFC2X3'), f'IFC2X3 attributes with an underscore: {underscored("IFC2X3")}')
+    def test_the_attributes_with_an_underscore_are_those_known(self):
+        """The attribute-name pattern takes underscores (P10-136). Over the schemas, explicit and inverse attributes alike, the
+        three DeltaT_ names of IFC2X3 are the only names that hold one, so no other attribute can pin the pattern end to end:
+        test_ids_unit_followups3 reads all three, and a stand-in pins the pattern itself."""
+        found = {schema: underscored(schema) for schema in SCHEMAS}
+        self.assertEqual(UNDERSCORED, found)
 
 
 class StandIns(unittest.TestCase):
