@@ -6,7 +6,8 @@ namespace Bim.Revit;
 
 // railing.create (P9-20) and its P9-24 follow-ups (the host floor's level, the flipped side, railing.create_on_host on a
 // stair or ramp), P9-27 ones (the placement position, the top rails and handrails Place on Host returns) and P9-30 ones
-// (the position evidence in the reply, the rails re-read at readback): the type choice, the host checks, the path readback comparison and the readback JSON, in millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorRailing.cs reads
+// (the position evidence in the reply, the rails re-read at readback; P9-33: a host railing id naming no element rolls
+// back): the type choice, the host checks, the path readback comparison and the readback JSON, in millimetres. Autodesk-free on purpose: tests/revit-commands source-links this file. CommandsExecutorRailing.cs reads
 // the Revit facts (the railing types, the host element, the created railing and its path).
 
 // An element type a type reference may name. IsRailing: a RailingType; Kind: what any other type is, for the refusal.
@@ -27,8 +28,9 @@ public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, str
 public sealed record ReturnedElement(string Id, string Kind);
 // P9-30: a top rail or handrail Place on Host returned, as re-read before commit. Kind: as returned; KindNow: what the id
 // is now (null when the element no longer exists); HostRailingUid: its host railing (ContinuousRail.HostRailingId), null
-// when Revit gives none to read.
-public sealed record ObservedRail(string UniqueId, string Kind, string? KindNow, string? HostRailingUid);
+// when Revit gives none to read. MissingHostRailingId (P9-33): the HostRailingId Revit gave when it is a valid id that
+// names no element (HostRailingUid is then null); null when the id was InvalidElementId or there is none to read.
+public sealed record ObservedRail(string UniqueId, string Kind, string? KindNow, string? HostRailingUid, long? MissingHostRailingId = null);
 // A railing the host had before Place on Host, by UniqueId, and as read after the write (Now: null when it no longer exists).
 public sealed record ExistingRailing(string UniqueId, ObservedHostedRailing? Now);
 
@@ -333,6 +335,8 @@ public static class CommandReadbackRailing
         {
             if (rail.KindNow is not { } now) return "rail " + rail.UniqueId + " (" + rail.Kind + ") returned by Place on Host no longer exists";
             if (!string.Equals(now, rail.Kind, StringComparison.Ordinal)) return "rail " + rail.UniqueId + " was returned as a " + rail.Kind + " but is now a " + now;
+            // P9-33: a host railing id that names no element is not a host Revit gives none for: it rolls back.
+            if (rail.MissingHostRailingId is { } missing) return "rail " + rail.UniqueId + " names host railing id " + missing.ToString(CultureInfo.InvariantCulture) + ", which is no element in the document";
             if (rail.HostRailingUid is { } railing && !RailHostVerified(rail, created)) return "rail " + rail.UniqueId + " is hosted by " + railing + ", not by a railing placed on " + hostUid;
         }
         return null;

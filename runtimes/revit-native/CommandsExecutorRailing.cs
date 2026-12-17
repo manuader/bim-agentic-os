@@ -28,7 +28,8 @@ namespace Bim.Revit;
 //   given back and Flip() turns it; whether Place on Host accepts a stair that already has railings; whether Revit gives a
 //   railing's placement position to read under STAIRS_RAILING_PLACEMENT_POSITION (else it is reported null, not compared);
 //   whether Place on Host returns top rail or handrail ids at all, and whether HostRailingId names the new railing (a rail
-//   whose host railing reads invalid is reported host_verified false, not compared). Each is read back
+//   whose host railing reads invalid is reported host_verified false, not compared; P9-33: one whose HostRailingId is a
+//   valid id naming no element rolls back). Each is read back
 //   and rolls back on a difference, or Revit's own refusal is answered with nothing kept.
 internal static partial class CommandExecutor
 {
@@ -152,9 +153,17 @@ internal static partial class CommandExecutor
         }
         // P9-30: a rail Place on Host returned, re-read: whether it still exists (IsValidObject), what it is now and its host
         // railing (ContinuousRail.HostRailingId; TopRail and HandRail are continuous rails).
-        ObservedRail ObserveRail(ReturnedElement rail) => d.GetElement(rail.Id) is { IsValidObject: true } element
-            ? new ObservedRail(rail.Id, rail.Kind, ReturnedKind(element), element is ContinuousRail continuous ? Uid(d, continuous.HostRailingId) : null)
-            : new ObservedRail(rail.Id, rail.Kind, null, null);
+        // P9-33: a HostRailingId that is a valid id but names no element is kept apart (MissingHostRailingId, rolled back)
+        // from InvalidElementId (no host railing to read, reported host_verified false).
+        ObservedRail ObserveRail(ReturnedElement rail)
+        {
+            if (d.GetElement(rail.Id) is not { IsValidObject: true } element) return new ObservedRail(rail.Id, rail.Kind, null, null);
+            if (element is not ContinuousRail continuous || continuous.HostRailingId == ElementId.InvalidElementId) return new ObservedRail(rail.Id, rail.Kind, ReturnedKind(element), null);
+            var hostRailingId = continuous.HostRailingId;
+            return d.GetElement(hostRailingId) is { } hostRailing
+                ? new ObservedRail(rail.Id, rail.Kind, ReturnedKind(element), hostRailing.UniqueId)
+                : new ObservedRail(rail.Id, rail.Kind, ReturnedKind(element), null, MissingHostRailingId: hostRailingId.Value);
+        }
         return new WritePlan(
             () =>
             {
