@@ -61,6 +61,10 @@ using System.Text.Json;
 // determinant is the exact A D - B C rounded once (a product that rounds twice into the subnormal range, and a
 // cancellation, are pinned), a nonzero one too small to round is the signed step double.Epsilon; the P6-101/P6-102
 // code-list checks state why they read source (they check comments, which no behaviour shows).
+// P6-112: a determinant of exactly half of double.Epsilon is plus or minus double.Epsilon (the tie included); an exactly
+// zero determinant is +0 also where A * D - B * C gives -0 ((-1, 0, 0, 0)); Determinant differs from A * D - B * C in
+// the normal range where it cancels an inexact product (P6-110's bit-identical reading corrected); the Determinant
+// comment states both and its body reads Magnitude(A, D) and Magnitude(B, C) once each.
 // Unit-tested evidence only.
 internal static class SplineTests
 {
@@ -2126,6 +2130,97 @@ internal static class SplineTests
                 I(uSampleMisses.Count) + " misses: " + string.Join("; ", uSampleMisses.Take(5)));
         }
         catch (Exception error) { C(false, "P6-111 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-112: half-epsilon ties, signed zero determinants, normal-range cancellation, one magnitude read ----------
+        try
+        {
+            static string VMatrix(Affine m) => "(" + F(m.A) + ", " + F(m.B) + ", " + F(m.C) + ", " + F(m.D) + ")";
+            static string VBits(double x) => F(x) + (double.IsNegative(x) ? " (negative)" : " (positive)");
+            var vEps = double.Epsilon;
+
+            // A nonzero determinant of at most half of double.Epsilon, ties included, is plus or minus double.Epsilon:
+            // (eps, 0, 0, 1/2) has the determinant eps/2 exactly, which IEEE rounds to zero (ties to even, as eps * 0.5
+            // is 0), and it is eps; (eps, 0, 0, -1/2) and (0, eps, 1/2, 0) are -eps and mirrored; (eps, 0, 0, 3/2) is the
+            // tie 1.5 eps, which rounds to even 2 eps.
+            var vCases = new (Affine M, double Det, bool Mirrored)[]
+            {
+                (new Affine(vEps, 0, 0, 0.5, 0, 0), vEps, false),
+                (new Affine(vEps, 0, 0, -0.5, 0, 0), -vEps, true),
+                (new Affine(0, vEps, 0.5, 0, 0, 0), -vEps, true),
+                (new Affine(vEps, 0, 0, 1.5, 0, 0), 2 * vEps, false),
+            };
+            var vMisses = vCases.Where(x => !x.M.Determinant.Equals(x.Det) || x.M.IsMirrored != x.Mirrored)
+                .Select(x => VMatrix(x.M) + " det " + F(x.M.Determinant) + " (expected " + F(x.Det) + ") mirrored " + x.M.IsMirrored).ToList();
+            C(vEps * 0.5 == 0 && vMisses.Count == 0,
+                "P6-112: an Affine.Determinant of exactly half of double.Epsilon is plus or minus double.Epsilon (the tie is included), and 1.5 eps rounds to even 2 eps",
+                F(vEps * 0.5) + " / " + string.Join("; ", vMisses));
+
+            // An exactly zero determinant is +0, also where the plain A * D - B * C gives -0: (-1, 0, 0, 0) has
+            // -1 * 0 - 0 * 0 = -0 - 0 = -0, and (0, 0, 0, -1) too; none is mirrored.
+            var vZeros = new[]
+            {
+                new Affine(-1, 0, 0, 0, 0, 0),
+                new Affine(0, 0, 0, -1, 0, 0),
+                new Affine(1, 1, 1, 1, 0, 0),
+                new Affine(-1, 1, 1, -1, 0, 0),
+                new Affine(-double.MaxValue, 0, 0, 0, 0, 0),
+                new Affine(-vEps, 0, 0, 0, 0, 0),
+            };
+            static double VPlain(Affine m) => m.A * m.D - m.B * m.C;
+            var vPlainNegative = double.IsNegative(VPlain(vZeros[0])) && double.IsNegative(VPlain(vZeros[1]));
+            var vZeroMisses = vZeros.Where(m => m.Determinant != 0 || double.IsNegative(m.Determinant) || m.IsMirrored)
+                .Select(m => VMatrix(m) + " det " + VBits(m.Determinant) + " mirrored " + m.IsMirrored).ToList();
+            C(vPlainNegative && vZeroMisses.Count == 0,
+                "P6-112: an exactly zero Affine.Determinant is +0, also where A * D - B * C gives -0 ((-1, 0, 0, 0) and (0, 0, 0, -1)), and is not mirrored",
+                "plain " + VBits(VPlain(vZeros[0])) + " / " + string.Join("; ", vZeroMisses));
+
+            // P6-110's review read Determinant as bit-identical to A * D - B * C whenever no product over- or underflows;
+            // that is not so where the difference cancels an inexact product, also in the normal range: with
+            // p = 1 + 2^-52 and r = 1 + 2^-51, (p, 1, r, p) has the determinant 2^-104 exactly (p^2 rounds to r, so
+            // A * D - B * C is 0) and (1, p, p, r) -2^-104. Where both products are exact the two agree (P6-111 sample).
+            var vP = 1 + Math.ScaleB(1.0, -52);
+            var vR = 1 + Math.ScaleB(1.0, -51);
+            var vCancel = new Affine(vP, 1, vR, vP, 0, 0);
+            var vCancelMirror = new Affine(1, vP, vP, vR, 0, 0);
+            C(VPlain(vCancel) == 0
+                && vCancel.Determinant == Math.ScaleB(1.0, -104) && !vCancel.IsMirrored
+                && vCancelMirror.Determinant == -Math.ScaleB(1.0, -104) && vCancelMirror.IsMirrored,
+                "P6-112: Affine.Determinant is the exact A D - B C rounded once, not A * D - B * C, also in the normal range ((1 + 2^-52, 1, 1 + 2^-51, 1 + 2^-52) has det 2^-104, the plain formula 0)",
+                F(VPlain(vCancel)) + " / " + F(vCancel.Determinant) + " / " + F(vCancelMirror.Determinant));
+
+            // The Determinant comment and body, read from the source.
+            // Why this reads source: what it checks is the comment beside Determinant (the half-epsilon tie and the +0
+            // choice are stated there) and how many times its body splits each product, which no behaviour shows; the
+            // values themselves are pinned by the behaviour checks above.
+            var vAdapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
+            var vSource = File.ReadAllText(Path.Combine(vAdapter, "DxfGeometry.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
+            var vAt = vSource.IndexOf("    public double Determinant\n", StringComparison.Ordinal);
+            var vEnd = vAt < 0 ? -1 : vSource.IndexOf("\n    }\n", vAt, StringComparison.Ordinal);
+            var vBody = vAt < 0 || vEnd < 0 ? "" : vSource[vAt..vEnd];
+            var vCommentLines = new List<string>();
+            if (vAt >= 0)
+            {
+                var vLines = vSource[..vAt].TrimEnd('\n').Split('\n');
+                for (var vK = vLines.Length - 1; vK >= 0 && vLines[vK].TrimStart().StartsWith("//", StringComparison.Ordinal); vK--)
+                    vCommentLines.Insert(0, vLines[vK].TrimStart()[2..].Trim());
+            }
+            var vComment = string.Join(" ", vCommentLines);
+            static int VCount(string text, string part)
+            {
+                var n = 0;
+                for (var k = text.IndexOf(part, StringComparison.Ordinal); k >= 0; k = text.IndexOf(part, k + part.Length, StringComparison.Ordinal)) n++;
+                return n;
+            }
+            var vCode = string.Join("\n", vBody.Split('\n').Select(l => { var k = l.IndexOf("//", StringComparison.Ordinal); return k < 0 ? l : l[..k]; }));
+            C(vBody.Length > 0
+                && vComment.Contains("at most half of double.Epsilon (ties included)", StringComparison.Ordinal)
+                && !vComment.Contains("below half of double.Epsilon", StringComparison.Ordinal)
+                && vComment.Contains("exactly zero determinant is +0", StringComparison.Ordinal)
+                && VCount(vCode, "Magnitude(A, D)") == 1 && VCount(vCode, "Magnitude(B, C)") == 1,
+                "P6-112: the Determinant comment states the half-epsilon tie and the +0 choice, and its body reads Magnitude(A, D) and Magnitude(B, C) once each",
+                "comment: " + vComment + " / Magnitude(A, D) " + I(VCount(vCode, "Magnitude(A, D)")) + " Magnitude(B, C) " + I(VCount(vCode, "Magnitude(B, C)")));
+        }
+        catch (Exception error) { C(false, "P6-112 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
