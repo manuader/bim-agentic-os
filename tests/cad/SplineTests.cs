@@ -1631,17 +1631,17 @@ internal static class SplineTests
 
             // P6-109 (replaces the P6-106 BriefExtract comment check): the exploder draws such a segment straight only under
             // a non-uniform insert scale, so the brief of that drawing reads the straight outline as a region (no
-            // region-area-non-finite) and lists the arc-drawn-straight explode-warning; under a uniform scale the brief has
-            // no explode-warning (pinned in P6-107).
+            // region-area-non-finite) and lists the arc-tessellated and arc-drawn-straight explode-warnings, in that order;
+            // under a uniform scale the brief has no explode-warning (pinned in P6-107).
             var bentBrief = BriefExtract.FromDxf(Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|41 2|42 1"), block),
                 new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0, IncludeBlockRegions = true });
             var bentOutline = bentPlaced.Entities.OfType<DxfPolyline>().ToList();
             C(bentOutline.Count == 1 && bentOutline[0].Vertices.All(v => v.Bulge == 0)
-                && bentBrief.Uncertainties.Count(e => e.Code == "explode-warning") == 1
-                && bentBrief.Uncertainties.Single(e => e.Code == "explode-warning").Message.StartsWith("arc-drawn-straight at line ", StringComparison.Ordinal)
+                && bentBrief.Uncertainties.Where(e => e.Code == "explode-warning").Select(e => e.Message.Split(" at line ", 2)[0])
+                    .SequenceEqual(new[] { "arc-tessellated", "arc-drawn-straight" })
                 && !bentBrief.Uncertainties.Any(e => e.Code == "region-area-non-finite")
                 && bentBrief.Uncertainties.Count(e => e.Code == "unlabelled-region") == 1,
-                "P6-109: under a non-uniform insert scale the bulge-1e-310 square is drawn straight, and its brief reads a region after the arc-drawn-straight explode-warning",
+                "P6-109: under a non-uniform insert scale the bulge-1e-310 square is drawn straight, and its brief reads a region after the arc-tessellated and arc-drawn-straight explode-warnings",
                 string.Join(";", bentBrief.Uncertainties.Select(e => e.Code + " '" + e.Message + "'")));
         }
         catch (Exception error) { C(false, "P6-106 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
