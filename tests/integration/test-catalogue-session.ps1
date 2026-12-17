@@ -976,6 +976,7 @@ Assert ([string](Get-CataloguePath $p930Stringer 'readback.position_requested') 
 Assert ($p930Rails.Count -ge 1 -and @($p930Rails | Where-Object { [string]$_.kind -notin 'top_rail', 'handrail' -or [string]$_.host_railing_unique_id -notin @($p930Railings | ForEach-Object { [string]$_.unique_id }) }).Count -eq 0) 'P9-30: the fake echoes the rails returned, each hosted by a railing placed'
 Assert ([string](Get-RequestValue $full 'h-host-level' 'args.host_floor_uid') -eq $p924Floor -and [string](Get-RequestValue $full 'h-host-level' 'args.level') -ne [string]$full.picked['level'] -and [string](Get-RequestValue $full 'h-on-floor' 'args.host_uid') -eq $p924Floor) 'P9-24: the floor of the group asked on another level, and as a stair host'
 # One wrong effect per check.
+$p933Unchecked = $null
 foreach ($case in @(
         @{ Fault = 'RailingPathOff'; Steps = 'h-open,h-open-retry,h-hosted,h-flipped'; First = 'h-open'; Reason = '*tramo 1 (mm, 0.5)*' },
         @{ Fault = 'RailingOffsetIgnored'; Steps = 'h-open,h-open-retry'; First = 'h-open'; Reason = '*desfase de la base (mm): se pidió 150.0, se observó 0*' },
@@ -993,7 +994,26 @@ foreach ($case in @(
     $p920Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
     $p920Failed = (@($p920Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
     Assert ($p920Failed -eq $case.Steps -and [string](Get-StepField $p920Off $case.First 'reason') -like $case.Reason) "P9-20 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p920Off)"
+    if ($case.Fault -eq 'RailingUnchecked') { $p933Unchecked = $p920Off }
 }
+# P9-33: with RailingUnchecked, m-on-stair-again is not refused host_has_railings (it places railings on the stair that
+# m-placed-railings-delete never deletes), so m-on-stair-stringer is not sent: it never reaches a stair that still has railings.
+Assert ($null -ne $p933Unchecked -and $null -eq (Get-StepField $p933Unchecked 'm-on-stair-stringer' 'request') -and $null -eq (Get-StepField $p933Unchecked 'm-on-stair-stringer' 'response') -and [string](Get-StepField $p933Unchecked 'm-on-stair-stringer' 'reason') -like '*no enviado*m-on-stair-again*host_has_railings*' -and (Get-StepField $p933Unchecked 'm-placed-railings-delete' 'passed') -eq $true) "P9-33: RailingUnchecked: m-on-stair-stringer is not sent after m-on-stair-again was not refused host_has_railings: $(Get-StepField $p933Unchecked 'm-on-stair-stringer' 'reason')"
+Assert ($full.picked['m_on_stair_again_refused'] -eq $true -and $null -ne (Get-StepField $full 'm-on-stair-stringer' 'request')) 'P9-33: in the full run m-on-stair-again is refused host_has_railings, recorded, and the stringer step is sent'
+# P9-33: a railing position or a rail host Revit gives none to read passes (as the add-in accepts it) but is never silent:
+# each Place on Host step records a 'sin verificar' row per unverified railing or rail, with Revit's note; the full run none.
+$p933Unread = (Invoke-FakeSequence @{ RailingPositionUnread = $true; RailingRailHostUnread = $true } -All).Result
+Assert ($p933Unread.all_passed -and $p933Unread.overall.failed -eq 0) "P9-33: an unread position and unread rail hosts fail nothing: $(Get-FailedSteps $p933Unread)"
+foreach ($p933Key in 'm-on-stair', 'm-on-stair-stringer') {
+    $p933Rows = @(Get-StepField $p933Unread $p933Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*' })
+    $p933Position = @($p933Rows | Where-Object { [string]$_.check -like '*posición*' -and [string]$_.observed -like '*no placement position to read*unverified*' -and $_.ok -eq $true })
+    $p933Host = @($p933Rows | Where-Object { [string]$_.check -like '*pasamanos*' -and $_.ok -eq $true })
+    $p933Railings = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p933Unread $p933Key 'response') 'readback') 'railings' | ForEach-Object { $_ })
+    $p933Rails = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p933Unread $p933Key 'response') 'readback') 'rails' | ForEach-Object { $_ })
+    Assert ($p933Railings.Count -ge 1 -and $p933Position.Count -eq $p933Railings.Count -and $p933Rails.Count -ge 1 -and $p933Host.Count -eq $p933Rails.Count) "P9-33: $p933Key records one 'sin verificar' row per unverified railing position and rail host: $(ConvertTo-CatalogueText $p933Rows)"
+    Assert (@(Get-StepField $full $p933Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*' }).Count -eq 0) "P9-33: $p933Key in the full run (every position and host verified) records no 'sin verificar' row"
+}
+Assert ([string]$p933Unread.picked['railing_unverified'] -like '*m-on-stair-stringer*' -and $null -eq $full.picked['railing_unverified']) "P9-33: the run record's picked names the steps with something unverified, none in the full run: $(ConvertTo-CatalogueText $p933Unread.picked['railing_unverified'])"
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
