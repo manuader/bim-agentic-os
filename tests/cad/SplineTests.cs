@@ -16,7 +16,8 @@ using System.Text.Json;
 // within 1e-5 of the control points' largest extent of the chord segment, P6-99), checked against
 // ezdxf's area within that tolerance times the perimeter; an open one is reported spline-open, one with the closed flag
 // but drawn ends apart spline-ends-apart (P6-99), one needing more than 16384 flattening points spline-flattening-limit,
-// one with a curve point that overflows between finite ends spline-non-finite without counting its vertices; cad-draft reports spline-not-wall and keeps splines out of wall pairs; typed warnings for
+// one with a curve point that overflows between finite ends spline-non-finite without counting its vertices; cad-draft
+// reports spline-not-wall and keeps splines out of wall pairs; typed warnings for
 // inconsistent knots, weights, degrees and counts, values that are not finite numbers, fit-point-only and non-planar
 // splines, and placed copies that overflow, each without swallowing the next entity; drawings without a visible SPLINE
 // give the same cad-draft and cad-brief bytes. P6-100: a curve jump at an interior knot of multiplicity p + 1 farther than
@@ -47,6 +48,11 @@ using System.Text.Json;
 // square under a uniform scale 1e-10 still has no centre (its centre offset factor (1 - b^2) / (2 b) overflows whatever
 // the chord), while a bulge-1e-300 square of side 1e10 gains one under 1e-10, unwarned, and is a region; a bulge 1e-8
 // that loses its centre under a uniform scale 1e150 is refused with the message of an arc that cannot be computed.
+// P6-109: a uniform insert scale whose matrix entries square to an overflow (1e200, mirrored or not) is still read as
+// uniform: a circle stays a circle of radius 1e200, a bulge 0.5 keeps its arc, the bulge-1e-300 square warns
+// arc-centre-lost once (never arc-tessellated or arc-drawn-straight) and the bulge-1e-310 square keeps its bulge
+// unwarned; a centre that appears under a downscale (side 1e10, bulge 1e-300, scale 1e-10, mirrored or not) is pinned
+// with its vertex bulges; the BriefExtract comment check of P6-106 is replaced by the brief of a non-uniform explode.
 // Unit-tested evidence only.
 internal static class SplineTests
 {
@@ -1623,12 +1629,20 @@ internal static class SplineTests
                 && !drawnStraight[0].Message.Contains("centre or radius overflows", StringComparison.Ordinal),
                 "P6-106: the arc-drawn-straight message says its chord, centre or radius is not finite", Warnings(bentPlaced));
 
-            // The BriefExtract comment scopes the exploder's straight drawing to a non-uniform insert scale.
-            var adapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
-            var brief = File.ReadAllText(Path.Combine(adapter, "BriefExtract.cs"));
-            C(brief.Contains("draws it straight with arc-drawn-straight only under a non-uniform insert scale", StringComparison.Ordinal)
-                && !brief.Contains("and the exploder (which draws it", StringComparison.Ordinal),
-                "P6-106: the BriefExtract comment says the exploder draws such segments straight only under a non-uniform insert scale", "");
+            // P6-109 (replaces the P6-106 BriefExtract comment check): the exploder draws such a segment straight only under
+            // a non-uniform insert scale, so the brief of that drawing reads the straight outline as a region (no
+            // region-area-non-finite) and lists the arc-drawn-straight explode-warning; under a uniform scale the brief has
+            // no explode-warning (pinned in P6-107).
+            var bentBrief = BriefExtract.FromDxf(Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|41 2|42 1"), block),
+                new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0, IncludeBlockRegions = true });
+            var bentOutline = bentPlaced.Entities.OfType<DxfPolyline>().ToList();
+            C(bentOutline.Count == 1 && bentOutline[0].Vertices.All(v => v.Bulge == 0)
+                && bentBrief.Uncertainties.Count(e => e.Code == "explode-warning") == 1
+                && bentBrief.Uncertainties.Single(e => e.Code == "explode-warning").Message.StartsWith("arc-drawn-straight at line ", StringComparison.Ordinal)
+                && !bentBrief.Uncertainties.Any(e => e.Code == "region-area-non-finite")
+                && bentBrief.Uncertainties.Count(e => e.Code == "unlabelled-region") == 1,
+                "P6-109: under a non-uniform insert scale the bulge-1e-310 square is drawn straight, and its brief reads a region after the arc-drawn-straight explode-warning",
+                string.Join(";", bentBrief.Uncertainties.Select(e => e.Code + " '" + e.Message + "'")));
         }
         catch (Exception error) { C(false, "P6-106 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
@@ -1825,6 +1839,82 @@ internal static class SplineTests
                 "P6-108: the BriefExtract header names the arc-centre-lost explode-warning on one line", "");
         }
         catch (Exception error) { C(false, "P6-108 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-109: huge uniform scales read as conformal, centres that appear under a downscale ----------
+        try
+        {
+            static string ZWarnings(DxfExplodedDrawing x) => string.Join(";", x.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + " " + w.Message));
+            static string ZSeg(DxfPolylineSegment s) => "centre " + (s.Center is { } c ? F(c.X) + "," + F(c.Y) : "null") + " radius " + F(s.Radius) + " arc " + s.IsArc;
+            static string ZOutline(DxfPolyline o) => string.Join(" ", o.Vertices.Select(v => F(v.Point.X) + "," + F(v.Point.Y) + " b " + F(v.Bulge))) + " / " + ZSeg(o.Segments()[0]);
+            // A closed square of the given side whose bottom edge has the given bulge, in block BENT.
+            static string ZBlock(string side, string bulge) => G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0")
+                + G("0 LWPOLYLINE|5 B3|8 0|90 4|70 1|10 0|20 0|42 " + bulge + "|10 " + side + "|20 0|10 " + side + "|20 " + side + "|10 0|20 " + side) + G("0 ENDBLK|5 B2|8 0");
+            static DxfExplodedDrawing ZExplode(string scale, string block) => Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + scale), block).Explode();
+            static bool ZNoArcWarning(DxfExplodedDrawing x) => !x.Warnings.Any(w => w.Code is "arc-centre-lost" or "arc-drawn-straight" or "arc-tessellated");
+
+            // A uniform insert scale of 1e200 squares to an overflow (1e400) in its matrix entries; it is still a similarity,
+            // so a circle of radius 1 stays a circle (centre (0, 0), radius 1e200), never tessellated.
+            var zCircle = ZExplode("41 1e200|42 1e200", G("0 BLOCK|5 B1|8 0|2 BENT|70 0|10 0|20 0|30 0|0 CIRCLE|5 B3|8 0|10 0|20 0|30 0|40 1|0 ENDBLK|5 B2|8 0"));
+            var zCircles = zCircle.Entities.OfType<DxfCircle>().ToList();
+            C(zCircles.Count == 1 && !zCircle.Entities.OfType<DxfPolyline>().Any() && zCircles[0].Center == new Point2(0, 0) && zCircles[0].Radius == 1e200 && ZNoArcWarning(zCircle),
+                "P6-109: a circle of radius 1 under the uniform insert scale 1e200 stays a circle of radius 1e200 without arc-tessellated",
+                string.Join(";", zCircle.Entities.Select(e => e.GetType().Name + (e is DxfCircle c ? " " + F(c.Center.X) + "," + F(c.Center.Y) + " r " + F(c.Radius) : ""))) + " / " + ZWarnings(zCircle));
+
+            // The squares under 1e200 (and mirrored, -1e200 in x): corners scaled exactly, bulges kept (negated under the
+            // mirror), nothing tessellated and never arc-drawn-straight. Bulge 0.5 keeps its arc (radius 6.25e199);
+            // bulge 1e-300 had a centre in its block and loses it (offset about 2.5e499), so arc-centre-lost once at the
+            // polyline's line; bulge 1e-310 had none in its block, so no warning.
+            foreach (var (zScale, zSign, zBulge, zArc, zLost) in new (string Scale, double Sign, double Bulge, bool Arc, bool Lost)[]
+            {
+                ("41 1e200|42 1e200", 1, 0.5, true, false),
+                ("41 1e200|42 1e200", 1, 1e-300, false, true),
+                ("41 1e200|42 1e200", 1, 1e-310, false, false),
+                ("41 -1e200|42 1e200", -1, 0.5, true, false),
+                ("41 -1e200|42 1e200", -1, 1e-300, false, true),
+            })
+            {
+                var zExploded = ZExplode(zScale, ZBlock("1", zBulge.ToString("R", CultureInfo.InvariantCulture)));
+                var zOutline = zExploded.Entities.OfType<DxfPolyline>().ToList();
+                var zLostWarnings = zExploded.Warnings.Where(w => w.Code == "arc-centre-lost").ToList();
+                var zOk = zOutline.Count == 1
+                    && zOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(zSign * 1e200, 0), new Point2(zSign * 1e200, 1e200), new Point2(0, 1e200) })
+                    && zOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { zSign * zBulge, 0.0, 0.0, 0.0 })
+                    && zOutline[0].Segments()[0].IsArc == zArc && (zOutline[0].Segments()[0].Center is not null) == zArc
+                    && !zExploded.Warnings.Any(w => w.Code is "arc-drawn-straight" or "arc-tessellated")
+                    && zLostWarnings.Count == (zLost ? 1 : 0)
+                    && zLostWarnings.All(w => w.Line == zOutline[0].Provenance.Line && w.Message.Contains("segment 0", StringComparison.Ordinal));
+                C(zOk, "P6-109: under the uniform insert scale " + zScale + " the square with bulge " + F(zBulge) + " is kept as a similarity"
+                    + (zArc ? " with its arc" : zLost ? " with one arc-centre-lost" : " without warning") + ", never arc-tessellated or arc-drawn-straight",
+                    (zOutline.Count == 1 ? ZOutline(zOutline[0]) : "outlines " + I(zOutline.Count)) + " / " + ZWarnings(zExploded));
+            }
+
+            // A centre that appears under a downscale: the square of side 1e10 with bulge 1e-300 has no centre in its block
+            // (offset 2.5e309 overflows); under (1e-10, 1e-10) or the mirrored (-1e-10, 1e-10) its chord is 1 and its
+            // placed segment has the centre (+-0.5, 2.5e299) and radius 2.5e299 (within 1e-12), its vertex bulges are
+            // 1e-300 (negated under the mirror), 0, 0, 0, and nothing is warned (only lost centres are reported); the brief
+            // reads it as one unlabelled region, without refusal or explode-warning.
+            foreach (var (zScale, zSign) in new[] { ("41 1e-10|42 1e-10", 1.0), ("41 -1e-10|42 1e-10", -1.0) })
+            {
+                var zDrawing = Read(G("0 INSERT|5 I1|8 ROOMS|2 BENT|10 0|20 0|30 0|" + zScale), ZBlock("1e10", "1e-300"));
+                var zExploded = zDrawing.Explode();
+                var zOutline = zExploded.Entities.OfType<DxfPolyline>().ToList();
+                var zSegment = zOutline.Count == 1 ? zOutline[0].Segments()[0] : null;
+                var zBrief = BriefExtract.FromDxf(zDrawing, new BriefExtractOptions { RegionLayers = new[] { "ROOMS" }, MinRegionAreaSquareMetres = 0, IncludeBlockRegions = true });
+                var zSide = 1e10 * 1e-10;
+                C(DxfGeometry.Segment(0, new Point2(0, 0), new Point2(1e10, 0), 1e-300).Center is null
+                    && zSegment is { Center: { } zc, IsArc: true }
+                    && zOutline[0].Vertices.Select(v => v.Point).SequenceEqual(new[] { new Point2(0, 0), new Point2(zSign * zSide, 0), new Point2(zSign * zSide, zSide), new Point2(0, zSide) })
+                    && zOutline[0].Vertices.Select(v => v.Bulge).SequenceEqual(new[] { zSign * 1e-300, 0.0, 0.0, 0.0 })
+                    && Math.Abs(zc.X - zSign * 0.5) <= 1e-12 && Math.Abs(zc.Y / 2.5e299 - 1) <= 1e-12 && Math.Abs(zSegment.Radius / 2.5e299 - 1) <= 1e-12
+                    && ZNoArcWarning(zExploded)
+                    && !zBrief.Uncertainties.Any(e => e.Code is "region-area-non-finite" or "explode-warning")
+                    && zBrief.Uncertainties.Count(e => e.Code == "unlabelled-region") == 1,
+                    "P6-109: a centre appears under the downscale " + zScale + " (side 1e10, bulge 1e-300), unwarned, with its vertex bulges kept, and the brief reads a region",
+                    (zOutline.Count == 1 ? ZOutline(zOutline[0]) : "outlines " + I(zOutline.Count)) + " / " + ZWarnings(zExploded)
+                    + " / " + string.Join(";", zBrief.Uncertainties.Select(e => e.Code + " '" + e.Message + "'")));
+            }
+        }
+        catch (Exception error) { C(false, "P6-109 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
