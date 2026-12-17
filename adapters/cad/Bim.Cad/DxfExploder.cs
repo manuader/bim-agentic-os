@@ -302,7 +302,11 @@ public static class DxfExploder
         // P6-107: a similarity keeps the bulges, but its scale can take away a centre the block's segment had: a unit chord
         // with bulge 1e-300 (radius about 2.5e299) under a uniform insert scale 1e10 has a placed centre offset and radius
         // of about 2.5e309, which overflow, so every reader of the placed segments sees a straight edge. Each such
-        // segment is reported once with arc-centre-lost (the bulge is kept as written; nothing is tessellated).
+        // segment is reported once with arc-centre-lost (the bulge is kept as written; nothing is tessellated). P6-108: a
+        // mirror keeps the segments one per vertex, so (-1e10, 1e10) warns the same once. Only lost centres are reported:
+        // a downscale can give a centre the block's segment lacked (a chord of 1e10 with bulge 1e-300 scaled 1e-10 has
+        // one, radius 2.5e299), unwarned, as the placed arc is then readable; it cannot for a unit chord with bulge
+        // 1e-310, whose offset factor (1 - b^2) / (2 b) overflows whatever the chord.
         private void WarnLostCentres(DxfProvenance p, DxfPolyline source, DxfPolyline placed)
         {
             if (source.Vertices.All(v => v.Bulge == 0)) return;
