@@ -13,7 +13,8 @@ namespace Bim.Revit;
 //   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
 //   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
 //   Element.GetDependentElements(ElementClassFilter(Sketch)) and (ElementCategoryFilter(OST_EdgeSlab)), Sketch.Profile,
-//   Curve.IsBound (P9-31: an unbound sketch curve has no ends and is counted, not read),
+//   Curve.IsBound (P9-31: an unbound sketch curve has no ends and is counted, not read; P9-34: a line pick on such a
+//   floor replies index null with index_note saying why),
 //   Curve.Tessellate() and Curve.Evaluate(0.5, true) (points along a curved sketch edge), Arc.Center and Arc.Radius, and
 //   Ellipse.Center, RadiusX, RadiusY and XDirection (its extremes, P9-25 and P9-28: a tessellation can miss an arc's
 //   apex, and an ellipse's need not be at its parameter midpoint), so the outer loop is found by its true plan extent,
@@ -35,7 +36,8 @@ internal static partial class CommandExecutor
 
     // The floor's own sketch boundary, every loop in order with its loop number, and how many sketches the floor owns;
     // the curves are empty unless it owns exactly one (CommandRulesSlabEdge.Pick then refuses an index). Unbound: how many
-    // of its curves have no ends (P9-31: GetEndPoint throws for them); the curves are then empty too, and Pick refuses.
+    // of its curves have no ends (P9-31: GetEndPoint throws for them); the curves are then empty too, and Pick refuses an
+    // index (a line pick is found with no index and says why, P9-34).
     static (SlabEdgeSketchCurve[] Curves, int Sketches, int Unbound) FloorSketch(Floor floor)
     {
         var sketches = floor.GetDependentElements(new ElementClassFilter(typeof(Sketch)))
@@ -47,13 +49,21 @@ internal static partial class CommandExecutor
         foreach (CurveArray loop in sketches[0].Profile)
         {
             foreach (Curve curve in loop)
-                if (!curve.IsBound) unbound++;
-                else curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
-                    curve is Line ? null : curve.Tessellate().Select(Plan).Append(Plan(curve.Evaluate(0.5, true))).ToArray(),
-                    curve switch { Arc arcAt => Plan(arcAt.Center), Ellipse ellipseAt => Plan(ellipseAt.Center), _ => null },
-                    curve switch { Arc arcRadius => Mm(arcRadius.Radius), Ellipse ellipseRadius => Mm(ellipseRadius.RadiusX), _ => (double?)null },
-                    curve is Ellipse across ? Mm(across.RadiusY) : null,
-                    curve is Ellipse axis ? new PlanPoint(axis.XDirection.X, axis.XDirection.Y) : null));
+            {
+                if (!curve.IsBound)
+                {
+                    unbound++;
+                }
+                else
+                {
+                    curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
+                        curve is Line ? null : curve.Tessellate().Select(Plan).Append(Plan(curve.Evaluate(0.5, true))).ToArray(),
+                        curve switch { Arc arcAt => Plan(arcAt.Center), Ellipse ellipseAt => Plan(ellipseAt.Center), _ => null },
+                        curve switch { Arc arcRadius => Mm(arcRadius.Radius), Ellipse ellipseRadius => Mm(ellipseRadius.RadiusX), _ => (double?)null },
+                        curve is Ellipse across ? Mm(across.RadiusY) : null,
+                        curve is Ellipse axis ? new PlanPoint(axis.XDirection.X, axis.XDirection.Y) : null));
+                }
+            }
             number++;
         }
         return (unbound > 0 ? Array.Empty<SlabEdgeSketchCurve>() : curves.ToArray(), 1, unbound);

@@ -26,8 +26,10 @@ public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
 // Unbound (P9-31): how many curves of that sketch have no ends (Curve.IsBound false, such as a full circle or ellipse,
 // whose GetEndPoint throws); Sketch is then empty, and an index is refused.
 public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges, int Sketches, int Unbound = 0);
-// The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does).
-public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge);
+// The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does). NoIndex (P9-34):
+// for an edge picked by line with no index, why it has none (the floor's edges are not numbered, such as a sketch with
+// an unbound curve, or the edge is not on the outer boundary); null when it has an index or was picked by index.
+public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge, string? NoIndex = null);
 // A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
 // dependents. Offsets null: unreadable. BoxMin and BoxMax: its model bounding box, null when Revit gives none.
 // A floor of the document and the UniqueIds of its dependent slab edges.
@@ -72,18 +74,9 @@ public static class CommandRulesSlabEdge
         if (edge.Index is { } index)
         {
             const string ByLine = "pick the edge by line";
-            if (floor.Sketches == 0)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor owns no sketch, so its edges are not numbered; " + ByLine);
-            if (floor.Sketches != 1)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor owns " + floor.Sketches.ToString(CultureInfo.InvariantCulture) + " sketches, not one, so its edges are not numbered; " + ByLine);
-            if (floor.Unbound > 0)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's sketch has " + floor.Unbound.ToString(CultureInfo.InvariantCulture)
-                    + (floor.Unbound == 1 ? " curve" : " curves") + " without ends (an unbound curve, such as a full circle or ellipse), so its edges are not numbered; " + ByLine);
-            if (floor.Sketch.Count == 0)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's sketch has no edges; " + ByLine);
-            var outer = Outer(floor.Sketch, out var outlines);
-            if (outer is null)
-                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", (outlines > 1 ? "the floor's sketch has " + outlines.ToString(CultureInfo.InvariantCulture) + " separate outlines" : "the floor's sketch has no one outer boundary") + ", so its edges are not numbered; " + ByLine);
+            if (Unnumbered(floor, out var found) is { } why)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", why + "; " + ByLine);
+            var outer = found!;
             // Every other loop: a hole, or a separate outline whose box lies within the outer one's (an island in an L's
             // notch); both are named loops (P9-25). The boundary is called outer whenever there are other loops.
             var others = floor.Sketch.Select(item => item.Loop).Distinct().Count() - 1;
@@ -111,9 +104,31 @@ public static class CommandRulesSlabEdge
             throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".line", "no straight top edge of the floor runs from " + F(start) + " to " + F(end) + " in plan (each end within 1 mm, either way); top edges: " + List(floor));
         var chosen = Highest(picked);
         // The index it has, counted as an index request counts it: the outer boundary of the floor's one sketch only.
-        var boundary = (floor.Sketches == 1 ? Outer(floor.Sketch, out _) : null) ?? Array.Empty<SlabEdgeSketchCurve>();
-        var sketch = Enumerable.Range(0, boundary.Count).Where(i => boundary[i].Straight && Over(chosen, boundary[i].Start, boundary[i].End)).Cast<int?>().FirstOrDefault();
-        return new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
+        // With none, the reply says why (P9-34): the reason an index would be refused, or the edge is off that boundary.
+        if (Unnumbered(floor, out var boundary) is { } unnumbered) return new ResolvedSlabEdge(floor.UniqueId, null, chosen, unnumbered);
+        var outerEdges = boundary!;
+        var sketch = Enumerable.Range(0, outerEdges.Count).Where(i => outerEdges[i].Straight && Over(chosen, outerEdges[i].Start, outerEdges[i].End)).Cast<int?>().FirstOrDefault();
+        return sketch is null
+            ? new ResolvedSlabEdge(floor.UniqueId, null, chosen, "the edge is not on the floor's " + (floor.Sketch.Select(item => item.Loop).Distinct().Count() > 1 ? "outer boundary" : "boundary")
+                + ", whose edges alone are numbered (the edges of openings, or of separate outlines within the outer boundary's box, are not)")
+            : new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
+    }
+
+    // Why the floor's edges are not numbered (P9-34: shared by an index refusal and a line pick's reply), or null with
+    // its outer boundary. The text stops where an index refusal adds "; pick the edge by line".
+    static string? Unnumbered(SlabEdgeFloorFacts floor, out IReadOnlyList<SlabEdgeSketchCurve>? outer)
+    {
+        outer = null;
+        if (floor.Sketches == 0) return "the floor owns no sketch, so its edges are not numbered";
+        if (floor.Sketches != 1) return "the floor owns " + floor.Sketches.ToString(CultureInfo.InvariantCulture) + " sketches, not one, so its edges are not numbered";
+        if (floor.Unbound > 0)
+            return "the floor's sketch has " + floor.Unbound.ToString(CultureInfo.InvariantCulture) + (floor.Unbound == 1 ? " curve" : " curves")
+                + " without ends (an unbound curve, such as a full circle or ellipse), so its edges are not numbered";
+        if (floor.Sketch.Count == 0) return "the floor's sketch has no edges";
+        outer = Outer(floor.Sketch, out var outlines);
+        if (outer is null)
+            return (outlines > 1 ? "the floor's sketch has " + outlines.ToString(CultureInfo.InvariantCulture) + " separate outlines" : "the floor's sketch has no one outer boundary") + ", so its edges are not numbered";
+        return null;
     }
 
     // The outer boundary of a sketch, its curves in sketch order: the one loop whose plan box (of the curve ends, the
@@ -231,7 +246,7 @@ public static class CommandReadbackSlabEdge
     }
 
     // ---- Readback JSON (snake_case, millimetres): what was read from Revit; the edges as read from the floors before
-    // the write, in request order, with the sketch edge each lies over. ----
+    // the write, in request order, with the sketch edge each lies over (index) or why none is given (index_note). ----
     static void Point(Utf8JsonWriter writer, string name, Vec3? point)
     {
         if (point is null) { writer.WriteNull(name); return; }
@@ -270,6 +285,8 @@ public static class CommandReadbackSlabEdge
                 writer.WriteString("floor_unique_id", edge.FloorUid);
                 if (edge.SketchIndex is { } index) writer.WriteNumber("index", index);
                 else writer.WriteNull("index");
+                if (edge.NoIndex is { } why) writer.WriteString("index_note", why);
+                else writer.WriteNull("index_note");
                 Point(writer, "start", edge.Edge.Start);
                 Point(writer, "end", edge.Edge.End);
                 writer.WriteEndObject();
