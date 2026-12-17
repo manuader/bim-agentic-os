@@ -29,9 +29,10 @@ namespace Bim.Cad;
 //    = 1e-5 of that extent; since P6-99 every curve point is within it of its chord segment, for any degree, because
 //    the chord's Bezier control points are; the last point dropped when it repeats the first, at most MaxSplinePoints =
 //    16384 points; one needing more, or a chord still too far after 10 halvings, is reported spline-flattening-limit,
-//    one with a curve point that is not finite spline-non-finite, and neither is a region nor counts vertices); the flattened area is within about the distance times the perimeter of the curve's. An open
-//    spline that would otherwise be read is reported spline-open at its start point, or spline-ends-apart when it has
-//    the closed flag (P6-99: never closed by an undrawn straight line). P6-100: a spline whose curve jumps farther than
+//    one with a curve point that is not finite spline-non-finite, and neither is a region nor counts vertices); the
+//    flattened area is within about the distance times the perimeter of the curve's. An open spline that would otherwise
+//    be read is reported spline-open at its start point, or spline-ends-apart when it has the closed flag (P6-99: never
+//    closed by an undrawn straight line). P6-100: a spline whose curve jumps farther than
 //    the flattening distance at an interior knot of multiplicity degree + 1 is reported spline-discontinuous (pieces
 //    that meet within it are flattened as one outline); a closed outline (polyline, ellipse or spline) whose points are
 //    finite but whose area, in drawing units or in square metres, is not a finite number is reported
@@ -56,8 +57,13 @@ namespace Bim.Cad;
 //    underflows to 0 is reported with the message of an arc that cannot be computed. P6-107: an outline whose bulge loses
 //    its centre under a uniform insert scale, mirrored or not, is refused after the arc-centre-lost explode-warning: as
 //    nearly straight for a bulge at most 1e-9, otherwise (P6-108: bulge 1e-8 on a chord of 1e301) as an arc that cannot
-//    be computed. Without a scale (MetresPerUnit option, DXF units or PDF calibration) the report starts with
-//    uncalibrated and region areas are unknown; with one, regions smaller than MinRegionAreaSquareMetres are ignored. A
+//    be computed. P6-109: a uniform scale whose squares overflow (1e200) is a similarity too, so the exploder warns such
+//    a lost centre the same way (never arc-tessellated). A centre that appears under a downscale is read as drawn: a
+//    square of side 1e10 whose bulge 1e-300 has no centre in its block (offset 2.5e309) has, scaled 1e-10 (mirrored or
+//    not), vertex bulges 1e-300 (negated under the mirror), 0, 0, 0 and a placed centre (0.5, 2.5e299; x negated under
+//    the mirror), with no explode-warning, so it is a region. Without a scale (MetresPerUnit option, DXF units or PDF
+//    calibration) the report starts with uncalibrated and region areas are unknown; with one, regions smaller than
+//    MinRegionAreaSquareMetres are ignored. A
 //    text belongs to the smallest region holding its insertion point. A region that also holds a label whose smallest
 //    region is another one encloses a labelled region.
 // 3. Labels. A label is kept when it has a room word (built-in es/en vocabulary plus RoomWords, case- and
