@@ -13,6 +13,7 @@ namespace Bim.Revit;
 //   HostObjectUtils.GetTopFaces(HostObject), Reference.ConvertToStableRepresentation(Document)
 //   Element.get_Geometry(Options { ComputeReferences = true }), Solid.Faces, Face.EdgeLoops, Edge.AsCurve, Edge.Reference
 //   Element.GetDependentElements(ElementClassFilter(Sketch)) and (ElementCategoryFilter(OST_EdgeSlab)), Sketch.Profile,
+//   Curve.IsBound (P9-31: an unbound sketch curve has no ends and is counted, not read),
 //   Curve.Tessellate() and Curve.Evaluate(0.5, true) (points along a curved sketch edge), Arc.Center and Arc.Radius, and
 //   Ellipse.Center, RadiusX, RadiusY and XDirection (its extremes, P9-25 and P9-28: a tessellation can miss an arc's
 //   apex, and an ellipse's need not be at its parameter midpoint), so the outer loop is found by its true plan extent,
@@ -33,18 +34,21 @@ internal static partial class CommandExecutor
         CommandReadback.SymbolsJson(RevitFamilyRules.SlabEdge, SlabEdgeTypes(d).Select(type => new SymbolRow(type.FamilyName, type.Name, type.UniqueId, true, false)));
 
     // The floor's own sketch boundary, every loop in order with its loop number, and how many sketches the floor owns;
-    // the curves are empty unless it owns exactly one (CommandRulesSlabEdge.Pick then refuses an index).
-    static (SlabEdgeSketchCurve[] Curves, int Sketches) FloorSketch(Floor floor)
+    // the curves are empty unless it owns exactly one (CommandRulesSlabEdge.Pick then refuses an index). Unbound: how many
+    // of its curves have no ends (P9-31: GetEndPoint throws for them); the curves are then empty too, and Pick refuses.
+    static (SlabEdgeSketchCurve[] Curves, int Sketches, int Unbound) FloorSketch(Floor floor)
     {
         var sketches = floor.GetDependentElements(new ElementClassFilter(typeof(Sketch)))
             .Select(id => floor.Document.GetElement(id)).OfType<Sketch>().Where(sketch => sketch.OwnerId == floor.Id).ToArray();
-        if (sketches.Length != 1) return (Array.Empty<SlabEdgeSketchCurve>(), sketches.Length);
+        if (sketches.Length != 1) return (Array.Empty<SlabEdgeSketchCurve>(), sketches.Length, 0);
         var curves = new List<SlabEdgeSketchCurve>();
         var number = 0;
+        var unbound = 0;
         foreach (CurveArray loop in sketches[0].Profile)
         {
             foreach (Curve curve in loop)
-                curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
+                if (!curve.IsBound) unbound++;
+                else curves.Add(new SlabEdgeSketchCurve(curve is Line, Plan(curve.GetEndPoint(0)), Plan(curve.GetEndPoint(1)), number,
                     curve is Line ? null : curve.Tessellate().Select(Plan).Append(Plan(curve.Evaluate(0.5, true))).ToArray(),
                     curve switch { Arc arcAt => Plan(arcAt.Center), Ellipse ellipseAt => Plan(ellipseAt.Center), _ => null },
                     curve switch { Arc arcRadius => Mm(arcRadius.Radius), Ellipse ellipseRadius => Mm(ellipseRadius.RadiusX), _ => (double?)null },
@@ -52,7 +56,7 @@ internal static partial class CommandExecutor
                     curve is Ellipse axis ? new PlanPoint(axis.XDirection.X, axis.XDirection.Y) : null));
             number++;
         }
-        return (curves.ToArray(), 1);
+        return (unbound > 0 ? Array.Empty<SlabEdgeSketchCurve>() : curves.ToArray(), 1, unbound);
     }
 
     // The straight edges of the floor's top faces with their references; Key indexes the returned references.
@@ -104,8 +108,8 @@ internal static partial class CommandExecutor
             {
                 var (edges, found) = FloorTopEdges(d, floor);
                 edgeReferences = found;
-                var (sketch, sketches) = FloorSketch(floor);
-                facts = new SlabEdgeFloorFacts(floor.UniqueId, null, sketch, edges, sketches);
+                var (sketch, sketches, unbound) = FloorSketch(floor);
+                facts = new SlabEdgeFloorFacts(floor.UniqueId, null, sketch, edges, sketches, unbound);
             }
             var edge = CommandRulesSlabEdge.Pick(facts!, args.Edges[i], field);
             resolved.Add(edge);

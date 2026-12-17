@@ -23,7 +23,9 @@ public sealed record SlabEdgeSketchCurve(bool Straight, PlanPoint Start, PlanPoi
 public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
 // What the floor reference names. NotFloor: the Revit class (and category) of an element that is not a floor, else null.
 // Sketches: how many sketches the floor owns; Sketch holds the curves of the one sketch, empty unless there is exactly one.
-public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges, int Sketches);
+// Unbound (P9-31): how many curves of that sketch have no ends (Curve.IsBound false, such as a full circle or ellipse,
+// whose GetEndPoint throws); Sketch is then empty, and an index is refused.
+public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges, int Sketches, int Unbound = 0);
 // The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does).
 public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge);
 // A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
@@ -74,6 +76,9 @@ public static class CommandRulesSlabEdge
                 throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor owns no sketch, so its edges are not numbered; " + ByLine);
             if (floor.Sketches != 1)
                 throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor owns " + floor.Sketches.ToString(CultureInfo.InvariantCulture) + " sketches, not one, so its edges are not numbered; " + ByLine);
+            if (floor.Unbound > 0)
+                throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's sketch has " + floor.Unbound.ToString(CultureInfo.InvariantCulture)
+                    + (floor.Unbound == 1 ? " curve" : " curves") + " without ends (an unbound curve, such as a full circle or ellipse), so its edges are not numbered; " + ByLine);
             if (floor.Sketch.Count == 0)
                 throw new RevitCommandException(RevitSlabEdgeCodes.EdgeNotFloorTopEdge, field + ".index", "the floor's sketch has no edges; " + ByLine);
             var outer = Outer(floor.Sketch, out var outlines);
@@ -138,7 +143,9 @@ public static class CommandRulesSlabEdge
     // ellipse that lies on the arc's side of its chord, that side shown by the point along it furthest from the chord.
     // On the ellipse centre + a cos t u + b sin t v (u the axis, v across it) x is furthest at t = atan2(b vx, a ux) and
     // t + pi, y at t = atan2(b vy, a uy) and t + pi. None without a centre and radius, or with no point along it off the
-    // chord; all four for a closed arc.
+    // chord; all four for a closed arc: one whose chord is within 1 mm and a point along it more than 1 mm from its start
+    // (P9-31: a sub-millimetre arc of a large circle or ellipse has neither far point nor extremes, so its loop is not
+    // boxed as the whole curve; the 1 mm tolerance covers its own extent).
     static IEnumerable<PlanPoint> Extremes(SlabEdgeSketchCurve curve)
     {
         if (curve.Straight || curve.Centre is not { } centre || curve.Radius is not { } a || !(a > 0)) return Array.Empty<PlanPoint>();
@@ -153,10 +160,11 @@ public static class CommandRulesSlabEdge
         var ty = Math.Atan2(b * vy, a * uy);
         var axis = new[] { At(tx), At(tx + Math.PI), At(ty), At(ty + Math.PI) };
         var chord = Math.Sqrt((curve.End.X - curve.Start.X) * (curve.End.X - curve.Start.X) + (curve.End.Y - curve.Start.Y) * (curve.End.Y - curve.Start.Y));
-        if (chord <= PlanToleranceMm) return axis;
+        var through = curve.Through ?? Array.Empty<PlanPoint>();
+        if (chord <= PlanToleranceMm) return through.Any(point => !Near(point, curve.Start)) ? axis : Array.Empty<PlanPoint>();
         // Signed distance from the chord's line, positive on its left.
         double Side(PlanPoint p) => ((curve.End.X - curve.Start.X) * (p.Y - curve.Start.Y) - (curve.End.Y - curve.Start.Y) * (p.X - curve.Start.X)) / chord;
-        var along = (curve.Through ?? Array.Empty<PlanPoint>()).Select(Side).OrderByDescending(distance => Math.Abs(distance)).FirstOrDefault();
+        var along = through.Select(Side).OrderByDescending(distance => Math.Abs(distance)).FirstOrDefault();
         if (Math.Abs(along) <= PlanToleranceMm) return Array.Empty<PlanPoint>();
         return axis.Where(point => Side(point) * along > 0 && Math.Abs(Side(point)) > 1e-9).ToArray();
     }
