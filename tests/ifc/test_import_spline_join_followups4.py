@@ -27,8 +27,8 @@ import math
 import unittest
 from unittest import mock
 
-from test_import_arched_openings import across, composite
-from test_import_clipped_openings import OUTSIDE
+from spline_join_checks import refused, watching
+from test_import_arched_openings import composite
 from test_import_spline_arches import spline
 from test_import_spline_join_angles import CROSSING_TOLERANCE, END_TOLERANCE, GAP, JOIN, OFFSETS, folded, size
 from test_import_spline_joins import LOOPED, START, STRAIGHT, crossings
@@ -97,34 +97,13 @@ def reviewed(ifc):
     return [line(s, e), arc(e, (-0.912, 0.554), a), arc(c, (-2.212, 3.757), a), arc(d, (7.794, 6.818), c), line(d, e)]
 
 
-def watching():
-    """math.atan2 watched for a direction taken towards a vertex on the one it is read from."""
-    seen, real = [], math.atan2
-
-    def watched(y, x):
-        if y == 0 and x == 0:
-            seen.append((y, x))
-        return real(y, x)
-
-    return seen, mock.patch.object(math, 'atan2', watched)
-
-
 class SplineJoinFollowUps4(Annotated):
     maxDiff = None
     setUpClass = SplineTrims.__dict__['setUpClass']
     setUp, model, read, bare, beside, details, window = SplineTrims.setUp, SplineTrims.model, SplineTrims.read, SplineTrims.bare, SplineTrims.beside, SplineTrims.details, SplineTrims.window
     assertOutcomes, assertBounded = SplineTrims.assertOutcomes, SplineTrims.assertBounded
 
-    def refused(self, cases, cause):
-        for scale in (1, 1000):
-            m = self.model('IFC4', scale)
-            made = {name: self.beside(m, [across(m, m.polygon(outline(m)), 2, 1)]) for name, outline in cases.items()}
-            report, outcome = self.read(m)
-            self.assertOutcomes(dict.fromkeys(made, OUTSIDE), {name: outcome(window) for name, window in made.items()})
-            for name, window in made.items():
-                detail = self.details(report)[window.GlobalId]
-                extent = detail.partition('its extent is not known')
-                self.assertTrue(extent[1] and cause in extent[2], (scale, name, detail))
+    refused = refused
 
     @staticmethod
     def piece(m, form):

@@ -22,8 +22,8 @@ tool is used. Each outline is placed at s 2, h 1.
 import math
 import unittest
 
-from test_import_arched_openings import across, composite
-from test_import_clipped_openings import OUTSIDE
+from spline_join_checks import refused
+from test_import_arched_openings import composite
 from test_import_spline_arches import spline
 from test_import_spline_joins import LOOPED, START, STRAIGHT, crossings
 from test_import_spline_trims import SplineTrims, at, between, domain, part, trimmed
@@ -75,16 +75,7 @@ class SplineJoinAngles(Annotated):
     setUp, model, read, bare, beside, details, window = SplineTrims.setUp, SplineTrims.model, SplineTrims.read, SplineTrims.bare, SplineTrims.beside, SplineTrims.details, SplineTrims.window
     assertOutcomes, assertBounded = SplineTrims.assertOutcomes, SplineTrims.assertBounded
 
-    def refused(self, cases, cause):
-        for scale in (1, 1000):
-            m = self.model('IFC4', scale)
-            made = {name: self.beside(m, [across(m, m.polygon(outline(m)), 2, 1)]) for name, outline in cases.items()}
-            report, outcome = self.read(m)
-            self.assertOutcomes(dict.fromkeys(made, OUTSIDE), {name: outcome(window) for name, window in made.items()})
-            for name, window in made.items():
-                detail = self.details(report)[window.GlobalId]
-                extent = detail.partition('its extent is not known')
-                self.assertTrue(extent[1] and cause in extent[2], (scale, name, detail))
+    refused = refused
 
     @staticmethod
     def fold(form, degrees, offset):

@@ -82,8 +82,12 @@ SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZ
 # crossing shallower than it may pass: its splines are flattened within half of it.
 CROSSING_TOLERANCE = 1e-4
 # Pieces of an outline whose ends are this share of its size apart meet: they are joined there, and a crossing near the
-# join passes only where moving an end that far could make one (P8-22), never farther from it than this. A trim point is
-# taken as on its spline up to about (1 + sqrt 2) TRIM_TOLERANCE of its size off it, so a piece may start that far off.
+# join passes only where moving an end that far could make one (P8-22), never farther from it than this; the angle that
+# sets how near is read by walking to the neighbours of the join (P8-25); a closing join is read at the end of its last
+# piece when only its last vertex went onto the start, and is then excused around both ends of its gap with the
+# allowance read at that end (P8-26). That walk, like the walk past the vertices on the line of a meeting, is charged to the work budget of
+# the opening (P8-26, P8-27). A trim point is taken as on its spline up to about (1 + sqrt 2) TRIM_TOLERANCE of its size
+# off it, so a piece may start that far off.
 END_TOLERANCE = 2.5e-3
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
@@ -1138,10 +1142,14 @@ def _crossings(chain, spend):
     when each has its ends on both sides of the other; where an end of one lies on the other (to 1e-9 of the size), the
     polyline crosses there when its vertices before and after it, past those on the other's line, are on both sides of
     it, or, at a vertex of both, when their directions out of it alternate around it. Ends that meet, touching, running
-    along and anything near a join that is not exact (`allowance`) are not crossing. So curves farther apart than
+    along and anything near a join that is not exact (`allowance`) are not crossing. A join's allowance is read from the
+    angle between its neighbours, found by walking past the vertices on it and the straight segments near it; a closing
+    join is read at the end of its last piece when only its last vertex went onto the start (`_closing_join`), and is
+    then excused around both ends of its gap with that allowance, at the start otherwise. So curves farther apart than
     CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are not
     checked against each other. Pairs are found through a tree of boxes over the segments in their order, every 16
-    boxes or pairs compared charged as a part. Whatever SelfIntersect says: TRUE is refused before."""
+    boxes or pairs compared, vertices walked past to read the angle of a join (P8-26) and vertices walked past on the
+    line of a meeting (`beyond`, P8-27) charged as a part. Whatever SelfIntersect says: TRUE is refused before."""
     if not any(kind == 'spline' for kind, _ in chain):
         return
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
@@ -1236,11 +1244,14 @@ def _crossings(chain, spend):
         return line[0][j], line[0][(j + 1) % len(line[0])]
 
     def beyond(line, i, way, a, b):
-        """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none)."""
+        """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none). Every
+        vertex walked past is charged like a pair of segments compared, so long runs of vertices on the line of many
+        candidate meetings cannot make the walks long (P8-27)."""
         for _ in range(len(line[0])):
             i = step(line, i, way)
             if i is None:
                 return 0
+            charge()
             off = side(a, b, line[0][i])
             if abs(off) > eps:
                 return 1 if off > 0 else -1
@@ -1330,7 +1341,7 @@ def _crossings(chain, spend):
         return min(join, (gap + tolerance) / reach) if reach > 0 else join
 
     # A join read at the end of its last piece is near both its ends: the start, where its last segment was moved, and
-    # that end, where the pieces are as drawn (P8-26).
+    # that end, where the pieces are as drawn (P8-26). Both get the allowance read at that end.
     excused = [(point, radius) for line, i, gap, at in gaps for radius in [allowance(line, i, gap, at)] for point in [line[0][i]] + ([] if at is None else [at])]
     segments = [(line, j) for line in lines for j in range(len(line[1]))]
     spend(len(segments))

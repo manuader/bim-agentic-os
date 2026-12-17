@@ -30,10 +30,9 @@ tool is used. Each outline is placed at s 2, h 1.
 """
 import math
 import unittest
-from unittest import mock
 
-from test_import_arched_openings import across, composite
-from test_import_clipped_openings import OUTSIDE
+from spline_join_checks import refused, watching
+from test_import_arched_openings import composite
 from test_import_spline_arches import spline
 from test_import_spline_join_angles import BOTTOM, CROSSING_TOLERANCE, END_TOLERANCE, GAP, JOIN, OFFSETS, folded, size
 from test_import_spline_joins import LOOPED, START, STRAIGHT, crossings
@@ -65,6 +64,7 @@ class SplineJoinStubs(Annotated):
     setUpClass = SplineTrims.__dict__['setUpClass']
     setUp, model, read, bare, beside, details, window = SplineTrims.setUp, SplineTrims.model, SplineTrims.read, SplineTrims.bare, SplineTrims.beside, SplineTrims.details, SplineTrims.window
     assertOutcomes, assertBounded = SplineTrims.assertOutcomes, SplineTrims.assertBounded
+    refused = refused
 
     @staticmethod
     def piece(m, form):
@@ -100,28 +100,16 @@ class SplineJoinStubs(Annotated):
         return cases
 
     def test_pieces_of_no_length_and_stubs_do_not_set_the_angle_of_their_join(self):
-        directions, real = [], math.atan2
-
-        def watched(y, x):
-            if y == 0 and x == 0:
-                directions.append((y, x))
-            return real(y, x)
-
+        directions, watch = watching()
         for scale in (1, 1000):
-            with mock.patch.object(math, 'atan2', watched):
+            with watch:
                 self.assertBounded('IFC4', scale, self.cases())
         self.assertEqual([], directions, 'a direction out of a vertex was taken towards a vertex on it (atan2(0, 0))')
 
     def test_a_closing_piece_exactly_onto_the_start_leaves_no_segment_of_no_length(self):
         """Read from IFC, the start of the trimmed spline is evaluated, a hair (about 1e-13 m) off the trim point where
         the line ends; given to `_crossings` directly, as the importer's own chain, the line ends exactly on it."""
-        directions, real = [], math.atan2
-
-        def watched(y, x):
-            if y == 0 and x == 0:
-                directions.append((y, x))
-            return real(y, x)
-
+        directions, watch = watching()
         failures = []
         for said, form in FORMS.items():
             piece = self.ifc._spline_part((form[1], expanded(form), homogeneous(form)), START, 3)
@@ -132,7 +120,7 @@ class SplineJoinStubs(Annotated):
                 for last, closing in (('a polyline of no length below the start', [quiet, quiet]), ('a stub from below the start onto it', [quiet, (*start, 0.0)])):
                     chain = [('spline', piece), ('line', line), ('line', closing)]
                     try:
-                        with mock.patch.object(math, 'atan2', watched):
+                        with watch:
                             self.ifc._crossings(chain, lambda count=1: None)
                     except Exception as error:  # noqa: BLE001 - every case is reported
                         failures.append((said, where, last, type(error).__name__, str(error)))
@@ -140,14 +128,7 @@ class SplineJoinStubs(Annotated):
         self.assertEqual([], directions, 'a direction out of a vertex was taken towards a vertex on it (atan2(0, 0))')
 
     def test_a_stub_past_the_reach_of_its_join_sets_its_angle(self):
-        for scale in (1, 1000):
-            m = self.model('IFC4', scale)
-            window = self.beside(m, [across(m, m.polygon(self.with_stub(LOOPED, LONG)(m)), 2, 1)])
-            report, outcome = self.read(m)
-            self.assertEqual(OUTSIDE, outcome(window), scale)
-            detail = self.details(report)[window.GlobalId]
-            extent = detail.partition('its extent is not known')
-            self.assertTrue(extent[1] and 'crosses itself' in extent[2], (scale, detail))
+        self.refused({'a stub 3 mm long from below the end of the spline with the loop to the line': self.with_stub(LOOPED, LONG)}, 'crosses itself')
 
     def test_the_fixtures_are_what_they_say(self):
         loop = between(LOOPED, START, 3, 999)
