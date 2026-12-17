@@ -79,6 +79,24 @@ def back(ifc, form):
 SHARED = [((9.999, 0.0), (10.0, -0.001)), ((9.9988, -0.0001), (9.9991, -0.0012)), ((10.0007, 0.0004), (10.002, 0.0))]
 
 
+# A valid outline whose closing join is inside one polyline (no end-to-start merge) and whose ends are 35 mm apart: the
+# last segment, moved onto the start, passes near the spline there; read at the end only, that false crossing fell
+# outside the allowance (review of P8-26).
+REVIEWED = [(6.422, 4.804), (6.438, 4.835), (-6.48, -3.045), (4.97, 6.508), (4.148, 5.634)]  # S, E, A, C, D
+
+
+def reviewed(ifc):
+    s, e, a, c, d = REVIEWED
+
+    def arc(p, middle, q):
+        return 'spline', (2, [0.0, 0.0, 0.0, 1.0, 1.0, 1.0], [(*p, 1.0), (*middle, 1.0), (*q, 1.0)])
+
+    def line(*points):
+        return 'line', [(*p, 0.0) for p in points]
+
+    return [line(s, e), arc(e, (-0.912, 0.554), a), arc(c, (-2.212, 3.757), a), arc(d, (7.794, 6.818), c), line(d, e)]
+
+
 def watching():
     """math.atan2 watched for a direction taken towards a vertex on the one it is read from."""
     seen, real = [], math.atan2
@@ -178,6 +196,34 @@ class SplineJoinFollowUps4(Annotated):
                 except Exception as error:  # noqa: BLE001 - every case is reported
                     results[(x, s, shared)] = f'{type(error).__name__}: {error}'
         self.assertEqual({key: 'bounded' for key in results}, results)
+
+    def test_a_closing_join_read_at_its_end_still_excuses_the_segment_moved_onto_its_start(self):
+        try:
+            self.ifc._crossings(reviewed(self.ifc), lambda count=1: None)
+        except Exception as error:  # noqa: BLE001 - reported
+            self.fail(f'{type(error).__name__}: {error}')
+
+    def test_a_closing_gap_is_read_at_the_end_exactly_when_only_the_last_vertex_went(self):
+        """P8-26 reads a closing join at the end of the last piece when only that vertex went; P8-25 at the start when a
+        piece of no length or a stub onto the start went too."""
+        piece = self.ifc._spline_part((LOOPED[1], expanded(LOOPED), homogeneous(LOOPED)), START, 3)
+        start = self.ifc._flat(piece[2])[0]
+        quiet = (start[0], start[1] - GAP, 0.0)
+        line = [(x, y, 0.0) for x, y in folded(FOLD, OFFSETS['below'])]
+        chains = {
+            'line first, closed onto the end of the spline': ([('line', line), ('spline', piece)], 'end'),
+            'closed by a polyline of no length below the start': ([('spline', piece), ('line', line[:-1] + [(*start, 0.0)]), ('line', [quiet, quiet])], 'start'),
+            'closed by a stub from below the start onto it': ([('spline', piece), ('line', line[:-1] + [(*start, 0.0)]), ('line', [quiet, (*start, 0.0)])], 'start'),
+        }
+        read = {}
+        for name, (chain, _) in chains.items():
+            with mock.patch.object(self.ifc, '_closing_join', wraps=self.ifc._closing_join) as spy:
+                self.ifc._crossings(chain, lambda count=1: None)
+            said = [call.args for call in spy.call_args_list]
+            read[name] = ['end' if self.ifc._closing_join(*args) is not None else 'start' for args in said]
+        self.assertEqual({name: [wanted] for name, (_, wanted) in chains.items()}, read)
+        self.assertEqual((1.0, 1.0), self.ifc._closing_join((0.0, 0.0), (1.0, 1.0), 4, 5))
+        self.assertIsNone(self.ifc._closing_join((0.0, 0.0), (1.0, 1.0), 3, 5))
 
     def test_a_line_first_outline_closed_onto_the_end_of_its_spline_reads_its_fold(self):
         cases = {}
