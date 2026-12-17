@@ -111,6 +111,7 @@ static class CatalogueRailingChecks
         Rails();
         Evidence();
         RailsRechecked();
+        HostsUnresolved();
         NativeSource();
         Census();
     }
@@ -166,6 +167,9 @@ static class CatalogueRailingChecks
         var railingParagraph = railingsAt < 0 ? "" : nextAt < 0 ? playbook[railingsAt..] : playbook[railingsAt..nextAt];
         Check(new[] { "`position`", "`stringer`", "`treads`", "`position_verified`", "`rails`" }.All(text => railingParagraph.Contains(text, StringComparison.Ordinal)) && !railingParagraph.Contains("always on the treads", StringComparison.Ordinal),
             "the playbook railing paragraph names position (treads or stringer), position_verified and rails, and no longer says Place on Host is always on the treads (P9-30)", railingParagraph.Length > 0 ? "" : "paragraph not found");
+        // P9-33: the playbook's position_note wording covers an undefined placement value, not only a missing one.
+        Check(new[] { "`position_note`", "`position_value`", "no `RailingPlacementPosition` member", "names no element" }.All(text => railingParagraph.Contains(text, StringComparison.Ordinal)),
+            "the playbook railing paragraph says position_note also covers a value that is no RailingPlacementPosition member (position_value) and that a rail whose host railing id names no element is rolled back (P9-33)", railingParagraph.Length > 0 ? "" : "paragraph not found");
         Check(RevitRailingRules.Command == Command && RevitRailingRules.MinSegments == 1 && RevitRailingRules.MaxSegments == 100 && RevitRailingRules.ConnectToleranceMm == 0.5 && RevitRailingRules.MinSegmentMm == 1.2 && RevitRailingRules.ToleranceMm == 0.5,
             "the railing bounds: 1 to 100 segments, joined within 0.5 mm, each at least 1.2 mm, read back within 0.5 mm");
     }
@@ -715,6 +719,22 @@ static class CatalogueRailingChecks
             "readback JSON reports each rail's host railing as re-read and whether it is one of the railings placed", json?.ToJsonString() ?? "");
     }
 
+    // P9-33: a rail whose ContinuousRail.HostRailingId is a valid id naming no element is told apart from one Revit gives
+    // no host railing for (InvalidElementId, or not a continuous rail): the first rolls back, the second stays reported
+    // host_verified false.
+    static void HostsUnresolved()
+    {
+        string? Read(IReadOnlyList<ObservedRail> rails) { try { return CommandReadbackRailing.OnHost(StairUid, TypeUid, new[] { Hosted(), Hosted(OtherRailingUid) }, Array.Empty<ExistingRailing>(), RevitRailingRules.Treads, rails); } catch (Exception error) { return "throws " + error.GetType().Name + ": " + error.Message; } }
+        Differs("a rail whose host railing id names no element is a mismatch (rolled back)", Read(new[] { new ObservedRail(TopRailUid, "top_rail", "top_rail", null, MissingHostRailingId: 424242) }),
+            "rail " + TopRailUid + " names host railing id 424242, which is no element");
+        Differs("a dangling host railing id is a mismatch even beside a resolved one", Read(new[] { new ObservedRail(HandRailUid, "handrail", "handrail", RailingUid), new ObservedRail(TopRailUid, "top_rail", "top_rail", null, MissingHostRailingId: 7) }),
+            "names host railing id 7, which is no element");
+        Matches("a rail with no host railing to read (an invalid id) stays reported, not a mismatch", Read(new[] { new ObservedRail(TopRailUid, "top_rail", "top_rail", null, MissingHostRailingId: null) }));
+        // A rail gone is named as gone first, whatever its host id.
+        Differs("a rail that no longer exists is named gone before any host id", Read(new[] { new ObservedRail(TopRailUid, "top_rail", null, null, MissingHostRailingId: 9) }), "no longer exists");
+        Check(new ObservedRail(TopRailUid, "top_rail", "top_rail", null).MissingHostRailingId is null, "a rail observed without a host id has no missing host railing id by default");
+    }
+
     // No Revit runs here: the add-in source is checked for the calls this contract describes.
     static void NativeSource()
     {
@@ -742,6 +762,8 @@ static class CatalogueRailingChecks
             && text.Contains("CommandReadbackRailing.OnHostJson(created.Select(Observe).ToArray(), existing, rails.Select(ObserveRail).ToArray(), args.Position)", StringComparison.Ordinal)
             && text.Contains("args.Position, rails.Select(ObserveRail).ToArray())", StringComparison.Ordinal),
             "the railing executor re-reads every rail returned (IsValidObject, its kind and ContinuousRail.HostRailingId), keeps an undefined placement value and passes the position asked to the reply (P9-30)", path ?? "source not found");
+        Check(text.Contains("HostRailingId == ElementId.InvalidElementId", StringComparison.Ordinal) && text.Contains("MissingHostRailingId:", StringComparison.Ordinal),
+            "the railing executor tells a host railing id naming no element (MissingHostRailingId) from an invalid one (P9-33)", path ?? "source not found");
         var dispatch = root is null ? "" : File.ReadAllText(Path.Combine(root, "runtimes", "revit-native", "CommandsExecutor.cs"));
         Check(dispatch.Contains("RailingCreateArgs railing => RailingWrite(d, railing)", StringComparison.Ordinal) && dispatch.Contains("RailingOnHostArgs onHost => RailingOnHostWrite(d, onHost)", StringComparison.Ordinal) && dispatch.Contains("FamilySymbolQueryArgs { Category: RevitFamilyRules.Railing } => QueryRailingTypes(d)", StringComparison.Ordinal),
             "the add-in dispatches railing.create and the railing types query");

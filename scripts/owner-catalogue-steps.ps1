@@ -2496,10 +2496,14 @@ function Get-CatalogueRailingRectangleCurves {
 # P9-30: the reply names the position asked ($Position) and every railing either verified on it or unverified with its
 # position null (Revit gave none, or an undefined value, to read), never another position; every rail returned is a top
 # rail or handrail, not among the created, hosted (where Revit gives its host railing) by one of the railings placed.
-function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = 'treads') {
+# P9-33: a railing position or a rail host left unverified passes (the add-in accepts it) but is never silent: each gets a
+# 'sin verificar' comparison row (ok, with Revit's note) and $StepKey is added to $picked['railing_unverified'], which the
+# run record keeps, so the owner report says what was not proven.
+function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = 'treads', [string]$StepKey = '') {
     $railings = Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'railings'
     $created = Get-CatalogueList $Response 'created'
     $reasons = [Collections.Generic.List[object]]::new()
+    $unverified = [Collections.Generic.List[string]]::new()
     $reasons.Add((Test-CatalogueCondition 'barandas colocadas' 'al menos 1' $railings.Count ($railings.Count -ge 1 -and $created.Count -eq $railings.Count)))
     $existing = @(Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'existing_railing_unique_ids' | ForEach-Object { $_ } | ForEach-Object { [string]$_ })
     $shared = @($existing | Where-Object { @($created | ForEach-Object { [string]$_ }) -contains $_ })
@@ -2512,6 +2516,10 @@ function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = '
         $verified = Get-CatalogueMember $railing 'position_verified'
         if ($null -ne $placed -or $verified -eq $true) { $reasons.Add((Test-CatalogueSame 'posición de la baranda' $Position $placed)) }
         $reasons.Add((Test-CatalogueCondition 'posición verificada o no, con su nota' 'true o false con nota' "$verified / $(Get-CatalogueMember $railing 'position_note')" (($verified -is [bool]) -and [string](Get-CatalogueMember $railing 'position_note'))))
+        if ($verified -ne $true) {
+            $unverified.Add("posición de la baranda $(Get-CatalogueMember $railing 'unique_id') sin verificar: $(Get-CatalogueMember $railing 'position_note')")
+            $null = Test-CatalogueCondition "sin verificar: posición de la baranda $(Get-CatalogueMember $railing 'unique_id')" $Position ([string](Get-CatalogueMember $railing 'position_note')) $true
+        }
     }
     $readback = Get-CatalogueMember $Response 'readback'
     $reasons.Add((Test-CatalogueSame 'posición pedida en la respuesta' $Position (Get-CatalogueMember $readback 'position_requested')))
@@ -2523,8 +2531,17 @@ function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = '
         $reasons.Add((Test-CatalogueCondition 'pasamanos (top_rail o handrail) fuera de los creados' 'top_rail o handrail' "$railUid $(Get-CatalogueMember $rail 'kind')" ([string](Get-CatalogueMember $rail 'kind') -in 'top_rail', 'handrail' -and @($created | ForEach-Object { [string]$_ }) -notcontains $railUid)))
         $railHost = Get-CatalogueMember $rail 'host_railing_unique_id'
         if ($null -ne $railHost) { $reasons.Add((Test-CatalogueContains 'baranda anfitriona del pasamanos' $railHost $placedIds)) }
+        else {
+            $unverified.Add("baranda anfitriona del pasamanos $railUid sin verificar: Revit no da baranda anfitriona para leer")
+            $null = Test-CatalogueCondition "sin verificar: baranda anfitriona del pasamanos $railUid" $placedIds 'Revit no da baranda anfitriona para leer (host_verified false)' $true
+        }
     }
-    return Join-CatalogueReasons $reasons.ToArray()
+    $reason = Join-CatalogueReasons $reasons.ToArray()
+    if ($null -eq $reason -and $unverified.Count -and $StepKey) {
+        $list = if ($picked.ContainsKey('railing_unverified')) { @($picked['railing_unverified']) } else { @() }
+        $picked['railing_unverified'] = @($list + @($unverified | ForEach-Object { "${StepKey}: $_" }))
+    }
+    return $reason
 }
 
 # P9-24 review: the railings the barandas stair came with (blocked when it came with none: nothing to delete). Returned as
@@ -2581,14 +2598,21 @@ function Get-CatalogueStairRailingSteps {
         Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
         Check = {
             param($r)
-            $reason = Test-CatalogueRailingOnHost $r (Created 'h-stair') 'treads'
+            $reason = Test-CatalogueRailingOnHost $r (Created 'h-stair') 'treads' 'm-on-stair'
             # P9-30: the railings placed here are deleted again before the stringer step.
             if ($null -eq $reason) { $picked['m_on_stair_railings'] = @(Get-CatalogueList $r 'created' | ForEach-Object { $_ } | ForEach-Object { [string]$_ }) }
             $reason
         } })
     $steps.Add(@{ Key = 'm-on-stair-again'; Es = 'Colocar barandas otra vez en la misma escalera, que ya las tiene: debe rechazarse sin crear nada'; Command = 'railing.create_on_host'; Expect = @{ Status = 'failed'; Code = 'host_has_railings' }
         Build = { Need 'railing_type'; [ordered]@{ host_uid = (Created 'h-stair'); type = $picked['railing_type'] } }
-        Check = { param($r) Test-CatalogueRefusal $r 'args.host_uid' '*already has*railing*' } })
+        Check = {
+            param($r)
+            $reason = Test-CatalogueRefusal $r 'args.host_uid' '*already has*railing*'
+            # P9-33: only a stair proven to refuse Place on Host while it has railings (host_has_railings) gets the stringer
+            # step: if this was not refused, it may have placed railings the delete below never removes.
+            if ($null -eq $reason) { $picked['m_on_stair_again_refused'] = $true }
+            $reason
+        } })
     # P9-30: the railings m-on-stair placed deleted again (dry run, then confirmed; never the stair nor another element of
     # the run), then Place on Host on the bare stair with position stringer. Nothing is sent to the stair while it still
     # has railings: the stringer step needs the confirmed delete.
@@ -2627,10 +2651,13 @@ function Get-CatalogueStairRailingSteps {
             Need 'railing_type'
             $stair = Created 'h-stair'
             $null = Created 'm-on-stair'
+            # P9-33: never sent unless m-on-stair-again was refused host_has_railings: otherwise the stair may still have
+            # railings that step placed, which m-placed-railings-delete does not remove.
+            if (!$picked.ContainsKey('m_on_stair_again_refused')) { throw 'm-on-stair-again no fue rechazado host_has_railings: la escalera puede tener barandas que no se borraron (paso m-on-stair-again)' }
             if (!$picked.ContainsKey('m_placed_railings_deleted')) { throw 'faltan borrar las barandas colocadas antes (paso m-placed-railings-delete)' }
             [ordered]@{ host_uid = $stair; type = $picked['railing_type']; position = 'stringer' }
         }
-        Check = { param($r) Test-CatalogueRailingOnHost $r (Created 'h-stair') 'stringer' } })
+        Check = { param($r) Test-CatalogueRailingOnHost $r (Created 'h-stair') 'stringer' 'm-on-stair-stringer' } })
     return , $steps.ToArray()
 }
 

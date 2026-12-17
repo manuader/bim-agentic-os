@@ -74,6 +74,8 @@
 # P9-30: railing.create_on_host reads back the position asked (treads when omitted) on every railing, verified, names it
 # as position_requested and returns one top rail per railing hosted by it; RailingPositionIgnored places every railing on
 # the treads whatever was asked (still claiming it verified), RailingRailHostOff reads every rail hosted by the stair;
+# P9-33: RailingPositionUnread gives no placement position to read (position null, unverified, with Revit's note) and
+# RailingRailHostUnread no host railing for any rail (host_railing_unique_id null, host_verified false), as Revit may;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -1147,14 +1149,18 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             foreach ($side in 1, 2) {
                 $uid = New-FakeUniqueId $State
                 Add-FakeElement $State $uid 'railing' @{ Type = $typeUid; Host = $hostUid }
-                $railings.Add([ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_unique_id = $readHost; flipped = $false; path_curves = 1; position = $placed; position_value = $null; position_verified = $true; position_note = "read back as $placed" })
-                # P9-30: one top rail per railing, re-read hosted by it; RailingRailHostOff reads it hosted by the stair.
-                $railHost = if ($State.Faults.ContainsKey('RailingRailHostOff')) { $hostUid } else { $uid }
-                $rails.Add([ordered]@{ unique_id = (New-FakeUniqueId $State); kind = 'top_rail'; host_railing_unique_id = $railHost; host_verified = ($railHost -eq $uid) })
+                # P9-33: RailingPositionUnread answers as CommandRulesRailing.PositionEvidence does when Revit gives no value.
+                $row = if ($State.Faults.ContainsKey('RailingPositionUnread')) { [ordered]@{ position = $null; position_value = $null; position_verified = $false; position_note = "Revit gives no placement position to read (STAIRS_RAILING_PLACEMENT_POSITION): $position unverified" } }
+                else { [ordered]@{ position = $placed; position_value = $null; position_verified = $true; position_note = "read back as $placed" } }
+                $railings.Add([ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_unique_id = $readHost; flipped = $false; path_curves = 1; position = $row.position; position_value = $row.position_value; position_verified = $row.position_verified; position_note = $row.position_note })
+                # P9-30: one top rail per railing, re-read hosted by it; RailingRailHostOff reads it hosted by the stair;
+                # P9-33: RailingRailHostUnread reads no host railing (null, host_verified false).
+                $railHost = if ($State.Faults.ContainsKey('RailingRailHostUnread')) { $null } elseif ($State.Faults.ContainsKey('RailingRailHostOff')) { $hostUid } else { $uid }
+                $rails.Add([ordered]@{ unique_id = (New-FakeUniqueId $State); kind = 'top_rail'; host_railing_unique_id = $railHost; host_verified = ($null -ne $railHost -and $railHost -eq $uid) })
             }
             $created = @($railings | ForEach-Object { $_.unique_id })
             if ($State.Faults.ContainsKey('RailingOnHostOverlap')) { $existing = @($existing) + @($created[0]) }
-            [ordered]@{ position_requested = $position; position_verified = $true; railings = @($railings); existing_railing_unique_ids = @($existing); rails = @($rails) }
+            [ordered]@{ position_requested = $position; position_verified = !$State.Faults.ContainsKey('RailingPositionUnread'); railings = @($railings); existing_railing_unique_ids = @($existing); rails = @($rails) }
         }
         # --- P9-16 detail items: one fixed default type per command; a type is taken by that UniqueId only. ---
         { $_ -in 'text_note.create', 'detail_line.create', 'filled_region.create' } {

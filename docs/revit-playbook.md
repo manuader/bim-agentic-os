@@ -140,8 +140,11 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   treads to the stringer, delete the placed railings the same way and place again with `position: stringer`; any other
   Revit refusal is `railing_host_refused`. The reply lists the new railings and the ones the host already had, names
   `position_requested` and says per railing whether its position was checked (`position_verified`; false with a
-  `position_note` when Revit gives no position to read, still unproven in Revit 2025, so look at the stair before
-  trusting it); `rails` are the top rails and handrails Revit returned, re-read with their host railing.
+  `position_note` when Revit gives no position to read, or gives a value that is no `RailingPlacementPosition` member,
+  then `position` is null and `position_value` is the value read; both still unproven in Revit 2025, so look at the
+  stair before trusting it); `rails` are the top rails and handrails Revit returned, re-read with their host railing
+  (`host_verified` false when Revit gives none to read; a host railing id that names no element rolls everything back,
+  P9-33). The `-Catalogue` record lists anything left unverified as `sin verificar` rows and under `railing_unverified`.
   Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`
   (Place on Host on the treads, then on the stringer, at the end of `modificar`).
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
