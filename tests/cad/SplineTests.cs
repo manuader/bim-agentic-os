@@ -57,6 +57,10 @@ using System.Text.Json;
 // not) and a mirrored one scaled 1e-200 keep circles, arcs (ends swapped under the mirror) and negated bulges; text and
 // attribute heights under an insert scaled 1e200 are 1e200 times theirs, not infinite; a uniform scale 1e-200 keeps a
 // circle and (1e300, 1e-300) tessellates it; the SegmentArea and BriefExtract source checks become behaviour checks.
+// P6-111: Affine.Determinant and IsMirrored are pinned for subnormal and plus or minus double.MaxValue entries; the
+// determinant is the exact A D - B C rounded once (a product that rounds twice into the subnormal range, and a
+// cancellation, are pinned), a nonzero one too small to round is the signed step double.Epsilon; the P6-101/P6-102
+// code-list checks state why they read source (they check comments, which no behaviour shows).
 // Unit-tested evidence only.
 internal static class SplineTests
 {
@@ -962,6 +966,10 @@ internal static class SplineTests
             // BriefExtractUncertainty comment in ordinal order, and every spline-* code (those cad-brief reports and the
             // flattening failures of DxfGeometry), spline-discontinuous and region-area-non-finite appear in it and in the
             // comment of DxfSpline.Flatten.
+            // Why this reads source (P6-111): what it checks is a comment, the list of codes documented beside
+            // BriefExtractUncertainty and DxfSpline.Flatten, and a comment shows in no behaviour; nor can a behaviour
+            // check enumerate every code cad-brief can report, which the list must cover. The codes themselves are
+            // pinned by behaviour in the checks that raise them.
             var adapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
             var extractSource = File.ReadAllText(Path.Combine(adapter, "BriefExtract.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
             var geometrySource = File.ReadAllText(Path.Combine(adapter, "DxfGeometry.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -1338,6 +1346,9 @@ internal static class SplineTests
 
             // The real source: every code is resolved, every reported code is listed, every listed code is reported, the
             // list is in ordinal order with uncertainty-limit last, and the always-reported codes are reported codes.
+            // Why this reads source (P6-111): the code list is a comment, so no behaviour shows it, and the set of codes
+            // cad-brief can report is a property of every report.Add in BriefExtract.cs, not of any one drawing; a
+            // behaviour check sees only the codes a fixture happens to raise.
             var adapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
             var extractSource = File.ReadAllText(Path.Combine(adapter, "BriefExtract.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
             var modelSource = File.ReadAllText(Path.Combine(adapter, "BriefExtractModel.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -1917,7 +1928,7 @@ internal static class SplineTests
         try
         {
             static string TWarnings(DxfExplodedDrawing x) => string.Join(";", x.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + " " + w.Message));
-            static bool TNear(double got, double expected) => expected == 0 ? Math.Abs(got) <= 1e-300 : Math.Abs(got / expected - 1) <= 1e-12;
+            static bool TNear(double got, double expected) => Math.Abs(got / expected - 1) <= 1e-12;
             static bool TAngle(double got, double expected) { var d = Math.Abs(got - expected) % 360; return Math.Min(d, 360 - d) <= 1e-9; }
             static string TEntity(DxfEntity e) => e switch
             {
@@ -2028,6 +2039,93 @@ internal static class SplineTests
                 string.Join(";", tLostBrief.Uncertainties.Select(e => e.Code + " '" + e.Message + "'")));
         }
         catch (Exception error) { C(false, "P6-110 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-111: subnormal and extreme determinant entries, one rounding, signed tiny steps ----------
+        try
+        {
+            static string UMatrix(Affine m) => "(" + F(m.A) + ", " + F(m.B) + ", " + F(m.C) + ", " + F(m.D) + ")";
+            var uEps = double.Epsilon;
+            var uMax = double.MaxValue;
+            var uBelow = Math.BitDecrement(uMax);
+            // Subnormal and plus or minus MaxValue entries: Determinant is exact A D - B C rounded once (an infinity past
+            // MaxValue, plus or minus double.Epsilon when it is nonzero but rounds to zero) and IsMirrored is its sign.
+            // (eps, eps, eps, 3 eps) has determinant 2 eps^2, which rounds to zero: it is eps, not mirrored.
+            var uCases = new (Affine M, double Det, bool Mirrored)[]
+            {
+                (new Affine(uEps, uEps, uEps, 3 * uEps, 0, 0), uEps, false),
+                (new Affine(uEps, 3 * uEps, uEps, uEps, 0, 0), -uEps, true),
+                (new Affine(uEps, uEps, uEps, uEps, 0, 0), 0, false),
+                (new Affine(uEps, 0, 0, -uEps, 0, 0), -uEps, true),
+                (new Affine(uMax, 0, 0, uEps, 0, 0), uMax * uEps, false),
+                (new Affine(-uMax, 0, 0, uEps, 0, 0), -(uMax * uEps), true),
+                (new Affine(uMax, uEps, uMax, uEps, 0, 0), 0, false),
+                (new Affine(uMax, uEps, uMax, 2 * uEps, 0, 0), uMax * uEps, false),
+                (new Affine(uMax, -uMax, uMax, uMax, 0, 0), double.PositiveInfinity, false),
+                (new Affine(uMax, uMax, uMax, -uMax, 0, 0), double.NegativeInfinity, true),
+                (new Affine(uMax, uMax, uMax, uMax, 0, 0), 0, false),
+                (new Affine(-uMax, uMax, uMax, -uMax, 0, 0), 0, false),
+                (new Affine(uMax, uMax, uMax, uBelow, 0, 0), double.NegativeInfinity, true),
+                (new Affine(uMax, uBelow, uMax, uMax, 0, 0), double.PositiveInfinity, false),
+                (new Affine(uMax, 0, 0, uMax, 0, 0), double.PositiveInfinity, false),
+                (new Affine(uMax, 0, 0, -uMax, 0, 0), double.NegativeInfinity, true),
+                (new Affine(0, uMax, uMax, 0, 0, 0), double.NegativeInfinity, true),
+            };
+            var uMisses = uCases.Where(x => !x.M.Determinant.Equals(x.Det) || x.M.IsMirrored != x.Mirrored)
+                .Select(x => UMatrix(x.M) + " det " + F(x.M.Determinant) + " (expected " + F(x.Det) + ") mirrored " + x.M.IsMirrored).ToList();
+            C(uMisses.Count == 0,
+                "P6-111: Affine.Determinant and IsMirrored for subnormal and plus or minus MaxValue entries ((eps, eps, eps, 3 eps) has det eps, not mirrored; MaxValue products saturate to a signed infinity)",
+                string.Join("; ", uMisses));
+
+            // One rounding where the result underflows. (a 2^-537, 0, 0, d 2^-537) with a = 0x12265C 2^-20 and
+            // d = 0x15283EE6665579 2^-52 has a d just below 1.5 (it rounds to 1.5), so its determinant is just below
+            // 1.5 eps: rounded once it is eps (as A * D is), rounded twice it would be 2 eps. With p = (1 + 2^-52) 2^-480,
+            // q = 2^-480 and r = (1 + 2^-51) 2^-480, (p, q, r, p) has the determinant 2^-1064 exactly (p^2 rounded alone
+            // would be q r and the difference 0) and (q, p, p, r) -2^-1064.
+            var uA = Math.ScaleB(0x12265C, -557);
+            var uD = Math.ScaleB(0x15283EE6665579L, -589);
+            var uTwice = new Affine(uA, 0, 0, uD, 0, 0);
+            var uP = Math.ScaleB(1 + Math.ScaleB(1.0, -52), -480);
+            var uQ = Math.ScaleB(1.0, -480);
+            var uR = Math.ScaleB(1 + Math.ScaleB(1.0, -51), -480);
+            var uCancel = new Affine(uP, uQ, uR, uP, 0, 0);
+            var uCancelMirror = new Affine(uQ, uP, uP, uR, 0, 0);
+            C(uA * uD == uEps && uTwice.Determinant == uEps && !uTwice.IsMirrored
+                && uCancel.Determinant == Math.ScaleB(1.0, -1064) && !uCancel.IsMirrored
+                && uCancelMirror.Determinant == -Math.ScaleB(1.0, -1064) && uCancelMirror.IsMirrored,
+                "P6-111: Affine.Determinant rounds once where its result underflows (a product just below 1.5 eps is eps, not 2 eps) and keeps a cancellation exact (2^-1064, not eps)",
+                F(uA * uD) + " / " + F(uTwice.Determinant) + " / " + F(uCancel.Determinant) + " / " + F(uCancelMirror.Determinant));
+
+            // A deterministic sample whose oracle is IEEE arithmetic itself: with B = C = 0 the determinant is A * D (one
+            // rounding; plus or minus eps where A * D rounds to zero), the products spanning the subnormal range; and with
+            // 26-bit mantissas both products are exact, so A * D - B * C is rounded once (near cancellations included).
+            var uRandom = new Random(111);
+            var uSampleMisses = new List<string>();
+            for (var uK = 0; uK < 4000; uK++)
+            {
+                var uEa = uRandom.Next(-560, -479);
+                var uEd = uRandom.Next(-1100, -979) - uEa;
+                var uX = Math.ScaleB((double)uRandom.NextInt64(1L << 52, 1L << 53) * (uRandom.Next(2) == 0 ? -1 : 1), uEa - 52);
+                var uY = Math.ScaleB((double)uRandom.NextInt64(1L << 52, 1L << 53) * (uRandom.Next(2) == 0 ? -1 : 1), uEd - 52);
+                var uOne = new Affine(uX, 0, 0, uY, 0, 0);
+                var uOneExpected = uX * uY == 0 ? Math.Sign(uX) * Math.Sign(uY) * uEps : uX * uY;
+                if (!uOne.Determinant.Equals(uOneExpected) || uOne.IsMirrored != uOneExpected < 0)
+                    uSampleMisses.Add(UMatrix(uOne) + " det " + F(uOne.Determinant) + " (expected " + F(uOneExpected) + ")");
+                var uMa = uRandom.Next(1 << 25, 1 << 26);
+                var uMd = uRandom.Next(1 << 25, 1 << 26);
+                var uDelta = uRandom.Next(-8, 9);
+                var uS = uRandom.Next(-1073, -1039);
+                var uKa = uRandom.Next(-560, -499);
+                var uKb = uRandom.Next(-560, -499);
+                var uTwo = new Affine(Math.ScaleB(uMa, uKa), Math.ScaleB(uMa, uKb), Math.ScaleB(uMd + uDelta, uS - uKb), Math.ScaleB(uMd, uS - uKa), 0, 0);
+                var uTwoExpected = uTwo.A * uTwo.D - uTwo.B * uTwo.C;
+                if (!uTwo.Determinant.Equals(uTwoExpected) || uTwo.IsMirrored != uTwoExpected < 0)
+                    uSampleMisses.Add(UMatrix(uTwo) + " det " + F(uTwo.Determinant) + " (expected " + F(uTwoExpected) + ")");
+            }
+            C(uSampleMisses.Count == 0,
+                "P6-111: Affine.Determinant is A * D rounded once over 4000 products spanning the subnormal range, and A D - B C rounded once over 4000 exact-product near cancellations",
+                I(uSampleMisses.Count) + " misses: " + string.Join("; ", uSampleMisses.Take(5)));
+        }
+        catch (Exception error) { C(false, "P6-111 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
