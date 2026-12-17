@@ -19,10 +19,15 @@ public sealed record ObservedRailingCurve(string Kind, PlanPoint Start, PlanPoin
 public sealed record ObservedRailing(string UniqueId, string? TypeUid, string? LevelUid, double? BaseOffsetMm, string? HostUid, IReadOnlyList<ObservedRailingCurve> Path, bool? Flipped = null);
 // A railing Place on Host made (P9-24): its type, host and Flipped as read, and how many curves its path has.
 // Position (P9-27): its placement position as read ("treads", "stringer" or Revit's own name), null when Revit gives none to read.
-public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves, string? Position = null);
+// PositionValue (P9-30): the raw value Revit gives when it is no RailingPlacementPosition member (Position is then null).
+public sealed record ObservedHostedRailing(string UniqueId, string? TypeUid, string? HostUid, bool? Flipped, int PathCurves, string? Position = null, int? PositionValue = null);
 // P9-27: one id Place on Host returned. Id: its UniqueId (or the ElementId when Revit gives no element); Kind: "railing",
 // "top_rail", "handrail" or what any other element is (its Revit class).
 public sealed record ReturnedElement(string Id, string Kind);
+// P9-30: a top rail or handrail Place on Host returned, as re-read before commit. Kind: as returned; KindNow: what the id
+// is now (null when the element no longer exists); HostRailingUid: its host railing (ContinuousRail.HostRailingId), null
+// when Revit gives none to read.
+public sealed record ObservedRail(string UniqueId, string Kind, string? KindNow, string? HostRailingUid);
 // A railing the host had before Place on Host, by UniqueId, and as read after the write (Now: null when it no longer exists).
 public sealed record ExistingRailing(string UniqueId, ObservedHostedRailing? Now);
 
@@ -108,6 +113,9 @@ public static class CommandRulesRailing
     // P9-27: the BuiltInParameter names the placement position of a railing on a stair or ramp is looked for under (the
     // add-in parses each with Enum.TryParse, so a name Revit 2025 does not have is skipped, not a compile error).
     public static readonly IReadOnlyList<string> PositionParameterNames = new[] { "STAIRS_RAILING_PLACEMENT_POSITION" };
+
+    // P9-30 (signature): whether a railing's position was verified, and why not.
+    public static (bool Verified, string Note) PositionEvidence(string requested, ObservedHostedRailing railing) => (false, "");
 
     // Revit refused Place on Host on the stair or ramp, or made no railing (nothing is kept).
     public static RevitCommandException OnHostRefused(string uniqueId, string message) =>
@@ -292,7 +300,7 @@ public static class CommandReadbackRailing
     // placed at the position asked when Revit gives its position to read.
     // existing: the railings the host had before (none when the host-bare check held), re-read: each must still exist on the
     // same host and none may be reported as new.
-    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing, string position = RevitRailingRules.Treads)
+    public static string? OnHost(string hostUid, string typeUid, IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<ExistingRailing> existing, string position = RevitRailingRules.Treads, IReadOnlyList<ObservedRail>? rails = null)
     {
         if (created.Count == 0) return "Revit made no railing on " + hostUid;
         foreach (var railing in created)
@@ -311,6 +319,10 @@ public static class CommandReadbackRailing
         }
         return null;
     }
+
+    // P9-30 (signature): the reply with the position asked and the rails as re-read.
+    public static string OnHostJson(IReadOnlyList<ObservedHostedRailing> created, IReadOnlyList<string> existing, IReadOnlyList<ObservedRail> rails, string position) =>
+        OnHostJson(created, existing, rails.Select(rail => new ReturnedElement(rail.UniqueId, rail.Kind)).ToArray());
 
     // Readback JSON of Place on Host: every new railing as read, the railings the host already had (untouched) and (P9-27)
     // the top rails and handrails returned with the new railings.
