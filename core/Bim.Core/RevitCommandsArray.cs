@@ -52,6 +52,9 @@ public static class RevitArrayRules
     // is still above limit (0.2502 mm per step for 2 steps and 0.5004 mm, never 0.25).
     public static string PerStep(double figure, int steps, double limit) => Places(figure, text => text * steps > limit);
 
+    // P9-32 red stub: replaced by the implementation.
+    public static string Below(double value, double limit) => value.ToString("0.###", CultureInfo.InvariantCulture);
+
     static string Places(double value, Func<double, bool> enough)
     {
         for (var places = 3; places <= 15; places++)

@@ -98,6 +98,7 @@ static class CatalogueArrayChecks
         Reach();
         FaceHosted();
         Views();
+        Printing();
         Groups();
         Readback();
         Json();
@@ -132,6 +133,9 @@ static class CatalogueArrayChecks
         // P9-26: a detail view looking up is held like a plan as well as one looking down (CheckView), and the text says so.
         Check(spec is not null && spec.Description.Contains("a detail view looking straight down or up is held like a plan", StringComparison.Ordinal),
             "element.array says a detail view looking straight down or up is held like a plan", spec?.Description ?? "");
+        // P9-32: a view direction made only of subnormal components is named as unreadable, like CheckView refuses it.
+        Check(spec is not null && spec.Description.Contains("a section, elevation or detail view whose direction cannot be read (zero, not finite or made only of subnormal components)", StringComparison.Ordinal),
+            "element.array names a view direction made only of subnormal components as unreadable", spec?.Description ?? "");
         Check(RevitArrayRules.MinCount == 2 && RevitArrayRules.MaxCount == 100 && RevitArrayRules.MaxNewElements == 1000 && RevitArrayRules.ToleranceMm == 0.5 && RevitArrayRules.NewElements(11, 100) == 1089,
             "the array bounds: 2 to 100 members, at most 1000 new elements, copies read back within 0.5 mm");
     }
@@ -173,6 +177,9 @@ static class CatalogueArrayChecks
         Rejects("a zero vector", Linear(Uids(WallUid), 3, 0, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "zero vector");
         Rejects("a 1.1 mm step", Linear(Uids(WallUid), 3, 1.1, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "shorter than 1.2 mm");
         Accepts("a 1.2 mm step", Linear(Uids(WallUid), 3, 1.2, 0, 0));
+        // P9-32: a step just under the minimum is printed under it, never as the minimum itself (1.19996 to 0.001 is 1.2).
+        Rejects("a 1.19996 mm step is printed below the 1.2 mm minimum", Linear(Uids(WallUid), 3, 1.19996, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (1.19996 mm)");
+        Rejects("a 1.1 mm step is still printed to 0.001", Linear(Uids(WallUid), 3, 1.1, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (1.1 mm)");
         Rejects("a component beyond 1e8 mm", Linear(Uids(WallUid), 2, 2e8, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm[0]");
         Accepts("the last member 1 km away", Linear(Uids(WallUid), 3, 0, 500_000, 0));
         Rejects("the last member past 1 km", Linear(Uids(WallUid), 3, 0, 500_001, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "1000002 mm from the originals");
@@ -541,6 +548,59 @@ static class CatalogueArrayChecks
         new[] { new ArrayMemberFacts(Group0, new[] { WallUid, ChairUid }) },
         new[] { new ArrayMemberFacts(Group1, new[] { Copy1, Copy3 }), new ArrayMemberFacts(Group2, new[] { Copy2, Copy4 }) });
     static readonly ArrayMapping Mapped = new(new[] { new ArrayCopy(WallUid, 1, Copy1), new ArrayCopy(ChairUid, 1, Copy3), new ArrayCopy(WallUid, 2, Copy2), new ArrayCopy(ChairUid, 2, Copy4) }, Array.Empty<string>(), null);
+
+    // P9-32: Below, Above and PerStep print a figure past its limit; each states its precondition (a finite value past a
+    // finite limit; PerStep a whole number of steps from 1 whose total is above the limit) and refuses a call that breaks
+    // it with ArgumentOutOfRangeException instead of silently returning the round-trip text.
+    static bool OutOfRange(Func<string> print)
+    {
+        try { print(); return false; }
+        catch (ArgumentOutOfRangeException) { return true; }
+        catch (Exception) { return false; }
+    }
+    static string Printed(Func<string> print)
+    {
+        try { return print(); }
+        catch (Exception error) { return error.GetType().Name + ": " + error.Message; }
+    }
+    static void Printing()
+    {
+        const System.Globalization.NumberStyles Float = System.Globalization.NumberStyles.Float;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        Check(Printed(() => RevitArrayRules.Below(1.19996, 1.2)) == "1.19996", "Below prints 1.19996 under 1.2 as 1.19996 (never 1.2)", Printed(() => RevitArrayRules.Below(1.19996, 1.2)));
+        Check(Printed(() => RevitArrayRules.Below(1.1, 1.2)) == "1.1", "Below prints 1.1 under 1.2 as 1.1", Printed(() => RevitArrayRules.Below(1.1, 1.2)));
+        Check(Printed(() => RevitArrayRules.Below(0.5, 1.2)) == "0.5", "Below prints 0.5 under 1.2 as 0.5", Printed(() => RevitArrayRules.Below(0.5, 1.2)));
+        // The double right under 1.2 needs more than 15 places: its round-trip text, which is still under 1.2.
+        var under = Printed(() => RevitArrayRules.Below(Math.BitDecrement(1.2), 1.2));
+        Check(under != "1.2" && double.TryParse(under, Float, inv, out var underValue) && underValue < 1.2, "Below prints the double right under 1.2 under it", under);
+        Check(Printed(() => RevitArrayRules.Above(0.5004, 0.5)) == "0.5004" && Printed(() => RevitArrayRules.PerStep(0.2502, 2, 0.5)) == "0.2502"
+            && Printed(() => RevitArrayRules.Above(1_000_000.0004, 1_000_000)) == "1000000.0004", "Above and PerStep still print 0.5004, 0.2502 and 1000000.0004");
+        var above = Printed(() => RevitArrayRules.Above(Math.BitIncrement(0.5), 0.5));
+        Check(above != "0.5" && double.TryParse(above, Float, inv, out var aboveValue) && aboveValue > 0.5, "Above prints the double right over 0.5 over it", above);
+        foreach (var (name, print) in new (string, Func<string>)[]
+        {
+            ("Below of the limit itself (1.2, 1.2)", () => RevitArrayRules.Below(1.2, 1.2)),
+            ("Below of a value over the limit (1.3, 1.2)", () => RevitArrayRules.Below(1.3, 1.2)),
+            ("Below of NaN", () => RevitArrayRules.Below(double.NaN, 1.2)),
+            ("Below of negative infinity", () => RevitArrayRules.Below(double.NegativeInfinity, 1.2)),
+            ("Below under a NaN limit", () => RevitArrayRules.Below(1.1, double.NaN)),
+            ("Below under an infinite limit", () => RevitArrayRules.Below(1.1, double.PositiveInfinity)),
+            ("Above of the limit itself (0.5, 0.5)", () => RevitArrayRules.Above(0.5, 0.5)),
+            ("Above of a value under the limit (0.4, 0.5)", () => RevitArrayRules.Above(0.4, 0.5)),
+            ("Above of NaN", () => RevitArrayRules.Above(double.NaN, 0.5)),
+            ("Above of positive infinity", () => RevitArrayRules.Above(double.PositiveInfinity, 0.5)),
+            ("Above over a NaN limit", () => RevitArrayRules.Above(0.6, double.NaN)),
+            ("Above over an infinite limit", () => RevitArrayRules.Above(0.6, double.NegativeInfinity)),
+            ("PerStep whose total is the limit itself (0.25 x 2, 0.5)", () => RevitArrayRules.PerStep(0.25, 2, 0.5)),
+            ("PerStep whose total is under the limit (0.2 x 2, 0.5)", () => RevitArrayRules.PerStep(0.2, 2, 0.5)),
+            ("PerStep of NaN", () => RevitArrayRules.PerStep(double.NaN, 2, 0.5)),
+            ("PerStep of positive infinity", () => RevitArrayRules.PerStep(double.PositiveInfinity, 2, 0.5)),
+            ("PerStep over zero steps", () => RevitArrayRules.PerStep(0.6, 0, 0.5)),
+            ("PerStep over a NaN limit", () => RevitArrayRules.PerStep(0.6, 2, double.NaN)),
+            ("PerStep whose total overflows (1e308 x 10, 0.5)", () => RevitArrayRules.PerStep(1e308, 10, 0.5)),
+        })
+            Check(OutOfRange(print), name + " breaks the precondition: ArgumentOutOfRangeException", Printed(print));
+    }
 
     static void Groups()
     {
