@@ -436,18 +436,37 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
 
     public bool IsIdentity => A == 1 && B == 0 && C == 0 && D == 1 && E == 0 && F == 0;
 
-    // Similarity (uniform scale, rotation, optional mirror): circles stay circles.
+    // Similarity (uniform scale, rotation, optional mirror): circles stay circles. P6-109: the entries are first scaled by
+    // the power of two that brings the largest to [1, 2) (exact), so a uniform scale whose squares overflow (1e200, about
+    // 1.34e154 and above), as is one whose squares underflow (below about 1e-154); between, the scaling changes no square
+    // or sum beyond a power of two, so the test reads as on the raw entries.
     public bool IsConformal
     {
         get
         {
-            var u = A * A + B * B;
-            var v = C * C + D * D;
-            var dot = A * C + B * D;
+            var largest = Math.Max(Math.Max(Math.Abs(A), Math.Abs(B)), Math.Max(Math.Abs(C), Math.Abs(D)));
+            if (!(largest > 0) || !double.IsFinite(largest)) return false;
+            var shift = -Math.ILogB(largest);
+            double a = Math.ScaleB(A, shift), b = Math.ScaleB(B, shift), c = Math.ScaleB(C, shift), d = Math.ScaleB(D, shift);
+            var u = a * a + b * b;
+            var v = c * c + d * d;
+            var dot = a * c + b * d;
             var scale = Math.Max(u, v);
             return scale > 0 && Math.Abs(u - v) <= 1e-12 * scale && Math.Abs(dot) <= 1e-12 * scale;
         }
     }
 
-    public double UniformScale => Math.Sqrt(A * A + B * B);
+    // P6-109: the length of the first column without squaring an entry that overflows (scaled by a power of two, exact,
+    // so the result is the plain square root whenever that does not overflow or underflow).
+    public double UniformScale
+    {
+        get
+        {
+            var largest = Math.Max(Math.Abs(A), Math.Abs(B));
+            if (!(largest > 0) || !double.IsFinite(largest)) return Math.Sqrt(A * A + B * B);
+            var shift = Math.ILogB(largest);
+            double a = Math.ScaleB(A, -shift), b = Math.ScaleB(B, -shift);
+            return Math.ScaleB(Math.Sqrt(a * a + b * b), shift);
+        }
+    }
 }

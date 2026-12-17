@@ -306,7 +306,9 @@ public static class DxfExploder
         // mirror keeps the segments one per vertex, so (-1e10, 1e10) warns the same once. Only lost centres are reported:
         // a downscale can give a centre the block's segment lacked (a chord of 1e10 with bulge 1e-300 scaled 1e-10 has
         // one, radius 2.5e299), unwarned, as the placed arc is then readable; it cannot for a unit chord with bulge
-        // 1e-310, whose offset factor (1 - b^2) / (2 b) overflows whatever the chord.
+        // 1e-310, whose offset factor (1 - b^2) / (2 b) overflows whatever the chord. P6-109: a uniform scale whose matrix
+        // entries square to an overflow (1e200) is a similarity too (Affine.IsConformal), so its lost centres are warned
+        // here the same way and nothing is tessellated or drawn straight.
         private void WarnLostCentres(DxfProvenance p, DxfPolyline source, DxfPolyline placed)
         {
             if (source.Vertices.All(v => v.Bulge == 0)) return;
