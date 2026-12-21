@@ -63,7 +63,7 @@ public static class CommandRulesArray
     // P9-26: value (above limit) in millimetres to 0.001 mm, or to as many more places as it takes to print it above the
     // limit (0.5004 is "0.5004", not "0.5", the limit itself). P9-29: shared with the client (RevitArrayRules.Above).
     // P9-32: callers pass only a finite value already found above its limit (Above throws ArgumentOutOfRangeException
-    // otherwise): CheckView's offset and Reach's reach are each printed after their own "> limit" test.
+    // otherwise): CheckView's offset and Reach's reach (P9-35: also checked finite) are printed after their "> limit" test.
     static string Above(double value, double limit) => RevitArrayRules.Above(value, limit);
 
     // The active view (null: none) must hold the array: view_cannot_hold_array at the target list, before the write.
@@ -166,8 +166,8 @@ public static class CommandRulesArray
     // element_not_arrayable: no location; in a radial or grouped array a hosted or face-hosted element whose host is not
     // a target; in a grouped array a hosted or face-hosted element whose host is also a target (the array call gets only
     // the host, which carries it, while Revit would group its inserts with it); in a radial array a box-only location (a
-    // box does not turn), a point of it (the farthest point of an arc or curve included) farther than 1 km from the axis,
-    // or a copy the 0.5 mm readback could not tell from the original.
+    // box does not turn), a point of it (the farthest point of an arc or curve included) farther than 1 km from the axis
+    // or at no finite distance, or a copy the 0.5 mm readback could not tell from the original.
     public static void CheckTarget(ArrayTargetFacts target, IReadOnlyCollection<string> targetUids, ArrayPattern pattern, bool grouped, string field)
     {
         var facts = target.Transform;
@@ -215,6 +215,8 @@ public static class CommandRulesArray
         if (location.Kind == TransformLocationKinds.Box) return "is read back only by its bounding box, which does not turn with the element: it cannot be arrayed radially";
         var turn = pattern.Turn!;
         var reach = Reach(target, turn.CenterX, turn.CenterY);
+        // P9-35: Above takes finite values only.
+        if (!double.IsFinite(reach)) return "has a location whose distance from the radial axis is not a finite number";
         if (reach > RevitArrayRules.MaxExtentMm)
             return "reaches " + Above(reach, RevitArrayRules.MaxExtentMm) + " mm from the radial axis; at most 1000000 mm (1 km)";
         for (var step = 1; step < pattern.Count; step++)
@@ -226,7 +228,7 @@ public static class CommandRulesArray
     // Face-hosted on an element it goes with; a work-plane instance on a level, reference plane or grid is free.
     static bool FaceHostedOnElement(ArrayTargetFacts target) => target.FaceHosted && !target.HostIsDatum;
 
-    static double PlanDistance(double[] point, double x, double y) => Math.Sqrt((point[0] - x) * (point[0] - x) + (point[1] - y) * (point[1] - y));
+    static double PlanDistance(double[] point, double x, double y) => RevitArrayRules.Norm(point[0] - x, point[1] - y);
 
     // Angle in [0, 2 pi) from a to b, counter-clockwise.
     static double Sweep(double from, double to)
@@ -238,16 +240,17 @@ public static class CommandRulesArray
 
     // The largest plan distance from the vertical axis through (x, y) to any point of the target's location: its points,
     // the tessellated points of a curve, and for an arc the point of its circle farthest from the axis when that point is
-    // on the arc (the arc from its start to its end through Mid).
+    // on the arc (the arc from its start to its end through Mid). P9-35: not finite when a point is not or it overflows.
     public static double Reach(ArrayTargetFacts target, double x, double y)
     {
         var location = target.Transform.Location;
-        var reach = location is null ? 0 : PointsOf(location).Select(point => PlanDistance(point, x, y)).DefaultIfEmpty(0).Max();
+        // Math.Max keeps a NaN, Enumerable.Max drops it.
+        var reach = location is null ? 0 : PointsOf(location).Select(point => PlanDistance(point, x, y)).Aggregate(0.0, Math.Max);
         if (location is null || location.Kind != TransformLocationKinds.Curve) return reach;
         foreach (var point in target.CurvePoints ?? Array.Empty<double[]>()) reach = Math.Max(reach, PlanDistance(point, x, y));
         if (target.Arc is not { } arc || location.B is null) return reach;
         reach = Math.Max(reach, PlanDistance(arc.Mid, x, y));
-        var offset = Math.Sqrt((arc.CenterX - x) * (arc.CenterX - x) + (arc.CenterY - y) * (arc.CenterY - y));
+        var offset = RevitArrayRules.Norm(arc.CenterX - x, arc.CenterY - y);
         // Centred on the axis: every point of the arc is RadiusMm away.
         if (offset < 1e-9) return Math.Max(reach, arc.RadiusMm);
         double Angle(double px, double py) => Math.Atan2(py - arc.CenterY, px - arc.CenterX);
