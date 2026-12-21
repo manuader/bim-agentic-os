@@ -119,7 +119,7 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
     def test_an_offset_of_minus_zero_is_zero(self):
         """-0.0 is a negative zero, and still an offset of zero: the factor alone, for a difference and an absolute temperature."""
         self.assertEqual(-1.0, math.copysign(1.0, -0.0))
-        unit = self.fahrenheit(entity=WITH_OFFSET, ConversionOffset=-0.0)
+        unit = self.rankine(offset=-0.0)
         self.assertEqual(FACTOR, self.ids._si_factor(unit, TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
         self.assertEqual(20.0 * FACTOR, self.delta(self.units(unit), 20.0))
         self.assertEqual((20.0 * FACTOR,) * 2, self.absolute(unit))
