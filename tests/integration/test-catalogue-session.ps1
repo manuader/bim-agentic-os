@@ -1014,6 +1014,45 @@ foreach ($p933Key in 'm-on-stair', 'm-on-stair-stringer') {
     Assert (@(Get-StepField $full $p933Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*' }).Count -eq 0) "P9-33: $p933Key in the full run (every position and host verified) records no 'sin verificar' row"
 }
 Assert ([string]$p933Unread.picked['railing_unverified'] -like '*m-on-stair-stringer*' -and $null -eq $full.picked['railing_unverified']) "P9-33: the run record's picked names the steps with something unverified, none in the full run: $(ConvertTo-CatalogueText $p933Unread.picked['railing_unverified'])"
+# P9-36: the rail-host 'sin verificar' row names the railings placed as one string (their ids joined), not an array.
+foreach ($p936Key in 'm-on-stair', 'm-on-stair-stringer') {
+    $p936Ids = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p933Unread $p936Key 'response') 'readback') 'railings' | ForEach-Object { $_ } | ForEach-Object { [string]$_.unique_id })
+    $p936HostRows = @(Get-StepField $p933Unread $p936Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*pasamanos*' })
+    $p936Bad = @($p936HostRows | Where-Object { $_.requested -isnot [string] -or @($p936Ids | Where-Object { !([string]$_.requested).Contains($_) }).Count })
+    Assert ($p936Ids.Count -ge 1 -and $p936HostRows.Count -ge 1 -and $p936Bad.Count -eq 0) "P9-36: $p936Key rail-host 'sin verificar' rows name the railings placed as one joined string: $(@($p936HostRows | ForEach-Object { "$(if ($null -eq $_.requested) { null } else { $_.requested.GetType().Name }) $(ConvertTo-CatalogueText $_.requested)" }) -join '; ')"
+}
+# P9-36: the owner console of the -Catalogue (the block of scripts/owner-native-session.ps1 after the run outcome, run with
+# the variables the session sets) prints every picked.railing_unverified note, and the run line never ends in a silent
+# TODO OK when railing evidence is unverified; a failing railing step's unverified notes are kept and printed too.
+$p936ConsoleMatch = [regex]::Match([IO.File]::ReadAllText((Join-Path $root 'scripts/owner-native-session.ps1')), '(?s)\$run\.outcome = Format-CatalogueSummary \$sequence\r?\n(?<console>.*?Say ">>> Ejecución \$\{i\}: [^\r\n]*)')
+Assert $p936ConsoleMatch.Success 'P9-36: the catalogue console block of scripts/owner-native-session.ps1 is found'
+$p936Console = [scriptblock]::Create($p936ConsoleMatch.Groups['console'].Value)
+function Get-TestConsoleLines($Sequence) {
+    $sequence = $Sequence
+    $i = 1
+    $cataloguePath = 'catalogue-run1.json'
+    $catalogueRailingUnverified = 0
+    $run = [ordered]@{ outcome = (Format-CatalogueSummary $Sequence) }
+    $consoleLines = [Collections.Generic.List[string]]::new()
+    function Say([string]$text) { $consoleLines.Add($text) }
+    . $p936Console
+    return , $consoleLines.ToArray()
+}
+$p936Notes = @($p933Unread.picked['railing_unverified'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
+$p936Lines = @(Get-TestConsoleLines $p933Unread)
+$p936Missing = @($p936Notes | Where-Object { $note = $_; @($p936Lines | Where-Object { $_ -like '*Sin verificar*' -and $_.Contains($note) }).Count -eq 0 })
+$p936RunLine = [string](@($p936Lines | Where-Object { $_ -like '>>> Ejecución 1:*' }) | Select-Object -Last 1)
+Assert ($p936Notes.Count -ge 2 -and $p936Missing.Count -eq 0 -and $p936RunLine -like "*TODO OK*$($p936Notes.Count) sin verificar en barandas*") "P9-36: the owner console prints every unverified railing note and the run line counts them: $($p936Lines -join ' / ')"
+$p936FullLines = @(Get-TestConsoleLines $full)
+Assert (@($p936FullLines | Where-Object { $_ -like '*sin verificar*' }).Count -eq 0 -and @($p936FullLines | Where-Object { $_ -like '>>> Ejecución 1:*' }).Count -eq 1) "P9-36: with every railing verified the owner console prints no 'sin verificar' line: $($p936FullLines -join ' / ')"
+$p936Fail = (Invoke-FakeSequence @{ RailingOnHostOverlap = $true; RailingPositionUnread = $true } -All).Result
+$p936FailNotes = @($p936Fail.picked['railing_unverified'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'm-on-stair (paso fallido): posición de la baranda*sin verificar*' })
+$p936FailRailings = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p936Fail 'm-on-stair' 'response') 'readback') 'railings' | ForEach-Object { $_ })
+$p936FailLines = @(Get-TestConsoleLines $p936Fail)
+Assert (!(Get-StepField $p936Fail 'm-on-stair' 'passed') -and $p936FailRailings.Count -ge 1 -and $p936FailNotes.Count -eq $p936FailRailings.Count -and @($p936FailNotes | Where-Object { $note = $_; @($p936FailLines | Where-Object { $_.Contains($note) }).Count -eq 0 }).Count -eq 0 -and @($p936FailLines | Where-Object { $_ -like '*Falló el paso*' -and $_.Contains("($(Get-StepField $p936Fail 'm-on-stair' 'description'))") }).Count -eq 1) "P9-36: a failing m-on-stair keeps and prints its unverified notes: $(ConvertTo-CatalogueText $p936Fail.picked['railing_unverified']) / $($p936FailLines -join ' / ')"
+# P9-36: the contracts railing paragraph names MissingHostRailingId and the rollback of a host railing id naming no element.
+$p936Contract = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith('Railings (`RevitCommandCatalogue.Railings`', [StringComparison]::Ordinal) })
+Assert ($p936Contract.Count -eq 1 -and $p936Contract[0].Contains('MissingHostRailingId') -and $p936Contract[0] -match 'names no element[^.]*rolled back') "P9-36: the contracts railing paragraph names MissingHostRailingId and rolls back a host railing id that names no element"
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
