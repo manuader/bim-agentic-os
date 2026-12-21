@@ -759,7 +759,8 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     def refuse(why):
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} cannot be converted to SI: {why}')
     if _attr(unit, 'UnitType') != unit_type:
-        refuse(f'its unit type is {_attr(unit, "UnitType")}')
+        # A monetary unit has none (P10-140).
+        refuse(f'its unit type is {_attr(unit, "UnitType")}' if _attr(unit, 'UnitType') is not None else 'it has no unit type')
     if unit.is_a('IfcSIUnit'):
         if _attr(unit, 'Name') != base_name:
             refuse(f'it is not the {base_name}')
@@ -793,13 +794,16 @@ def _zero_offset(unit):
 
 
 def _no_absolute_zero(unit):
-    """The unit, `unit` or one its factor is given in, that says nothing of where its scale starts, or None.
+    """The unit, `unit` or one of its factor is given in, that says nothing of where its scale starts, or None.
 
-    An IfcConversionBasedUnitWithOffset of offset zero starts where its factor's unit starts, which is read in turn; an IfcSIUnit
-    or a unit with a non-zero offset ends the walk with None, for _si_factor to convert or refuse (a degree Celsius, an offset).
-    Any other unit (a plain conversion-based or a context-dependent unit) gives no offset from absolute zero (P10-139)."""
+    An IfcConversionBasedUnitWithOffset of offset zero starts where its factor's unit starts, which is read in turn; an IfcSIUnit,
+    a unit with a non-zero offset or a unit of another type than a temperature (an IfcDerivedUnit, an IfcMonetaryUnit, which has
+    none) ends the walk with None, for _si_factor to convert or refuse (a degree Celsius, an offset, the unit type; P10-140).
+    Any other temperature unit (a plain conversion-based or a context-dependent unit) gives no offset from absolute zero (P10-139)."""
     for _ in range(_CONVERSION_DEPTH + 1):
         if unit is None or unit.is_a('IfcSIUnit') or (unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit)):
+            return None
+        if _attr(unit, 'UnitType') != 'THERMODYNAMICTEMPERATUREUNIT':
             return None
         if not _zero_offset(unit):
             return unit
