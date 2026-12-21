@@ -56,11 +56,12 @@ public static class RevitArrayRules
 
     // P9-32: value (below limit) printed below it the same way: a 1.19996 mm step is "1.19996", never "1.2", the 1.2 mm
     // minimum itself. Precondition, value and limit finite and value below limit; else ArgumentOutOfRangeException.
-    public static string Below(double value, double limit)
+    // P9-35: minPlaces, the decimals tried first (5 for an angle in degrees).
+    public static string Below(double value, double limit, int minPlaces = 3)
     {
         if (!double.IsFinite(limit)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "the limit must be finite");
         if (!double.IsFinite(value) || !(value < limit)) throw new ArgumentOutOfRangeException(nameof(value), value, "Below prints a finite value below its limit");
-        return Places(value, text => text < limit);
+        return Places(value, text => text < limit, minPlaces);
     }
 
     // P9-29: the figure of one of steps equal parts of a total above limit, printed so that steps x the printed figure
@@ -90,9 +91,9 @@ public static class RevitArrayRules
     }
 
     // P9-35: a value other than zero is never printed as zero, and one past the 15 digits goes straight to round-trip text.
-    static string Places(double value, Func<double, bool> enough)
+    static string Places(double value, Func<double, bool> enough, int minPlaces = 3)
     {
-        for (var places = 3; places <= 15 && Math.Abs(value) < 1e15; places++)
+        for (var places = minPlaces; places <= 15 && Math.Abs(value) < 1e15; places++)
         {
             var text = value.ToString("0." + new string('#', places), CultureInfo.InvariantCulture);
             var printed = double.Parse(text, CultureInfo.InvariantCulture);
@@ -190,7 +191,7 @@ public static partial class RevitCommandCatalogue
         var degrees = Number(radial.GetProperty("angle_deg"));
         var angle = RevitUnits.Degrees(degrees, field);
         if (degrees == 0) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "zero angle: every member would sit on the originals");
-        if (Math.Abs(degrees) < RevitArrayRules.MinAngleDeg) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "angle under 0.01 degrees (" + (degrees < 0 ? "-" : "") + RevitArrayRules.Below(Math.Abs(degrees), RevitArrayRules.MinAngleDeg) + ")");
+        if (Math.Abs(degrees) < RevitArrayRules.MinAngleDeg) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "angle under 0.01 degrees (" + (degrees < 0 ? "-" : "") + RevitArrayRules.Below(Math.Abs(degrees), RevitArrayRules.MinAngleDeg, 5) + ")");
         var sweep = Math.Abs(degrees) * (count - 1);
         if (sweep >= RevitArrayRules.MaxSweepDeg)
             throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "a full turn or more: (count - 1) x angle_deg is " + sweep.ToString("0.###", CultureInfo.InvariantCulture) + " degrees, so a member would sit on or past the originals; keep it under 360 (for n members evenly round a circle use 360 / n)");
