@@ -57,6 +57,8 @@ $stamp = [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssZ')
 $session = Join-Path $root ".bim/native-sessions/$stamp"
 New-Item -ItemType Directory -Force $session | Out-Null
 $log = Join-Path $session 'session.log'
+# P9-36: railing notes left unverified across the -Catalogue runs, named on the session line.
+$catalogueRailingUnverified = 0
 function Say([string]$text) { $line = '[' + [DateTime]::UtcNow.ToString('HH:mm:ssZ') + '] ' + $text; Write-Host $line; Add-Content -LiteralPath $log -Value $line }
 function Sha([string]$path) { Get-OwnerSha $path }
 $summary = [ordered]@{ schema_version = 1; mode = $(if ($Catalogue) { 'catalogue' } else { 'room_ab' }); catalogue_scope = $(if (!$Catalogue) { $null } elseif ($CatalogueV1Only) { 'v1_only' } else { 'one_run_all_groups' }); started_utc = [DateTime]::UtcNow.ToString('o'); session = $session; head = ''; protected_revit_pids = @(); source_check = 'not_run'; builds = [ordered]@{}; runs = @(); finished_utc = $null; outcome = 'incomplete' }
@@ -166,7 +168,12 @@ try {
     $run.outcome = Format-CatalogueSummary $sequence
     foreach ($step in @($sequence.steps | Where-Object { !$_.passed })) { Say "  $(if ($step.blocked) { 'Bloqueado' } else { 'Falló' }) el paso $($step.index) [$($step.group)] ($($step.description)): $($step.reason)" }
     foreach ($group in @($sequence.groups)) { Say "  Grupo $($group.key): $($group.passed)/$($group.total) OK$(if ($group.blocked) { ", $($group.blocked) bloqueados" })$(if ($group.not_sent) { ", $($group.not_sent) sin enviar" })" }
-    Say ">>> Ejecución ${i}: $($run.outcome). Detalle: $cataloguePath"
+    # P9-36: railing evidence left unverified is never a silent TODO OK: every picked.railing_unverified note is printed
+    # (a failing step's too, marked "paso fallido") and the run line counts them.
+    $railingNotes = @(Get-CatalogueRailingUnverifiedNotes $sequence)
+    foreach ($note in $railingNotes) { Say "  Sin verificar (barandas): $note" }
+    $catalogueRailingUnverified += $railingNotes.Count
+    Say ">>> Ejecución ${i}: $($run.outcome)$(if ($railingNotes.Count) { " (con $($railingNotes.Count) sin verificar en barandas: vea las líneas 'Sin verificar' de arriba)" }). Detalle: $cataloguePath"
    }
    else {
     Say "Run ${i}: fixture ready in PID $($child.Id); running the A/B evaluation (no automatic retry)"
@@ -207,7 +214,7 @@ try {
   $joined = Join-CatalogueResults @($summary.runs | Where-Object { $_.catalogue } | ForEach-Object { $_.catalogue })
   $summary.outcome = Format-CatalogueSummary $joined
   $summary['catalogue_all_passed'] = $joined.all_passed
-  Say ">>> Sesión terminada. $($summary.outcome)"
+  Say ">>> Sesión terminada. $($summary.outcome)$(if ($catalogueRailingUnverified) { " (con $catalogueRailingUnverified sin verificar en barandas)" })"
  }
  else {
   $accepted = @($summary.runs | Where-Object { $_.product_acceptance -eq $true }).Count

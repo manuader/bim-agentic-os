@@ -2499,6 +2499,8 @@ function Get-CatalogueRailingRectangleCurves {
 # P9-33: a railing position or a rail host left unverified passes (the add-in accepts it) but is never silent: each gets a
 # 'sin verificar' comparison row (ok, with Revit's note) and $StepKey is added to $picked['railing_unverified'], which the
 # run record keeps, so the owner report says what was not proven.
+# P9-36: a failing step keeps its unverified notes too, as "<step> (paso fallido): ...", so the owner console lists them
+# beside the failure; the rail-host row names the railings placed as one string (their ids joined), not an array.
 function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = 'treads', [string]$StepKey = '') {
     $railings = Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'railings'
     $created = Get-CatalogueList $Response 'created'
@@ -2533,15 +2535,23 @@ function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = '
         if ($null -ne $railHost) { $reasons.Add((Test-CatalogueContains 'baranda anfitriona del pasamanos' $railHost $placedIds)) }
         else {
             $unverified.Add("baranda anfitriona del pasamanos $railUid sin verificar: Revit no da baranda anfitriona para leer")
-            $null = Test-CatalogueCondition "sin verificar: baranda anfitriona del pasamanos $railUid" $placedIds 'Revit no da baranda anfitriona para leer (host_verified false)' $true
+            $null = Test-CatalogueCondition "sin verificar: baranda anfitriona del pasamanos $railUid" "una de: $($placedIds -join ', ')" 'Revit no da baranda anfitriona para leer (host_verified false)' $true
         }
     }
     $reason = Join-CatalogueReasons $reasons.ToArray()
-    if ($null -eq $reason -and $unverified.Count -and $StepKey) {
+    if ($unverified.Count -and $StepKey) {
+        $label = if ($null -eq $reason) { $StepKey } else { "$StepKey (paso fallido)" }
         $list = if ($picked.ContainsKey('railing_unverified')) { @($picked['railing_unverified']) } else { @() }
-        $picked['railing_unverified'] = @($list + @($unverified | ForEach-Object { "${StepKey}: $_" }))
+        $picked['railing_unverified'] = @($list + @($unverified | ForEach-Object { "${label}: $_" }))
     }
     return $reason
+}
+
+# P9-36: the notes Test-CatalogueRailingOnHost left in a run's picked.railing_unverified, one string each ("<step>: ..."
+# or "<step> (paso fallido): ..."), for the owner console; none when every railing position and rail host was verified.
+function Get-CatalogueRailingUnverifiedNotes($Result) {
+    $notes = Get-CatalogueMember (Get-CatalogueMember $Result 'picked') 'railing_unverified'
+    return [string[]]@(@($notes) | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
 }
 
 # P9-24 review: the railings the barandas stair came with (blocked when it came with none: nothing to delete). Returned as
