@@ -180,6 +180,16 @@ static class CatalogueArrayChecks
         // P9-32: a step just under the minimum is printed under it, never as the minimum itself (1.19996 to 0.001 is 1.2).
         Rejects("a 1.19996 mm step is printed below the 1.2 mm minimum", Linear(Uids(WallUid), 3, 1.19996, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (1.19996 mm)");
         Rejects("a 1.1 mm step is still printed to 0.001", Linear(Uids(WallUid), 3, 1.1, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (1.1 mm)");
+        // P9-35: a step too small for its squares (1e-200) is too short, not a zero vector, and no positive step prints as 0 mm.
+        foreach (var (step, printed) in new[] { (0.0004, "0.0004"), (1e-150, "1E-150"), (1e-200, "1E-200"), (double.Epsilon, "5E-324") })
+        {
+            Rejects("a " + printed + " mm step along x is too short, not zero", Linear(Uids(WallUid), 3, step, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (" + printed + " mm)");
+            Rejects("a " + printed + " mm step down is too short, not zero", Linear(Uids(WallUid), 3, 0, 0, -step), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (" + printed + " mm)");
+        }
+        Rejects("a step of three 1e-200 mm components is too short, not zero", Linear(Uids(WallUid), 3, 1e-200, -1e-200, 1e-200), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "step shorter than 1.2 mm (1.7");
+        Rejects("a negative-zero vector is still a zero vector", Linear(Uids(WallUid), 3, -0.0, 0, -0.0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "zero vector");
+        // 280000^2 + 960000^2 = 1000000^2: exactly the 1 km limit.
+        Accepts("a slanted step exactly 1 km long", Linear(Uids(WallUid), 2, 280_000, 960_000, 0));
         Rejects("a component beyond 1e8 mm", Linear(Uids(WallUid), 2, 2e8, 0, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm[0]");
         Accepts("the last member 1 km away", Linear(Uids(WallUid), 3, 0, 500_000, 0));
         Rejects("the last member past 1 km", Linear(Uids(WallUid), 3, 0, 500_001, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "1000002 mm from the originals");
@@ -187,6 +197,14 @@ static class CatalogueArrayChecks
         Rejects("the last member 1000000.0004 mm away is printed above the 1 km limit", Linear(Uids(WallUid), 3, 0, 500_000.0002, 0), RevitCommandCodes.LengthInvalid, "args.linear.vector_mm", "the last member would be 1000000.0004 mm from the originals; at most 1000000 mm");
         Rejects("a zero angle", Radial(Uids(ChairUid), 4, 0, 0, 0), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "zero angle");
         Rejects("an angle under 0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, 0.005), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "under 0.01");
+        // P9-35: an angle just under the minimum is printed under it, with its sign, never as 0.01 or 0.
+        foreach (var (angle, printed) in new[] { (0.0099999999, "0.0099999999"), (0.009999999999999998, "0.009999999999999998"), (0.005, "0.005"), (0.000004, "0.000004"), (1e-150, "1E-150") })
+        {
+            Rejects("an angle of " + printed + " degrees is printed below the minimum", Radial(Uids(ChairUid), 4, 0, 0, angle), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "angle under 0.01 degrees (" + printed + ")");
+            Rejects("an angle of -" + printed + " degrees is printed below the minimum with its sign", Radial(Uids(ChairUid), 4, 0, 0, -angle), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "angle under 0.01 degrees (-" + printed + ")");
+        }
+        Accepts("an angle of 0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, 0.01));
+        Accepts("an angle of -0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, -0.01));
         Rejects("4 members 120 degrees apart (a full turn)", Radial(Uids(ChairUid), 4, 0, 0, 120), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "a full turn or more: (count - 1) x angle_deg is 360");
         Rejects("3 members -200 degrees apart", Radial(Uids(ChairUid), 3, 0, 0, -200), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "is 400 degrees");
         Accepts("4 members -119.9 degrees apart", Radial(Uids(ChairUid), 4, 0, 0, -119.9));
@@ -426,6 +444,17 @@ static class CatalogueArrayChecks
         Refuses("an arc through the far side of a circle round the axis's side", () => CommandRulesArray.CheckTargets(new[] { Inside(90) }, far, false), RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1050000 mm");
         AcceptsArray("the near arc of that circle (through 270 degrees, 750000 mm at its nearest)", () => CommandRulesArray.CheckTargets(new[] { Inside(270) }, far, false));
         AcceptsArray("a linear array is not bound by the arc's reach", () => CommandRulesArray.CheckTargets(new[] { ArcWall(980000, 20100, -80, 40, -20) }, Along, false));
+        // P9-35: a reach whose squares overflow is still its own distance (3-4-5 triangle x 1e200), printed in few digits.
+        static bool Close(double value, double expected) => Math.Abs(value / expected - 1) < 1e-12;
+        ArrayTargetFacts To(double x, double y) => Plain(Facts(WallUid, Curve(0, 10, x, y)));
+        Check(Close(CommandRulesArray.Reach(To(3e200, 4e200), 0, 0), 5e200), "a point at (3e200, 4e200) is 5e200 mm from the axis", CommandRulesArray.Reach(To(3e200, 4e200), 0, 0).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        Refuses("a wall reaching 1e200 mm from the axis", () => CommandRulesArray.CheckTargets(new[] { To(1e200, 0) }, far, false), RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "reaches 1E+200 mm from the radial axis; at most 1000000 mm");
+        // An arc about (3e200, 4e200) of radius 1e200 from 0 to 90 degrees passes its farthest point (53.13 degrees): 5e200 + 1e200.
+        var huge = new ArrayTargetFacts(Facts(WallUid, Curve(4e200, 4e200, 3e200, 5e200)), Array.Empty<string>(), new ArrayArc(3e200, 4e200, 1e200, new[] { 3.8e200, 4.6e200, 0 }));
+        Check(Close(CommandRulesArray.Reach(huge, 0, 0), 6e200), "an arc about (3e200, 4e200) of radius 1e200 reaches 6e200 mm", CommandRulesArray.Reach(huge, 0, 0).ToString("R", System.Globalization.CultureInfo.InvariantCulture));
+        // A reach past double's range, or of a point that is not a number, is refused with its code, never printed or accepted.
+        foreach (var (x, y) in new[] { (1.7e308, 1.7e308), (double.PositiveInfinity, 0.0), (double.NaN, 0.0) })
+            Refuses("a wall end at (" + x + ", " + y + ") has no finite reach", () => CommandRulesArray.CheckTargets(new[] { To(x, y) }, far, false), RevitArrayCodes.ElementNotArrayable, "args.element_uids[0]", "distance from the radial axis is not a finite number");
     }
 
     // P9-23: a face-hosted family (a light on a ceiling, a fixture on a wall face) goes only with its host in a radial or
@@ -570,6 +599,9 @@ static class CatalogueArrayChecks
         Check(Printed(() => RevitArrayRules.Below(1.19996, 1.2)) == "1.19996", "Below prints 1.19996 under 1.2 as 1.19996 (never 1.2)", Printed(() => RevitArrayRules.Below(1.19996, 1.2)));
         Check(Printed(() => RevitArrayRules.Below(1.1, 1.2)) == "1.1", "Below prints 1.1 under 1.2 as 1.1", Printed(() => RevitArrayRules.Below(1.1, 1.2)));
         Check(Printed(() => RevitArrayRules.Below(0.5, 1.2)) == "0.5", "Below prints 0.5 under 1.2 as 0.5", Printed(() => RevitArrayRules.Below(0.5, 1.2)));
+        // P9-35: a value that is not zero is never printed as zero; zero is.
+        foreach (var (value, text) in new[] { (0.0004, "0.0004"), (-0.0004, "-0.0004"), (1e-150, "1E-150"), (0.0, "0") })
+            Check(Printed(() => RevitArrayRules.Below(value, 1.2)) == text, "Below prints " + text + " under 1.2 as itself", Printed(() => RevitArrayRules.Below(value, 1.2)));
         // The double right under 1.2 needs more than 15 places: its round-trip text, which is still under 1.2.
         var under = Printed(() => RevitArrayRules.Below(Math.BitDecrement(1.2), 1.2));
         Check(under != "1.2" && double.TryParse(under, Float, inv, out var underValue) && underValue < 1.2, "Below prints the double right under 1.2 under it", under);
