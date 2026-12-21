@@ -1036,7 +1036,8 @@ function Get-TestConsoleLines($Sequence) {
     $consoleLines = [Collections.Generic.List[string]]::new()
     function Say([string]$text) { $consoleLines.Add($text) }
     . $p936Console
-    return , $consoleLines.ToArray()
+    # Unrolled: the callers collect the lines with @(), which would nest an array returned whole.
+    return $consoleLines.ToArray()
 }
 $p936Notes = @($p933Unread.picked['railing_unverified'] | Where-Object { $null -ne $_ } | ForEach-Object { [string]$_ })
 $p936Lines = @(Get-TestConsoleLines $p933Unread)
