@@ -27,7 +27,7 @@ import math
 import unittest
 from unittest import mock
 
-from spline_join_checks import refused, watching
+from spline_join_checks import ARCH, FAR, STUBS, refused, watching
 from test_import_arched_openings import composite
 from test_import_spline_arches import spline
 from test_import_spline_join_angles import CROSSING_TOLERANCE, END_TOLERANCE, GAP, JOIN, OFFSETS, folded, size
@@ -37,10 +37,6 @@ from test_import_thirdparty import Annotated
 
 FOLD = 2  # degrees: the line folds back along the spline, so the join gets the 0.25 % cap (P8-24)
 FORMS = {'with the loop': LOOPED, 'without the loop': STRAIGHT}
-
-ARCH = ([(0, 0), (5, 2), (10, 0)], 2, [3, 3], [0, 1], None)  # a quadratic spline from (0, 0) to (10, 0)
-FAR = (10.02, -0.02)  # where the last line starts: 28 mm off the end of the spline, past 0.25 % of the size
-STUBS = [(0.01, -0.01), (0.02, 0.0), (-0.01, 0.01)]  # where the first line, a stub onto (0, 0), starts
 
 CLUSTER = (5.0, -1.0 + 1e-6)  # the corner of the cluster, 1e-6 m above the line it follows
 STEP, WIDE = 2e-7, 3e-4  # each polyline of the cluster starts STEP above the end of the one before and is WIDE long
