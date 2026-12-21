@@ -3636,3 +3636,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay442
 - 2026-12-21T23:52:52Z lock taken (session_014pxpsSZo12Xv4KLWRj4bfR relay442; was FREE, relay441 released 2026-12-21T23:13:58Z).
+- 2026-12-21T23:53:28Z picked P8-29 (phase 8, real false refusal in the IFC spline join; open since relay440), P9-37 (phase 9, slab edge follow-ups 6; oldest phase 9 row, relay438) and P10-141 (phase 10, IDS unit follow-ups 8) — one per distinct phase as the owner's prompt asks. P8-29 and P10-141 touch different files (ifc_import.py vs ids_check.py, new import tests vs test_ids*.py) and different docs/ifc.md sections (import vs IDS); the controller merges docs/ifc.md at integration. OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched.
