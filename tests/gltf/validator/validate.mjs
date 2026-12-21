@@ -109,7 +109,9 @@ function compileLayout() {
   }
   const file = path.join(out, 'layout.json');
   fs.writeFileSync(file, JSON.stringify(project));
-  pass(`layout.intent.json compiled through init + apply-intent (revision ${envelope.revision}): ${project.Elements.length} elements, 4 walls, 1 door, 1 window`);
+  const compiled = `layout.intent.json compiled through init + apply-intent (revision ${envelope.revision}): ${project.Elements.length} elements, 4 walls, 1 door, 1 window`;
+  pass(compiled);
+  annotate('notice', 'gltf-validator-layout', compiled);
   return file;
 }
 const layoutInput = compileLayout();
@@ -183,6 +185,7 @@ async function validate(bytes, uri) {
 
 // ---------------- the exported projects: 0 errors, warnings listed and counted ----------------
 const warningsSeen = [];
+const reportLines = [];
 let validated = 0;
 for (const c of cases) {
   const bytes = exportCase(c);
@@ -196,8 +199,10 @@ for (const c of cases) {
   if (report.issues.numErrors !== 0 || bySeverity(0).length !== 0 || report.issues.truncated) fail('gltf-validator-errors', `${name}: ${counts}: ${bySeverity(0).map(describe).join('; ').slice(0, 800)}`);
   else pass(`${name}: Khronos glTF-Validator reports ${counts}`);
   const listed = messages.filter((m) => m.severity >= 2).map((m) => `${Severity[m.severity]} ${m.code}`);
-  annotate('notice', 'gltf-validator-report', `${name} (${c.bytesNote}): ${counts}; generator ${report.info?.generator ?? '-'}; ${listed.length ? 'infos/hints: ' + [...new Set(listed)].join(', ') : 'no infos or hints'}`);
+  reportLines.push(`${name} (${c.bytesNote}): ${counts}; generator ${report.info?.generator ?? '-'}; ${listed.length ? 'infos/hints: ' + [...new Set(listed)].join(', ') : 'no infos or hints'}`);
 }
+// One notice per kind of result (GitHub keeps only 10 notices per step).
+annotate('notice', 'gltf-validator-report', `${validated} exported files validated:\n` + reportLines.join('\n'));
 if (validated !== cases.length) fail('gltf-validator-errors', `${validated} of ${cases.length} exported files were validated`);
 if (warningsSeen.length) annotate('warning', 'gltf-validator-warnings', `${warningsSeen.length} validator warnings on the exported projects:\n` + warningsSeen.join('\n').slice(0, 3000));
 else annotate('notice', 'gltf-validator-warnings', 'validator warnings on the exported projects: none');
@@ -272,6 +277,7 @@ const planted = [
   { kind: 'position-max-above-data', source: 'transom-door.glb', code: 'ACCESSOR_MAX_MISMATCH', make: (b) => plantGlb(b, maxAboveData) },
   { kind: 'bin-chunk-length-past-end', source: 'openings.glb', code: 'GLB_CHUNK_TOO_BIG', make: binChunkLengthPastEnd },
 ];
+const plantedLines = [];
 for (const p of planted) {
   const name = `planted-${p.kind}-${p.source}`;
   if (!exported[p.source]) { fail('gltf-validator-planted', `${name}: ${p.source} was not exported, so nothing was planted`); continue; }
@@ -284,11 +290,12 @@ for (const p of planted) {
   const caught = errors.filter((m) => m.code === p.code);
   if (report.issues.numErrors > 0 && caught.length > 0) {
     pass(`${name}: caught as ${p.code} (${caught.slice(0, 3).map(describe).join('; ')})`);
-    annotate('notice', 'gltf-validator-planted', `${name}: caught as ${p.code}; ${counts}; error codes: ${codes.join(', ')}`);
+    plantedLines.push(`${name}: caught as ${p.code}; ${counts}; error codes: ${codes.join(', ')}`);
   } else {
     fail('gltf-validator-planted', `${name}: NOT caught as ${p.code}; ${counts}; error codes: ${codes.join(', ') || 'none'}: ${errors.map(describe).join('; ').slice(0, 800)}`);
   }
 }
+annotate('notice', 'gltf-validator-planted', `${plantedLines.length} of ${planted.length} planted broken files caught:\n` + plantedLines.join('\n'));
 // Each kind of break has its own expected code.
 const kindsByCode = new Map();
 for (const p of planted) kindsByCode.set(p.code, new Set([...(kindsByCode.get(p.code) ?? []), p.kind]));
