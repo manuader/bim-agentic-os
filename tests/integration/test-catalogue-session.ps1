@@ -1018,7 +1018,7 @@ Assert ([string]$p933Unread.picked['railing_unverified'] -like '*m-on-stair-stri
 foreach ($p936Key in 'm-on-stair', 'm-on-stair-stringer') {
     $p936Ids = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p933Unread $p936Key 'response') 'readback') 'railings' | ForEach-Object { $_ } | ForEach-Object { [string]$_.unique_id })
     $p936HostRows = @(Get-StepField $p933Unread $p936Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*pasamanos*' })
-    $p936Bad = @($p936HostRows | Where-Object { $_.requested -isnot [string] -or @($p936Ids | Where-Object { !([string]$_.requested).Contains($_) }).Count })
+    $p936Bad = @($p936HostRows | Where-Object { $p936Row = $_; $p936Row.requested -isnot [string] -or @($p936Ids | Where-Object { !([string]$p936Row.requested).Contains($_) }).Count })
     Assert ($p936Ids.Count -ge 1 -and $p936HostRows.Count -ge 1 -and $p936Bad.Count -eq 0) "P9-36: $p936Key rail-host 'sin verificar' rows name the railings placed as one joined string: $(@($p936HostRows | ForEach-Object { "$(if ($null -eq $_.requested) { null } else { $_.requested.GetType().Name }) $(ConvertTo-CatalogueText $_.requested)" }) -join '; ')"
 }
 # P9-36: the owner console of the -Catalogue (the block of scripts/owner-native-session.ps1 after the run outcome, run with
