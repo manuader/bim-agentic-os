@@ -144,7 +144,7 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
     def test_the_docstring_of_no_absolute_zero_reads(self):
         doc = self.ids._no_absolute_zero.__doc__
         self.assertNotIn('one its factor', doc)
-        self.assertIn('one its factor'.replace('one its', 'one of its'), doc)
+        self.assertIn('one of its factors', doc)  # the plural since P10-141
 
 
 if __name__ == '__main__':
