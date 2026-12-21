@@ -1001,3 +1001,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay438 (2026-12-17T16:59:01Z, cloud)
 - No new Revit steps; -Catalogue stays at 221 steps: `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (Load Once). The slab edge steps now also return an index_note telling why a line-picked edge has no index (never run in Revit). Still open: relay412 question (15 test-of-test follow-ups), ADR0010/ADR0011, N21 run 3.
+
+## Relay440 (2026-12-21T20:00:59Z, cloud)
+- No new Revit steps; -Catalogue stays at 221 steps: `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (Load Once). Still open: relay412 question (15 test-of-test follow-ups), ADR0010/ADR0011, N21 run 3.
