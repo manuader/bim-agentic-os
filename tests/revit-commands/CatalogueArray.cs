@@ -203,6 +203,11 @@ static class CatalogueArrayChecks
             Rejects("an angle of " + printed + " degrees is printed below the minimum", Radial(Uids(ChairUid), 4, 0, 0, angle), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "angle under 0.01 degrees (" + printed + ")");
             Rejects("an angle of -" + printed + " degrees is printed below the minimum with its sign", Radial(Uids(ChairUid), 4, 0, 0, -angle), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "angle under 0.01 degrees (-" + printed + ")");
         }
+        // Review P9-35: an angle is printed to 0.00001 degrees at least, so every hundred-thousandth under 0.01 reads as sent.
+        foreach (var (angle, printed) in new[] { (0.0012, "0.0012"), (-0.0012, "-0.0012"), (0.0005, "0.0005"), (-0.0005, "-0.0005"), (0.0049, "0.0049"), (0.0094, "0.0094") })
+            Rejects("an angle of " + printed + " degrees is printed as sent", Radial(Uids(ChairUid), 4, 0, 0, angle), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "angle under 0.01 degrees (" + printed + ")");
+        var misprinted = Enumerable.Range(1, 999).Where(i => Thrown(() => Parse(Radial(Uids(ChairUid), 4, 0, 0, i / 100000.0)))?.Detail != "angle under 0.01 degrees (" + (i / 100000.0).ToString("0.#####", System.Globalization.CultureInfo.InvariantCulture) + ")").ToArray();
+        Check(misprinted.Length == 0, "every hundred-thousandth of a degree under 0.01 is printed as sent", misprinted.Length + " misprinted, first " + misprinted.FirstOrDefault() + "/100000");
         Accepts("an angle of 0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, 0.01));
         Accepts("an angle of -0.01 degrees", Radial(Uids(ChairUid), 4, 0, 0, -0.01));
         Rejects("4 members 120 degrees apart (a full turn)", Radial(Uids(ChairUid), 4, 0, 0, 120), RevitCommandCodes.AngleInvalid, "args.radial.angle_deg", "a full turn or more: (count - 1) x angle_deg is 360");
