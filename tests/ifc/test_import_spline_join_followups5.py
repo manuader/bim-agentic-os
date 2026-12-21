@@ -22,10 +22,9 @@ tool is used. Each outline is placed at s 2, h 1.
 import unittest
 from unittest import mock
 
-from spline_join_checks import refused, watching
+from spline_join_checks import ARCH, FAR, STUBS, refused, watching
 from test_import_arched_openings import composite
 from test_import_spline_arches import spline
-from test_import_spline_join_followups4 import ARCH, FAR, STUBS
 from test_import_spline_joins import crossings
 from test_import_spline_trims import SplineTrims, between, expanded, homogeneous
 from test_import_thirdparty import Annotated
