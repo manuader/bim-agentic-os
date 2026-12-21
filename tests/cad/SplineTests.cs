@@ -64,7 +64,11 @@ using System.Text.Json;
 // P6-112: a determinant of exactly half of double.Epsilon is plus or minus double.Epsilon (the tie included); an exactly
 // zero determinant is +0 also where A * D - B * C gives -0 ((-1, 0, 0, 0)); Determinant differs from A * D - B * C in
 // the normal range where it cancels an inexact product (P6-110's bit-identical reading corrected); the Determinant
-// comment states both and its body reads Magnitude(A, D) and Magnitude(B, C) once each.
+// comment states both. Its value checks pin behaviour that already held; only its source check (the comment and the
+// once-each Magnitude reads, counted by P6-113 since) was red.
+// P6-113: Affine.Determinant and IsMirrored take their sign from one exact difference: each product is split in one place
+// (a source check, the only red one). A determinant that is zero with -0 entries ((-0.0, 0, 0, 1)) is +0, and both signs
+// equal the exact one over a random sample of finite entries: value checks that pin behaviour that already held.
 // Unit-tested evidence only.
 internal static class SplineTests
 {
@@ -2188,15 +2192,12 @@ internal static class SplineTests
                 "P6-112: Affine.Determinant is the exact A D - B C rounded once, not A * D - B * C, also in the normal range ((1 + 2^-52, 1, 1 + 2^-51, 1 + 2^-52) has det 2^-104, the plain formula 0)",
                 F(VPlain(vCancel)) + " / " + F(vCancel.Determinant) + " / " + F(vCancelMirror.Determinant));
 
-            // The Determinant comment and body, read from the source.
             // Why this reads source: what it checks is the comment beside Determinant (the half-epsilon tie and the +0
-            // choice are stated there) and how many times its body splits each product, which no behaviour shows; the
-            // values themselves are pinned by the behaviour checks above.
+            // choice are stated there), which no behaviour shows; the values are pinned by the behaviour checks above.
+            // How many times each product is split is counted by P6-113 below, over the whole file.
             var vAdapter = Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad");
             var vSource = File.ReadAllText(Path.Combine(vAdapter, "DxfGeometry.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
             var vAt = vSource.IndexOf("    public double Determinant\n", StringComparison.Ordinal);
-            var vEnd = vAt < 0 ? -1 : vSource.IndexOf("\n    }\n", vAt, StringComparison.Ordinal);
-            var vBody = vAt < 0 || vEnd < 0 ? "" : vSource[vAt..vEnd];
             var vCommentLines = new List<string>();
             if (vAt >= 0)
             {
@@ -2205,22 +2206,93 @@ internal static class SplineTests
                     vCommentLines.Insert(0, vLines[vK].TrimStart()[2..].Trim());
             }
             var vComment = string.Join(" ", vCommentLines);
-            static int VCount(string text, string part)
-            {
-                var n = 0;
-                for (var k = text.IndexOf(part, StringComparison.Ordinal); k >= 0; k = text.IndexOf(part, k + part.Length, StringComparison.Ordinal)) n++;
-                return n;
-            }
-            var vCode = string.Join("\n", vBody.Split('\n').Select(l => { var k = l.IndexOf("//", StringComparison.Ordinal); return k < 0 ? l : l[..k]; }));
-            C(vBody.Length > 0
+            C(vAt >= 0
                 && vComment.Contains("at most half of double.Epsilon (ties included)", StringComparison.Ordinal)
                 && !vComment.Contains("below half of double.Epsilon", StringComparison.Ordinal)
-                && vComment.Contains("exactly zero determinant is +0", StringComparison.Ordinal)
-                && VCount(vCode, "Magnitude(A, D)") == 1 && VCount(vCode, "Magnitude(B, C)") == 1,
-                "P6-112: the Determinant comment states the half-epsilon tie and the +0 choice, and its body reads Magnitude(A, D) and Magnitude(B, C) once each",
-                "comment: " + vComment + " / Magnitude(A, D) " + I(VCount(vCode, "Magnitude(A, D)")) + " Magnitude(B, C) " + I(VCount(vCode, "Magnitude(B, C)")));
+                && vComment.Contains("exactly zero determinant is +0", StringComparison.Ordinal),
+                "P6-112: the Determinant comment states the half-epsilon tie and the +0 choice",
+                "comment: " + vComment);
         }
         catch (Exception error) { C(false, "P6-112 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // ---------- P6-113: one exact sign source, -0 entries, the sign over random finite entries ----------
+        try
+        {
+            static string WMatrix(Affine m) => "(" + F(m.A) + ", " + F(m.B) + ", " + F(m.C) + ", " + F(m.D) + ")";
+
+            // -0 entries: the plain A * D - B * C of the first two is -0; every determinant is +0 and none is mirrored.
+            var wZeros = new[]
+            {
+                new Affine(-0.0, 0, 0, 1, 0, 0),
+                new Affine(1, 0, 0, -0.0, 0, 0),
+                new Affine(0, -0.0, 1, 0, 0, 0),
+                new Affine(0, 1, -0.0, 0, 0, 0),
+                new Affine(-0.0, -0.0, -0.0, -0.0, 0, 0),
+                new Affine(-0.0, -0.0, double.MaxValue, -double.MaxValue, 0, 0),
+            };
+            static double WPlain(Affine m) => m.A * m.D - m.B * m.C;
+            var wPlainNegative = double.IsNegative(WPlain(wZeros[0])) && double.IsNegative(WPlain(wZeros[1]));
+            var wZeroMisses = wZeros.Where(m => m.Determinant != 0 || double.IsNegative(m.Determinant) || m.IsMirrored)
+                .Select(m => WMatrix(m) + " det " + F(m.Determinant) + " mirrored " + m.IsMirrored).ToList();
+            C(wPlainNegative && wZeroMisses.Count == 0,
+                "P6-113: a zero Affine.Determinant with -0 entries is +0, also where A * D - B * C gives -0 ((-0.0, 0, 0, 1) and (1, 0, 0, -0.0)), and is not mirrored",
+                "plain " + F(WPlain(wZeros[0])) + " " + F(WPlain(wZeros[1])) + " / " + string.Join("; ", wZeroMisses));
+
+            // The signs of Determinant and IsMirrored against an oracle that shares no code with them: every finite double
+            // is an integer times 2^-1074, so the sign of A D - B C is that of an integer. The entries are random bit
+            // patterns (any exponent) or signed zeros, subnormals and MaxValue; every other matrix is a near cancellation
+            // (B and C are A and D or a neighbour).
+            static System.Numerics.BigInteger WInteger(double x)
+            {
+                var bits = BitConverter.DoubleToInt64Bits(x);
+                var at = (int)((bits >> 52) & 0x7FF);
+                var mantissa = (bits & ((1L << 52) - 1)) | (at == 0 ? 0L : 1L << 52);
+                return new System.Numerics.BigInteger(bits < 0 ? -mantissa : mantissa) << (Math.Max(at, 1) - 1);
+            }
+            var wRandom = new Random(113);
+            var wSpecial = new[] { 0.0, -0.0, double.Epsilon, -double.Epsilon, double.MaxValue, -double.MaxValue };
+            double WEntry()
+            {
+                if (wRandom.Next(8) == 0) return wSpecial[wRandom.Next(wSpecial.Length)];
+                while (true)
+                {
+                    var x = BitConverter.Int64BitsToDouble(wRandom.NextInt64(long.MinValue, long.MaxValue));
+                    if (double.IsFinite(x)) return x;
+                }
+            }
+            double WNear(double x)
+            {
+                var y = wRandom.Next(3) switch { 0 => Math.BitDecrement(x), 1 => Math.BitIncrement(x), _ => x };
+                return double.IsFinite(y) ? y : x;
+            }
+            var wMisses = new List<string>();
+            int wPositive = 0, wNegative = 0, wZero = 0;
+            for (var wK = 0; wK < 4000; wK++)
+            {
+                double wA = WEntry(), wD = WEntry();
+                var wM = wK % 2 == 0 ? new Affine(wA, WEntry(), WEntry(), wD, 0, 0) : new Affine(wA, WNear(wA), WNear(wD), wD, 0, 0);
+                var wSign = (WInteger(wM.A) * WInteger(wM.D) - WInteger(wM.B) * WInteger(wM.C)).Sign;
+                if (wSign > 0) wPositive++;
+                else if (wSign < 0) wNegative++;
+                else wZero++;
+                if (Math.Sign(wM.Determinant) != wSign || wM.IsMirrored != wSign < 0)
+                    wMisses.Add(WMatrix(wM) + " det " + F(wM.Determinant) + " mirrored " + wM.IsMirrored + " (expected sign " + I(wSign) + ")");
+            }
+            C(wPositive > 100 && wNegative > 100 && wZero > 100 && wMisses.Count == 0,
+                "P6-113: the sign of Affine.Determinant and Affine.IsMirrored are the exact sign of A D - B C over 4000 random finite matrices (near cancellations, signed zeros, subnormals and MaxValue included)",
+                I(wPositive) + " / " + I(wNegative) + " / " + I(wZero) + ", " + I(wMisses.Count) + " misses: " + string.Join("; ", wMisses.Take(5)));
+
+            // Why this reads source: that Determinant and IsMirrored share one exact difference, so each product is split
+            // in one place, shows in no behaviour. Comments and all white space are dropped first, so spacing is free.
+            var wSource = File.ReadAllText(Path.Combine(fixtures, "..", "..", "..", "adapters", "cad", "Bim.Cad", "DxfGeometry.cs"));
+            var wCode = string.Concat(string.Concat(wSource.Split('\n')
+                .Select(l => { var k = l.IndexOf("//", StringComparison.Ordinal); return k < 0 ? l : l[..k]; })).Where(ch => !char.IsWhiteSpace(ch)));
+            int WCount(string part) => wCode.Split(part).Length - 1;
+            C(WCount("Magnitude(A,D)") == 1 && WCount("Magnitude(B,C)") == 1,
+                "P6-113: Affine.Determinant and Affine.IsMirrored share one exact difference: Magnitude(A, D) and Magnitude(B, C) are each read in one place",
+                "Magnitude(A, D) " + I(WCount("Magnitude(A,D)")) + " Magnitude(B, C) " + I(WCount("Magnitude(B,C)")));
+        }
+        catch (Exception error) { C(false, "P6-113 unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         // ---------- typed warnings: knots, weights, degrees, counts, not finite, fit points only, non-planar ----------
         try
