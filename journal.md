@@ -3617,3 +3617,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay440
 - 2026-12-21T16:52:46Z LOCK tomado (takeover: relay439 con último heartbeat 2026-12-17T17:53:12Z, > 45 min).
+- 2026-12-21T16:53:18Z picked P8-28 (phase 8, oldest touched relay437), P6-113 (phase 6) and P9-35 (phase 9, oldest phase 9 row, relay436): relay439 picked the same three but pushed no branch, so they start from main 906b15ea. P10-140 stays ready (shares tests/ifc and docs/ifc.md with P8-28). OWNER.md has no answer to the relay412 question. Disjoint files. Heartbeat loop running.
