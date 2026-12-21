@@ -316,7 +316,7 @@ jobs:
     timeout-minutes: 15
     env:
       GLTF_VALIDATOR_SPEC: gltf-validator@2.0.0-dev.3.10
-      GLTF_VALIDATOR_INTEGRITY: sha512-PENDING
+      GLTF_VALIDATOR_INTEGRITY: sha512-odJ4k0tRkGXiDGn78yDBg+fBbAIvBnXxh3RwAta0emSxGtyagFE8B4xELB1oYe3S5RD8Ci3uZAsZaascH2LAEQ==
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
