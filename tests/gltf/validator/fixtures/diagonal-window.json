@@ -1,0 +1,4 @@
+{"Id":"3f0c1d2e-0000-4000-8000-000000000001","Revision":0,"Elements":[
+{"Id":"0a000000-0000-4000-8000-000000000001","Kind":"level","GeometryMetres":[1.5],"Dependencies":[],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0b000000-0000-4000-8000-0000000000a1","Kind":"wall","GeometryMetres":[1,1,4,5,2,0.3],"Dependencies":["0a000000-0000-4000-8000-000000000001"],"Provenance":{"Source":"test","Approval":"approved"}},
+{"Id":"0e000000-0000-4000-8000-000000000002","Kind":"window","GeometryMetres":[1.6,1.8,2.2,2.6,0.5,1],"Dependencies":["0a000000-0000-4000-8000-000000000001","0b000000-0000-4000-8000-0000000000a1"],"Provenance":{"Source":"test","Approval":"approved"}}]}

@@ -308,11 +308,15 @@ jobs:
           build-mode: none
       - uses: github/codeql-action/analyze@v3
   gltf-validator:
-    # P8-20: the glTF files the export-gltf verb writes for the tests/gltf fixtures (walls, openings, empty model) are run
-    # through the Khronos glTF-Validator (npm gltf-validator, Apache-2.0, exact version, fetched here, never committed);
-    # a planted broken file (accessor out of range) must be reported as an error. Results are annotations.
+    # P8-20/P8-23: the glTF files the export-gltf verb writes (the tests/gltf walls, openings and empty fixtures, a
+    # diagonal wall with a window, a transom over a door and a compiled layout intent) are run through the Khronos
+    # glTF-Validator (npm gltf-validator, Apache-2.0, exact version pinned by its sha512 integrity, fetched here, never
+    # committed) and must report 0 errors; planted broken files must each be reported with their own error code.
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      GLTF_VALIDATOR_SPEC: gltf-validator@2.0.0-dev.3.10
+      GLTF_VALIDATOR_INTEGRITY: sha512-odJ4k0tRkGXiDGn78yDBg+fBbAIvBnXxh3RwAta0emSxGtyagFE8B4xELB1oYe3S5RD8Ci3uZAsZaascH2LAEQ==
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -321,18 +325,35 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Fetch the Khronos glTF-Validator (pinned, outside the checkout)
+      - name: Fetch the Khronos glTF-Validator (pinned by sha512 integrity, outside the checkout)
         run: |
           dir="$RUNNER_TEMP/gltf-validator"
           mkdir -p "$dir"
           cd "$dir"
+          # The tarball is fetched, hashed here and compared with the pinned integrity before anything is installed.
+          tgz="$(npm pack --silent --ignore-scripts "$GLTF_VALIDATOR_SPEC" | tail -n 1)"
+          if [ ! -f "$tgz" ]; then echo "::error title=gltf-validator-integrity::npm pack $GLTF_VALIDATOR_SPEC wrote no tarball ($tgz)"; exit 1; fi
+          actual="sha512-$(openssl dgst -sha512 -binary "$tgz" | base64 -w 0)"
+          registry="$(npm view "$GLTF_VALIDATOR_SPEC" dist.integrity)"
+          echo "::notice title=gltf-validator-integrity::$GLTF_VALIDATOR_SPEC tarball $tgz: computed $actual, registry dist.integrity $registry, pinned $GLTF_VALIDATOR_INTEGRITY"
+          if [ "$actual" != "$GLTF_VALIDATOR_INTEGRITY" ]; then
+            echo "::error title=gltf-validator-integrity::$GLTF_VALIDATOR_SPEC tarball sha512 $actual is not the pinned integrity $GLTF_VALIDATOR_INTEGRITY; nothing was installed"
+            exit 1
+          fi
+          if [ "$registry" != "$actual" ]; then
+            echo "::error title=gltf-validator-integrity::registry dist.integrity $registry differs from the tarball sha512 $actual"
+            exit 1
+          fi
+          # Only the verified tarball is installed: a package with dependencies would pull unpinned code, so it is refused.
+          deps="$(tar -xzOf "$tgz" package/package.json | node -e "const p = JSON.parse(require('fs').readFileSync(0, 'utf8')); console.log(Object.keys({ ...p.dependencies, ...p.optionalDependencies, ...p.peerDependencies }).join(' '))")"
+          if [ -n "$deps" ]; then echo "::error title=gltf-validator-integrity::$GLTF_VALIDATOR_SPEC declares dependencies ($deps) that the integrity pin does not cover"; exit 1; fi
           npm init -y > /dev/null
-          npm install --no-save --no-audit --no-fund --ignore-scripts gltf-validator@2.0.0-dev.3.10
-          echo "::notice title=gltf-validator-package::$(node -p "const p = require('./node_modules/gltf-validator/package.json'); p.name + ' ' + p.version + ' licence ' + p.license")"
+          npm install --no-save --no-audit --no-fund --ignore-scripts --offline "./$tgz"
+          echo "::notice title=gltf-validator-package::$(node -p "const p = require('./node_modules/gltf-validator/package.json'); p.name + ' ' + p.version + ' licence ' + p.license") integrity $actual (pinned)"
           echo "GLTF_VALIDATOR_DIR=$dir" >> "$GITHUB_ENV"
       - name: Build the CLI (export-gltf verb)
         run: dotnet build interfaces/cli --configuration Release --warnaserror
-      - name: Validate the exported fixtures and the planted broken file
+      - name: Validate the exported projects and the planted broken files
         run: |
           if [ ! -f tests/gltf/validator/validate.mjs ]; then
             echo "::error title=gltf-validator::harness tests/gltf/validator/validate.mjs is missing, so no exported file was validated"

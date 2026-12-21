@@ -1,10 +1,23 @@
-// P8-20 Khronos glTF-Validator check of the export-gltf verb.
+// P8-20/P8-23 Khronos glTF-Validator check of the export-gltf verb.
 //
-// Exports the tests/gltf fixtures (walls, openings, empty model; fixtures/*.json, the same projects whose golden SHA-256
-// values tests/gltf/Program.cs asserts) through the CLI verb as .glb and .gltf, checks each envelope and its bytes against
-// those goldens, and runs every file through the Khronos glTF-Validator (npm gltf-validator, Apache-2.0). Every file must
-// report 0 errors; warnings, infos and hints are listed. A planted broken file (a POSITION accessor longer than its buffer
-// view, in .gltf and .glb form) must be reported as an ACCESSOR_TOO_LONG error, so the check is not vacuous.
+// Exports projects through the CLI verb as .glb and .gltf and runs every file through the Khronos glTF-Validator (npm
+// gltf-validator, Apache-2.0); every file must report 0 errors. The projects (fixtures/):
+//   walls, openings, empty   the tests/gltf fixtures; each envelope and its bytes are checked against the golden SHA-256
+//                            values tests/gltf/Program.cs asserts; empty.gltf (no golden of its own) must equal the JSON
+//                            chunk of the golden-checked empty.glb (padding removed: an empty project has no buffer, so
+//                            the .gltf text and the GLB JSON chunk are one JSON).
+//   diagonal-window          the tests/gltf diagonal host on an elevated level with a window (axis (1,1)->(4,5)).
+//   transom-door             the tests/gltf transom window above a door on one stretch of a host wall (with a space).
+//   layout                   a compiled layout intent: layout.intent.json (one room, a door south, a window north, the
+//                            tests/gltf compiled-intent case) committed through the CLI (`init` of layout-head.json,
+//                            then `apply-intent`, i.e. IntentCompiler), and the committed store head is exported.
+// Every report's listed messages are counted per severity and must equal its numErrors, numWarnings, numInfos and
+// numHints (maxIssues 0, so nothing may be truncated); warnings, infos and hints are listed.
+// Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
+//   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
+//   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
+//   POSITION min below the data / max above it (.gltf and .glb)         ACCESSOR_MIN_MISMATCH / ACCESSOR_MAX_MISMATCH
+//   GLB BIN chunk length 4 bytes past the end of the file (.glb)        GLB_CHUNK_TOO_BIG
 //
 // usage: node tests/gltf/validator/validate.mjs [--require] --validator <dir with node_modules/gltf-validator>
 //            --cli <Bim.Cli.dll> --work <directory> [--dotnet <dotnet>]
@@ -19,8 +32,8 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '..', '..', '..');
 const ExpectedLicence = 'Apache-2.0';
-const PlantedCode = 'ACCESSOR_TOO_LONG';
 const Severity = ['error', 'warning', 'info', 'hint'];
+const CountField = ['numErrors', 'numWarnings', 'numInfos', 'numHints'];
 
 const args = { require: false, validator: process.env.GLTF_VALIDATOR_DIR ?? '', cli: '', work: '', dotnet: 'dotnet' };
 for (let i = 2; i < process.argv.length; i++) {
@@ -71,104 +84,222 @@ function golden(name) {
   if (!m) { fail('gltf-validator-golden', `tests/gltf/Program.cs holds no golden ${name}`); return null; }
   return m[1];
 }
-const cases = [
-  { fixture: 'walls', ext: 'glb', golden: golden('GoldenGlb') },
-  { fixture: 'walls', ext: 'gltf', golden: golden('GoldenGltf') },
-  { fixture: 'openings', ext: 'glb', golden: golden('GoldenOpeningsGlb') },
-  { fixture: 'openings', ext: 'gltf', golden: golden('GoldenOpeningsGltf') },
-  { fixture: 'empty', ext: 'glb', golden: golden('GoldenEmptyGlb') },
-  // tests/gltf holds no .gltf golden for the empty project; its bytes are checked against the envelope only.
-  { fixture: 'empty', ext: 'gltf', golden: null },
-];
 
 fs.mkdirSync(args.work, { recursive: true });
-const out = fs.mkdtempSync(path.join(path.resolve(args.work), 'p8-20-'));
+const out = fs.mkdtempSync(path.join(path.resolve(args.work), 'p8-23-'));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex').toUpperCase();
+const fixture = (name) => path.join(here, 'fixtures', name);
+const cli = (...cliArgs) => spawnSync(args.dotnet, [args.cli, ...cliArgs], { encoding: 'utf8' });
+const shown = (r) => `exit ${r.status}, stdout ${String(r.stdout).trim().slice(0, 600)} stderr ${String(r.stderr).trim().slice(0, 400)}`;
 
-function exportFixture(c) {
-  const input = path.join(here, 'fixtures', c.fixture + '.json');
-  const output = path.join(out, `${c.fixture}.${c.ext}`);
-  const r = spawnSync(args.dotnet, [args.cli, 'export-gltf', input, output], { encoding: 'utf8' });
+// ---------------- the compiled layout intent: init + apply-intent through the CLI ----------------
+function compileLayout() {
+  const store = path.join(out, 'layout-store');
+  const init = cli('init', store, fixture('layout-head.json'));
+  if (init.status !== 0 || !String(init.stdout).includes('"succeeded"')) { fail('gltf-validator-layout', `init of layout-head.json: ${shown(init)}`); return null; }
+  const apply = cli('apply-intent', '--store', store, '--intent', fixture('layout.intent.json'));
   let envelope = null;
-  try { envelope = JSON.parse(r.stdout); } catch { /* reported below */ }
-  if (r.status !== 0 || envelope?.status !== 'succeeded' || !fs.existsSync(output)) {
-    fail('gltf-validator-export', `export-gltf ${c.fixture}.${c.ext}: exit ${r.status}, stdout ${String(r.stdout).trim()} stderr ${String(r.stderr).trim().slice(0, 400)}`);
+  try { envelope = JSON.parse(apply.stdout); } catch { /* reported below */ }
+  if (apply.status !== 0 || envelope?.status !== 'succeeded') { fail('gltf-validator-layout', `apply-intent of layout.intent.json: ${shown(apply)}`); return null; }
+  const project = JSON.parse(fs.readFileSync(path.join(store, 'project.json'), 'utf8')).Project;
+  const kinds = (k) => project?.Elements?.filter((e) => e.Kind === k).length ?? 0;
+  if (kinds('door') !== 1 || kinds('window') !== 1 || kinds('wall') !== 4) {
+    fail('gltf-validator-layout', `the compiled layout holds ${kinds('wall')} walls, ${kinds('door')} doors, ${kinds('window')} windows; expected 4, 1, 1`);
     return null;
   }
+  const file = path.join(out, 'layout.json');
+  fs.writeFileSync(file, JSON.stringify(project));
+  const compiled = `layout.intent.json compiled through init + apply-intent (revision ${envelope.revision}): ${project.Elements.length} elements, 4 walls, 1 door, 1 window`;
+  pass(compiled);
+  annotate('notice', 'gltf-validator-layout', compiled);
+  return file;
+}
+const layoutInput = compileLayout();
+
+const cases = [
+  { name: 'walls', ext: 'glb', input: fixture('walls.json'), golden: golden('GoldenGlb'), openings: 0 },
+  { name: 'walls', ext: 'gltf', input: fixture('walls.json'), golden: golden('GoldenGltf'), openings: 0 },
+  { name: 'openings', ext: 'glb', input: fixture('openings.json'), golden: golden('GoldenOpeningsGlb'), openings: 2 },
+  { name: 'openings', ext: 'gltf', input: fixture('openings.json'), golden: golden('GoldenOpeningsGltf'), openings: 2 },
+  { name: 'empty', ext: 'glb', input: fixture('empty.json'), golden: golden('GoldenEmptyGlb'), openings: 0 },
+  // tests/gltf holds no .gltf golden for the empty project: its bytes must equal the JSON chunk of the golden empty.glb.
+  { name: 'empty', ext: 'gltf', input: fixture('empty.json'), golden: null, sameAsGlbJsonOf: 'empty.glb', openings: 0 },
+  { name: 'diagonal-window', ext: 'glb', input: fixture('diagonal-window.json'), golden: null, openings: 1 },
+  { name: 'diagonal-window', ext: 'gltf', input: fixture('diagonal-window.json'), golden: null, openings: 1 },
+  { name: 'transom-door', ext: 'glb', input: fixture('transom-door.json'), golden: null, openings: 2 },
+  { name: 'transom-door', ext: 'gltf', input: fixture('transom-door.json'), golden: null, openings: 2 },
+  { name: 'layout', ext: 'glb', input: layoutInput, golden: null, openings: 2 },
+  { name: 'layout', ext: 'gltf', input: layoutInput, golden: null, openings: 2 },
+];
+
+function glbJsonChunk(bytes) {
+  const jsonLength = bytes.readUInt32LE(12);
+  return { jsonLength, text: bytes.subarray(20, 20 + jsonLength).toString('utf8').replace(/ +$/, '') };
+}
+
+const exported = {};
+function exportCase(c) {
+  const name = `${c.name}.${c.ext}`;
+  if (!c.input) { fail('gltf-validator-export', `${name}: no input project (an earlier step failed)`); return null; }
+  const output = path.join(out, name);
+  const r = cli('export-gltf', c.input, output);
+  let envelope = null;
+  try { envelope = JSON.parse(r.stdout); } catch { /* reported below */ }
+  if (r.status !== 0 || envelope?.status !== 'succeeded' || !fs.existsSync(output)) { fail('gltf-validator-export', `export-gltf ${name}: ${shown(r)}`); return null; }
   const bytes = fs.readFileSync(output);
   const hash = sha(bytes);
-  if (envelope.format !== c.ext || envelope.sha256 !== hash || envelope.bytes !== bytes.length) fail('gltf-validator-export', `${c.fixture}.${c.ext}: envelope ${r.stdout.trim()} does not match the written file (sha256 ${hash}, ${bytes.length} bytes)`);
-  else if (c.golden && hash !== c.golden) fail('gltf-validator-export', `${c.fixture}.${c.ext}: sha256 ${hash} is not the tests/gltf golden ${c.golden}, so the fixture JSON is not the tests/gltf fixture`);
-  else { pass(`export-gltf ${c.fixture}.${c.ext}: ${bytes.length} bytes, sha256 ${hash}${c.golden ? ' (tests/gltf golden)' : ''}`); c.bytesNote = `${bytes.length} bytes, ${c.golden ? 'sha256 = tests/gltf golden' : 'no tests/gltf golden'}`; }
+  const problems = [];
+  if (envelope.format !== c.ext || envelope.sha256 !== hash || envelope.bytes !== bytes.length) problems.push(`envelope ${r.stdout.trim()} does not match the written file (sha256 ${hash}, ${bytes.length} bytes)`);
+  if (envelope.openings !== c.openings) problems.push(`envelope openings ${envelope.openings}, expected ${c.openings}`);
+  if (c.golden && hash !== c.golden) problems.push(`sha256 ${hash} is not the tests/gltf golden ${c.golden}, so the fixture JSON is not the tests/gltf fixture`);
+  if (c.sameAsGlbJsonOf) {
+    const glb = exported[c.sameAsGlbJsonOf];
+    if (!glb) problems.push(`${c.sameAsGlbJsonOf} was not exported, so there is no GLB JSON chunk to compare with`);
+    else if (glbJsonChunk(glb).text !== bytes.toString('utf8')) problems.push(`its text ${bytes.toString('utf8').slice(0, 300)} is not the JSON chunk of ${c.sameAsGlbJsonOf} ${glbJsonChunk(glb).text.slice(0, 300)}`);
+  }
+  if (problems.length) { fail('gltf-validator-export', `${name}: ${problems.join('; ')}`); return null; }
+  c.bytesNote = `${bytes.length} bytes, ${c.golden ? 'sha256 = tests/gltf golden' : c.sameAsGlbJsonOf ? 'bytes = JSON chunk of ' + c.sameAsGlbJsonOf : 'no golden'}, ${c.openings} openings`;
+  pass(`export-gltf ${name}: ${c.bytesNote}, sha256 ${hash}`);
   return bytes;
 }
 
 const describe = (m) => `${m.code}${m.pointer ? ' at ' + m.pointer : ''}${m.offset !== undefined ? ' at byte ' + m.offset : ''}: ${m.message}`;
+// Validates and checks the listed messages against the report's counts (every report, planted ones included).
 async function validate(bytes, uri) {
   const report = await validator.validateBytes(new Uint8Array(bytes), { uri, maxIssues: 0, writeTimestamp: false });
   const messages = report.issues?.messages ?? [];
-  return { report, messages, bySeverity: (s) => messages.filter((m) => m.severity === s) };
+  const bySeverity = (s) => messages.filter((m) => m.severity === s);
+  const i = report.issues ?? {};
+  const countsMatch = CountField.every((f, s) => i[f] === bySeverity(s).length);
+  const unknown = messages.filter((m) => !(m.severity >= 0 && m.severity <= 3));
+  if (!countsMatch || unknown.length || i.truncated !== false) {
+    fail('gltf-validator-counts', `${uri}: listed messages do not match the report counts: `
+      + CountField.map((f, s) => `${f} ${i[f]} vs ${bySeverity(s).length} listed`).join(', ')
+      + `, truncated ${i.truncated}, ${unknown.length} messages of unknown severity`);
+  } else {
+    pass(`${uri}: listed messages match the report counts (${CountField.map((f) => `${f} ${i[f]}`).join(', ')}, not truncated)`);
+  }
+  const counts = `${i.numErrors} errors, ${i.numWarnings} warnings, ${i.numInfos} infos, ${i.numHints} hints${i.truncated ? ' (truncated)' : ''}`;
+  return { report, messages, bySeverity, counts };
 }
 
-// ---------------- the exported fixtures: 0 errors, warnings listed ----------------
-const exported = {};
+// ---------------- the exported projects: 0 errors, warnings listed and counted ----------------
 const warningsSeen = [];
+const reportLines = [];
+let validated = 0;
 for (const c of cases) {
-  const bytes = exportFixture(c);
+  const bytes = exportCase(c);
   if (!bytes) continue;
-  const name = `${c.fixture}.${c.ext}`;
+  const name = `${c.name}.${c.ext}`;
   exported[name] = bytes;
-  const { report, messages, bySeverity } = await validate(bytes, name);
+  const { report, messages, bySeverity, counts } = await validate(bytes, name);
+  validated++;
   for (const m of messages) console.log(`${Severity[m.severity]?.toUpperCase() ?? 'SEVERITY ' + m.severity} ${name} ${describe(m)}`);
-  const i = report.issues;
-  const counts = `${i.numErrors} errors, ${i.numWarnings} warnings, ${i.numInfos} infos, ${i.numHints} hints${i.truncated ? ' (truncated)' : ''}`;
-  const warnings = bySeverity(1);
-  for (const w of warnings) warningsSeen.push(`${name} ${describe(w)}`);
-  if (i.numErrors !== 0 || i.truncated) fail('gltf-validator-errors', `${name}: ${counts}: ${bySeverity(0).map(describe).join('; ').slice(0, 800)}`);
+  for (const w of bySeverity(1)) warningsSeen.push(`${name} ${describe(w)}`);
+  if (report.issues.numErrors !== 0 || bySeverity(0).length !== 0 || report.issues.truncated) fail('gltf-validator-errors', `${name}: ${counts}: ${bySeverity(0).map(describe).join('; ').slice(0, 800)}`);
   else pass(`${name}: Khronos glTF-Validator reports ${counts}`);
   const listed = messages.filter((m) => m.severity >= 2).map((m) => `${Severity[m.severity]} ${m.code}`);
-  annotate('notice', 'gltf-validator-report', `${name} (${c.bytesNote ?? 'export check failed'}): ${counts}; generator ${report.info?.generator ?? '-'}; ${listed.length ? 'infos/hints: ' + [...new Set(listed)].join(', ') : 'no infos or hints'}`);
+  reportLines.push(`${name} (${c.bytesNote}): ${counts}; generator ${report.info?.generator ?? '-'}; ${listed.length ? 'infos/hints: ' + [...new Set(listed)].join(', ') : 'no infos or hints'}`);
 }
-if (warningsSeen.length) annotate('warning', 'gltf-validator-warnings', `${warningsSeen.length} validator warnings on the exported fixtures:\n` + warningsSeen.join('\n').slice(0, 3000));
-else annotate('notice', 'gltf-validator-warnings', 'validator warnings on the exported fixtures: none');
-console.log(`warnings on the exported fixtures: ${warningsSeen.length ? warningsSeen.join(' | ') : 'none'}`);
+// One notice per kind of result (GitHub keeps only 10 notices per step).
+annotate('notice', 'gltf-validator-report', `${validated} exported files validated:\n` + reportLines.join('\n'));
+if (validated !== cases.length) fail('gltf-validator-errors', `${validated} of ${cases.length} exported files were validated`);
+if (warningsSeen.length) annotate('warning', 'gltf-validator-warnings', `${warningsSeen.length} validator warnings on the exported projects:\n` + warningsSeen.join('\n').slice(0, 3000));
+else annotate('notice', 'gltf-validator-warnings', 'validator warnings on the exported projects: none');
+console.log(`warnings on the exported projects: ${warningsSeen.length ? warningsSeen.join(' ; ') : 'none'}`);
 
-// ---------------- planted broken files: accessor out of range must be an error ----------------
-function plantJson(json) {
-  const accessor = json.accessors?.[0];
-  if (!accessor || json.meshes?.[0]?.primitives?.[0]?.attributes?.POSITION !== 0) throw new Error('accessor 0 is not the first POSITION accessor');
-  accessor.count += 1000; // 12 000 more bytes than its buffer view holds
-  return json;
+// ---------------- planted broken files ----------------
+// A planted copy rewrites the JSON and/or the binary buffer of an exported file, keeping every other byte. For .gltf the
+// buffer is the base64 data: URI; for .glb it is the BIN chunk, and the JSON chunk is re-padded with spaces.
+const DataUri = 'data:application/octet-stream;base64,';
+const GlbBin = 0x004e4942;
+function plantGltf(bytes, editJson, editBin) {
+  const json = JSON.parse(bytes.toString('utf8'));
+  if (editBin) {
+    const uri = json.buffers?.[0]?.uri;
+    if (!uri?.startsWith(DataUri)) throw new Error('buffer 0 is not an embedded data: URI');
+    const bin = Buffer.from(uri.slice(DataUri.length), 'base64');
+    editBin(bin, json);
+    json.buffers[0].uri = DataUri + bin.toString('base64');
+  }
+  if (editJson) editJson(json);
+  return Buffer.from(JSON.stringify(json), 'utf8');
 }
-function plantedGltf(bytes) {
-  return Buffer.from(JSON.stringify(plantJson(JSON.parse(bytes.toString('utf8')))), 'utf8');
-}
-function plantedGlb(bytes) {
-  const jsonLength = bytes.readUInt32LE(12);
-  const json = plantJson(JSON.parse(bytes.subarray(20, 20 + jsonLength).toString('utf8').trimEnd()));
-  let text = Buffer.from(JSON.stringify(json), 'utf8');
-  text = Buffer.concat([text, Buffer.alloc((4 - (text.length % 4)) % 4, 0x20)]);
-  const rest = bytes.subarray(20 + jsonLength); // the BIN chunk, unchanged
+function plantGlb(bytes, editJson, editBin) {
+  const { jsonLength, text } = glbJsonChunk(bytes);
+  const json = JSON.parse(text);
+  const binHeader = 20 + jsonLength;
+  if (bytes.length < binHeader + 8 || bytes.readUInt32LE(binHeader + 4) !== GlbBin) throw new Error('no BIN chunk after the JSON chunk');
+  const bin = Buffer.from(bytes.subarray(binHeader + 8, binHeader + 8 + bytes.readUInt32LE(binHeader)));
+  if (editBin) editBin(bin, json);
+  if (editJson) editJson(json);
+  let jsonBytes = Buffer.from(JSON.stringify(json), 'utf8');
+  jsonBytes = Buffer.concat([jsonBytes, Buffer.alloc((4 - (jsonBytes.length % 4)) % 4, 0x20)]);
   const header = Buffer.alloc(20);
-  header.writeUInt32LE(0x46546c67, 0); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + text.length + rest.length, 8);
-  header.writeUInt32LE(text.length, 12); header.writeUInt32LE(0x4e4f534a, 16);
-  return Buffer.concat([header, text, rest]);
+  header.writeUInt32LE(0x46546c67, 0); header.writeUInt32LE(2, 4); header.writeUInt32LE(20 + jsonBytes.length + 8 + bin.length, 8);
+  header.writeUInt32LE(jsonBytes.length, 12); header.writeUInt32LE(0x4e4f534a, 16);
+  const binChunkHeader = Buffer.alloc(8);
+  binChunkHeader.writeUInt32LE(bin.length, 0); binChunkHeader.writeUInt32LE(GlbBin, 4);
+  return Buffer.concat([header, jsonBytes, binChunkHeader, bin]);
 }
-for (const [source, plant] of [['openings.gltf', plantedGltf], ['openings.glb', plantedGlb]]) {
-  const name = 'planted-accessor-out-of-range-' + source;
-  if (!exported[source]) { fail('gltf-validator-planted', `${name}: ${source} was not exported, so nothing was planted`); continue; }
+function firstPrimitive(json) {
+  const primitive = json.meshes?.[0]?.primitives?.[0];
+  const position = json.accessors?.[primitive?.attributes?.POSITION];
+  const indices = json.accessors?.[primitive?.indices];
+  if (!position || !indices || position.min?.length !== 3 || position.max?.length !== 3) throw new Error('mesh 0 primitive 0 has no POSITION accessor with min/max or no indices accessor');
+  return { position, indices };
+}
+const longerAccessor = (json) => { firstPrimitive(json).position.count += 1000; }; // 12 000 bytes past its buffer view
+function indexPastVertexCount(bin, json) {
+  const { position, indices } = firstPrimitive(json);
+  const view = json.bufferViews?.[indices.bufferView];
+  if (indices.componentType !== 5125 || !view) throw new Error('the indices accessor is not UNSIGNED_INT in a buffer view');
+  bin.writeUInt32LE(position.count, (view.byteOffset ?? 0) + (indices.byteOffset ?? 0)); // first index = one past the last vertex
+}
+const minBelowData = (json) => { firstPrimitive(json).position.min[0] -= 1; };
+const maxAboveData = (json) => { firstPrimitive(json).position.max[1] += 1; };
+function binChunkLengthPastEnd(bytes) {
+  const copy = Buffer.from(bytes);
+  const binHeader = 20 + copy.readUInt32LE(12);
+  if (copy.readUInt32LE(binHeader + 4) !== GlbBin) throw new Error('no BIN chunk after the JSON chunk');
+  copy.writeUInt32LE(copy.readUInt32LE(binHeader) + 4, binHeader); // 4 bytes past the file end, still 4-aligned
+  return copy;
+}
+
+const planted = [
+  { kind: 'accessor-out-of-range', source: 'openings.gltf', code: 'ACCESSOR_TOO_LONG', make: (b) => plantGltf(b, longerAccessor) },
+  { kind: 'accessor-out-of-range', source: 'openings.glb', code: 'ACCESSOR_TOO_LONG', make: (b) => plantGlb(b, longerAccessor) },
+  { kind: 'index-past-vertex-count', source: 'openings.gltf', code: 'ACCESSOR_INDEX_OOB', make: (b) => plantGltf(b, null, indexPastVertexCount) },
+  { kind: 'index-past-vertex-count', source: 'openings.glb', code: 'ACCESSOR_INDEX_OOB', make: (b) => plantGlb(b, null, indexPastVertexCount) },
+  { kind: 'position-min-below-data', source: 'diagonal-window.gltf', code: 'ACCESSOR_MIN_MISMATCH', make: (b) => plantGltf(b, minBelowData) },
+  { kind: 'position-min-below-data', source: 'diagonal-window.glb', code: 'ACCESSOR_MIN_MISMATCH', make: (b) => plantGlb(b, minBelowData) },
+  { kind: 'position-max-above-data', source: 'transom-door.gltf', code: 'ACCESSOR_MAX_MISMATCH', make: (b) => plantGltf(b, maxAboveData) },
+  { kind: 'position-max-above-data', source: 'transom-door.glb', code: 'ACCESSOR_MAX_MISMATCH', make: (b) => plantGlb(b, maxAboveData) },
+  { kind: 'bin-chunk-length-past-end', source: 'openings.glb', code: 'GLB_CHUNK_TOO_BIG', make: binChunkLengthPastEnd },
+];
+const plantedLines = [];
+for (const p of planted) {
+  const name = `planted-${p.kind}-${p.source}`;
+  if (!exported[p.source]) { fail('gltf-validator-planted', `${name}: ${p.source} was not exported, so nothing was planted`); continue; }
   let bytes;
-  try { bytes = plant(exported[source]); } catch (error) { fail('gltf-validator-planted', `${name}: could not plant: ${error.message}`); continue; }
-  const { report, bySeverity } = await validate(bytes, name);
+  try { bytes = p.make(exported[p.source]); } catch (error) { fail('gltf-validator-planted', `${name}: could not plant: ${error.message}`); continue; }
+  if (bytes.equals(exported[p.source])) { fail('gltf-validator-planted', `${name}: the planted copy equals ${p.source}`); continue; }
+  const { report, bySeverity, counts } = await validate(bytes, name);
   const errors = bySeverity(0);
-  const caught = errors.filter((m) => m.code === PlantedCode);
+  const codes = [...new Set(errors.map((m) => m.code))];
+  const caught = errors.filter((m) => m.code === p.code);
   if (report.issues.numErrors > 0 && caught.length > 0) {
-    pass(`${name}: caught as ${PlantedCode} (${caught.map(describe).join('; ')})`);
-    annotate('notice', 'gltf-validator-planted', `${name}: caught, ${report.issues.numErrors} errors: ${[...new Set(errors.map((m) => m.code))].join(', ')}`);
+    pass(`${name}: caught as ${p.code} (${caught.slice(0, 3).map(describe).join('; ')})`);
+    plantedLines.push(`${name}: caught as ${p.code}; ${counts}; error codes: ${codes.join(', ')}`);
   } else {
-    fail('gltf-validator-planted', `${name}: NOT caught as ${PlantedCode}; ${report.issues.numErrors} errors: ${errors.map(describe).join('; ').slice(0, 800)}`);
+    fail('gltf-validator-planted', `${name}: NOT caught as ${p.code}; ${counts}; error codes: ${codes.join(', ') || 'none'}: ${errors.map(describe).join('; ').slice(0, 800)}`);
   }
 }
+annotate('notice', 'gltf-validator-planted', `${plantedLines.length} of ${planted.length} planted broken files caught:\n` + plantedLines.join('\n'));
+// Each kind of break has its own expected code.
+const kindsByCode = new Map();
+for (const p of planted) kindsByCode.set(p.code, new Set([...(kindsByCode.get(p.code) ?? []), p.kind]));
+for (const [code, kinds] of kindsByCode) if (kinds.size !== 1) fail('gltf-validator-planted', `code ${code} is expected for ${[...kinds].join(' and ')}; each planted break needs its own code`);
 
 console.log(`gltf-validator: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failures), outputs in ${out}`);
 process.exit(failures === 0 ? 0 : 1);
