@@ -432,7 +432,7 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
 
     public Point2 ApplyVector(Point2 v) => new(A * v.X + C * v.Y, B * v.X + D * v.Y);
 
-    // P6-110: the sign is exact for any finite entries (DeterminantSign compares A D with B C exactly), so it is never
+    // P6-110: the sign is exact for any finite entries (it is that of ExactDifference below), so it is never
     // NaN (no inf - inf under a rotated insert scaled 1e200) and never lost when the entries span a wide range
     // ((1e300, 0, 0, -1e-300) is -1) or both products overflow or underflow. P6-111: the value is the exact A D - B C
     // (each product an exact 106-bit integer times a power of two) rounded once to the nearest double, ties to even:
@@ -441,21 +441,14 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
     // a signed infinity; a nonzero value of at most half of double.Epsilon (ties included), which rounds to zero, is
     // the signed tiny step plus or minus double.Epsilon, so its sign is never lost. P6-112: an exactly zero determinant
     // is +0, also where A * D - B * C gives -0 ((-1, 0, 0, 0): -0 - 0): an exact zero has no sign, and IsMirrored reads
-    // it as not mirrored. Each product is split once (Magnitude(A, D) and Magnitude(B, C) below), and the sign is that
-    // of the exact difference, the same sign DeterminantSign gives IsMirrored. Scope: no product code reads it
-    // (IsMirrored reads DeterminantSign directly); it states the determinant for tests and diagnostics.
+    // it as not mirrored. P6-113: IsMirrored reads the sign of the same ExactDifference. Scope: no product code reads
+    // the determinant; it states the value for tests and diagnostics.
     public double Determinant
     {
         get
         {
-            if (!(double.IsFinite(A) && double.IsFinite(B) && double.IsFinite(C) && double.IsFinite(D))) return A * D - B * C;
-            (UInt128 Mantissa, int Exponent)? ad = A != 0 && D != 0 ? Magnitude(A, D) : null;
-            (UInt128 Mantissa, int Exponent)? bc = B != 0 && C != 0 ? Magnitude(B, C) : null;
-            if (ad is null && bc is null) return 0.0;
-            var exponent = Math.Min(ad?.Exponent ?? int.MaxValue, bc?.Exponent ?? int.MaxValue);
-            var exact = System.Numerics.BigInteger.Zero;
-            if (ad is { } p) exact += Math.Sign(A) * Math.Sign(D) * ((System.Numerics.BigInteger)p.Mantissa << (p.Exponent - exponent));
-            if (bc is { } q) exact -= Math.Sign(B) * Math.Sign(C) * ((System.Numerics.BigInteger)q.Mantissa << (q.Exponent - exponent));
+            if (!HasFiniteLinearPart) return A * D - B * C;
+            var (exact, exponent) = ExactDifference();
             if (exact.IsZero) return 0.0;
             var value = Round(System.Numerics.BigInteger.Abs(exact), exponent);
             return exact.Sign * (value == 0 ? double.Epsilon : value);
@@ -480,26 +473,22 @@ internal readonly record struct Affine(double A, double B, double C, double D, d
 
     // A mirror: a negative determinant, read with its exact sign, so a mirrored insert scaled 1e-200 (whose determinant
     // underflows) or (1e300, -1e-300) (whose entries span a wide range) is still mirrored.
-    public bool IsMirrored => double.IsFinite(A) && double.IsFinite(B) && double.IsFinite(C) && double.IsFinite(D) ? DeterminantSign() < 0 : A * D - B * C < 0;
+    public bool IsMirrored => HasFiniteLinearPart ? ExactDifference().Value.Sign < 0 : A * D - B * C < 0;
 
-    // The exact sign of A D - B C for finite entries: each entry is split exactly into a 53-bit integer mantissa (its
-    // value scaled into [1, 2)) and a power of two, so each product's magnitude is a 106-bit integer in [2^104, 2^106)
-    // times a power of two, compared exactly.
-    private int DeterminantSign()
+    private bool HasFiniteLinearPart => double.IsFinite(A) && double.IsFinite(B) && double.IsFinite(C) && double.IsFinite(D);
+
+    // A D - B C for finite entries, exactly, as Value 2^Exponent: each entry is split into a 53-bit integer mantissa and a
+    // power of two, so each product is a 106-bit integer times a power of two, aligned to the smaller exponent.
+    private (System.Numerics.BigInteger Value, int Exponent) ExactDifference()
     {
-        int ad = Math.Sign(A) * Math.Sign(D), bc = Math.Sign(B) * Math.Sign(C);
-        if (bc == 0) return ad;
-        if (ad == 0) return -bc;
-        if (ad != bc) return ad;
-        var (adMantissa, adExponent) = Magnitude(A, D);
-        var (bcMantissa, bcExponent) = Magnitude(B, C);
-        int compare;
-        if (adExponent - bcExponent >= 2) compare = 1;
-        else if (bcExponent - adExponent >= 2) compare = -1;
-        else if (adExponent > bcExponent) compare = (adMantissa << 1).CompareTo(bcMantissa);
-        else if (bcExponent > adExponent) compare = adMantissa.CompareTo(bcMantissa << 1);
-        else compare = adMantissa.CompareTo(bcMantissa);
-        return ad * compare;
+        (UInt128 Mantissa, int Exponent)? ad = A != 0 && D != 0 ? Magnitude(A, D) : null;
+        (UInt128 Mantissa, int Exponent)? bc = B != 0 && C != 0 ? Magnitude(B, C) : null;
+        var exact = System.Numerics.BigInteger.Zero;
+        if (ad is null && bc is null) return (exact, 0);
+        var exponent = Math.Min(ad?.Exponent ?? int.MaxValue, bc?.Exponent ?? int.MaxValue);
+        if (ad is { } p) exact += Math.Sign(A) * Math.Sign(D) * ((System.Numerics.BigInteger)p.Mantissa << (p.Exponent - exponent));
+        if (bc is { } q) exact -= Math.Sign(B) * Math.Sign(C) * ((System.Numerics.BigInteger)q.Mantissa << (q.Exponent - exponent));
+        return (exact, exponent);
     }
 
     private static (UInt128 Mantissa, int Exponent) Magnitude(double x, double y)
