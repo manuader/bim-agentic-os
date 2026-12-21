@@ -1,11 +1,11 @@
 """IDS unit follow-ups 5 (P10-138), on models authored with IfcOpenShell and on stand-ins.
 
 An IfcConversionBasedUnitWithOffset whose ConversionOffset is zero is the same unit as a plain IfcConversionBasedUnit: it is
-converted by its factor (a foot of zero offset, a temperature difference in degrees Fahrenheit of zero offset), while any
-other offset is still refused. An absolute temperature in such a unit over the kelvin counts from absolute zero (degrees
-Rankine) and is converted by its factor too (P10-139, see test_ids_unit_followups6). The
-expected literals of values in degrees Fahrenheit are the stored value times the factor read back from the file, as the
-checker computes them, not 5/9 computed here."""
+converted by its factor (a foot of zero offset, a temperature difference in 5/9 K of zero offset), while any other offset is
+still refused. An absolute temperature in such a unit over the kelvin counts from absolute zero (degrees Rankine) and is
+converted by its factor too (P10-139, see test_ids_unit_followups6): the offset, not the unit's name, decides how it is read,
+so the 5/9 K of zero offset here is named DEGREE RANKINE, what it is (P10-140). The expected literals of values in 5/9 K are
+the stored value times the factor read back from the file, as the checker computes them, not 5/9 computed here."""
 import unittest
 
 import test_ids_base_units as base_units
@@ -21,9 +21,13 @@ FACTOR = followups4.FACTOR
 SCHEMAS_WITH_OFFSET = ('IFC4', 'IFC4X3')  # IFC2X3 has no IfcConversionBasedUnitWithOffset
 
 
-def fahrenheit_zero_offset(a):
-    """5/9 K written as a unit with an offset of zero."""
-    return conversions.conversion(a, TEMPERATURE_UNIT, 'DEGREE FAHRENHEIT', FACTOR, a.unit(TEMPERATURE_UNIT, 'KELVIN'),
+RANKINE = 'DEGREE RANKINE'
+
+
+def rankine_zero_offset(a):
+    """5/9 K written as a unit with an offset of zero: degrees Rankine, which count from absolute zero (P10-140: it was named
+    DEGREE FAHRENHEIT, whose zero is not absolute zero; the checker reads the offset, never the name)."""
+    return conversions.conversion(a, TEMPERATURE_UNIT, RANKINE, FACTOR, a.unit(TEMPERATURE_UNIT, 'KELVIN'),
                                   dimensions=(0, 0, 0, 0, 1, 0, 0), measure=TEMPERATURE, entity='IfcConversionBasedUnitWithOffset',
                                   ConversionOffset=0.0)
 
@@ -42,7 +46,7 @@ class ZeroOffsets(conversions.Case):
         for schema in SCHEMAS_WITH_OFFSET:
             def fill(a):
                 scope.plain_si(a)
-                base_units.replace(a, TEMPERATURE_UNIT, fahrenheit_zero_offset(a))
+                base_units.replace(a, TEMPERATURE_UNIT, rankine_zero_offset(a))
                 a.file.create_entity(LOAD, Name='load', DeltaTConstant=20.0)
                 a.wall('w', a.props(a.single('IfcLengthMeasure', 3.0, foot_zero_offset(a), 'length'),
                                     a.single(TEMPERATURE, 68.0, None, 'temperature')))
@@ -50,12 +54,12 @@ class ZeroOffsets(conversions.Case):
             with self.subTest(schema=schema, value='length'):
                 self.assertCompared(model, 'length', '0.9144', '3')
             with self.subTest(schema=schema, value='DeltaTConstant'):
-                literal = repr(20.0 * scope.read_back_factor(model))
+                literal = repr(20.0 * scope.read_back_factor(model, RANKINE))
                 self.assertValue(model, LOAD.upper(), 'load', 'DeltaTConstant', literal)
                 self.assertValue(model, LOAD.upper(), 'load', 'DeltaTConstant', '20', found=False)
             with self.subTest(schema=schema, value='temperature'):
                 for wrong in ('68', '293.15'):
-                    self.assertCompared(model, 'temperature', repr(68.0 * scope.read_back_factor(model)), wrong)
+                    self.assertCompared(model, 'temperature', repr(68.0 * scope.read_back_factor(model, RANKINE)), wrong)
 
 
 class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
@@ -72,7 +76,7 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
     def test_an_offset_of_zero_is_converted_by_the_factor(self):
         self.assertEqual(0.3048, self.ids._si_factor(self.foot(0.0), 'LENGTHUNIT', 'METRE', 1, 'x'))
         self.assertEqual(0.3048, self.ids._si_factor(self.foot(0), 'LENGTHUNIT', 'METRE', 1, 'x'))
-        units = self.units(self.fahrenheit(entity='IfcConversionBasedUnitWithOffset', ConversionOffset=0.0))
+        units = self.units(self.fahrenheit(entity='IfcConversionBasedUnitWithOffset', name=RANKINE, ConversionOffset=0.0))
         for name in self.ids._DELTA_T + self.ids._DELTA_T_IFC2X3:
             with self.subTest(attribute=name):
                 self.assertEqual(20.0 * FACTOR, self.delta(units, 20.0, name=name))
