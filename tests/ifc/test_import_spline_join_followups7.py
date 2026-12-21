@@ -1,0 +1,117 @@
+"""P8-29: an outline that runs back along its spline over a flattened vertex is not taken as crossing it.
+
+- Where an end of a segment lies inside another (a candidate meeting), whether the polyline crosses there was read from
+  its vertices before and after that point, past those on the line of the other, however far: past the corners of
+  the other, where it had already turned away. A quadratic spline straight along h 0 from (0, 0) to (10, 0), then
+  bending up to (12, 2), is flattened with a vertex at (8, 0); its outline comes down to (12, -1) and (9, -1), back up
+  onto the spline at s 9, along it to s 2 through 2, 3 or 100 vertices and down and back to its start. The vertex
+  (8, 0) of the spline lies inside the run; walked along the spline past the run, it went on to (0, 0) and then down
+  on one side and up the bend on the other, so the outline was refused (`crosses another segment near (8, 0)`)
+  though it only touches its spline. The sides are now read where the two polylines separate at both ends of the
+  stretch they share: at s 9 and at s 2 the run leaves the spline downwards both times, so it touches; bounded.
+- The same run leaving the spline upwards at s 2 (to (2, 1), (0, 1)) goes through it: still refused.
+- The work of those walks stays charged: through 400 vertices the run is refused (`too many parts`).
+
+Fixtures are authored with IfcOpenShell (IFC4, in m and mm) and checked against their curves evaluated here (de Boor),
+not the geometry kernel, which makes no solid of an outline with a spline segment (P8-19). No file from a real authoring
+tool is used. Each outline is placed at s 2, h 1.
+"""
+import unittest
+
+from spline_join_checks import refused
+from test_import_arched_openings import composite
+from test_import_spline_arches import spline
+from test_import_spline_joins import crossings
+from test_import_spline_trims import SplineTrims, between, expanded, homogeneous
+from test_import_thirdparty import Annotated
+
+# Straight along h 0 to (10, 0) at t 2 (control points (4, 0), (8, 0), (12, 0) in a row), then bending up to (12, 2).
+BENDS = ([(0, 0), (4, 0), (8, 0), (12, 0), (12, 2)], 2, [3, 1, 1, 3], [0, 1, 2, 3], None)
+VERTEX = (8.0, 0.0)  # a vertex of the flattened spline (t 1.5), inside the run
+FROM, TO = 9, 2  # the outline comes back along the spline from (FROM, 0) to (TO, 0)
+COUNTS, LONG = (2, 3, 100), 400
+
+
+def along(count, leaving=-1):
+    """The outline after the spline: down, back up onto it at s FROM, along it through `count` vertices to s TO, then
+    off it to h `leaving` (below it, as it came, or above it: through it) and back to its start."""
+    run = [(FROM - (FROM - TO) * i / (count - 1), 0.0) for i in range(count)]
+    return [(12, 2), (12, -1), (FROM, -1)] + run + [(TO, leaving), (0, leaving), (0, 0)]
+
+
+class SplineJoinFollowUps7(Annotated):
+    maxDiff = None
+    setUpClass = SplineTrims.__dict__['setUpClass']
+    setUp, model, read, bare, beside, details, window = SplineTrims.setUp, SplineTrims.model, SplineTrims.read, SplineTrims.bare, SplineTrims.beside, SplineTrims.details, SplineTrims.window
+    assertOutcomes, assertBounded = SplineTrims.assertOutcomes, SplineTrims.assertBounded
+    refused = refused
+
+    @staticmethod
+    def along_outline(count, leaving=-1):
+        return lambda m: composite(m, spline(m, *BENDS), m.polyline(along(count, leaving), closed=False))
+
+    def flattened(self):
+        return self.ifc._spline_part((BENDS[1], expanded(BENDS), homogeneous(BENDS)), 0, 3)
+
+    def crossings_of(self, count, leaving=-1):
+        """What `_crossings` makes of the outline given its plan points directly, and the parts it spent."""
+        total = [0]
+
+        def spend(parts=1):
+            total[0] += parts
+
+        chain = [('spline', self.flattened()), ('line', [(x, y, 0.0) for x, y in along(count, leaving)])]
+        try:
+            self.ifc._crossings(chain, spend)
+        except self.ifc.Unmappable as error:
+            return error.detail, total[0]
+        return None, total[0]
+
+    def test_a_run_back_along_the_spline_over_a_flattened_vertex_is_bounded(self):
+        cases = {f'an outline back along its spline over its vertex through {count} vertices': (self.along_outline(count), BENDS, [(0, 3)], BENDS[0], along(count)) for count in COUNTS}
+        for scale in (1, 1000):
+            self.assertBounded('IFC4', scale, cases)
+
+    def test_a_run_back_along_the_spline_over_a_flattened_vertex_given_to_crossings_passes(self):
+        got = {count: self.crossings_of(count) for count in COUNTS}
+        self.assertEqual({count: None for count in COUNTS}, {count: detail for count, (detail, _) in got.items()}, got)
+
+    def test_the_run_leaving_the_spline_on_the_other_side_still_crosses_it(self):
+        self.refused({f'an outline through its spline at s {TO} after a run of {count} vertices': self.along_outline(count, 1) for count in COUNTS}, 'crosses another segment')
+        for count in COUNTS:
+            detail, _ = self.crossings_of(count, 1)
+            self.assertIn('crosses another segment', detail or 'passed', count)
+
+    def test_the_long_run_is_still_refused_for_its_work(self):
+        self.refused({f'an outline back along its spline over its vertex through {LONG} vertices': self.along_outline(LONG)}, 'too many parts')
+        spent = {count: self.crossings_of(count)[1] for count in (COUNTS[-1], LONG)}
+        self.assertGreater(spent[LONG], 8192, spent)
+        self.assertLess(spent[COUNTS[-1]], 2048, spent)
+
+    def test_the_fixtures_are_what_they_say(self):
+        ends = [start for start, _ in self.ifc._flatten(self.flattened(), 5e-4, lambda: None)]
+        self.assertIn(VERTEX, ends)
+        self.assertTrue(all(abs(y) < 1e-12 for _, y in between(BENDS, 0, 2)))
+        self.assertTrue(all(y > 0 for _, y in between(BENDS, 2, 3)[1:]))
+        for count in COUNTS + (LONG,):
+            for leaving in (-1, 1):
+                line = along(count, leaving)
+                run = line[3:3 + count]
+                self.assertEqual([(FROM, 0.0), (TO, 0.0)], [run[0], run[-1]])
+                self.assertEqual(count, len(set(run)))
+                self.assertTrue(all(y == 0.0 for _, y in run))
+                # The vertex of the spline is strictly inside a segment of the run, never on one of its vertices.
+                self.assertNotIn(VERTEX, run)
+                self.assertTrue(any(b[0] < VERTEX[0] < a[0] for a, b in zip(run, run[1:])))
+                # The run comes from below at s FROM and leaves below (touching) or above (through) at s TO.
+                self.assertEqual((FROM, -1), line[2])
+                self.assertEqual((TO, leaving), line[3 + count])
+                # Nothing crosses strictly: the crossing of the run leaving above is along the spline.
+                self.assertEqual([], crossings([between(BENDS, 0, 3), line]))
+
+
+del SplineTrims  # only its helpers are used here: its tests run in their own module
+
+
+if __name__ == '__main__':
+    unittest.main()
