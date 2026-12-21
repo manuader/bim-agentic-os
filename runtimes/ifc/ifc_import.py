@@ -85,9 +85,9 @@ CROSSING_TOLERANCE = 1e-4
 # join passes only where moving an end that far could make one (P8-22), never farther from it than this; the angle that
 # sets how near is read by walking to the neighbours of the join (P8-25); a closing join is read at the end of its last
 # piece when only its last vertex went onto the start, and is then excused around both ends of its gap with the
-# allowance read at that end (P8-26). That walk, like the walk past the vertices on the line of a meeting, is charged to the work budget of
-# the opening (P8-26, P8-27). A trim point is taken as on its spline up to about (1 + sqrt 2) TRIM_TOLERANCE of its size
-# off it, so a piece may start that far off.
+# allowance read at that end (P8-26). That walk, like the walk past the vertices on the line of a meeting, is charged to
+# the work budget of the opening (P8-26, P8-27). A trim point is taken as on its spline up to about (1 + sqrt 2)
+# TRIM_TOLERANCE of its size off it, so a piece may start that far off.
 END_TOLERANCE = 2.5e-3
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read

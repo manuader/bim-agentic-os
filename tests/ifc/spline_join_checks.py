@@ -1,8 +1,9 @@
 """Checks shared by the spline join tests (P8-24 to P8-28); not a test module (discovery reads only test_*.py).
 
 - `refused(self, cases, cause)`: a test method; each outline of `cases` (name -> outline), placed at s 2, h 1 beside a
-  wall in IFC4 in m and in mm, leaves its window OUTSIDE with its extent not known for `cause`. The test class needs
-  the `model`, `beside`, `read`, `details` and `assertOutcomes` of `SplineTrims`.
+  wall in IFC4 in m and in mm, leaves its window OUTSIDE with its extent not known for `cause`; every window that
+  does not is told with its outcome and full detail. The test class needs the `model`, `beside`, `read` and `details`
+  of `SplineTrims`.
 - `watching()`: (what was seen, a patch of math.atan2) that notes every direction taken towards a vertex on the one it is
   read from (atan2(0, 0)); the read is done within the patch and `seen` checked empty after it.
 - `ARCH`, `FAR`, `STUBS`: the outline of P8-26 whose first piece is a stub back onto its last end.
@@ -23,11 +24,14 @@ def refused(self, cases, cause):
         m = self.model('IFC4', scale)
         made = {name: self.beside(m, [across(m, m.polygon(outline(m)), 2, 1)]) for name, outline in cases.items()}
         report, outcome = self.read(m)
-        self.assertOutcomes(dict.fromkeys(made, OUTSIDE), {name: outcome(window) for name, window in made.items()})
+        details, wrong = self.details(report), []
         for name, window in made.items():
-            detail = self.details(report)[window.GlobalId]
+            got, detail = outcome(window), details.get(window.GlobalId, 'none')
             extent = detail.partition('its extent is not known')
-            self.assertTrue(extent[1] and cause in extent[2], (scale, name, detail))
+            if got != OUTSIDE or not (extent[1] and cause in extent[2]):
+                wrong.append(f'{name}: not refused for {cause!r}; outcome: {got}; detail: {detail}')
+        if wrong:
+            self.fail(f'IFC4, {scale} units to a metre:\n' + '\n'.join(wrong))
 
 
 def watching():
