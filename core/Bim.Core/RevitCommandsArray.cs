@@ -56,11 +56,12 @@ public static class RevitArrayRules
 
     // P9-32: value (below limit) printed below it the same way: a 1.19996 mm step is "1.19996", never "1.2", the 1.2 mm
     // minimum itself. Precondition, value and limit finite and value below limit; else ArgumentOutOfRangeException.
-    public static string Below(double value, double limit)
+    // P9-35: minPlaces, the decimals tried first (5 for an angle in degrees).
+    public static string Below(double value, double limit, int minPlaces = 3)
     {
         if (!double.IsFinite(limit)) throw new ArgumentOutOfRangeException(nameof(limit), limit, "the limit must be finite");
         if (!double.IsFinite(value) || !(value < limit)) throw new ArgumentOutOfRangeException(nameof(value), value, "Below prints a finite value below its limit");
-        return Places(value, text => text < limit);
+        return Places(value, text => text < limit, minPlaces);
     }
 
     // P9-29: the figure of one of steps equal parts of a total above limit, printed so that steps x the printed figure
@@ -77,12 +78,26 @@ public static class RevitArrayRules
         return Places(figure, text => text * steps > limit);
     }
 
-    static string Places(double value, Func<double, bool> enough)
+    // P9-35: the length of (x, y, z). Where the squares overflow or underflow it is scaled by its largest component, so it
+    // is 0 only for a zero vector and not finite only when a component or the length itself is not.
+    public static double Norm(double x, double y, double z = 0)
     {
-        for (var places = 3; places <= 15; places++)
+        var plain = Math.Sqrt(x * x + y * y + z * z);
+        if (double.IsFinite(plain) && plain >= 1e-100) return plain;
+        var largest = Math.Max(Math.Abs(x), Math.Max(Math.Abs(y), Math.Abs(z)));
+        if (largest == 0 || !double.IsFinite(largest)) return largest;
+        x /= largest; y /= largest; z /= largest;
+        return largest * Math.Sqrt(x * x + y * y + z * z);
+    }
+
+    // P9-35: a value other than zero is never printed as zero, and one past the 15 digits goes straight to round-trip text.
+    static string Places(double value, Func<double, bool> enough, int minPlaces = 3)
+    {
+        for (var places = minPlaces; places <= 15 && Math.Abs(value) < 1e15; places++)
         {
             var text = value.ToString("0." + new string('#', places), CultureInfo.InvariantCulture);
-            if (enough(double.Parse(text, CultureInfo.InvariantCulture))) return text;
+            var printed = double.Parse(text, CultureInfo.InvariantCulture);
+            if (enough(printed) && (printed != 0 || value == 0)) return text;
         }
         return value.ToString("R", CultureInfo.InvariantCulture);
     }
@@ -94,8 +109,8 @@ public static class RevitArrayCodes
 {
     // No location point, curve or sketch profile to copy and read back (a radial array also needs more than a box), a
     // hosted or face-hosted element without its host among the targets in a radial or grouped array (or with it in a
-    // grouped one), a radial reach past 1 km (the farthest point of an arc included), a turn the readback could not tell
-    // from no turn, or Revit refused to array it.
+    // grouped one), a radial reach past 1 km (the farthest point of an arc included) or not finite, a turn the
+    // readback could not tell from no turn, or Revit refused to array it.
     public const string ElementNotArrayable = "element_not_arrayable";
     // More new elements than RevitArrayRules.MaxNewElements (the copies and the doors, windows and openings Revit copies
     // with their walls; the member groups and the array element are not counted): counted before the write from the
@@ -161,7 +176,7 @@ public static partial class RevitCommandCatalogue
             components[i] = Number(element[i]);
             RevitUnits.Millimetres(components[i], field + "[" + i.ToString(CultureInfo.InvariantCulture) + "]", allowNegative: true, allowZero: true);
         }
-        var magnitude = Math.Sqrt(components[0] * components[0] + components[1] * components[1] + components[2] * components[2]);
+        var magnitude = RevitArrayRules.Norm(components[0], components[1], components[2]);
         if (magnitude == 0) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "zero vector: every member would sit on the originals");
         if (!(magnitude >= RevitArrayRules.MinStepMm)) throw new RevitCommandException(RevitCommandCodes.LengthInvalid, field, "step shorter than 1.2 mm (" + RevitArrayRules.Below(magnitude, RevitArrayRules.MinStepMm) + " mm)");
         var extent = magnitude * (count - 1);
@@ -176,7 +191,7 @@ public static partial class RevitCommandCatalogue
         var degrees = Number(radial.GetProperty("angle_deg"));
         var angle = RevitUnits.Degrees(degrees, field);
         if (degrees == 0) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "zero angle: every member would sit on the originals");
-        if (Math.Abs(degrees) < RevitArrayRules.MinAngleDeg) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "angle under 0.01 degrees (" + degrees.ToString("0.#####", CultureInfo.InvariantCulture) + ")");
+        if (Math.Abs(degrees) < RevitArrayRules.MinAngleDeg) throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "angle under 0.01 degrees (" + (degrees < 0 ? "-" : "") + RevitArrayRules.Below(Math.Abs(degrees), RevitArrayRules.MinAngleDeg, 5) + ")");
         var sweep = Math.Abs(degrees) * (count - 1);
         if (sweep >= RevitArrayRules.MaxSweepDeg)
             throw new RevitCommandException(RevitCommandCodes.AngleInvalid, field, "a full turn or more: (count - 1) x angle_deg is " + sweep.ToString("0.###", CultureInfo.InvariantCulture) + " degrees, so a member would sit on or past the originals; keep it under 360 (for n members evenly round a circle use 360 / n)");
