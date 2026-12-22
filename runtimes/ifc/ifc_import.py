@@ -85,9 +85,9 @@ CROSSING_TOLERANCE = 1e-4
 # join passes only where moving an end that far could make one (P8-22), never farther from it than this; the angle that
 # sets how near is read by walking to the neighbours of the join (P8-25); a closing join is read at the end of its last
 # piece when only its last vertex went onto the start, and is then excused around both ends of its gap with the
-# allowance read at that end (P8-26). That walk, like the walk past the vertices on the line of a meeting, is charged to
-# the work budget of the opening (P8-26, P8-27). A trim point is taken as on its spline up to about (1 + sqrt 2)
-# TRIM_TOLERANCE of its size off it, so a piece may start that far off.
+# allowance read at that end (P8-26). That walk, like reading the stretch two polylines share from a meeting, is
+# charged to the work budget of the opening (P8-26, P8-27, P8-29). A trim point is taken as on its spline up to about
+# (1 + sqrt 2) TRIM_TOLERANCE of its size off it, so a piece may start that far off.
 END_TOLERANCE = 2.5e-3
 # A trim point of a circle or an ellipse may lie this share of its radius (or semi-axes) off it, and a point and a
 # parameter given for the same end of a trimmed circle or ellipse may differ by this many radians; the arc is then read
@@ -1140,16 +1140,20 @@ def _crossings(chain, spend):
     of the box of its points and control points), the start of each moved onto the end before it; each spline is
     flattened within half of CROSSING_TOLERANCE of that size. A pair of segments, one at least from a spline, crosses
     when each has its ends on both sides of the other; where an end of one lies on the other (to 1e-9 of the size), the
-    polyline crosses there when its vertices before and after it, past those on the other's line, are on both sides of
-    it, or, at a vertex of both, when their directions out of it alternate around it. Ends that meet, touching, running
+    polyline crosses there when it leaves the other on both sides: by its vertices before and after that point, past
+    those on the other's line, when it only touches it there; where they run along each other (from a vertex of both
+    too), when the four directions in which they leave the whole stretch they share, turns back and corners included,
+    alternate round it (`beyond`, P8-29: not past the corners of the other, not cut at a turn back); at a vertex of
+    both sharing no stretch, when their directions out of it alternate around it. Ends that meet, touching, running
     along and anything near a join that is not exact (`allowance`) are not crossing. A join's allowance is read from the
     angle between its neighbours, found by walking past the vertices on it and the straight segments near it; a closing
     join is read at the end of its last piece when only its last vertex went onto the start (`_closing_join`), and is
     then excused around both ends of its gap with that allowance, at the start otherwise. So curves farther apart than
     CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are not
     checked against each other. Pairs are found through a tree of boxes over the segments in their order, every 16
-    boxes or pairs compared, vertices walked past to read the angle of a join (P8-26) and vertices walked past on the
-    line of a meeting (`beyond`, P8-27) charged as a part. Whatever SelfIntersect says: TRUE is refused before."""
+    boxes or pairs compared, vertices walked past to read the angle of a join (P8-26), vertices walked past to the side
+    of a touch (P8-27) and the parts and points of a shared stretch looked at (`beyond`, P8-29) charged as a part.
+    Whatever SelfIntersect says: TRUE is refused before."""
     if not any(kind == 'spline' for kind, _ in chain):
         return
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
@@ -1243,10 +1247,205 @@ def _crossings(chain, spend):
     def segment(line, j):
         return line[0][j], line[0][(j + 1) % len(line[0])]
 
-    def beyond(line, i, way, a, b):
-        """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none). Every
-        vertex walked past is charged like a pair of segments compared, so long runs of vertices on the line of many
-        candidate meetings cannot make the walks long (P8-27)."""
+    def direction(p, q):
+        return math.atan2(q[1] - p[1], q[0] - p[0])
+
+    def real(line, j):
+        """Segment j of `line` (counted on round a closed one), None past the ends of an open one."""
+        count = len(line[1])
+        return j % count if line[3] else j if 0 <= j < count else None
+
+    def fraction(a, b, y):
+        return ((y[0] - a[0]) * (b[0] - a[0]) + (y[1] - a[1]) * (b[1] - a[1])) / math.dist(a, b) ** 2
+
+    def overlap(line, j, other, m):
+        """The part of segment j of `line` that runs along segment m of `other` (longer than 1e-9 of the size), as
+        [(point, its fraction along j, along m)] at both its ends, or None."""
+        if line is other and j == m:
+            return None
+        p, q = segment(line, j)
+        c, d = segment(other, m)
+        if math.dist(p, q) <= eps or math.dist(c, d) <= eps or abs(side(p, q, c)) > eps or abs(side(p, q, d)) > eps:
+            return None
+        lo, hi = sorted((fraction(p, q, c), fraction(p, q, d)))
+        lo, hi = max(0.0, lo), min(1.0, hi)
+        if (hi - lo) * math.dist(p, q) <= eps:
+            return None
+        ends = [(p[0] + u * (q[0] - p[0]), p[1] + u * (q[1] - p[1])) for u in (lo, hi)]
+        return [(y, u, min(1.0, max(0.0, fraction(c, d, y)))) for y, u in zip(ends, (lo, hi))]
+
+    def leaving(line, v, y, way):
+        """The direction in which `line` leaves y at its vertex v, `way` along it (None: it ends there)."""
+        for _ in range(len(line[0])):
+            v = step(line, v, way)
+            if v is None:
+                return None
+            if not near(line[0][v], y):
+                return direction(y, line[0][v])
+        return None
+
+    judged = {}  # (line, segment, other, segment) of a part of a stretch already read -> whether they cross there
+
+    def beyond(line, i, other, ks):
+        """Whether `line` crosses `other` through the stretch they share at vertex i of `line`, on segments ks of
+        `other` (P8-29); None when they share none there. The stretch is every part of a segment of one that runs along
+        a segment of the other, found from there through the next segments of both where those parts meet at their ends
+        (so either may turn back or round a corner along it, P8-27 walked only the line of segment ks), and each leaves
+        it at its first and last part: the stretch is shrunk to a point and they cross when the four directions in which
+        they leave it alternate round it, read by walking round it. Not crossing when one of them ends in it, it goes
+        round a whole loop or folds onto itself (a polyline turning back along itself is not taken as crossing itself).
+        A direction out of it along a part of it or along another of those directions (it goes on along another stretch)
+        is read turned a hair either way; crossing, as doubtful, when the order depends on that, when the stretch closes
+        a loop or two of its parts leave a point the same way. Each stretch is read once, from the first meeting in it.
+        Every part tried, every step of the walk and every point of the stretch looked at for each part is charged like
+        a pair of segments compared (P8-27), so long runs along a spline are still refused for their work."""
+        pieces, tried, queue = {}, set(), []
+        known = [judged.get((id(line), real(line, ju), id(other), real(other, mu))) for ju in (i - 1, i) for mu in ks
+                 if real(line, ju) is not None and real(other, mu) is not None]
+        if any(verdict is not None for verdict in known):
+            return next(verdict for verdict in known if verdict is not None)
+
+        def visit(ju, mu, frm=None):
+            j, m = real(line, ju), real(other, mu)
+            if j is None or m is None or (j, m) in tried:
+                return
+            ends = overlap(line, j, other, m)
+            charge()
+            if ends is None:
+                tried.add((j, m))
+                return
+            if frm is not None:  # joined to the part it was found from where they meet at the vertex between
+                joined = [y for y, _, _ in ends if any(near(y, z) for z, _, _ in pieces[frm][1])]
+                vertex_l = None if ju == frm[0] else line[0][(max(ju, frm[0])) % len(line[0])]
+                vertex_o = None if mu == frm[1] else other[0][(max(mu, frm[1])) % len(other[0])]
+                if not any((vertex_l is None or near(y, vertex_l)) and (vertex_o is None or near(y, vertex_o))
+                           for y in joined):
+                    return
+            tried.add((j, m))
+            pieces[(ju, mu)] = (ju, mu), ends
+            queue.append((ju, mu))
+
+        for ju in (i - 1, i):
+            for mu in ks:
+                if real(line, ju) is not None and real(other, mu) is not None:
+                    ends = overlap(line, real(line, ju), other, real(other, mu))
+                    if ends and any(near(y, line[0][i]) for y, _, _ in ends):
+                        visit(ju, mu)
+        if not pieces:
+            return None
+        while queue:
+            ju, mu = queue.pop()
+            for dj in (-1, 0, 1):
+                for dm in (-1, 0, 1):
+                    if dj or dm:
+                        visit(ju + dj, mu + dm, (ju, mu))
+        verdict = read(line, other, pieces)
+        for ju, mu in pieces:
+            judged[(id(line), real(line, ju), id(other), real(other, mu))] = verdict
+            judged[(id(other), real(other, mu), id(line), real(line, ju))] = verdict
+        return verdict
+
+    def read(line, other, pieces):
+        """Whether `line` and `other` cross through the stretch made of `pieces` ((segment of `line`, of `other`),
+        counted on round closed ones -> [(point, fraction along the first, along the second)] at both ends)."""
+        ends = [(y, ju + u, mu + w, ju, mu, u, w) for (ju, mu), found in pieces.values() for y, u, w in found]
+        count = len(line[1])
+        if line is other and any(min((s - t) % count, -(s - t) % count) <= 1e-9 for _, s, t, *_ in ends):
+            return False  # a polyline turning back along itself: it folds, it does not cross itself
+        rays = []
+        for which, polyline, at, piece, frac in (('line', line, 1, 3, 5), ('other', other, 2, 4, 6)):
+            lowest, highest = min(ends, key=lambda e: e[at]), max(ends, key=lambda e: e[at])
+            if polyline[3] and highest[at] - lowest[at] >= len(polyline[1]) - 1e-9:
+                return False  # a whole loop is shared
+            for end, way in ((lowest, -1), (highest, 1)):
+                y, v = end[0], end[piece] + (0 if way == -1 else 1)
+                v %= len(polyline[0])
+                out = leaving(polyline, v, y, way) if near(y, polyline[0][v]) else direction(y, polyline[0][v])
+                if out is None:
+                    return False  # it ends in the stretch
+                rays.append((y, out, which))
+        nodes, cells = [], {}
+
+        def node(y):
+            """The number of the point of the stretch within 1e-9 of the size of y, found among those in the cells
+            of a grid next to it."""
+            cell = (math.floor(y[0] / (2 * eps)), math.floor(y[1] / (2 * eps)))
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    for number in cells.get((cell[0] + dx, cell[1] + dy), ()):
+                        if near(y, nodes[number]):
+                            return number
+            nodes.append(y)
+            cells.setdefault(cell, []).append(len(nodes) - 1)
+            return len(nodes) - 1
+
+        for y, *_ in ends:
+            node(y)
+        edges = set()
+        for _, found in pieces.values():
+            y, z = found[0][0], found[1][0]
+            on = sorted((math.dist(y, w), n) for n, w in enumerate(nodes) if _off(w, y, z) <= eps)
+            edges |= {tuple(sorted((a, b))) for (_, a), (_, b) in zip(on, on[1:]) if a != b}
+            charge(len(nodes))  # every point of the stretch looked at for each part
+        if len(edges) != len(nodes) - 1:
+            return True  # the stretch closes a loop: doubtful
+        joins = [[] for _ in nodes]
+        for a, b in edges:
+            joins[a].append((direction(nodes[a], nodes[b]), b))
+            joins[b].append((direction(nodes[b], nodes[a]), a))
+        for items in joins:
+            items.sort(key=lambda item: item[0])
+            if any(abs(t - u) <= 1e-9 for (t, _), (u, _) in zip(items, items[1:] + [(items[0][0] + math.tau, 0)])):
+                return True  # two parts of the stretch out of one point the same way: doubtful
+        rays = [(node(y), out, which) for y, out, which in rays]
+
+        def same(t, u):
+            return abs((t - u + math.pi) % math.tau - math.pi) <= 1e-9
+
+        # A direction out of the stretch along a part of it or along another goes on along it (it shares that part
+        # with another stretch): it is read on either side of it, and the order must not depend on which.
+        tied = [number for number, (at, out, _) in enumerate(rays)
+                if any(same(out, t) for t, _ in joins[at])
+                or any(another != number and at == there and same(out, u)
+                       for another, (there, u, _) in enumerate(rays))]
+        results = set()
+        for turned in itertools.product((-1e-6, 1e-6), repeat=len(tied)):
+            moved = list(rays)
+            for number, by in zip(tied, turned):
+                at, out, which = rays[number]
+                moved[number] = (at, out + by, which)
+            results.add(alternate(joins, moved))
+            if len(results) > 1:
+                return True  # it depends on that side: doubtful
+        return results.pop()
+
+    def alternate(joins, rays):
+        """Whether the four directions out of the stretch (`rays`: where, which way, whose) alternate round it: read
+        walking round it, the parts of the stretch out of each point (`joins`) and those directions in turn."""
+        around = [list(items) for items in joins]
+        for at, out, which in rays:
+            around[at].append((out, which))
+        for items in around:
+            items.sort(key=lambda item: item[0])
+        here = rays[0][0]
+        index = around[here].index((rays[0][1], rays[0][2]))
+        seen = []
+        for _ in range(4 * sum(len(items) for items in around) + 8):
+            index = (index + 1) % len(around[here])
+            charge()
+            _, to = around[here][index]
+            if isinstance(to, str):
+                seen.append(to)
+                if len(seen) == 4:
+                    break
+                continue
+            back = next(n for n, (t, w) in enumerate(around[to]) if w == here)
+            here, index = to, back
+        return len(seen) == 4 and seen[0] != seen[1] != seen[2] != seen[3]
+
+    def touching(line, i, way, a, b):
+        """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none), each
+        vertex walked past charged (P8-27)."""
         for _ in range(len(line[0])):
             i = step(line, i, way)
             if i is None:
@@ -1266,15 +1465,25 @@ def _crossings(chain, spend):
         """Whether `line` crosses `other` at its vertex i, which lies on segment k of `other`."""
         a, b = segment(other, k)
         x = line[0][i]
-        if near(x, a) or near(x, b):  # a vertex of both: their directions out of it must alternate
-            mine, theirs = turns(line, i), turns(other, k if near(x, a) else (k + 1) % len(other[0]))
+        if near(x, a) or near(x, b):  # a vertex of both
+            v = k if near(x, a) else k + 1
+            shared = beyond(line, i, other, [v - 1, v])
+            if shared is not None:
+                return shared
+            # no stretch shared there: their directions out of it must alternate
+            mine, theirs = turns(line, i), turns(other, v % len(other[0]))
             if mine is None or theirs is None:
                 return False
             around = sorted([(t, 0) for t in mine] + [(t, 1) for t in theirs])
             if any(abs(t - u) <= 1e-12 for (t, _), (u, _) in zip(around, around[1:] + [(around[0][0] + math.tau, 0)])):
                 return False
             return [w for _, w in around] in ([0, 1, 0, 1], [1, 0, 1, 0])
-        return beyond(line, i, -1, a, b) * beyond(line, i, 1, a, b) < 0
+        shared = beyond(line, i, other, [k])
+        if shared is not None:
+            return shared
+        # it only touches `other` at x: its vertices before and after it, past any on the line of segment k, are on
+        # both sides of it
+        return touching(line, i, -1, a, b) * touching(line, i, 1, a, b) < 0
 
     def meeting(number, other):
         """Where segments `number` and `other` cross, or None."""
