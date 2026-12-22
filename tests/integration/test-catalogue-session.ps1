@@ -861,6 +861,20 @@ foreach ($case in @(
 $p918None = (Invoke-FakeSequence @{ NoDetailTypes = $true } -All).Result
 Assert ($p918None.overall.failed -eq 0 -and (@($p918None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'l-types,l-callout-section') "P9-18: a template without a Detail view type blocks two steps: $(Get-FailedSteps $p918None)"
 
+# P9-39: the slab edges of one reply that are not exactly as many as asked, each with its index and an index_note
+# member that is null (a found index needs no note); empty when they are. Used in process and through the real CLI.
+function Get-SlabEdgeNoteProblems($Response, [int]$Count) {
+    $edges = @(Get-CatalogueList (Get-CataloguePath $Response 'readback.slab_edge') 'edges')
+    $problems = [Collections.Generic.List[string]]::new()
+    if ($edges.Count -ne $Count) { $problems.Add("$($edges.Count) edges, expected $Count") }
+    foreach ($edge in $edges) {
+        $hasNote = if ($edge -is [Collections.IDictionary]) { $edge.Contains('index_note') } else { $null -ne $edge.PSObject.Properties['index_note'] }
+        if (!$hasNote) { $problems.Add('an edge without index_note') }
+        elseif ($null -ne (Get-CatalogueMember $edge 'index_note')) { $problems.Add("index_note '$(Get-CatalogueMember $edge 'index_note')' beside an index") }
+        if ($null -eq (Get-CatalogueMember $edge 'index')) { $problems.Add('an edge without its index') }
+    }
+    return , $problems.ToArray()
+}
 # --- P9-19: slab edges (bordes, after llamadas) along the top edges of a floor of their own ---
 $p919Outcomes = [ordered]@{ 'b-types' = 'ok'; 'b-floor' = 'ok'; 'b-edge-index' = 'ok'; 'b-edge-retry' = 'ok'; 'b-edge-lines' = 'ok'; 'b-edge-diagonal' = 'edge_not_floor_top_edge'; 'b-edge-wall' = 'edge_not_floor_top_edge'; 'b-type-floor' = 'type_not_slab_edge'; 'b-edge-twice' = 'args_invalid' }
 $p919Order = (@($full.steps | Where-Object { $_.group -eq 'bordes' } | ForEach-Object { $_.key }) -join ',')
@@ -881,6 +895,11 @@ foreach ($case in @(
     $p919Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
     $p919Failed = (@($p919Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
     Assert ($p919Failed -eq $case.Steps -and [string](Get-StepField $p919Off $case.First 'reason') -like $case.Reason) "P9-19 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p919Off)"
+}
+# P9-39: the in-process reply edges carry index_note, null beside each found index (b-edge-index 1 edge, b-edge-lines 2).
+foreach ($p939Case in @(@{ Key = 'b-edge-index'; Count = 1 }, @{ Key = 'b-edge-lines'; Count = 2 })) {
+    $p939Problems = @(Get-SlabEdgeNoteProblems (Get-StepField $full $p939Case.Key 'response') $p939Case.Count)
+    Assert ($p939Problems.Count -eq 0) "P9-39: the in-process $($p939Case.Key) reply edges carry index_note, null beside their index: $($p939Problems -join '; ')"
 }
 # No slab edge type in the template: the steps that need one are blocked, not failed; the floor type refusal still runs.
 $p919None = (Invoke-FakeSequence @{ NoSlabEdgeTypes = $true } -All).Result
@@ -1497,6 +1516,12 @@ try {
         else {
             Assert ((Test-SaveAsMembersFollowCopy $realRecord.Names) -and $null -eq $realRecord.SaveAsPath -and $null -eq $realRecord.SaveAsSha -and $null -ne $realRecord.CopyPath) "P1-18: off Windows the real-CLI run record keeps save_as_path and save_as_sha256 null: $($realRecord.Names -join ',') $($realRecord.SaveAsPath) $($realRecord.SaveAsSha)"
         }
+    }
+    # P9-39: through the real CLI and the fake add-in pipe, the slab edge reply edges carry index_note, null beside each
+    # found index (b-edge-index 1 edge, b-edge-lines 2): the member survives the CLI, not only the fake's source.
+    foreach ($p939Case in @(@{ Key = 'b-edge-index'; Count = 1 }, @{ Key = 'b-edge-lines'; Count = 2 })) {
+        $p939Problems = @(Get-SlabEdgeNoteProblems (Get-StepField $real $p939Case.Key 'response') $p939Case.Count)
+        Assert ((Get-StepField $real $p939Case.Key 'passed') -eq $true -and $p939Problems.Count -eq 0) "P9-39: through the real CLI the $($p939Case.Key) reply edges carry index_note, null beside their index: $($p939Problems -join '; ') $(Get-StepField $real $p939Case.Key 'reason')"
     }
     $received = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)
     $invalid = ($real.steps | Where-Object { $_.key -eq 'invalid-arc' }).operation_id

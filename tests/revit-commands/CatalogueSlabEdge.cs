@@ -19,6 +19,9 @@ static class CatalogueSlabEdgeChecks
     const string FixturePath = @"C:\Repo\.bim\native-runs\run-1\BIM-Agentic-Test.rvt";
     const string RealPath = @"C:\Projects\Real\Tower.rvt";
     const string Command = "slab_edge.create";
+    // P9-39: the fake executor's index_note for an edge of an element that is not a floor (only under its SlabEdgeUnchecked
+    // fault: the add-in refuses such an edge, so it has no note of its own).
+    const string FakeNonFloorNote = "the element is not a floor, so it has no sketch edges to number";
 
     static Action<bool, string, string> check = (_, _, _) => { };
     static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
@@ -627,6 +630,40 @@ static class CatalogueSlabEdgeChecks
         var adds = System.Text.RegularExpressions.Regex.Matches(block, @"\$read\.Add\(\[ordered\]@\{[^\n]*").Select(match => match.Value).ToArray();
         Check(adds.Length >= 3 && adds.All(add => add.Contains("index_note = ", StringComparison.Ordinal)) && adds.Any(add => add.Contains("index = $found; index_note = $null", StringComparison.Ordinal)),
             "the fake executor's slab edge reply carries index_note on every edge, null beside a found index (P9-37)", adds.Length + " edges: " + string.Join(" | ", adds.Select(add => add.Length > 120 ? add[..120] : add)));
+        // P9-39: the fake's notes are pinned. Its one-loop note is the add-in's own text for a line off a one-loop floor's
+        // boundary; its non-floor note (the add-in refuses a non-floor, so it has no note of its own) is FakeNonFloorNote.
+        var oneLoop = System.Text.RegularExpressions.Regex.Match(block, @"index = \$null; index_note = ""([^""$`]*)""");
+        var oneLoopBay = Bay();
+        var oneLoopCut = oneLoopBay with { TopEdges = oneLoopBay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000, 0, 1000, 0)).ToArray() };
+        var addInNote = CommandRulesSlabEdge.Pick(oneLoopCut, L(4000, 0, 1000, 0), "args.edges[0]").NoIndex;
+        Check(oneLoop.Success && addInNote is not null && oneLoop.Groups[1].Value == addInNote, "the fake executor's one-loop index_note is the add-in's own text for a line off a one-loop floor's boundary (P9-39)",
+            "fake: " + (oneLoop.Success ? oneLoop.Groups[1].Value : "not found") + " / add-in: " + addInNote);
+        var nonFloor = System.Text.RegularExpressions.Regex.Match(block, @"index_note = \$\(if \(\$null -eq \$index\) \{ '([^']*)' \} else \{ \$null \}\)");
+        var wallRefusal = Thrown(() => CommandRulesSlabEdge.Pick(new SlabEdgeFloorFacts(WallUid, "Wall (Walls)", Array.Empty<SlabEdgeSketchCurve>(), Array.Empty<SlabEdgeTopEdge>(), 0), I(0, WallUid), "args.edges[0]"));
+        Check(nonFloor.Success && nonFloor.Groups[1].Value == FakeNonFloorNote && (wallRefusal?.Detail ?? "").Contains("not a floor", StringComparison.Ordinal),
+            "the fake executor's non-floor index_note is FakeNonFloorNote, in the words of the add-in's non-floor refusal (P9-39)", "fake: " + (nonFloor.Success ? nonFloor.Groups[1].Value : "not found"));
+        // P9-39: the playbook names the reasons an index_note gives in plain sentences.
+        Check(paragraph.Contains("the edge belongs to a hole or a separate outline rather than the outer boundary", StringComparison.Ordinal) && !paragraph.Contains("a hole or separate outline off the outer boundary", StringComparison.Ordinal),
+            "the playbook's slab edge paragraph says an edge of a hole or separate outline is not on the outer boundary in a clean sentence (P9-39)", paragraph.Length + " chars");
+        // P9-39: Method() takes the declaration, never a call of the same text before it.
+        const string TwiceDeclared = "    static int Twice(int x)\n    {\n        return x * 2;\n    }\n";
+        foreach (var call in new[] { "var y = Twice(int x);", "return Twice(int x);", "Func<int> f = () => Twice(int x);", "Use(Twice(int x));", "y = a.Twice(int x);", "OnceTwice(int x) { }" })
+        {
+            var planted = "    static void Caller()\n    {\n        " + call + "\n    }\n" + TwiceDeclared;
+            Check(Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }", "planted: Method() skips '" + call + "' before the declaration (P9-39)", Method(planted, "Twice(int x)"));
+        }
+        Check(Method("    static void Caller() { var y = Twice(int x); }\n", "Twice(int x)") == "", "planted: Method() finds nothing when only a call has the signature's text (P9-39)");
+        foreach (var type in new[] { "List<int>", "int[]", "int?", "(int A, int B)", "public override string" })
+            Check(Method("    " + type + " Twice(int x) => default;\n", "Twice(int x)") == "Twice(int x) => default;", "planted: Method() takes a declaration whose return type ends '" + type + "' (P9-39)");
+        Check(!BoundBeforeEnds("    static void Caller() { Use(FloorSketch(Floor floor), curve.IsBound, curve.GetEndPoint(0)); }\n" + Sketch(Read) + Next),
+            "planted: a call of FloorSketch(Floor floor) that reads IsBound before a FloorSketch that never checks it fails the check (P9-39)");
+        // P9-39: a raw string literal (three or more quotes, may span lines) is emptied by CodeOnly, braces and all.
+        const string Raw = "    static string Raw()\n    {\n        var s = \"\"\"\n            { a brace in a raw string \"\" still in it\n            \"\"\";\n        var t = $\"\"\"\"{ also {{x}} raw }\"\"\"\";\n        return s + t;\n    }\n    private static int Other() { return 1; }\n";
+        var rawMember = Method(CodeOnly(Raw), "Raw()");
+        Check(rawMember.StartsWith("Raw()", StringComparison.Ordinal) && rawMember.EndsWith("return s + t;\n    }", StringComparison.Ordinal) && !rawMember.Contains("brace", StringComparison.Ordinal) && !rawMember.Contains("also", StringComparison.Ordinal) && !rawMember.Contains("Other", StringComparison.Ordinal),
+            "planted: CodeOnly empties raw string literals holding braces, so Method() ends the member at its own closing brace (P9-39)", rawMember);
+        Check(!BoundBeforeEnds(Sketch("        var note = \"\"\"\n            curve.IsBound\n            \"\"\";\n" + Read) + Next), "planted: a raw string naming curve.IsBound fails the check (P9-39)");
+        Check(CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");") == "var v = @\"\"; var w = Brace(\"\");", "planted: a verbatim string of one escaped quote is no raw string (P9-39)", CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");"));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
