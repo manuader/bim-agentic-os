@@ -672,9 +672,9 @@ static class CatalogueSlabEdgeChecks
         foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)", "int IFoo<T>.Twice(int x)", "int IFoo<T> . Twice(int x)", "int Outer.IFoo<List<T>, int[]>.Twice(int x)", "List<T> Outer<A>.IFoo<T>.Twice(int x)" })
         {
             var planted = "    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n";
-            var at = planted.IndexOf(qualified, StringComparison.Ordinal) + qualified.IndexOf("Twice(int x)", StringComparison.Ordinal);
-            Check(Rejection(planted, at, "Twice(int x)".Length) is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
-                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41, P9-43)", "rejected by " + (Rejection(planted, at, "Twice(int x)".Length) ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+            var twiceAt = planted.IndexOf(qualified, StringComparison.Ordinal) + qualified.IndexOf("Twice(int x)", StringComparison.Ordinal);
+            Check(Rejection(planted, twiceAt, "Twice(int x)".Length) is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41, P9-43)", "rejected by " + (Rejection(planted, twiceAt, "Twice(int x)".Length) ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         // P9-43: each qualified call is labelled with the rule that rejects it, and Rejection names that rule.
         foreach (var (call, rule) in new[] { ("x switch { a.Twice(int x) => 1 }", NoType), ("Use(a).Twice(int x) => 1", DottedWalk), ("y = IFoo.Twice(int x) => 1", NoType), ("a[0].Twice(int x) => 1", DottedWalk),
