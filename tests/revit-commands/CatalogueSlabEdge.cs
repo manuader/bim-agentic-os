@@ -691,6 +691,17 @@ static class CatalogueSlabEdgeChecks
             if (c is '"' or '\'')
             {
                 var verbatim = c == '"' && ((i > 0 && source[i - 1] == '@') || (i > 1 && source[i - 2] == '@'));
+                // P9-39: a raw string literal opens with three or more quotes and closes with as many; it may span lines
+                // and hold braces and shorter runs of quotes. Emptied whole, like any other string.
+                var run = 0;
+                while (c == '"' && !verbatim && i + run < source.Length && source[i + run] == '"') run++;
+                if (run >= 3)
+                {
+                    var close = source.IndexOf(new string('"', run), i + run, StringComparison.Ordinal);
+                    i = close < 0 ? source.Length : close + run - 1;
+                    code.Append("\"\"");
+                    continue;
+                }
                 code.Append(c);
                 for (i++; i < source.Length; i++)
                 {
@@ -713,6 +724,7 @@ static class CatalogueSlabEdgeChecks
     static string Method(string code, string signature)
     {
         var start = code.IndexOf(signature, StringComparison.Ordinal);
+        while (start >= 0 && !IsDeclaration(code, start, signature.Length)) start = code.IndexOf(signature, start + 1, StringComparison.Ordinal);
         if (start < 0) return "";
         var depth = 0;
         var expression = false;
@@ -724,6 +736,32 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == ';' && depth == 0) return code[start..(i + 1)];
         }
         return code[start..];
+    }
+
+    // Words that can stand before a call but never end a return type or a modifier list.
+    static readonly HashSet<string> NotTypes = new(StringComparer.Ordinal) { "return", "await", "new", "throw", "yield", "case", "in", "is", "as", "else", "when", "and", "or", "not", "goto", "do", "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "lock", "using", "out", "ref", "params", "var" };
+
+    // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a type or modifier
+    // stands before it (a name other than a statement word, or a type's closing >, ], ? or ), but not the => of a
+    // lambda), and a body follows it ({, => or a where clause).
+    static bool IsDeclaration(string code, int start, int length)
+    {
+        static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+        if (start > 0 && Word(code[start - 1])) return false;
+        var after = start + length;
+        while (after < code.Length && char.IsWhiteSpace(code[after])) after++;
+        var rest = code[after..];
+        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || rest.StartsWith("where ", StringComparison.Ordinal))) return false;
+        var before = start - 1;
+        while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+        if (before < 0) return false;
+        var c = code[before];
+        if (c == '>') return before == 0 || code[before - 1] != '=';
+        if (c is ']' or '?' or ')') return true;
+        if (!Word(c)) return false;
+        var end = before + 1;
+        while (before >= 0 && Word(code[before])) before--;
+        return !NotTypes.Contains(code[(before + 1)..end]);
     }
 
     // FloorSketch, in code alone, reads Curve.IsBound before any GetEndPoint (P9-31, P9-34).
