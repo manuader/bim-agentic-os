@@ -331,7 +331,7 @@ jobs:
         run: |
           # pipefail: a failing npm pack or npm view inside a pipe or command substitution fails the step.
           set -euo pipefail
-          echo "::notice title=gltf-validator-shell::fetch step shell options: $(set -o | grep -E '^(errexit|nounset|pipefail)' | tr -s ' \t' ' ' | paste -sd ',' -)"
+          echo "::notice title=gltf-validator-shell::fetch step shell options (SHELLOPTS): $SHELLOPTS"
           dir="$RUNNER_TEMP/gltf-validator"
           mkdir -p "$dir"
           cd "$dir"

@@ -197,7 +197,6 @@ const describe = (m) => `${m.code}${m.pointer ? ' at ' + m.pointer : ''}${m.offs
 // The count check: the listed messages, counted per severity, must equal the report's numErrors, numWarnings, numInfos
 // and numHints, every message must have a known severity and nothing may be truncated. Returns the problems found.
 function countProblems(issues, messages) {
-  return []; // RED (P8-30): a deliberately vacuous count check; the count-check proof below must catch it.
   const i = issues ?? {};
   const listed = (s) => messages.filter((m) => m.severity === s).length;
   const problems = CountField.filter((f, s) => i[f] !== listed(s)).map((f) => `${f} ${i[f]} vs ${listed(CountField.indexOf(f))} listed`);
