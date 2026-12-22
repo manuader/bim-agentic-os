@@ -22,6 +22,9 @@ static class CatalogueSlabEdgeChecks
     // P9-39: the fake executor's index_note for an edge of an element that is not a floor (only under its SlabEdgeUnchecked
     // fault). P9-41: this note exists only in the fake (the add-in refuses a non-floor edge), so it has no text of its own.
     const string FakeNonFloorNote = "the element is not a floor, so it has no sketch edges to number";
+    // P9-43: the one phrase saying so, required in the comment directly above FakeNonFloorNote and in the comment
+    // directly above the fake's non-floor reply.
+    const string FakeOnlyPhrase = "exists only in the fake (the add-in refuses a non-floor edge)";
 
     static Action<bool, string, string> check = (_, _, _) => { };
     static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
@@ -665,12 +668,23 @@ static class CatalogueSlabEdgeChecks
         Check(!BoundBeforeEnds(Sketch("        var note = \"\"\"\n            curve.IsBound\n            \"\"\";\n" + Read) + Next), "planted: a raw string naming curve.IsBound fails the check (P9-39)");
         Check(CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");") == "var v = @\"\"; var w = Brace(\"\");", "planted: a verbatim string of one escaped quote is no raw string (P9-39)", CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");"));
         // P9-41: an explicit interface implementation is a declaration; a where clause may follow a newline or a tab.
-        foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)" })
-            Check(Method("    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n", "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
-                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41)");
-        foreach (var call in new[] { "x switch { a.Twice(int x) => 1 }", "Use(a).Twice(int x) => 1", "y = IFoo.Twice(int x) => 1" })
-            Check(Method("    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
-                "planted: Method() skips the qualified call '" + call + "' before the declaration (P9-41)", Method("    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared, "Twice(int x)"));
+        // P9-43: so is an explicit implementation of a generic interface, its type arguments (nested ones counted) walked.
+        foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)", "int IFoo<T>.Twice(int x)", "int IFoo<T> . Twice(int x)", "int Outer.IFoo<List<T>, int[]>.Twice(int x)", "List<T> Outer<A>.IFoo<T>.Twice(int x)" })
+        {
+            var planted = "    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.IndexOf(qualified, StringComparison.Ordinal) + qualified.IndexOf("Twice(int x)", StringComparison.Ordinal);
+            Check(Rejection(planted, twiceAt, "Twice(int x)".Length) is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41, P9-43)", "rejected by " + (Rejection(planted, twiceAt, "Twice(int x)".Length) ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-43: each qualified call is labelled with the rule that rejects it, and Rejection names that rule.
+        foreach (var (call, rule) in new[] { ("x switch { a.Twice(int x) => 1 }", NoType), ("Use(a).Twice(int x) => 1", DottedWalk), ("y = IFoo.Twice(int x) => 1", NoType), ("a[0].Twice(int x) => 1", DottedWalk),
+            ("x?.Twice(int x) => 1", DottedWalk), ("Use<T>(a).Twice(int x) => 1", DottedWalk), ("y = IFoo<T>.Twice(int x) => 1", NoType), ("b >.Twice(int x) => 1", DottedWalk) })
+        {
+            var planted = "    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == rule && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call '" + call + "', rejected by " + rule + " (P9-41, P9-43)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
             var generic = "    static int Twice<T>(int x)" + gap + "\n        return x * 2;\n    }\n";
@@ -679,22 +693,46 @@ static class CatalogueSlabEdgeChecks
         }
         Check(Method("    static void Caller() { var y = x is wherever; int Twice(int x) whereabouts; }\n", "Twice(int x)") == "", "planted: a word that only begins with 'where' is no where clause (P9-41)");
         // P9-41: a switch-expression arm has the signature's text followed by => and no name running into it, so only the
-        // rule that a type or modifier stands before a declaration rejects it.
+        // rule that a type or modifier stands before a declaration rejects it (P9-43: Rejection names that rule).
         foreach (var arm in new[] { "x switch { Twice(int x) => 1, _ => 0 }", "x switch { 0 => 2, Twice(int x) => 1 }", "x switch\n        {\n            Twice(int x) => 1\n        }" })
-            Check(Method("    static void Caller() { var y = " + arm + "; }\n" + TwiceDeclared, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
-                "planted: Method() skips the switch-expression arm '" + arm.Replace("\n", " ") + "', rejected only because no type stands before it (P9-41)", Method("    static void Caller() { var y = " + arm + "; }\n" + TwiceDeclared, "Twice(int x)"));
-        // P9-41: the fake's non-floor note exists only in the fake; both the fake and this test say so in a comment.
-        const string FakeOnly = "exists only in the fake (the add-in refuses a non-floor edge)";
+        {
+            var planted = "    static void Caller() { var y = " + arm + "; }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the switch-expression arm '" + arm.Replace("\n", " ") + "', rejected by " + NoType + " alone (P9-41, P9-43)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
         var self = root is null ? "" : File.ReadAllText(Path.Combine(root, "tests", "revit-commands", "CatalogueSlabEdge.cs"));
-        static bool Commented(string source, string marker, string phrase) => source.Split('\n').Any(line => line.TrimStart().StartsWith(marker, StringComparison.Ordinal) && line.Contains(phrase, StringComparison.Ordinal));
-        Check(Commented(block, "#", FakeOnly) && Commented(self, "//", FakeOnly),
-            "the fake executor's slab edge block and the C# slab edge test each state in a comment that the non-floor note " + FakeOnly + " (P9-41)", "fake " + Commented(block, "#", FakeOnly) + ", test " + Commented(self, "//", FakeOnly));
-        // P9-41: the slab edge paragraph of the playbook is wrapped to its width: no line past 120 characters, and no line
-        // that could take the next line's first word within it.
+        // P9-43: the IsDeclaration doc comment states the dotted-name walk's rule.
+        var declarationDoc = CommentAbove(self, "//", "static bool IsDeclaration(");
+        Check(declarationDoc.Contains("any non-word character before the dotted name makes it a call", StringComparison.Ordinal),
+            "the IsDeclaration doc comment says any non-word character before the dotted name makes it a call (P9-43)", declarationDoc.Length > 160 ? declarationDoc[..160] : declarationDoc);
+        // P9-41, P9-43: the fake's non-floor note exists only in the fake; the comment directly above the fake's non-floor
+        // reply and the comment directly above FakeNonFloorNote each say so in the words of FakeOnlyPhrase.
+        var fakeAbove = CommentAbove(block, "#", "$read.Add(", "'" + FakeNonFloorNote + "'");
+        var selfAbove = CommentAbove(self, "//", "const string FakeNonFloorNote =");
+        Check(fakeAbove.Contains(FakeOnlyPhrase, StringComparison.Ordinal) && selfAbove.Contains(FakeOnlyPhrase, StringComparison.Ordinal),
+            "the comments directly above the fake executor's non-floor reply and above FakeNonFloorNote each say the note " + FakeOnlyPhrase + " (P9-41, P9-43)", "fake: " + fakeAbove + " / test: " + selfAbove);
+        // P9-43: planted: the phrase counts only in the comment block directly above the anchor, wrapped or not.
+        const string Declared = "    const string FakeNonFloorNote = \"n\";\n";
+        string Above(string source) => CommentAbove(source, "//", "const string FakeNonFloorNote =");
+        Check(Above("    // P9-41: this note " + FakeOnlyPhrase + ".\n" + Declared).Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase in the comment directly above FakeNonFloorNote passes (P9-43)");
+        Check(Above("    // P9-41: this note exists only in the fake (the add-in\n    // refuses a non-floor edge), wrapped.\n" + Declared).Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase wrapped over two comment lines passes (P9-43)");
+        Check(Above(("    // P9-41: this note " + FakeOnlyPhrase + ".\n" + Declared).Replace("\n", "\r\n", StringComparison.Ordinal)).Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase above FakeNonFloorNote passes with Windows line endings (P9-43)");
+        Check(!Above("    // P9-41: this note " + FakeOnlyPhrase + ".\n    const string Other = \"o\";\n    // the fake's note\n" + Declared).Contains(FakeOnlyPhrase, StringComparison.Ordinal),
+            "planted: the fake-only phrase moved to the comment above another member fails (P9-43)");
+        Check(!Above("    // P9-41: this note " + FakeOnlyPhrase + ".\n\n" + Declared).Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase above a blank line before FakeNonFloorNote fails (P9-43)");
+        Check(!Above(Declared + "    // P9-41: this note " + FakeOnlyPhrase + ".\n").Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase below FakeNonFloorNote fails (P9-43)");
+        // P9-41: the slab edge paragraph of the playbook is wrapped to its width: no line past PlaybookWidth
+        // characters, and no line that could take the next line's first word within it. P9-43: why 120: the
+        // playbook states no width of its own and .editorconfig sets none for Markdown, but its paragraphs are
+        // hand-wrapped at 120 columns (most of its full lines are 111 to 120 characters long), the width the
+        // repository's other wrap checks hold comments to (tests/mirror-journal/MirrorDriftLoopChecks.cs). Some
+        // older playbook lines run past it, so only this paragraph is held to it.
+        const int PlaybookWidth = 120;
         // A Windows checkout ends each line with \r\n: the \r is no character of the line.
         var lines = paragraph.Replace("\r", "", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
-        var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > 120 || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= 120)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
-        Check(lines.Length > 5 && unwrapped.Length == 0, "the playbook's slab edge paragraph is wrapped to 120 characters, each line as full as the next word allows (P9-41)", string.Join(", ", unwrapped));
+        var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > PlaybookWidth || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= PlaybookWidth)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
+        Check(lines.Length > 5 && unwrapped.Length == 0, "the playbook's slab edge paragraph is wrapped to " + PlaybookWidth + " characters, each line as full as the next word allows (P9-41)", string.Join(", ", unwrapped));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
@@ -772,39 +810,79 @@ static class CatalogueSlabEdgeChecks
     // Words that can stand before a call but never end a return type or a modifier list.
     static readonly HashSet<string> NotTypes = new(StringComparer.Ordinal) { "return", "await", "new", "throw", "yield", "case", "in", "is", "as", "else", "when", "and", "or", "not", "goto", "do", "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "lock", "using", "out", "ref", "params", "var" };
 
-    // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a type or modifier
-    // stands before it (a name other than a statement word, or a type's closing >, ], ? or ), but not the => of a
-    // lambda), and a body follows it ({, => or a where clause, P9-41: set off by any space, tab or newline). P9-41: an
-    // explicit interface implementation (int IFoo.Twice(int x)) is one too: the interface's dotted name stands before
-    // it, and a type or modifier before that name; a.Twice(...) after =, { or ( is still a call.
-    static bool IsDeclaration(string code, int start, int length)
+    // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a body follows it
+    // ({, => or a where clause, P9-41: set off by any space, tab or newline), and a type or modifier stands before it (a
+    // name other than a statement word, or a type's closing >, ], ? or ), but not the => of a lambda). P9-41: an
+    // explicit interface implementation (int IFoo.Twice(int x)) is one too: the dotted-name walk steps back over the
+    // interface's dotted name, each part a name (P9-43: with its type arguments, int IFoo<T>.Twice(int x)), and the type
+    // or modifier must stand before that name. P9-43: the walk needs a name before each dot, so any non-word character
+    // before the dotted name makes it a call (the ) of Use(a).Twice(...), the ] of a[0].Twice(...), the ? of
+    // x?.Twice(...)), the > closing type arguments aside; a.Twice(...) after =, { or ( passes the walk and is a call by
+    // the type rule. Rejection names the rule that rejects a call.
+    static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
+
+    // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
+    const string RunsInto = "a longer name runs into it";
+    const string NoBody = "no body follows it";
+    const string DottedWalk = "the dotted-name walk";
+    const string NoType = "no type or modifier stands before it";
+
+    // The rule of IsDeclaration's comment that rejects the signature's text at start, null for a declaration.
+    static string? Rejection(string code, int start, int length)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
-        if (start > 0 && Word(code[start - 1])) return false;
+        if (start > 0 && Word(code[start - 1])) return RunsInto;
         var after = start + length;
         while (after < code.Length && char.IsWhiteSpace(code[after])) after++;
         var rest = code[after..];
         var where = rest.StartsWith("where", StringComparison.Ordinal) && rest.Length > 5 && char.IsWhiteSpace(rest[5]);
-        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || where)) return false;
+        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || where)) return NoBody;
         var before = start - 1;
         while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
-        // The interface's dotted name: each part a name, the whole followed by a dot.
+        // The interface's dotted name: each part a name, with or without type arguments, the whole followed by a dot.
         while (before >= 0 && code[before] == '.')
         {
             before--;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
-            if (before < 0 || !Word(code[before])) return false;
+            if (before >= 0 && code[before] == '>' && (before == 0 || code[before - 1] != '='))
+            {
+                // P9-43: type arguments, nested ones counted, back to their opening <; no ;, braces or = inside them.
+                var depth = 0;
+                for (; before >= 0; before--)
+                {
+                    if (code[before] is ';' or '{' or '}' or '=') return DottedWalk;
+                    if (code[before] == '>') depth++;
+                    else if (code[before] == '<' && --depth == 0) break;
+                }
+                if (before < 0) return DottedWalk;
+                before--;
+                while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+            }
+            if (before < 0 || !Word(code[before])) return DottedWalk;
             while (before >= 0 && Word(code[before])) before--;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
         }
-        if (before < 0) return false;
+        if (before < 0) return NoType;
         var c = code[before];
-        if (c == '>') return before == 0 || code[before - 1] != '=';
-        if (c is ']' or '?' or ')') return true;
-        if (!Word(c)) return false;
+        if (c == '>') return before == 0 || code[before - 1] != '=' ? null : NoType;
+        if (c is ']' or '?' or ')') return null;
+        if (!Word(c)) return NoType;
         var end = before + 1;
         while (before >= 0 && Word(code[before])) before--;
-        return !NotTypes.Contains(code[(before + 1)..end]);
+        return NotTypes.Contains(code[(before + 1)..end]) ? NoType : null;
+    }
+
+    // P9-43: the comment block directly above the first line that starts (indent aside) with start and holds holding,
+    // its lines' marker stripped and joined by spaces so a wrapped phrase reads whole; empty when no comment line is
+    // directly above it. Line-ending agnostic (a Windows checkout's \r is dropped).
+    static string CommentAbove(string source, string marker, string start, string holding = "")
+    {
+        var lines = source.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var anchor = Array.FindIndex(lines, line => line.TrimStart().StartsWith(start, StringComparison.Ordinal) && line.Contains(holding, StringComparison.Ordinal));
+        var comment = new List<string>();
+        for (var i = anchor - 1; anchor > 0 && i >= 0 && lines[i].TrimStart().StartsWith(marker, StringComparison.Ordinal); i--)
+            comment.Insert(0, lines[i].TrimStart()[marker.Length..].Trim());
+        return string.Join(" ", comment);
     }
 
     // FloorSketch, in code alone, reads Curve.IsBound before any GetEndPoint (P9-31, P9-34).
