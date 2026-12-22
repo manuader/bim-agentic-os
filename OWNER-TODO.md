@@ -1008,3 +1008,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay441 (2026-12-21T23:13:58Z, cloud)
 - Sin pasos nuevos en Revit: la corrida pendiente sigue siendo la misma (221 pasos, solo sobre la copia de prueba): `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Novedad: si algún dato de barandas no se puede leer, la consola ahora lo muestra en líneas "Sin verificar (barandas): ..." y lo cuenta en la línea final, en vez de decir solo TODO OK. Si aparecen, copiá esas líneas acá.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
+
+## Relay442 (2026-12-22)
+- [ ] No new Revit steps; -Catalogue stays at 221: `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue`. When it runs, check that slab edge replies carry `edges[*].index_note` (null for index picks); if possible, pick by line an edge of a floor whose top edge a join shortened and check the one-loop note.
+- [ ] Still open: the relay412 question (drop the 15 test-of-test follow-ups?), ADR0010/ADR0011, N21 run 3, two probe branches to delete.
