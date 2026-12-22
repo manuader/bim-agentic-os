@@ -59,7 +59,54 @@ let failures = 0;
 const fail = (title, message) => { failures++; annotate('error', title, message); };
 const pass = (message) => console.log('PASS ' + message);
 
+// ---------------- the count check flags every severity and the truncated flag (synthetic reports) ----------------
+// Pure, so it runs before any prerequisite (also on a local skip) and is a required check, not a notice. The base
+// report lists one error, one warning, one info and one hint with matching counts and must pass. Each variant must be
+// flagged: one warning, info or hint removed (counts kept); a message moved to another severity (the total kept); the
+// truncated flag removed or set. Three weakened checks (only numErrors compared, only the total compared, no truncated
+// check) must each miss a variant, so the variants are not vacuous.
+{
+  const msg = (severity, code) => ({ code, severity, message: 'synthetic', pointer: '/' });
+  const [E, W, I, H] = [msg(0, 'SYN_ERROR'), msg(1, 'SYN_WARNING'), msg(2, 'SYN_INFO'), msg(3, 'SYN_HINT')];
+  const counts = { numErrors: 1, numWarnings: 1, numInfos: 1, numHints: 1 };
+  const base = { issues: { ...counts, truncated: false }, messages: [E, W, I, H] };
+  const variants = [
+    { name: 'one listed warning removed', issues: base.issues, messages: [E, I, H] },
+    { name: 'one listed info removed', issues: base.issues, messages: [E, W, H] },
+    { name: 'one listed hint removed', issues: base.issues, messages: [E, W, I] },
+    { name: 'a warning listed as an info', issues: base.issues, messages: [E, msg(2, 'SYN_WARNING'), I, H] },
+    { name: 'an info listed as a hint', issues: base.issues, messages: [E, W, msg(3, 'SYN_INFO'), H] },
+    { name: 'a hint listed as a warning', issues: base.issues, messages: [E, W, I, msg(1, 'SYN_HINT')] },
+    { name: 'truncated removed', issues: { ...counts }, messages: base.messages },
+    { name: 'truncated true', issues: { ...counts, truncated: true }, messages: base.messages },
+  ];
+  const listedOf = (messages, s) => messages.filter((m) => m.severity === s).length;
+  const weakened = {
+    'only numErrors compared': (i, messages) => (i.numErrors !== listedOf(messages, 0) || i.truncated !== false ? ['flagged'] : []),
+    'only the total compared': (i, messages) => (CountField.reduce((a, f) => a + i[f], 0) !== messages.length || i.truncated !== false ? ['flagged'] : []),
+    'no truncated check': (i, messages) => (CountField.some((f, s) => i[f] !== listedOf(messages, s)) ? ['flagged'] : []),
+  };
+  const onBase = countProblems(base.issues, base.messages);
+  if (onBase.length) fail('gltf-validator-count-synthetic', `the synthetic base report (one message of each severity, counts matching, not truncated) is flagged: ${onBase.join(', ')}`);
+  else pass('count check accepts the synthetic base report (one error, warning, info and hint; not truncated)');
+  for (const v of variants) {
+    const problems = countProblems(v.issues, v.messages);
+    if (problems.length === 0) fail('gltf-validator-count-synthetic', `the count check does not flag the synthetic report with ${v.name}`);
+    else pass(`count check flags the synthetic report with ${v.name} (${problems.join(', ')})`);
+  }
+  for (const [label, check] of Object.entries(weakened)) {
+    const missed = variants.filter((v) => check(v.issues, v.messages).length === 0).map((v) => v.name);
+    if (check(base.issues, base.messages).length || missed.length === 0) fail('gltf-validator-count-synthetic', `a count check with ${label} is not told apart by the synthetic variants`);
+    else pass(`a count check with ${label} would miss: ${missed.join('; ')}`);
+  }
+  // One index: the count loop reads each severity and its count field with the same index (no indexOf lookup).
+  const source = countProblems.toString();
+  if (/indexOf/.test(source) || !/CountField\.forEach\(\(\w+, (\w+)\) =>[^\n]*listed\(\1\)/.test(source)) fail('gltf-validator-count-synthetic', 'countProblems must loop CountField.forEach((field, s) => ...) and count listed(s) with that same index, without indexOf');
+  else pass('countProblems uses one index for each severity and its count field');
+}
+
 function skipOrFail(reason) {
+  if (failures) { console.log(`gltf-validator: FAIL (${failures} failures before the skip)`); process.exit(1); }
   if (args.require) { fail('gltf-validator', reason + ' (--require: a skip is not allowed here)'); process.exit(1); }
   console.log('SKIP gltf-validator: ' + reason + '. The Khronos glTF-Validator check runs in CI (job gltf-validator); locally: '
     + 'npm install --no-save gltf-validator@<pinned version in .github/workflows/ci.yml> in a directory outside the checkout, '
@@ -137,7 +184,7 @@ function compileLayout(name, intentFile, expect) {
 const layout = compileLayout('layout', 'layout.intent.json', { doors: 1, windows: 1, wallsPerLevel: [4] });
 // Two levels: the ground room carries stacked windows (south) and a transom staggered over a door (north); the first
 // floor holds two rooms sharing a wall, each with a window.
-const multiLevel = compileLayout('multi-level', 'multi-level.intent.json', { doors: 1, windows: 5, wallsPerLevel: [4, { min: 5 }] });
+const multiLevel = compileLayout('multi-level', 'multi-level.intent.json', { doors: 1, windows: 5, wallsPerLevel: [4, 7] });
 annotate('notice', 'gltf-validator-layout', [layout, multiLevel].map((l) => l?.compiled ?? '(not compiled)').join('\n'));
 
 const cases = [
