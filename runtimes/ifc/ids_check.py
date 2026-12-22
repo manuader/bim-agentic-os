@@ -765,9 +765,13 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         if _attr(unit, 'Name') != base_name:
             refuse(f'it is not the {base_name}')
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
-    offset = unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit)
-    if not unit.is_a('IfcConversionBasedUnit') or offset or unit_type not in _DIMENSIONS:
-        refuse('only SI and conversion-based units without offset (or with an offset of zero) are converted')
+    only = 'only SI and conversion-based units without offset (or with an offset of zero) are converted'
+    if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):
+        # Named as the unit that gives no offset from absolute zero is: it may be the factor's unit of the project's (P10-142).
+        raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} {_attr(unit, "Name")!r} cannot be converted to SI: '
+                                               f'its ConversionOffset is {_attr(unit, "ConversionOffset")!r}, not zero; {only}')
+    if not unit.is_a('IfcConversionBasedUnit') or unit_type not in _DIMENSIONS:
+        refuse(only)
     if depth >= _CONVERSION_DEPTH:
         refuse(f'more than {_CONVERSION_DEPTH} conversion-based units lead to SI')
     dimensions = _attr(unit, 'Dimensions')
