@@ -14,6 +14,7 @@ Exit codes: 0 pass, 1 fail, 2 invalid/unsupported IDS or unreadable IFC.
 """
 import argparse
 from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from functools import lru_cache
 import hashlib
 import json
@@ -810,9 +811,9 @@ def _offset_number(offset):
 def _offset_words(offset):
     """A non-zero ConversionOffset as a refusal says it: 'missing', 'not a number', 'infinite' or 'minus infinite', a boolean or a
     text as such (P10-144), or the value and 'not zero'. A numpy boolean or float and a Decimal are worded as their Python
-    counterparts, and an integer, finite at any size, is written as the number, even one too large for a float (P10-145). A finite
-    number of any of these types is written plainly (-459.67, never np.float32(-459.67) or Decimal('-459.67')), and one of more
-    than 30 digits is shortened to its first three (about 1e400; P10-146)."""
+    counterparts, and an integer is read at any size, even one too large for a float (P10-145). A finite number of any of these
+    types is written plainly (-459.67, never np.float32(-459.67) or Decimal('-459.67')) up to 30 digits; a longer one is shortened
+    to its first three (about 1e400; P10-146), an integer sized from its bit_length first (P10-147)."""
     if offset is None:
         return 'missing'
     numpy_type = _numpy_type(offset)
@@ -837,16 +838,20 @@ def _offset_words(offset):
 
 def _plain_number(number):
     """A finite number as a reader writes it: str() of it (-459.67, 1.50, 1E+400), or 'about' its first three digits when it
-    has more than 30 (about 1e400, about 1.23e48, about 0.123). An integer is read through Decimal: str() refuses one of more
-    than 4300 digits."""
-    if isinstance(number, int):
+    has more than 30 (about 1e400, about 1.23e48, about 0.123). An integer is sized from its bit_length before it is converted:
+    one of more than 100 bits has more than 30 digits and is read from its leading digits alone, so 10**(10**6) is worded at once
+    (a full Decimal of it takes seconds, and str() refuses more than 4300 digits); a shorter one is read through Decimal (P10-147)."""
+    wide = isinstance(number, int) and number.bit_length() > 100  # 2**100 has 31 digits
+    if wide:
+        exact = _leading_digits(number)
+    elif isinstance(number, int):
         exact = Decimal(number)
     else:
         try:
             exact = Decimal(str(number))
         except ArithmeticError:  # a number Decimal cannot read is written as str() writes it
             return str(number)
-    if len(exact.as_tuple().digits) <= 30:
+    if not wide and len(exact.as_tuple().digits) <= 30:
         return str(exact) if isinstance(number, int) else str(number)
     mantissa, exponent = format(exact, '.2e').split('e')
     mantissa, exponent = mantissa.rstrip('0').rstrip('.') if '.' in mantissa else mantissa, int(exponent)
@@ -855,12 +860,27 @@ def _plain_number(number):
     return f'about {mantissa}e{exponent}'
 
 
+def _leading_digits(integer):
+    """An integer of more than 30 digits as a Decimal of its six to eight leading digits, then a 1 if any digit after them is
+    not 0: it rounds to three digits exactly as the integer does (half to even, a tie only when the rest is all zeros) and has
+    the same exponent. Only a quotient of a few digits is computed, never the integer's own digits (P10-147)."""
+    magnitude = abs(integer)
+    shift = max(int(math.log10(magnitude)) - 6, 0)  # math.log10 reads an integer of any size; off by one at most
+    head, rest = divmod(magnitude, 10 ** shift)
+    sticky = '1' if rest else ''
+    return Decimal(f"{'-' if integer < 0 else ''}{head}{sticky}E{shift - len(sticky)}")
+
+
 def _zero_offset(unit):
     """Whether `unit` is an IfcConversionBasedUnitWithOffset whose ConversionOffset is zero: 0, 0.0 or -0.0, also as a numpy
     float or integer (np.float32(0.0), np.float16(-0.0)) or a Decimal (Decimal(0), Decimal('-0'), Decimal('0E+5')), which
-    until P10-146 were refused as not zero; never a boolean."""
+    until P10-146 were refused as not zero, or a Fraction (Fraction(0)), refused until P10-147; never a boolean."""
     offset = _attr(unit, 'ConversionOffset')
-    if not unit.is_a('IfcConversionBasedUnitWithOffset') or not _offset_number(offset):
+    if not unit.is_a('IfcConversionBasedUnitWithOffset'):
+        return False
+    if isinstance(offset, Fraction):  # only its zero is read: any other Fraction stays refused and worded as before (P10-147)
+        return offset == 0
+    if not _offset_number(offset):
         return False
     return offset.is_zero() if isinstance(offset, Decimal) else bool(offset == 0)  # a Decimal NaN, even signalling, is no zero
 

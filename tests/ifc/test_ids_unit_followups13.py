@@ -84,6 +84,18 @@ def numpy_numbers():
             (numpy.float64(-459.67), '-459.67, not zero'), (numpy.int64(-5), '-5, not zero'), (numpy.uint8(3), '3, not zero'))
 
 
+def reads_si_factor_source(text):
+    """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, or a line calls getsource( and
+    names _si_factor (P10-147)."""
+    return OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines())
+
+
+def si_factor_source_readers(directory):
+    """The names of the IDS tests in `directory` that read the source of _si_factor, sorted."""
+    return sorted(path.name for path in pathlib.Path(directory).glob('test_ids*.py')
+                  if reads_si_factor_source(path.read_text(encoding='utf-8')))
+
+
 class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
     """The rules of P10-146: they need no IfcOpenShell nor numpy, so they run everywhere."""
 
@@ -193,10 +205,10 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                 self.assertNotIn(';', sentence)
 
     def test_only_this_module_pins_the_offset_branch_comment(self):
-        """No other IDS test reads the comment over the offset branch (follow-ups 11 and 12 did until P10-146)."""
+        """No other IDS test reads the comment over the offset branch, nor the source of _si_factor at all (follow-ups 11 and
+        12 did until P10-146, follow-ups 10 until P10-147)."""
         here = pathlib.Path(__file__).resolve()
-        readers = sorted(path.name for path in here.parent.glob('test_ids*.py') if OFFSET_IF in path.read_text(encoding='utf-8'))
-        self.assertEqual([here.name], readers)
+        self.assertEqual([here.name], si_factor_source_readers(here.parent))
         for module in (followups12, __import__('test_ids_unit_followups11')):
             with self.subTest(module=module.__name__):
                 self.assertFalse(hasattr(module, 'OFFSET_COMMENT'))

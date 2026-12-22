@@ -76,11 +76,6 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                                       f"{offset!r}, not zero;", message)
                         self.assertNotIn(RANKINE, message)
 
-    def test_the_offset_branch_comment_is_a_plain_sentence(self):
-        source = inspect.getsource(self.ids._si_factor)
-        self.assertNotIn('Named as the unit that gives no offset from absolute zero is:', source)
-        self.assertNotIn("the factor's unit of the project's (P10-142)", source)
-
     def test_the_helper_takes_the_structural_load_on_request(self):
         parameter = inspect.signature(helpers.AuthoredTemperatures.author_temperature).parameters.get('load')
         self.assertIsNotNone(parameter)
