@@ -1113,6 +1113,35 @@ try {
     $p940Server.Dispose()
     foreach ($file in $p940Ready, $p940Log) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
 }
+# P9-42: the fake pipe scrapes the railing faults it knows from the executor's Faults.ContainsKey('Railing<Name>') calls
+# and counts the executor's Railing fault keys another way (any quoted Railing<Name> after Faults on a line); when the
+# scrape finds fewer it throws a named error before the pipe is ready. Planted on copies of the pipe and the executor in
+# a temporary folder, the copy writing one check as Faults.ContainsKey("RailingPathOff") (double quotes).
+$p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
+$p942Ready = [IO.Path]::Combine($p942Dir, 'ready.txt')
+$p942Server = $null
+try {
+    $null = New-Item -ItemType Directory -Force -Path $p942Dir
+    $p942Executor = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1")
+    $p942Planted = $p942Executor.Replace("Faults.ContainsKey('RailingPathOff')", 'Faults.ContainsKey("RailingPathOff")')
+    [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-executor.ps1'), $p942Planted)
+    Copy-Item -LiteralPath "$PSScriptRoot/fake-revit-command-pipe.ps1" -Destination ([IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'))
+    $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
+    foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', ('bim-p942-' + (Get-Random -Minimum 100000 -Maximum 999999)), '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
+    $p942Start.UseShellExecute = $false
+    $p942Start.RedirectStandardOutput = $true
+    $p942Start.RedirectStandardError = $true
+    $p942Server = [Diagnostics.Process]::Start($p942Start)
+    $null = $p942Server.StandardOutput.ReadToEndAsync()
+    $p942Err = $p942Server.StandardError.ReadToEndAsync()
+    $p942Exited = $p942Server.WaitForExit(60000)
+    $p942Text = if ($p942Exited) { $p942Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
+    $p942Squashed = $p942Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
+    Assert ($p942Planted -cne $p942Executor -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "P9-42: a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`")) stops the fake pipe before it is ready with a named error: $p942Text"
+} finally {
+    if ($p942Server) { if (!$p942Server.HasExited) { $p942Server.Kill() }; $p942Server.Dispose() }
+    if (Test-Path -LiteralPath $p942Dir) { Remove-Item -LiteralPath $p942Dir -Recurse -Force }
+}
 # P9-40: the faulted real-CLI run removes the export folders (<exports>/<utc stamp>) that appeared while it ran in a
 # finally, so a throw anywhere in it (the sequence, the console helpers, an assertion) leaks no .bim/exports folder;
 # folders there before it are kept. Used by the P9-38 run below; planted here on a temporary exports folder.
@@ -1129,17 +1158,44 @@ $p940Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-exports-' 
 try {
     $p940Kept = [IO.Path]::Combine($p940Exports, '20261222T000000000Z')
     $null = New-Item -ItemType Directory -Force -Path $p940Kept
-    $p940State = @{ Made = $null; Thrown = $null }
+    $p940State = @{ Made = $null; Thrown = $null; Named = 0 }
     try {
         Invoke-TestExportsCleaned $p940Exports {
             $p940State.Made = [IO.Path]::Combine($p940Exports, '20261222T120000000Z-2')
             $null = New-Item -ItemType Directory -Force -Path $p940State.Made
             [IO.File]::WriteAllText([IO.Path]::Combine($p940State.Made, 'export.pdf'), 'p940')
             throw 'P9-40 planted throw'
-        }
+        } { $p940State.Named++ }
     } catch { $p940State.Thrown = $_.Exception.Message }
-    Assert ($p940State.Thrown -eq 'P9-40 planted throw' -and $p940State.Made -and !(Test-Path -LiteralPath $p940State.Made) -and (Test-Path -LiteralPath $p940Kept -PathType Container)) "P9-40: a throw inside the faulted run still removes the export folder it made (and keeps the one there before): thrown '$($p940State.Thrown)', made $($p940State.Made) exists $(if ($p940State.Made) { Test-Path -LiteralPath $p940State.Made })"
+    Assert ($p940State.Thrown -eq 'P9-40 planted throw' -and $p940State.Named -eq 0 -and $p940State.Made -and !(Test-Path -LiteralPath $p940State.Made) -and (Test-Path -LiteralPath $p940Kept -PathType Container)) "P9-40: a throw inside the faulted run still removes the export folder it made (and keeps the one there before; P9-42: without asking the replies): thrown '$($p940State.Thrown)', replies asked $($p940State.Named), made $($p940State.Made) exists $(if ($p940State.Made) { Test-Path -LiteralPath $p940State.Made })"
 } finally { if (Test-Path -LiteralPath $p940Exports) { Remove-Item -LiteralPath $p940Exports -Recurse -Force } }
+# P9-42: when the faulted run returns, only the export folders its replies name are removed (and of those only the
+# timestamped folders directly in the exports folder); the new-folder difference is used only when the body throws.
+# Planted: a folder another writer makes in the exports folder while a returning run runs is kept, and so is a named
+# folder outside the exports folder; the folder the run made and named is removed.
+function Get-TestReplyExportFolders($Result) {
+    return @(Get-CatalogueMember $Result 'steps' | ForEach-Object { $_ } | ForEach-Object { [string](Get-CataloguePath (Get-CatalogueMember $_ 'response') 'readback.export.directory') } | Where-Object { $_ })
+}
+$p942Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-exports-' + [guid]::NewGuid())
+$p942OutsideParent = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-outside-' + [guid]::NewGuid())
+try {
+    $p942Kept = [IO.Path]::Combine($p942Exports, '20261222T000000000Z')
+    $p942Own = [IO.Path]::Combine($p942Exports, '20261222T120000000Z')
+    $p942Other = [IO.Path]::Combine($p942Exports, '20261222T120000000Z-3')
+    $p942Outside = [IO.Path]::Combine($p942OutsideParent, '20261222T130000000Z')
+    foreach ($p942Folder in $p942Kept, $p942Outside) { $null = New-Item -ItemType Directory -Force -Path $p942Folder }
+    $p942State = @{ Thrown = $null; Named = 0 }
+    try {
+        Invoke-TestExportsCleaned $p942Exports {
+            foreach ($p942Folder in $p942Own, $p942Other) {
+                $null = New-Item -ItemType Directory -Force -Path $p942Folder
+                [IO.File]::WriteAllText([IO.Path]::Combine($p942Folder, 'export.pdf'), 'p942')
+            }
+        } { $p942State.Named++; $p942Own; $p942Outside; ''; $null }
+    } catch { $p942State.Thrown = $_.Exception.Message }
+    $p942Exists = @(foreach ($p942Folder in $p942Own, $p942Other, $p942Kept, $p942Outside) { [IO.Path]::GetFileName($p942Folder) + '=' + (Test-Path -LiteralPath $p942Folder -PathType Container) }) -join ', '
+    Assert ($null -eq $p942State.Thrown -and $p942State.Named -eq 1 -and !(Test-Path -LiteralPath $p942Own) -and (Test-Path -LiteralPath $p942Other -PathType Container) -and (Test-Path -LiteralPath $p942Kept -PathType Container) -and (Test-Path -LiteralPath $p942Outside -PathType Container)) "P9-42: a returning run removes only the export folder its replies name in the exports folder (another writer's new folder and a named folder outside are kept): thrown '$($p942State.Thrown)', replies asked $($p942State.Named), $p942Exists"
+} finally { foreach ($p942Folder in $p942Exports, $p942OutsideParent) { if (Test-Path -LiteralPath $p942Folder) { Remove-Item -LiteralPath $p942Folder -Recurse -Force } } }
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
@@ -1825,7 +1881,7 @@ try {
                 $railExpectedLines = @($full.groups).Count + $railNotes.Count + 1 + $railExpectedNotPassing.Count
                 $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 33 } else { 38 }
                 Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($full.groups).Count) groups + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
-            }
+            } { Get-TestReplyExportFolders $railRun.Result }
             # P9-40: and none of this run's export folders is left behind.
             $railLeft = @(foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') { $folder = [string](Get-CataloguePath (Get-StepField $railRun.Result $key 'response') 'readback.export.directory'); if ($folder -and (Test-Path -LiteralPath $folder)) { $folder } })
             Assert ($railLeft.Count -eq 0) "P9-40: the faulted run's export folders are removed: $($railLeft -join ' | ')"
