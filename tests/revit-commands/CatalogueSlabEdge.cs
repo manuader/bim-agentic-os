@@ -691,7 +691,8 @@ static class CatalogueSlabEdgeChecks
             "the fake executor's slab edge block and the C# slab edge test each state in a comment that the non-floor note " + FakeOnly + " (P9-41)", "fake " + Commented(block, "#", FakeOnly) + ", test " + Commented(self, "//", FakeOnly));
         // P9-41: the slab edge paragraph of the playbook is wrapped to its width: no line past 120 characters, and no line
         // that could take the next line's first word within it.
-        var lines = paragraph.TrimEnd('\n').Split('\n');
+        // A Windows checkout ends each line with \r\n: the \r is no character of the line.
+        var lines = paragraph.Replace("\r", "", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
         var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > 120 || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= 120)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
         Check(lines.Length > 5 && unwrapped.Length == 0, "the playbook's slab edge paragraph is wrapped to 120 characters, each line as full as the next word allows (P9-41)", string.Join(", ", unwrapped));
     }
