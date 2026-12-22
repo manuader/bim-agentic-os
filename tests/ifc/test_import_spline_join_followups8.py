@@ -122,7 +122,11 @@ class SplineJoinFollowUps8(Annotated):
         # Every R crosses (all pairs counted, as the review did); R3 only between its straight segments (it runs under
         # the spline past its start and comes back up under it, through its own line); the twin only touches.
         self.assertEqual({'R1': (1, 1), 'R2': (1, 1), 'R3': (0, 1), 'R4': (1, 1), 'R5': (1, 1), 'to': (0, 0)}, got)
-        self.assertIn('crosses another segment', self.crossings_of(*TURNING[next(n for n in TURNING if n.startswith('R3'))])[0] or 'passed')
+        # Refused first at (6, 0), where its line comes back up through itself (P8-33, pinned here by P8-34).
+        detail = self.crossings_of(*TURNING[next(n for n in TURNING if n.startswith('R3'))])[0]
+        self.assertIn('crosses another segment', detail or 'passed')
+        where = re.search(r'near \(([-\d.e]+), ([-\d.e]+)\) m', detail)
+        self.assertEqual((6.0, 0.0), (float(where[1]), float(where[2])), detail)
 
     def test_a_crossing_through_a_stretch_is_reported_at_its_first_meeting(self):
         # P8-33: the first meeting the search finds, (2, 0) where the run leaves above at s TO, as docs/ifc.md says.
