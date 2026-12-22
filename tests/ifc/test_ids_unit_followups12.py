@@ -4,9 +4,9 @@ The refusal of a unit with a non-zero ConversionOffset words a numpy boolean, a 
 a Decimal Infinity or NaN as it words their Python counterparts (P10-144 worded the Python values), never as numpy or Decimal
 write them (np.True_, np.float32(inf), Decimal('NaN')). numpy is not needed: stand-ins carry the module and class names numpy
 gives its types, and real numpy values are checked too where numpy is installed. An integer too large for a float (10**400) is
-written as the number, never an OverflowError. The comment over the offset branch of _si_factor names the nesting plainly: a
-project unit given only through this unit. Results and codes are unchanged."""
-import inspect
+written out, never an OverflowError. Results and codes are unchanged. Since P10-146 (follow-ups 13) a finite numpy or Decimal
+offset is written as a plain number, a number of more than 30 digits is shortened, and the comment over the offset branch of
+_si_factor, which this module pinned as one sentence naming the nesting, is pinned there only."""
 import math
 import unittest
 from decimal import Decimal
@@ -23,10 +23,6 @@ except ImportError:  # not installed in every CI job, nor needed: the stand-ins 
 
 FAHRENHEIT = followups8.FAHRENHEIT
 RANKINE = followups8.RANKINE
-# The comment over the offset branch of _si_factor, as one plain sentence that names the nesting (P10-145).
-OFFSET_COMMENT = ("The refusal names this unit, also when the project's unit is a unit of offset zero given only through this "
-                  "unit (P10-142), and says its offset in words when it is missing, not a number, infinite, a boolean or a text, "
-                  "a numpy or Decimal value as its Python counterpart (P10-143 to P10-145).")
 
 
 def numpy_type(name, base=object):
@@ -99,18 +95,6 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
 
     refusals = followups10.StandIns.refusals
 
-    def test_the_offset_branch_comment_names_the_nesting_plainly(self):
-        """The comment lines between the offset branch's `if` and its `raise`, joined, are exactly the one sentence."""
-        source = inspect.getsource(self.ids._si_factor)
-        lines = [line.strip() for line in source.splitlines()]
-        start = lines.index("if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):") + 1
-        end = next(index for index in range(start, len(lines)) if lines[index].startswith('raise '))
-        self.assertTrue(all(line.startswith('# ') for line in lines[start:end]), lines[start:end])
-        self.assertEqual(OFFSET_COMMENT, ' '.join(line[2:] for line in lines[start:end]))
-        self.assertEqual(1, OFFSET_COMMENT.count('. ') + OFFSET_COMMENT.count('; ') + 1)
-        self.assertIn('given only through this unit', OFFSET_COMMENT)
-        self.assertNotIn('only given in it', ' '.join(source.split()))
-
     def test_a_numpy_or_decimal_offset_is_worded_as_its_python_counterpart(self):
         """Directly or as the factor's unit of a unit of offset zero: the refusal names the unit refused and words the offset."""
         for offset, what, raw in stand_in_offsets() + numpy_offsets():
@@ -141,20 +125,23 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                 self.assertEqual('numpy', type(value).__module__)
 
     def test_a_finite_decimal_or_numpy_offset_too_large_for_a_float_is_not_infinite(self):
-        """Decimal('1e400') and a longdouble beyond a float's range are finite: written as themselves, never 'infinite'."""
+        """Decimal('1e400') and a longdouble beyond a float's range are finite: written as plain numbers (P10-146 flipped the
+        repr this pinned), never 'infinite'."""
         for offset in (Decimal('1e400'), Decimal('-1e400'), NumpyLongdouble(10 ** 400, 'np.longdouble(1e+400)')):
             with self.subTest(offset=repr(offset)):
-                self.assertEqual(f'{offset!r}, not zero', self.ids._offset_words(offset))
+                self.assertEqual(f'{offset}, not zero', self.ids._offset_words(offset))
+                self.assertNotIn('infinite', self.ids._offset_words(offset))
 
     def test_an_integer_too_large_for_a_float_is_written_as_the_number(self):
-        """10**400 overflows a float: _offset_words writes it, never raising OverflowError, and the refusal says it."""
-        for offset in (10 ** 400, -10 ** 400):
+        """10**400 overflows a float: _offset_words writes it, never raising OverflowError, and the refusal says it, shortened
+        to 'about 1e400' since P10-146 (this pinned all 401 digits until then)."""
+        for offset, number in ((10 ** 400, 'about 1e400'), (-10 ** 400, 'about -1e400')):
             with self.subTest(sign=1 if offset > 0 else -1):
                 with self.assertRaises(OverflowError):
                     math.isnan(offset)
-                self.assertEqual(f'{offset!r}, not zero', self.ids._offset_words(offset))
+                self.assertEqual(f'{number}, not zero', self.ids._offset_words(offset))
                 for message in self.refusals(self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)):
-                    self.assertIn(followups10.refused_for(FAHRENHEIT, f'{offset!r}, not zero'), message)
+                    self.assertIn(followups10.refused_for(FAHRENHEIT, f'{number}, not zero'), message)
 
     def test_python_values_keep_their_words(self):
         """The words of P10-143 and P10-144 are unchanged."""

@@ -1,0 +1,206 @@
+"""IDS unit follow-ups 13 (P10-146), on stand-ins.
+
+A ConversionOffset of zero given as a numpy float (np.float32(0.0), np.float16(-0.0)), a numpy integer or a Decimal (Decimal(0),
+Decimal(-0)) is an offset of zero, as 0.0 is: the unit is converted by its factor, never refused as 'not zero' (until P10-146 it
+was, since only Python numbers were read as zero; this changes results, see the fuzz against main in the session notes). A finite
+numpy or Decimal offset is written as a plain number (-459.67), never as numpy or Decimal write it (np.float32(-459.67),
+Decimal('-459.67')). A number of more than 30 digits is shortened (10**400 is 'about 1e400'). The comment over the offset branch
+of _si_factor is split into short sentences, and only this module pins it. numpy is not needed: stand-ins carry the module and
+class names numpy gives its types, and real numpy values are checked too where numpy is installed."""
+import inspect
+import pathlib
+import re
+import unittest
+from decimal import Decimal
+
+import ids_unit_helpers as helpers
+import test_ids_unit_followups4 as followups4
+import test_ids_unit_followups8 as followups8
+import test_ids_unit_followups10 as followups10
+import test_ids_unit_followups12 as followups12
+
+try:
+    import numpy
+except ImportError:  # not installed in every CI job, nor needed: the stand-ins below carry what the checker reads
+    numpy = None
+
+FACTOR = followups4.FACTOR
+FAHRENHEIT = followups8.FAHRENHEIT
+RANKINE = followups8.RANKINE
+OFFSET_IF = "if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):"
+# The comment over the offset branch of _si_factor, in short sentences (P10-146).
+OFFSET_COMMENT = ("The refusal names this unit. "
+                  "This holds when a project unit of offset zero is given only through it (P10-142). "
+                  "A missing, not-a-number, infinite, boolean or text offset is said in words (P10-143, P10-144). "
+                  "A numpy or Decimal offset is worded as its Python counterpart (P10-145). "
+                  "A finite one is written as a plain number, a long one shortened (P10-146).")
+
+NumpyFloat32 = followups12.NumpyFloat32
+NumpyFloat16 = followups12.numpy_type('float16', followups12._NumpyScalar)
+NumpyInt64 = followups12.numpy_type('int64', followups12._NumpyScalar)
+NumpyLongdouble = followups12.NumpyLongdouble
+NumpyBool = followups12.NumpyBool
+
+
+class _Plain(followups12._NumpyScalar):
+    """A numpy float stand-in that also prints itself as numpy does with str() (-459.67), beside its repr."""
+
+    def __init__(self, value, text, plain):
+        super().__init__(value, text)
+        self.plain = plain
+
+    def __str__(self):
+        return self.plain
+
+
+PlainFloat32 = followups12.numpy_type('float32', _Plain)
+PlainInt64 = followups12.numpy_type('int64', _Plain)
+
+
+def stand_in_zeros():
+    """Zero offsets of numpy and Decimal types."""
+    return (NumpyFloat32(0.0, 'np.float32(0.0)'), NumpyFloat16(-0.0, 'np.float16(-0.0)'), NumpyInt64(0, 'np.int64(0)'),
+            NumpyLongdouble(0.0, "np.longdouble('0.0')"), Decimal(0), Decimal(-0), Decimal('-0'), Decimal('0.000'), Decimal('0E+5'))
+
+
+def numpy_zeros():
+    if numpy is None:
+        return ()
+    return (numpy.float32(0.0), numpy.float16(-0.0), numpy.float64(-0.0), numpy.longdouble(0.0), numpy.int64(0), numpy.uint8(0))
+
+
+def stand_in_numbers():
+    """Finite non-zero offsets of numpy and Decimal types, and the words of the refusal."""
+    return ((PlainFloat32(-459.67, 'np.float32(-459.67)', '-459.67'), '-459.67, not zero'),
+            (PlainInt64(-5, 'np.int64(-5)', '-5'), '-5, not zero'),
+            (Decimal('-459.67'), '-459.67, not zero'), (Decimal('1.50'), '1.50, not zero'), (Decimal(3), '3, not zero'),
+            (Decimal('1e400'), '1E+400, not zero'), (Decimal('-1e400'), '-1E+400, not zero'))
+
+
+def numpy_numbers():
+    if numpy is None:
+        return ()
+    return ((numpy.float32(-459.67), '-459.67, not zero'), (numpy.float16(2.5), '2.5, not zero'),
+            (numpy.float64(-459.67), '-459.67, not zero'), (numpy.int64(-5), '-5, not zero'), (numpy.uint8(3), '3, not zero'))
+
+
+class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
+    """The rules of P10-146: they need no IfcOpenShell nor numpy, so they run everywhere."""
+
+    refusals = followups10.StandIns.refusals
+
+    def rankine(self, offset, component=None):
+        return self.fahrenheit(component, entity=helpers.WITH_OFFSET, name=RANKINE, ConversionOffset=offset)
+
+    def absolute(self, unit):
+        """An absolute temperature 20 in the project unit `unit`: as a property, as an attribute; and a difference 20."""
+        units = self.units(unit)
+        return (units.property_value(followups4.conversions._Entity(helpers.TEMPERATURE, wrappedValue=20.0), 'x'),
+                self.delta(units, 20.0, entity='IfcLightSourceGoniometric', name='ColourTemperature'),
+                self.delta(units, 20.0))
+
+    def test_a_numpy_or_decimal_zero_offset_is_converted_by_its_factor_like_zero(self):
+        """Directly, over another unit of offset zero, and as the factor's unit of one: 20 is 20 times the factor (or its square),
+        as with 0.0, never refused."""
+        for offset in stand_in_zeros() + numpy_zeros():
+            for label, unit, scale in (('direct', self.rankine(offset), FACTOR),
+                                       ('over 0.0', self.rankine(offset, self.rankine(0.0)), FACTOR * FACTOR),
+                                       ('under 0.0', self.rankine(0.0, self.rankine(offset)), FACTOR * FACTOR)):
+                with self.subTest(offset=repr(offset), type=type(offset).__name__, unit=label):
+                    self.assertTrue(self.ids._zero_offset(unit))
+                    self.assertEqual(scale, self.ids._si_factor(unit, helpers.TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
+                    for value in self.absolute(unit):
+                        self.assertAlmostEqual(20.0 * scale, value, delta=1e-12)
+                    reference = self.absolute(self.rankine(0.0, self.rankine(0.0)) if label != 'direct' else self.rankine(0.0))
+                    self.assertEqual(reference, self.absolute(unit))
+
+    def test_a_numpy_or_decimal_zero_offset_is_never_refused_as_not_zero(self):
+        for offset in stand_in_zeros() + numpy_zeros():
+            with self.subTest(offset=repr(offset), type=type(offset).__name__):
+                self.assertEqual(FACTOR, self.ids._si_factor(self.rankine(offset), helpers.TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
+                self.assertIsNone(self.ids._no_absolute_zero(self.rankine(offset)))
+
+    def test_a_numpy_boolean_false_and_a_decimal_nan_are_not_zero(self):
+        """np.False_ equals 0 but is a boolean; a Decimal NaN, quiet or signalling, is not a number: both stay refused."""
+        cases = [(NumpyBool(False, 'np.False_'), 'a boolean, not a number'), (False, 'a boolean, not a number'),
+                 (Decimal('NaN'), 'not a number'), (Decimal('sNaN'), 'not a number'), ('0', 'a text, not a number')]
+        if numpy is not None:
+            cases.append((numpy.bool_(False), 'a boolean, not a number'))
+        for offset, what in cases:
+            with self.subTest(offset=repr(offset)):
+                self.assertFalse(self.ids._zero_offset(self.rankine(offset)))
+                for message in self.refusals(self.rankine(offset)):
+                    self.assertIn(followups10.refused_for(RANKINE, what), message)
+
+    def test_a_finite_numpy_or_decimal_offset_is_written_as_a_plain_number(self):
+        """In the words and in the refusal, directly and nested: -459.67, never np.float32(-459.67) or Decimal('-459.67')."""
+        for offset, words in stand_in_numbers() + numpy_numbers():
+            with self.subTest(offset=repr(offset), type=type(offset).__name__):
+                self.assertEqual(words, self.ids._offset_words(offset))
+                inner = self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)
+                for unit in (inner, self.rankine(0.0, inner)):
+                    for message in self.refusals(unit):
+                        self.assertIn(followups10.refused_for(FAHRENHEIT, words), message)
+                        self.assertNotIn('np.', message)
+                        self.assertNotIn('Decimal', message)
+                        self.assertNotIn(RANKINE, message)
+
+    def test_a_number_longer_than_30_digits_is_shortened(self):
+        """10**400 is 'about 1e400', in the words and in the refusal; 30 digits are written out, 31 are not."""
+        cases = ((10 ** 400, 'about 1e400'), (-10 ** 400, 'about -1e400'), (10 ** 5000 + 1, 'about 1e5000'),
+                 (123456789 * 10 ** 40, 'about 1.23e48'), (10 ** 30, 'about 1e30'), (10 ** 29 + 1, str(10 ** 29 + 1)),
+                 (-(10 ** 29 + 1), str(-(10 ** 29 + 1))), (Decimal(10 ** 400), 'about 1e400'),
+                 (Decimal('0.1234567890123456789012345678901'), 'about 0.123'))
+        for offset, number in cases:
+            with self.subTest(digits=len(str(abs(offset)).replace('.', '')) if abs(offset) < 10 ** 4000 else 'many'):
+                words = self.ids._offset_words(offset)
+                self.assertEqual(f'{number}, not zero', words)
+                self.assertLessEqual(len(words), 45)
+                for message in self.refusals(self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)):
+                    self.assertIn(followups10.refused_for(FAHRENHEIT, words), message)
+
+    def test_python_offsets_keep_their_words(self):
+        """The words of P10-143 to P10-145 for Python values are unchanged."""
+        cases = ((None, 'missing'), (float('nan'), 'not a number'), (float('inf'), 'infinite'), (float('-inf'), 'minus infinite'),
+                 (True, 'a boolean, not a number'), ('x', 'a text, not a number'), (-459.67, '-459.67, not zero'),
+                 (1, '1, not zero'), (2.5, '2.5, not zero'), (1e300, '1e+300, not zero'), (Decimal('Infinity'), 'infinite'),
+                 (NumpyFloat32(float('nan'), 'np.float32(nan)'), 'not a number'))
+        for offset, words in cases:
+            with self.subTest(offset=repr(offset)):
+                self.assertEqual(words, self.ids._offset_words(offset))
+
+    def test_the_stand_ins_carry_the_names_numpy_gives(self):
+        for cls, name in ((NumpyFloat16, 'float16'), (NumpyInt64, 'int64'), (PlainFloat32, 'float32'), (PlainInt64, 'int64')):
+            with self.subTest(name=name):
+                self.assertEqual(('numpy', name), (cls.__module__, cls.__name__))
+        if numpy is not None:
+            self.assertEqual('-459.67', str(numpy.float32(-459.67)))
+            self.assertEqual('np.float32(-459.67)', repr(numpy.float32(-459.67)))
+
+    def test_the_offset_branch_comment_is_in_short_sentences(self):
+        """The comment lines between the offset branch's `if` and its `raise`, joined, are exactly the short sentences."""
+        source = inspect.getsource(self.ids._si_factor)
+        lines = [line.strip() for line in source.splitlines()]
+        start = lines.index(OFFSET_IF) + 1
+        end = next(index for index in range(start, len(lines)) if lines[index].startswith('raise '))
+        self.assertTrue(all(line.startswith('# ') for line in lines[start:end]), lines[start:end])
+        self.assertEqual(OFFSET_COMMENT, ' '.join(line[2:] for line in lines[start:end]))
+        sentences = [s for s in re.split(r'(?<=\.) ', OFFSET_COMMENT)]
+        self.assertGreaterEqual(len(sentences), 4)
+        for sentence in sentences:
+            with self.subTest(sentence=sentence):
+                self.assertLessEqual(len(re.sub(r' \(P10-[^)]*\)', '', sentence).split()), 15)
+                self.assertNotIn(';', sentence)
+
+    def test_only_this_module_pins_the_offset_branch_comment(self):
+        """No other IDS test reads the comment over the offset branch (follow-ups 11 and 12 did until P10-146)."""
+        here = pathlib.Path(__file__).resolve()
+        readers = sorted(path.name for path in here.parent.glob('test_ids*.py') if OFFSET_IF in path.read_text(encoding='utf-8'))
+        self.assertEqual([here.name], readers)
+        for module in (followups12, __import__('test_ids_unit_followups11')):
+            with self.subTest(module=module.__name__):
+                self.assertFalse(hasattr(module, 'OFFSET_COMMENT'))
+
+
+if __name__ == '__main__':
+    unittest.main()
