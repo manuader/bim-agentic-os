@@ -10,11 +10,15 @@ crossing stays whatever the move. This keeps that oracle as a helper:
   exactly on it.
 - `count(points, flags, spline_only=True)`: proper crossings (each segment with its ends strictly on both sides of the
   other) between segments of the closed polygon `points` that are not next to each other; with `spline_only`, only
-  pairs where one at least has its flag (a segment of the spline), as `_crossings` checks. Exact arithmetic.
-- `fewest(points, flags, trials, seed, spline_only=True, lifts=None)`: the fewest of those crossings over `trials`
-  moves, each vertex moved by its own random amount of at most 1e-9 of the size (a vertex of the line on a vertex of
-  the spline, or one the line comes back onto, is moved apart from it), plus `lifts[i]` (a plan vector, exact) when given; 0 as soon as one move removes all.
-  An outline is a crossing for the oracle when no move does (with enough trials on an outline of few vertices).
+  pairs where one at least has its flag (a segment of the spline), as `_crossings` checked before P8-33 (it now checks
+  every pair). Exact arithmetic.
+- `fewest(points, flags, trials, seed, spline_only=True)`: the fewest of those crossings over `trials` moves, each
+  vertex moved independently by its own random amount, at most 1e-9 of the size along each axis (seeded by `seed`);
+  0 as soon as one move removes all. The moves are blind: nothing moves a touching pair apart on purpose (a vertex of
+  the line on a vertex or a segment of the spline goes to either side at random), so a touch is cleared only when the
+  trials happen to find a move that clears it, and an outline folding along itself several times may need more trials
+  than are given. An outline is a crossing for the oracle when no move does (with enough trials on an outline of few
+  vertices); a proper crossing stays whatever the move.
 """
 from fractions import Fraction
 import random
@@ -60,7 +64,7 @@ def count(points, flags, spline_only=True):
     return found
 
 
-def fewest(points, flags, trials, seed, spline_only=True, lifts=None):
+def fewest(points, flags, trials, seed, spline_only=True):
     points = [tuple(Fraction(c) for c in p) for p in points]
     xs, ys = [p[0] for p in points], [p[1] for p in points]
     size = max(max(xs) - min(xs), max(ys) - min(ys))
@@ -68,10 +72,9 @@ def fewest(points, flags, trials, seed, spline_only=True, lifts=None):
     best = None
     for _ in range(trials):
         moved = []
-        for i, p in enumerate(points):
+        for p in points:
             move = [Fraction(rng.randint(-scale, scale), scale) * size / 10 ** 9 for _ in range(2)]
-            lift = lifts[i] if lifts else (0, 0)
-            moved.append((p[0] + move[0] + Fraction(lift[0]), p[1] + move[1] + Fraction(lift[1])))
+            moved.append((p[0] + move[0], p[1] + move[1]))
         got = count(moved, flags, spline_only)
         best = got if best is None else min(best, got)
         if best == 0:
