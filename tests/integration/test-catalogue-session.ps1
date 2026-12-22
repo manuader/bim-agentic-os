@@ -873,7 +873,7 @@ function Get-SlabEdgeNoteProblems($Response, [int]$Count) {
         elseif ($null -ne (Get-CatalogueMember $edge 'index_note')) { $problems.Add("index_note '$(Get-CatalogueMember $edge 'index_note')' beside an index") }
         if ($null -eq (Get-CatalogueMember $edge 'index')) { $problems.Add('an edge without its index') }
     }
-    return , $problems.ToArray()
+    return $problems.ToArray()
 }
 # --- P9-19: slab edges (bordes, after llamadas) along the top edges of a floor of their own ---
 $p919Outcomes = [ordered]@{ 'b-types' = 'ok'; 'b-floor' = 'ok'; 'b-edge-index' = 'ok'; 'b-edge-retry' = 'ok'; 'b-edge-lines' = 'ok'; 'b-edge-diagonal' = 'edge_not_floor_top_edge'; 'b-edge-wall' = 'edge_not_floor_top_edge'; 'b-type-floor' = 'type_not_slab_edge'; 'b-edge-twice' = 'args_invalid' }
