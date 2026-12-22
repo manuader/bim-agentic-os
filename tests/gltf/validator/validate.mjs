@@ -18,7 +18,9 @@
 //   staggered-door-window    the tests/gltf staggered case: a door and a window over partly overlapping stretches.
 // Every report's listed messages are counted per severity and must equal its numErrors, numWarnings, numInfos and
 // numHints (maxIssues 0, so nothing may be truncated); warnings, infos and hints are listed. The count check is shown
-// not to be vacuous: a real report with one message removed must be flagged by it.
+// not to be vacuous: synthetic reports with one warning, info or hint removed or moved, or with truncated removed or
+// set, must each be flagged (a required check that also runs on a local skip), and a real report with one message
+// removed must be flagged by it.
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
@@ -150,7 +152,7 @@ const cli = (...cliArgs) => spawnSync(args.dotnet, [args.cli, ...cliArgs], { enc
 const shown = (r) => `exit ${r.status}, stdout ${String(r.stdout).trim().slice(0, 600)} stderr ${String(r.stderr).trim().slice(0, 400)}`;
 
 // ---------------- compiled layout intents: init + apply-intent through the CLI ----------------
-// expect: exact door, window and level counts; walls per level (exact number, or a minimum for shared-wall levels).
+// expect: exact door, window and level counts and the exact number of walls on each level.
 function compileLayout(name, intentFile, expect) {
   const store = path.join(out, `${name}-store`);
   const init = cli('init', store, fixture('layout-head.json'));
@@ -168,8 +170,7 @@ function compileLayout(name, intentFile, expect) {
   if (kinds('door').length !== expect.doors || kinds('window').length !== expect.windows) problems.push(`${kinds('door').length} doors and ${kinds('window').length} windows, expected ${expect.doors} and ${expect.windows}`);
   if (levels.length !== expect.wallsPerLevel.length) problems.push(`${levels.length} levels, expected ${expect.wallsPerLevel.length}`);
   else expect.wallsPerLevel.forEach((w, n) => {
-    const ok = typeof w === 'number' ? wallsOn[n] === w : wallsOn[n] >= w.min;
-    if (!ok) problems.push(`level ${n} (elevation ${levels[n].GeometryMetres?.[0]}) holds ${wallsOn[n]} walls, expected ${typeof w === 'number' ? w : 'at least ' + w.min}`);
+    if (wallsOn[n] !== w) problems.push(`level ${n} (elevation ${levels[n].GeometryMetres?.[0]}) holds ${wallsOn[n]} walls, expected ${w}`);
   });
   if (wallsOn.reduce((a, b) => a + b, 0) !== kinds('wall').length) problems.push('a wall depends on no compiled level');
   if (problems.length) { fail('gltf-validator-layout', `${name}: the compiled layout holds ${problems.join('; ')}`); return null; }
@@ -183,7 +184,8 @@ function compileLayout(name, intentFile, expect) {
 }
 const layout = compileLayout('layout', 'layout.intent.json', { doors: 1, windows: 1, wallsPerLevel: [4] });
 // Two levels: the ground room carries stacked windows (south) and a transom staggered over a door (north); the first
-// floor holds two rooms sharing a wall, each with a window.
+// floor holds two rooms sharing a wall, each with a window: 4 walls below and exactly 7 upstairs (the shared wall
+// counted once), as P8-30 compiled it.
 const multiLevel = compileLayout('multi-level', 'multi-level.intent.json', { doors: 1, windows: 5, wallsPerLevel: [4, 7] });
 annotate('notice', 'gltf-validator-layout', [layout, multiLevel].map((l) => l?.compiled ?? '(not compiled)').join('\n'));
 
@@ -246,7 +248,8 @@ const describe = (m) => `${m.code}${m.pointer ? ' at ' + m.pointer : ''}${m.offs
 function countProblems(issues, messages) {
   const i = issues ?? {};
   const listed = (s) => messages.filter((m) => m.severity === s).length;
-  const problems = CountField.filter((f, s) => i[f] !== listed(s)).map((f) => `${f} ${i[f]} vs ${listed(CountField.indexOf(f))} listed`);
+  const problems = [];
+  CountField.forEach((field, s) => { if (i[field] !== listed(s)) problems.push(`${field} ${i[field]} vs ${listed(s)} listed`); });
   const unknown = messages.filter((m) => !(m.severity >= 0 && m.severity <= 3));
   if (unknown.length) problems.push(`${unknown.length} messages of unknown severity`);
   if (i.truncated !== false) problems.push(`truncated ${i.truncated}`);
