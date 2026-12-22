@@ -28,7 +28,8 @@ public sealed record SlabEdgeTopEdge(int Key, Vec3 Start, Vec3 End);
 public sealed record SlabEdgeFloorFacts(string UniqueId, string? NotFloor, IReadOnlyList<SlabEdgeSketchCurve> Sketch, IReadOnlyList<SlabEdgeTopEdge> TopEdges, int Sketches, int Unbound = 0);
 // The top edge a request item named. SketchIndex: the sketch edge it lies over (null when none does). NoIndex (P9-34):
 // for an edge picked by line with no index, why it has none (the floor's edges are not numbered, such as a sketch with
-// an unbound curve, or the edge is not on the outer boundary); null when it has an index or was picked by index.
+// an unbound curve, or the edge is not on the outer boundary; on a sketch of one loop, P9-37, it does not follow a
+// straight boundary edge end to end); null when it has an index or was picked by index.
 public sealed record ResolvedSlabEdge(string FloorUid, int? SketchIndex, SlabEdgeTopEdge Edge, string? NoIndex = null);
 // A created slab edge. TypeUid null: unreadable. HostFloorUids: the requested floors that list it among their
 // dependents. Offsets null: unreadable. BoxMin and BoxMax: its model bounding box, null when Revit gives none.
@@ -108,10 +109,12 @@ public static class CommandRulesSlabEdge
         if (Unnumbered(floor, out var boundary) is { } unnumbered) return new ResolvedSlabEdge(floor.UniqueId, null, chosen, unnumbered);
         var outerEdges = boundary!;
         var sketch = Enumerable.Range(0, outerEdges.Count).Where(i => outerEdges[i].Straight && Over(chosen, outerEdges[i].Start, outerEdges[i].End)).Cast<int?>().FirstOrDefault();
-        return sketch is null
-            ? new ResolvedSlabEdge(floor.UniqueId, null, chosen, "the edge is not on the floor's " + (floor.Sketch.Select(item => item.Loop).Distinct().Count() > 1 ? "outer boundary" : "boundary")
-                + ", whose edges alone are numbered (the edges of openings, or of separate outlines within the outer boundary's box, are not)")
-            : new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
+        // P9-37: a sketch of one loop has no openings or separate outlines, so its reason names neither: the top edge
+        // does not follow a straight boundary edge end to end, such as one a join or cut has shortened.
+        if (sketch is not null) return new ResolvedSlabEdge(floor.UniqueId, sketch, chosen);
+        return new ResolvedSlabEdge(floor.UniqueId, null, chosen, floor.Sketch.Select(item => item.Loop).Distinct().Count() > 1
+            ? "the edge is not on the floor's outer boundary, whose edges alone are numbered (the edges of openings, or of separate outlines within the outer boundary's box, are not)"
+            : "the edge does not run end to end (each end within 1 mm) along a straight edge of the floor's boundary, whose edges alone are numbered; a join or cut may have changed it");
     }
 
     // Why the floor's edges are not numbered (P9-34: shared by an index refusal and a line pick's reply), or null with

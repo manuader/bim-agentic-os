@@ -106,7 +106,10 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `edge_not_floor_top_edge` means the element is not a floor or no straight top edge lies there
   (the message lists the top edges); `type_not_slab_edge` means the type is another kind (a floor type, say). The
   owner `-Catalogue` session tries it in its group `bordes`. The reply's `edges` are the floor edges as read before the
-  write, not traced on the slab edge itself; its box only shows it reaches them. Never filter slab edges, fascias,
+  write, not traced on the slab edge itself; its box only shows it reaches them. Each reply edge carries `index_note`
+  (P9-34, P9-37): null when the edge has an index; for a line pick without one it says why (no single sketch, an
+  unbound curve, a hole or separate outline off the outer boundary, or on a one-loop floor a top edge a join or cut
+  has changed). Never filter slab edges, fascias,
   gutters or their types by class (`OfClass` / `ElementClassFilter` throw): use their category.
 - **Arrays**: `element.array {element_uids, count, grouped, linear: {vector_mm} or radial: {center, angle_deg}}` (P9-21,
   unit-tested, executor compiled only, not yet run in Revit) is Revit's Array. `count` counts the originals as the

@@ -48,7 +48,8 @@
 # name, CalloutDetailAsSection reports a detail callout as a section, CalloutParentUnchecked makes a callout of a 3D view,
 # NoDetailTypes lists no Detail view family type;
 # P9-19: query.family_symbols slab_edge (two slab edge types) and slab_edge.create (an edge by its index in the floor's
-# outline or by its two plan ends either way, read back on the floor's top at its level, as the floor runs);
+# outline or by its two plan ends either way, read back on the floor's top at its level, as the floor runs; each edge
+# carries index_note, P9-37: null beside an index, else why it has none);
 # SlabEdgeIndexShifted takes index i as edge i + 1, SlabEdgeOffsetIgnored reads both profile offsets as 0,
 # SlabEdgeHostOff reads no host floor, SlabEdgeTypeOff reads the other slab edge type, SlabEdgeUnchecked makes a slab
 # edge along any line on any element, NoSlabEdgeTypes lists no slab edge type;
@@ -1022,7 +1023,7 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 $index = Get-FakeArg $item 'index'
                 if ($element.Category -ne 'floor') {
                     if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.floor_uid" "the element is a $(if ($element.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$element.Category }), not a floor; a slab edge runs along the top edges of floors") }
-                    $read.Add([ordered]@{ floor_unique_id = $uid; index = $index; start = @(0.0, 0.0, 0.0); end = @(1000.0, 0.0, 0.0) })
+                    $read.Add([ordered]@{ floor_unique_id = $uid; index = $index; index_note = $(if ($null -eq $index) { 'the element is not a floor, so it has no sketch edges to number' } else { $null }); start = @(0.0, 0.0, 0.0); end = @(1000.0, 0.0, 0.0) })
                     if (!$floors.Contains($uid)) { $floors.Add($uid) }
                     continue
                 }
@@ -1044,14 +1045,14 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                     }
                     if ($null -eq $found) {
                         if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.line" "no straight top edge of the floor runs from ($($p[0][0]), $($p[0][1])) to ($($p[1][0]), $($p[1][1])) in plan (each end within 1 mm, either way)") }
-                        $read.Add([ordered]@{ floor_unique_id = $uid; index = $null; start = @([double]$p[0][0], [double]$p[0][1], $z); end = @([double]$p[1][0], [double]$p[1][1], $z) })
+                        $read.Add([ordered]@{ floor_unique_id = $uid; index = $null; index_note = "the edge does not run end to end (each end within 1 mm) along a straight edge of the floor's boundary, whose edges alone are numbered; a join or cut may have changed it"; start = @([double]$p[0][0], [double]$p[0][1], $z); end = @([double]$p[1][0], [double]$p[1][1], $z) })
                         if (!$floors.Contains($uid)) { $floors.Add($uid) }
                         continue
                     }
                 }
                 $s0 = $outline[$found]; $e0 = $outline[($found + 1) % $n]
                 foreach ($earlier in $read) { if ($earlier.floor_unique_id -eq $uid -and $earlier.index -eq $found) { return ConvertTo-FakeResponseJson (New-FakeFailure 'args_invalid' $field "the same top edge as an earlier edge; name each edge once") } }
-                $read.Add([ordered]@{ floor_unique_id = $uid; index = $found; start = @([double]$s0[0], [double]$s0[1], $z); end = @([double]$e0[0], [double]$e0[1], $z) })
+                $read.Add([ordered]@{ floor_unique_id = $uid; index = $found; index_note = $null; start = @([double]$s0[0], [double]$s0[1], $z); end = @([double]$e0[0], [double]$e0[1], $z) })
                 if (!$floors.Contains($uid)) { $floors.Add($uid) }
             }
             $typeUid = $typeRow[0].unique_id
