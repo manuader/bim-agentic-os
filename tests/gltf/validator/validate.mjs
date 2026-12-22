@@ -63,48 +63,51 @@ const pass = (message) => console.log('PASS ' + message);
 
 // ---------------- the count check flags every severity and the truncated flag (synthetic reports) ----------------
 // Pure, so it runs before any prerequisite (also on a local skip) and is a required check, not a notice. The base
-// report lists one error, one warning, one info and one hint with matching counts and must pass. Each variant must be
-// flagged: one warning, info or hint removed (counts kept); a message moved to another severity (the total kept); the
-// truncated flag removed or set. Three weakened checks (only numErrors compared, only the total compared, no truncated
-// check) must each miss a variant, so the variants are not vacuous.
+// report lists 1 error, 2 warnings, 3 infos and 4 hints with matching counts and must pass: every count differs, so a
+// count field compared with another severity's listed messages (a wrong index) already flags the base. Each variant must
+// be flagged: one warning, info or hint removed (counts kept); a message moved to another severity (the total kept); the
+// truncated flag removed or set. Four weakened checks (only numErrors compared, only the total compared, no truncated
+// check, each field compared with the next severity) must each flag the base or miss a variant, so the proof is not
+// vacuous.
 {
   const msg = (severity, code) => ({ code, severity, message: 'synthetic', pointer: '/' });
-  const [E, W, I, H] = [msg(0, 'SYN_ERROR'), msg(1, 'SYN_WARNING'), msg(2, 'SYN_INFO'), msg(3, 'SYN_HINT')];
-  const counts = { numErrors: 1, numWarnings: 1, numInfos: 1, numHints: 1 };
-  const base = { issues: { ...counts, truncated: false }, messages: [E, W, I, H] };
+  const of = (severity, n) => Array.from({ length: n }, (_, k) => msg(severity, `SYN_${Severity[severity].toUpperCase()}_${k}`));
+  const [E, W, I, H] = [of(0, 1), of(1, 2), of(2, 3), of(3, 4)];
+  const counts = { numErrors: 1, numWarnings: 2, numInfos: 3, numHints: 4 };
+  const base = { issues: { ...counts, truncated: false }, messages: [...E, ...W, ...I, ...H] };
+  const moved = (from, to) => base.messages.map((m) => (m === [E, W, I, H][from][0] ? { ...m, severity: to } : m));
   const variants = [
-    { name: 'one listed warning removed', issues: base.issues, messages: [E, I, H] },
-    { name: 'one listed info removed', issues: base.issues, messages: [E, W, H] },
-    { name: 'one listed hint removed', issues: base.issues, messages: [E, W, I] },
-    { name: 'a warning listed as an info', issues: base.issues, messages: [E, msg(2, 'SYN_WARNING'), I, H] },
-    { name: 'an info listed as a hint', issues: base.issues, messages: [E, W, msg(3, 'SYN_INFO'), H] },
-    { name: 'a hint listed as a warning', issues: base.issues, messages: [E, W, I, msg(1, 'SYN_HINT')] },
+    { name: 'one listed warning removed', issues: base.issues, messages: [...E, ...W.slice(1), ...I, ...H] },
+    { name: 'one listed info removed', issues: base.issues, messages: [...E, ...W, ...I.slice(1), ...H] },
+    { name: 'one listed hint removed', issues: base.issues, messages: [...E, ...W, ...I, ...H.slice(1)] },
+    { name: 'a warning listed as an info', issues: base.issues, messages: moved(1, 2) },
+    { name: 'an info listed as a hint', issues: base.issues, messages: moved(2, 3) },
+    { name: 'a hint listed as a warning', issues: base.issues, messages: moved(3, 1) },
     { name: 'truncated removed', issues: { ...counts }, messages: base.messages },
     { name: 'truncated true', issues: { ...counts, truncated: true }, messages: base.messages },
   ];
   const listedOf = (messages, s) => messages.filter((m) => m.severity === s).length;
+  const flagged = (bad) => (bad ? ['flagged'] : []);
   const weakened = {
-    'only numErrors compared': (i, messages) => (i.numErrors !== listedOf(messages, 0) || i.truncated !== false ? ['flagged'] : []),
-    'only the total compared': (i, messages) => (CountField.reduce((a, f) => a + i[f], 0) !== messages.length || i.truncated !== false ? ['flagged'] : []),
-    'no truncated check': (i, messages) => (CountField.some((f, s) => i[f] !== listedOf(messages, s)) ? ['flagged'] : []),
+    'only numErrors compared': (i, messages) => flagged(i.numErrors !== listedOf(messages, 0) || i.truncated !== false),
+    'only the total compared': (i, messages) => flagged(CountField.reduce((a, f) => a + i[f], 0) !== messages.length || i.truncated !== false),
+    'no truncated check': (i, messages) => flagged(CountField.some((f, s) => i[f] !== listedOf(messages, s))),
+    'each field compared with the next severity': (i, messages) => flagged(CountField.some((f, s) => i[f] !== listedOf(messages, (s + 1) % 4)) || i.truncated !== false),
   };
   const onBase = countProblems(base.issues, base.messages);
-  if (onBase.length) fail('gltf-validator-count-synthetic', `the synthetic base report (one message of each severity, counts matching, not truncated) is flagged: ${onBase.join(', ')}`);
-  else pass('count check accepts the synthetic base report (one error, warning, info and hint; not truncated)');
+  if (onBase.length) fail('gltf-validator-count-synthetic', `the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints, counts matching, not truncated) is flagged: ${onBase.join(', ')}`);
+  else pass('count check accepts the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints; not truncated)');
   for (const v of variants) {
     const problems = countProblems(v.issues, v.messages);
     if (problems.length === 0) fail('gltf-validator-count-synthetic', `the count check does not flag the synthetic report with ${v.name}`);
     else pass(`count check flags the synthetic report with ${v.name} (${problems.join(', ')})`);
   }
   for (const [label, check] of Object.entries(weakened)) {
+    const onBaseWeak = check(base.issues, base.messages).length > 0;
     const missed = variants.filter((v) => check(v.issues, v.messages).length === 0).map((v) => v.name);
-    if (check(base.issues, base.messages).length || missed.length === 0) fail('gltf-validator-count-synthetic', `a count check with ${label} is not told apart by the synthetic variants`);
-    else pass(`a count check with ${label} would miss: ${missed.join('; ')}`);
+    if (!onBaseWeak && missed.length === 0) fail('gltf-validator-count-synthetic', `a count check with ${label} is not told apart by the synthetic reports`);
+    else pass(`a count check with ${label} would ${onBaseWeak ? 'flag the matching base report' : 'miss: ' + missed.join('; ')}`);
   }
-  // One index: the count loop reads each severity and its count field with the same index (no indexOf lookup).
-  const source = countProblems.toString();
-  if (/indexOf/.test(source) || !/CountField\.forEach\(\(\w+, (\w+)\) =>[^\n]*listed\(\1\)/.test(source)) fail('gltf-validator-count-synthetic', 'countProblems must loop CountField.forEach((field, s) => ...) and count listed(s) with that same index, without indexOf');
-  else pass('countProblems uses one index for each severity and its count field');
 }
 
 function skipOrFail(reason) {
