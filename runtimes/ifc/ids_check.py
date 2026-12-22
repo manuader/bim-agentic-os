@@ -794,7 +794,7 @@ def _zero_offset(unit):
 
 
 def _no_absolute_zero(unit):
-    """The unit, `unit` or one of its factor is given in, that says nothing of where its scale starts, or None.
+    """The unit, `unit` or one of its factors is given in, that says nothing of where its scale starts, or None.
 
     An IfcConversionBasedUnitWithOffset of offset zero starts where its factor's unit starts, which is read in turn; an IfcSIUnit,
     a unit with a non-zero offset or a unit of another type than a temperature (an IfcDerivedUnit, an IfcMonetaryUnit, which has
