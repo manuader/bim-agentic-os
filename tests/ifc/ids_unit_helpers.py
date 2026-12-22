@@ -1,5 +1,6 @@
-"""Helpers shared by the IDS unit follow-ups on authored temperature files (P10-139 to P10-142): one place for the way such a
-file is authored and its refusal read, so that no follow-up borrows another's test case. Not a test module itself."""
+"""Helpers shared by the IDS unit follow-ups on authored temperature files, follow-ups 6 to 9 (P10-139 to P10-142) and
+follow-ups 10 (P10-143): one place for the way such a file is authored and its refusal read, so that no follow-up borrows another's test
+case. Not a test module itself."""
 import json
 
 import test_ids_base_units as base_units
@@ -25,15 +26,17 @@ def read_back_units(model, name):
 
 
 class AuthoredTemperatures(conversions.Case):
-    """A wall with a property `temperature` = 20 (IfcThermodynamicTemperatureMeasure) and an IfcStructuralLoadTemperature
-    `load` with DeltaTConstant = 20, in a project in plain SI units whose temperature unit is replaced."""
+    """A wall with a property `temperature` = 20 (IfcThermodynamicTemperatureMeasure), in a project in plain SI units whose
+    temperature unit is replaced; with `load`, also an IfcStructuralLoadTemperature `load` with DeltaTConstant = 20."""
 
-    def author_temperature(self, label, unit, schema):
+    def author_temperature(self, label, unit, schema, load=False):
+        """The load only on request (P10-143): a test that never reads it gets a file without it, which holds only what it pins."""
         def fill(a):
             scope.plain_si(a)
             base_units.replace(a, TEMPERATURE_UNIT, unit(a))
             a.wall('w', a.props(a.single(TEMPERATURE, 20.0, None, 'temperature')))
-            a.file.create_entity(LOAD, Name='load', DeltaTConstant=20.0)
+            if load:
+                a.file.create_entity(LOAD, Name='load', DeltaTConstant=20.0)
         return self.author(label, fill, schema)
 
     def message(self, model, literal):

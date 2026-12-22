@@ -12,39 +12,34 @@ import test_ids_conversion_units as conversions
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_scope as scope
 
-TEMPERATURE_UNIT = scope.TEMPERATURE_UNIT
-TEMPERATURE = followups4.TEMPERATURE
 FACTOR = followups4.FACTOR
-SCHEMAS_WITH_OFFSET = helpers.SCHEMAS_WITH_OFFSET
-WITH_OFFSET = helpers.WITH_OFFSET
-NO_OFFSET = helpers.NO_OFFSET
 RANKINE = 'DEGREE RANKINE'
 DOUBLE = 'DOUBLE KELVIN'
 GRADIENT = 'TEMPERATUREGRADIENTUNIT'
-DERIVED_REASON = f'{TEMPERATURE_UNIT} IfcDerivedUnit cannot be converted to SI: its unit type is {GRADIENT}'
-MONETARY_REASON = f'{TEMPERATURE_UNIT} IfcMonetaryUnit cannot be converted to SI: it has no unit type'
+DERIVED_REASON = f'{helpers.TEMPERATURE_UNIT} IfcDerivedUnit cannot be converted to SI: its unit type is {GRADIENT}'
+MONETARY_REASON = f'{helpers.TEMPERATURE_UNIT} IfcMonetaryUnit cannot be converted to SI: it has no unit type'
 
 
 def zero_offset(a, name, value, component):
     """A temperature unit worth `value` `component`, written with an offset of zero."""
-    return conversions.conversion(a, TEMPERATURE_UNIT, name, value, component, dimensions=(0, 0, 0, 0, 1, 0, 0), measure=TEMPERATURE,
-                                  entity=WITH_OFFSET, ConversionOffset=0.0)
+    return conversions.conversion(a, helpers.TEMPERATURE_UNIT, name, value, component, dimensions=(0, 0, 0, 0, 1, 0, 0), measure=helpers.TEMPERATURE,
+                                  entity=helpers.WITH_OFFSET, ConversionOffset=0.0)
 
 
 def rankine_over_millikelvin(a):
     """5/9 mK of offset zero: counts from absolute zero, as a millikelvin does."""
-    return zero_offset(a, RANKINE, FACTOR, a.unit(TEMPERATURE_UNIT, 'KELVIN', 'MILLI'))
+    return zero_offset(a, RANKINE, FACTOR, a.unit(helpers.TEMPERATURE_UNIT, 'KELVIN', 'MILLI'))
 
 
 def rankine_over_double_kelvin(a):
     """5/9 of 2 K, both units of offset zero: nested, still from absolute zero."""
-    return zero_offset(a, RANKINE, FACTOR, zero_offset(a, DOUBLE, 2.0, a.unit(TEMPERATURE_UNIT, 'KELVIN')))
+    return zero_offset(a, RANKINE, FACTOR, zero_offset(a, DOUBLE, 2.0, a.unit(helpers.TEMPERATURE_UNIT, 'KELVIN')))
 
 
 def derived_gradient(a):
     """A kelvin per metre: an IfcDerivedUnit, of the unit type TEMPERATUREGRADIENTUNIT."""
     return a.file.create_entity('IfcDerivedUnit', UnitType=GRADIENT, Elements=[
-        a.file.create_entity('IfcDerivedUnitElement', Unit=a.unit(TEMPERATURE_UNIT, 'KELVIN'), Exponent=1),
+        a.file.create_entity('IfcDerivedUnitElement', Unit=a.unit(helpers.TEMPERATURE_UNIT, 'KELVIN'), Exponent=1),
         a.file.create_entity('IfcDerivedUnitElement', Unit=a.unit('LENGTHUNIT', 'METRE'), Exponent=-1)])
 
 
@@ -59,7 +54,7 @@ def rankine_over_euro(a):
 class AuthoredTemperatures(helpers.AuthoredTemperatures):
     def test_an_absolute_temperature_in_degrees_rankine_over_a_millikelvin_is_converted(self):
         """20 is 20 times the factor read back times 0.001 kelvin: never 20, 20 times the factor (as if over the kelvin) nor 293.15."""
-        for schema in SCHEMAS_WITH_OFFSET:
+        for schema in helpers.SCHEMAS_WITH_OFFSET:
             model = self.author_temperature('rankine-mk', rankine_over_millikelvin, schema)
             with self.subTest(schema=schema):
                 factor = scope.read_back_factor(model, RANKINE)
@@ -69,36 +64,36 @@ class AuthoredTemperatures(helpers.AuthoredTemperatures):
     def test_an_absolute_temperature_in_a_nested_unit_of_zero_offset_is_converted(self):
         """5/9 of a 2 K unit, both of offset zero: 20 is 20 times both factors read back, never 20, 20 times the outer factor alone,
         nor 293.15; DeltaTConstant 20 of the same project the same."""
-        for schema in SCHEMAS_WITH_OFFSET:
-            model = self.author_temperature('rankine-nested', rankine_over_double_kelvin, schema)
+        for schema in helpers.SCHEMAS_WITH_OFFSET:
+            model = self.author_temperature('rankine-nested', rankine_over_double_kelvin, schema, load=True)
             with self.subTest(schema=schema):
                 outer = scope.read_back_factor(model, RANKINE)
                 literal = repr(20.0 * (outer * (scope.read_back_factor(model, DOUBLE) * 1.0)))
                 for wrong in ('20', repr(20.0 * outer), '293.15'):
                     self.assertCompared(model, 'temperature', literal, wrong)
-                self.assertValue(model, followups4.LOAD.upper(), 'load', 'DeltaTConstant', literal)
-                self.assertValue(model, followups4.LOAD.upper(), 'load', 'DeltaTConstant', repr(20.0 * outer), found=False)
+                self.assertValue(model, helpers.LOAD.upper(), 'load', 'DeltaTConstant', literal)
+                self.assertValue(model, helpers.LOAD.upper(), 'load', 'DeltaTConstant', repr(20.0 * outer), found=False)
 
     def test_a_unit_of_zero_offset_over_a_derived_or_monetary_unit_is_refused_for_its_unit_type(self):
         for label, unit, reason in [('derived', rankine_over_derived, DERIVED_REASON), ('monetary', rankine_over_euro, MONETARY_REASON)]:
-            for schema in SCHEMAS_WITH_OFFSET:
+            for schema in helpers.SCHEMAS_WITH_OFFSET:
                 model = self.author_temperature(f'rankine-{label}', unit, schema)
                 with self.subTest(schema=schema, component=label):
                     for literal in ('20', repr(20 * FACTOR)):
                         self.assertUnitRefused(model, 'temperature', literal)
                     message, report = self.message(model, '20')
                     self.assertIn(reason, message, report)
-                    self.assertNotIn(NO_OFFSET, message, report)
+                    self.assertNotIn(helpers.NO_OFFSET, message, report)
 
 
 class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
     """The rules of P10-140 on stand-ins for project units: they need no IfcOpenShell, so they run everywhere."""
 
     def rankine(self, component=None):
-        return self.fahrenheit(component, entity=WITH_OFFSET, name=RANKINE, ConversionOffset=0.0)
+        return self.fahrenheit(component, entity=helpers.WITH_OFFSET, name=RANKINE, ConversionOffset=0.0)
 
     def gradient(self):
-        kelvin = conversions._Entity('IfcDerivedUnitElement', Unit=self.si(TEMPERATURE_UNIT, 'KELVIN'), Exponent=1)
+        kelvin = conversions._Entity('IfcDerivedUnitElement', Unit=self.si(helpers.TEMPERATURE_UNIT, 'KELVIN'), Exponent=1)
         per_metre = conversions._Entity('IfcDerivedUnitElement', Unit=self.si('LENGTHUNIT', 'METRE'), Exponent=-1)
         return conversions._Entity('IfcDerivedUnit', UnitType=GRADIENT, Elements=[kelvin, per_metre])
 
@@ -109,7 +104,7 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
         """The refusals of an absolute temperature (a property, an attribute) and, with `difference`, of a temperature difference
         in the project unit `unit`."""
         units = self.units(unit)
-        absolute = (self.refusal(lambda: units.property_value(conversions._Entity(TEMPERATURE, wrappedValue=20.0), 'x')),
+        absolute = (self.refusal(lambda: units.property_value(conversions._Entity(helpers.TEMPERATURE, wrappedValue=20.0), 'x')),
                     self.refusal(lambda: self.delta(units, 20.0, entity='IfcLightSourceGoniometric', name='ColourTemperature')))
         return absolute + ((self.refusal(lambda: self.delta(units, 20.0)),) if difference else ())
 
@@ -120,12 +115,12 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                 for message in self.refusals(unit):
                     with self.subTest(component=label, depth=depth):
                         self.assertIn(reason, message)
-                        self.assertNotIn(NO_OFFSET, message)
+                        self.assertNotIn(helpers.NO_OFFSET, message)
 
     def test_a_plain_conversion_based_unit_still_gives_no_offset(self):
         """The new reason is only for a factor's unit of another type: a plain 5/9 K still gives no offset."""
         for message in self.refusals(self.fahrenheit(), difference=False):
-            self.assertIn(f"IfcConversionBasedUnit 'DEGREE FAHRENHEIT' {NO_OFFSET}", message)
+            self.assertIn(f"IfcConversionBasedUnit 'DEGREE FAHRENHEIT' {helpers.NO_OFFSET}", message)
 
     def test_the_docstring_of_no_absolute_zero_reads(self):
         doc = self.ids._no_absolute_zero.__doc__
