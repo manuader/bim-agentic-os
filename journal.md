@@ -3664,3 +3664,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay445
 - 2026-12-22T08:52:44Z lock taken (session_014pxpsSMkTHgYMyPjmQKdNB relay445; was FREE, relay444 released 2026-12-22T08:26:35Z).
+- 2026-12-22T08:53:11Z picked P8-33 (phase 8, spline join follow-ups 9), P9-40 (phase 9, railing follow-ups 7; oldest phase 9 row, relay443) and P10-144 (phase 10, IDS unit follow-ups 11). P8-33 and P10-144 touch different files and different docs/ifc.md sections (merged clean in relay442/444). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. Heartbeat loop running.
