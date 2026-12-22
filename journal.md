@@ -3683,3 +3683,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay447
 - 2026-12-22T16:52:51Z lock taken (session_014pxpsU2kkWss21zEYe113U relay447; was FREE, relay446 released 2026-12-22T16:23:09Z).
+- 2026-12-22T16:53:32Z picked P8-34 (phase 8, spline join follow-ups 10; oldest phase 8 row, relay445), P9-42 (phase 9, railing follow-ups 8; oldest phase 9 row, relay445) and P10-146 (phase 10, IDS unit follow-ups 13). P8-34 and P10-146 share tests/ifc and docs/ifc.md in different sections (merged clean before). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. main 7dceb0e0 push run had macOS ifc-portable cancelled (runner capacity); re-run requested. Heartbeat loop running.
