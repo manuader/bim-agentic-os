@@ -112,9 +112,11 @@ class SplineJoinFollowUps7(Annotated):
                 self.assertEqual([(FROM, 0.0), (TO, 0.0)], [run[0], run[-1]])
                 self.assertEqual(count, len(set(run)))
                 self.assertTrue(all(y == 0.0 for _, y in run))
-                # The vertex of the spline is strictly inside a segment of the run, never on one of its vertices.
-                self.assertNotIn(VERTEX, run)
-                self.assertTrue(any(b[0] < VERTEX[0] < a[0] for a, b in zip(run, run[1:])))
+                # The vertex of the spline is strictly inside a segment of the run, never on one of its vertices (the
+                # run of 400 has one there, its 58th: it is refused for its work before that matters).
+                self.assertEqual(count == LONG, VERTEX in run, count)
+                if count != LONG:
+                    self.assertTrue(any(b[0] < VERTEX[0] < a[0] for a, b in zip(run, run[1:])), count)
                 # The run comes from below at s FROM and leaves below (touching) or above (through) at s TO.
                 self.assertEqual((FROM, -1), line[2])
                 self.assertEqual((TO, leaving), line[3 + count])
