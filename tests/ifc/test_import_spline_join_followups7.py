@@ -14,6 +14,12 @@
   past the bend at s 10 on to (13, 0), under the bend, and only then goes up, goes through the spline where it bends up
   away from the run. Walked past the bend along h 0, its run went on up at (13, 0), on the side it came from, so it
   passed; it is now refused where the two separate (`crosses another segment`), on an IFC fixture and on _crossings.
+- Turning back along the spline (review of P8-29): an outline that goes along its spline, turns back along it and only
+  then leaves it is read through the whole stretch the two share, turns included, not cut where one of them turns back
+  (it was then taken as touching). Five outlines that go through their spline that way (R1 to R5: turning back on the
+  spline, at the join of the line and the spline, or twice) are refused, as on main (`crosses another segment`), and
+  R5 with its last leg below the spline, which only touches it, is bounded. R5 and its touching twin are also read
+  from IFC files.
 - The work of those walks stays charged: through 400 vertices the run is refused (`too many parts`).
 
 Fixtures are authored with IfcOpenShell (IFC4, in m and mm) and checked against their curves evaluated here (de Boor),
@@ -36,6 +42,19 @@ FROM, TO = 9, 2  # the outline comes back along the spline from (FROM, 0) to (TO
 COUNTS, LONG = (2, 3, 100), 400
 # Down onto the spline at s 6 from above, along it past its bend to (13, 0), then up and round back to its start.
 UNDER = [(12, 2), (6, 1), (6, 0), (13, 0), (13, 3), (-1, 3), (-1, 0), (0, 0)]
+# BENDS bending down to (12, -2) instead.
+DOWN = ([(0, 0), (4, 0), (8, 0), (12, 0), (12, -2)], 2, [3, 1, 1, 3], [0, 1, 2, 3], None)
+# Outlines that turn back along their spline and go through it (the review of P8-29; each judged so by an exact count of
+# the crossings left when the outline is moved by tiny random amounts), with the spline they follow.
+TURNING = {
+    'R1, up onto it at s 6, along to s 9, back to s 4, up': (BENDS, [(12, 2), (14, 2), (14, -1), (6, -1), (6, 0), (9, 0), (4, 0), (4, 1), (-1, 1), (-1, 0), (0, 0)]),
+    'R2, from the bend onto it at s 5, along to s 9, back to s 7, down': (BENDS, [(12, 2), (5, 0), (9, 0), (7, 0), (7, -1), (3, 0), (0, 0)]),
+    'R3, down to s 12, along past its start, back under it onto s 6': (BENDS, [(12, 2), (12, 0), (-1, 0), (-1, -1), (6, 0), (0, 0)]),
+    'R4, onto it at s 9 from below, back to s 7, to s 9 again, up': (DOWN, [(12, -2), (9, 0), (7, 0), (9, 0), (9, 1), (-1, 1), (-1, 0), (0, 0)]),
+    'R5, up onto it at s 9, along to s 2, back to s 5, to s 3, up': (BENDS, [(12, 2), (14, 2), (14, -1), (9, -1), (9, 0), (2, 0), (5, 0), (3, 0), (3, 1), (0, 1), (0, 0)]),
+}
+# R5 leaving downwards at s 3: it comes from below and leaves below, so it only touches the spline.
+TOUCHING = (BENDS, [(12, 2), (14, 2), (14, -1), (9, -1), (9, 0), (2, 0), (5, 0), (3, 0), (3, -1), (0, -1), (0, 0)])
 
 
 def along(count, leaving=-1):
@@ -56,10 +75,10 @@ class SplineJoinFollowUps7(Annotated):
     def along_outline(count, leaving=-1):
         return lambda m: composite(m, spline(m, *BENDS), m.polyline(along(count, leaving), closed=False))
 
-    def flattened(self):
-        return self.ifc._spline_part((BENDS[1], expanded(BENDS), homogeneous(BENDS)), 0, 3)
+    def flattened(self, form=BENDS):
+        return self.ifc._spline_part((form[1], expanded(form), homogeneous(form)), 0, 3)
 
-    def crossings_of(self, count, leaving=-1, line=None):
+    def crossings_of(self, count, leaving=-1, line=None, form=BENDS):
         """What `_crossings` makes of the outline (`line`, or the run of `count` vertices) given its plan points
         directly, and the parts it spent."""
         total = [0]
@@ -67,7 +86,7 @@ class SplineJoinFollowUps7(Annotated):
         def spend(parts=1):
             total[0] += parts
 
-        chain = [('spline', self.flattened()), ('line', [(x, y, 0.0) for x, y in line or along(count, leaving)])]
+        chain = [('spline', self.flattened(form)), ('line', [(x, y, 0.0) for x, y in line or along(count, leaving)])]
         try:
             self.ifc._crossings(chain, spend)
         except self.ifc.Unmappable as error:
@@ -93,6 +112,17 @@ class SplineJoinFollowUps7(Annotated):
         self.refused({'an outline along its spline past its bend from above, then up': lambda m: composite(m, spline(m, *BENDS), m.polyline(UNDER, closed=False))}, 'crosses another segment')
         detail, _ = self.crossings_of(0, line=UNDER)
         self.assertIn('crosses another segment', detail or 'passed')
+
+    def test_outlines_turning_back_along_the_spline_through_it_given_to_crossings_are_refused(self):
+        got = {name: self.crossings_of(0, line=line, form=form)[0] for name, (form, line) in TURNING.items()}
+        self.assertEqual({name: True for name in TURNING}, {name: 'crosses another segment' in (detail or '') for name, detail in got.items()}, got)
+        self.assertIsNone(self.crossings_of(0, line=TOUCHING[1])[0])
+
+    def test_an_outline_turning_back_along_the_spline_through_it_is_refused_and_its_touching_twin_bounded(self):
+        name = next(name for name in TURNING if name.startswith('R5'))
+        self.refused({name: lambda m: composite(m, spline(m, *BENDS), m.polyline(TURNING[name][1], closed=False))}, 'crosses another segment')
+        for scale in (1, 1000):
+            self.assertBounded('IFC4', scale, {'R5 leaving below: touching': (lambda m: composite(m, spline(m, *BENDS), m.polyline(TOUCHING[1], closed=False)), BENDS, [(0, 3)], BENDS[0], TOUCHING[1])})
 
     def test_the_long_run_is_still_refused_for_its_work(self):
         self.refused({f'an outline back along its spline over its vertex through {LONG} vertices': self.along_outline(LONG)}, 'too many parts')
@@ -127,6 +157,12 @@ class SplineJoinFollowUps7(Annotated):
         self.assertEqual([(6, 1), (6, 0), (13, 0), (13, 3)], UNDER[1:5])
         self.assertTrue(all(y > 0 and x < 13 for x, y in between(BENDS, 2, 3)[1:]))
         self.assertEqual([], crossings([between(BENDS, 0, 3), UNDER]))
+        # The turning outlines start at the end of their spline and end at its start, with a turn back along h 0.
+        self.assertTrue(all(y < 0 and x < 12 for x, y in between(DOWN, 2, 3)[1:]))
+        for name, (form, line) in list(TURNING.items()) + [('touching', TOUCHING)]:
+            self.assertEqual((form[0][-1], (0, 0)), (line[0], line[-1]), name)
+            on = [x for x, y in line if y == 0]
+            self.assertTrue(any((b - a) * (c - b) < 0 for a, b, c in zip(on, on[1:], on[2:])), name)
 
 
 del SplineTrims  # only its helpers are used here: its tests run in their own module
