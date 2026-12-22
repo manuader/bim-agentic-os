@@ -52,6 +52,10 @@
 # request never reaches the executor: nothing runs, no operation id is known or logged, no -RecorderFailures id
 # matches. A request whose newline lies within its first N bytes is read up to it and served exactly as without the
 # option. It cannot be combined with -BreakPipeCommand (refused before the pipe is ready).
+# P9-38, test-only: -RailingFaults "<fault>,..." starts the fake add-in with those fake-revit-command-executor.ps1 railing
+# faults on (e.g. RailingPositionUnread,RailingRailHostUnread), so a run through the real CLI gets the same railing replies
+# as the in-process fake with those faults. Only names of the form Railing<Name> are taken; any other name, a duplicate
+# or no name is refused before the pipe is ready. Without the option no fault is on and every reply is unchanged.
 param(
     [Parameter(Mandatory)][string]$PipeName,
     [Parameter(Mandatory)][string]$DocumentUid,
@@ -69,12 +73,23 @@ param(
     # Test-only (P2-30): a request of this catalogue command has its connection closed before its line is fully read.
     [string]$BreakPipeCommand,
     # Test-only (P2-31): a request line longer than this many bytes has its connection closed after exactly that many.
-    [ValidateRange(1, 1048576)][int]$BreakAfterBytes
+    [ValidateRange(1, 1048576)][int]$BreakAfterBytes,
+    # Test-only (P9-38): comma-separated railing faults of the fake executor (Railing<Name>) turned on for this pipe.
+    [string]$RailingFaults
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/fake-revit-command-executor.ps1"
 $external = if ($PSBoundParameters.ContainsKey('ExternalEdits')) { [string[]]@($ExternalEdits -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { $null }
-$state = New-FakeRevitState $DocumentUid @{} $external
+$faults = @{}
+if ($PSBoundParameters.ContainsKey('RailingFaults')) {
+    foreach ($fault in @($RailingFaults -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+        if ($fault -cnotmatch '\ARailing[A-Z][A-Za-z]*\z') { throw "-RailingFaults takes only railing faults (Railing<Name>): '$fault'" }
+        if ($faults.ContainsKey($fault)) { throw "-RailingFaults names '$fault' twice" }
+        $faults[$fault] = $true
+    }
+    if ($faults.Count -eq 0) { throw '-RailingFaults needs at least one railing fault' }
+}
+$state = New-FakeRevitState $DocumentUid $faults $external
 # Behind the real CLI: a client-side case that arrives here answers fake_client_side_leak.
 $state.BehindCli = $true
 $failuresAfter = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
