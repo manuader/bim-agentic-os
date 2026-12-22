@@ -18,7 +18,9 @@
 //   staggered-door-window    the tests/gltf staggered case: a door and a window over partly overlapping stretches.
 // Every report's listed messages are counted per severity and must equal its numErrors, numWarnings, numInfos and
 // numHints (maxIssues 0, so nothing may be truncated); warnings, infos and hints are listed. The count check is shown
-// not to be vacuous: a real report with one message removed must be flagged by it.
+// not to be vacuous: synthetic reports with one warning, info or hint removed or moved, or with truncated removed or
+// set, must each be flagged (a required check that also runs on a local skip), and a real report with one message
+// removed must be flagged by it.
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
@@ -59,7 +61,57 @@ let failures = 0;
 const fail = (title, message) => { failures++; annotate('error', title, message); };
 const pass = (message) => console.log('PASS ' + message);
 
+// ---------------- the count check flags every severity and the truncated flag (synthetic reports) ----------------
+// Pure, so it runs before any prerequisite (also on a local skip) and is a required check, not a notice. The base
+// report lists 1 error, 2 warnings, 3 infos and 4 hints with matching counts and must pass: every count differs, so a
+// count field compared with another severity's listed messages (a wrong index) already flags the base. Each variant must
+// be flagged: one warning, info or hint removed (counts kept); a message moved to another severity (the total kept); the
+// truncated flag removed or set. Four weakened checks (only numErrors compared, only the total compared, no truncated
+// check, each field compared with the next severity) must each flag the base or miss a variant, so the proof is not
+// vacuous.
+{
+  const msg = (severity, code) => ({ code, severity, message: 'synthetic', pointer: '/' });
+  const of = (severity, n) => Array.from({ length: n }, (_, k) => msg(severity, `SYN_${Severity[severity].toUpperCase()}_${k}`));
+  const [E, W, I, H] = [of(0, 1), of(1, 2), of(2, 3), of(3, 4)];
+  const counts = { numErrors: 1, numWarnings: 2, numInfos: 3, numHints: 4 };
+  const base = { issues: { ...counts, truncated: false }, messages: [...E, ...W, ...I, ...H] };
+  const moved = (from, to) => base.messages.map((m) => (m === [E, W, I, H][from][0] ? { ...m, severity: to } : m));
+  const variants = [
+    { name: 'one listed warning removed', issues: base.issues, messages: [...E, ...W.slice(1), ...I, ...H] },
+    { name: 'one listed info removed', issues: base.issues, messages: [...E, ...W, ...I.slice(1), ...H] },
+    { name: 'one listed hint removed', issues: base.issues, messages: [...E, ...W, ...I, ...H.slice(1)] },
+    { name: 'a warning listed as an info', issues: base.issues, messages: moved(1, 2) },
+    { name: 'an info listed as a hint', issues: base.issues, messages: moved(2, 3) },
+    { name: 'a hint listed as a warning', issues: base.issues, messages: moved(3, 1) },
+    { name: 'truncated removed', issues: { ...counts }, messages: base.messages },
+    { name: 'truncated true', issues: { ...counts, truncated: true }, messages: base.messages },
+  ];
+  const listedOf = (messages, s) => messages.filter((m) => m.severity === s).length;
+  const flagged = (bad) => (bad ? ['flagged'] : []);
+  const weakened = {
+    'only numErrors compared': (i, messages) => flagged(i.numErrors !== listedOf(messages, 0) || i.truncated !== false),
+    'only the total compared': (i, messages) => flagged(CountField.reduce((a, f) => a + i[f], 0) !== messages.length || i.truncated !== false),
+    'no truncated check': (i, messages) => flagged(CountField.some((f, s) => i[f] !== listedOf(messages, s))),
+    'each field compared with the next severity': (i, messages) => flagged(CountField.some((f, s) => i[f] !== listedOf(messages, (s + 1) % 4)) || i.truncated !== false),
+  };
+  const onBase = countProblems(base.issues, base.messages);
+  if (onBase.length) fail('gltf-validator-count-synthetic', `the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints, counts matching, not truncated) is flagged: ${onBase.join(', ')}`);
+  else pass('count check accepts the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints; not truncated)');
+  for (const v of variants) {
+    const problems = countProblems(v.issues, v.messages);
+    if (problems.length === 0) fail('gltf-validator-count-synthetic', `the count check does not flag the synthetic report with ${v.name}`);
+    else pass(`count check flags the synthetic report with ${v.name} (${problems.join(', ')})`);
+  }
+  for (const [label, check] of Object.entries(weakened)) {
+    const onBaseWeak = check(base.issues, base.messages).length > 0;
+    const missed = variants.filter((v) => check(v.issues, v.messages).length === 0).map((v) => v.name);
+    if (!onBaseWeak && missed.length === 0) fail('gltf-validator-count-synthetic', `a count check with ${label} is not told apart by the synthetic reports`);
+    else pass(`a count check with ${label} would ${onBaseWeak ? 'flag the matching base report' : 'miss: ' + missed.join('; ')}`);
+  }
+}
+
 function skipOrFail(reason) {
+  if (failures) { console.log(`gltf-validator: FAIL (${failures} failures before the skip)`); process.exit(1); }
   if (args.require) { fail('gltf-validator', reason + ' (--require: a skip is not allowed here)'); process.exit(1); }
   console.log('SKIP gltf-validator: ' + reason + '. The Khronos glTF-Validator check runs in CI (job gltf-validator); locally: '
     + 'npm install --no-save gltf-validator@<pinned version in .github/workflows/ci.yml> in a directory outside the checkout, '
@@ -103,7 +155,7 @@ const cli = (...cliArgs) => spawnSync(args.dotnet, [args.cli, ...cliArgs], { enc
 const shown = (r) => `exit ${r.status}, stdout ${String(r.stdout).trim().slice(0, 600)} stderr ${String(r.stderr).trim().slice(0, 400)}`;
 
 // ---------------- compiled layout intents: init + apply-intent through the CLI ----------------
-// expect: exact door, window and level counts; walls per level (exact number, or a minimum for shared-wall levels).
+// expect: exact door, window and level counts and the exact number of walls on each level.
 function compileLayout(name, intentFile, expect) {
   const store = path.join(out, `${name}-store`);
   const init = cli('init', store, fixture('layout-head.json'));
@@ -121,8 +173,7 @@ function compileLayout(name, intentFile, expect) {
   if (kinds('door').length !== expect.doors || kinds('window').length !== expect.windows) problems.push(`${kinds('door').length} doors and ${kinds('window').length} windows, expected ${expect.doors} and ${expect.windows}`);
   if (levels.length !== expect.wallsPerLevel.length) problems.push(`${levels.length} levels, expected ${expect.wallsPerLevel.length}`);
   else expect.wallsPerLevel.forEach((w, n) => {
-    const ok = typeof w === 'number' ? wallsOn[n] === w : wallsOn[n] >= w.min;
-    if (!ok) problems.push(`level ${n} (elevation ${levels[n].GeometryMetres?.[0]}) holds ${wallsOn[n]} walls, expected ${typeof w === 'number' ? w : 'at least ' + w.min}`);
+    if (wallsOn[n] !== w) problems.push(`level ${n} (elevation ${levels[n].GeometryMetres?.[0]}) holds ${wallsOn[n]} walls, expected ${w}`);
   });
   if (wallsOn.reduce((a, b) => a + b, 0) !== kinds('wall').length) problems.push('a wall depends on no compiled level');
   if (problems.length) { fail('gltf-validator-layout', `${name}: the compiled layout holds ${problems.join('; ')}`); return null; }
@@ -136,8 +187,9 @@ function compileLayout(name, intentFile, expect) {
 }
 const layout = compileLayout('layout', 'layout.intent.json', { doors: 1, windows: 1, wallsPerLevel: [4] });
 // Two levels: the ground room carries stacked windows (south) and a transom staggered over a door (north); the first
-// floor holds two rooms sharing a wall, each with a window.
-const multiLevel = compileLayout('multi-level', 'multi-level.intent.json', { doors: 1, windows: 5, wallsPerLevel: [4, { min: 5 }] });
+// floor holds two rooms sharing a wall, each with a window: 4 walls below and exactly 7 upstairs (the shared wall
+// counted once), as P8-30 compiled it.
+const multiLevel = compileLayout('multi-level', 'multi-level.intent.json', { doors: 1, windows: 5, wallsPerLevel: [4, 7] });
 annotate('notice', 'gltf-validator-layout', [layout, multiLevel].map((l) => l?.compiled ?? '(not compiled)').join('\n'));
 
 const cases = [
@@ -199,7 +251,8 @@ const describe = (m) => `${m.code}${m.pointer ? ' at ' + m.pointer : ''}${m.offs
 function countProblems(issues, messages) {
   const i = issues ?? {};
   const listed = (s) => messages.filter((m) => m.severity === s).length;
-  const problems = CountField.filter((f, s) => i[f] !== listed(s)).map((f) => `${f} ${i[f]} vs ${listed(CountField.indexOf(f))} listed`);
+  const problems = [];
+  CountField.forEach((field, s) => { if (i[field] !== listed(s)) problems.push(`${field} ${i[field]} vs ${listed(s)} listed`); });
   const unknown = messages.filter((m) => !(m.severity >= 0 && m.severity <= 3));
   if (unknown.length) problems.push(`${unknown.length} messages of unknown severity`);
   if (i.truncated !== false) problems.push(`truncated ${i.truncated}`);
