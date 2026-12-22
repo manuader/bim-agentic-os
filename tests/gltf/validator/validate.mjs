@@ -1,4 +1,4 @@
-// P8-20/P8-23 Khronos glTF-Validator check of the export-gltf verb.
+// P8-20/P8-23/P8-30 Khronos glTF-Validator check of the export-gltf verb.
 //
 // Exports projects through the CLI verb as .glb and .gltf and runs every file through the Khronos glTF-Validator (npm
 // gltf-validator, Apache-2.0); every file must report 0 errors. The projects (fixtures/):
@@ -11,13 +11,23 @@
 //   layout                   a compiled layout intent: layout.intent.json (one room, a door south, a window north, the
 //                            tests/gltf compiled-intent case) committed through the CLI (`init` of layout-head.json,
 //                            then `apply-intent`, i.e. IntentCompiler), and the committed store head is exported.
+//   multi-level              a compiled two-level layout (multi-level.intent.json, compiled like layout): the ground room
+//                            has stacked windows and a transom staggered over a door; the first floor has two rooms
+//                            sharing a wall, each with a window.
+//   stacked-windows          the tests/gltf stacked case: two windows one above the other on one stretch of a wall.
+//   staggered-door-window    the tests/gltf staggered case: a door and a window over partly overlapping stretches.
 // Every report's listed messages are counted per severity and must equal its numErrors, numWarnings, numInfos and
-// numHints (maxIssues 0, so nothing may be truncated); warnings, infos and hints are listed.
+// numHints (maxIssues 0, so nothing may be truncated); warnings, infos and hints are listed. The count check is shown
+// not to be vacuous: a real report with one message removed must be flagged by it.
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
 //   POSITION min below the data / max above it (.gltf and .glb)         ACCESSOR_MIN_MISMATCH / ACCESSOR_MAX_MISMATCH
 //   GLB BIN chunk length 4 bytes past the end of the file (.glb)        GLB_CHUNK_TOO_BIG
+//   GLB magic with its last byte changed (.glb)                         GLB_INVALID_MAGIC
+//   GLB container version 1 (.glb)                                      GLB_INVALID_VERSION
+//   POSITION buffer view byteStride 8 (.gltf and .glb)                  ACCESSOR_SMALL_BYTESTRIDE
+//   POSITION accessor byteOffset not a multiple of 4 (.gltf and .glb)   ACCESSOR_OFFSET_ALIGNMENT
 //
 // usage: node tests/gltf/validator/validate.mjs [--require] --validator <dir with node_modules/gltf-validator>
 //            --cli <Bim.Cli.dll> --work <directory> [--dotnet <dotnet>]
@@ -86,35 +96,49 @@ function golden(name) {
 }
 
 fs.mkdirSync(args.work, { recursive: true });
-const out = fs.mkdtempSync(path.join(path.resolve(args.work), 'p8-23-'));
+const out = fs.mkdtempSync(path.join(path.resolve(args.work), 'p8-30-'));
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex').toUpperCase();
 const fixture = (name) => path.join(here, 'fixtures', name);
 const cli = (...cliArgs) => spawnSync(args.dotnet, [args.cli, ...cliArgs], { encoding: 'utf8' });
 const shown = (r) => `exit ${r.status}, stdout ${String(r.stdout).trim().slice(0, 600)} stderr ${String(r.stderr).trim().slice(0, 400)}`;
 
-// ---------------- the compiled layout intent: init + apply-intent through the CLI ----------------
-function compileLayout() {
-  const store = path.join(out, 'layout-store');
+// ---------------- compiled layout intents: init + apply-intent through the CLI ----------------
+// expect: exact door, window and level counts; walls per level (exact number, or a minimum for shared-wall levels).
+function compileLayout(name, intentFile, expect) {
+  const store = path.join(out, `${name}-store`);
   const init = cli('init', store, fixture('layout-head.json'));
-  if (init.status !== 0 || !String(init.stdout).includes('"succeeded"')) { fail('gltf-validator-layout', `init of layout-head.json: ${shown(init)}`); return null; }
-  const apply = cli('apply-intent', '--store', store, '--intent', fixture('layout.intent.json'));
+  if (init.status !== 0 || !String(init.stdout).includes('"succeeded"')) { fail('gltf-validator-layout', `${name}: init of layout-head.json: ${shown(init)}`); return null; }
+  const apply = cli('apply-intent', '--store', store, '--intent', fixture(intentFile));
   let envelope = null;
   try { envelope = JSON.parse(apply.stdout); } catch { /* reported below */ }
-  if (apply.status !== 0 || envelope?.status !== 'succeeded') { fail('gltf-validator-layout', `apply-intent of layout.intent.json: ${shown(apply)}`); return null; }
+  if (apply.status !== 0 || envelope?.status !== 'succeeded') { fail('gltf-validator-layout', `${name}: apply-intent of ${intentFile}: ${shown(apply)}`); return null; }
   const project = JSON.parse(fs.readFileSync(path.join(store, 'project.json'), 'utf8')).Project;
-  const kinds = (k) => project?.Elements?.filter((e) => e.Kind === k).length ?? 0;
-  if (kinds('door') !== 1 || kinds('window') !== 1 || kinds('wall') !== 4) {
-    fail('gltf-validator-layout', `the compiled layout holds ${kinds('wall')} walls, ${kinds('door')} doors, ${kinds('window')} windows; expected 4, 1, 1`);
-    return null;
-  }
-  const file = path.join(out, 'layout.json');
+  const elements = project?.Elements ?? [];
+  const kinds = (k) => elements.filter((e) => e.Kind === k);
+  const levels = kinds('level');
+  const wallsOn = levels.map((l) => kinds('wall').filter((w) => w.Dependencies?.[0] === l.Id).length);
+  const problems = [];
+  if (kinds('door').length !== expect.doors || kinds('window').length !== expect.windows) problems.push(`${kinds('door').length} doors and ${kinds('window').length} windows, expected ${expect.doors} and ${expect.windows}`);
+  if (levels.length !== expect.wallsPerLevel.length) problems.push(`${levels.length} levels, expected ${expect.wallsPerLevel.length}`);
+  else expect.wallsPerLevel.forEach((w, n) => {
+    const ok = typeof w === 'number' ? wallsOn[n] === w : wallsOn[n] >= w.min;
+    if (!ok) problems.push(`level ${n} (elevation ${levels[n].GeometryMetres?.[0]}) holds ${wallsOn[n]} walls, expected ${typeof w === 'number' ? w : 'at least ' + w.min}`);
+  });
+  if (wallsOn.reduce((a, b) => a + b, 0) !== kinds('wall').length) problems.push('a wall depends on no compiled level');
+  if (problems.length) { fail('gltf-validator-layout', `${name}: the compiled layout holds ${problems.join('; ')}`); return null; }
+  const file = path.join(out, `${name}.json`);
   fs.writeFileSync(file, JSON.stringify(project));
-  const compiled = `layout.intent.json compiled through init + apply-intent (revision ${envelope.revision}): ${project.Elements.length} elements, 4 walls, 1 door, 1 window`;
+  const compiled = `${intentFile} compiled through init + apply-intent (revision ${envelope.revision}): ${elements.length} elements, `
+    + `${levels.length} levels at ${levels.map((l) => l.GeometryMetres?.[0]).join('/')} m with ${wallsOn.join('/')} walls, `
+    + `${kinds('space').length} spaces, ${kinds('door').length} doors, ${kinds('window').length} windows`;
   pass(compiled);
-  annotate('notice', 'gltf-validator-layout', compiled);
-  return file;
+  return { file, compiled };
 }
-const layoutInput = compileLayout();
+const layout = compileLayout('layout', 'layout.intent.json', { doors: 1, windows: 1, wallsPerLevel: [4] });
+// Two levels: the ground room carries stacked windows (south) and a transom staggered over a door (north); the first
+// floor holds two rooms sharing a wall, each with a window.
+const multiLevel = compileLayout('multi-level', 'multi-level.intent.json', { doors: 1, windows: 5, wallsPerLevel: [4, { min: 5 }] });
+annotate('notice', 'gltf-validator-layout', [layout, multiLevel].map((l) => l?.compiled ?? '(not compiled)').join('\n'));
 
 const cases = [
   { name: 'walls', ext: 'glb', input: fixture('walls.json'), golden: golden('GoldenGlb'), openings: 0 },
@@ -128,8 +152,14 @@ const cases = [
   { name: 'diagonal-window', ext: 'gltf', input: fixture('diagonal-window.json'), golden: null, openings: 1 },
   { name: 'transom-door', ext: 'glb', input: fixture('transom-door.json'), golden: null, openings: 2 },
   { name: 'transom-door', ext: 'gltf', input: fixture('transom-door.json'), golden: null, openings: 2 },
-  { name: 'layout', ext: 'glb', input: layoutInput, golden: null, openings: 2 },
-  { name: 'layout', ext: 'gltf', input: layoutInput, golden: null, openings: 2 },
+  { name: 'layout', ext: 'glb', input: layout?.file, golden: null, openings: 2 },
+  { name: 'layout', ext: 'gltf', input: layout?.file, golden: null, openings: 2 },
+  { name: 'multi-level', ext: 'glb', input: multiLevel?.file, golden: null, openings: 6 },
+  { name: 'multi-level', ext: 'gltf', input: multiLevel?.file, golden: null, openings: 6 },
+  { name: 'stacked-windows', ext: 'glb', input: fixture('stacked-windows.json'), golden: null, openings: 2 },
+  { name: 'stacked-windows', ext: 'gltf', input: fixture('stacked-windows.json'), golden: null, openings: 2 },
+  { name: 'staggered-door-window', ext: 'glb', input: fixture('staggered-door-window.json'), golden: null, openings: 2 },
+  { name: 'staggered-door-window', ext: 'gltf', input: fixture('staggered-door-window.json'), golden: null, openings: 2 },
 ];
 
 function glbJsonChunk(bytes) {
@@ -164,26 +194,32 @@ function exportCase(c) {
 }
 
 const describe = (m) => `${m.code}${m.pointer ? ' at ' + m.pointer : ''}${m.offset !== undefined ? ' at byte ' + m.offset : ''}: ${m.message}`;
+// The count check: the listed messages, counted per severity, must equal the report's numErrors, numWarnings, numInfos
+// and numHints, every message must have a known severity and nothing may be truncated. Returns the problems found.
+function countProblems(issues, messages) {
+  const i = issues ?? {};
+  const listed = (s) => messages.filter((m) => m.severity === s).length;
+  const problems = CountField.filter((f, s) => i[f] !== listed(s)).map((f) => `${f} ${i[f]} vs ${listed(CountField.indexOf(f))} listed`);
+  const unknown = messages.filter((m) => !(m.severity >= 0 && m.severity <= 3));
+  if (unknown.length) problems.push(`${unknown.length} messages of unknown severity`);
+  if (i.truncated !== false) problems.push(`truncated ${i.truncated}`);
+  return problems;
+}
 // Validates and checks the listed messages against the report's counts (every report, planted ones included).
 async function validate(bytes, uri) {
   const report = await validator.validateBytes(new Uint8Array(bytes), { uri, maxIssues: 0, writeTimestamp: false });
   const messages = report.issues?.messages ?? [];
   const bySeverity = (s) => messages.filter((m) => m.severity === s);
   const i = report.issues ?? {};
-  const countsMatch = CountField.every((f, s) => i[f] === bySeverity(s).length);
-  const unknown = messages.filter((m) => !(m.severity >= 0 && m.severity <= 3));
-  if (!countsMatch || unknown.length || i.truncated !== false) {
-    fail('gltf-validator-counts', `${uri}: listed messages do not match the report counts: `
-      + CountField.map((f, s) => `${f} ${i[f]} vs ${bySeverity(s).length} listed`).join(', ')
-      + `, truncated ${i.truncated}, ${unknown.length} messages of unknown severity`);
-  } else {
-    pass(`${uri}: listed messages match the report counts (${CountField.map((f) => `${f} ${i[f]}`).join(', ')}, not truncated)`);
-  }
+  const problems = countProblems(i, messages);
+  if (problems.length) fail('gltf-validator-counts', `${uri}: listed messages do not match the report counts: ${problems.join(', ')}`);
+  else pass(`${uri}: listed messages match the report counts (${CountField.map((f) => `${f} ${i[f]}`).join(', ')}, not truncated)`);
   const counts = `${i.numErrors} errors, ${i.numWarnings} warnings, ${i.numInfos} infos, ${i.numHints} hints${i.truncated ? ' (truncated)' : ''}`;
   return { report, messages, bySeverity, counts };
 }
 
 // ---------------- the exported projects: 0 errors, warnings listed and counted ----------------
+const reports = []; // every validated report, for the count-check proof
 const warningsSeen = [];
 const reportLines = [];
 let validated = 0;
@@ -193,6 +229,7 @@ for (const c of cases) {
   const name = `${c.name}.${c.ext}`;
   exported[name] = bytes;
   const { report, messages, bySeverity, counts } = await validate(bytes, name);
+  reports.push({ name, issues: report.issues, messages });
   validated++;
   for (const m of messages) console.log(`${Severity[m.severity]?.toUpperCase() ?? 'SEVERITY ' + m.severity} ${name} ${describe(m)}`);
   for (const w of bySeverity(1)) warningsSeen.push(`${name} ${describe(w)}`);
@@ -266,6 +303,21 @@ function binChunkLengthPastEnd(bytes) {
   return copy;
 }
 
+// Planted GLB header faults: the magic "glTF" with its last byte changed (the first byte stays "g", so the file is
+// still read as GLB) and the container version 2 changed to 1.
+function glbHeader(offset, value) {
+  return (bytes) => {
+    const copy = Buffer.from(bytes);
+    if (copy.readUInt32LE(0) !== 0x46546c67 || copy.readUInt32LE(4) !== 2) throw new Error('not a version 2 GLB');
+    if (offset === 3) copy[3] = value; else copy.writeUInt32LE(value, offset);
+    return copy;
+  };
+}
+// The POSITION buffer view's byteStride 12 lowered to 8 (still a valid stride value, but less than a VEC3 FLOAT element).
+const smallByteStride = (json) => { json.bufferViews[firstPrimitive(json).position.bufferView].byteStride = 8; };
+// The POSITION accessor's byteOffset moved by 2 bytes, so it is no longer a multiple of the FLOAT component size 4.
+const misalignedOffset = (json) => { const { position } = firstPrimitive(json); position.byteOffset = (position.byteOffset ?? 0) + 2; };
+
 const planted = [
   { kind: 'accessor-out-of-range', source: 'openings.gltf', code: 'ACCESSOR_TOO_LONG', make: (b) => plantGltf(b, longerAccessor) },
   { kind: 'accessor-out-of-range', source: 'openings.glb', code: 'ACCESSOR_TOO_LONG', make: (b) => plantGlb(b, longerAccessor) },
@@ -276,6 +328,12 @@ const planted = [
   { kind: 'position-max-above-data', source: 'transom-door.gltf', code: 'ACCESSOR_MAX_MISMATCH', make: (b) => plantGltf(b, maxAboveData) },
   { kind: 'position-max-above-data', source: 'transom-door.glb', code: 'ACCESSOR_MAX_MISMATCH', make: (b) => plantGlb(b, maxAboveData) },
   { kind: 'bin-chunk-length-past-end', source: 'openings.glb', code: 'GLB_CHUNK_TOO_BIG', make: binChunkLengthPastEnd },
+  { kind: 'glb-bad-magic', source: 'multi-level.glb', code: 'GLB_INVALID_MAGIC', make: glbHeader(3, 0x58) },
+  { kind: 'glb-bad-version', source: 'layout.glb', code: 'GLB_INVALID_VERSION', make: glbHeader(4, 1) },
+  { kind: 'byte-stride-below-element', source: 'stacked-windows.gltf', code: 'ACCESSOR_SMALL_BYTESTRIDE', make: (b) => plantGltf(b, smallByteStride) },
+  { kind: 'byte-stride-below-element', source: 'stacked-windows.glb', code: 'ACCESSOR_SMALL_BYTESTRIDE', make: (b) => plantGlb(b, smallByteStride) },
+  { kind: 'accessor-offset-misaligned', source: 'staggered-door-window.gltf', code: 'ACCESSOR_OFFSET_ALIGNMENT', make: (b) => plantGltf(b, misalignedOffset) },
+  { kind: 'accessor-offset-misaligned', source: 'staggered-door-window.glb', code: 'ACCESSOR_OFFSET_ALIGNMENT', make: (b) => plantGlb(b, misalignedOffset) },
 ];
 const plantedLines = [];
 for (const p of planted) {
@@ -284,7 +342,8 @@ for (const p of planted) {
   let bytes;
   try { bytes = p.make(exported[p.source]); } catch (error) { fail('gltf-validator-planted', `${name}: could not plant: ${error.message}`); continue; }
   if (bytes.equals(exported[p.source])) { fail('gltf-validator-planted', `${name}: the planted copy equals ${p.source}`); continue; }
-  const { report, bySeverity, counts } = await validate(bytes, name);
+  const { report, messages, bySeverity, counts } = await validate(bytes, name);
+  reports.push({ name, issues: report.issues, messages });
   const errors = bySeverity(0);
   const codes = [...new Set(errors.map((m) => m.code))];
   const caught = errors.filter((m) => m.code === p.code);
@@ -300,6 +359,33 @@ annotate('notice', 'gltf-validator-planted', `${plantedLines.length} of ${plante
 const kindsByCode = new Map();
 for (const p of planted) kindsByCode.set(p.code, new Set([...(kindsByCode.get(p.code) ?? []), p.kind]));
 for (const [code, kinds] of kindsByCode) if (kinds.size !== 1) fail('gltf-validator-planted', `code ${code} is expected for ${[...kinds].join(' and ')}; each planted break needs its own code`);
+
+// ---------------- the count check is not vacuous ----------------
+// For each severity, one real report that lists a message of that severity is copied with one such message removed
+// (its counts kept); the count check must flag the copy and accept the unchanged report. The error severity must be
+// proven (every planted report lists errors).
+const proofLines = [];
+Severity.forEach((label, s) => {
+  const source = reports.find((r) => r.messages.some((m) => m.severity === s));
+  if (!source) {
+    if (s === 0) fail('gltf-validator-count-proof', 'no validated report lists an error, so the count check was not shown to catch a removed message');
+    else proofLines.push(`${label}: no validated report lists one, not proven`);
+    return;
+  }
+  const removed = source.messages.findIndex((m) => m.severity === s);
+  const fewer = source.messages.filter((_, n) => n !== removed);
+  const onOriginal = countProblems(source.issues, source.messages);
+  const onFewer = countProblems(source.issues, fewer);
+  if (onOriginal.length || onFewer.length === 0) {
+    fail('gltf-validator-count-proof', `${source.name} with its ${label} ${source.messages[removed].code} removed (${fewer.length} of ${source.messages.length} messages listed): `
+      + `the count check reported ${onFewer.length ? onFewer.join(', ') : 'nothing'}; on the unchanged report it reported ${onOriginal.length ? onOriginal.join(', ') : 'nothing'}`);
+    return;
+  }
+  const line = `${label}: ${source.name} with one ${source.messages[removed].code} removed is caught (${onFewer.join(', ')}); the unchanged report passes`;
+  pass('count check ' + line);
+  proofLines.push(line);
+});
+annotate('notice', 'gltf-validator-count-proof', proofLines.join('\n'));
 
 console.log(`gltf-validator: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failures), outputs in ${out}`);
 process.exit(failures === 0 ? 0 : 1);
