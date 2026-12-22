@@ -6,22 +6,20 @@ converted by its factor alone, as a temperature difference is. A plain IfcConver
 an absolute temperature in it is still refused because it gives no offset from absolute zero; one with a non-zero offset,
 such as degrees Fahrenheit with their -459.67, is refused for that offset, and the refusal no longer says it gives none. An
 offset written -0.0 is zero."""
-import json
 import math
 import unittest
 
-import test_ids_base_units as base_units
+import ids_unit_helpers as helpers
 import test_ids_conversion_units as conversions
-import test_ids_quantities as quantities
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_scope as scope
 
 TEMPERATURE_UNIT = scope.TEMPERATURE_UNIT
 TEMPERATURE = followups4.TEMPERATURE
 FACTOR = followups4.FACTOR
-SCHEMAS_WITH_OFFSET = ('IFC4', 'IFC4X3')  # IFC2X3 has no IfcConversionBasedUnitWithOffset
-WITH_OFFSET = 'IfcConversionBasedUnitWithOffset'
-NO_OFFSET = 'gives no offset from absolute zero'
+SCHEMAS_WITH_OFFSET = helpers.SCHEMAS_WITH_OFFSET
+WITH_OFFSET = helpers.WITH_OFFSET
+NO_OFFSET = helpers.NO_OFFSET
 
 
 def rankine(a):
@@ -30,18 +28,7 @@ def rankine(a):
                                   dimensions=(0, 0, 0, 0, 1, 0, 0), measure=TEMPERATURE, entity=WITH_OFFSET, ConversionOffset=0.0)
 
 
-class AbsoluteTemperatures(conversions.Case):
-    def author_temperature(self, label, unit, schema):
-        def fill(a):
-            scope.plain_si(a)
-            base_units.replace(a, TEMPERATURE_UNIT, unit(a))
-            a.wall('w', a.props(a.single(TEMPERATURE, 20.0, None, 'temperature')))
-        return self.author(label, fill, schema)
-
-    def message(self, model, literal):
-        report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', 'temperature', literal, None, 'P')['required'])
-        return (report['error'] or {}).get('message', ''), json.dumps(report)
-
+class AbsoluteTemperatures(helpers.AuthoredTemperatures):
     def test_an_absolute_temperature_in_degrees_rankine_is_converted_by_its_factor(self):
         """20 degrees Rankine are 20 times the factor read back from the file in kelvin, never 20 nor 20 + 273.15."""
         for schema in SCHEMAS_WITH_OFFSET:
