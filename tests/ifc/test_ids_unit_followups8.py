@@ -12,12 +12,7 @@ import test_ids_conversion_units as conversions
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_scope as scope
 
-TEMPERATURE_UNIT = scope.TEMPERATURE_UNIT
-TEMPERATURE = followups4.TEMPERATURE
 FACTOR = followups4.FACTOR
-SCHEMAS_WITH_OFFSET = helpers.SCHEMAS_WITH_OFFSET
-WITH_OFFSET = helpers.WITH_OFFSET
-NO_OFFSET = helpers.NO_OFFSET
 FAHRENHEIT = 'DEGREE FAHRENHEIT'
 RANKINE = 'DEGREE RANKINE'
 
@@ -25,8 +20,8 @@ RANKINE = 'DEGREE RANKINE'
 def named(name, offset):
     """5/9 K called `name`, written with ConversionOffset `offset`: the name says nothing to the checker."""
     def unit(a):
-        return conversions.conversion(a, TEMPERATURE_UNIT, name, FACTOR, a.unit(TEMPERATURE_UNIT, 'KELVIN'),
-                                      dimensions=(0, 0, 0, 0, 1, 0, 0), measure=TEMPERATURE, entity=WITH_OFFSET,
+        return conversions.conversion(a, helpers.TEMPERATURE_UNIT, name, FACTOR, a.unit(helpers.TEMPERATURE_UNIT, 'KELVIN'),
+                                      dimensions=(0, 0, 0, 0, 1, 0, 0), measure=helpers.TEMPERATURE, entity=helpers.WITH_OFFSET,
                                       ConversionOffset=offset)
     return unit
 
@@ -35,32 +30,32 @@ class AuthoredNames(helpers.AuthoredTemperatures):
     def test_a_unit_named_degree_fahrenheit_of_zero_offset_is_converted_by_its_factor(self):
         """20 is 20 times the factor read back in kelvin, never 20, 293.15 nor 266.48 (as if the Fahrenheit offset were applied);
         DeltaTConstant 20 of the same project the same."""
-        for schema in SCHEMAS_WITH_OFFSET:
-            model = self.author_temperature('named-fahrenheit-zero', named(FAHRENHEIT, 0.0), schema)
+        for schema in helpers.SCHEMAS_WITH_OFFSET:
+            model = self.author_temperature('named-fahrenheit-zero', named(FAHRENHEIT, 0.0), schema, load=True)
             with self.subTest(schema=schema):
                 literal = repr(20.0 * scope.read_back_factor(model, FAHRENHEIT))
                 for wrong in ('20', '293.15', '266.4833333333333'):
                     self.assertCompared(model, 'temperature', literal, wrong)
-                self.assertValue(model, followups4.LOAD.upper(), 'load', 'DeltaTConstant', literal)
-                self.assertValue(model, followups4.LOAD.upper(), 'load', 'DeltaTConstant', '20', found=False)
+                self.assertValue(model, helpers.LOAD.upper(), 'load', 'DeltaTConstant', literal)
+                self.assertValue(model, helpers.LOAD.upper(), 'load', 'DeltaTConstant', '20', found=False)
 
     def test_a_unit_named_degree_rankine_with_an_offset_is_refused_for_it(self):
         """Called DEGREE RANKINE but written with ConversionOffset -459.67: refused for the offset, never said to give none. The
         file is first read back to hold exactly that unit under that name (P10-142), so the refusal is not of a unit named
         otherwise; since P10-142 the refusal names the unit and its offset, as the refusal of a unit that gives no offset from
         absolute zero names that unit (until then this test pinned that the name was absent)."""
-        for schema in SCHEMAS_WITH_OFFSET:
+        for schema in helpers.SCHEMAS_WITH_OFFSET:
             model = self.author_temperature('named-rankine-offset', named(RANKINE, -459.67), schema)
             with self.subTest(schema=schema):
-                self.assertEqual([(WITH_OFFSET, -459.67)], helpers.read_back_units(model, RANKINE))
+                self.assertEqual([(helpers.WITH_OFFSET, -459.67)], helpers.read_back_units(model, RANKINE))
                 self.assertEqual([], helpers.read_back_units(model, FAHRENHEIT))
                 # Refused before any value is compared: the literals stand for the value as stored, as 5/9 of it and in kelvin.
                 for literal in ('20', repr(20 * FACTOR), '266.4833333333333'):
                     self.assertUnitRefused(model, 'temperature', literal)
                 message, report = self.message(model, '20')
                 self.assertIn('without offset', message, report)
-                self.assertNotIn(NO_OFFSET, message, report)
-                self.assertIn(f"{WITH_OFFSET} {RANKINE!r} cannot be converted to SI: its ConversionOffset is -459.67, not zero", message, report)
+                self.assertNotIn(helpers.NO_OFFSET, message, report)
+                self.assertIn(f"{helpers.WITH_OFFSET} {RANKINE!r} cannot be converted to SI: its ConversionOffset is -459.67, not zero", message, report)
 
 
 class StandIns(followups4.TemperatureStandIns, unittest.TestCase):

@@ -50,7 +50,7 @@ class AuthoredOffsets(helpers.AuthoredTemperatures):
         same file the same."""
         for label, (unit, names, (name, offset)) in OFFSET_UNITS.items():
             for schema in helpers.SCHEMAS_WITH_OFFSET:
-                model = self.author_temperature(f'offset9-{label}', unit, schema)
+                model = self.author_temperature(f'offset9-{label}', unit, schema, load=True)
                 with self.subTest(schema=schema, project=label):
                     for held, units in names.items():
                         self.assertEqual(units, helpers.read_back_units(model, held))

@@ -14,24 +14,19 @@ import test_ids_conversion_units as conversions
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_scope as scope
 
-TEMPERATURE_UNIT = scope.TEMPERATURE_UNIT
-TEMPERATURE = followups4.TEMPERATURE
 FACTOR = followups4.FACTOR
-SCHEMAS_WITH_OFFSET = helpers.SCHEMAS_WITH_OFFSET
-WITH_OFFSET = helpers.WITH_OFFSET
-NO_OFFSET = helpers.NO_OFFSET
 
 
 def rankine(a):
     """Degrees Rankine: 5/9 K, counted from absolute zero, written with an offset of zero."""
-    return conversions.conversion(a, TEMPERATURE_UNIT, 'DEGREE RANKINE', FACTOR, a.unit(TEMPERATURE_UNIT, 'KELVIN'),
-                                  dimensions=(0, 0, 0, 0, 1, 0, 0), measure=TEMPERATURE, entity=WITH_OFFSET, ConversionOffset=0.0)
+    return conversions.conversion(a, helpers.TEMPERATURE_UNIT, 'DEGREE RANKINE', FACTOR, a.unit(helpers.TEMPERATURE_UNIT, 'KELVIN'),
+                                  dimensions=(0, 0, 0, 0, 1, 0, 0), measure=helpers.TEMPERATURE, entity=helpers.WITH_OFFSET, ConversionOffset=0.0)
 
 
 class AbsoluteTemperatures(helpers.AuthoredTemperatures):
     def test_an_absolute_temperature_in_degrees_rankine_is_converted_by_its_factor(self):
         """20 degrees Rankine are 20 times the factor read back from the file in kelvin, never 20 nor 20 + 273.15."""
-        for schema in SCHEMAS_WITH_OFFSET:
+        for schema in helpers.SCHEMAS_WITH_OFFSET:
             model = self.author_temperature('rankine', rankine, schema)
             with self.subTest(schema=schema):
                 literal = repr(20.0 * scope.read_back_factor(model, 'DEGREE RANKINE'))
@@ -40,7 +35,7 @@ class AbsoluteTemperatures(helpers.AuthoredTemperatures):
 
     def test_an_absolute_temperature_in_degrees_fahrenheit_with_their_offset_is_refused_for_it(self):
         """Degrees Fahrenheit with ConversionOffset -459.67 do give an offset: 20 is refused for it, never said to give none."""
-        for schema in SCHEMAS_WITH_OFFSET:
+        for schema in helpers.SCHEMAS_WITH_OFFSET:
             model = self.author_temperature('fahrenheit-offset', followups4.fahrenheit_with_offset, schema)
             with self.subTest(schema=schema):
                 # Refused before any value is compared: the literals stand for the value as stored, as 5/9 of it and in kelvin.
@@ -48,7 +43,7 @@ class AbsoluteTemperatures(helpers.AuthoredTemperatures):
                     self.assertUnitRefused(model, 'temperature', literal)
                 message, report = self.message(model, '20')
                 self.assertIn('without offset', message, report)
-                self.assertNotIn(NO_OFFSET, message, report)
+                self.assertNotIn(helpers.NO_OFFSET, message, report)
 
 
 class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
@@ -57,21 +52,21 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
     def absolute(self, unit, stored=20.0):
         """An absolute temperature `stored` in the project temperature unit `unit`, as a property and as an attribute."""
         units = self.units(unit)
-        return (units.property_value(conversions._Entity(TEMPERATURE, wrappedValue=stored), 'x'),
+        return (units.property_value(conversions._Entity(helpers.TEMPERATURE, wrappedValue=stored), 'x'),
                 self.delta(units, stored, entity='IfcLightSourceGoniometric', name='ColourTemperature'))
 
     def refusals(self, unit):
         units = self.units(unit)
-        return (self.refusal(lambda: units.property_value(conversions._Entity(TEMPERATURE, wrappedValue=20.0), 'x')),
+        return (self.refusal(lambda: units.property_value(conversions._Entity(helpers.TEMPERATURE, wrappedValue=20.0), 'x')),
                 self.refusal(lambda: self.delta(units, 20.0, entity='IfcLightSourceGoniometric', name='ColourTemperature')))
 
     def rankine(self, component=None, offset=0.0):
-        return self.fahrenheit(component, entity=WITH_OFFSET, name='DEGREE RANKINE', ConversionOffset=offset)
+        return self.fahrenheit(component, entity=helpers.WITH_OFFSET, name='DEGREE RANKINE', ConversionOffset=offset)
 
     def test_an_absolute_temperature_in_a_unit_of_zero_offset_over_the_kelvin_is_converted_by_its_factor(self):
         """Degrees Rankine over the kelvin or a millikelvin, of offset 0.0, 0 or -0.0; and over another such unit."""
         for offset in (0.0, 0, -0.0):
-            for component, scale in [(None, FACTOR), (self.si(TEMPERATURE_UNIT, 'KELVIN', 'MILLI'), FACTOR / 1000),
+            for component, scale in [(None, FACTOR), (self.si(helpers.TEMPERATURE_UNIT, 'KELVIN', 'MILLI'), FACTOR / 1000),
                                      (self.rankine(), FACTOR * FACTOR)]:
                 with self.subTest(offset=offset, component=getattr(component, 'Name', 'KELVIN')):
                     for value in self.absolute(self.rankine(component, offset)):
@@ -82,8 +77,8 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
         degrees Celsius (not the kelvin)."""
         step = self.fahrenheit(name='STEP')
         for label, unit, reasons in [('over a plain conversion-based unit', self.rankine(step),
-                                      (f"{WITH_OFFSET} 'DEGREE RANKINE'", f"IfcConversionBasedUnit 'STEP' {NO_OFFSET}")),
-                                     ('over degrees Celsius', self.rankine(self.si(TEMPERATURE_UNIT, 'DEGREE_CELSIUS')), ('it is not the KELVIN',))]:
+                                      (f"{helpers.WITH_OFFSET} 'DEGREE RANKINE'", f"IfcConversionBasedUnit 'STEP' {helpers.NO_OFFSET}")),
+                                     ('over degrees Celsius', self.rankine(self.si(helpers.TEMPERATURE_UNIT, 'DEGREE_CELSIUS')), ('it is not the KELVIN',))]:
             for message in self.refusals(unit):
                 with self.subTest(unit=label):
                     for reason in reasons:
@@ -91,23 +86,23 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
 
     def test_a_plain_conversion_based_unit_still_gives_no_offset(self):
         for message in self.refusals(self.fahrenheit()):
-            self.assertIn(f"IfcConversionBasedUnit 'DEGREE FAHRENHEIT' {NO_OFFSET}", message)
+            self.assertIn(f"IfcConversionBasedUnit 'DEGREE FAHRENHEIT' {helpers.NO_OFFSET}", message)
 
     def test_an_absolute_temperature_in_a_unit_with_another_offset_is_refused_for_it(self):
         """Degrees Fahrenheit with their real offset of -459.67, or any other offset, undefined or not a number: refused for the
         offset, never said to give none."""
         for offset in (-459.67, 1.0, float('nan'), None):
-            unit = self.fahrenheit(entity=WITH_OFFSET, ConversionOffset=offset)
+            unit = self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)
             for message in self.refusals(unit):
                 with self.subTest(offset=offset):
                     self.assertIn('without offset', message)
-                    self.assertNotIn(NO_OFFSET, message)
+                    self.assertNotIn(helpers.NO_OFFSET, message)
 
     def test_an_offset_of_minus_zero_is_zero(self):
         """-0.0 is a negative zero, and still an offset of zero: the factor alone, for a difference and an absolute temperature."""
         self.assertEqual(-1.0, math.copysign(1.0, -0.0))
         unit = self.rankine(offset=-0.0)
-        self.assertEqual(FACTOR, self.ids._si_factor(unit, TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
+        self.assertEqual(FACTOR, self.ids._si_factor(unit, helpers.TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
         self.assertEqual(20.0 * FACTOR, self.delta(self.units(unit), 20.0))
         self.assertEqual((20.0 * FACTOR,) * 2, self.absolute(unit))
 

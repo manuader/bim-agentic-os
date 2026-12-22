@@ -767,9 +767,10 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
     only = 'only SI and conversion-based units without offset (or with an offset of zero) are converted'
     if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):
-        # Named as the unit that gives no offset from absolute zero is: it may be the factor's unit of the project's (P10-142).
+        # The refusal names this unit, which may be the factor's unit of the project's unit, as the refusal of a unit that gives
+        # no offset from absolute zero names that unit (P10-142); an offset that is missing or not a number is said in words (P10-143).
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} {_attr(unit, "Name")!r} cannot be converted to SI: '
-                                               f'its ConversionOffset is {_attr(unit, "ConversionOffset")!r}, not zero; {only}')
+                                               f'its ConversionOffset is {_offset_words(_attr(unit, "ConversionOffset"))}; {only}')
     if not unit.is_a('IfcConversionBasedUnit') or unit_type not in _DIMENSIONS:
         refuse(only)
     if depth >= _CONVERSION_DEPTH:
@@ -789,6 +790,15 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     if not math.isfinite(scale) or scale <= 0:
         refuse('its conversion factor is out of range')
     return scale
+
+
+def _offset_words(offset):
+    """A non-zero ConversionOffset as a refusal says it: 'missing', 'not a number', or the value and 'not zero'."""
+    if offset is None:
+        return 'missing'
+    if _is_number(offset) and math.isnan(offset):
+        return 'not a number'
+    return f'{offset!r}, not zero'
 
 
 def _zero_offset(unit):
