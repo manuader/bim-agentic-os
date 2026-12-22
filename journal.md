@@ -3646,3 +3646,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay443
 - 2026-12-22T03:56:00Z lock taken (session_014pxpsB5h3 relay443; was FREE, relay442 released it at 03:55; waited 3 min because relay442 had pushed its journal 38 min before and its integration CI had just finished).
+- 2026-12-22T03:57:13Z picked P8-30 (phase 8, glTF validator follow-ups 2; disjoint from all others), P9-38 (phase 9, railing follow-ups 6; oldest phase 9 row, relay441) and P10-142 (phase 10, IDS unit follow-ups 9). P8-31 stays ready (shares tests/ifc and docs/ifc.md with P10-142). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. Disjoint files. Heartbeat loop running.
