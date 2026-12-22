@@ -767,8 +767,9 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
     only = 'only SI and conversion-based units without offset (or with an offset of zero) are converted'
     if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):
-        # The refusal names this unit, even when the project's unit is only given in it (P10-142), and says its offset
-        # in words when it is missing, not a number, infinite, a boolean or a text (P10-143, P10-144).
+        # The refusal names this unit, also when the project's unit is a unit of offset zero given only through this
+        # unit (P10-142), and says its offset in words when it is missing, not a number, infinite, a boolean or a text,
+        # a numpy or Decimal value as its Python counterpart (P10-143 to P10-145).
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} {_attr(unit, "Name")!r} cannot be converted to SI: '
                                                f'its ConversionOffset is {_offset_words(_attr(unit, "ConversionOffset"))}; {only}')
     if not unit.is_a('IfcConversionBasedUnit') or unit_type not in _DIMENSIONS:
@@ -794,16 +795,24 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
 
 def _offset_words(offset):
     """A non-zero ConversionOffset as a refusal says it: 'missing', 'not a number', 'infinite' or 'minus infinite', a boolean or a
-    text as such (P10-144), or the finite value and 'not zero'."""
+    text as such (P10-144), or the value and 'not zero'. A numpy boolean or float and a Decimal are worded as their Python
+    counterparts, and an integer, finite at any size, is written as the number, even one too large for a float (P10-145)."""
     if offset is None:
         return 'missing'
-    if isinstance(offset, bool):
+    numpy_type = type(offset).__name__ if type(offset).__module__.split('.')[0] == 'numpy' else ''
+    if isinstance(offset, bool) or numpy_type in ('bool', 'bool_'):
         return 'a boolean, not a number'
     if isinstance(offset, str):
         return 'a text, not a number'
-    if _is_number(offset) and math.isnan(offset):
+    if isinstance(offset, Decimal):  # its own test: float() would make Decimal('1e400') infinite and refuse a signalling NaN
+        nan, infinite = offset.is_nan(), offset.is_infinite()
+    elif isinstance(offset, float) or numpy_type.startswith(('float', 'longdouble')):  # compared in its own precision
+        nan, infinite = offset != offset, not offset != offset and offset in (math.inf, -math.inf)
+    else:  # an integer (10**400 overflows math.isnan) or another value is written as itself
+        nan = infinite = False
+    if nan:
         return 'not a number'
-    if _is_number(offset) and math.isinf(offset):
+    if infinite:
         return 'infinite' if offset > 0 else 'minus infinite'
     return f'{offset!r}, not zero'
 
