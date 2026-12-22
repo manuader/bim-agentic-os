@@ -864,7 +864,7 @@ Assert ($p918None.overall.failed -eq 0 -and (@($p918None.steps | Where-Object { 
 # P9-39: the slab edges of one reply that are not exactly as many as asked, each with its index and an index_note
 # member that is null (a found index needs no note); empty when they are. Used in process and through the real CLI.
 function Get-SlabEdgeNoteProblems($Response, [int]$Count) {
-    $edges = @(Get-CatalogueList (Get-CataloguePath $Response 'readback.slab_edge') 'edges')
+    $edges = Get-CatalogueList (Get-CataloguePath $Response 'readback.slab_edge') 'edges'
     $problems = [Collections.Generic.List[string]]::new()
     if ($edges.Count -ne $Count) { $problems.Add("$($edges.Count) edges, expected $Count") }
     foreach ($edge in $edges) {
