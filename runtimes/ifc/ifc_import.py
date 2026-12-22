@@ -1316,9 +1316,13 @@ def _crossings(chain, spend):
                 return
             if frm is not None:  # joined to the part it was found from where they meet at the vertex between
                 joined = [y for y, _, _ in ends if any(near(y, z) for z, _, _ in pieces[frm][1])]
-                vertex_l = None if ju == frm[0] else line[0][(max(ju, frm[0])) % len(line[0])]
-                vertex_o = None if mu == frm[1] else other[0][(max(mu, frm[1])) % len(other[0])]
-                if not any((vertex_l is None or near(y, vertex_l)) and (vertex_o is None or near(y, vertex_o))
+                # The vertex of `line` between segment ju and the segment frm[0] the part was found from (they are next
+                # to each other: the later one starts there), None when both parts are on the same segment of `line`;
+                # the same for `other`. The two parts must meet at an end on those vertices, so the stretch is followed
+                # only where both polylines pass from one segment to the next together.
+                line_corner = None if ju == frm[0] else line[0][(max(ju, frm[0])) % len(line[0])]
+                other_corner = None if mu == frm[1] else other[0][(max(mu, frm[1])) % len(other[0])]
+                if not any((line_corner is None or near(y, line_corner)) and (other_corner is None or near(y, other_corner))
                            for y in joined):
                     return
             tried.add((j, m))
@@ -1386,7 +1390,11 @@ def _crossings(chain, spend):
             y, z = found[0][0], found[1][0]
             on = sorted((math.dist(y, w), n) for n, w in enumerate(nodes) if _off(w, y, z) <= eps)
             edges |= {tuple(sorted((a, b))) for (_, a), (_, b) in zip(on, on[1:]) if a != b}
-            charge(len(nodes))  # every point of the stretch looked at for each part
+            # Every point of the stretch looked at for each part: a run of n vertices along a straight part of a
+            # spline costs about n * n / 16 parts of the 8192 an opening may have. Given to `_crossings` alone, the
+            # P8-29 run spends about 980 parts through 100 vertices, 10800 through 400 (only about 1.3 times the
+            # limit), 16700 through 500 and 23700 through 600 (about 2.9 times; P8-31 pins 600 refused for its work).
+            charge(len(nodes))
         if len(edges) != len(nodes) - 1:
             return True  # the stretch closes a loop: doubtful
         joins = [[] for _ in nodes]
@@ -1441,7 +1449,9 @@ def _crossings(chain, spend):
                 continue
             back = next(n for n, (t, w) in enumerate(around[to]) if w == here)
             here, index = to, back
-        return len(seen) == 4 and seen[0] != seen[1] != seen[2] != seen[3]
+        # Two labels only ('line', 'other'), two rays each: they alternate when each differs from the next one met,
+        # line, other, line, other or the other way round (round the stretch the fourth is next to the first too).
+        return len(seen) == 4 and all(seen[k] != seen[k + 1] for k in range(3))
 
     def touching(line, i, way, a, b):
         """The side of the line ab of the first vertex from i, `way` along `line`, that is not on it (0: none), each
