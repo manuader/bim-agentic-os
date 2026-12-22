@@ -18,9 +18,11 @@
 //   staggered-door-window    the tests/gltf staggered case: a door and a window over partly overlapping stretches.
 // Every report's listed messages are counted per severity and must equal its numErrors, numWarnings, numInfos and
 // numHints (maxIssues 0, so nothing may be truncated); warnings, infos and hints are listed. The count check is shown
-// not to be vacuous: synthetic reports with one warning, info or hint removed or moved, or with truncated removed or
-// set, must each be flagged (a required check that also runs on a local skip), and a real report with one message
-// removed must be flagged by it.
+// not to be vacuous: synthetic reports (1 error, 2 warnings, 3 infos, 4 hints) with one warning, info or hint removed or
+// moved, or with truncated removed or set, must each be flagged, and mutants of the real countProblems source
+// (wrong-index, numErrors-only, total-only, dropped-truncated, truncated-only-when-true) must each be caught (the
+// synthetic count proof, a required check that also runs on a local skip); a real report with one message removed must
+// be flagged by it. The skip guard is proven: a failure planted before a local skip (a self-test child) must exit 1.
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
@@ -62,14 +64,21 @@ const fail = (title, message) => { failures++; annotate('error', title, message)
 const pass = (message) => console.log('PASS ' + message);
 
 // ---------------- the count check flags every severity and the truncated flag (synthetic reports) ----------------
-// Pure, so it runs before any prerequisite (also on a local skip) and is a required check, not a notice. The base
-// report lists 1 error, 2 warnings, 3 infos and 4 hints with matching counts and must pass: every count differs, so a
-// count field compared with another severity's listed messages (a wrong index) already flags the base. Each variant must
-// be flagged: one warning, info or hint removed (counts kept); a message moved to another severity (the total kept); the
-// truncated flag removed or set. Four weakened checks (only numErrors compared, only the total compared, no truncated
-// check, each field compared with the next severity) must each flag the base or miss a variant, so the proof is not
-// vacuous.
-{
+// Pure, so it runs before any prerequisite (also on a local skip) and is a required check, not a notice; its results are
+// the synthetic count proof (SyntheticProof, also the title of its notice and failures). The base report lists 1 error,
+// 2 warnings, 3 infos and 4 hints with matching counts and must pass: every count differs, so a count field compared with
+// another severity's listed messages (a wrong index) already flags the base. Each variant must be flagged: one warning,
+// info or hint removed (counts kept); a message moved to another severity (the total kept); the truncated flag removed or
+// set. Mutants of the real countProblems (its own source text, edited and compiled here, not a re-implementation) must
+// each flag the base or miss a variant, and the unmutated source compiled the same way must pass, so the proof is not
+// vacuous. A wrong-index mutant must print the count it compared (it reads its own index), so a failure message never
+// shows a count other than the one the check used.
+const SyntheticProof = 'gltf-validator-count-synthetic';
+// Set only in the skip-guard self-test children (below), which skip the synthetic proof so their exit reflects the skip
+// guard alone.
+const SelfTest = process.env.GLTF_VALIDATOR_SELF_TEST ?? '';
+const syntheticLines = [];
+if (!SelfTest) {
   const msg = (severity, code) => ({ code, severity, message: 'synthetic', pointer: '/' });
   const of = (severity, n) => Array.from({ length: n }, (_, k) => msg(severity, `SYN_${Severity[severity].toUpperCase()}_${k}`));
   const [E, W, I, H] = [of(0, 1), of(1, 2), of(2, 3), of(3, 4)];
@@ -87,27 +96,72 @@ const pass = (message) => console.log('PASS ' + message);
     { name: 'truncated true', issues: { ...counts, truncated: true }, messages: base.messages },
   ];
   const listedOf = (messages, s) => messages.filter((m) => m.severity === s).length;
-  const flagged = (bad) => (bad ? ['flagged'] : []);
-  const weakened = {
-    'only numErrors compared': (i, messages) => flagged(i.numErrors !== listedOf(messages, 0) || i.truncated !== false),
-    'only the total compared': (i, messages) => flagged(CountField.reduce((a, f) => a + i[f], 0) !== messages.length || i.truncated !== false),
-    'no truncated check': (i, messages) => flagged(CountField.some((f, s) => i[f] !== listedOf(messages, s))),
-    'each field compared with the next severity': (i, messages) => flagged(CountField.some((f, s) => i[f] !== listedOf(messages, (s + 1) % 4)) || i.truncated !== false),
-  };
   const onBase = countProblems(base.issues, base.messages);
-  if (onBase.length) fail('gltf-validator-count-synthetic', `the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints, counts matching, not truncated) is flagged: ${onBase.join(', ')}`);
+  if (onBase.length) fail(SyntheticProof, `the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints, counts matching, not truncated) is flagged: ${onBase.join(', ')}`);
   else pass('count check accepts the synthetic base report (1 error, 2 warnings, 3 infos, 4 hints; not truncated)');
   for (const v of variants) {
     const problems = countProblems(v.issues, v.messages);
-    if (problems.length === 0) fail('gltf-validator-count-synthetic', `the count check does not flag the synthetic report with ${v.name}`);
+    if (problems.length === 0) fail(SyntheticProof, `the count check does not flag the synthetic report with ${v.name}`);
     else pass(`count check flags the synthetic report with ${v.name} (${problems.join(', ')})`);
   }
-  for (const [label, check] of Object.entries(weakened)) {
-    const onBaseWeak = check(base.issues, base.messages).length > 0;
-    const missed = variants.filter((v) => check(v.issues, v.messages).length === 0).map((v) => v.name);
-    if (!onBaseWeak && missed.length === 0) fail('gltf-validator-count-synthetic', `a count check with ${label} is not told apart by the synthetic reports`);
-    else pass(`a count check with ${label} would ${onBaseWeak ? 'flag the matching base report' : 'miss: ' + missed.join('; ')}`);
+  syntheticLines.push(`base 1 error, 2 warnings, 3 infos, 4 hints accepted; ${variants.length} variants flagged (${variants.map((v) => v.name).join('; ')})`);
+
+  // Mutants of the real countProblems: each edit is applied to countProblems.toString() (the function this harness runs
+  // on every report) and must change it; the result is compiled with the same CountField. index (wrong-index mutants
+  // only) is the severity offset whose listed count must appear in every base problem message.
+  const source = countProblems.toString();
+  const compile = (text) => new Function('CountField', `return (${text});`)(CountField);
+  const loop = /CountField\.forEach\([\s\S]*?\}\);/;
+  const mutants = [
+    ...[1, 2, 3].map((k) => ({ name: `wrong-index (s + ${k})`, index: k, edit: (t) => t.replace('listed(s)', `listed((s + ${k}) % 4)`) })),
+    { name: 'numErrors-only', edit: (t) => t.replace('CountField.forEach(', 'CountField.slice(0, 1).forEach(') },
+    { name: 'total-only', edit: (t) => t.replace(loop, "if (CountField.reduce((a, f) => a + i[f], 0) !== messages.length) problems.push('total');") },
+    { name: 'dropped-truncated', edit: (t) => t.replace(/if \(i\.truncated !== false\)[^\n]*\n/, '') },
+    { name: 'truncated-only-when-true', edit: (t) => t.replace('i.truncated !== false', 'i.truncated === true') },
+  ];
+  const judge = (check) => ({
+    onBase: check(base.issues, base.messages),
+    missed: variants.filter((v) => check(v.issues, v.messages).length === 0).map((v) => v.name),
+  });
+  const control = judge(compile(source));
+  if (control.onBase.length || control.missed.length) fail(SyntheticProof, `the unmutated countProblems source, compiled for the mutants, ${control.onBase.length ? 'flags the base (' + control.onBase.join(', ') + ')' : 'misses: ' + control.missed.join('; ')}`);
+  else pass('the unmutated countProblems source, compiled for the mutants, accepts the base and flags every variant');
+  for (const m of mutants) {
+    const text = m.edit(source);
+    if (text === source) { fail(SyntheticProof, `mutant ${m.name} did not apply to the countProblems source, so it was not tested`); continue; }
+    let r;
+    try { r = judge(compile(text)); } catch (error) { fail(SyntheticProof, `mutant ${m.name} does not compile: ${error.message}`); continue; }
+    if (!r.onBase.length && !r.missed.length) { fail(SyntheticProof, `mutant ${m.name} of countProblems is not caught by the synthetic reports`); continue; }
+    if (m.index) {
+      const wrong = CountField.map((f, s) => `${f} ${counts[f]} vs ${listedOf(base.messages, (s + m.index) % 4)} listed`).filter((w) => !r.onBase.includes(w));
+      if (wrong.length) { fail(SyntheticProof, `mutant ${m.name} flags the base but its messages do not print the count it compared: expected ${wrong.join(', ')}; got ${r.onBase.join(', ')}`); continue; }
+    }
+    const how = r.onBase.length ? `flags the matching base (${r.onBase.join(', ')})` : `misses: ${r.missed.join('; ')}`;
+    pass(`mutant ${m.name} of countProblems is caught: it ${how}`);
+    syntheticLines.push(`mutant ${m.name} caught: ${how}`);
   }
+}
+if (!SelfTest) annotate('notice', SyntheticProof, syntheticLines.join('\n'));
+
+// ---------------- the skip guard: earlier failures make a local skip exit 1 ----------------
+// The harness runs itself twice as a child with no validator (so it reaches the local skip) and no --require: clean, it
+// must print SKIP and exit 0; with a failure planted before the skip it must exit 1 with the skipOrFail guard line and no
+// SKIP. Without the guard in skipOrFail the planted child would skip with exit 0, and this check fails.
+if (SelfTest === 'plant-failure') fail('gltf-validator-skip-guard', 'planted failure before the local skip (self-test child)');
+else if (!SelfTest) {
+  const env = { ...process.env };
+  delete env.GLTF_VALIDATOR_DIR;
+  const child = (mode) => spawnSync(process.execPath, [fileURLToPath(import.meta.url)], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_SELF_TEST: mode } });
+  const last = (r) => String(r.stdout).trim().split('\n').pop()?.replace(/^::/, '') ?? '';
+  const clean = child('clean');
+  const planted = child('plant-failure');
+  const skipped = (r) => String(r.stdout).includes('SKIP gltf-validator: no glTF-Validator directory given');
+  const guarded = (r) => String(r.stdout).includes('gltf-validator: FAIL (1 failures before the skip)');
+  const lines = [`clean child: exit ${clean.status}, ${skipped(clean) ? 'SKIP printed' : 'no SKIP'}`,
+    `child with a planted failure: exit ${planted.status}, ${guarded(planted) ? 'guard line printed' : 'no guard line'}, ${skipped(planted) ? 'SKIP printed' : 'no SKIP'}`];
+  if (clean.status !== 0 || !skipped(clean)) fail('gltf-validator-skip-guard', `the clean self-test child did not reach the local skip: ${lines[0]}; last line ${last(clean)}; stderr ${String(clean.stderr).slice(0, 400)}`);
+  else if (planted.status !== 1 || !guarded(planted) || skipped(planted)) fail('gltf-validator-skip-guard', `a failure planted before the local skip did not make the run exit 1: ${lines[1]}; last line ${last(planted)}; stderr ${String(planted.stderr).slice(0, 400)}`);
+  else { pass('skip guard: ' + lines.join('; ')); annotate('notice', 'gltf-validator-skip-guard', lines.join('\n')); }
 }
 
 function skipOrFail(reason) {
