@@ -1028,3 +1028,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay446 (2026-12-22, cloud)
 - [ ] Sin pasos nuevos en Revit; -Catalogue sigue en 221 pasos, solo sobre la copia de prueba: `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Lo de esta vez (chequeo del validador glTF, reconocimiento de código en la prueba de bordes de losa, mensajes de IDS) se probó solo en la nube. No cambia ningún resultado para tus archivos.
 - [ ] Siguen abiertos: la pregunta de relay412 (¿dejamos las 15 tareas que solo retocan tests?), ADR0010, ADR0011, N21 corrida 3, borrar dos ramas de prueba.
+
+## Relay447 (2026-12-22, cloud)
+- [ ] Sin pasos nuevos en Revit; -Catalogue sigue en 221 pasos, solo sobre la copia de prueba: `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Lo de esta vez (contornos IFC con curvas, limpieza de la prueba de barandas, unidades de temperatura en IDS) se probó solo en la nube. Novedad: en IDS, una unidad con desplazamiento cero escrito como número de numpy o Decimal ahora se convierte en vez de rechazarse.
+- [ ] Siguen abiertos: la pregunta de relay412 (¿dejamos las 15 tareas que solo retocan tests?), ADR0010, ADR0011, N21 corrida 3, borrar dos ramas de prueba.
