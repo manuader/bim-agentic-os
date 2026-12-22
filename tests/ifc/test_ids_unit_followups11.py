@@ -30,8 +30,6 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
 
     refusals = followups10.StandIns.refusals
 
-    # The comment over the offset branch of _si_factor is pinned in follow-ups 13 only (P10-146).
-
     def test_an_infinite_boolean_or_text_offset_is_worded_readably(self):
         """Directly or as the factor's unit of a unit of offset zero: the refusal names the unit refused and words the offset."""
         for offset, what, raw in WORDED:
