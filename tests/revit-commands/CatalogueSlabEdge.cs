@@ -513,6 +513,7 @@ static class CatalogueSlabEdgeChecks
         Check(CommandRulesSlabEdge.Pick(bay, I(0), "args.edges[0]") is { SketchIndex: 0, NoIndex: null }, "an index pick carries no reason");
         // P9-37: a floor of one loop has no openings or separate outlines, so the reason for a line off its boundary
         // names neither (a join or cut that shortened a top edge is what leaves it unnumbered).
+        var cut = bay with { TopEdges = bay.TopEdges.Where(edge => edge.Key != 2).Append(T(2, 4000, 0, 1000, 0)).ToArray() };
         var shortened = CommandRulesSlabEdge.Pick(cut, L(4000, 0, 1000, 0), "args.edges[0]");
         var note = shortened.NoIndex ?? "";
         Check(shortened is { SketchIndex: null, Edge.Key: 2 } && note.Contains("the floor's boundary", StringComparison.Ordinal) && note.Contains("a join or cut", StringComparison.Ordinal)
