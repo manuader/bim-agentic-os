@@ -1023,6 +1023,8 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
                 $index = Get-FakeArg $item 'index'
                 if ($element.Category -ne 'floor') {
                     if (!$State.Faults.ContainsKey('SlabEdgeUnchecked')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'edge_not_floor_top_edge' "$field.floor_uid" "the element is a $(if ($element.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$element.Category }), not a floor; a slab edge runs along the top edges of floors") }
+                    # P9-41: this non-floor index_note exists only in the fake (the add-in refuses a non-floor edge); it is
+                    # reached only under SlabEdgeUnchecked.
                     $read.Add([ordered]@{ floor_unique_id = $uid; index = $index; index_note = $(if ($null -eq $index) { 'the element is not a floor, so it has no sketch edges to number' } else { $null }); start = @(0.0, 0.0, 0.0); end = @(1000.0, 0.0, 0.0) })
                     if (!$floors.Contains($uid)) { $floors.Add($uid) }
                     continue
