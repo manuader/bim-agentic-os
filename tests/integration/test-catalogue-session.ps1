@@ -1017,7 +1017,7 @@ Assert ([string]$p933Unread.picked['railing_unverified'] -like '*m-on-stair-stri
 # P9-36: the rail-host 'sin verificar' row names the railings placed as one string (their ids joined), not an array.
 # P9-38: the rows that break it, and the message naming each row's requested type and value.
 function Get-TestRailHostBad($Rows, [string[]]$Ids) { return @($Rows | Where-Object { $row = $_; $row.requested -isnot [string] -or @($Ids | Where-Object { !([string]$row.requested).Contains($_) }).Count }) }
-function Format-TestRailHostRequested($Rows) { return (@($Rows | ForEach-Object { "$(if ($null -eq $_.requested) { null } else { $_.requested.GetType().Name }) $(ConvertTo-CatalogueText $_.requested)" }) -join '; ') }
+function Format-TestRailHostRequested($Rows) { return (@($Rows | ForEach-Object { "$(if ($null -eq $_.requested) { "'null'" } else { $_.requested.GetType().Name }) $(ConvertTo-CatalogueText $_.requested)" }) -join '; ') }
 foreach ($p936Key in 'm-on-stair', 'm-on-stair-stringer') {
     $p936Ids = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p933Unread $p936Key 'response') 'readback') 'railings' | ForEach-Object { $_ } | ForEach-Object { [string]$_.unique_id })
     $p936HostRows = @(Get-StepField $p933Unread $p936Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*pasamanos*' })

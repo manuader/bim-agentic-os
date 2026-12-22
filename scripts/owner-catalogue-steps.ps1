@@ -2501,6 +2501,8 @@ function Get-CatalogueRailingRectangleCurves {
 # run record keeps, so the owner report says what was not proven.
 # P9-36: a failing step keeps its unverified notes too, as "<step> (paso fallido): ...", so the owner console lists them
 # beside the failure; the rail-host row names the railings placed as one string (their ids joined), not an array.
+# P9-38: only a step whose reply reaches this check can leave notes: a step that fails before its check (wrong status, no
+# reply) has no readback to read and so no notes; its failure reason alone is listed.
 function Test-CatalogueRailingOnHost($Response, $StairUid, [string]$Position = 'treads', [string]$StepKey = '') {
     $railings = Get-CatalogueList (Get-CatalogueMember $Response 'readback') 'railings'
     $created = Get-CatalogueList $Response 'created'
