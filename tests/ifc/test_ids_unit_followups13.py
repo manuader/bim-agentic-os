@@ -30,7 +30,7 @@ RANKINE = followups8.RANKINE
 OFFSET_IF = "if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):"
 # The comment over the offset branch of _si_factor, in short sentences (P10-146).
 OFFSET_COMMENT = ("The refusal names this unit. "
-                  "It does so also for a project unit of offset zero given only through this unit (P10-142). "
+                  "This holds when a project unit of offset zero is given only through it (P10-142). "
                   "A missing, not-a-number, infinite, boolean or text offset is said in words (P10-143, P10-144). "
                   "A numpy or Decimal offset is worded as its Python counterpart (P10-145). "
                   "A finite one is written as a plain number, a long one shortened (P10-146).")

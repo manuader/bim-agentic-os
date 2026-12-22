@@ -767,9 +767,11 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
     only = 'only SI and conversion-based units without offset (or with an offset of zero) are converted'
     if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):
-        # The refusal names this unit, also when the project's unit is a unit of offset zero given only through this
-        # unit (P10-142), and says its offset in words when it is missing, not a number, infinite, a boolean or a text,
-        # a numpy or Decimal value as its Python counterpart (P10-143 to P10-145).
+        # The refusal names this unit.
+        # This holds when a project unit of offset zero is given only through it (P10-142).
+        # A missing, not-a-number, infinite, boolean or text offset is said in words (P10-143, P10-144).
+        # A numpy or Decimal offset is worded as its Python counterpart (P10-145).
+        # A finite one is written as a plain number, a long one shortened (P10-146).
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} {_attr(unit, "Name")!r} cannot be converted to SI: '
                                                f'its ConversionOffset is {_offset_words(_attr(unit, "ConversionOffset"))}; {only}')
     if not unit.is_a('IfcConversionBasedUnit') or unit_type not in _DIMENSIONS:
@@ -793,13 +795,27 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
     return scale
 
 
+def _numpy_type(value):
+    """The class name numpy gives a numpy scalar (float32, int64, bool), or '' for any other value."""
+    return type(value).__name__ if type(value).__module__.split('.')[0] == 'numpy' else ''
+
+
+def _offset_number(offset):
+    """Whether a ConversionOffset is a number: a Python, numpy or Decimal number, never a boolean (np.False_ equals 0 too)."""
+    if isinstance(offset, Decimal) or _is_number(offset):
+        return True
+    return _numpy_type(offset).startswith(('float', 'longdouble', 'int', 'uint'))
+
+
 def _offset_words(offset):
     """A non-zero ConversionOffset as a refusal says it: 'missing', 'not a number', 'infinite' or 'minus infinite', a boolean or a
     text as such (P10-144), or the value and 'not zero'. A numpy boolean or float and a Decimal are worded as their Python
-    counterparts, and an integer, finite at any size, is written as the number, even one too large for a float (P10-145)."""
+    counterparts, and an integer, finite at any size, is written as the number, even one too large for a float (P10-145). A finite
+    number of any of these types is written plainly (-459.67, never np.float32(-459.67) or Decimal('-459.67')), and one of more
+    than 30 digits is shortened to its first three (about 1e400; P10-146)."""
     if offset is None:
         return 'missing'
-    numpy_type = type(offset).__name__ if type(offset).__module__.split('.')[0] == 'numpy' else ''
+    numpy_type = _numpy_type(offset)
     if isinstance(offset, bool) or numpy_type in ('bool', 'bool_'):
         return 'a boolean, not a number'
     if isinstance(offset, str):
@@ -814,13 +830,39 @@ def _offset_words(offset):
         return 'not a number'
     if infinite:
         return 'infinite' if offset > 0 else 'minus infinite'
-    return f'{offset!r}, not zero'
+    if not _offset_number(offset):
+        return f'{offset!r}, not zero'
+    return f'{_plain_number(offset)}, not zero'
+
+
+def _plain_number(number):
+    """A finite number as a reader writes it: str() of it (-459.67, 1.50, 1E+400), or 'about' its first three digits when it
+    has more than 30 (about 1e400, about 1.23e48, about 0.123). An integer is read through Decimal: str() refuses one of more
+    than 4300 digits."""
+    if isinstance(number, int):
+        exact = Decimal(number)
+    else:
+        try:
+            exact = Decimal(str(number))
+        except ArithmeticError:  # a number Decimal cannot read is written as str() writes it
+            return str(number)
+    if len(exact.as_tuple().digits) <= 30:
+        return str(exact) if isinstance(number, int) else str(number)
+    mantissa, exponent = format(exact, '.2e').split('e')
+    mantissa, exponent = mantissa.rstrip('0').rstrip('.') if '.' in mantissa else mantissa, int(exponent)
+    if -5 < exponent < 3:  # small enough to write without an exponent
+        return f"about {format(Decimal(f'{mantissa}e{exponent}'), 'f')}"
+    return f'about {mantissa}e{exponent}'
 
 
 def _zero_offset(unit):
-    """Whether `unit` is an IfcConversionBasedUnitWithOffset whose ConversionOffset is zero (0, 0.0 or -0.0)."""
+    """Whether `unit` is an IfcConversionBasedUnitWithOffset whose ConversionOffset is zero: 0, 0.0 or -0.0, also as a numpy
+    float or integer (np.float32(0.0), np.float16(-0.0)) or a Decimal (Decimal(0), Decimal('-0'), Decimal('0E+5')), which
+    until P10-146 were refused as not zero; never a boolean."""
     offset = _attr(unit, 'ConversionOffset')
-    return unit.is_a('IfcConversionBasedUnitWithOffset') and _is_number(offset) and offset == 0
+    if not unit.is_a('IfcConversionBasedUnitWithOffset') or not _offset_number(offset):
+        return False
+    return offset.is_zero() if isinstance(offset, Decimal) else bool(offset == 0)  # a Decimal NaN, even signalling, is no zero
 
 
 def _no_absolute_zero(unit):
