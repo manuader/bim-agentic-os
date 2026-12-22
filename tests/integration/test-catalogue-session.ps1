@@ -1165,8 +1165,9 @@ function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body, [script
         $remove = @($present | Where-Object { $before -notcontains $_ })
         if ($returned) {
             try {
-                $named = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
-                $remove = @($present | Where-Object { $named -contains $_ })
+                # Not $named: PowerShell variable names ignore case, so that would be the [scriptblock] parameter $Named.
+                $namedFolders = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
+                $remove = @($present | Where-Object { $namedFolders -contains $_ })
             } catch { Write-Warning "Invoke-TestExportsCleaned: the replies could not be read, removing the new folders instead: $($_.Exception.Message)" }
         }
         foreach ($folder in $remove) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
