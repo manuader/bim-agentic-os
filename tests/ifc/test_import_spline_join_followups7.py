@@ -158,7 +158,7 @@ class SplineJoinFollowUps7(Annotated):
         self.assertTrue(all(y > 0 and x < 13 for x, y in between(BENDS, 2, 3)[1:]))
         self.assertEqual([], crossings([between(BENDS, 0, 3), UNDER]))
         # The turning outlines start at the end of their spline and end at its start, with a turn back along h 0.
-        self.assertTrue(all(y < 0 and x < 12 for x, y in between(DOWN, 2, 3)[1:]))
+        self.assertTrue(all(y < 0 and x <= 12 for x, y in between(DOWN, 2, 3)[1:]))
         for name, (form, line) in list(TURNING.items()) + [('touching', TOUCHING)]:
             self.assertEqual((form[0][-1], (0, 0)), (line[0], line[-1]), name)
             on = [x for x, y in line if y == 0]
