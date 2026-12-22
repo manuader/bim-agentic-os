@@ -56,6 +56,9 @@
 # faults on (e.g. RailingPositionUnread,RailingRailHostUnread), so a run through the real CLI gets the same railing replies
 # as the in-process fake with those faults. Only names of the form Railing<Name> are taken; any other name, a duplicate
 # or no name is refused before the pipe is ready. Without the option no fault is on and every reply is unchanged.
+# P9-40: a Railing<Name> the fake executor does not know (one it never tests with $State.Faults.ContainsKey('<name>'),
+# such as a typo) is refused too, before the pipe is ready, naming the faults it knows: a misspelt fault would otherwise
+# turn nothing on and the run would pass without the fault it meant to plant.
 param(
     [Parameter(Mandatory)][string]$PipeName,
     [Parameter(Mandatory)][string]$DocumentUid,
@@ -82,8 +85,13 @@ $ErrorActionPreference = 'Stop'
 $external = if ($PSBoundParameters.ContainsKey('ExternalEdits')) { [string[]]@($ExternalEdits -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } else { $null }
 $faults = @{}
 if ($PSBoundParameters.ContainsKey('RailingFaults')) {
+    # The railing faults the fake executor knows: every Railing<Name> it tests with $State.Faults.ContainsKey('<name>').
+    $knownRailingFaults = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($match in [regex]::Matches([IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1"), "Faults\.ContainsKey\('(?<name>Railing[A-Z][A-Za-z]*)'\)")) { $null = $knownRailingFaults.Add($match.Groups['name'].Value) }
+    if ($knownRailingFaults.Count -eq 0) { throw '-RailingFaults: no railing fault found in fake-revit-command-executor.ps1' }
     foreach ($fault in @($RailingFaults -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
         if ($fault -cnotmatch '\ARailing[A-Z][A-Za-z]*\z') { throw "-RailingFaults takes only railing faults (Railing<Name>): '$fault'" }
+        if (!$knownRailingFaults.Contains($fault)) { throw "-RailingFaults names a railing fault fake-revit-command-executor.ps1 does not know: '$fault' (known: $(@($knownRailingFaults) -join ','))" }
         if ($faults.ContainsKey($fault)) { throw "-RailingFaults names '$fault' twice" }
         $faults[$fault] = $true
     }

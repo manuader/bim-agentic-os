@@ -1105,8 +1105,8 @@ try {
     $p940Err = $p940Server.StandardError.ReadToEndAsync()
     $p940Exited = $p940Server.WaitForExit(60000)
     $p940Text = if ($p940Exited) { $p940Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
-    # pwsh may wrap the error message across '|' gutter lines: compared without whitespace or gutters.
-    $p940Squashed = $p940Text -replace '[\s|]', ''
+    # pwsh may wrap the error message across '|' gutter lines and colour it: compared without colour codes, whitespace or gutters.
+    $p940Squashed = $p940Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
     Assert ($p940Exited -and $p940Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p940Ready) -and $p940Squashed.Contains("doesnotknow:'RailingPositonUnread'") -and $p940Squashed.Contains('RailingPositionUnread')) "P9-40: -RailingFaults RailingPositonUnread (a typo) is refused before the pipe is ready, naming it and the known faults: $p940Text"
 } finally {
     if (!$p940Server.HasExited) { $p940Server.Kill() }
