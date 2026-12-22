@@ -5,21 +5,19 @@ offset DEGREE RANKINE for that reason). An IfcConversionBasedUnitWithOffset of o
 IfcDerivedUnit or an IfcMonetaryUnit is refused because of that unit's type, never said to give no offset from absolute zero.
 An absolute temperature in degrees Rankine over a millikelvin, or over another unit of offset zero, is pinned on authored IFC4
 and IFC4X3 files, not only on stand-ins (P10-139 pinned them on stand-ins alone)."""
-import json
 import unittest
 
-import test_ids_base_units as base_units
+import ids_unit_helpers as helpers
 import test_ids_conversion_units as conversions
-import test_ids_quantities as quantities
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_scope as scope
 
 TEMPERATURE_UNIT = scope.TEMPERATURE_UNIT
 TEMPERATURE = followups4.TEMPERATURE
 FACTOR = followups4.FACTOR
-SCHEMAS_WITH_OFFSET = ('IFC4', 'IFC4X3')  # IFC2X3 has no IfcConversionBasedUnitWithOffset
-WITH_OFFSET = 'IfcConversionBasedUnitWithOffset'
-NO_OFFSET = 'gives no offset from absolute zero'
+SCHEMAS_WITH_OFFSET = helpers.SCHEMAS_WITH_OFFSET
+WITH_OFFSET = helpers.WITH_OFFSET
+NO_OFFSET = helpers.NO_OFFSET
 RANKINE = 'DEGREE RANKINE'
 DOUBLE = 'DOUBLE KELVIN'
 GRADIENT = 'TEMPERATUREGRADIENTUNIT'
@@ -58,19 +56,7 @@ def rankine_over_euro(a):
     return zero_offset(a, RANKINE, FACTOR, a.file.create_entity('IfcMonetaryUnit', Currency='EUR'))
 
 
-class AuthoredTemperatures(conversions.Case):
-    def author_temperature(self, label, unit, schema):
-        def fill(a):
-            scope.plain_si(a)
-            base_units.replace(a, TEMPERATURE_UNIT, unit(a))
-            a.wall('w', a.props(a.single(TEMPERATURE, 20.0, None, 'temperature')))
-            a.file.create_entity(followups4.LOAD, Name='load', DeltaTConstant=20.0)
-        return self.author(label, fill, schema)
-
-    def message(self, model, literal):
-        report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', 'temperature', literal, None, 'P')['required'])
-        return (report['error'] or {}).get('message', ''), json.dumps(report)
-
+class AuthoredTemperatures(helpers.AuthoredTemperatures):
     def test_an_absolute_temperature_in_degrees_rankine_over_a_millikelvin_is_converted(self):
         """20 is 20 times the factor read back times 0.001 kelvin: never 20, 20 times the factor (as if over the kelvin) nor 293.15."""
         for schema in SCHEMAS_WITH_OFFSET:

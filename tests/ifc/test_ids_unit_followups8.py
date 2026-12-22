@@ -5,21 +5,19 @@ authored IFC4 and IFC4X3 files with the names swapped: a unit named DEGREE FAHRE
 kelvin counts from absolute zero and is converted by its factor, and a unit named DEGREE RANKINE written with the Fahrenheit
 offset of -459.67 is refused for that offset, never said to give none. The _no_absolute_zero docstring reads 'one of its
 factors'."""
-import json
 import unittest
 
-import test_ids_base_units as base_units
+import ids_unit_helpers as helpers
 import test_ids_conversion_units as conversions
-import test_ids_quantities as quantities
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_scope as scope
 
 TEMPERATURE_UNIT = scope.TEMPERATURE_UNIT
 TEMPERATURE = followups4.TEMPERATURE
 FACTOR = followups4.FACTOR
-SCHEMAS_WITH_OFFSET = ('IFC4', 'IFC4X3')  # IFC2X3 has no IfcConversionBasedUnitWithOffset
-WITH_OFFSET = 'IfcConversionBasedUnitWithOffset'
-NO_OFFSET = 'gives no offset from absolute zero'
+SCHEMAS_WITH_OFFSET = helpers.SCHEMAS_WITH_OFFSET
+WITH_OFFSET = helpers.WITH_OFFSET
+NO_OFFSET = helpers.NO_OFFSET
 FAHRENHEIT = 'DEGREE FAHRENHEIT'
 RANKINE = 'DEGREE RANKINE'
 
@@ -33,19 +31,7 @@ def named(name, offset):
     return unit
 
 
-class AuthoredNames(conversions.Case):
-    def author_temperature(self, label, unit, schema):
-        def fill(a):
-            scope.plain_si(a)
-            base_units.replace(a, TEMPERATURE_UNIT, unit(a))
-            a.wall('w', a.props(a.single(TEMPERATURE, 20.0, None, 'temperature')))
-            a.file.create_entity(followups4.LOAD, Name='load', DeltaTConstant=20.0)
-        return self.author(label, fill, schema)
-
-    def message(self, model, literal):
-        report = self.report(*model[:2], *quantities.QuantityCase.usages(self, 'IFCWALL', 'temperature', literal, None, 'P')['required'])
-        return (report['error'] or {}).get('message', ''), json.dumps(report)
-
+class AuthoredNames(helpers.AuthoredTemperatures):
     def test_a_unit_named_degree_fahrenheit_of_zero_offset_is_converted_by_its_factor(self):
         """20 is 20 times the factor read back in kelvin, never 20, 293.15 nor 266.48 (as if the Fahrenheit offset were applied);
         DeltaTConstant 20 of the same project the same."""
@@ -59,17 +45,22 @@ class AuthoredNames(conversions.Case):
                 self.assertValue(model, followups4.LOAD.upper(), 'load', 'DeltaTConstant', '20', found=False)
 
     def test_a_unit_named_degree_rankine_with_an_offset_is_refused_for_it(self):
-        """Called DEGREE RANKINE but written with ConversionOffset -459.67: refused for the offset, never said to give none."""
+        """Called DEGREE RANKINE but written with ConversionOffset -459.67: refused for the offset, never said to give none. The
+        file is first read back to hold exactly that unit under that name (P10-142), so the refusal is not of a unit named
+        otherwise; since P10-142 the refusal names the unit and its offset, as the refusal of a unit that gives no offset from
+        absolute zero names that unit (until then this test pinned that the name was absent)."""
         for schema in SCHEMAS_WITH_OFFSET:
             model = self.author_temperature('named-rankine-offset', named(RANKINE, -459.67), schema)
             with self.subTest(schema=schema):
+                self.assertEqual([(WITH_OFFSET, -459.67)], helpers.read_back_units(model, RANKINE))
+                self.assertEqual([], helpers.read_back_units(model, FAHRENHEIT))
                 # Refused before any value is compared: the literals stand for the value as stored, as 5/9 of it and in kelvin.
                 for literal in ('20', repr(20 * FACTOR), '266.4833333333333'):
                     self.assertUnitRefused(model, 'temperature', literal)
                 message, report = self.message(model, '20')
                 self.assertIn('without offset', message, report)
                 self.assertNotIn(NO_OFFSET, message, report)
-                self.assertNotIn(RANKINE, message, report)
+                self.assertIn(f"{WITH_OFFSET} {RANKINE!r} cannot be converted to SI: its ConversionOffset is -459.67, not zero", message, report)
 
 
 class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
