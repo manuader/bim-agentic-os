@@ -15,6 +15,7 @@ import unittest
 from fractions import Fraction
 
 import ids_unit_helpers as helpers
+import test_ids_partof as partof
 import test_ids_unit_followups4 as followups4
 import test_ids_unit_followups8 as followups8
 import test_ids_unit_followups10 as followups10
@@ -43,8 +44,8 @@ def leading_three(integer):
     return f"about {'-' if integer < 0 else ''}{mantissa}e{exponent}"
 
 
-class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
-    """The rules of P10-147: they need no IfcOpenShell nor numpy, so they run everywhere."""
+class StandIns(followups4.TemperatureStandIns, partof.Reporting):
+    """The rules of P10-147: they need no IfcOpenShell nor numpy, so they run everywhere; a failure is also a CI annotation."""
 
     refusals = followups10.StandIns.refusals
     rankine = followups13.StandIns.rankine
