@@ -1144,15 +1144,33 @@ try {
 }
 # P9-40: the faulted real-CLI run removes the export folders (<exports>/<utc stamp>) that appeared while it ran in a
 # finally, so a throw anywhere in it (the sequence, the console helpers, an assertion) leaks no .bim/exports folder;
-# folders there before it are kept. Used by the P9-38 run below; planted here on a temporary exports folder.
+# folders there before it are kept. Used by the P9-38 run below; planted here on a temporary exports folder. P9-42: that
+# new-folder difference is used only on a throw; a run that returns removes only the folders its replies name.
 function Get-TestExportFolders([string]$Exports) {
     if (!(Test-Path -LiteralPath $Exports -PathType Container)) { return @() }
     return @(Get-ChildItem -LiteralPath $Exports -Directory | Where-Object { $_.Name -cmatch '\A[0-9]{8}T[0-9]{9}Z(-[0-9]+)?\z' } | ForEach-Object { $_.FullName })
 }
-function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body) {
+# P9-42: when the body returns, $Named (run after it) gives the export folders the run's replies name, and only those
+# that are timestamped folders directly in $Exports are removed: a folder another writer makes there meanwhile is kept.
+# The new-folder difference (folders there now and not before) is used only when the body throws, or when $Named
+# itself throws, since then there are no replies to read.
+function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body, [scriptblock]$Named) {
     $before = @(Get-TestExportFolders $Exports)
-    try { . $Body }
-    finally { foreach ($folder in @(Get-TestExportFolders $Exports)) { if ($before -notcontains $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue } } }
+    $returned = $false
+    try {
+        . $Body
+        $returned = $true
+    } finally {
+        $present = @(Get-TestExportFolders $Exports)
+        $remove = @($present | Where-Object { $before -notcontains $_ })
+        if ($returned) {
+            try {
+                $named = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
+                $remove = @($present | Where-Object { $named -contains $_ })
+            } catch { Write-Warning "Invoke-TestExportsCleaned: the replies could not be read, removing the new folders instead: $($_.Exception.Message)" }
+        }
+        foreach ($folder in $remove) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+    }
 }
 $p940Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-exports-' + [guid]::NewGuid())
 try {
@@ -1850,9 +1868,10 @@ try {
         $railStarted = Test-Path -LiteralPath $railReady
         Assert $railStarted "P9-38: the fake pipe starts with -RailingFaults: $(if ($railServer.HasExited) { $railErr.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' })"
         if ($railStarted) {
-            # P9-40: the three PDF exports this run makes go into the repository's own .bim/exports; every folder that
-            # appears there while it runs is removed in a finally, even when something in it throws. The body runs in the
-            # helper's scope, so the run result comes back through $railRun.
+            # P9-40: the three PDF exports this run makes go into the repository's own .bim/exports and are removed in a
+            # finally. P9-42: when the run returns, only the folders its replies name (readback.export.directory) are
+            # removed; only when something in it throws is every folder that appeared there meanwhile removed. The body
+            # runs in the helper's scope, so the run result comes back through $railRun.
             $railRun = @{ Result = $null }
             Invoke-TestExportsCleaned $realExports {
                 $railRequests = Join-Path $work 'requests-railing'
@@ -1875,12 +1894,14 @@ try {
                 # the owner console prints one line per step that did not pass, then one per group, one per railing note and
                 # the run line. On Windows every step passes; elsewhere the real CLI refuses both save_as targets as
                 # args_invalid path_relative before the pipe (P1-14), so the five save_as steps ($asKeys) fail: 5 more lines.
-                # An owner file listing no usable owner folder blocks c-as-outside (one line on Windows, already counted elsewhere).
+                # An owner file listing no usable owner folder blocks c-as-outside. On Windows that adds one line (the only
+                # step not passing). Off Windows it adds none: c-as-outside is one of the five save_as steps above, so it is
+                # already one of those 5 lines, blocked instead of refused. P9-42: the group count is the real-CLI run's own.
                 $railNotPassing = @($railReal.steps | Where-Object { !$_.passed } | ForEach-Object { [string]$_.key })
                 $railExpectedNotPassing = @(if ($IsWindows) { if ($ownerBlocked) { 'c-as-outside' } } else { $asKeys })
-                $railExpectedLines = @($full.groups).Count + $railNotes.Count + 1 + $railExpectedNotPassing.Count
+                $railExpectedLines = @($railReal.groups).Count + $railNotes.Count + 1 + $railExpectedNotPassing.Count
                 $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 33 } else { 38 }
-                Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($full.groups).Count) groups + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
+                Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($railReal.groups).Count) groups (in-process $(@($full.groups).Count)) + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
             } { Get-TestReplyExportFolders $railRun.Result }
             # P9-40: and none of this run's export folders is left behind.
             $railLeft = @(foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') { $folder = [string](Get-CataloguePath (Get-StepField $railRun.Result $key 'response') 'readback.export.directory'); if ($folder -and (Test-Path -LiteralPath $folder)) { $folder } })

@@ -59,6 +59,10 @@
 # P9-40: a Railing<Name> the fake executor does not know (one it never tests with $State.Faults.ContainsKey('<name>'),
 # such as a typo) is refused too, before the pipe is ready, naming the faults it knows: a misspelt fault would otherwise
 # turn nothing on and the run would pass without the fault it meant to plant.
+# P9-42: this couples the pipe to how the executor is written: a railing fault is known only when the executor checks it
+# exactly as Faults.ContainsKey('Railing<Name>') (single quotes, no spaces). As a guard the executor's Railing fault keys
+# are also counted another way (every quoted Railing<Name>, either quote, that follows Faults on the same line); when the
+# scrape finds fewer, the pipe throws "railing fault scrape incomplete", naming the missed keys, before it is ready.
 param(
     [Parameter(Mandatory)][string]$PipeName,
     [Parameter(Mandatory)][string]$DocumentUid,
@@ -89,6 +93,13 @@ if ($PSBoundParameters.ContainsKey('RailingFaults')) {
     $knownRailingFaults = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     foreach ($match in [regex]::Matches([IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1"), "Faults\.ContainsKey\('(?<name>Railing[A-Z][A-Za-z]*)'\)")) { $null = $knownRailingFaults.Add($match.Groups['name'].Value) }
     if ($knownRailingFaults.Count -eq 0) { throw '-RailingFaults: no railing fault found in fake-revit-command-executor.ps1' }
+    # P9-42: the same keys counted another way; the scrape above must not find fewer.
+    $countedRailingFaults = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
+    foreach ($match in [regex]::Matches([IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1"), 'Faults\b[^\r\n]*?[''"](?<name>Railing[A-Z][A-Za-z]*)[''"]')) { $null = $countedRailingFaults.Add($match.Groups['name'].Value) }
+    if ($knownRailingFaults.Count -lt $countedRailingFaults.Count) {
+        $missedRailingFaults = @($countedRailingFaults | Where-Object { !$knownRailingFaults.Contains($_) })
+        throw "-RailingFaults: railing fault scrape incomplete: Faults.ContainsKey('Railing<Name>') found $($knownRailingFaults.Count) railing faults in fake-revit-command-executor.ps1 but $($countedRailingFaults.Count) Railing fault keys are checked there (missed: $($missedRailingFaults -join ','))"
+    }
     foreach ($fault in @($RailingFaults -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
         if ($fault -cnotmatch '\ARailing[A-Z][A-Za-z]*\z') { throw "-RailingFaults takes only railing faults (Railing<Name>): '$fault'" }
         if (!$knownRailingFaults.Contains($fault)) { throw "-RailingFaults names a railing fault fake-revit-command-executor.ps1 does not know: '$fault' (known: $(@($knownRailingFaults) -join ','))" }
