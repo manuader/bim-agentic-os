@@ -1152,7 +1152,9 @@ def _crossings(chain, spend):
     then excused around both ends of its gap with that allowance, at the start otherwise. So curves farther apart than
     CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are
     checked against each other as any other pair (they were not before P8-33, so an outline whose only crossing was
-    between two of them passed). Each stretch is read once and its verdict given to every meeting found in it, each
+    between two of them passed); a dense straight polyline beside a small spline so spends about 40 % more parts here
+    and may be refused for its work (P8-34: an arc of 3600 vertices beside a 1 m arch, 5202 parts here, 3684 before).
+    Each stretch is read once and its verdict given to every meeting found in it, each
     excused only within an allowance. Pairs are found through a tree of boxes over the segments in their order, every 16
     boxes or pairs compared, vertices walked past to read the angle of a join (P8-26), vertices walked past to the side
     of a touch (P8-27) and the parts and points of a shared stretch looked at (`beyond`, P8-29) charged as a part.
