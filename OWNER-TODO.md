@@ -1020,3 +1020,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay444 (2026-12-22, cloud)
 - [ ] Sin pasos nuevos en Revit; -Catalogue sigue en 221 pasos, solo sobre la copia de prueba: `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Lo de esta vez (bordes de losa, IFC, IDS) se probó solo en la nube.
 - [ ] Siguen abiertos: la pregunta de relay412 (¿dejamos las 15 tareas que solo retocan tests?), ADR0010, ADR0011, N21 corrida 3, borrar dos ramas de prueba.
+
+## Relay445 (2026-12-22, cloud)
+- [ ] Sin pasos nuevos en Revit; -Catalogue sigue en 221 pasos, solo sobre la copia de prueba: `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Lo de esta vez (cruces en contornos IFC con curvas, prueba de barandas con el tubo falso, mensajes de IDS) se probó solo en la nube. Novedad: un IFC con un contorno de abertura que se cruza a sí mismo en tramos rectos ahora se rechaza en vez de pasar.
+- [ ] Siguen abiertos: la pregunta de relay412 (¿dejamos las 15 tareas que solo retocan tests?), ADR0010, ADR0011, N21 corrida 3, borrar dos ramas de prueba.
