@@ -594,7 +594,6 @@ static class CatalogueSlabEdgeChecks
         Check(!BoundBeforeEnds(Sketch(Read + "        foreach (Curve curve in loop) if (!curve.IsBound) unbound++;\n") + Next), "planted: an IsBound check after the ends are read fails the check");
         Check(BoundBeforeEnds(Header + Sketch("        foreach (Curve curve in loop)\n        {\n            if (!curve.IsBound) { unbound++; continue; } // \"\n" + Read + "        }\n") + Next),
             "planted: an IsBound check in code before the ends are read passes the check");
-        // P9-34: FloorSketch's unbound/bound choice is braced, so a later line cannot fall outside the else unseen.
         // P9-37: Method() ends a member at its closing brace, whatever modifiers the next member has.
         const string EndsBody = "        foreach (Curve curve in loop) curves.Add(Ends(curve));\n";
         foreach (var modifiers in new[] { "internal static", "private static", "public", "static" })
@@ -606,8 +605,11 @@ static class CatalogueSlabEdgeChecks
             Check(!BoundBeforeEnds(planted), "planted: a FloorSketch that reads no IsBound itself fails the check though the next member, " + modifiers + ", does (P9-37)");
         }
         Check(Method("    static int Twice(int x) => x * 2;\n    internal static int Other() { return 1; }\n", "Twice(int x)") == "Twice(int x) => x * 2;", "planted: Method() ends an expression-bodied member at its semicolon (P9-37)");
+        Check(Method("    static int[] Lambda() => new[] { 1 }.Select(x => { return x; }).ToArray();\n    private static int Other() { return 1; }\n", "Lambda()") == "Lambda() => new[] { 1 }.Select(x => { return x; }).ToArray();",
+            "planted: Method() ends an expression body at its own semicolon, past the braces of a lambda within it (P9-37)");
         Check(Method("    static int Nested()\n    {\n        if (true) { return 1; }\n        return 2;\n    }\n    private static int Other() { return 3; }\n", "Nested()") == "Nested()\n    {\n        if (true) { return 1; }\n        return 2;\n    }",
             "planted: Method() counts nested braces to the member's own closing brace (P9-37)");
+        // P9-34: FloorSketch's unbound/bound choice is braced, so a later line cannot fall outside the else unseen.
         var sketchCode = System.Text.RegularExpressions.Regex.Replace(Method(CodeOnly(text), "FloorSketch(Floor floor)"), @"\s+", "");
         Check(sketchCode.Contains("foreach(Curvecurveinloop){if(!curve.IsBound){unbound++;}else{curves.Add(", StringComparison.Ordinal),
             "the slab edge executor's FloorSketch braces its foreach and its if/else on IsBound (P9-34)", sketchCode.Length > 400 ? sketchCode[..400] : sketchCode);
@@ -667,14 +669,24 @@ static class CatalogueSlabEdgeChecks
         return code.ToString();
     }
 
-    // The code of one member, from its signature to the next member at class depth (four spaces then static); empty
-    // when the signature is not found.
+    // The code of one member, from its signature to its own end (P9-37: whatever modifiers the next member has): the
+    // brace that closes its block body, braces counted, or the semicolon of an expression body (braces of a lambda
+    // within it counted, not taken as its end); the rest of the text when it
+    // has no end, empty when the signature is not found. Run on CodeOnly text, so no brace in a comment or string counts.
     static string Method(string code, string signature)
     {
         var start = code.IndexOf(signature, StringComparison.Ordinal);
         if (start < 0) return "";
-        var end = code.IndexOf("\n    static ", start, StringComparison.Ordinal);
-        return end < 0 ? code[start..] : code[start..end];
+        var depth = 0;
+        var expression = false;
+        for (var i = start + signature.Length; i < code.Length; i++)
+        {
+            if (depth == 0 && code[i] == '=' && i + 1 < code.Length && code[i + 1] == '>') expression = true;
+            if (code[i] == '{') depth++;
+            else if (code[i] == '}' && --depth == 0 && !expression) return code[start..(i + 1)];
+            else if (code[i] == ';' && depth == 0) return code[start..(i + 1)];
+        }
+        return code[start..];
     }
 
     // FloorSketch, in code alone, reads Curve.IsBound before any GetEndPoint (P9-31, P9-34).
