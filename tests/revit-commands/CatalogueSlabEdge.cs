@@ -722,12 +722,17 @@ static class CatalogueSlabEdgeChecks
             "planted: the fake-only phrase moved to the comment above another member fails (P9-43)");
         Check(!Above("    // P9-41: this note " + FakeOnlyPhrase + ".\n\n" + Declared).Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase above a blank line before FakeNonFloorNote fails (P9-43)");
         Check(!Above(Declared + "    // P9-41: this note " + FakeOnlyPhrase + ".\n").Contains(FakeOnlyPhrase, StringComparison.Ordinal), "planted: the fake-only phrase below FakeNonFloorNote fails (P9-43)");
-        // P9-41: the slab edge paragraph of the playbook is wrapped to its width: no line past 120 characters, and no line
-        // that could take the next line's first word within it.
+        // P9-41: the slab edge paragraph of the playbook is wrapped to its width: no line past PlaybookWidth
+        // characters, and no line that could take the next line's first word within it. P9-43: why 120: the
+        // playbook states no width of its own and .editorconfig sets none for Markdown, but its paragraphs are
+        // hand-wrapped at 120 columns (most of its full lines are 111 to 120 characters long), the width the
+        // repository's other wrap checks hold comments to (tests/mirror-journal/MirrorDriftLoopChecks.cs). Some
+        // older playbook lines run past it, so only this paragraph is held to it.
+        const int PlaybookWidth = 120;
         // A Windows checkout ends each line with \r\n: the \r is no character of the line.
         var lines = paragraph.Replace("\r", "", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
-        var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > 120 || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= 120)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
-        Check(lines.Length > 5 && unwrapped.Length == 0, "the playbook's slab edge paragraph is wrapped to 120 characters, each line as full as the next word allows (P9-41)", string.Join(", ", unwrapped));
+        var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > PlaybookWidth || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= PlaybookWidth)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
+        Check(lines.Length > 5 && unwrapped.Length == 0, "the playbook's slab edge paragraph is wrapped to " + PlaybookWidth + " characters, each line as full as the next word allows (P9-41)", string.Join(", ", unwrapped));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
@@ -805,50 +810,80 @@ static class CatalogueSlabEdgeChecks
     // Words that can stand before a call but never end a return type or a modifier list.
     static readonly HashSet<string> NotTypes = new(StringComparer.Ordinal) { "return", "await", "new", "throw", "yield", "case", "in", "is", "as", "else", "when", "and", "or", "not", "goto", "do", "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "lock", "using", "out", "ref", "params", "var" };
 
-    // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a type or modifier
-    // stands before it (a name other than a statement word, or a type's closing >, ], ? or ), but not the => of a
-    // lambda), and a body follows it ({, => or a where clause, P9-41: set off by any space, tab or newline). P9-41: an
-    // explicit interface implementation (int IFoo.Twice(int x)) is one too: the interface's dotted name stands before
-    // it, and a type or modifier before that name; a.Twice(...) after =, { or ( is still a call.
-    static bool IsDeclaration(string code, int start, int length)
-    {
-        static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
-        if (start > 0 && Word(code[start - 1])) return false;
-        var after = start + length;
-        while (after < code.Length && char.IsWhiteSpace(code[after])) after++;
-        var rest = code[after..];
-        var where = rest.StartsWith("where", StringComparison.Ordinal) && rest.Length > 5 && char.IsWhiteSpace(rest[5]);
-        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || where)) return false;
-        var before = start - 1;
-        while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
-        // The interface's dotted name: each part a name, the whole followed by a dot.
-        while (before >= 0 && code[before] == '.')
-        {
-            before--;
-            while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
-            if (before < 0 || !Word(code[before])) return false;
-            while (before >= 0 && Word(code[before])) before--;
-            while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
-        }
-        if (before < 0) return false;
-        var c = code[before];
-        if (c == '>') return before == 0 || code[before - 1] != '=';
-        if (c is ']' or '?' or ')') return true;
-        if (!Word(c)) return false;
-        var end = before + 1;
-        while (before >= 0 && Word(code[before])) before--;
-        return !NotTypes.Contains(code[(before + 1)..end]);
-    }
+    // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a body follows it
+    // ({, => or a where clause, P9-41: set off by any space, tab or newline), and a type or modifier stands before it (a
+    // name other than a statement word, or a type's closing >, ], ? or ), but not the => of a lambda). P9-41: an
+    // explicit interface implementation (int IFoo.Twice(int x)) is one too: the dotted-name walk steps back over the
+    // interface's dotted name, each part a name (P9-43: with its type arguments, int IFoo<T>.Twice(int x)), and the type
+    // or modifier must stand before that name. P9-43: the walk needs a name before each dot, so any non-word character
+    // before the dotted name makes it a call (the ) of Use(a).Twice(...), the ] of a[0].Twice(...), the ? of
+    // x?.Twice(...)), the > closing type arguments aside; a.Twice(...) after =, { or ( passes the walk and is a call by
+    // the type rule. Rejection names the rule that rejects a call.
+    static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
     const string RunsInto = "a longer name runs into it";
     const string NoBody = "no body follows it";
     const string DottedWalk = "the dotted-name walk";
     const string NoType = "no type or modifier stands before it";
-    static string? Rejection(string code, int start, int length) => IsDeclaration(code, start, length) ? null : "an unnamed rule";
 
-    static string CommentAbove(string source, string marker, string start, string holding = "") =>
-        string.Join(" ", source.Replace("\r", "", StringComparison.Ordinal).Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith(marker, StringComparison.Ordinal)).Select(line => line[marker.Length..].Trim()));
+    // The rule of IsDeclaration's comment that rejects the signature's text at start, null for a declaration.
+    static string? Rejection(string code, int start, int length)
+    {
+        static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+        if (start > 0 && Word(code[start - 1])) return RunsInto;
+        var after = start + length;
+        while (after < code.Length && char.IsWhiteSpace(code[after])) after++;
+        var rest = code[after..];
+        var where = rest.StartsWith("where", StringComparison.Ordinal) && rest.Length > 5 && char.IsWhiteSpace(rest[5]);
+        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || where)) return NoBody;
+        var before = start - 1;
+        while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+        // The interface's dotted name: each part a name, with or without type arguments, the whole followed by a dot.
+        while (before >= 0 && code[before] == '.')
+        {
+            before--;
+            while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+            if (before >= 0 && code[before] == '>' && (before == 0 || code[before - 1] != '='))
+            {
+                // P9-43: type arguments, nested ones counted, back to their opening <; no ;, braces or = inside them.
+                var depth = 0;
+                for (; before >= 0; before--)
+                {
+                    if (code[before] is ';' or '{' or '}' or '=') return DottedWalk;
+                    if (code[before] == '>') depth++;
+                    else if (code[before] == '<' && --depth == 0) break;
+                }
+                if (before < 0) return DottedWalk;
+                before--;
+                while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+            }
+            if (before < 0 || !Word(code[before])) return DottedWalk;
+            while (before >= 0 && Word(code[before])) before--;
+            while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+        }
+        if (before < 0) return NoType;
+        var c = code[before];
+        if (c == '>') return before == 0 || code[before - 1] != '=' ? null : NoType;
+        if (c is ']' or '?' or ')') return null;
+        if (!Word(c)) return NoType;
+        var end = before + 1;
+        while (before >= 0 && Word(code[before])) before--;
+        return NotTypes.Contains(code[(before + 1)..end]) ? NoType : null;
+    }
+
+    // P9-43: the comment block directly above the first line that starts (indent aside) with start and holds holding,
+    // its lines' marker stripped and joined by spaces so a wrapped phrase reads whole; empty when no comment line is
+    // directly above it. Line-ending agnostic (a Windows checkout's \r is dropped).
+    static string CommentAbove(string source, string marker, string start, string holding = "")
+    {
+        var lines = source.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var anchor = Array.FindIndex(lines, line => line.TrimStart().StartsWith(start, StringComparison.Ordinal) && line.Contains(holding, StringComparison.Ordinal));
+        var comment = new List<string>();
+        for (var i = anchor - 1; anchor > 0 && i >= 0 && lines[i].TrimStart().StartsWith(marker, StringComparison.Ordinal); i--)
+            comment.Insert(0, lines[i].TrimStart()[marker.Length..].Trim());
+        return string.Join(" ", comment);
+    }
 
     // FloorSketch, in code alone, reads Curve.IsBound before any GetEndPoint (P9-31, P9-34).
     static bool BoundBeforeEnds(string source)
