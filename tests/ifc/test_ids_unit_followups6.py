@@ -90,7 +90,7 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
 
     def test_an_absolute_temperature_in_a_unit_with_another_offset_is_refused_for_it(self):
         """Degrees Fahrenheit with their real offset of -459.67, or any other offset, undefined or not a number: refused for the
-        offset, never said to give none."""
+        offset, never said to give none. The wording of an undefined or not-a-number offset is pinned in follow-ups 10."""
         for offset in (-459.67, 1.0, float('nan'), None):
             unit = self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)
             for message in self.refusals(unit):

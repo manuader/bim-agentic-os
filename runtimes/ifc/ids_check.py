@@ -767,8 +767,8 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
         return _PREFIX.get(_attr(unit, 'Prefix'), 1.0) ** power
     only = 'only SI and conversion-based units without offset (or with an offset of zero) are converted'
     if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):
-        # The refusal names this unit, which may be the factor's unit of the project's unit, as the refusal of a unit that gives
-        # no offset from absolute zero names that unit (P10-142); an offset that is missing or not a number is said in words (P10-143).
+        # The refusal names this unit, even when the project's unit is only given in it (P10-142), and says its offset
+        # in words when it is missing, not a number, infinite, a boolean or a text (P10-143, P10-144).
         raise IdsError('IFC_UNSUPPORTED_UNIT', f'{label}: {unit_type} {unit.is_a()} {_attr(unit, "Name")!r} cannot be converted to SI: '
                                                f'its ConversionOffset is {_offset_words(_attr(unit, "ConversionOffset"))}; {only}')
     if not unit.is_a('IfcConversionBasedUnit') or unit_type not in _DIMENSIONS:
@@ -793,11 +793,18 @@ def _si_factor(unit, unit_type, base_name, power, label, depth=0):
 
 
 def _offset_words(offset):
-    """A non-zero ConversionOffset as a refusal says it: 'missing', 'not a number', or the value and 'not zero'."""
+    """A non-zero ConversionOffset as a refusal says it: 'missing', 'not a number', 'infinite' or 'minus infinite', a boolean or a
+    text as such (P10-144), or the finite value and 'not zero'."""
     if offset is None:
         return 'missing'
+    if isinstance(offset, bool):
+        return 'a boolean, not a number'
+    if isinstance(offset, str):
+        return 'a text, not a number'
     if _is_number(offset) and math.isnan(offset):
         return 'not a number'
+    if _is_number(offset) and math.isinf(offset):
+        return 'infinite' if offset > 0 else 'minus infinite'
     return f'{offset!r}, not zero'
 
 
