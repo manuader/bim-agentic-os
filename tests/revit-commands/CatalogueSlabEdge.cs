@@ -20,7 +20,7 @@ static class CatalogueSlabEdgeChecks
     const string RealPath = @"C:\Projects\Real\Tower.rvt";
     const string Command = "slab_edge.create";
     // P9-39: the fake executor's index_note for an edge of an element that is not a floor (only under its SlabEdgeUnchecked
-    // fault: the add-in refuses such an edge, so it has no note of its own).
+    // fault). P9-41: this note exists only in the fake (the add-in refuses a non-floor edge), so it has no text of its own.
     const string FakeNonFloorNote = "the element is not a floor, so it has no sketch edges to number";
 
     static Action<bool, string, string> check = (_, _, _) => { };
@@ -773,7 +773,9 @@ static class CatalogueSlabEdgeChecks
 
     // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a type or modifier
     // stands before it (a name other than a statement word, or a type's closing >, ], ? or ), but not the => of a
-    // lambda), and a body follows it ({, => or a where clause).
+    // lambda), and a body follows it ({, => or a where clause, P9-41: set off by any space, tab or newline). P9-41: an
+    // explicit interface implementation (int IFoo.Twice(int x)) is one too: the interface's dotted name stands before
+    // it, and a type or modifier before that name; a.Twice(...) after =, { or ( is still a call.
     static bool IsDeclaration(string code, int start, int length)
     {
         static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
@@ -781,9 +783,19 @@ static class CatalogueSlabEdgeChecks
         var after = start + length;
         while (after < code.Length && char.IsWhiteSpace(code[after])) after++;
         var rest = code[after..];
-        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || rest.StartsWith("where ", StringComparison.Ordinal))) return false;
+        var where = rest.StartsWith("where", StringComparison.Ordinal) && rest.Length > 5 && char.IsWhiteSpace(rest[5]);
+        if (!(rest.StartsWith('{') || rest.StartsWith("=>", StringComparison.Ordinal) || where)) return false;
         var before = start - 1;
         while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+        // The interface's dotted name: each part a name, the whole followed by a dot.
+        while (before >= 0 && code[before] == '.')
+        {
+            before--;
+            while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+            if (before < 0 || !Word(code[before])) return false;
+            while (before >= 0 && Word(code[before])) before--;
+            while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
+        }
         if (before < 0) return false;
         var c = code[before];
         if (c == '>') return before == 0 || code[before - 1] != '=';
