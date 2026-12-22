@@ -65,10 +65,16 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                         self.assertNotIn(RANKINE, message)
 
     def test_a_numeric_offset_is_still_written_as_the_number(self):
+        """Directly or as the factor's unit of a unit of offset zero (P10-144): the number, the unit refused, never the outer one."""
         for offset in (-459.67, 1.0):
-            for message in self.refusals(self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)):
-                with self.subTest(offset=offset):
-                    self.assertIn(f"its ConversionOffset is {offset!r}, not zero;", message)
+            inner = self.fahrenheit(entity=helpers.WITH_OFFSET, ConversionOffset=offset)
+            nested = self.fahrenheit(inner, entity=helpers.WITH_OFFSET, name=RANKINE, ConversionOffset=0.0)
+            for depth, unit in (('direct', inner), ('nested', nested)):
+                for message in self.refusals(unit):
+                    with self.subTest(offset=offset, depth=depth):
+                        self.assertIn(f"{helpers.WITH_OFFSET} {FAHRENHEIT!r} cannot be converted to SI: its ConversionOffset is "
+                                      f"{offset!r}, not zero;", message)
+                        self.assertNotIn(RANKINE, message)
 
     def test_the_offset_branch_comment_is_a_plain_sentence(self):
         source = inspect.getsource(self.ids._si_factor)
