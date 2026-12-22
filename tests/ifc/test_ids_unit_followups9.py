@@ -75,8 +75,9 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                 self.refusal(lambda: self.delta(units, 20.0)))
 
     def test_the_offset_refusal_names_the_unit_and_its_offset(self):
-        """Any offset but zero, undefined or not a number included, directly or as the factor's unit of a unit of offset zero."""
-        for offset in (-459.67, 1.0, float('nan'), None):
+        """Any numeric offset but zero, directly or as the factor's unit of a unit of offset zero. An offset that is undefined or
+        not a number is worded in words since P10-143 (test_ids_unit_followups10 pins it), no longer as None or nan."""
+        for offset in (-459.67, 1.0):
             inner = self.fahrenheit(entity=WITH_OFFSET, ConversionOffset=offset)
             for depth, unit in [('direct', inner), ('nested', self.fahrenheit(inner, entity=WITH_OFFSET, name=RANKINE, ConversionOffset=0.0))]:
                 for message in self.refusals(unit):
