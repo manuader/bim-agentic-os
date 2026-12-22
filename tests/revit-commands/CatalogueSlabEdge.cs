@@ -664,6 +664,36 @@ static class CatalogueSlabEdgeChecks
             "planted: CodeOnly empties raw string literals holding braces, so Method() ends the member at its own closing brace (P9-39)", rawMember);
         Check(!BoundBeforeEnds(Sketch("        var note = \"\"\"\n            curve.IsBound\n            \"\"\";\n" + Read) + Next), "planted: a raw string naming curve.IsBound fails the check (P9-39)");
         Check(CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");") == "var v = @\"\"; var w = Brace(\"\");", "planted: a verbatim string of one escaped quote is no raw string (P9-39)", CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");"));
+        // P9-41: an explicit interface implementation is a declaration; a where clause may follow a newline or a tab.
+        foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)" })
+            Check(Method("    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n", "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41)");
+        foreach (var call in new[] { "x switch { a.Twice(int x) => 1 }", "Use(a).Twice(int x) => 1", "y = IFoo.Twice(int x) => 1" })
+            Check(Method("    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call '" + call + "' before the declaration (P9-41)", Method("    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared, "Twice(int x)"));
+        foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
+        {
+            var generic = "    static int Twice<T>(int x)" + gap + "\n        return x * 2;\n    }\n";
+            Check(Method(generic, "Twice<T>(int x)").StartsWith("Twice<T>(int x)", StringComparison.Ordinal) && Method(generic, "Twice<T>(int x)").EndsWith("return x * 2;\n    }", StringComparison.Ordinal),
+                "planted: Method() takes a declaration whose where clause is set off by a newline or a tab (" + gap.Replace("\n", "\\n").Replace("\t", "\\t") + ") (P9-41)", Method(generic, "Twice<T>(int x)"));
+        }
+        Check(Method("    static void Caller() { var y = x is wherever; int Twice(int x) whereabouts; }\n", "Twice(int x)") == "", "planted: a word that only begins with 'where' is no where clause (P9-41)");
+        // P9-41: a switch-expression arm has the signature's text followed by => and no name running into it, so only the
+        // rule that a type or modifier stands before a declaration rejects it.
+        foreach (var arm in new[] { "x switch { Twice(int x) => 1, _ => 0 }", "x switch { 0 => 2, Twice(int x) => 1 }", "x switch\n        {\n            Twice(int x) => 1\n        }" })
+            Check(Method("    static void Caller() { var y = " + arm + "; }\n" + TwiceDeclared, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the switch-expression arm '" + arm.Replace("\n", " ") + "', rejected only because no type stands before it (P9-41)", Method("    static void Caller() { var y = " + arm + "; }\n" + TwiceDeclared, "Twice(int x)"));
+        // P9-41: the fake's non-floor note exists only in the fake; both the fake and this test say so in a comment.
+        const string FakeOnly = "exists only in the fake (the add-in refuses a non-floor edge)";
+        var self = root is null ? "" : File.ReadAllText(Path.Combine(root, "tests", "revit-commands", "CatalogueSlabEdge.cs"));
+        static bool Commented(string source, string marker, string phrase) => source.Split('\n').Any(line => line.TrimStart().StartsWith(marker, StringComparison.Ordinal) && line.Contains(phrase, StringComparison.Ordinal));
+        Check(Commented(block, "#", FakeOnly) && Commented(self, "//", FakeOnly),
+            "the fake executor's slab edge block and the C# slab edge test each state in a comment that the non-floor note " + FakeOnly + " (P9-41)", "fake " + Commented(block, "#", FakeOnly) + ", test " + Commented(self, "//", FakeOnly));
+        // P9-41: the slab edge paragraph of the playbook is wrapped to its width: no line past 120 characters, and no line
+        // that could take the next line's first word within it.
+        var lines = paragraph.TrimEnd('\n').Split('\n');
+        var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > 120 || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= 120)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
+        Check(lines.Length > 5 && unwrapped.Length == 0, "the playbook's slab edge paragraph is wrapped to 120 characters, each line as full as the next word allows (P9-41)", string.Join(", ", unwrapped));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
