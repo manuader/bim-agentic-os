@@ -1015,12 +1015,21 @@ foreach ($p933Key in 'm-on-stair', 'm-on-stair-stringer') {
 }
 Assert ([string]$p933Unread.picked['railing_unverified'] -like '*m-on-stair-stringer*' -and $null -eq $full.picked['railing_unverified']) "P9-33: the run record's picked names the steps with something unverified, none in the full run: $(ConvertTo-CatalogueText $p933Unread.picked['railing_unverified'])"
 # P9-36: the rail-host 'sin verificar' row names the railings placed as one string (their ids joined), not an array.
+# P9-38: the rows that break it, and the message naming each row's requested type and value.
+function Get-TestRailHostBad($Rows, [string[]]$Ids) { return @($Rows | Where-Object { $row = $_; $row.requested -isnot [string] -or @($Ids | Where-Object { !([string]$row.requested).Contains($_) }).Count }) }
+function Format-TestRailHostRequested($Rows) { return (@($Rows | ForEach-Object { "$(if ($null -eq $_.requested) { null } else { $_.requested.GetType().Name }) $(ConvertTo-CatalogueText $_.requested)" }) -join '; ') }
 foreach ($p936Key in 'm-on-stair', 'm-on-stair-stringer') {
     $p936Ids = @(Get-CatalogueList (Get-CataloguePath (Get-StepField $p933Unread $p936Key 'response') 'readback') 'railings' | ForEach-Object { $_ } | ForEach-Object { [string]$_.unique_id })
     $p936HostRows = @(Get-StepField $p933Unread $p936Key 'comparisons' | ForEach-Object { $_ } | Where-Object { $null -ne $_ -and [string]$_.check -like 'sin verificar*pasamanos*' })
-    $p936Bad = @($p936HostRows | Where-Object { $p936Row = $_; $p936Row.requested -isnot [string] -or @($p936Ids | Where-Object { !([string]$p936Row.requested).Contains($_) }).Count })
-    Assert ($p936Ids.Count -ge 1 -and $p936HostRows.Count -ge 1 -and $p936Bad.Count -eq 0) "P9-36: $p936Key rail-host 'sin verificar' rows name the railings placed as one joined string: $(@($p936HostRows | ForEach-Object { "$(if ($null -eq $_.requested) { null } else { $_.requested.GetType().Name }) $(ConvertTo-CatalogueText $_.requested)" }) -join '; ')"
+    $p936Bad = @(Get-TestRailHostBad $p936HostRows $p936Ids)
+    Assert ($p936Ids.Count -ge 1 -and $p936HostRows.Count -ge 1 -and $p936Bad.Count -eq 0) "P9-36: $p936Key rail-host 'sin verificar' rows name the railings placed as one joined string: $(Format-TestRailHostRequested $p936HostRows)"
 }
+# P9-38: a planted rail-host row with a null requested value fails the check, and its message quotes 'null' (a bare null
+# word would run as a command and throw instead of naming the value).
+$p938Planted = @([pscustomobject]@{ check = 'sin verificar: baranda anfitriona del pasamanos p938-rail'; requested = $null; observed = 'p938'; ok = $true })
+$p938PlantedBad = @(Get-TestRailHostBad $p938Planted @('p938-railing'))
+$p938Message = try { Format-TestRailHostRequested $p938Planted } catch { "threw $($_.Exception.GetType().Name): $($_.Exception.Message)" }
+Assert ($p938PlantedBad.Count -eq 1 -and $p938Message -ceq "'null' null") "P9-38: a rail-host row with a null requested value fails with a clean message quoting 'null': $p938Message"
 # P9-36: the owner console of the -Catalogue (the block of scripts/owner-native-session.ps1 after the run outcome, run with
 # the variables the session sets) prints every picked.railing_unverified note, and the run line never ends in a silent
 # TODO OK when railing evidence is unverified; a failing railing step's unverified notes are kept and printed too.
@@ -1054,6 +1063,10 @@ Assert (!(Get-StepField $p936Fail 'm-on-stair' 'passed') -and $p936FailRailings.
 # P9-36: the contracts railing paragraph names MissingHostRailingId and the rollback of a host railing id naming no element.
 $p936Contract = @([IO.File]::ReadAllLines((Join-Path $root 'docs/contracts/module-contracts.md')) | Where-Object { $_.StartsWith('Railings (`RevitCommandCatalogue.Railings`', [StringComparison]::Ordinal) })
 Assert ($p936Contract.Count -eq 1 -and $p936Contract[0].Contains('MissingHostRailingId') -and $p936Contract[0] -match 'names no element[^.]*rolled back') "P9-36: the contracts railing paragraph names MissingHostRailingId and rolls back a host railing id that names no element"
+# P9-38: the railing step comment says why a step that fails before its check has no unverified notes.
+$p938Steps = [IO.File]::ReadAllText((Join-Path $root 'scripts/owner-catalogue-steps.ps1'))
+$p938Comment = [regex]::Match($p938Steps, '(?m)((?:^#[^\r\n]*\r?\n)+)function Test-CatalogueRailingOnHost\b').Groups[1].Value -replace '\r?\n# ?', ' '
+Assert ($p938Comment -match 'fails before its check \(wrong status, no reply\)[^.]*no readback[^.]*no notes') "P9-38: the Test-CatalogueRailingOnHost comment says a step failing before its check (wrong status, no reply) has no readback and so no notes: $p938Comment"
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
@@ -1682,6 +1695,48 @@ try {
         Assert ($dropSha -match '\A[0-9A-F]{64}\z' -and $dropRun.exit_code -eq 1 -and [string](Get-CatalogueMember $dropLine 'status') -eq 'failed' -and $dropEntries.Count -eq 9 -and $dropLost.Count -eq 1 -and [string](Get-CatalogueMember (Get-CatalogueFirst $dropEntries) 'command') -eq 'view.create_plan' -and (Get-CatalogueMember (Get-CatalogueFirst $dropEntries) 'reply_lost') -eq $true -and @($dropEntries | Select-Object -Skip 1 | Where-Object { (Get-CatalogueMember $_ 'status') -ne 'not_sent' }).Count -eq 0) "P4-14 through the real CLI a dropped reply is reported reply_lost and nothing after it is sent: $($dropRun.output)"
         Assert ($dropLostId -and @($dropReceived | Where-Object { $_ -eq $dropLostId }).Count -eq 1 -and @($dropReceived | Where-Object { $_ -like 'docnew.*' }).Count -eq 1) "P4-14 the write whose reply was dropped reached the pipe exactly once: $($dropReceived -join ',')"
     } finally { if (!$dropServer.HasExited) { $dropServer.Kill() }; $dropServer.Dispose() }
+    # P9-38, through the real CLI: a fake pipe of its own started with the test-only railing faults RailingPositionUnread and
+    # RailingRailHostUnread (no railing position and no rail host to read) runs the whole -Catalogue; the owner console
+    # block prints one 'Sin verificar (barandas)' line per note the CLI replies left and the run line counts them.
+    $railPipe = 'bim-agentic-os-2025-' + (Get-Random -Minimum 100000 -Maximum 999999)
+    $railReady = Join-Path $work 'railing-ready.txt'
+    $railLog = Join-Path $work 'railing-received.txt'
+    $railStart = [Diagnostics.ProcessStartInfo]::new($pwsh)
+    foreach ($argument in @('-NoProfile', '-File', "$PSScriptRoot/fake-revit-command-pipe.ps1", '-PipeName', $railPipe, '-DocumentUid', $documentUid, '-ReadyFile', $railReady, '-LogFile', $railLog, '-MaxRequests', '1000', '-TimeoutSeconds', '900', '-RailingFaults', 'RailingPositionUnread,RailingRailHostUnread')) { $railStart.ArgumentList.Add($argument) }
+    $railStart.UseShellExecute = $false
+    $railStart.RedirectStandardOutput = $true
+    $railStart.RedirectStandardError = $true
+    $railServer = [Diagnostics.Process]::Start($railStart)
+    try {
+        $null = $railServer.StandardOutput.ReadToEndAsync()
+        $railErr = $railServer.StandardError.ReadToEndAsync()
+        $railDeadline = [DateTime]::UtcNow.AddSeconds(60)
+        while (!(Test-Path -LiteralPath $railReady) -and [DateTime]::UtcNow -lt $railDeadline -and !$railServer.HasExited) { Start-Sleep -Milliseconds 100 }
+        $railStarted = Test-Path -LiteralPath $railReady
+        Assert $railStarted "P9-38: the fake pipe starts with -RailingFaults: $(if ($railServer.HasExited) { $railErr.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' })"
+        if ($railStarted) {
+            $railRequests = Join-Path $work 'requests-railing'
+            $railInvoke = { param($index, $key, $json) Invoke-CatalogueCli -Dotnet $Dotnet -CliDll $CliDll -PipeName $railPipe -RequestDirectory $railRequests -Index $index -Key $key -Json $json -TimeoutSeconds 60 }
+            $railWire = { param($index, $key, $line) Invoke-CatalogueWire -PipeName $railPipe -Line $line -RequestDirectory $railRequests -Index $index -Key $key -TimeoutSeconds 60 }
+            $railDocUpdate = { param($index, $key, $json) Invoke-CatalogueDocUpdate -Dotnet $Dotnet -CliDll $CliDll -PipeName $railPipe -RequestDirectory $railRequests -Index $index -Key $key -Json $json -TimeoutSeconds 120 }
+            $railReal = Invoke-CatalogueSequence -Stamp $stamp -Run 9 -DocumentPath ([IO.Path]::GetFullPath($document)) -DocumentUid $documentUid -Invoke $railInvoke -InvokeWire $railWire -InvokeDocUpdate $railDocUpdate
+            $railReceived = @(Get-Content -LiteralPath $railLog -ErrorAction SilentlyContinue)
+            $railNotes = @(Get-CatalogueRailingUnverifiedNotes $railReal)
+            $railLines = @(Get-TestConsoleLines $railReal)
+            $railMissing = @($railNotes | Where-Object { $note = $_; @($railLines | Where-Object { $_ -ceq "  Sin verificar (barandas): $note" }).Count -ne 1 })
+            $railRunLine = [string](@($railLines | Where-Object { $_ -like '>>> Ejecución 1:*' }) | Select-Object -Last 1)
+            $railSteps = @(foreach ($key in 'm-on-stair', 'm-on-stair-stringer') { Get-Step $railReal $key })
+            $railUnread = @($railSteps | ForEach-Object { Get-CatalogueList (Get-CataloguePath $_.response 'readback') 'railings' | ForEach-Object { $_ } } | Where-Object { $null -eq $_.position -and $_.position_verified -eq $false })
+            if ($env:GITHUB_ACTIONS) { "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines" }
+            Assert ($railReal.overall.total -eq $full.overall.total -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
+            # Its three PDF exports went into the repository's own .bim/exports too: removed as the P9-12 check does.
+            foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') {
+                $railFolder = [string](Get-CataloguePath (Get-StepField $railReal $key 'response') 'readback.export.directory')
+                if ($railFolder -and [IO.Path]::GetDirectoryName($railFolder) -eq $realExports -and [IO.Path]::GetFileName($railFolder) -cmatch '\A[0-9]{8}T[0-9]{9}Z(-[0-9]+)?\z' -and (Test-Path -LiteralPath $railFolder -PathType Container)) { Remove-Item -LiteralPath $railFolder -Recurse -Force }
+            }
+            Assert ($railNotes.Count -ge 4 -and @($railNotes | Where-Object { $_ -like 'm-on-stair: *' }).Count -ge 2 -and @($railNotes | Where-Object { $_ -like 'm-on-stair-stringer: *' }).Count -ge 2 -and $railMissing.Count -eq 0 -and $railRunLine -like "*(con $($railNotes.Count) sin verificar en barandas*") "P9-38: through the real CLI the owner console prints each 'Sin verificar (barandas)' line once and the run line counts them: $($railLines -join ' / ')"
+        }
+    } finally { if (!$railServer.HasExited) { $railServer.Kill() }; $railServer.Dispose() }
     # Dead pipe: the add-in is gone, the CLI cannot connect, the run stops after the first step.
     if (!$server.HasExited) { $server.Kill(); $null = $server.WaitForExit(10000) }
     $deadRequests = Join-Path $work 'requests-dead'
