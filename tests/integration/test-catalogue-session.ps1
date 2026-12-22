@@ -1086,6 +1086,60 @@ Assert ($p936Contract.Count -eq 1 -and $p936Contract[0].Contains('MissingHostRai
 $p938Steps = [IO.File]::ReadAllText((Join-Path $root 'scripts/owner-catalogue-steps.ps1'))
 $p938Comment = [regex]::Match($p938Steps, '(?m)((?:^#[^\r\n]*\r?\n)+)function Test-CatalogueRailingOnHost\b').Groups[1].Value -replace '\r?\n# ?', ' '
 Assert ($p938Comment -match 'fails before its check \(wrong status, no reply\)[^.]*no readback[^.]*no notes') "P9-38: the Test-CatalogueRailingOnHost comment says a step failing before its check (wrong status, no reply) has no readback and so no notes: $p938Comment"
+# P9-40: the in-process -Catalogue total is pinned, not only reported (the real-CLI railing run is checked against it).
+Assert ($full.overall.total -eq 221 -and @($full.steps).Count -eq 221) "P9-40: the in-process -Catalogue runs exactly 221 steps: $($full.overall.total)"
+# P9-40: -RailingFaults refuses a well-formed railing fault the fake executor does not know, before the pipe is ready. The
+# typo RailingPositonUnread (for RailingPositionUnread) is planted: the fake pipe exits failing, names it, and never
+# writes its ready file (a misspelt fault would otherwise turn nothing on and the faulted run would pass unfaulted).
+$p940Pwsh = (Get-Process -Id $PID).Path
+$p940Ready = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-ready-' + [guid]::NewGuid() + '.txt')
+$p940Log = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-log-' + [guid]::NewGuid() + '.txt')
+$p940Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
+foreach ($argument in @('-NoProfile', '-File', "$PSScriptRoot/fake-revit-command-pipe.ps1", '-PipeName', ('bim-p940-' + (Get-Random -Minimum 100000 -Maximum 999999)), '-DocumentUid', $documentUid, '-ReadyFile', $p940Ready, '-LogFile', $p940Log, '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositonUnread')) { $p940Start.ArgumentList.Add($argument) }
+$p940Start.UseShellExecute = $false
+$p940Start.RedirectStandardOutput = $true
+$p940Start.RedirectStandardError = $true
+$p940Server = [Diagnostics.Process]::Start($p940Start)
+try {
+    $null = $p940Server.StandardOutput.ReadToEndAsync()
+    $p940Err = $p940Server.StandardError.ReadToEndAsync()
+    $p940Exited = $p940Server.WaitForExit(60000)
+    $p940Text = if ($p940Exited) { $p940Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
+    # pwsh may wrap the error message across '|' gutter lines and colour it: compared without colour codes, whitespace or gutters.
+    $p940Squashed = $p940Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
+    Assert ($p940Exited -and $p940Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p940Ready) -and $p940Squashed.Contains("doesnotknow:'RailingPositonUnread'") -and $p940Squashed.Contains('RailingPositionUnread')) "P9-40: -RailingFaults RailingPositonUnread (a typo) is refused before the pipe is ready, naming it and the known faults: $p940Text"
+} finally {
+    if (!$p940Server.HasExited) { $p940Server.Kill() }
+    $p940Server.Dispose()
+    foreach ($file in $p940Ready, $p940Log) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
+}
+# P9-40: the faulted real-CLI run removes the export folders (<exports>/<utc stamp>) that appeared while it ran in a
+# finally, so a throw anywhere in it (the sequence, the console helpers, an assertion) leaks no .bim/exports folder;
+# folders there before it are kept. Used by the P9-38 run below; planted here on a temporary exports folder.
+function Get-TestExportFolders([string]$Exports) {
+    if (!(Test-Path -LiteralPath $Exports -PathType Container)) { return @() }
+    return @(Get-ChildItem -LiteralPath $Exports -Directory | Where-Object { $_.Name -cmatch '\A[0-9]{8}T[0-9]{9}Z(-[0-9]+)?\z' } | ForEach-Object { $_.FullName })
+}
+function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body) {
+    $before = @(Get-TestExportFolders $Exports)
+    try { . $Body }
+    finally { foreach ($folder in @(Get-TestExportFolders $Exports)) { if ($before -notcontains $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue } } }
+}
+$p940Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-exports-' + [guid]::NewGuid())
+try {
+    $p940Kept = [IO.Path]::Combine($p940Exports, '20261222T000000000Z')
+    $null = New-Item -ItemType Directory -Force -Path $p940Kept
+    $p940State = @{ Made = $null; Thrown = $null }
+    try {
+        Invoke-TestExportsCleaned $p940Exports {
+            $p940State.Made = [IO.Path]::Combine($p940Exports, '20261222T120000000Z-2')
+            $null = New-Item -ItemType Directory -Force -Path $p940State.Made
+            [IO.File]::WriteAllText([IO.Path]::Combine($p940State.Made, 'export.pdf'), 'p940')
+            throw 'P9-40 planted throw'
+        }
+    } catch { $p940State.Thrown = $_.Exception.Message }
+    Assert ($p940State.Thrown -eq 'P9-40 planted throw' -and $p940State.Made -and !(Test-Path -LiteralPath $p940State.Made) -and (Test-Path -LiteralPath $p940Kept -PathType Container)) "P9-40: a throw inside the faulted run still removes the export folder it made (and keeps the one there before): thrown '$($p940State.Thrown)', made $($p940State.Made) exists $(if ($p940State.Made) { Test-Path -LiteralPath $p940State.Made })"
+} finally { if (Test-Path -LiteralPath $p940Exports) { Remove-Item -LiteralPath $p940Exports -Recurse -Force } }
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
@@ -1740,26 +1794,41 @@ try {
         $railStarted = Test-Path -LiteralPath $railReady
         Assert $railStarted "P9-38: the fake pipe starts with -RailingFaults: $(if ($railServer.HasExited) { $railErr.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' })"
         if ($railStarted) {
-            $railRequests = Join-Path $work 'requests-railing'
-            $railInvoke = { param($index, $key, $json) Invoke-CatalogueCli -Dotnet $Dotnet -CliDll $CliDll -PipeName $railPipe -RequestDirectory $railRequests -Index $index -Key $key -Json $json -TimeoutSeconds 60 }
-            $railWire = { param($index, $key, $line) Invoke-CatalogueWire -PipeName $railPipe -Line $line -RequestDirectory $railRequests -Index $index -Key $key -TimeoutSeconds 60 }
-            $railDocUpdate = { param($index, $key, $json) Invoke-CatalogueDocUpdate -Dotnet $Dotnet -CliDll $CliDll -PipeName $railPipe -RequestDirectory $railRequests -Index $index -Key $key -Json $json -TimeoutSeconds 120 }
-            $railReal = Invoke-CatalogueSequence -Stamp $stamp -Run 9 -DocumentPath ([IO.Path]::GetFullPath($document)) -DocumentUid $documentUid -Invoke $railInvoke -InvokeWire $railWire -InvokeDocUpdate $railDocUpdate
-            $railReceived = @(Get-Content -LiteralPath $railLog -ErrorAction SilentlyContinue)
-            $railNotes = @(Get-CatalogueRailingUnverifiedNotes $railReal)
-            $railLines = @(Get-TestConsoleLines $railReal)
-            $railMissing = @($railNotes | Where-Object { $note = $_; @($railLines | Where-Object { $_ -ceq "  Sin verificar (barandas): $note" }).Count -ne 1 })
-            $railRunLine = [string](@($railLines | Where-Object { $_ -like '>>> Ejecución 1:*' }) | Select-Object -Last 1)
-            $railSteps = @(foreach ($key in 'm-on-stair', 'm-on-stair-stringer') { Get-Step $railReal $key })
-            $railUnread = @($railSteps | ForEach-Object { Get-CatalogueList (Get-CataloguePath $_.response 'readback') 'railings' | ForEach-Object { $_ } } | Where-Object { $null -eq $_.position -and $_.position_verified -eq $false })
-            if ($env:GITHUB_ACTIONS) { "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines" }
-            Assert ($railReal.overall.total -eq $full.overall.total -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
-            # Its three PDF exports went into the repository's own .bim/exports too: removed as the P9-12 check does.
-            foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') {
-                $railFolder = [string](Get-CataloguePath (Get-StepField $railReal $key 'response') 'readback.export.directory')
-                if ($railFolder -and [IO.Path]::GetDirectoryName($railFolder) -eq $realExports -and [IO.Path]::GetFileName($railFolder) -cmatch '\A[0-9]{8}T[0-9]{9}Z(-[0-9]+)?\z' -and (Test-Path -LiteralPath $railFolder -PathType Container)) { Remove-Item -LiteralPath $railFolder -Recurse -Force }
+            # P9-40: the three PDF exports this run makes go into the repository's own .bim/exports; every folder that
+            # appears there while it runs is removed in a finally, even when something in it throws. The body runs in the
+            # helper's scope, so the run result comes back through $railRun.
+            $railRun = @{ Result = $null }
+            Invoke-TestExportsCleaned $realExports {
+                $railRequests = Join-Path $work 'requests-railing'
+                $railInvoke = { param($index, $key, $json) Invoke-CatalogueCli -Dotnet $Dotnet -CliDll $CliDll -PipeName $railPipe -RequestDirectory $railRequests -Index $index -Key $key -Json $json -TimeoutSeconds 60 }
+                $railWire = { param($index, $key, $line) Invoke-CatalogueWire -PipeName $railPipe -Line $line -RequestDirectory $railRequests -Index $index -Key $key -TimeoutSeconds 60 }
+                $railDocUpdate = { param($index, $key, $json) Invoke-CatalogueDocUpdate -Dotnet $Dotnet -CliDll $CliDll -PipeName $railPipe -RequestDirectory $railRequests -Index $index -Key $key -Json $json -TimeoutSeconds 120 }
+                $railReal = Invoke-CatalogueSequence -Stamp $stamp -Run 9 -DocumentPath ([IO.Path]::GetFullPath($document)) -DocumentUid $documentUid -Invoke $railInvoke -InvokeWire $railWire -InvokeDocUpdate $railDocUpdate
+                $railRun.Result = $railReal
+                $railReceived = @(Get-Content -LiteralPath $railLog -ErrorAction SilentlyContinue)
+                $railNotes = @(Get-CatalogueRailingUnverifiedNotes $railReal)
+                $railLines = @(Get-TestConsoleLines $railReal)
+                $railMissing = @($railNotes | Where-Object { $note = $_; @($railLines | Where-Object { $_ -ceq "  Sin verificar (barandas): $note" }).Count -ne 1 })
+                $railRunLine = [string](@($railLines | Where-Object { $_ -like '>>> Ejecución 1:*' }) | Select-Object -Last 1)
+                $railSteps = @(foreach ($key in 'm-on-stair', 'm-on-stair-stringer') { Get-Step $railReal $key })
+                $railUnread = @($railSteps | ForEach-Object { Get-CatalogueList (Get-CataloguePath $_.response 'readback') 'railings' | ForEach-Object { $_ } } | Where-Object { $null -eq $_.position -and $_.position_verified -eq $false })
+                if ($env:GITHUB_ACTIONS) { "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines" }
+                Assert ($railReal.overall.total -eq $full.overall.total -and $railReal.overall.total -eq 221 -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
+                Assert ($railNotes.Count -ge 4 -and @($railNotes | Where-Object { $_ -like 'm-on-stair: *' }).Count -ge 2 -and @($railNotes | Where-Object { $_ -like 'm-on-stair-stringer: *' }).Count -ge 2 -and $railMissing.Count -eq 0 -and $railRunLine -like "*(con $($railNotes.Count) sin verificar en barandas*") "P9-38: through the real CLI the owner console prints each 'Sin verificar (barandas)' line once and the run line counts them: $($railLines -join ' / ')"
+                # P9-40: the console line count differs by OS (run 50972796476: 33 on core-windows, 38 on core/ubuntu) because
+                # the owner console prints one line per step that did not pass, then one per group, one per railing note and
+                # the run line. On Windows every step passes; elsewhere the real CLI refuses both save_as targets as
+                # args_invalid path_relative before the pipe (P1-14), so the five save_as steps ($asKeys) fail: 5 more lines.
+                # An owner file listing no usable owner folder blocks c-as-outside (one line on Windows, already counted elsewhere).
+                $railNotPassing = @($railReal.steps | Where-Object { !$_.passed } | ForEach-Object { [string]$_.key })
+                $railExpectedNotPassing = @(if ($IsWindows) { if ($ownerBlocked) { 'c-as-outside' } } else { $asKeys })
+                $railExpectedLines = @($full.groups).Count + $railNotes.Count + 1 + $railExpectedNotPassing.Count
+                $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 33 } else { 38 }
+                Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($full.groups).Count) groups + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
             }
-            Assert ($railNotes.Count -ge 4 -and @($railNotes | Where-Object { $_ -like 'm-on-stair: *' }).Count -ge 2 -and @($railNotes | Where-Object { $_ -like 'm-on-stair-stringer: *' }).Count -ge 2 -and $railMissing.Count -eq 0 -and $railRunLine -like "*(con $($railNotes.Count) sin verificar en barandas*") "P9-38: through the real CLI the owner console prints each 'Sin verificar (barandas)' line once and the run line counts them: $($railLines -join ' / ')"
+            # P9-40: and none of this run's export folders is left behind.
+            $railLeft = @(foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') { $folder = [string](Get-CataloguePath (Get-StepField $railRun.Result $key 'response') 'readback.export.directory'); if ($folder -and (Test-Path -LiteralPath $folder)) { $folder } })
+            Assert ($railLeft.Count -eq 0) "P9-40: the faulted run's export folders are removed: $($railLeft -join ' | ')"
         }
     } finally { if (!$railServer.HasExited) { $railServer.Kill() }; $railServer.Dispose() }
     # Dead pipe: the add-in is gone, the CLI cannot connect, the run stops after the first step.
