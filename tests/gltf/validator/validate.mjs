@@ -306,7 +306,8 @@ function countProblems(issues, messages) {
   const i = issues ?? {};
   const listed = (s) => messages.filter((m) => m.severity === s).length;
   const problems = [];
-  CountField.forEach((field, s) => { if (i[field] !== listed(s)) problems.push(`${field} ${i[field]} vs ${listed(s)} listed`); });
+  // The count is read once, so the message prints the very count compared (a wrong index shows its own count).
+  CountField.forEach((field, s) => { const n = listed(s); if (i[field] !== n) problems.push(`${field} ${i[field]} vs ${n} listed`); });
   const unknown = messages.filter((m) => !(m.severity >= 0 && m.severity <= 3));
   if (unknown.length) problems.push(`${unknown.length} messages of unknown severity`);
   if (i.truncated !== false) problems.push(`truncated ${i.truncated}`);
@@ -470,13 +471,14 @@ for (const [code, kinds] of kindsByCode) if (kinds.size !== 1) fail('gltf-valida
 // ---------------- the count check is not vacuous ----------------
 // For each severity, one real report that lists a message of that severity is copied with one such message removed
 // (its counts kept); the count check must flag the copy and accept the unchanged report. The error severity must be
-// proven (every planted report lists errors).
+// proven (every planted report lists errors); a severity no real report lists is noted as proven only by the synthetic
+// count proof, named in the notice.
 const proofLines = [];
 Severity.forEach((label, s) => {
   const source = reports.find((r) => r.messages.some((m) => m.severity === s));
   if (!source) {
     if (s === 0) fail('gltf-validator-count-proof', 'no validated report lists an error, so the count check was not shown to catch a removed message');
-    else proofLines.push(`${label}: no validated report lists one, not proven`);
+    else proofLines.push(`${label}: no validated report lists one, so not proven on a real report; proven by the synthetic count proof ${SyntheticProof} (its notice and PASS lines: a listed ${label} removed or moved is flagged, and every countProblems mutant is caught)`);
     return;
   }
   const removed = source.messages.findIndex((m) => m.severity === s);
