@@ -13,12 +13,13 @@ import test_ids_unit_followups4 as followups4
 import test_ids_unit_followups6 as followups6
 import test_ids_unit_followups8 as followups8
 import test_ids_unit_followups10 as followups10
+import test_ids_unit_followups12 as followups12
 
 FAHRENHEIT = followups8.FAHRENHEIT
 RANKINE = followups8.RANKINE
-# The comment over the offset branch of _si_factor, as one plain sentence (P10-144).
-OFFSET_COMMENT = ("The refusal names this unit, even when the project's unit is only given in it (P10-142), and says its offset "
-                  "in words when it is missing, not a number, infinite, a boolean or a text (P10-143, P10-144).")
+# The comment over the offset branch of _si_factor, as one plain sentence: since P10-145 the one follow-ups 12 pins, which names
+# the nesting plainly.
+OFFSET_COMMENT = followups12.OFFSET_COMMENT
 # Offsets a reader would not write as Python does, the words the refusal uses and what Python would have written.
 WORDED = ((float('inf'), 'infinite', r'\binf\b'),
           (float('-inf'), 'minus infinite', r'\binf\b'),
