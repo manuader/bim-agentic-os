@@ -308,10 +308,12 @@ jobs:
           build-mode: none
       - uses: github/codeql-action/analyze@v3
   gltf-validator:
-    # P8-20/P8-23: the glTF files the export-gltf verb writes (the tests/gltf walls, openings and empty fixtures, a
-    # diagonal wall with a window, a transom over a door and a compiled layout intent) are run through the Khronos
+    # P8-20/P8-23/P8-30: the glTF files the export-gltf verb writes (the tests/gltf walls, openings and empty fixtures, a
+    # diagonal wall with a window, a transom over a door, stacked windows, a door and window staggered, a compiled
+    # layout intent and a compiled two-level layout intent) are run through the Khronos
     # glTF-Validator (npm gltf-validator, Apache-2.0, exact version pinned by its sha512 integrity, fetched here, never
-    # committed) and must report 0 errors; planted broken files must each be reported with their own error code.
+    # committed) and must report 0 errors; planted broken files must each be reported with their own error code, and
+    # the count check must flag a real report with one message removed.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -327,6 +329,9 @@ jobs:
           dotnet-version: 8.0.x
       - name: Fetch the Khronos glTF-Validator (pinned by sha512 integrity, outside the checkout)
         run: |
+          # pipefail: a failing npm pack or npm view inside a pipe or command substitution fails the step.
+          set -euo pipefail
+          echo "::notice title=gltf-validator-shell::fetch step shell options: $(set -o | grep -E '^(errexit|nounset|pipefail)' | tr -s ' \t' ' ' | paste -sd ',' -)"
           dir="$RUNNER_TEMP/gltf-validator"
           mkdir -p "$dir"
           cd "$dir"
