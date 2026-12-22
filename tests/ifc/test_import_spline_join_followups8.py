@@ -8,12 +8,14 @@
   straight along h 0 to (6, 0) and bending up to (10, 3) round (10, 3), (3, 0), (5, 0), (1, 0), (-1, 0), (1, 3), (4, 0),
   back to its start. Its only crossing that no move removes is between two of its straight segments, (10, 3)-(3, 0)
   and (1, 3)-(4, 0) at (3.7, 0.3), which `_crossings` never checks: counted on the pairs with a spline segment only,
-  a move removes every crossing. It passes, and is bounded (a known gap: crossings between straight segments are not
-  checked); with the cubic leaving h 0 before s 5 the line crosses the spline and it is refused. The other outline was
+  a move removes every crossing. It passed (a known gap then: crossings between straight segments were not checked;
+  P8-33 checks them and refuses it, test_import_spline_join_followups9.py); with the cubic leaving h 0 before s 5 the
+  line crosses the spline and it is refused. The other outline was
   not recorded; the same count says R3 of P8-29, refused, also crosses only between its straight segments.
 - The oracle is kept as a helper (`crossing_oracle.py`, pure Python): this module checks it on the R1-R5 outlines of
   P8-29 and their touching twin.
-- A crossing through a stretch is reported at one of its meetings: the run of P8-29 leaving above at s 2.
+- A crossing through a stretch is reported at the first of its meetings: (2, 0) for the run of P8-29 leaving above at s 2
+  (pinned to that point by P8-33).
 
 Fixtures are authored with IfcOpenShell (IFC4, in m and mm); the geometry kernel is not used (P8-19). Each outline is
 placed at s 2, h 1.
@@ -26,7 +28,7 @@ from crossing_oracle import count, curve, fewest
 from spline_join_checks import refused
 from test_import_arched_openings import composite
 from test_import_spline_arches import spline
-from test_import_spline_join_followups7 import BENDS, FROM, TO, TOUCHING, TURNING, along
+from test_import_spline_join_followups7 import BENDS, TO, TOUCHING, TURNING, along
 from test_import_spline_trims import SplineTrims, between, expanded, homogeneous
 from test_import_thirdparty import Annotated
 
@@ -98,11 +100,6 @@ class SplineJoinFollowUps8(Annotated):
         self.assertNotIn('seen[0] != seen[1] != seen[2] != seen[3]', body)
         self.assertIn('they alternate when each differs from the next one met', body)
 
-    def test_the_cubic_outline_crossing_only_between_straight_segments_passes(self):
-        self.assertIsNone(self.crossings_of(CUBIC, OUTLINE)[0])
-        for scale in (1, 1000):
-            self.assertBounded('IFC4', scale, {'the cubic outline of the review': (lambda m: composite(m, spline(m, *CUBIC), m.polyline(OUTLINE, closed=False)), CUBIC, [(0, 2)], CUBIC[0], OUTLINE)})
-
     def test_the_cubic_outline_on_a_cubic_leaving_h0_early_is_refused(self):
         detail, _ = self.crossings_of(EARLY, OUTLINE)
         self.assertIn('crosses another segment', detail or 'passed')
@@ -127,14 +124,13 @@ class SplineJoinFollowUps8(Annotated):
         self.assertEqual({'R1': (1, 1), 'R2': (1, 1), 'R3': (0, 1), 'R4': (1, 1), 'R5': (1, 1), 'to': (0, 0)}, got)
         self.assertIn('crosses another segment', self.crossings_of(*TURNING[next(n for n in TURNING if n.startswith('R3'))])[0] or 'passed')
 
-    def test_a_crossing_through_a_stretch_is_reported_at_one_of_its_meetings(self):
+    def test_a_crossing_through_a_stretch_is_reported_at_its_first_meeting(self):
+        # P8-33: the first meeting the search finds, (2, 0) where the run leaves above at s TO, as docs/ifc.md says.
         for vertices in (2, 3, 100):
             detail, _ = self.crossings_of(BENDS, along(vertices, 1))
             where = re.search(r'near \(([-\d.e]+), ([-\d.e]+)\) m', detail or '')
             self.assertIsNotNone(where, detail)
-            x, y = float(where[1]), float(where[2])
-            self.assertEqual(0.0, y, detail)
-            self.assertTrue(TO <= x <= FROM, detail)
+            self.assertEqual((float(TO), 0.0), (float(where[1]), float(where[2])), detail)
 
     def test_the_docs_say_so(self):
         text = (ROOT / 'docs/ifc.md').read_text(encoding='utf-8')

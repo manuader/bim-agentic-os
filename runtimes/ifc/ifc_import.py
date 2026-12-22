@@ -1135,11 +1135,12 @@ def _closing_join(start, end, kept, count):
 
 
 def _crossings(chain, spend):
-    """Refused when, in an outline with a spline, a spline crosses itself or another of its segments. Its pieces are
+    """Refused when, in an outline with a spline, two of its segments cross: a spline crosses itself or another segment,
+    or a straight segment crosses another straight segment (P8-33; an outline without a spline is not read). Its pieces are
     joined end to end into polylines where their ends are within END_TOLERANCE of the size of the outline (the diagonal
     of the box of its points and control points), the start of each moved onto the end before it; each spline is
-    flattened within half of CROSSING_TOLERANCE of that size. A pair of segments, one at least from a spline, crosses
-    when each has its ends on both sides of the other; where an end of one lies on the other (to 1e-9 of the size), the
+    flattened within half of CROSSING_TOLERANCE of that size. A pair of segments crosses when each has its ends on both
+    sides of the other; where an end of one lies on the other (to 1e-9 of the size), the
     polyline crosses there when it leaves the other on both sides: by its vertices before and after that point, past
     those on the other's line, when it only touches it there; where they run along each other (from a vertex of both
     too), when the four directions in which they leave the whole stretch they share, turns back and corners included,
@@ -1149,8 +1150,10 @@ def _crossings(chain, spend):
     angle between its neighbours, found by walking past the vertices on it and the straight segments near it; a closing
     join is read at the end of its last piece when only its last vertex went onto the start (`_closing_join`), and is
     then excused around both ends of its gap with that allowance, at the start otherwise. So curves farther apart than
-    CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are not
-    checked against each other. Pairs are found through a tree of boxes over the segments in their order, every 16
+    CROSSING_TOLERANCE are never taken as crossing, and a crossing shallower than it may pass. Straight segments are
+    checked against each other as any other pair (they were not before P8-33, so an outline whose only crossing was
+    between two of them passed). Each stretch is read once and its verdict given to every meeting found in it, each
+    excused only within an allowance. Pairs are found through a tree of boxes over the segments in their order, every 16
     boxes or pairs compared, vertices walked past to read the angle of a join (P8-26), vertices walked past to the side
     of a touch (P8-27) and the parts and points of a shared stretch looked at (`beyond`, P8-29) charged as a part.
     Whatever SelfIntersect says: TRUE is refused before."""
@@ -1498,8 +1501,6 @@ def _crossings(chain, spend):
     def meeting(number, other):
         """Where segments `number` and `other` cross, or None."""
         (line, j), (them, k) = segments[number], segments[other]
-        if not (line[1][j] or them[1][k]):
-            return None
         if line is them:
             n = len(line[1]) if line[3] else None
             if abs(j - k) <= 1 or (n and (j - k) % n in (1, n - 1)):
@@ -1566,35 +1567,37 @@ def _crossings(chain, spend):
     spend(len(segments))
 
     def tree(lo, hi):
-        """(box, whether a segment of it is from a spline, first, past the last, halves or None) over segments lo:hi."""
+        """(box, first, past the last, halves or None) over segments lo:hi."""
         if hi - lo <= 4:
             ends = [p for line, j in segments[lo:hi] for p in segment(line, j)]
             box = (min(p[0] for p in ends) - eps, min(p[1] for p in ends) - eps, max(p[0] for p in ends) + eps, max(p[1] for p in ends) + eps)
-            return box, any(line[1][j] for line, j in segments[lo:hi]), lo, hi, None
+            return box, lo, hi, None
         halves = tree(lo, (lo + hi) // 2), tree((lo + hi) // 2, hi)
         box = tuple(f(halves[0][0][i], halves[1][0][i]) for i, f in enumerate((min, min, max, max)))
-        return box, halves[0][1] or halves[1][1], lo, hi, halves
+        return box, lo, hi, halves
 
     stack = [(tree(0, len(segments)),) * 2] if segments else []
     while stack:
         a, b = stack.pop()
         charge()
-        if not (a[1] or b[1]) or a[0][0] > b[0][2] or b[0][0] > a[0][2] or a[0][1] > b[0][3] or b[0][1] > a[0][3]:
+        if a[0][0] > b[0][2] or b[0][0] > a[0][2] or a[0][1] > b[0][3] or b[0][1] > a[0][3]:
             continue
-        if a[4] is None and b[4] is None:
-            pairs = [(i, j) for i in range(a[2], a[3]) for j in range(b[2], b[3]) if a is not b or i < j]
+        if a[3] is None and b[3] is None:
+            pairs = [(i, j) for i in range(a[1], a[2]) for j in range(b[1], b[2]) if a is not b or i < j]
             charge(len(pairs))
             for i, j in pairs:
                 where = meeting(i, j)
                 if where and not any(near(where, point, radius) for point, radius in excused):
-                    said = 'itself or another spline' if segments[i][0][1][segments[i][1]] and segments[j][0][1][segments[j][1]] else 'another segment'
-                    _refuse(f'it has an outline whose spline crosses {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
+                    curved = [segments[n][0][1][segments[n][1]] for n in (i, j)]
+                    said = ('whose spline crosses itself or another spline' if all(curved) else 'whose spline crosses another segment' if any(curved)
+                            else 'with a spline in which a straight segment crosses another segment')
+                    _refuse(f'it has an outline {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
         elif a is b:
-            stack += [(a[4][0], a[4][0]), (a[4][0], a[4][1]), (a[4][1], a[4][1])]
-        elif b[4] is None or (a[4] is not None and a[3] - a[2] >= b[3] - b[2]):
-            stack += [(a[4][0], b), (a[4][1], b)]
+            stack += [(a[3][0], a[3][0]), (a[3][0], a[3][1]), (a[3][1], a[3][1])]
+        elif b[3] is None or (a[3] is not None and a[2] - a[1] >= b[2] - b[1]):
+            stack += [(a[3][0], b), (a[3][1], b)]
         else:
-            stack += [(a, b[4][0]), (a, b[4][1])]
+            stack += [(a, b[3][0]), (a, b[3][1])]
 
 
 def _upright_box(points, faces, openings=()):
