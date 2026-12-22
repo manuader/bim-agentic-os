@@ -10,6 +10,10 @@
   though it only touches its spline. The sides are now read where the two polylines separate at both ends of the
   stretch they share: at s 9 and at s 2 the run leaves the spline downwards both times, so it touches; bounded.
 - The same run leaving the spline upwards at s 2 (to (2, 1), (0, 1)) goes through it: still refused.
+- The other way round: an outline that comes down onto the straight part of the spline at s 6 from above, runs along it
+  past the bend at s 10 on to (13, 0), under the bend, and only then goes up, goes through the spline where it bends up
+  away from the run. Walked past the bend along h 0, its run went on up at (13, 0), on the side it came from, so it
+  passed; it is now refused where the two separate (`crosses another segment`), on an IFC fixture and on _crossings.
 - The work of those walks stays charged: through 400 vertices the run is refused (`too many parts`).
 
 Fixtures are authored with IfcOpenShell (IFC4, in m and mm) and checked against their curves evaluated here (de Boor),
@@ -30,6 +34,8 @@ BENDS = ([(0, 0), (4, 0), (8, 0), (12, 0), (12, 2)], 2, [3, 1, 1, 3], [0, 1, 2, 
 VERTEX = (8.0, 0.0)  # a vertex of the flattened spline (t 1.5), inside the run
 FROM, TO = 9, 2  # the outline comes back along the spline from (FROM, 0) to (TO, 0)
 COUNTS, LONG = (2, 3, 100), 400
+# Down onto the spline at s 6 from above, along it past its bend to (13, 0), then up and round back to its start.
+UNDER = [(12, 2), (6, 1), (6, 0), (13, 0), (13, 3), (-1, 3), (-1, 0), (0, 0)]
 
 
 def along(count, leaving=-1):
@@ -53,14 +59,15 @@ class SplineJoinFollowUps7(Annotated):
     def flattened(self):
         return self.ifc._spline_part((BENDS[1], expanded(BENDS), homogeneous(BENDS)), 0, 3)
 
-    def crossings_of(self, count, leaving=-1):
-        """What `_crossings` makes of the outline given its plan points directly, and the parts it spent."""
+    def crossings_of(self, count, leaving=-1, line=None):
+        """What `_crossings` makes of the outline (`line`, or the run of `count` vertices) given its plan points
+        directly, and the parts it spent."""
         total = [0]
 
         def spend(parts=1):
             total[0] += parts
 
-        chain = [('spline', self.flattened()), ('line', [(x, y, 0.0) for x, y in along(count, leaving)])]
+        chain = [('spline', self.flattened()), ('line', [(x, y, 0.0) for x, y in line or along(count, leaving)])]
         try:
             self.ifc._crossings(chain, spend)
         except self.ifc.Unmappable as error:
@@ -81,6 +88,11 @@ class SplineJoinFollowUps7(Annotated):
         for count in COUNTS:
             detail, _ = self.crossings_of(count, 1)
             self.assertIn('crosses another segment', detail or 'passed', count)
+
+    def test_a_run_going_on_under_the_bend_of_the_spline_crosses_it(self):
+        self.refused({'an outline along its spline past its bend from above, then up': lambda m: composite(m, spline(m, *BENDS), m.polyline(UNDER, closed=False))}, 'crosses another segment')
+        detail, _ = self.crossings_of(0, line=UNDER)
+        self.assertIn('crosses another segment', detail or 'passed')
 
     def test_the_long_run_is_still_refused_for_its_work(self):
         self.refused({f'an outline back along its spline over its vertex through {LONG} vertices': self.along_outline(LONG)}, 'too many parts')
@@ -108,6 +120,11 @@ class SplineJoinFollowUps7(Annotated):
                 self.assertEqual((TO, leaving), line[3 + count])
                 # Nothing crosses strictly: the crossing of the run leaving above is along the spline.
                 self.assertEqual([], crossings([between(BENDS, 0, 3), line]))
+        # The outline going on under the bend: it comes from above at s 6 and the spline bends up from h 0 at s 10,
+        # above (13, 0), so the run is left below it there; nothing crosses strictly (the run is along the spline).
+        self.assertEqual([(6, 1), (6, 0), (13, 0), (13, 3)], UNDER[1:5])
+        self.assertTrue(all(y > 0 and x < 13 for x, y in between(BENDS, 2, 3)[1:]))
+        self.assertEqual([], crossings([between(BENDS, 0, 3), UNDER]))
 
 
 del SplineTrims  # only its helpers are used here: its tests run in their own module
