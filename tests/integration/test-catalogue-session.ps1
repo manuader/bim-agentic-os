@@ -1119,6 +1119,12 @@ try {
 # executor in a temporary folder, the copy writing one check as Faults.ContainsKey("RailingPathOff") (double quotes).
 # P9-44: the guard compares the sets, not the counts: in a second plant the pipe copy's scrape also finds a key the
 # executor never checks (RailingPlantedExtra), so both sets have the same count and only the missed name tells them apart.
+# P9-46: on Unix a .NET pipe is a socket at <temp>/CoreFxPipe_<name>; sun_path holds 108 bytes on Linux (104 on macOS)
+# including a terminating NUL, so the path is at most 107 characters (103 on macOS). In CI the temp folder is deep (101
+# characters with that prefix), so run 51213270773 went red on Linux for that limit, not for the guard. The pipe name is
+# now short ('p' and 3 digits, 105 characters in CI) and the socket path length is part of the check, so a red names its
+# reason: with the old count guard put back, run 51315082482 went red on Linux for the guard itself (ready True, socket
+# path within the limit).
 $p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
 foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; Extra = $true })) {
     $p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
@@ -1132,8 +1138,11 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
         $p942Pipe = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-pipe.ps1")
         $p942PipePlanted = if ($p942Case.Extra) { $p942Pipe.Replace($p944Anchor, $p944Anchor + '; $null = $knownRailingFaults.Add(''RailingPlantedExtra'')') } else { $p942Pipe }
         [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), $p942PipePlanted)
+        $p942PipeName = 'p' + (Get-Random -Minimum 100 -Maximum 999)
+        $p942SocketMax = if ($IsMacOS) { 103 } else { 107 }
+        $p942Socket = if ($IsWindows) { '' } else { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'CoreFxPipe_' + $p942PipeName) }
         $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
-        foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', ('bim-p942-' + (Get-Random -Minimum 100000 -Maximum 999999)), '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
+        foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', $p942PipeName, '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
         $p942Start.UseShellExecute = $false
         $p942Start.RedirectStandardOutput = $true
         $p942Start.RedirectStandardError = $true
@@ -1144,7 +1153,7 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
         $p942Text = if ($p942Exited) { $p942Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
         $p942Squashed = $p942Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
         $p942PipeOk = if ($p942Case.Extra) { $p942PipePlanted -cne $p942Pipe } else { $true }
-        Assert ($p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready)): $p942Text"
+        Assert ($p942Socket.Length -le $p942SocketMax -and $p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready), P9-46: socket path $($p942Socket.Length) of at most $p942SocketMax characters): $p942Text"
     } finally {
         if ($p942Server) { if (!$p942Server.HasExited) { $p942Server.Kill() }; $p942Server.Dispose() }
         if (Test-Path -LiteralPath $p942Dir) { Remove-Item -LiteralPath $p942Dir -Recurse -Force }
@@ -1164,25 +1173,47 @@ function Get-TestExportFolders([string]$Exports) {
 # itself throws, since then there are no replies to read.
 # P9-44: a returning run removes only folders both named by the replies and new since it started (a named folder that
 # was there before is kept); new folders none of which is named, and a $Named that throws, are failed assertions.
+# P9-46: new folders the replies do not name are a failed assertion even when others are named (a partly named run).
+# The fallback (the body or $Named throws) removes only new folders whose stamp (<yyyyMMddTHHmmssfffZ>, any -N suffix
+# dropped) lies within this run's own window, from the start of the body (to the millisecond) to the finally; a new
+# folder stamped outside it is kept. Risk left: a concurrent writer that stamps a folder inside the window (another run
+# exporting at the same time) is still removed by the fallback. Named and new paths compare case-exact on Linux, where
+# paths differing only in case are different folders; Windows and the default macOS file system ignore case.
 # The body is dot-sourced here, so this function's own variables are prefixed 'cleaned' to stay out of its way.
+function Test-TestExportStampInWindow([string]$Folder, [DateTime]$From, [DateTime]$To) {
+    $stampText = [IO.Path]::GetFileName($Folder) -replace '-[0-9]+\z', ''
+    $stampAt = [DateTime]::MinValue
+    $stampStyles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    if (![DateTime]::TryParseExact($stampText, "yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture, $stampStyles, [ref]$stampAt)) { return $false }
+    return $stampAt -ge $From -and $stampAt -le $To
+}
 function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body, [scriptblock]$Named) {
     $cleanedBefore = @(Get-TestExportFolders $Exports)
+    $cleanedStart = [DateTime]::UtcNow
+    $cleanedStart = $cleanedStart.AddTicks(-($cleanedStart.Ticks % [TimeSpan]::TicksPerMillisecond))
     $cleanedReturned = $false
     try {
         . $Body
         $cleanedReturned = $true
     } finally {
-        $cleanedNew = @(Get-TestExportFolders $Exports | Where-Object { $cleanedBefore -notcontains $_ })
-        $cleanedRemove = $cleanedNew
+        $cleanedEnd = [DateTime]::UtcNow
+        $cleanedNew = @(Get-TestExportFolders $Exports | Where-Object { if ($IsLinux) { $cleanedBefore -cnotcontains $_ } else { $cleanedBefore -notcontains $_ } })
+        $cleanedRemove = @($cleanedNew | Where-Object { Test-TestExportStampInWindow $_ $cleanedStart $cleanedEnd })
+        $cleanedOutside = @($cleanedNew | Where-Object { $cleanedRemove -notcontains $_ })
         if ($cleanedReturned) {
             try {
                 # Not $named: PowerShell variable names ignore case, so that would be the [scriptblock] parameter $Named.
                 $cleanedNamed = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
-                $cleanedRemove = @($cleanedNew | Where-Object { $cleanedNamed -contains $_ })
-                Assert ($cleanedNew.Count -eq 0 -or $cleanedRemove.Count -gt 0) "Invoke-TestExportsCleaned: $($cleanedNew.Count) new export folder(s) appeared in $Exports but the replies named none of them (named: $($cleanedNamed -join ' | ')); kept: $($cleanedNew -join ' | ')"
+                $cleanedHits = @()
+                $cleanedUnnamed = @()
+                foreach ($cleanedFolder in $cleanedNew) {
+                    $cleanedHit = if ($IsLinux) { $cleanedNamed -ccontains $cleanedFolder } else { $cleanedNamed -contains $cleanedFolder }
+                    if ($cleanedHit) { $cleanedHits += $cleanedFolder } else { $cleanedUnnamed += $cleanedFolder }
+                }
+                $cleanedRemove = $cleanedHits
+                Assert ($cleanedUnnamed.Count -eq 0) "Invoke-TestExportsCleaned: $($cleanedUnnamed.Count) of $($cleanedNew.Count) new export folder(s) in $Exports are not named by the replies and were kept: $($cleanedUnnamed -join ' | ') (named: $($cleanedNamed -join ' | '))"
             } catch {
-                $cleanedRemove = $cleanedNew
-                Assert $false "Invoke-TestExportsCleaned: the replies could not be read, removed the $($cleanedNew.Count) new folder(s) instead: $($_.Exception.Message)"
+                Assert $false "Invoke-TestExportsCleaned: the replies could not be read, removed the $($cleanedRemove.Count) new folder(s) stamped within the run's window instead (kept $($cleanedOutside.Count) outside it: $($cleanedOutside -join ' | ')): $($_.Exception.Message)"
             }
         }
         foreach ($cleanedFolder in $cleanedRemove) { Remove-Item -LiteralPath $cleanedFolder -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1192,16 +1223,21 @@ $p940Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-exports-' 
 try {
     $p940Kept = [IO.Path]::Combine($p940Exports, '20261222T000000000Z')
     $null = New-Item -ItemType Directory -Force -Path $p940Kept
+    # P9-46: the run's own folder is stamped now (as the exporter does); a folder another writer makes meanwhile with a
+    # stamp outside the run's window ($p940Concurrent) is kept by the fallback.
+    $p940Concurrent = [IO.Path]::Combine($p940Exports, '20000101T000000000Z-3')
     $p940State = @{ Made = $null; Thrown = $null; Named = 0 }
     try {
         Invoke-TestExportsCleaned $p940Exports {
-            $p940State.Made = [IO.Path]::Combine($p940Exports, '20261222T120000000Z-2')
-            $null = New-Item -ItemType Directory -Force -Path $p940State.Made
-            [IO.File]::WriteAllText([IO.Path]::Combine($p940State.Made, 'export.pdf'), 'p940')
+            $p940State.Made = [IO.Path]::Combine($p940Exports, [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture) + '-2')
+            foreach ($p940Folder in $p940State.Made, $p940Concurrent) {
+                $null = New-Item -ItemType Directory -Force -Path $p940Folder
+                [IO.File]::WriteAllText([IO.Path]::Combine($p940Folder, 'export.pdf'), 'p940')
+            }
             throw 'P9-40 planted throw'
         } { $p940State.Named++ }
     } catch { $p940State.Thrown = $_.Exception.Message }
-    Assert ($p940State.Thrown -eq 'P9-40 planted throw' -and $p940State.Named -eq 0 -and $p940State.Made -and !(Test-Path -LiteralPath $p940State.Made) -and (Test-Path -LiteralPath $p940Kept -PathType Container)) "P9-40: a throw inside the faulted run still removes the export folder it made (and keeps the one there before; P9-42: without asking the replies): thrown '$($p940State.Thrown)', replies asked $($p940State.Named), made $($p940State.Made) exists $(if ($p940State.Made) { Test-Path -LiteralPath $p940State.Made })"
+    Assert ($p940State.Thrown -eq 'P9-40 planted throw' -and $p940State.Named -eq 0 -and $p940State.Made -and !(Test-Path -LiteralPath $p940State.Made) -and (Test-Path -LiteralPath $p940Kept -PathType Container) -and (Test-Path -LiteralPath $p940Concurrent -PathType Container)) "P9-40: a throw inside the faulted run still removes the export folder it made (and keeps the one there before; P9-42: without asking the replies; P9-46: and keeps a concurrent new folder stamped outside the run's window): thrown '$($p940State.Thrown)', replies asked $($p940State.Named), made $($p940State.Made) exists $(if ($p940State.Made) { Test-Path -LiteralPath $p940State.Made }), concurrent exists $(Test-Path -LiteralPath $p940Concurrent)"
 } finally { if (Test-Path -LiteralPath $p940Exports) { Remove-Item -LiteralPath $p940Exports -Recurse -Force } }
 # P9-42: when the faulted run returns, only the export folders its replies name are removed (and of those only the
 # timestamped folders directly in the exports folder); the new-folder difference is used only when the body throws.
@@ -1220,6 +1256,7 @@ try {
     $p942Outside = [IO.Path]::Combine($p942OutsideParent, '20261222T130000000Z')
     foreach ($p942Folder in $p942Kept, $p942Outside) { $null = New-Item -ItemType Directory -Force -Path $p942Folder }
     $p942State = @{ Thrown = $null; Named = 0 }
+    $p942Mark = $failures.Count
     try {
         Invoke-TestExportsCleaned $p942Exports {
             foreach ($p942Folder in $p942Own, $p942Other) {
@@ -1228,30 +1265,48 @@ try {
             }
         } { $p942State.Named++; $p942Own; $p942Kept; $p942Outside; ''; $null }
     } catch { $p942State.Thrown = $_.Exception.Message }
+    # P9-46: another writer's new folder is new but not named, so this partly named run records it as one failed
+    # assertion (taken back out of $failures once checked).
+    $p942Added = @($failures | Select-Object -Skip $p942Mark)
+    if ($failures.Count -gt $p942Mark) { $failures.RemoveRange($p942Mark, $failures.Count - $p942Mark) }
+    Assert ($p942Added.Count -eq 1 -and [string]$p942Added[0] -like "*1 of 2 new export folder*not named*$([IO.Path]::GetFileName($p942Other))*") "P9-46: a partly named run records its one unnamed new folder ($p942Other) as one failed assertion: recorded $($p942Added.Count) '$($p942Added -join ' | ')'"
     $p942Exists = @(foreach ($p942Folder in $p942Own, $p942Other, $p942Kept, $p942Outside) { [IO.Path]::GetFileName($p942Folder) + '=' + (Test-Path -LiteralPath $p942Folder -PathType Container) }) -join ', '
     Assert ($null -eq $p942State.Thrown -and $p942State.Named -eq 1 -and !(Test-Path -LiteralPath $p942Own) -and (Test-Path -LiteralPath $p942Other -PathType Container) -and (Test-Path -LiteralPath $p942Kept -PathType Container) -and (Test-Path -LiteralPath $p942Outside -PathType Container)) "P9-42: a returning run removes only the export folder its replies name in the exports folder (another writer's new folder, a named folder outside and, P9-44, a named folder there before the run are kept): thrown '$($p942State.Thrown)', replies asked $($p942State.Named), $p942Exists"
 } finally { foreach ($p942Folder in $p942Exports, $p942OutsideParent) { if (Test-Path -LiteralPath $p942Folder) { Remove-Item -LiteralPath $p942Folder -Recurse -Force } } }
 # P9-44: a returning run records a failed assertion (not only a warning) when $Named throws, and still removes the new
 # folders then; and when new folders appeared but the replies name none of them. Planted on temporary exports folders;
 # the failures these plants expect are taken back out of $failures once checked.
+# P9-46: the run's own folder is stamped now, and a concurrent folder stamped outside the run's window
+# (20000101T000000000Z-7) appears too and is never named: the fallback for unreadable replies keeps it; a partly named
+# run records the unnamed folders as one failed assertion; and the named/new comparison is case-exact on Linux (a reply
+# naming the exports folder in upper case names another folder there; Windows and the default macOS file system ignore
+# case, so there it names the run's own folder).
+$p946CaseExact = [bool]$IsLinux
 foreach ($p944Case in @(
         @{ What = 'the replies cannot be read'; Named = { throw 'P9-44 planted replies' }; Removed = $true; Failure = '*replies could not be read*P9-44 planted replies*' },
-        @{ What = 'new folders but none named'; Named = { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-elsewhere', '20261223T000000000Z') }; Removed = $false; Failure = '*new export folder*none*named*' })) {
+        @{ What = 'new folders but none named'; Named = { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-elsewhere', '20261223T000000000Z') }; Removed = $false; Failure = '*2 of 2 new export folder*not named*' },
+        @{ What = 'P9-46: some new folders named and others not'; Named = { $p944State.Made }; Removed = $true; Failure = '*1 of 2 new export folder*not named*20000101T000000000Z-7*' },
+        @{ What = "P9-46: the replies name the run's folder with the exports folder in upper case ($(if ($p946CaseExact) { 'Linux: another folder' } else { 'not Linux: the same folder' }))"; Named = { [IO.Path]::Combine($p944Exports.ToUpperInvariant(), [IO.Path]::GetFileName($p944State.Made)) }; Removed = !$p946CaseExact; Failure = $(if ($p946CaseExact) { '*2 of 2 new export folder*not named*' } else { '*1 of 2 new export folder*not named*20000101T000000000Z-7*' }) })) {
     $p944Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-exports-' + [guid]::NewGuid())
     $p944Mark = $failures.Count
     $p944Thrown = $null
+    $p944State = @{ Made = $null }
+    $p944Concurrent = [IO.Path]::Combine($p944Exports, '20000101T000000000Z-7')
     try {
-        $p944Made = [IO.Path]::Combine($p944Exports, '20261223T120000000Z')
         try {
             Invoke-TestExportsCleaned $p944Exports {
-                $null = New-Item -ItemType Directory -Force -Path $p944Made
-                [IO.File]::WriteAllText([IO.Path]::Combine($p944Made, 'export.pdf'), 'p944')
+                $p944State.Made = [IO.Path]::Combine($p944Exports, [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture))
+                foreach ($p944Folder in $p944State.Made, $p944Concurrent) {
+                    $null = New-Item -ItemType Directory -Force -Path $p944Folder
+                    [IO.File]::WriteAllText([IO.Path]::Combine($p944Folder, 'export.pdf'), 'p944')
+                }
             } $p944Case.Named
         } catch { $p944Thrown = $_.Exception.Message }
         $p944Added = @($failures | Select-Object -Skip $p944Mark)
         if ($failures.Count -gt $p944Mark) { $failures.RemoveRange($p944Mark, $failures.Count - $p944Mark) }
-        $p944Gone = !(Test-Path -LiteralPath $p944Made)
-        Assert ($null -eq $p944Thrown -and $p944Added.Count -eq 1 -and [string]$p944Added[0] -like $p944Case.Failure -and $p944Gone -eq $p944Case.Removed) "P9-44: when $($p944Case.What), a returning run records one failed assertion like '$($p944Case.Failure)' and $(if ($p944Case.Removed) { 'removes' } else { 'keeps' }) the new folder: thrown '$p944Thrown', recorded $($p944Added.Count) '$($p944Added -join ' | ')', removed $p944Gone"
+        $p944Gone = [bool]$p944State.Made -and !(Test-Path -LiteralPath $p944State.Made)
+        $p944Kept = Test-Path -LiteralPath $p944Concurrent -PathType Container
+        Assert ($null -eq $p944Thrown -and $p944Added.Count -eq 1 -and [string]$p944Added[0] -like $p944Case.Failure -and $p944Gone -eq $p944Case.Removed -and $p944Kept) "P9-44: when $($p944Case.What), a returning run records one failed assertion like '$($p944Case.Failure)' and $(if ($p944Case.Removed) { 'removes' } else { 'keeps' }) the new folder (P9-46: and keeps the concurrent one): thrown '$p944Thrown', recorded $($p944Added.Count) '$($p944Added -join ' | ')', removed $p944Gone ($($p944State.Made)), concurrent kept $p944Kept"
     } finally { if (Test-Path -LiteralPath $p944Exports) { Remove-Item -LiteralPath $p944Exports -Recurse -Force } }
 }
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
@@ -1910,8 +1965,12 @@ try {
         if ($railStarted) {
             # P9-40: the three PDF exports this run makes go into the repository's own .bim/exports and are removed in a
             # finally. P9-42: when the run returns, only the folders its replies name (readback.export.directory) are
-            # removed; only when something in it throws is every folder that appeared there meanwhile removed. The body
-            # runs in the helper's scope, so the run result comes back through $railRun.
+            # removed; only when something in it throws is every folder that appeared there meanwhile removed. P9-44: of
+            # those only the folders both named and new since the run started (a named folder there before is kept); a
+            # $Named that throws is a failed assertion, and the replies must name the three PDF export folders below.
+            # P9-46: new folders the replies do not name are a failed assertion; the fallback (the body or $Named throws)
+            # removes only new folders stamped within this run's own time window; paths compare case-exact on Linux.
+            # The body runs in the helper's scope, so the run result comes back through $railRun.
             $railRun = @{ Result = $null }
             Invoke-TestExportsCleaned $realExports {
                 $railRequests = Join-Path $work 'requests-railing'
