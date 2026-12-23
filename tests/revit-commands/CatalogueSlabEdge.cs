@@ -863,10 +863,14 @@ static class CatalogueSlabEdgeChecks
     // character other than a type-closing > where a name part should stand before a dot makes it a call (the ) of
     // Use(a).Twice(...), the ] of a[0].Twice(...), the ? of x?.Twice(...)); before the whole dotted name a type-closing
     // >, ], ? or ) is a type (int[] IFoo.Twice(...), int? IFoo.Twice(...), (int A, int B) IFoo.Twice(...)), and there
-    // the type rule decides. A > is type-closing only when it closes type arguments opened by a < after a name, with no
-    // ;, {, } or = between them (List<List<int>> is a type): the > of x >> y.Twice(...) or of Foo(a) > x.Twice(...)
-    // closes none, so either is a call by the type rule, as a.Twice(...) after =, { or ( is. Rejection names the rule
-    // that rejects a call.
+    // the type rule decides. A > is type-closing only when it closes type arguments opened by a < after a name (or
+    // after delegate*, a function pointer), with no ;, {, } or = between them (List<List<int>> is a type): the > of
+    // x >> y.Twice(...) or of Foo(a) > x.Twice(...) closes none, so either is a call by the type rule, as a.Twice(...)
+    // after =, { or ( is. P9-47: nor does a > with a ) whose ( is not between it and the <, or a ( after a name there
+    // (a call; a tuple's ( follows <, , or (): if (a < b) return c > x.Twice(...) and Use(a < b, Foo(c) > x.Twice(...))
+    // are calls. A ? after a name is type-closing only when that name, with its dots, stands where a type can (at the
+    // start, after ;, {, }, ] or a name other than a statement word): var y = c ? a.Twice(...) is a call. A cast's )
+    // and a ? after >, ] or ) are still taken as types. Rejection names the rule that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -905,7 +909,8 @@ static class CatalogueSlabEdgeChecks
         if (before < 0) return NoType;
         var c = code[before];
         if (c == '>') return TypeArgumentsOpen(code, before) >= 0 ? null : NoType;
-        if (c is ']' or '?' or ')') return null;
+        if (c == '?') return NullableName(code, before) ? null : NoType;
+        if (c is ']' or ')') return null;
         if (!Word(c)) return NoType;
         var end = before + 1;
         while (before >= 0 && Word(code[before])) before--;
@@ -914,20 +919,65 @@ static class CatalogueSlabEdgeChecks
 
     static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
 
+    // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name (its dots and ::
+    // walked) stands where a type can: at the start, after ;, {, }, ] or a name other than a statement word. The ? of
+    // var y = c ? a or return c ? a is a conditional.
+    static bool NullableName(string code, int mark)
+    {
+        var at = mark - 1;
+        while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+        if (at < 0 || !Word(code[at])) return true;
+        while (true)
+        {
+            var end = at + 1;
+            while (at >= 0 && Word(code[at])) at--;
+            if (NotTypes.Contains(code[(at + 1)..end])) return false;
+            while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            if (at < 0 || code[at] is not ('.' or ':')) break;
+            while (at >= 0 && code[at] is '.' or ':') at--;
+            while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            if (at < 0 || !Word(code[at])) return false;
+        }
+        if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
+        if (!Word(code[at])) return false;
+        var last = at + 1;
+        while (at >= 0 && Word(code[at])) at--;
+        return !NotTypes.Contains(code[(at + 1)..last]);
+    }
+
     // P9-43, P9-45: the < that opens the type arguments the > at close closes, nested ones counted, with no ;, braces
-    // or = between them (so never the > of =>) and a name before the <; -1 when that > closes no type arguments (a
-    // shift or a comparison, as in x >> y or Foo(a) > x).
+    // or = between them (so never the > of =>) and a name before the < (P9-47: or delegate*, a function pointer); -1
+    // when that > closes no type arguments (a shift or a comparison, as in x >> y or Foo(a) > x). P9-47: parentheses
+    // between them must pair up, each ( after <, , or ( (a tuple, never a call), so the > of if (a < b) return c > x
+    // or of Use(a < b, Foo(c) > x closes none.
     static int TypeArgumentsOpen(string code, int close)
     {
         var depth = 0;
+        var parens = 0;
         for (var i = close; i >= 0; i--)
         {
             if (code[i] is ';' or '{' or '}' or '=') return -1;
-            if (code[i] == '>') depth++;
+            if (code[i] == ')') parens++;
+            else if (code[i] == '(')
+            {
+                var prior = i - 1;
+                while (prior >= 0 && char.IsWhiteSpace(code[prior])) prior--;
+                if (--parens < 0 || prior < 0 || code[prior] is not ('<' or ',' or '(')) return -1;
+            }
+            else if (code[i] == '>') depth++;
             else if (code[i] == '<' && --depth == 0)
             {
+                if (parens != 0) return -1;
                 var name = i - 1;
                 while (name >= 0 && char.IsWhiteSpace(code[name])) name--;
+                if (name >= 0 && code[name] == '*')
+                {
+                    var star = name - 1;
+                    while (star >= 0 && char.IsWhiteSpace(code[star])) star--;
+                    var end = star + 1;
+                    while (star >= 0 && Word(code[star])) star--;
+                    return code[(star + 1)..end] == "delegate" && (star < 0 || !Word(code[star])) ? i : -1;
+                }
                 return name >= 0 && Word(code[name]) ? i : -1;
             }
         }
@@ -949,11 +999,13 @@ static class CatalogueSlabEdgeChecks
 
     // P9-45: a Markdown text's hand wrap: its full lines (a non-blank line followed by a non-blank line that continues
     // its paragraph, not a list item, heading, table row, quote or fence) and how many are width - 9 to width long.
-    // Line-ending agnostic (a Windows checkout's \r is dropped).
+    // P9-47: a heading or list line followed by paragraph text counts as a full line, and a -, * or + list item starts a
+    // block (as does a numbered item, a heading, a table row, a quote or a fence). Line-ending agnostic (a Windows
+    // checkout's \r is dropped).
     static (int Full, int Within) HandWrap(string text, int width)
     {
         var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
-        var starts = new System.Text.RegularExpressions.Regex(@"^\s*([-*#|>]|\d+\.|```)");
+        var starts = new System.Text.RegularExpressions.Regex(@"^\s*([-*+#|>]|\d+\.|```)");
         var full = Enumerable.Range(0, lines.Length - 1).Where(i => lines[i].Trim().Length > 0 && lines[i + 1].Trim().Length > 0 && !starts.IsMatch(lines[i + 1])).Select(i => lines[i].Length).ToArray();
         return (full.Length, full.Count(length => length > width - 10 && length <= width));
     }
