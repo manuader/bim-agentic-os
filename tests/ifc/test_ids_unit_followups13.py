@@ -2,11 +2,12 @@
 
 A ConversionOffset of zero given as a numpy float (np.float32(0.0), np.float16(-0.0)), a numpy integer or a Decimal (Decimal(0),
 Decimal(-0)) is an offset of zero, as 0.0 is: the unit is converted by its factor, never refused as 'not zero' (until P10-146 it
-was, since only Python numbers were read as zero; this changes results, see the fuzz against main in the session notes). A finite
-numpy or Decimal offset is written as a plain number (-459.67), never as numpy or Decimal write it (np.float32(-459.67),
-Decimal('-459.67')). A number of more than 30 digits is shortened (10**400 is 'about 1e400'). The comment over the offset branch
-of _si_factor is split into short sentences, and only this module pins it. numpy is not needed: stand-ins carry the module and
-class names numpy gives its types, and real numpy values are checked too where numpy is installed."""
+was, since only Python numbers were read as zero; this changes results, see the fuzz against main in
+docs/SESSION-2026-12-22-relay447-P8-34-P9-42-P10-146.md). A finite numpy or Decimal offset is written as a plain number (-459.67),
+never as numpy or Decimal write it (np.float32(-459.67), Decimal('-459.67')). A number of more than 30 digits is shortened (10**400
+is 'about 1e400'). The comment over the offset branch of _si_factor is split into short sentences, and only this module pins it.
+numpy is not needed: stand-ins carry the module and class names numpy gives its types, and real numpy values are checked too
+where numpy is installed."""
 import ast
 import inspect
 import pathlib
@@ -88,7 +89,7 @@ def numpy_numbers():
 def reads_si_factor_source(text):
     """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, a line calls getsource( and
     names _si_factor (P10-147), or its code calls getsource on _si_factor, also split across lines or through a name or an
-    attribute bound to it, or imported as another name (P10-148)."""
+    attribute bound to it, or imported as another name (P10-148), bound to it last before getsource reads it (P10-149)."""
     if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
         return True
     try:
@@ -97,13 +98,46 @@ def reads_si_factor_source(text):
         return False
     # Out of scope, as no test writes them: getattr(ids, '_si_factor'), an alias handed through a function, a container or
     # another module, and a getsource itself bound to another name. Each needs data flow, not a walk of one module's syntax.
-    names = {ast.unparse(target) for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
-             and node.value is not None and _names_si_factor(node.value)
-             for target in (node.targets if isinstance(node, ast.Assign) else [node.target])}
-    names |= {alias.asname for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names
-              if alias.name == '_si_factor' and alias.asname}
-    return any(isinstance(node, ast.Call) and node.args and _attribute_or_name(node.func) == 'getsource'
-               and (_names_si_factor(node.args[0]) or ast.unparse(node.args[0]) in names) for node in ast.walk(tree))
+    # Bindings are read in the order of the text, the whole module as one scope and every branch as taken (P10-149).
+    names = {alias.asname for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names
+             if alias.name == '_si_factor' and alias.asname}
+    return _AliasReader(names).reads(tree)
+
+
+class _AliasReader(ast.NodeVisitor):
+    """Walks a module in the order its text runs: a value before the names it is assigned to, so that `f = getsource(f)` reads
+    the f bound before it. A name or attribute is an alias of _si_factor from an assignment of _si_factor to it until another
+    assignment to it (P10-149: f = ids._si_factor; f = ids._offset_words; getsource(f) reads no source of _si_factor)."""
+
+    def __init__(self, names):
+        self.names, self.found = set(names), False
+
+    def reads(self, tree):
+        self.visit(tree)
+        return self.found
+
+    def visit_Call(self, node):
+        if node.args and _attribute_or_name(node.func) == 'getsource' and (
+                _names_si_factor(node.args[0]) or ast.unparse(node.args[0]) in self.names):
+            self.found = True
+        self.generic_visit(node)
+
+    def _bind(self, targets, value):
+        if value is None:  # an annotation alone binds nothing
+            return
+        self.visit(value)
+        for target in targets:
+            self.visit(target)
+            (self.names.add if _names_si_factor(value) else self.names.discard)(ast.unparse(target))
+
+    def visit_Assign(self, node):
+        self._bind(node.targets, node.value)
+
+    def visit_AnnAssign(self, node):
+        self._bind([node.target], node.value)
+
+    def visit_NamedExpr(self, node):
+        self._bind([node.target], node.value)
 
 
 def _attribute_or_name(node):

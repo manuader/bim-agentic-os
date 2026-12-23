@@ -146,7 +146,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         """The fuzz: every case of follow-ups 15 and every boundary case is worded exactly as the P10-148 code words it, under
         each of the eight roundings."""
         cases = followups15.fuzz_cases(seed=149, largest=6000) + boundary_cases()
-        self.assertGreater(len(cases), 9000)
+        self.assertGreater(len(cases), 14000)
         for rounding in ROUNDINGS:
             with self.subTest(rounding=rounding), localcontext() as context:
                 context.rounding = rounding
