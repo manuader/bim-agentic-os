@@ -1169,25 +1169,47 @@ function Get-TestExportFolders([string]$Exports) {
 # itself throws, since then there are no replies to read.
 # P9-44: a returning run removes only folders both named by the replies and new since it started (a named folder that
 # was there before is kept); new folders none of which is named, and a $Named that throws, are failed assertions.
+# P9-46: new folders the replies do not name are a failed assertion even when others are named (a partly named run).
+# The fallback (the body or $Named throws) removes only new folders whose stamp (<yyyyMMddTHHmmssfffZ>, any -N suffix
+# dropped) lies within this run's own window, from the start of the body (to the millisecond) to the finally; a new
+# folder stamped outside it is kept. Risk left: a concurrent writer that stamps a folder inside the window (another run
+# exporting at the same time) is still removed by the fallback. Named and new paths compare case-exact on Linux, where
+# paths differing only in case are different folders; Windows and the default macOS file system ignore case.
 # The body is dot-sourced here, so this function's own variables are prefixed 'cleaned' to stay out of its way.
+function Test-TestExportStampInWindow([string]$Folder, [DateTime]$From, [DateTime]$To) {
+    $stampText = [IO.Path]::GetFileName($Folder) -replace '-[0-9]+\z', ''
+    $stampAt = [DateTime]::MinValue
+    $stampStyles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    if (![DateTime]::TryParseExact($stampText, "yyyyMMdd'T'HHmmssfff'Z'", [Globalization.CultureInfo]::InvariantCulture, $stampStyles, [ref]$stampAt)) { return $false }
+    return $stampAt -ge $From -and $stampAt -le $To
+}
 function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body, [scriptblock]$Named) {
     $cleanedBefore = @(Get-TestExportFolders $Exports)
+    $cleanedStart = [DateTime]::UtcNow
+    $cleanedStart = $cleanedStart.AddTicks(-($cleanedStart.Ticks % [TimeSpan]::TicksPerMillisecond))
     $cleanedReturned = $false
     try {
         . $Body
         $cleanedReturned = $true
     } finally {
-        $cleanedNew = @(Get-TestExportFolders $Exports | Where-Object { $cleanedBefore -notcontains $_ })
-        $cleanedRemove = $cleanedNew
+        $cleanedEnd = [DateTime]::UtcNow
+        $cleanedNew = @(Get-TestExportFolders $Exports | Where-Object { if ($IsLinux) { $cleanedBefore -cnotcontains $_ } else { $cleanedBefore -notcontains $_ } })
+        $cleanedRemove = @($cleanedNew | Where-Object { Test-TestExportStampInWindow $_ $cleanedStart $cleanedEnd })
+        $cleanedOutside = @($cleanedNew | Where-Object { $cleanedRemove -notcontains $_ })
         if ($cleanedReturned) {
             try {
                 # Not $named: PowerShell variable names ignore case, so that would be the [scriptblock] parameter $Named.
                 $cleanedNamed = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
-                $cleanedRemove = @($cleanedNew | Where-Object { $cleanedNamed -contains $_ })
-                Assert ($cleanedNew.Count -eq 0 -or $cleanedRemove.Count -gt 0) "Invoke-TestExportsCleaned: $($cleanedNew.Count) new export folder(s) appeared in $Exports but the replies named none of them (named: $($cleanedNamed -join ' | ')); kept: $($cleanedNew -join ' | ')"
+                $cleanedHits = @()
+                $cleanedUnnamed = @()
+                foreach ($cleanedFolder in $cleanedNew) {
+                    $cleanedHit = if ($IsLinux) { $cleanedNamed -ccontains $cleanedFolder } else { $cleanedNamed -contains $cleanedFolder }
+                    if ($cleanedHit) { $cleanedHits += $cleanedFolder } else { $cleanedUnnamed += $cleanedFolder }
+                }
+                $cleanedRemove = $cleanedHits
+                Assert ($cleanedUnnamed.Count -eq 0) "Invoke-TestExportsCleaned: $($cleanedUnnamed.Count) of $($cleanedNew.Count) new export folder(s) in $Exports are not named by the replies and were kept: $($cleanedUnnamed -join ' | ') (named: $($cleanedNamed -join ' | '))"
             } catch {
-                $cleanedRemove = $cleanedNew
-                Assert $false "Invoke-TestExportsCleaned: the replies could not be read, removed the $($cleanedNew.Count) new folder(s) instead: $($_.Exception.Message)"
+                Assert $false "Invoke-TestExportsCleaned: the replies could not be read, removed the $($cleanedRemove.Count) new folder(s) stamped within the run's window instead (kept $($cleanedOutside.Count) outside it: $($cleanedOutside -join ' | ')): $($_.Exception.Message)"
             }
         }
         foreach ($cleanedFolder in $cleanedRemove) { Remove-Item -LiteralPath $cleanedFolder -Recurse -Force -ErrorAction SilentlyContinue }
