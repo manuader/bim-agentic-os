@@ -22,6 +22,8 @@ crossing stays whatever the move. This keeps that oracle as a helper:
 - `untangles(points)` (P8-34): fold-aware and exact, no random moves. True when some move of the vertices, however
   small, leaves the closed polygon with no crossing at all, every pair counted (it is weakly simple), False when every
   move leaves one: it settles the outlines running back along themselves that `fewest` leaves unsettled.
+  Its strip system follows the literature on weakly simple polygons (cited in its docstring); its agreement with
+  small moves is checked by tests, not proved; its solver is iterative (P8-36).
 """
 from fractions import Fraction
 import itertools
@@ -132,7 +134,9 @@ def _walk(points):
 
 def _satisfiable(clauses, variables, budget):
     """DPLL with unit propagation: whether some assignment of `variables` (1 to it) meets every clause (lists of
-    literals, -v for not v); ValueError past `budget` decisions."""
+    literals, -v for not v); ValueError past `budget` decisions. The search is iterative, its open decisions kept on a
+    list (P8-36): it recursed once per decision before, so an outline needing more decisions than the recursion limit
+    (about 1000) raised RecursionError."""
     watch = {}
     for c in clauses:
         for lit in c:
@@ -174,18 +178,33 @@ def _satisfiable(clauses, variables, budget):
             del value[trail.pop()]
 
     def solve():
-        open_ = next((v for v in range(1, variables + 1) if v not in value), None)
-        if open_ is None:
-            return True
-        decisions[0] += 1
-        if decisions[0] > budget:
-            raise ValueError('untangles: budget spent')
-        for lit in (open_, -open_):
-            mark = len(trail)
-            if assign(lit) and solve():
+        stack = []  # the open decisions: (variable, trail mark before it, whether its second value is set)
+        while True:
+            open_ = next((v for v in range(1, variables + 1) if v not in value), None)
+            if open_ is None:
                 return True
+            decisions[0] += 1
+            if decisions[0] > budget:
+                raise ValueError('untangles: budget spent')
+            mark = len(trail)
+            if assign(open_):
+                stack.append((open_, mark, False))
+                continue
             undo(mark)
-        return False
+            if assign(-open_):
+                stack.append((open_, mark, True))
+                continue
+            undo(mark)
+            while True:  # both values fail: back to the latest decision whose second value is not yet tried
+                if not stack:
+                    return False
+                var, mark, second = stack.pop()
+                undo(mark)
+                if not second:
+                    if assign(-var):
+                        stack.append((var, mark, True))
+                        break
+                    undo(mark)
 
     for c in clauses:
         if not c:
@@ -206,7 +225,16 @@ def untangles(points, budget=10 ** 5):
     has no crossing exactly when, round every vertex, no two of those joins interleave. Whether some order of the strands
     of every edge does it is decided exactly (each pair of strands of an edge left or right of each other, a boolean;
     the orders consistent and no two joins interleaving, clauses; DPLL), so nothing depends on random trials, unlike
-    `fewest`. `budget` bounds the decisions (ValueError past it)."""
+    `fewest`. `budget` bounds the decisions (ValueError past it).
+
+    Weakly simple polygons and the strip system read here (the walk drawn in a thin neighbourhood of a plane graph, a
+    disc round each vertex and a strip along each edge) come from the literature: Chang, Erickson and Xu, Detecting
+    weakly simple polygons (SODA 2015), and Akitaya, Aloupis, Erickson and Toth, Recognizing weakly simple polygons
+    (SoCG 2016; Discrete Comput. Geom. 2017), who decide it in polynomial time. This is not their algorithm: it is a
+    small exponential search (clauses and DPLL) for the test outlines, and that its strand orders agree with small moves
+    of the vertices (an order with no interleaving join exactly when some move leaves no crossing) is checked by tests,
+    not proved: it agrees with the blind `fewest` wherever that one settles an outline, on the 12000 outlines of the
+    P8-33 fuzz and the fresh fuzz of test_import_spline_join_followups10.py, and on outlines judged by hand."""
     walk = _walk(points)
     if walk is None:
         return False

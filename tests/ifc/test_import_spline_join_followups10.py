@@ -25,7 +25,7 @@ from crossing_oracle import count, fewest, untangles
 from spline_join_checks import refused
 from test_import_arched_openings import composite
 from test_import_spline_arches import spline
-from test_import_spline_join_followups7 import BENDS, TOUCHING as TWIN, TURNING
+from test_import_spline_join_followups7 import TOUCHING as TWIN, TURNING
 from test_import_spline_join_followups8 import CUBIC, OUTLINE, sampled
 from test_import_spline_join_followups9 import FORMS, TOUCHING, random_line
 from test_import_spline_trims import SplineTrims, expanded, homogeneous
