@@ -6,7 +6,7 @@ appears, so that a read before a binding inside the loop sees the alias that bin
 remaining alias forms: a tuple, list or starred assignment from a written tuple or list (slot by slot), a for target over a written
 tuple, list or set (also in a comprehension), a with target over contextlib.nullcontext(...), and getattr(ids, '_si_factor').
 What it still does not follow is named in the comment over the reader, and each such form is planted with its current result.
-Red in CI run 51375154667 (c18bf13: with-body, second-pass and alias-form plants not followed, comment and docs not yet naming them)."""
+Red in CI run 51375154667 (c18bf13: with-body, second-pass and alias-form plants not followed, comment and docs not yet naming them); green in run 51377233833 (f81174d, 10/10)."""
 import inspect
 import pathlib
 import unittest
