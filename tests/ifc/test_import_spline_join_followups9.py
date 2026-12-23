@@ -5,9 +5,11 @@
   an outline that holds a spline is now checked, straight pairs read as any other (touching, running along, folding
   and the allowance of a join that does not quite meet as before): the cubic outline is refused (`a straight segment
   crosses another segment`), R3 of P8-29 too (now found first at (6, 0), where its line comes back up through itself),
-  and straight segments that only touch or run along each other pass. Fuzzed: seeded random outlines on four splines,
-  every one refused at a straight pair is a crossing for the oracle counting all pairs (its exact proper crossings or
-  every move of 200 leaving one).
+  and straight segments that only touch or run along each other pass. Fuzzed: seeded random outlines on four splines;
+  that every one refused at a straight pair is a crossing for the oracle counting all pairs (its exact proper crossings
+  or every move of 200 leaving one) holds for its 400-outline fuzz (seed 33), not everywhere: 13 of the 12000 outlines
+  of the P8-34 fuzz refused at a straight pair are clear (pinned in test_import_spline_join_followups11.py), all
+  refused before P8-33 too (at a spline segment then), so conservative, not new.
 - The meetings of a stretch: each stretch is read once and its verdict given to every meeting found in it; each meeting
   is excused only within the allowance of a join whose ends did not quite meet, so one meeting inside it does not
   excuse the others (a run up onto the spline 5 mm from its start, along it to 30 mm and up through it, beside a

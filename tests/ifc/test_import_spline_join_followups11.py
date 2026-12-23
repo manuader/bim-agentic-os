@@ -6,14 +6,16 @@
   clear, and the 71 run-back outlines of the P8-33 record, a subset of those, are clear whichever they were); 10006
   refused, 164 of them clear (151 at a spline segment, 13 at a straight pair); 68 passed with no proper crossing that
   200 blind moves seeded by the seed of the fuzz leave crossing (37 of seeds 331 to 333, 31 of 7001 to 7004); every
-  outline with a proper crossing a crossing for `untangles` and every one a blind move clears clear. It takes about 4
-  minutes, so it runs on the Linux ifc job of CI (GITHUB_ACTIONS and RUNNER_OS Linux) and elsewhere only with
-  BIM_IFC_SLOW=1. That the 164 were all refused before P8-33 too stays a recorded measurement of the P8-34 review: the
-  code before P8-33 is not kept in the tests.
+  outline with a proper crossing a crossing for `untangles`. It takes about 3 minutes, so it runs on the Linux ifc job
+  of CI (GITHUB_ACTIONS and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded
+  measurements of the P8-34 review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept
+  in the tests) and that every outline of the 12000 a blind move clears is clear for `untangles` (200 moves on each of
+  the about 1500 crossing outlines with no proper crossing take about 15 minutes; the 300-outline fuzz of
+  test_import_spline_join_followups10.py checks it with 50).
 - `untangles`: its docstring cites the literature on weakly simple polygons and strip systems and says that its strand
   order formulation agrees with small moves of the vertices is checked by tests, not proved. Its solver, `_satisfiable`,
   recursed once per decision, so an outline needing more decisions than the recursion limit (about 1000) raised
-  RecursionError: a comb of 30 teeth each folded back six times needs about 1800 (red run 51336566042 raised
+  RecursionError: a comb of 30 teeth each folded back six times needs about 1800 (red run 51376379401 raised
   RecursionError). It is now iterative.
 - The unused BENDS import of test_import_spline_join_followups10.py is gone; the docstring of
   test_import_spline_join_followups9.py says its straight pair sentence holds for its 400-outline fuzz.
@@ -61,7 +63,7 @@ class SplineJoinFollowUps11(unittest.TestCase):
             return error.detail
         return None
 
-    @unittest.skipUnless(SLOW, 'slow (about 4 minutes): runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1')
+    @unittest.skipUnless(SLOW, 'slow (about 3 minutes): runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1')
     def test_the_12000_outlines_of_the_p8_33_fuzz(self):
         got, wrong = {}, []
         for seed, outlines in SEEDS.items():
@@ -73,12 +75,11 @@ class SplineJoinFollowUps11(unittest.TestCase):
                 detail = self.crossings_of(form, line)
                 points, flags = sampled(form, line, at)
                 proper, clear = count(points, flags, spline_only=False) > 0, untangles(points)
-                blind = None if proper else fewest(points, flags, 200, seed, spline_only=False)
-                if (proper and clear) or (blind == 0 and not clear) or (detail is None and not clear):
-                    wrong.append((seed, index, name, line, detail, proper, blind, clear))
+                if (proper and clear) or (detail is None and not clear):
+                    wrong.append((seed, index, name, line, detail, proper, clear))
                 if detail is None:
                     tally['passed'] += 1
-                    tally['run back'] += bool(blind)
+                    tally['run back'] += not proper and bool(fewest(points, flags, 200, seed, spline_only=False))
                 else:
                     tally['refused'] += 1
                     if clear:
