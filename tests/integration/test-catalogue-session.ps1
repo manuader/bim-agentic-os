@@ -1119,9 +1119,12 @@ try {
 # executor in a temporary folder, the copy writing one check as Faults.ContainsKey("RailingPathOff") (double quotes).
 # P9-44: the guard compares the sets, not the counts: in a second plant the pipe copy's scrape also finds a key the
 # executor never checks (RailingPlantedExtra), so both sets have the same count and only the missed name tells them apart.
-# P9-46: on Unix a .NET pipe is a socket at <temp>/CoreFxPipe_<name>, at most 108 characters; in CI the temp folder is
-# deep (101 characters with that prefix), so run 51213270773 went red on Linux for that limit, not for the guard. The
-# pipe name is now short ('p' and 5 digits) and the socket path length is part of the check, so a red names its reason.
+# P9-46: on Unix a .NET pipe is a socket at <temp>/CoreFxPipe_<name>; sun_path holds 108 bytes on Linux (104 on macOS)
+# including a terminating NUL, so the path is at most 107 characters (103 on macOS). In CI the temp folder is deep (101
+# characters with that prefix), so run 51213270773 went red on Linux for that limit, not for the guard. The pipe name is
+# now short ('p' and 3 digits, 105 characters in CI) and the socket path length is part of the check, so a red names its
+# reason: with the old count guard put back, run 51315082482 went red on Linux for the guard itself (ready True, socket
+# path within the limit).
 $p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
 foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; Extra = $true })) {
     $p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
@@ -1135,7 +1138,8 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
         $p942Pipe = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-pipe.ps1")
         $p942PipePlanted = if ($p942Case.Extra) { $p942Pipe.Replace($p944Anchor, $p944Anchor + '; $null = $knownRailingFaults.Add(''RailingPlantedExtra'')') } else { $p942Pipe }
         [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), $p942PipePlanted)
-        $p942PipeName = 'p' + (Get-Random -Minimum 10000 -Maximum 99999)
+        $p942PipeName = 'p' + (Get-Random -Minimum 100 -Maximum 999)
+        $p942SocketMax = if ($IsMacOS) { 103 } else { 107 }
         $p942Socket = if ($IsWindows) { '' } else { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'CoreFxPipe_' + $p942PipeName) }
         $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
         foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', $p942PipeName, '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
@@ -1149,7 +1153,7 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
         $p942Text = if ($p942Exited) { $p942Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
         $p942Squashed = $p942Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
         $p942PipeOk = if ($p942Case.Extra) { $p942PipePlanted -cne $p942Pipe } else { $true }
-        Assert ($p942Socket.Length -le 108 -and $p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready), P9-46: socket path $($p942Socket.Length) of at most 108 characters): $p942Text"
+        Assert ($p942Socket.Length -le $p942SocketMax -and $p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready), P9-46: socket path $($p942Socket.Length) of at most $p942SocketMax characters): $p942Text"
     } finally {
         if ($p942Server) { if (!$p942Server.HasExited) { $p942Server.Kill() }; $p942Server.Dispose() }
         if (Test-Path -LiteralPath $p942Dir) { Remove-Item -LiteralPath $p942Dir -Recurse -Force }
@@ -1221,7 +1225,7 @@ try {
     $null = New-Item -ItemType Directory -Force -Path $p940Kept
     # P9-46: the run's own folder is stamped now (as the exporter does); a folder another writer makes meanwhile with a
     # stamp outside the run's window ($p940Concurrent) is kept by the fallback.
-    $p940Concurrent = [IO.Path]::Combine($p940Exports, '20261222T120000000Z-3')
+    $p940Concurrent = [IO.Path]::Combine($p940Exports, '20000101T000000000Z-3')
     $p940State = @{ Made = $null; Thrown = $null; Named = 0 }
     try {
         Invoke-TestExportsCleaned $p940Exports {
@@ -1273,7 +1277,7 @@ try {
 # folders then; and when new folders appeared but the replies name none of them. Planted on temporary exports folders;
 # the failures these plants expect are taken back out of $failures once checked.
 # P9-46: the run's own folder is stamped now, and a concurrent folder stamped outside the run's window
-# (20261223T120000000Z-7) appears too and is never named: the fallback for unreadable replies keeps it; a partly named
+# (20000101T000000000Z-7) appears too and is never named: the fallback for unreadable replies keeps it; a partly named
 # run records the unnamed folders as one failed assertion; and the named/new comparison is case-exact on Linux (a reply
 # naming the exports folder in upper case names another folder there; Windows and the default macOS file system ignore
 # case, so there it names the run's own folder).
@@ -1281,13 +1285,13 @@ $p946CaseExact = [bool]$IsLinux
 foreach ($p944Case in @(
         @{ What = 'the replies cannot be read'; Named = { throw 'P9-44 planted replies' }; Removed = $true; Failure = '*replies could not be read*P9-44 planted replies*' },
         @{ What = 'new folders but none named'; Named = { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-elsewhere', '20261223T000000000Z') }; Removed = $false; Failure = '*2 of 2 new export folder*not named*' },
-        @{ What = 'P9-46: some new folders named and others not'; Named = { $p944State.Made }; Removed = $true; Failure = '*1 of 2 new export folder*not named*20261223T120000000Z-7*' },
-        @{ What = "P9-46: the replies name the run's folder with the exports folder in upper case ($(if ($p946CaseExact) { 'Linux: another folder' } else { 'not Linux: the same folder' }))"; Named = { [IO.Path]::Combine($p944Exports.ToUpperInvariant(), [IO.Path]::GetFileName($p944State.Made)) }; Removed = !$p946CaseExact; Failure = $(if ($p946CaseExact) { '*2 of 2 new export folder*not named*' } else { '*1 of 2 new export folder*not named*20261223T120000000Z-7*' }) })) {
+        @{ What = 'P9-46: some new folders named and others not'; Named = { $p944State.Made }; Removed = $true; Failure = '*1 of 2 new export folder*not named*20000101T000000000Z-7*' },
+        @{ What = "P9-46: the replies name the run's folder with the exports folder in upper case ($(if ($p946CaseExact) { 'Linux: another folder' } else { 'not Linux: the same folder' }))"; Named = { [IO.Path]::Combine($p944Exports.ToUpperInvariant(), [IO.Path]::GetFileName($p944State.Made)) }; Removed = !$p946CaseExact; Failure = $(if ($p946CaseExact) { '*2 of 2 new export folder*not named*' } else { '*1 of 2 new export folder*not named*20000101T000000000Z-7*' }) })) {
     $p944Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-exports-' + [guid]::NewGuid())
     $p944Mark = $failures.Count
     $p944Thrown = $null
     $p944State = @{ Made = $null }
-    $p944Concurrent = [IO.Path]::Combine($p944Exports, '20261223T120000000Z-7')
+    $p944Concurrent = [IO.Path]::Combine($p944Exports, '20000101T000000000Z-7')
     try {
         try {
             Invoke-TestExportsCleaned $p944Exports {
