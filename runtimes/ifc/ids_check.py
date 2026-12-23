@@ -861,29 +861,33 @@ def _plain_number(number):
     return f'about {mantissa}e{exponent}'
 
 
-_TO_NEAREST = (ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_HALF_DOWN)  # the roundings _leading_digits reads fast
+_TO_NEAREST = (ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_HALF_DOWN)  # the roundings near a half is hard for
+_NEAR_HALF = ('5' + '0' * 46, '4' + '9' * 46)  # digits 4 to 50 for which the 80 digits may round to the nearest otherwise
+_NEAR_BOUNDARY = ('0' * 47, '9' * 47)  # the same for the other roundings, which a three-digit boundary is hard for
 
 
 def _leading_digits(integer):
     """An integer of more than 30 digits as a Decimal that rounds to three digits exactly as the integer does and has the same
     exponent, without computing the integer's own digits (P10-147).
 
-    It is first read from its top 200 bits times a power of two, to 80 digits (P10-148): a few milliseconds even for 2**(10**7),
-    where the exact path below spends a second on 10**shift. Those 80 digits are off by far less than one in 10**50, so they
-    round as the integer does unless the digits after the third are within that of a half (5000… or 4999…), or the rounding is
-    not to the nearest; only then is the exact path taken: six to eight leading digits from a divmod by 10**shift, then a 1 if
-    any digit after them is not 0 (half to even, a tie only when the rest is all zeros)."""
+    It is first read from its top 200 bits times a power of two, to 80 digits (P10-148): a few milliseconds even for 2**(10**7).
+    Those 80 digits are off by far less than one in 10**50, so they round as the integer does under any rounding unless the
+    digits after the third are within that of a half (5000… or 4999…) under a rounding to the nearest, or of a three-digit
+    boundary (000… or 999…, as 10**k is) under another (P10-149; until then every integer took the exact path under those).
+    Only then is the exact path taken: six to eight leading digits, then a 1 if any digit after them is not 0. They come from a
+    divmod of the integer shifted right by `shift` bits by 5**shift, half the time of a divmod by 10**shift (P10-149): the
+    integer's low `shift` bits only add a fraction under 1 before the division by 2**shift, so they change the remainder alone."""
     magnitude = abs(integer)
     drop = max(magnitude.bit_length() - 200, 0)
-    if drop and getcontext().rounding in _TO_NEAREST:
+    if drop:
         with localcontext(Context(prec=80, Emax=MAX_EMAX, Emin=MIN_EMIN)):
             near = Decimal(magnitude >> drop) * Decimal(2) ** drop
         tail = ''.join(map(str, near.as_tuple().digits[3:50]))
-        if tail not in ('5' + '0' * 46, '4' + '9' * 46):
+        if tail not in (_NEAR_HALF if getcontext().rounding in _TO_NEAREST else _NEAR_BOUNDARY):
             return near.copy_negate() if integer < 0 else near
     shift = max(int(math.log10(magnitude)) - 6, 0)  # math.log10 reads an integer of any size; off by one at most
-    head, rest = divmod(magnitude, 10 ** shift)
-    sticky = '1' if rest else ''
+    head, rest = divmod(magnitude >> shift, 5 ** shift)
+    sticky = '1' if rest or magnitude & ((1 << shift) - 1) else ''
     return Decimal(f"{'-' if integer < 0 else ''}{head}{sticky}E{shift - len(sticky)}")
 
 
