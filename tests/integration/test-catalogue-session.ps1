@@ -1114,33 +1114,41 @@ try {
     foreach ($file in $p940Ready, $p940Log) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file -Force } }
 }
 # P9-42: the fake pipe scrapes the railing faults it knows from the executor's Faults.ContainsKey('Railing<Name>') calls
-# and counts the executor's Railing fault keys another way (any quoted Railing<Name> after Faults on a line); when the
-# scrape finds fewer it throws a named error before the pipe is ready. Planted on copies of the pipe and the executor in
-# a temporary folder, the copy writing one check as Faults.ContainsKey("RailingPathOff") (double quotes).
-$p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
-$p942Ready = [IO.Path]::Combine($p942Dir, 'ready.txt')
-$p942Server = $null
-try {
-    $null = New-Item -ItemType Directory -Force -Path $p942Dir
-    $p942Executor = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1")
-    $p942Planted = $p942Executor.Replace("Faults.ContainsKey('RailingPathOff')", 'Faults.ContainsKey("RailingPathOff")')
-    [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-executor.ps1'), $p942Planted)
-    Copy-Item -LiteralPath "$PSScriptRoot/fake-revit-command-pipe.ps1" -Destination ([IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'))
-    $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
-    foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', ('bim-p942-' + (Get-Random -Minimum 100000 -Maximum 999999)), '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
-    $p942Start.UseShellExecute = $false
-    $p942Start.RedirectStandardOutput = $true
-    $p942Start.RedirectStandardError = $true
-    $p942Server = [Diagnostics.Process]::Start($p942Start)
-    $null = $p942Server.StandardOutput.ReadToEndAsync()
-    $p942Err = $p942Server.StandardError.ReadToEndAsync()
-    $p942Exited = $p942Server.WaitForExit(60000)
-    $p942Text = if ($p942Exited) { $p942Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
-    $p942Squashed = $p942Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
-    Assert ($p942Planted -cne $p942Executor -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "P9-42: a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`")) stops the fake pipe before it is ready with a named error: $p942Text"
-} finally {
-    if ($p942Server) { if (!$p942Server.HasExited) { $p942Server.Kill() }; $p942Server.Dispose() }
-    if (Test-Path -LiteralPath $p942Dir) { Remove-Item -LiteralPath $p942Dir -Recurse -Force }
+# and collects the executor's Railing fault keys another way (any quoted Railing<Name> after Faults on a line); when the
+# scrape misses one of those, it throws a named error before the pipe is ready. Planted on copies of the pipe and the
+# executor in a temporary folder, the copy writing one check as Faults.ContainsKey("RailingPathOff") (double quotes).
+# P9-44: the guard compares the sets, not the counts: in a second plant the pipe copy's scrape also finds a key the
+# executor never checks (RailingPlantedExtra), so both sets have the same count and only the missed name tells them apart.
+$p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
+foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; Extra = $true })) {
+    $p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
+    $p942Ready = [IO.Path]::Combine($p942Dir, 'ready.txt')
+    $p942Server = $null
+    try {
+        $null = New-Item -ItemType Directory -Force -Path $p942Dir
+        $p942Executor = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1")
+        $p942Planted = $p942Executor.Replace("Faults.ContainsKey('RailingPathOff')", 'Faults.ContainsKey("RailingPathOff")')
+        [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-executor.ps1'), $p942Planted)
+        $p942Pipe = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-pipe.ps1")
+        $p942PipePlanted = if ($p942Case.Extra) { $p942Pipe.Replace($p944Anchor, $p944Anchor + '; $null = $knownRailingFaults.Add(''RailingPlantedExtra'')') } else { $p942Pipe }
+        [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), $p942PipePlanted)
+        $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
+        foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', ('bim-p942-' + (Get-Random -Minimum 100000 -Maximum 999999)), '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
+        $p942Start.UseShellExecute = $false
+        $p942Start.RedirectStandardOutput = $true
+        $p942Start.RedirectStandardError = $true
+        $p942Server = [Diagnostics.Process]::Start($p942Start)
+        $null = $p942Server.StandardOutput.ReadToEndAsync()
+        $p942Err = $p942Server.StandardError.ReadToEndAsync()
+        $p942Exited = $p942Server.WaitForExit(60000)
+        $p942Text = if ($p942Exited) { $p942Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
+        $p942Squashed = $p942Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
+        $p942PipeOk = if ($p942Case.Extra) { $p942PipePlanted -cne $p942Pipe } else { $true }
+        Assert ($p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready)): $p942Text"
+    } finally {
+        if ($p942Server) { if (!$p942Server.HasExited) { $p942Server.Kill() }; $p942Server.Dispose() }
+        if (Test-Path -LiteralPath $p942Dir) { Remove-Item -LiteralPath $p942Dir -Recurse -Force }
+    }
 }
 # P9-40: the faulted real-CLI run removes the export folders (<exports>/<utc stamp>) that appeared while it ran in a
 # finally, so a throw anywhere in it (the sequence, the console helpers, an assertion) leaks no .bim/exports folder;
@@ -1191,7 +1199,8 @@ try {
 # P9-42: when the faulted run returns, only the export folders its replies name are removed (and of those only the
 # timestamped folders directly in the exports folder); the new-folder difference is used only when the body throws.
 # Planted: a folder another writer makes in the exports folder while a returning run runs is kept, and so is a named
-# folder outside the exports folder; the folder the run made and named is removed.
+# folder outside the exports folder; the folder the run made and named is removed. P9-44: a named folder that was there
+# before the run started (the replies name $p942Kept too) is kept: only folders both named and new are removed.
 function Get-TestReplyExportFolders($Result) {
     return @(Get-CatalogueMember $Result 'steps' | ForEach-Object { $_ } | ForEach-Object { [string](Get-CataloguePath (Get-CatalogueMember $_ 'response') 'readback.export.directory') } | Where-Object { $_ })
 }
@@ -1210,11 +1219,34 @@ try {
                 $null = New-Item -ItemType Directory -Force -Path $p942Folder
                 [IO.File]::WriteAllText([IO.Path]::Combine($p942Folder, 'export.pdf'), 'p942')
             }
-        } { $p942State.Named++; $p942Own; $p942Outside; ''; $null }
+        } { $p942State.Named++; $p942Own; $p942Kept; $p942Outside; ''; $null }
     } catch { $p942State.Thrown = $_.Exception.Message }
     $p942Exists = @(foreach ($p942Folder in $p942Own, $p942Other, $p942Kept, $p942Outside) { [IO.Path]::GetFileName($p942Folder) + '=' + (Test-Path -LiteralPath $p942Folder -PathType Container) }) -join ', '
-    Assert ($null -eq $p942State.Thrown -and $p942State.Named -eq 1 -and !(Test-Path -LiteralPath $p942Own) -and (Test-Path -LiteralPath $p942Other -PathType Container) -and (Test-Path -LiteralPath $p942Kept -PathType Container) -and (Test-Path -LiteralPath $p942Outside -PathType Container)) "P9-42: a returning run removes only the export folder its replies name in the exports folder (another writer's new folder and a named folder outside are kept): thrown '$($p942State.Thrown)', replies asked $($p942State.Named), $p942Exists"
+    Assert ($null -eq $p942State.Thrown -and $p942State.Named -eq 1 -and !(Test-Path -LiteralPath $p942Own) -and (Test-Path -LiteralPath $p942Other -PathType Container) -and (Test-Path -LiteralPath $p942Kept -PathType Container) -and (Test-Path -LiteralPath $p942Outside -PathType Container)) "P9-42: a returning run removes only the export folder its replies name in the exports folder (another writer's new folder, a named folder outside and, P9-44, a named folder there before the run are kept): thrown '$($p942State.Thrown)', replies asked $($p942State.Named), $p942Exists"
 } finally { foreach ($p942Folder in $p942Exports, $p942OutsideParent) { if (Test-Path -LiteralPath $p942Folder) { Remove-Item -LiteralPath $p942Folder -Recurse -Force } } }
+# P9-44: a returning run records a failed assertion (not only a warning) when $Named throws, and still removes the new
+# folders then; and when new folders appeared but the replies name none of them. Planted on temporary exports folders;
+# the failures these plants expect are taken back out of $failures once checked.
+foreach ($p944Case in @(
+        @{ What = 'the replies cannot be read'; Named = { throw 'P9-44 planted replies' }; Removed = $true; Failure = '*replies could not be read*P9-44 planted replies*' },
+        @{ What = 'new folders but none named'; Named = { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-elsewhere', '20261223T000000000Z') }; Removed = $false; Failure = '*new export folder*none*named*' })) {
+    $p944Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p944-exports-' + [guid]::NewGuid())
+    $p944Mark = $failures.Count
+    $p944Thrown = $null
+    try {
+        $p944Made = [IO.Path]::Combine($p944Exports, '20261223T120000000Z')
+        try {
+            Invoke-TestExportsCleaned $p944Exports {
+                $null = New-Item -ItemType Directory -Force -Path $p944Made
+                [IO.File]::WriteAllText([IO.Path]::Combine($p944Made, 'export.pdf'), 'p944')
+            } $p944Case.Named
+        } catch { $p944Thrown = $_.Exception.Message }
+        $p944Added = @($failures | Select-Object -Skip $p944Mark)
+        if ($failures.Count -gt $p944Mark) { $failures.RemoveRange($p944Mark, $failures.Count - $p944Mark) }
+        $p944Gone = !(Test-Path -LiteralPath $p944Made)
+        Assert ($null -eq $p944Thrown -and $p944Added.Count -eq 1 -and [string]$p944Added[0] -like $p944Case.Failure -and $p944Gone -eq $p944Case.Removed) "P9-44: when $($p944Case.What), a returning run records one failed assertion like '$($p944Case.Failure)' and $(if ($p944Case.Removed) { 'removes' } else { 'keeps' }) the new folder: thrown '$p944Thrown', recorded $($p944Added.Count) '$($p944Added -join ' | ')', removed $p944Gone"
+    } finally { if (Test-Path -LiteralPath $p944Exports) { Remove-Item -LiteralPath $p944Exports -Recurse -Force } }
+}
 # A hosted railing whose base offset Revit keeps read-only: the hosted step sends none, so nothing has to be written.
 $p920ReadOnly = (Invoke-FakeSequence @{ RailingOffsetReadOnly = $true } -All).Result
 Assert ($p920ReadOnly.all_passed -and $p920ReadOnly.overall.failed -eq 0 -and $null -eq (Get-RequestValue $full 'h-hosted' 'args.base_offset_mm')) "P9-20: a read-only base offset on a hosted railing fails nothing: $(Get-FailedSteps $p920ReadOnly)"
