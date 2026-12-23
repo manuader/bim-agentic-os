@@ -63,7 +63,8 @@ BRANCH_ONLY = {
     # After the branch, a binding that always runs still ends the alias, and a branch that binds _si_factor still makes one.
     'if_then_rebound': (body(f'f = {SI}', 'if False:', f'    f = {OTHER}', f'f = {OTHER}', f'{GET}(f)'), False),
     'try_finally': (body(f'f = {SI}', 'try:', '    pass', 'finally:', f'    f = {OTHER}', f'{GET}(f)'), False),
-    'with': (body(f'f = {SI}', 'with self:', f'    f = {OTHER}', f'{GET}(f)'), False),
+    # A with body may stop before its binding (contextlib.suppress), so since P10-151 it keeps the alias (follow-ups 18).
+    'with': (body(f'f = {SI}', 'with self:', f'    f = {OTHER}', f'{GET}(f)'), True),
     'bound_in_branch': (body(f'f = {OTHER}', 'if self:', f'    f = {SI}', f'{GET}(f)'), True),
     'never_bound': (body(f'f = {OTHER}', 'if self:', f'    f = {OTHER}', f'{GET}(f)'), False),
 }
@@ -100,7 +101,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         reader = followups13.reads_si_factor_source
         lines = inspect.getsource(reader).splitlines()
         comment = ' '.join(line.strip()[2:] for line in lines if line.strip().startswith('# '))
-        for words in ('getattr(ids, ', 'a nested function', 'tuple'):
+        for words in ('a nested function', 'a container'):  # getattr and tuples are followed since P10-151 (follow-ups 18)
             with self.subTest(words=words):
                 self.assertIn(words, comment)
         self.assertIn('branch', comment)
