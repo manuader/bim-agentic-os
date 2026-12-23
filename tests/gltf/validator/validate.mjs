@@ -73,7 +73,7 @@ let notices = 0;
 // skip or the end of the run), so it covers only the notices this harness prints, not those of other steps or tools.
 const annotate = (level, title, message) => {
   console.log(`::${level} title=${title}::${escape(message)}`);
-  if (level === 'notice' && ++notices === MaxNotices) fail('gltf-validator', `the step emitted more than ${MaxNotices} notices (notice ${notices}: ${title}); fold them so GitHub's per-step annotation limit cannot hide a failure`);
+  if (level === 'notice' && ++notices === MaxNotices + 1) fail('gltf-validator', `the step emitted more than ${MaxNotices} notices (notice ${notices}: ${title}); fold them so GitHub's per-step annotation limit cannot hide a failure`);
 };
 let failures = 0;
 const fail = (title, message) => { failures++; annotate('error', title, message); };
