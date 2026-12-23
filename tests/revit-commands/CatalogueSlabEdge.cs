@@ -707,7 +707,9 @@ static class CatalogueSlabEdgeChecks
         }
         // P9-47: a comparison after an earlier <, or a conditional ?, before a qualified call. The > closes no type
         // arguments: between it and the < stands a ) whose ( is not there, or a ( after a name (a call, never a tuple),
-        // and the name before the ? stands where no type can (after =). So the type rule rejects each.
+        // and the name before the ? stands where no type can (after =). So the type rule rejects each. Red run
+        // 51374979030: all three were taken as declarations, delegate*<int, int> was refused, and HandWrap took a
+        // + list item for paragraph text.
         foreach (var statement in new[] { "if (a < b) return c > x.Twice(int x) => 1;", "Use(a < b, Foo(c) > x.Twice(int x) => 1);", "var y = c ? a.Twice(int x) => 1 : 0;" })
         {
             var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
