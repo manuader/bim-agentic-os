@@ -22,7 +22,10 @@
 // moved, or with truncated removed or set, must each be flagged, and mutants of the real countProblems source
 // (wrong-index, numErrors-only, total-only, dropped-truncated, truncated-only-when-true) must each be caught (the
 // synthetic count proof, a required check that also runs on a local skip); a real report with one message removed must
-// be flagged by it. The skip guard is proven: a failure planted before a local skip (a self-test child) must exit 1.
+// be flagged by it. The mutants are text edits of the live countProblems source; after a refactor an edit that no longer
+// matches fails as did-not-apply (never silently untested). The skip guard is proven: a failure planted before a local
+// skip (a self-test child) must exit 1; a failed self-test ends the run by itself (exit 1 before skipOrFail), shown on a
+// scratch copy with the guard line removed from skipOrFail. The step emits at most 9 notices (GitHub's per-step limit is 10).
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
@@ -59,7 +62,11 @@ for (let i = 2; i < process.argv.length; i++) {
 }
 
 const escape = (s) => String(s).replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
-const annotate = (level, title, message) => console.log(`::${level} title=${title}::${escape(message)}`);
+// GitHub shows at most 10 annotations of a kind per step, so the harness emits at most MaxNotices notices (one per kind
+// of result) and a run that emits more fails: a failure is never hidden behind proof notices.
+const MaxNotices = 9;
+let notices = 0;
+const annotate = (level, title, message) => { if (level === 'notice') notices++; console.log(`::${level} title=${title}::${escape(message)}`); };
 let failures = 0;
 const fail = (title, message) => { failures++; annotate('error', title, message); };
 const pass = (message) => console.log('PASS ' + message);
@@ -156,8 +163,9 @@ else if (!SelfTest) {
   const last = (r) => String(r.stdout).trim().split('\n').pop()?.replace(/^::/, '') ?? '';
   const clean = child('clean');
   const planted = child('plant-failure');
-  const skipped = (r) => String(r.stdout).includes('SKIP gltf-validator: no glTF-Validator directory given');
-  const guarded = (r) => String(r.stdout).includes('gltf-validator: FAIL (1 failures before the skip)');
+  // Matched at the start of a line: a failure annotation quoting a child's last line does not count as that line.
+  const skipped = (r) => /^SKIP gltf-validator: no glTF-Validator directory given/m.test(String(r.stdout));
+  const guarded = (r) => /^gltf-validator: FAIL \(\d+ failures before the skip\)/m.test(String(r.stdout));
   const lines = [`clean child: exit ${clean.status}, ${skipped(clean) ? 'SKIP printed' : 'no SKIP'}`,
     `child with a planted failure: exit ${planted.status}, ${guarded(planted) ? 'guard line printed' : 'no guard line'}, ${skipped(planted) ? 'SKIP printed' : 'no SKIP'}`];
   let ok = true;
@@ -184,7 +192,9 @@ else if (!SelfTest) {
       else pass('skip guard: ' + line);
     }
   }
-  if (ok) annotate('notice', 'gltf-validator-skip-guard', lines.join('\n'));
+  // A failed self-test ends the run here, by itself: it does not wait for skipOrFail, whose guard it tests.
+  if (!ok) { console.log(`gltf-validator: FAIL (${failures} failures; the skip-guard self-test failed, so the run stops before any skip)`); process.exit(1); }
+  annotate('notice', 'gltf-validator-skip-guard', lines.join('\n'));
 }
 
 function skipOrFail(reason) {
@@ -519,5 +529,6 @@ Severity.forEach((label, s) => {
 });
 annotate('notice', 'gltf-validator-count-proof', proofLines.join('\n'));
 
-console.log(`gltf-validator: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failures), outputs in ${out}`);
+if (notices > MaxNotices) fail('gltf-validator', `the step emitted ${notices} notices, more than ${MaxNotices}; fold them so GitHub's per-step annotation limit cannot hide a failure`);
+console.log(`gltf-validator: ${failures === 0 ? 'PASS' : 'FAIL'} (${failures} failures, ${notices} notices), outputs in ${out}`);
 process.exit(failures === 0 ? 0 : 1);
