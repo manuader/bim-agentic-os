@@ -686,7 +686,9 @@ static class CatalogueSlabEdgeChecks
             // P9-47: a function pointer return type, tuples inside type arguments, and nullable names after a modifier
             // or a dotted type name stay declarations.
             "delegate*<int, int> IFoo.Twice(int x)", "delegate* managed<int, int> IFoo.Twice(int x)", "List<(int A, int B)> IFoo.Twice(int x)", "int IFoo<(int, (int, int))>.Twice(int x)",
-            "public static int? IFoo.Twice(int x)", "System.Int32? IFoo.Twice(int x)", "int ? IFoo.Twice(int x)" })
+            "public static int? IFoo.Twice(int x)", "System.Int32? IFoo.Twice(int x)", "int ? IFoo.Twice(int x)",
+            // P9-47 review: a nullable type after the new or ref modifier, or whose qualifier has type arguments.
+            "new int? IFoo.Twice(int x)", "public ref int? IFoo.Twice(int x)", "Outer<int>.Inner? IFoo.Twice(int x)" })
         {
             var planted = "    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n";
             var twiceAt = planted.IndexOf(qualified, StringComparison.Ordinal) + qualified.IndexOf("Twice(int x)", StringComparison.Ordinal);
@@ -716,6 +718,17 @@ static class CatalogueSlabEdgeChecks
             var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
             Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-47)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-47 review: a nullable return type after a modifier (new and ref too, though they are statement words) or with
+        // a qualifier's type arguments stays a declaration, whatever ends the member before it.
+        foreach (var type in new[] { "public new string?", "public new int?", "new int?", "public ref int?", "public ref readonly int?", "public static unsafe int?", "protected internal override int?",
+            "Outer<int>.Inner?", "public Outer<List<int>, int>.Inner?" })
+        foreach (var lead in new[] { "    static void Caller() { var y = Twice(int x); }\n    ", "    int a;\n    ", "" })
+        {
+            var planted = lead + type + " Twice(int x) {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
+            var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
+            Check(why is null, "planted: Rejection takes the nullable return type '" + type + "' after '" + lead.Trim() + "' as a declaration (P9-47 review)", "rejected by " + (why ?? "nothing"));
         }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
