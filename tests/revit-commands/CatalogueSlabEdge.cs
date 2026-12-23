@@ -25,6 +25,10 @@ static class CatalogueSlabEdgeChecks
     // P9-43: the one phrase saying so, required in the comment directly above FakeNonFloorNote and in the comment
     // directly above the fake's non-floor reply.
     const string FakeOnlyPhrase = "exists only in the fake (the add-in refuses a non-floor edge)";
+    // P9-45: the IsDeclaration comment's two phrases on what stands before a dotted name: inside the walk only a
+    // type-closing > may stand where a name part should; before the whole name a type-closing >, ], ? or ) is a type.
+    const string WalkPhrase = "a non-word character other than a type-closing > where a name part should stand before a dot makes it a call";
+    const string TypePhrase = "before the whole dotted name a type-closing >, ], ? or ) is a type";
 
     static Action<bool, string, string> check = (_, _, _) => { };
     static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
@@ -650,12 +654,18 @@ static class CatalogueSlabEdgeChecks
             "the playbook's slab edge paragraph says an edge of a hole or separate outline is not on the outer boundary in a clean sentence (P9-39)", paragraph.Length + " chars");
         // P9-39: Method() takes the declaration, never a call of the same text before it.
         const string TwiceDeclared = "    static int Twice(int x)\n    {\n        return x * 2;\n    }\n";
-        foreach (var call in new[] { "var y = Twice(int x);", "return Twice(int x);", "Func<int> f = () => Twice(int x);", "Use(Twice(int x));", "y = a.Twice(int x);", "OnceTwice(int x) { }" })
+        // P9-45: each unqualified call is labelled with the rule that rejects it, and Rejection names that rule.
+        foreach (var (call, rule) in new[] { ("var y = Twice(int x);", NoBody), ("return Twice(int x);", NoBody), ("Func<int> f = () => Twice(int x);", NoBody), ("Use(Twice(int x));", NoBody),
+            ("y = a.Twice(int x);", NoBody), ("OnceTwice(int x) { }", RunsInto) })
         {
             var planted = "    static void Caller()\n    {\n        " + call + "\n    }\n" + TwiceDeclared;
-            Check(Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }", "planted: Method() skips '" + call + "' before the declaration (P9-39)", Method(planted, "Twice(int x)"));
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == rule && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }", "planted: Method() skips '" + call + "' before the declaration, rejected by " + rule + " (P9-39, P9-45)",
+                "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        Check(Method("    static void Caller() { var y = Twice(int x); }\n", "Twice(int x)") == "", "planted: Method() finds nothing when only a call has the signature's text (P9-39)");
+        const string OnlyCall = "    static void Caller() { var y = Twice(int x); }\n";
+        Check(Method(OnlyCall, "Twice(int x)") == "" && Rejection(OnlyCall, OnlyCall.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length) == NoBody,
+            "planted: Method() finds nothing when only a call has the signature's text, rejected by " + NoBody + " (P9-39, P9-45)");
         foreach (var type in new[] { "List<int>", "int[]", "int?", "(int A, int B)", "public override string" })
             Check(Method("    " + type + " Twice(int x) => default;\n", "Twice(int x)") == "Twice(int x) => default;", "planted: Method() takes a declaration whose return type ends '" + type + "' (P9-39)");
         Check(!BoundBeforeEnds("    static void Caller() { Use(FloorSketch(Floor floor), curve.IsBound, curve.GetEndPoint(0)); }\n" + Sketch(Read) + Next),
@@ -669,21 +679,25 @@ static class CatalogueSlabEdgeChecks
         Check(CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");") == "var v = @\"\"; var w = Brace(\"\");", "planted: a verbatim string of one escaped quote is no raw string (P9-39)", CodeOnly("var v = @\"\"\"\"; var w = Brace(\"{\");"));
         // P9-41: an explicit interface implementation is a declaration; a where clause may follow a newline or a tab.
         // P9-43: so is an explicit implementation of a generic interface, its type arguments (nested ones counted) walked.
-        foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)", "int IFoo<T>.Twice(int x)", "int IFoo<T> . Twice(int x)", "int Outer.IFoo<List<T>, int[]>.Twice(int x)", "List<T> Outer<A>.IFoo<T>.Twice(int x)" })
+        foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)", "int IFoo<T>.Twice(int x)", "int IFoo<T> . Twice(int x)", "int Outer.IFoo<List<T>, int[]>.Twice(int x)", "List<T> Outer<A>.IFoo<T>.Twice(int x)",
+            "int[] IFoo.Twice(int x)", "int? IFoo.Twice(int x)", "(int A, int B) IFoo.Twice(int x)", "List<List<int>> IFoo.Twice(int x)" })
         {
             var planted = "    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n";
             var twiceAt = planted.IndexOf(qualified, StringComparison.Ordinal) + qualified.IndexOf("Twice(int x)", StringComparison.Ordinal);
             Check(Rejection(planted, twiceAt, "Twice(int x)".Length) is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
-                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41, P9-43)", "rejected by " + (Rejection(planted, twiceAt, "Twice(int x)".Length) ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+                "planted: Method() takes the explicit interface implementation '" + qualified + "' (P9-41, P9-43, P9-45)", "rejected by " + (Rejection(planted, twiceAt, "Twice(int x)".Length) ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         // P9-43: each qualified call is labelled with the rule that rejects it, and Rejection names that rule.
         foreach (var (call, rule) in new[] { ("x switch { a.Twice(int x) => 1 }", NoType), ("Use(a).Twice(int x) => 1", DottedWalk), ("y = IFoo.Twice(int x) => 1", NoType), ("a[0].Twice(int x) => 1", DottedWalk),
-            ("x?.Twice(int x) => 1", DottedWalk), ("Use<T>(a).Twice(int x) => 1", DottedWalk), ("y = IFoo<T>.Twice(int x) => 1", NoType), ("b >.Twice(int x) => 1", DottedWalk) })
+            ("x?.Twice(int x) => 1", DottedWalk), ("Use<T>(a).Twice(int x) => 1", DottedWalk), ("y = IFoo<T>.Twice(int x) => 1", NoType), ("b >.Twice(int x) => 1", DottedWalk),
+            // P9-45: a shift or a comparison before a qualified call: the walk passes the name y or x, and the > before it
+            // closes no type arguments, so the type rule rejects it.
+            ("x >> y.Twice(int x) => 1", NoType), ("Foo(a) > x.Twice(int x) => 1", NoType), ("Foo<T>(a) > x.Twice(int x) => 1", NoType) })
         {
             var planted = "    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared;
             var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
             Check(why == rule && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
-                "planted: Method() skips the qualified call '" + call + "', rejected by " + rule + " (P9-41, P9-43)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+                "planted: Method() skips the qualified call '" + call + "', rejected by " + rule + " (P9-41, P9-43, P9-45)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
@@ -702,10 +716,12 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() skips the switch-expression arm '" + arm.Replace("\n", " ") + "', rejected by " + NoType + " alone (P9-41, P9-43)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         var self = root is null ? "" : File.ReadAllText(Path.Combine(root, "tests", "revit-commands", "CatalogueSlabEdge.cs"));
-        // P9-43: the IsDeclaration doc comment states the dotted-name walk's rule.
+        // P9-43, P9-45: the IsDeclaration doc comment states the dotted-name walk's rule honestly: a type's closing >, ],
+        // ? or ) before the dotted name is a type, so not every non-word character there makes it a call.
         var declarationDoc = CommentAbove(self, "//", "static bool IsDeclaration(");
-        Check(declarationDoc.Contains("any non-word character before the dotted name makes it a call", StringComparison.Ordinal),
-            "the IsDeclaration doc comment says any non-word character before the dotted name makes it a call (P9-43)", declarationDoc.Length > 160 ? declarationDoc[..160] : declarationDoc);
+        Check(declarationDoc.Contains(WalkPhrase, StringComparison.Ordinal) && declarationDoc.Contains(TypePhrase, StringComparison.Ordinal)
+            && !declarationDoc.Contains("any non-word character before the dotted name", StringComparison.Ordinal),
+            "the IsDeclaration doc comment says " + WalkPhrase + ", and " + TypePhrase + " (P9-45)", declarationDoc);
         // P9-41, P9-43: the fake's non-floor note exists only in the fake; the comment directly above the fake's non-floor
         // reply and the comment directly above FakeNonFloorNote each say so in the words of FakeOnlyPhrase.
         var fakeAbove = CommentAbove(block, "#", "$read.Add(", "'" + FakeNonFloorNote + "'");
@@ -727,8 +743,15 @@ static class CatalogueSlabEdgeChecks
         // playbook states no width of its own and .editorconfig sets none for Markdown, but its paragraphs are
         // hand-wrapped at 120 columns (most of its full lines are 111 to 120 characters long), the width the
         // repository's other wrap checks hold comments to (tests/mirror-journal/MirrorDriftLoopChecks.cs). Some
-        // older playbook lines run past it, so only this paragraph is held to it.
+        // older playbook lines run past it, so only this paragraph is held to it. P9-45: the hand wrap is checked
+        // below: most full lines of the whole playbook (a line its paragraph continues past) are 111 to 120 long.
         const int PlaybookWidth = 120;
+        var (full, within) = HandWrap(playbook, PlaybookWidth);
+        Check(full >= 20 && within * 2 > full, "most full lines of the playbook are " + (PlaybookWidth - 9) + " to " + PlaybookWidth + " characters long, so " + PlaybookWidth + " is its hand-wrapped width (P9-45)", within + " of " + full + " full lines");
+        string Lines(int width, string newline) => string.Join(newline, new[] { "- **Planted** paragraph" }.Concat(Enumerable.Range(0, 30).Select(i => new string((char)('a' + i % 26), width))).Append("- **Next**"));
+        Check(HandWrap(Lines(120, "\n"), PlaybookWidth) is { Full: 30, Within: 29 }, "planted: a playbook wrapped at 120 has its full lines of text 111 to 120 long, its short heading line aside (P9-45)", HandWrap(Lines(120, "\n"), PlaybookWidth).ToString());
+        Check(HandWrap(Lines(120, "\r\n"), PlaybookWidth) is { Full: 30, Within: 29 }, "planted: with Windows line endings the \\r is no character of a line (P9-45)", HandWrap(Lines(120, "\r\n"), PlaybookWidth).ToString());
+        Check(HandWrap(Lines(80, "\n"), PlaybookWidth) is { Full: 30, Within: 0 }, "planted: a playbook wrapped at 80 has no full line 111 to 120 long (P9-45)", HandWrap(Lines(80, "\n"), PlaybookWidth).ToString());
         // A Windows checkout ends each line with \r\n: the \r is no character of the line.
         var lines = paragraph.Replace("\r", "", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
         var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > PlaybookWidth || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= PlaybookWidth)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
@@ -883,6 +906,17 @@ static class CatalogueSlabEdgeChecks
         for (var i = anchor - 1; anchor > 0 && i >= 0 && lines[i].TrimStart().StartsWith(marker, StringComparison.Ordinal); i--)
             comment.Insert(0, lines[i].TrimStart()[marker.Length..].Trim());
         return string.Join(" ", comment);
+    }
+
+    // P9-45: a Markdown text's hand wrap: its full lines (a non-blank line followed by a non-blank line that continues
+    // its paragraph, not a list item, heading, table row, quote or fence) and how many are width - 9 to width long.
+    // Line-ending agnostic (a Windows checkout's \r is dropped).
+    static (int Full, int Within) HandWrap(string text, int width)
+    {
+        var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
+        var starts = new System.Text.RegularExpressions.Regex(@"^\s*([-*#|>]|\d+\.|```)");
+        var full = Enumerable.Range(0, lines.Length - 1).Where(i => lines[i].Trim().Length > 0 && lines[i + 1].Trim().Length > 0 && !starts.IsMatch(lines[i + 1])).Select(i => lines[i].Length).ToArray();
+        return (full.Length, full.Count(length => length > width - 10 && length <= width));
     }
 
     // FloorSketch, in code alone, reads Curve.IsBound before any GetEndPoint (P9-31, P9-34).
