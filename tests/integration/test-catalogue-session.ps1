@@ -1125,6 +1125,11 @@ try {
 # now short ('p' and 3 digits, 105 characters in CI) and the socket path length is part of the check, so a red names its
 # reason: with the old count guard put back, run 51315082482 went red on Linux for the guard itself (ready True, socket
 # path within the limit).
+# P9-48: a random 3-digit name could meet a stale CoreFxPipe_ socket left by an earlier run killed before it closed its
+# pipe. The name is now 'p' and this process id in base 36 (at most 5 characters for Linux pids up to 4194304, so at
+# most 107 characters in CI), and any entry already at that socket path is removed before the pipe starts: only a
+# process with this id could own it, and that is this one, which has not opened it yet. Planted: a stale file there is
+# removed.
 $p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
 foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; Extra = $true })) {
     $p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
@@ -1138,20 +1143,21 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
         $p942Pipe = [IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-pipe.ps1")
         $p942PipePlanted = if ($p942Case.Extra) { $p942Pipe.Replace($p944Anchor, $p944Anchor + '; $null = $knownRailingFaults.Add(''RailingPlantedExtra'')') } else { $p942Pipe }
         [IO.File]::WriteAllText([IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), $p942PipePlanted)
-        $p942PipeName = 'p' + (Get-Random -Minimum 100 -Maximum 999)
-        $p942SocketMax = if ($IsMacOS) { 103 } else { 107 }
-        $p942Socket = if ($IsWindows) { '' } else { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'CoreFxPipe_' + $p942PipeName) }
         $p948PidLeft = [long]$PID
         $p948PidText = ''
         do {
             $p948PidText = [string]('0123456789abcdefghijklmnopqrstuvwxyz'[[int]($p948PidLeft % 36)]) + $p948PidText
             $p948PidLeft = [long][Math]::Floor($p948PidLeft / 36)
         } while ($p948PidLeft -gt 0)
+        $p942PipeName = 'p' + $p948PidText
+        $p942SocketMax = if ($IsMacOS) { 103 } else { 107 }
+        $p942Socket = if ($IsWindows) { '' } else { [IO.Path]::Combine([IO.Path]::GetTempPath(), 'CoreFxPipe_' + $p942PipeName) }
         $p948Planted = $true
         if (!$IsWindows) {
             # P9-48 plant: a stale entry at the socket path, as an earlier run killed before it closed its pipe leaves.
             [IO.File]::WriteAllText($p942Socket, 'p948 stale socket')
             $p948Planted = Test-Path -LiteralPath $p942Socket
+            if (Test-Path -LiteralPath $p942Socket) { Remove-Item -LiteralPath $p942Socket -Force }
         }
         $p948Free = $IsWindows -or !(Test-Path -LiteralPath $p942Socket)
         $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
@@ -1194,6 +1200,12 @@ function Get-TestExportFolders([string]$Exports) {
 # folder stamped outside it is kept. Risk left: a concurrent writer that stamps a folder inside the window (another run
 # exporting at the same time) is still removed by the fallback. Named and new paths compare case-exact on Linux, where
 # paths differing only in case are different folders; Windows and the default macOS file system ignore case.
+# P9-48: a second risk left: the window reads the wall clock, so a backwards clock step during the run (an NTP or manual
+# correction) stamps the run's own folder before the window's start (or puts the end before the start), and the
+# fallback then keeps that folder instead of removing it. The -cnotcontains against $cleanedBefore cannot differ from
+# -notcontains: both lists come from Get-TestExportFolders on the same $Exports string, so the folder part is the same
+# text, and its -cmatch admits only names of digits, an upper-case T and Z and an optional -N (planted below: a name
+# with a lower-case t and z is not listed), so two listed paths differing only in case cannot occur.
 # The body is dot-sourced here, so this function's own variables are prefixed 'cleaned' to stay out of its way.
 function Test-TestExportStampInWindow([string]$Folder, [DateTime]$From, [DateTime]$To) {
     $stampText = [IO.Path]::GetFileName($Folder) -replace '-[0-9]+\z', ''
@@ -1228,7 +1240,7 @@ function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body, [script
                 $cleanedRemove = $cleanedHits
                 Assert ($cleanedUnnamed.Count -eq 0) "Invoke-TestExportsCleaned: $($cleanedUnnamed.Count) of $($cleanedNew.Count) new export folder(s) in $Exports are not named by the replies and were kept: $($cleanedUnnamed -join ' | ') (named: $($cleanedNamed -join ' | '))"
             } catch {
-                Assert $false "Invoke-TestExportsCleaned: the replies could not be read, removed the $($cleanedRemove.Count) new folder(s) stamped within the run's window instead (kept $($cleanedOutside.Count) outside it: $($cleanedOutside -join ' | ')): $($_.Exception.Message)"
+                Assert $false "Invoke-TestExportsCleaned: the replies could not be read; attempting removal of $($cleanedRemove.Count) new folder(s) stamped within the run's window instead (keeping $($cleanedOutside.Count) outside it: $($cleanedOutside -join ' | ')): $($_.Exception.Message)"
             }
         }
         foreach ($cleanedFolder in $cleanedRemove) { Remove-Item -LiteralPath $cleanedFolder -Recurse -Force -ErrorAction SilentlyContinue }
@@ -1254,6 +1266,16 @@ try {
     } catch { $p940State.Thrown = $_.Exception.Message }
     Assert ($p940State.Thrown -eq 'P9-40 planted throw' -and $p940State.Named -eq 0 -and $p940State.Made -and !(Test-Path -LiteralPath $p940State.Made) -and (Test-Path -LiteralPath $p940Kept -PathType Container) -and (Test-Path -LiteralPath $p940Concurrent -PathType Container)) "P9-40: a throw inside the faulted run still removes the export folder it made (and keeps the one there before; P9-42: without asking the replies; P9-46: and keeps a concurrent new folder stamped outside the run's window): thrown '$($p940State.Thrown)', replies asked $($p940State.Named), made $($p940State.Made) exists $(if ($p940State.Made) { Test-Path -LiteralPath $p940State.Made }), concurrent exists $(Test-Path -LiteralPath $p940Concurrent)"
 } finally { if (Test-Path -LiteralPath $p940Exports) { Remove-Item -LiteralPath $p940Exports -Recurse -Force } }
+# P9-48: Get-TestExportFolders lists only names with an upper-case T and Z, so the case-exact and case-ignoring checks
+# against $cleanedBefore in Invoke-TestExportsCleaned agree. Planted: a lower-case t/z name is not listed.
+$p948Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p948-exports-' + [guid]::NewGuid())
+try {
+    $p948Exact = [IO.Path]::Combine($p948Exports, '20000101T000000000Z-1')
+    $p948Lower = [IO.Path]::Combine($p948Exports, '20000101t000000000z')
+    foreach ($p948Folder in $p948Exact, $p948Lower) { $null = New-Item -ItemType Directory -Force -Path $p948Folder }
+    $p948Listed = @(Get-TestExportFolders $p948Exports)
+    Assert ($p948Listed.Count -eq 1 -and $p948Listed[0] -ceq (Get-Item -LiteralPath $p948Exact).FullName) "P9-48: Get-TestExportFolders lists only the upper-case T/Z stamp, not a lower-case t/z name: $($p948Listed -join ' | ')"
+} finally { if (Test-Path -LiteralPath $p948Exports) { Remove-Item -LiteralPath $p948Exports -Recurse -Force } }
 # P9-42: when the faulted run returns, only the export folders its replies name are removed (and of those only the
 # timestamped folders directly in the exports folder); the new-folder difference is used only when the body throws.
 # Planted: a folder another writer makes in the exports folder while a returning run runs is kept, and so is a named
@@ -1267,7 +1289,7 @@ $p942OutsideParent = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-outs
 try {
     $p942Kept = [IO.Path]::Combine($p942Exports, '20261222T000000000Z')
     $p942Own = [IO.Path]::Combine($p942Exports, '20261222T120000000Z')
-    $p942Other = [IO.Path]::Combine($p942Exports, '20261222T120000000Z-3')
+    $p942Other = [IO.Path]::Combine($p942Exports, '20000101T000000000Z-3')
     $p942Outside = [IO.Path]::Combine($p942OutsideParent, '20261222T130000000Z')
     foreach ($p942Folder in $p942Kept, $p942Outside) { $null = New-Item -ItemType Directory -Force -Path $p942Folder }
     $p942State = @{ Thrown = $null; Named = 0 }
