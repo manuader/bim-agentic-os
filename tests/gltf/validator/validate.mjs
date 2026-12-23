@@ -211,7 +211,7 @@ else if (!SelfTest) {
   }
   if (ok && copyOf !== 'unguarded') {
     const unguarded = text.replace(/(\nfunction skipOrFail\(reason\) \{\n)[ \t]*if \(failures\)[^\n]*\n/, '$1');
-    if (unguarded === text) fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the unguarded scratch copy did not apply and was not run');
+    if (unguarded === text) { ok = false; fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the unguarded scratch copy did not apply and was not run'); }
     else {
       const r = runCopy('unguarded', unguarded);
       const selfTestFailed = String(r.stdout).includes('::error title=gltf-validator-skip-guard::');
