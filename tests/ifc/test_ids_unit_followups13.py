@@ -90,19 +90,26 @@ def reads_si_factor_source(text):
     """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, a line calls getsource( and
     names _si_factor (P10-147), or its code calls getsource on _si_factor, also split across lines or through a name or an
     attribute bound to it, or imported as another name (P10-148), bound to it last before getsource reads it (P10-149), also
-    through a chain of names (g = f) or past a rebinding that may not run, as one in a branch (P10-150)."""
+    through a chain of names (g = f) or past a rebinding that may not run, as one in a branch (P10-150), in a with body or
+    after it in a loop body, and through tuple, starred, for and with targets and getattr(ids, '_si_factor') (P10-151)."""
     if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
         return True
     try:
         tree = ast.parse(text)
     except SyntaxError:  # a text that is no Python has no calls to read: the two text checks above are all it gets
         return False
-    # Out of scope, as no test writes them: getattr(ids, '_si_factor'), an alias handed through a function, a container or
-    # another module, a tuple or starred assignment, a for or with target, a binding inside a nested function (read as if it
-    # ran where it is written), and a getsource itself bound to another name. Each needs data flow, not a walk of one module.
+    # Out of scope, as no test writes them: getattr with a name that is not a plain string, an alias handed through a function,
+    # a container (rest[0] after *rest, = ...) or another module, a tuple or list assignment from anything but a written tuple or
+    # list, a for over anything but a written tuple, list or set, a with target other than contextlib.nullcontext(...), a binding
+    # inside a nested function (read as if it ran where it is written), and a getsource itself bound to another name. Each needs
+    # data flow, not a walk of one module.
     # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an alias. A
     # rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a comprehension may not
-    # run, so it keeps the alias, even when every branch rebinds; one that always runs ends it (P10-150).
+    # run, so it keeps the alias, even when every branch rebinds; one that always runs ends it (P10-150). So does one in a with
+    # body, which contextlib.suppress may cut short, and a loop body is read again until it adds no alias, so a read before a
+    # binding in it sees what that binding gives on a second pass. A tuple, list or starred target takes a written tuple or
+    # list slot by slot, all values read before any target, a for target each element of a written tuple, list or set, and a
+    # with target the value given to contextlib.nullcontext (P10-151).
     names = {alias.asname for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names
              if alias.name == '_si_factor' and alias.asname}
     return _AliasReader(names).reads(tree)
@@ -112,7 +119,8 @@ class _AliasReader(ast.NodeVisitor):
     """Walks a module in the order its text runs: a value before the names it is assigned to, so that `f = getsource(f)` reads
     the f bound before it. A name or attribute is an alias of _si_factor from an assignment of _si_factor to it until another
     assignment to it (P10-149: f = ids._si_factor; f = ids._offset_words; getsource(f) reads no source of _si_factor). An
-    assignment of an alias makes another (g = f), and one that may not run only ever adds an alias, never ends one (P10-150)."""
+    assignment of an alias makes another (g = f), and one that may not run only ever adds an alias, never ends one (P10-150).
+    A loop body is walked until it adds no alias, which ends since a part that may not run never removes one (P10-151)."""
 
     def __init__(self, names):
         self.names, self.found, self.depth = set(names), False, 0  # depth: how many parts that may not run hold the node
@@ -122,17 +130,24 @@ class _AliasReader(ast.NodeVisitor):
         return self.found
 
     def visit_Call(self, node):
-        if node.args and _attribute_or_name(node.func) == 'getsource' and (
-                _names_si_factor(node.args[0]) or ast.unparse(node.args[0]) in self.names):
+        if node.args and _attribute_or_name(node.func) == 'getsource' and self._alias(node.args[0]):
             self.found = True
         self.generic_visit(node)
+
+    def _alias(self, value):
+        return value is not None and (_names_si_factor(value) or ast.unparse(value) in self.names)
 
     def _bind(self, targets, value):
         if value is None:  # an annotation alone binds nothing
             return
         self.visit(value)
-        alias = _names_si_factor(value) or ast.unparse(value) in self.names
-        for target in targets:
+        self._assign(targets, value)
+
+    def _assign(self, targets, value):
+        """Binds each target to `value` (None: a value that is no alias), every value read before any target is bound."""
+        leaves = [leaf for target in targets for leaf in _leaves(target, value)]
+        aliases = [self._alias(part) for _, part in leaves]
+        for (target, _), alias in zip(leaves, aliases):
             self.visit(target)
             if alias:
                 self.names.add(ast.unparse(target))
@@ -147,6 +162,24 @@ class _AliasReader(ast.NodeVisitor):
                 self.visit(node)
         self.depth -= 1
 
+    def _loop(self, run):
+        """Runs `run` as a loop body that may not run, again until it adds no alias: the passes after the first (P10-151)."""
+        self.depth += 1
+        while True:
+            before = len(self.names)
+            run()
+            if len(self.names) == before:
+                break
+        self.depth -= 1
+
+    def _for_target(self, target, iterable):
+        """A for target takes each element of a written tuple, list or set; of anything else, no alias."""
+        if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)) and not any(isinstance(e, ast.Starred) for e in iterable.elts):
+            for element in iterable.elts:
+                self._assign([target], element)
+        else:
+            self._assign([target], None)
+
     def visit_If(self, node):
         self.visit(node.test)
         self._maybe(node.body, node.orelse)
@@ -157,13 +190,24 @@ class _AliasReader(ast.NodeVisitor):
 
     def visit_While(self, node):
         self.visit(node.test)
-        self._maybe(node.body, node.orelse)
+        self._loop(lambda: self._maybe(node.body, node.test))
+        self._maybe(node.orelse)
 
     def visit_For(self, node):
         self.visit(node.iter)
-        self._maybe(node.target, node.body, node.orelse)
+        self._loop(lambda: (self._for_target(node.target, node.iter), self._maybe(node.body)))
+        self._maybe(node.orelse)
 
     visit_AsyncFor = visit_For
+
+    def visit_With(self, node):
+        for item in node.items:
+            self.visit(item.context_expr)
+            if item.optional_vars is not None:
+                self._assign([item.optional_vars], _entered(item.context_expr))
+        self._maybe(node.body)  # contextlib.suppress may stop it at any statement (P10-151)
+
+    visit_AsyncWith = visit_With
 
     def visit_Try(self, node):
         self._maybe(node.body, node.handlers, node.orelse)
@@ -181,9 +225,13 @@ class _AliasReader(ast.NodeVisitor):
         self._maybe(node.values[1:])
 
     def visit_ListComp(self, node):
-        self.depth += 1
-        self.generic_visit(node)
-        self.depth -= 1
+        def run():
+            for generator in node.generators:
+                self.visit(generator.iter)
+                self._for_target(generator.target, generator.iter)
+                self._maybe(generator.ifs)
+            self._maybe([node.key, node.value] if isinstance(node, ast.DictComp) else [node.elt])
+        self._loop(run)
 
     visit_SetComp = visit_GeneratorExp = visit_DictComp = visit_ListComp
 
@@ -197,13 +245,49 @@ class _AliasReader(ast.NodeVisitor):
         self._bind([node.target], node.value)
 
 
+def _leaves(target, value):
+    """The names, attributes and subscripts `target` binds, each with its part of `value` (None when no part is known): a
+    tuple or list target takes a written tuple or list slot by slot, a starred one the rest as a list, which is no alias."""
+    if isinstance(target, ast.Starred):
+        return _leaves(target.value, None)
+    if not isinstance(target, (ast.Tuple, ast.List)):
+        return [(target, value)]
+    elements = target.elts
+    stars = [index for index, element in enumerate(elements) if isinstance(element, ast.Starred)]
+    parts = value.elts if isinstance(value, (ast.Tuple, ast.List)) else None
+    if parts is not None and any(isinstance(part, ast.Starred) for part in parts):
+        parts = None
+    if parts is not None and not stars and len(parts) == len(elements):
+        pairs = list(zip(elements, parts))
+    elif parts is not None and len(stars) == 1 and len(parts) >= len(elements) - 1:
+        star, after = stars[0], len(elements) - stars[0] - 1
+        pairs = (list(zip(elements[:star], parts[:star])) + [(elements[star], None)]
+                 + list(zip(elements[star + 1:], parts[len(parts) - after:])))
+    else:
+        pairs = [(element, None) for element in elements]
+    return [leaf for element, part in pairs for leaf in _leaves(element, part)]
+
+
+def _entered(manager):
+    """What a with statement binds for `manager`: the value given to contextlib.nullcontext, else None (no alias)."""
+    if isinstance(manager, ast.Call) and _attribute_or_name(manager.func) == 'nullcontext':
+        if manager.args:
+            return manager.args[0]
+        return next((keyword.value for keyword in manager.keywords if keyword.arg == 'enter_result'), None)
+    return None
+
+
 def _attribute_or_name(node):
     """The last name of `node`: getsource for inspect.getsource or getsource, None for anything else."""
     return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
 
 
 def _names_si_factor(node):
-    """Whether `node` is _si_factor itself: self.ids._si_factor, ids_check._si_factor or _si_factor."""
+    """Whether `node` is _si_factor itself: self.ids._si_factor, ids_check._si_factor, _si_factor, or getattr of an object and
+    the plain string '_si_factor', with or without a default (P10-151)."""
+    if isinstance(node, ast.Call) and _attribute_or_name(node.func) == 'getattr' and len(node.args) >= 2:
+        name = node.args[1]
+        return isinstance(name, ast.Constant) and name.value == '_si_factor'
     return _attribute_or_name(node) == '_si_factor'
 
 

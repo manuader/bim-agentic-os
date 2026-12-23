@@ -5,7 +5,8 @@ contextlib.suppress, or any context manager, the body may stop before that bindi
 appears, so that a read before a binding inside the loop sees the alias that binding makes on a second pass, and follows the
 remaining alias forms: a tuple, list or starred assignment from a written tuple or list (slot by slot), a for target over a written
 tuple, list or set (also in a comprehension), a with target over contextlib.nullcontext(...), and getattr(ids, '_si_factor').
-What it still does not follow is named in the comment over the reader, and each such form is planted with its current result."""
+What it still does not follow is named in the comment over the reader, and each such form is planted with its current result.
+Red in CI run 51375154667 (c18bf13: with-body, second-pass and alias-form plants not followed, comment and docs not yet naming them)."""
 import inspect
 import pathlib
 import unittest
