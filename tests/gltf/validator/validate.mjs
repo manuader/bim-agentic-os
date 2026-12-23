@@ -172,23 +172,52 @@ else if (!SelfTest) {
   if (clean.status !== 0 || !skipped(clean)) { ok = false; fail('gltf-validator-skip-guard', `the clean self-test child did not reach the local skip: ${lines[0]}; last line ${last(clean)}; stderr ${String(clean.stderr).slice(0, 400)}`); }
   else if (planted.status !== 1 || !guarded(planted) || skipped(planted)) { ok = false; fail('gltf-validator-skip-guard', `a failure planted before the local skip did not make the run exit 1: ${lines[1]}; last line ${last(planted)}; stderr ${String(planted.stderr).slice(0, 400)}`); }
   else pass('skip guard: ' + lines.join('; '));
-  // A failed self-test must end the run by itself, not through the guard it tests: a scratch copy of this harness with
-  // the guard line removed from skipOrFail (a text edit of the live source; it fails as did-not-apply if the line moves)
-  // is run with no validator and no --require; it must exit 1 on its failed self-test, before its local skip.
-  if (ok && !process.env.GLTF_VALIDATOR_UNGUARDED_COPY) {
-    const text = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+  // A failed self-test must end the run by itself, not through the guard it tests. Two scratch copies of this harness
+  // (text edits of the live source, each failing as did-not-apply if its line moves) run with no validator and no
+  // --require, each in a temporary directory:
+  //   unguarded  the guard line removed from skipOrFail: its planted child skips, so its self-test fails and it must exit
+  //              1 by itself (the self-exit line), with no guard line and no SKIP;
+  //   altered    the guard line rewritten so the unguarded edit cannot match: its own unguarded copy does not apply, and
+  //              that did-not-apply failure must also end it by itself (the self-exit line), not through the guard.
+  // A copy is marked by GLTF_VALIDATOR_COPY_OF (its role) and GLTF_VALIDATOR_COPY_PATH (its own path); a marker that does
+  // not name this very file is refused, so an inherited marker cannot silently skip the copy proofs.
+  const self = fileURLToPath(import.meta.url);
+  const copyOf = process.env.GLTF_VALIDATOR_COPY_OF ?? '';
+  if (copyOf && process.env.GLTF_VALIDATOR_COPY_PATH !== self) { ok = false; fail('gltf-validator-skip-guard', `GLTF_VALIDATOR_COPY_OF=${copyOf} is set but GLTF_VALIDATOR_COPY_PATH (${process.env.GLTF_VALIDATOR_COPY_PATH ?? 'unset'}) is not this file, so the scratch-copy proofs would be skipped`); }
+  delete env.GLTF_VALIDATOR_COPY_OF;
+  delete env.GLTF_VALIDATOR_COPY_PATH;
+  const selfExited = (r) => /^gltf-validator: FAIL \(\d+ failures; the skip-guard self-test failed, so the run stops before any skip\)/m.test(String(r.stdout));
+  const text = ok ? fs.readFileSync(self, 'utf8') : '';
+  const runCopy = (role, edited) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), `gltf-validator-${role}-`));
+    const copy = path.join(dir, 'validate.mjs');
+    fs.writeFileSync(copy, edited);
+    const r = spawnSync(process.execPath, [copy], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_COPY_OF: role, GLTF_VALIDATOR_COPY_PATH: copy } });
+    fs.rmSync(dir, { recursive: true, force: true });
+    return r;
+  };
+  const shownCopy = (r) => `exit ${r.status}, ${selfExited(r) ? 'self-exit line printed' : 'no self-exit line'}, ${guarded(r) ? 'guard line printed' : 'no guard line'}, ${skipped(r) ? 'SKIP printed' : 'no SKIP'}`;
+  if (ok && !copyOf) {
+    const edited = text.replace(/(\nfunction skipOrFail\(reason\) \{\n[ \t]*)if \(failures\)/, '$1if (failures > 0)');
+    if (edited === text) { ok = false; fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the altered scratch copy did not apply and was not run'); }
+    else {
+      const r = runCopy('altered', edited);
+      const notApplied = String(r.stdout).includes('so the unguarded scratch copy did not apply and was not run');
+      const line = `scratch copy with the skipOrFail guard line altered (its unguarded copy cannot apply): ${shownCopy(r)}, ${notApplied ? 'did-not-apply reported' : 'no did-not-apply'}`;
+      lines.push(line);
+      if (r.status !== 1 || !selfExited(r) || !notApplied || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a did-not-apply scratch copy does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      else pass('skip guard: ' + line);
+    }
+  }
+  if (ok && copyOf !== 'unguarded') {
     const unguarded = text.replace(/(\nfunction skipOrFail\(reason\) \{\n)[ \t]*if \(failures\)[^\n]*\n/, '$1');
     if (unguarded === text) fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the unguarded scratch copy did not apply and was not run');
     else {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gltf-validator-unguarded-'));
-      const copy = path.join(dir, 'validate.mjs');
-      fs.writeFileSync(copy, unguarded);
-      const r = spawnSync(process.execPath, [copy], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_UNGUARDED_COPY: '1' } });
-      fs.rmSync(dir, { recursive: true, force: true });
+      const r = runCopy('unguarded', unguarded);
       const selfTestFailed = String(r.stdout).includes('::error title=gltf-validator-skip-guard::');
-      const line = `scratch copy with the skipOrFail guard line removed: exit ${r.status}, ${selfTestFailed ? 'self-test failure reported' : 'no self-test failure'}, ${guarded(r) ? 'guard line printed' : 'no guard line'}, ${skipped(r) ? 'SKIP printed' : 'no SKIP'}`;
+      const line = `scratch copy with the skipOrFail guard line removed: ${shownCopy(r)}, ${selfTestFailed ? 'self-test failure reported' : 'no self-test failure'}`;
       lines.push(line);
-      if (r.status !== 1 || !selfTestFailed || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      if (r.status !== 1 || !selfTestFailed || !selfExited(r) || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
       else pass('skip guard: ' + line);
     }
   }
