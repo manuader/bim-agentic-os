@@ -89,7 +89,8 @@ def numpy_numbers():
 def reads_si_factor_source(text):
     """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, a line calls getsource( and
     names _si_factor (P10-147), or its code calls getsource on _si_factor, also split across lines or through a name or an
-    attribute bound to it, or imported as another name (P10-148), bound to it last before getsource reads it (P10-149)."""
+    attribute bound to it, or imported as another name (P10-148), bound to it last before getsource reads it (P10-149), also
+    through a chain of names (g = f) or past a rebinding that may not run, as one in a branch (P10-150)."""
     if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
         return True
     try:
@@ -97,8 +98,11 @@ def reads_si_factor_source(text):
     except SyntaxError:  # a text that is no Python has no calls to read: the two text checks above are all it gets
         return False
     # Out of scope, as no test writes them: getattr(ids, '_si_factor'), an alias handed through a function, a container or
-    # another module, and a getsource itself bound to another name. Each needs data flow, not a walk of one module's syntax.
-    # Bindings are read in the order of the text, the whole module as one scope and every branch as taken (P10-149).
+    # another module, a tuple or starred assignment, a for or with target, a binding inside a nested function (read as if it
+    # ran where it is written), and a getsource itself bound to another name. Each needs data flow, not a walk of one module.
+    # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an alias. A
+    # rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a comprehension may not
+    # run, so it keeps the alias, even when every branch rebinds; one that always runs ends it (P10-150).
     names = {alias.asname for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names
              if alias.name == '_si_factor' and alias.asname}
     return _AliasReader(names).reads(tree)
@@ -107,10 +111,11 @@ def reads_si_factor_source(text):
 class _AliasReader(ast.NodeVisitor):
     """Walks a module in the order its text runs: a value before the names it is assigned to, so that `f = getsource(f)` reads
     the f bound before it. A name or attribute is an alias of _si_factor from an assignment of _si_factor to it until another
-    assignment to it (P10-149: f = ids._si_factor; f = ids._offset_words; getsource(f) reads no source of _si_factor)."""
+    assignment to it (P10-149: f = ids._si_factor; f = ids._offset_words; getsource(f) reads no source of _si_factor). An
+    assignment of an alias makes another (g = f), and one that may not run only ever adds an alias, never ends one (P10-150)."""
 
     def __init__(self, names):
-        self.names, self.found = set(names), False
+        self.names, self.found, self.depth = set(names), False, 0  # depth: how many parts that may not run hold the node
 
     def reads(self, tree):
         self.visit(tree)
@@ -126,9 +131,61 @@ class _AliasReader(ast.NodeVisitor):
         if value is None:  # an annotation alone binds nothing
             return
         self.visit(value)
+        alias = _names_si_factor(value) or ast.unparse(value) in self.names
         for target in targets:
             self.visit(target)
-            (self.names.add if _names_si_factor(value) else self.names.discard)(ast.unparse(target))
+            if alias:
+                self.names.add(ast.unparse(target))
+            elif not self.depth:
+                self.names.discard(ast.unparse(target))
+
+    def _maybe(self, *parts):
+        """Visits parts that may not run: a binding in them adds an alias and ends none."""
+        self.depth += 1
+        for part in parts:
+            for node in part if isinstance(part, list) else [part]:
+                self.visit(node)
+        self.depth -= 1
+
+    def visit_If(self, node):
+        self.visit(node.test)
+        self._maybe(node.body, node.orelse)
+
+    def visit_IfExp(self, node):
+        self.visit(node.test)
+        self._maybe(node.body, node.orelse)
+
+    def visit_While(self, node):
+        self.visit(node.test)
+        self._maybe(node.body, node.orelse)
+
+    def visit_For(self, node):
+        self.visit(node.iter)
+        self._maybe(node.target, node.body, node.orelse)
+
+    visit_AsyncFor = visit_For
+
+    def visit_Try(self, node):
+        self._maybe(node.body, node.handlers, node.orelse)
+        for statement in node.finalbody:  # runs whatever the rest does
+            self.visit(statement)
+
+    visit_TryStar = visit_Try
+
+    def visit_Match(self, node):
+        self.visit(node.subject)
+        self._maybe(node.cases)
+
+    def visit_BoolOp(self, node):
+        self.visit(node.values[0])
+        self._maybe(node.values[1:])
+
+    def visit_ListComp(self, node):
+        self.depth += 1
+        self.generic_visit(node)
+        self.depth -= 1
+
+    visit_SetComp = visit_GeneratorExp = visit_DictComp = visit_ListComp
 
     def visit_Assign(self, node):
         self._bind(node.targets, node.value)

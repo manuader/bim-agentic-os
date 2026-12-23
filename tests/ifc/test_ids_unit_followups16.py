@@ -6,8 +6,9 @@ under ROUND_CEILING. Under a rounding that is not to the nearest (ROUND_DOWN, RO
 is); until P10-149 every such integer took the exact path. The exact path, taken by those and by integers within one in 10**50
 of a half (1.225e…), divides by a power of five instead of a power of ten: about half a second at 3,000,000 digits (over a
 second on the macOS CI runner). Its words are those of the P10-148 code under all eight roundings: this module holds the fuzz
-against a copy of it, and docs/ifc.md records the larger local fuzz. The follow-ups 13 guard reads alias assignments in order: a name bound to _si_factor and then to another
-function is no reader. Follow-ups 13 points to the session file that holds its fuzz, not to session notes."""
+against that code, read from the pinned excerpt ids_check_p10_148_excerpt.txt (P10-150; a hand copy until then), and docs/ifc.md
+records the larger local fuzz. The follow-ups 13 guard reads alias assignments in order: a name bound to _si_factor and then to
+another function is no reader. Follow-ups 13 points to the session file that holds its fuzz, not to session notes."""
 import decimal
 import math
 import pathlib
@@ -44,37 +45,21 @@ BOUND_LAST = f'def test(self):\n    f = self.ids._offset_words\n    f = self.ids
 READ_BEFORE = f'def test(self):\n    f = self.ids._si_factor\n    source = {GET}(f)\n    f = self.ids._offset_words\n'
 SELF_READ = f'def test(self):\n    f = self.ids._si_factor\n    f = {GET}(f)\n'
 SESSION = 'docs/SESSION-2026-12-22-relay447-P8-34-P9-42-P10-146.md'
-TO_NEAREST = (decimal.ROUND_HALF_EVEN, decimal.ROUND_HALF_UP, decimal.ROUND_HALF_DOWN)
+# Lines 840 to 887 of runtimes/ifc/ids_check.py at commit c3b0c0a (P10-148), byte for byte; follow-ups 17 pins them.
+EXCERPT = HERE / 'ids_check_p10_148_excerpt.txt'
 
 
-def p10_148_leading_digits(integer):
-    """The P10-148 _leading_digits, copied: the top 200 bits to 80 digits under a rounding to the nearest unless near a half,
-    else six to eight leading digits from a divmod by 10**shift, then a sticky 1."""
-    magnitude = abs(integer)
-    drop = max(magnitude.bit_length() - 200, 0)
-    if drop and getcontext().rounding in TO_NEAREST:
-        with localcontext(Context(prec=80, Emax=decimal.MAX_EMAX, Emin=decimal.MIN_EMIN)):
-            near = Decimal(magnitude >> drop) * Decimal(2) ** drop
-        tail = ''.join(map(str, near.as_tuple().digits[3:50]))
-        if tail not in ('5' + '0' * 46, '4' + '9' * 46):
-            return near.copy_negate() if integer < 0 else near
-    shift = max(int(math.log10(magnitude)) - 6, 0)
-    head, rest = divmod(magnitude, 10 ** shift)
-    sticky = '1' if rest else ''
-    return Decimal(f"{'-' if integer < 0 else ''}{head}{sticky}E{shift - len(sticky)}")
+def p10_148_reference(path=EXCERPT):
+    """The P10-148 _plain_number and _leading_digits, compiled from the pinned excerpt of ids_check.py with the names it reads
+    from that module (P10-150: until then they were copied here by hand)."""
+    namespace = {'Context': Context, 'Decimal': Decimal, 'MAX_EMAX': decimal.MAX_EMAX, 'MIN_EMIN': decimal.MIN_EMIN,
+                 'getcontext': getcontext, 'localcontext': localcontext, 'math': math,
+                 **{name: getattr(decimal, name) for name in ('ROUND_HALF_DOWN', 'ROUND_HALF_EVEN', 'ROUND_HALF_UP')}}
+    exec(compile(path.read_text(encoding='utf-8'), str(path), 'exec'), namespace)
+    return namespace['_leading_digits'], namespace['_plain_number']
 
 
-def p10_148_plain_number(integer):
-    """The P10-148 _plain_number of an integer, copied: the reference the fuzz compares the current words with."""
-    wide = integer.bit_length() > 100
-    exact = p10_148_leading_digits(integer) if wide else Decimal(integer)
-    if not wide and len(exact.as_tuple().digits) <= 30:
-        return str(exact)
-    mantissa, exponent = format(exact, '.2e').split('e')
-    mantissa, exponent = mantissa.rstrip('0').rstrip('.') if '.' in mantissa else mantissa, int(exponent)
-    if -5 < exponent < 3:
-        return f"about {format(Decimal(f'{mantissa}e{exponent}'), 'f')}"
-    return f'about {mantissa}e{exponent}'
+p10_148_leading_digits, p10_148_plain_number = p10_148_reference()
 
 
 def boundary_cases(seed=149):
@@ -97,8 +82,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         """A three-digit boundary under ROUND_DOWN and ROUND_CEILING and a tie under half to even take the exact path; each call
         of _plain_number alone is timed and must take under 1 s, except on macOS. The P10-148 code took 1.2 to 1.6 s per such call
         on CI (it built 10**shift; run 51271021894), the P10-149 code 0.52 s on the ubuntu ifc job and 0.54 to 0.60 s on the
-        windows ifc-portable job, but 1.08 to 1.20 s on the macOS arm64 ifc-portable job (run 51271475871), where the 1 s bound is
-        not checked: 5**shift itself takes that long there, and only a 2 s bound is held. The timings are printed as a CI notice."""
+        windows ifc-portable job, but 1.08 to 1.32 s on the macOS arm64 ifc-portable job (runs 51271475871 and 51275851304), where
+        the 1 s bound is not checked: 5**shift itself takes that long there, and only a 2 s bound is held. The timings are printed
+        as a CI notice."""
         power = 10 ** (3 * 10 ** 6)
         bases = (power, 1225 * power // 1000)
         timings = []
