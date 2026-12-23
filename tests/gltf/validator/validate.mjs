@@ -28,7 +28,8 @@
 // scratch copy with the guard line removed from skipOrFail (a guard written over several lines fails as did-not-apply).
 // The step emits at most 9 of its own notices (GitHub's per-step limit is 10); a 10th fails the run as it is emitted,
 // pinned by a self-test child that plants 10 notices before the local skip, and a child that plants exactly 9 must still
-// skip with exit 0 (so a stricter limit, the 9th failing, is caught too).
+// skip with exit 0 (so a stricter limit, the 9th failing, is caught too). The children plant the literal counts 10 and 9,
+// not counts computed from MaxNotices, so MaxNotices itself is pinned to 9 (8 or 12 fails a child).
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
@@ -233,13 +234,17 @@ else if (!SelfTest) {
   //               that did-not-apply failure must also end it by itself (the self-exit line), not through the guard;
   //   multi-line  the guard written over several lines: its own unguarded edit must fail as did-not-apply with that
   //               wording (and end it by itself), never produce a copy that does not parse.
+  //   open-template, open-quote  a template, or a '...' string continued by a backslash, left open at the end of the guard
+  //               line (closed on the next): the line is not complete, so it fails as did-not-apply like multi-line.
   //   string-bracket  a one-line guard whose message holds an unmatched ( in template text and an unmatched { in string
   //               text: brackets inside quotes are not code, so it is not reported as written over several lines; its
   //               own unguarded copy applies and fails as it should, and it skips with exit 0.
-  // The altered, multi-line and string-bracket copies run only the unguarded proof (they need it); the unguarded copy and a
-  // copy marked with its own path (any other role) run no copy proof. A run marked as a copy says in its notice which copy
-  // proofs it skipped. The plain run also starts itself marked as a copy of this very file (no copy proof applies to it)
-  // and requires that notice.
+  //   string-bracket-escaped  the same with "...(", an escaped \' before a ( inside '...' and a trailing // ( comment, so
+  //               dropping the double-quote case, the escape skip or the comment cut is caught.
+  // The altered, multi-line, open-template, open-quote, string-bracket and string-bracket-escaped copies run only the
+  // unguarded proof (they need it); the unguarded copy and a copy marked with its own path (any other role) run no copy
+  // proof. A run marked as a copy says in its notice which copy proofs it skipped. The plain run also starts itself
+  // marked as a copy of this very file (no copy proof applies to it) and requires that notice.
   const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'string-bracket', 'string-bracket-escaped'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   if (!copyOf) {
@@ -326,24 +331,28 @@ else if (!SelfTest) {
   if (ok && runsUnguarded) {
     // The guard must be one complete line (its brackets closed on it): removing only the first line of a guard written
     // over several lines would leave a copy that does not parse, so that is a did-not-apply of its own. Only code counts:
-    // text inside '...', "..." and `...` (a template's ${...} included) and a trailing // comment is dropped first, so a
-    // bracket in the message is not taken for an open one. Not parsed: regular expression literals, block comments and
-    // quotes nested inside a template's ${...}; a bracket there still counts.
+    // text inside '...', "..." and `...` (a template's ${...} included; a backslash skips the next character) and a
+    // trailing // comment is dropped first, so a bracket in the message is not taken for an open one. A quote or template
+    // still open at the end of the line (continued on the next) means the line is not complete either. Not supported:
+    // regular expression literals (a quote inside a regex starts a string for this check and hides the brackets after
+    // it), block comments (a bracket inside one still counts) and a template nested in a template's ${...} (its backtick
+    // ends the outer template early).
     const guard = text.match(/\nfunction skipOrFail\(reason\) \{\n[ \t]*(if \(failures\)[^\n]*)\n/);
     const codeOf = (l) => {
       let code = '';
-      for (let k = 0, quote = ''; k < l.length; k++) {
+      let quote = '';
+      for (let k = 0; k < l.length; k++) {
         const ch = l[k];
         if (quote) { if (ch === '\\') k++; else if (ch === quote) quote = ''; }
         else if (ch === '/' && l[k + 1] === '/') break;
         else if (ch === "'" || ch === '"' || ch === '`') quote = ch;
         else code += ch;
       }
-      return code;
+      return quote ? null : code;
     };
-    const closed = (l) => ['{}', '()'].every(([o, c]) => codeOf(l).split(o).length === codeOf(l).split(c).length);
+    const closed = (l) => { const code = codeOf(l); return code !== null && ['{}', '()'].every(([o, c]) => code.split(o).length === code.split(c).length); };
     if (!guard) { ok = false; fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the unguarded scratch copy did not apply and was not run'); }
-    else if (!closed(guard[1])) { ok = false; fail('gltf-validator-skip-guard', `the guard \`if (failures) ...\` at the top of skipOrFail is written over several lines, so the unguarded scratch copy did not apply and was not run (its first line \`${guard[1].trim()}\` leaves a bracket open)`); }
+    else if (!closed(guard[1])) { ok = false; fail('gltf-validator-skip-guard', `the guard \`if (failures) ...\` at the top of skipOrFail is written over several lines, so the unguarded scratch copy did not apply and was not run (its first line \`${guard[1].trim()}\` leaves a bracket or a quote open)`); }
     else {
       const r = runCopy('unguarded', text.replace(guard[0], '\nfunction skipOrFail(reason) {\n'));
       const selfTestFailed = String(r.stdout).includes('::error title=gltf-validator-skip-guard::');
