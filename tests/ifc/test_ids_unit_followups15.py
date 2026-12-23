@@ -87,9 +87,11 @@ def fuzz_cases(seed=148, largest=20000):
 class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     """The rules of P10-148: they need no IfcOpenShell nor numpy, so they run everywhere; a failure is also a CI annotation."""
 
-    def test_an_integer_of_millions_of_digits_is_worded_in_under_a_second(self):
-        """Only _plain_number and _offset_words are timed, each call on its own; the integers are built before. The timings
-        are printed as a CI notice."""
+    def test_an_integer_of_millions_of_digits_is_worded_well_under_a_second(self):
+        """Only _plain_number and _offset_words are timed, each call on its own; the integers are built before. Each must take
+        under a quarter of a second, a margin under the 1 s asked: the P10-147 code took 0.72 to 0.81 s per call on CI (ubuntu
+        ifc and windows ifc-portable jobs, run 51213405720), so 1 s alone would not tell it apart. The timings are printed as a
+        CI notice."""
         timings = []
         for name, (build, number) in HUGE.items():
             integer = build()
@@ -102,7 +104,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                     elapsed = time.perf_counter() - start
                     timings.append(f'{call.__name__}({"-" if offset < 0 else ""}{name}) {elapsed:.4f} s')
                     self.assertEqual(words, worded)
-                    self.assertLess(elapsed, 1.0)
+                    self.assertLess(elapsed, 0.25)
         print(f"\n::notice title=IDS P10-148 timings::{'; '.join(timings)}", flush=True)
 
     def test_the_words_of_an_integer_are_those_of_p10_147(self):
@@ -117,7 +119,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                     self.assertEqual(followups14.leading_three(integer), self.ids._plain_number(integer))
 
     def test_the_guard_finds_a_reader_split_across_lines_or_through_an_alias(self):
-        """getsource( with _si_factor on the next line, a name or an attribute bound to _si_factor and read later, are found;
+        """A getsource call with its argument on the next line, a name or an attribute bound to _si_factor and read later, are found;
         an alias of another function read beside an unread alias of _si_factor is not."""
         planted = {'test_ids_planted_split.py': SPLIT_READER, 'test_ids_planted_alias.py': ALIAS_READER,
                    'test_ids_planted_attribute.py': ATTRIBUTE_ALIAS_READER, 'test_ids_planted_other.py': OTHER_ALIAS}
