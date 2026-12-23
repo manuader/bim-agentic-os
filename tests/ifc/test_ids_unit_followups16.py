@@ -81,7 +81,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     def test_an_integer_on_the_exact_path_is_worded_under_a_second(self):
         """A three-digit boundary under ROUND_DOWN and ROUND_CEILING and a tie under half to even take the exact path; each call
         of _plain_number alone is timed and must take under 1 s, except on macOS. The P10-148 code took 1.2 to 1.6 s per such call
-        on CI (it built 10**shift; run 51271021894), the P10-149 code 0.52 s on the ubuntu ifc job and 0.54 to 0.60 s on the
+        on CI (it built 10**shift; run 51271021894), the P10-149 code 0.52 s on the ubuntu ifc job and 0.54 to 0.64 s on the
         windows ifc-portable job, but 1.08 to 1.32 s on the macOS arm64 ifc-portable job (runs 51271475871 and 51275851304), where
         the 1 s bound is not checked: 5**shift itself takes that long there, and only a 2 s bound is held. The timings are printed
         as a CI notice."""

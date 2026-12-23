@@ -116,9 +116,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertIn(EXCERPT.name, followups16.__doc__)
 
     def test_the_excerpt_is_the_p10_148_code_byte_for_byte(self):
-        """Its hash is pinned here; where the repository history holds c3b0c0a (not in the shallow CI checkout), the excerpt is
+        """Its hash, of the text with LF line ends, is pinned here; where the repository history holds c3b0c0a (not in the shallow CI checkout), the excerpt is
         also compared with those lines of ids_check.py at that commit."""
-        data = EXCERPT.read_bytes()
+        data = EXCERPT.read_bytes().replace(b'\r\n', b'\n')  # a Windows checkout may end its lines with CRLF
         self.assertEqual(EXCERPT_SHA256, hashlib.sha256(data).hexdigest())
         text = data.decode('utf-8')
         self.assertTrue(text.startswith('def _plain_number(number):\n'))
@@ -131,7 +131,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         if shown is None or shown.returncode != 0:
             self.skipTest(f'{EXCERPT_COMMIT} is not in this checkout: only the pinned hash is checked')
         first, last = EXCERPT_LINES
-        lines = shown.stdout.decode('utf-8').splitlines(keepends=True)
+        lines = shown.stdout.replace(b'\r\n', b'\n').decode('utf-8').splitlines(keepends=True)
         self.assertEqual(''.join(lines[first - 1:last]), text)
 
     def test_the_ids_section_of_the_ifc_notes_gives_the_measured_times(self):
