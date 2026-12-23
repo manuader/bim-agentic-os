@@ -1162,23 +1162,30 @@ function Get-TestExportFolders([string]$Exports) {
 # that are timestamped folders directly in $Exports are removed: a folder another writer makes there meanwhile is kept.
 # The new-folder difference (folders there now and not before) is used only when the body throws, or when $Named
 # itself throws, since then there are no replies to read.
+# P9-44: a returning run removes only folders both named by the replies and new since it started (a named folder that
+# was there before is kept); new folders none of which is named, and a $Named that throws, are failed assertions.
+# The body is dot-sourced here, so this function's own variables are prefixed 'cleaned' to stay out of its way.
 function Invoke-TestExportsCleaned([string]$Exports, [scriptblock]$Body, [scriptblock]$Named) {
-    $before = @(Get-TestExportFolders $Exports)
-    $returned = $false
+    $cleanedBefore = @(Get-TestExportFolders $Exports)
+    $cleanedReturned = $false
     try {
         . $Body
-        $returned = $true
+        $cleanedReturned = $true
     } finally {
-        $present = @(Get-TestExportFolders $Exports)
-        $remove = @($present | Where-Object { $before -notcontains $_ })
-        if ($returned) {
+        $cleanedNew = @(Get-TestExportFolders $Exports | Where-Object { $cleanedBefore -notcontains $_ })
+        $cleanedRemove = $cleanedNew
+        if ($cleanedReturned) {
             try {
                 # Not $named: PowerShell variable names ignore case, so that would be the [scriptblock] parameter $Named.
-                $namedFolders = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
-                $remove = @($present | Where-Object { $namedFolders -contains $_ })
-            } catch { Write-Warning "Invoke-TestExportsCleaned: the replies could not be read, removing the new folders instead: $($_.Exception.Message)" }
+                $cleanedNamed = @(& $Named | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath([string]$_).TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) })
+                $cleanedRemove = @($cleanedNew | Where-Object { $cleanedNamed -contains $_ })
+                Assert ($cleanedNew.Count -eq 0 -or $cleanedRemove.Count -gt 0) "Invoke-TestExportsCleaned: $($cleanedNew.Count) new export folder(s) appeared in $Exports but the replies named none of them (named: $($cleanedNamed -join ' | ')); kept: $($cleanedNew -join ' | ')"
+            } catch {
+                $cleanedRemove = $cleanedNew
+                Assert $false "Invoke-TestExportsCleaned: the replies could not be read, removed the $($cleanedNew.Count) new folder(s) instead: $($_.Exception.Message)"
+            }
         }
-        foreach ($folder in $remove) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
+        foreach ($cleanedFolder in $cleanedRemove) { Remove-Item -LiteralPath $cleanedFolder -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 $p940Exports = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p940-exports-' + [guid]::NewGuid())
@@ -1936,8 +1943,13 @@ try {
                 $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 33 } else { 38 }
                 Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($railReal.groups).Count) groups (in-process $(@($full.groups).Count)) + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
             } { Get-TestReplyExportFolders $railRun.Result }
-            # P9-40: and none of this run's export folders is left behind.
-            $railLeft = @(foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') { $folder = [string](Get-CataloguePath (Get-StepField $railRun.Result $key 'response') 'readback.export.directory'); if ($folder -and (Test-Path -LiteralPath $folder)) { $folder } })
+            # P9-44: the replies name exactly the three PDF export folders (e-pdf, e-pdf-one, c-pdf-clean), each its own.
+            $railNamedFolders = @(Get-TestReplyExportFolders $railRun.Result)
+            $railPdfFolders = @(foreach ($key in 'e-pdf', 'e-pdf-one', 'c-pdf-clean') { [string](Get-CataloguePath (Get-StepField $railRun.Result $key 'response') 'readback.export.directory') })
+            $railPdfDistinct = @($railPdfFolders | Where-Object { $_ } | Sort-Object -Unique)
+            Assert ($railPdfDistinct.Count -eq 3 -and (@($railNamedFolders | Sort-Object) -join '|') -ceq ($railPdfDistinct -join '|')) "P9-44: the faulted run's replies name the three PDF export folders (e-pdf, e-pdf-one, c-pdf-clean) and no other: named '$($railNamedFolders -join ' | ')', PDF steps '$($railPdfFolders -join ' | ')'"
+            # P9-40: and none of this run's export folders is left behind (P9-44: the same list the replies name).
+            $railLeft = @($railNamedFolders | Where-Object { Test-Path -LiteralPath $_ })
             Assert ($railLeft.Count -eq 0) "P9-40: the faulted run's export folders are removed: $($railLeft -join ' | ')"
         }
     } finally { if (!$railServer.HasExited) { $railServer.Kill() }; $railServer.Dispose() }
