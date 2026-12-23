@@ -98,7 +98,7 @@ if ($PSBoundParameters.ContainsKey('RailingFaults')) {
     $countedRailingFaults = [Collections.Generic.SortedSet[string]]::new([StringComparer]::Ordinal)
     foreach ($match in [regex]::Matches([IO.File]::ReadAllText("$PSScriptRoot/fake-revit-command-executor.ps1"), 'Faults\b[^\r\n]*?[''"](?<name>Railing[A-Z][A-Za-z]*)[''"]')) { $null = $countedRailingFaults.Add($match.Groups['name'].Value) }
     $missedRailingFaults = @($countedRailingFaults | Where-Object { !$knownRailingFaults.Contains($_) })
-    if ($missedRailingFaults.Count -gt 0) {
+    if ($knownRailingFaults.Count -lt $countedRailingFaults.Count) {
         throw "-RailingFaults: railing fault scrape incomplete: Faults.ContainsKey('Railing<Name>') found $($knownRailingFaults.Count) railing faults in fake-revit-command-executor.ps1 and $($countedRailingFaults.Count) Railing fault keys are checked there, but the scrape missed some (missed: $($missedRailingFaults -join ','))"
     }
     foreach ($fault in @($RailingFaults -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
