@@ -719,9 +719,9 @@ static class CatalogueSlabEdgeChecks
             Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-47)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        // P9-47 review: a nullable return type after a modifier (new and ref too, though they are statement words) or with
-        // a qualifier's type arguments stays a declaration, whatever ends the member before it. Red run 51419228303: main
-        // accepted each, the first P9-47 fix refused those after new or ref and those with Outer<...>.
+        // P9-47 review: a nullable return type after a modifier (new and ref too, though they are statement words) or
+        // with a qualifier's type arguments stays a declaration, whatever ends the member before it. Red run
+        // 51419228303: main accepted each, the first P9-47 fix refused those after new or ref and those with Outer<...>.
         foreach (var type in new[] { "public new string?", "public new int?", "new int?", "public ref int?", "public ref readonly int?", "public static unsafe int?", "protected internal override int?",
             "Outer<int>.Inner?", "public Outer<List<int>, int>.Inner?" })
         foreach (var lead in new[] { "    static void Caller() { var y = Twice(int x); }\n    ", "    int a;\n    ", "" })
