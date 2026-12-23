@@ -7,6 +7,7 @@ numpy or Decimal offset is written as a plain number (-459.67), never as numpy o
 Decimal('-459.67')). A number of more than 30 digits is shortened (10**400 is 'about 1e400'). The comment over the offset branch
 of _si_factor is split into short sentences, and only this module pins it. numpy is not needed: stand-ins carry the module and
 class names numpy gives its types, and real numpy values are checked too where numpy is installed."""
+import ast
 import inspect
 import pathlib
 import re
@@ -85,9 +86,34 @@ def numpy_numbers():
 
 
 def reads_si_factor_source(text):
-    """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, or a line calls getsource( and
-    names _si_factor (P10-147)."""
-    return OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines())
+    """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, a line calls getsource( and
+    names _si_factor (P10-147), or its code calls getsource on _si_factor, also split across lines or through a name or an
+    attribute bound to it, or imported as another name (P10-148)."""
+    if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
+        return True
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:  # a text that is no Python has no calls to read: the two text checks above are all it gets
+        return False
+    # Out of scope, as no test writes them: getattr(ids, '_si_factor'), an alias handed through a function, a container or
+    # another module, and a getsource itself bound to another name. Each needs data flow, not a walk of one module's syntax.
+    names = {ast.unparse(target) for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr))
+             and node.value is not None and _names_si_factor(node.value)
+             for target in (node.targets if isinstance(node, ast.Assign) else [node.target])}
+    names |= {alias.asname for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names
+              if alias.name == '_si_factor' and alias.asname}
+    return any(isinstance(node, ast.Call) and node.args and _attribute_or_name(node.func) == 'getsource'
+               and (_names_si_factor(node.args[0]) or ast.unparse(node.args[0]) in names) for node in ast.walk(tree))
+
+
+def _attribute_or_name(node):
+    """The last name of `node`: getsource for inspect.getsource or getsource, None for anything else."""
+    return node.attr if isinstance(node, ast.Attribute) else node.id if isinstance(node, ast.Name) else None
+
+
+def _names_si_factor(node):
+    """Whether `node` is _si_factor itself: self.ids._si_factor, ids_check._si_factor or _si_factor."""
+    return _attribute_or_name(node) == '_si_factor'
 
 
 def si_factor_source_readers(directory):

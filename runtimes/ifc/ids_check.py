@@ -13,7 +13,8 @@ Usage: python ids_check.py SPEC.ids MODEL.ifc [--output report.json]
 Exit codes: 0 pass, 1 fail, 2 invalid/unsupported IDS or unreadable IFC.
 """
 import argparse
-from decimal import Decimal, InvalidOperation
+from decimal import (MAX_EMAX, MIN_EMIN, ROUND_HALF_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal, InvalidOperation,
+                     getcontext, localcontext)
 from fractions import Fraction
 from functools import lru_cache
 import hashlib
@@ -860,11 +861,26 @@ def _plain_number(number):
     return f'about {mantissa}e{exponent}'
 
 
+_TO_NEAREST = (ROUND_HALF_EVEN, ROUND_HALF_UP, ROUND_HALF_DOWN)  # the roundings _leading_digits reads fast
+
+
 def _leading_digits(integer):
-    """An integer of more than 30 digits as a Decimal of its six to eight leading digits, then a 1 if any digit after them is
-    not 0: it rounds to three digits exactly as the integer does (half to even, a tie only when the rest is all zeros) and has
-    the same exponent. Only a quotient of a few digits is computed, never the integer's own digits (P10-147)."""
+    """An integer of more than 30 digits as a Decimal that rounds to three digits exactly as the integer does and has the same
+    exponent, without computing the integer's own digits (P10-147).
+
+    It is first read from its top 200 bits times a power of two, to 80 digits (P10-148): a few milliseconds even for 2**(10**7),
+    where the exact path below spends a second on 10**shift. Those 80 digits are off by far less than one in 10**50, so they
+    round as the integer does unless the digits after the third are within that of a half (5000… or 4999…), or the rounding is
+    not to the nearest; only then is the exact path taken: six to eight leading digits from a divmod by 10**shift, then a 1 if
+    any digit after them is not 0 (half to even, a tie only when the rest is all zeros)."""
     magnitude = abs(integer)
+    drop = max(magnitude.bit_length() - 200, 0)
+    if drop and getcontext().rounding in _TO_NEAREST:
+        with localcontext(Context(prec=80, Emax=MAX_EMAX, Emin=MIN_EMIN)):
+            near = Decimal(magnitude >> drop) * Decimal(2) ** drop
+        tail = ''.join(map(str, near.as_tuple().digits[3:50]))
+        if tail not in ('5' + '0' * 46, '4' + '9' * 46):
+            return near.copy_negate() if integer < 0 else near
     shift = max(int(math.log10(magnitude)) - 6, 0)  # math.log10 reads an integer of any size; off by one at most
     head, rest = divmod(magnitude, 10 ** shift)
     sticky = '1' if rest else ''

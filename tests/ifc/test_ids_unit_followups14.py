@@ -3,9 +3,10 @@
 One test module alone reads the source of _si_factor: follow-ups 10 no longer reads the comment over its offset branch, and the
 follow-ups 13 guard now finds any IDS test that reads that source, which a planted reader proves. An integer offset is sized
 from its bit_length before it is converted, so 10**(10**6) is worded at once ('about 1e1000000'), never through str() or a full
-Decimal; its first three digits are rounded exactly as before. A ConversionOffset of Fraction(0) is an offset of zero, as 0.0
-is (until P10-147 it was refused as not zero; see the fuzz against main in the session notes). Follow-ups 11 keeps no comment in its tests,
-and the _offset_words docstring no longer says an integer is written as the number at any size."""
+Decimal; its first three digits are rounded exactly as before (tests/ifc/test_ids_unit_followups15.py fuzzes them against
+the P10-147 code). A ConversionOffset of Fraction(0) is an offset of zero, as 0.0 is (until P10-147 it was refused as not zero).
+Follow-ups 11 keeps no comment in its tests, and the _offset_words docstring no longer says an integer is written as the number
+at any size."""
 import inspect
 import pathlib
 import random
