@@ -29,6 +29,8 @@ static class CatalogueSlabEdgeChecks
     // type-closing > may stand where a name part should; before the whole name a type-closing >, ], ? or ) is a type.
     const string WalkPhrase = "a non-word character other than a type-closing > where a name part should stand before a dot makes it a call";
     const string TypePhrase = "before the whole dotted name a type-closing >, ], ? or ) is a type";
+    // P9-47: the HandWrap comment's phrase on what counts as a full line and which lines start a block.
+    const string HandWrapPhrase = "a heading or list line followed by paragraph text counts as a full line, and a -, * or + list item starts a block";
 
     static Action<bool, string, string> check = (_, _, _) => { };
     static void Check(bool condition, string name, string detail = "") => check(condition, name, detail);
@@ -680,7 +682,11 @@ static class CatalogueSlabEdgeChecks
         // P9-41: an explicit interface implementation is a declaration; a where clause may follow a newline or a tab.
         // P9-43: so is an explicit implementation of a generic interface, its type arguments (nested ones counted) walked.
         foreach (var qualified in new[] { "int IFoo.Twice(int x)", "int Outer.IFoo.Twice(int x)", "public int IFoo . Twice(int x)", "int IFoo<T>.Twice(int x)", "int IFoo<T> . Twice(int x)", "int Outer.IFoo<List<T>, int[]>.Twice(int x)", "List<T> Outer<A>.IFoo<T>.Twice(int x)",
-            "int[] IFoo.Twice(int x)", "int? IFoo.Twice(int x)", "(int A, int B) IFoo.Twice(int x)", "List<List<int>> IFoo.Twice(int x)" })
+            "int[] IFoo.Twice(int x)", "int? IFoo.Twice(int x)", "(int A, int B) IFoo.Twice(int x)", "List<List<int>> IFoo.Twice(int x)",
+            // P9-47: a function pointer return type, tuples inside type arguments, and nullable names after a modifier
+            // or a dotted type name stay declarations.
+            "delegate*<int, int> IFoo.Twice(int x)", "delegate* managed<int, int> IFoo.Twice(int x)", "List<(int A, int B)> IFoo.Twice(int x)", "int IFoo<(int, (int, int))>.Twice(int x)",
+            "public static int? IFoo.Twice(int x)", "System.Int32? IFoo.Twice(int x)", "int ? IFoo.Twice(int x)" })
         {
             var planted = "    static void Caller() { var y = Twice(int x); }\n    " + qualified + " {\n        return x * 2;\n    }\n";
             var twiceAt = planted.IndexOf(qualified, StringComparison.Ordinal) + qualified.IndexOf("Twice(int x)", StringComparison.Ordinal);
@@ -698,6 +704,16 @@ static class CatalogueSlabEdgeChecks
             var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
             Check(why == rule && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call '" + call + "', rejected by " + rule + " (P9-41, P9-43, P9-45)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-47: a comparison after an earlier <, or a conditional ?, before a qualified call. The > closes no type
+        // arguments: between it and the < stands a ) whose ( is not there, or a ( after a name (a call, never a tuple),
+        // and the name before the ? stands where no type can (after =). So the type rule rejects each.
+        foreach (var statement in new[] { "if (a < b) return c > x.Twice(int x) => 1;", "Use(a < b, Foo(c) > x.Twice(int x) => 1);", "var y = c ? a.Twice(int x) => 1 : 0;" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-47)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
@@ -752,6 +768,11 @@ static class CatalogueSlabEdgeChecks
         Check(HandWrap(Lines(120, "\n"), PlaybookWidth) is { Full: 30, Within: 29 }, "planted: a playbook wrapped at 120 has its full lines of text 111 to 120 long, its short heading line aside (P9-45)", HandWrap(Lines(120, "\n"), PlaybookWidth).ToString());
         Check(HandWrap(Lines(120, "\r\n"), PlaybookWidth) is { Full: 30, Within: 29 }, "planted: with Windows line endings the \\r is no character of a line (P9-45)", HandWrap(Lines(120, "\r\n"), PlaybookWidth).ToString());
         Check(HandWrap(Lines(80, "\n"), PlaybookWidth) is { Full: 30, Within: 0 }, "planted: a playbook wrapped at 80 has no full line 111 to 120 long (P9-45)", HandWrap(Lines(80, "\n"), PlaybookWidth).ToString());
+        // P9-47: a + list item starts a block like - and *, so the text line above it is no full line.
+        var plus = Lines(120, "\n").Replace("\n- **Next**", "\n+ a plus item\n- **Next**", StringComparison.Ordinal);
+        Check(HandWrap(plus, PlaybookWidth) is { Full: 30, Within: 29 }, "planted: a + list item starts a block, so the line above it is no full line (P9-47)", HandWrap(plus, PlaybookWidth).ToString());
+        var handWrapDoc = CommentAbove(self, "//", "static (int Full, int Within) HandWrap(");
+        Check(handWrapDoc.Contains(HandWrapPhrase, StringComparison.Ordinal), "the HandWrap comment says " + HandWrapPhrase + " (P9-47)", handWrapDoc);
         // A Windows checkout ends each line with \r\n: the \r is no character of the line.
         var lines = paragraph.Replace("\r", "", StringComparison.Ordinal).TrimEnd('\n').Split('\n');
         var unwrapped = lines.Select((line, i) => (line, i)).Where(entry => entry.line.Length > PlaybookWidth || (entry.i + 1 < lines.Length && entry.line.Length + 1 + lines[entry.i + 1].TrimStart().Split(' ')[0].Length <= PlaybookWidth)).Select(entry => entry.i + ": " + entry.line.Length).ToArray();
