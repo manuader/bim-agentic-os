@@ -838,10 +838,14 @@ static class CatalogueSlabEdgeChecks
     // name other than a statement word, or a type's closing >, ], ? or ), but not the => of a lambda). P9-41: an
     // explicit interface implementation (int IFoo.Twice(int x)) is one too: the dotted-name walk steps back over the
     // interface's dotted name, each part a name (P9-43: with its type arguments, int IFoo<T>.Twice(int x)), and the type
-    // or modifier must stand before that name. P9-43: the walk needs a name before each dot, so any non-word character
-    // before the dotted name makes it a call (the ) of Use(a).Twice(...), the ] of a[0].Twice(...), the ? of
-    // x?.Twice(...)), the > closing type arguments aside; a.Twice(...) after =, { or ( passes the walk and is a call by
-    // the type rule. Rejection names the rule that rejects a call.
+    // or modifier must stand before that name. P9-45: the walk needs a name part before each dot, so a non-word
+    // character other than a type-closing > where a name part should stand before a dot makes it a call (the ) of
+    // Use(a).Twice(...), the ] of a[0].Twice(...), the ? of x?.Twice(...)); before the whole dotted name a type-closing
+    // >, ], ? or ) is a type (int[] IFoo.Twice(...), int? IFoo.Twice(...), (int A, int B) IFoo.Twice(...)), and there
+    // the type rule decides. A > is type-closing only when it closes type arguments opened by a < after a name, with no
+    // ;, {, } or = between them (List<List<int>> is a type): the > of x >> y.Twice(...) or of Foo(a) > x.Twice(...)
+    // closes none, so either is a call by the type rule, as a.Twice(...) after =, { or ( is. Rejection names the rule
+    // that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -853,7 +857,6 @@ static class CatalogueSlabEdgeChecks
     // The rule of IsDeclaration's comment that rejects the signature's text at start, null for a declaration.
     static string? Rejection(string code, int start, int length)
     {
-        static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
         if (start > 0 && Word(code[start - 1])) return RunsInto;
         var after = start + length;
         while (after < code.Length && char.IsWhiteSpace(code[after])) after++;
@@ -867,18 +870,11 @@ static class CatalogueSlabEdgeChecks
         {
             before--;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
-            if (before >= 0 && code[before] == '>' && (before == 0 || code[before - 1] != '='))
+            if (before >= 0 && code[before] == '>')
             {
-                // P9-43: type arguments, nested ones counted, back to their opening <; no ;, braces or = inside them.
-                var depth = 0;
-                for (; before >= 0; before--)
-                {
-                    if (code[before] is ';' or '{' or '}' or '=') return DottedWalk;
-                    if (code[before] == '>') depth++;
-                    else if (code[before] == '<' && --depth == 0) break;
-                }
-                if (before < 0) return DottedWalk;
-                before--;
+                var open = TypeArgumentsOpen(code, before);
+                if (open < 0) return DottedWalk;
+                before = open - 1;
                 while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
             }
             if (before < 0 || !Word(code[before])) return DottedWalk;
@@ -887,12 +883,34 @@ static class CatalogueSlabEdgeChecks
         }
         if (before < 0) return NoType;
         var c = code[before];
-        if (c == '>') return before == 0 || code[before - 1] != '=' ? null : NoType;
+        if (c == '>') return TypeArgumentsOpen(code, before) >= 0 ? null : NoType;
         if (c is ']' or '?' or ')') return null;
         if (!Word(c)) return NoType;
         var end = before + 1;
         while (before >= 0 && Word(code[before])) before--;
         return NotTypes.Contains(code[(before + 1)..end]) ? NoType : null;
+    }
+
+    static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+
+    // P9-43, P9-45: the < that opens the type arguments the > at close closes, nested ones counted, with no ;, braces
+    // or = between them (so never the > of =>) and a name before the <; -1 when that > closes no type arguments (a
+    // shift or a comparison, as in x >> y or Foo(a) > x).
+    static int TypeArgumentsOpen(string code, int close)
+    {
+        var depth = 0;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] is ';' or '{' or '}' or '=') return -1;
+            if (code[i] == '>') depth++;
+            else if (code[i] == '<' && --depth == 0)
+            {
+                var name = i - 1;
+                while (name >= 0 && char.IsWhiteSpace(code[name])) name--;
+                return name >= 0 && Word(code[name]) ? i : -1;
+            }
+        }
+        return -1;
     }
 
     // P9-43: the comment block directly above the first line that starts (indent aside) with start and holds holding,
