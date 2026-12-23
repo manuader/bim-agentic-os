@@ -39,6 +39,7 @@
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -159,9 +160,31 @@ else if (!SelfTest) {
   const guarded = (r) => String(r.stdout).includes('gltf-validator: FAIL (1 failures before the skip)');
   const lines = [`clean child: exit ${clean.status}, ${skipped(clean) ? 'SKIP printed' : 'no SKIP'}`,
     `child with a planted failure: exit ${planted.status}, ${guarded(planted) ? 'guard line printed' : 'no guard line'}, ${skipped(planted) ? 'SKIP printed' : 'no SKIP'}`];
-  if (clean.status !== 0 || !skipped(clean)) fail('gltf-validator-skip-guard', `the clean self-test child did not reach the local skip: ${lines[0]}; last line ${last(clean)}; stderr ${String(clean.stderr).slice(0, 400)}`);
-  else if (planted.status !== 1 || !guarded(planted) || skipped(planted)) fail('gltf-validator-skip-guard', `a failure planted before the local skip did not make the run exit 1: ${lines[1]}; last line ${last(planted)}; stderr ${String(planted.stderr).slice(0, 400)}`);
-  else { pass('skip guard: ' + lines.join('; ')); annotate('notice', 'gltf-validator-skip-guard', lines.join('\n')); }
+  let ok = true;
+  if (clean.status !== 0 || !skipped(clean)) { ok = false; fail('gltf-validator-skip-guard', `the clean self-test child did not reach the local skip: ${lines[0]}; last line ${last(clean)}; stderr ${String(clean.stderr).slice(0, 400)}`); }
+  else if (planted.status !== 1 || !guarded(planted) || skipped(planted)) { ok = false; fail('gltf-validator-skip-guard', `a failure planted before the local skip did not make the run exit 1: ${lines[1]}; last line ${last(planted)}; stderr ${String(planted.stderr).slice(0, 400)}`); }
+  else pass('skip guard: ' + lines.join('; '));
+  // A failed self-test must end the run by itself, not through the guard it tests: a scratch copy of this harness with
+  // the guard line removed from skipOrFail (a text edit of the live source; it fails as did-not-apply if the line moves)
+  // is run with no validator and no --require; it must exit 1 on its failed self-test, before its local skip.
+  if (ok && !process.env.GLTF_VALIDATOR_UNGUARDED_COPY) {
+    const text = fs.readFileSync(fileURLToPath(import.meta.url), 'utf8');
+    const unguarded = text.replace(/(\nfunction skipOrFail\(reason\) \{\n)[ \t]*if \(failures\)[^\n]*\n/, '$1');
+    if (unguarded === text) fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the unguarded scratch copy did not apply and was not run');
+    else {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gltf-validator-unguarded-'));
+      const copy = path.join(dir, 'validate.mjs');
+      fs.writeFileSync(copy, unguarded);
+      const r = spawnSync(process.execPath, [copy], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_UNGUARDED_COPY: '1' } });
+      fs.rmSync(dir, { recursive: true, force: true });
+      const selfTestFailed = String(r.stdout).includes('::error title=gltf-validator-skip-guard::');
+      const line = `scratch copy with the skipOrFail guard line removed: exit ${r.status}, ${selfTestFailed ? 'self-test failure reported' : 'no self-test failure'}, ${guarded(r) ? 'guard line printed' : 'no guard line'}, ${skipped(r) ? 'SKIP printed' : 'no SKIP'}`;
+      lines.push(line);
+      if (r.status !== 1 || !selfTestFailed || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      else pass('skip guard: ' + line);
+    }
+  }
+  if (ok) annotate('notice', 'gltf-validator-skip-guard', lines.join('\n'));
 }
 
 function skipOrFail(reason) {
