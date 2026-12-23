@@ -155,7 +155,11 @@ if (!SelfTest) annotate('notice', SyntheticProof, syntheticLines.join('\n'));
 // The harness runs itself twice as a child with no validator (so it reaches the local skip) and no --require: clean, it
 // must print SKIP and exit 0; with a failure planted before the skip it must exit 1 with the skipOrFail guard line and no
 // SKIP. Without the guard in skipOrFail the planted child would skip with exit 0, and this check fails.
+// The self-exit sentence: one constant, read by the self-exit log line and by the selfExited check.
+const SelfExit = 'the skip-guard self-test failed, so the run stops before any skip';
+if (SelfTest && (process.env.GLTF_VALIDATOR_COPY_OF !== undefined || process.env.GLTF_VALIDATOR_COPY_PATH !== undefined)) fail('gltf-validator-skip-guard', `self-test child ${SelfTest} inherited the copy markers (GLTF_VALIDATOR_COPY_OF ${process.env.GLTF_VALIDATOR_COPY_OF ?? 'unset'}, GLTF_VALIDATOR_COPY_PATH ${process.env.GLTF_VALIDATOR_COPY_PATH ?? 'unset'})`);
 if (SelfTest === 'plant-failure') fail('gltf-validator-skip-guard', 'planted failure before the local skip (self-test child)');
+else if (SelfTest === 'too-many-notices') for (let k = 1; k <= MaxNotices + 1; k++) annotate('notice', 'gltf-validator-self-test', `planted notice ${k} of ${MaxNotices + 1} (self-test child)`);
 else if (!SelfTest) {
   const env = { ...process.env };
   delete env.GLTF_VALIDATOR_DIR;
@@ -172,6 +176,14 @@ else if (!SelfTest) {
   if (clean.status !== 0 || !skipped(clean)) { ok = false; fail('gltf-validator-skip-guard', `the clean self-test child did not reach the local skip: ${lines[0]}; last line ${last(clean)}; stderr ${String(clean.stderr).slice(0, 400)}`); }
   else if (planted.status !== 1 || !guarded(planted) || skipped(planted)) { ok = false; fail('gltf-validator-skip-guard', `a failure planted before the local skip did not make the run exit 1: ${lines[1]}; last line ${last(planted)}; stderr ${String(planted.stderr).slice(0, 400)}`); }
   else pass('skip guard: ' + lines.join('; '));
+  // More than MaxNotices notices fail the run, also on a local skip: a child that plants MaxNotices + 1 notices before the
+  // skip must exit 1 with the notice-limit failure and the guard line, and no SKIP.
+  const overLimit = (r) => new RegExp(`^::error title=gltf-validator::the step emitted more than ${MaxNotices} notices`, 'm').test(String(r.stdout));
+  const over = child('too-many-notices');
+  const overLine = `child with ${MaxNotices + 1} planted notices: exit ${over.status}, ${overLimit(over) ? 'notice-limit failure printed' : 'no notice-limit failure'}, ${guarded(over) ? 'guard line printed' : 'no guard line'}, ${skipped(over) ? 'SKIP printed' : 'no SKIP'}`;
+  lines.push(overLine);
+  if (over.status !== 1 || !overLimit(over) || !guarded(over) || skipped(over)) { ok = false; fail('gltf-validator-notice-limit', `${MaxNotices + 1} notices before the local skip did not fail the run: ${overLine}; last line ${last(over)}; stderr ${String(over.stderr).slice(0, 400)}`); }
+  else pass('notice limit: ' + overLine);
   // A failed self-test must end the run by itself, not through the guard it tests. Two scratch copies of this harness
   // (text edits of the live source, each failing as did-not-apply if its line moves) run with no validator and no
   // --require, each in a temporary directory:
@@ -186,6 +198,20 @@ else if (!SelfTest) {
   if (copyOf && process.env.GLTF_VALIDATOR_COPY_PATH !== self) { ok = false; fail('gltf-validator-skip-guard', `GLTF_VALIDATOR_COPY_OF=${copyOf} is set but GLTF_VALIDATOR_COPY_PATH (${process.env.GLTF_VALIDATOR_COPY_PATH ?? 'unset'}) is not this file, so the scratch-copy proofs would be skipped`); }
   delete env.GLTF_VALIDATOR_COPY_OF;
   delete env.GLTF_VALIDATOR_COPY_PATH;
+  // The self-exit sentence lives in one constant: the harness source holds it once (its definition).
+  const selfText = fs.readFileSync(self, 'utf8');
+  const sentenceCount = selfText.split(SelfExit).length - 1;
+  if (sentenceCount !== 1) { ok = false; fail('gltf-validator-skip-guard', `the self-exit sentence appears ${sentenceCount} times in the harness source; it must be one shared constant (SelfExit) read by the self-exit line and the selfExited check`); }
+  // A run marked as a copy of this very file skips the copy proofs and must say so in its skip-guard notice.
+  if (!copyOf) {
+    const marked = spawnSync(process.execPath, [self], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_COPY_OF: self, GLTF_VALIDATOR_COPY_PATH: self } });
+    const notice = String(marked.stdout).split('\n').find((l) => l.startsWith('::notice title=gltf-validator-skip-guard::')) ?? '';
+    const said = notice.includes('copy proofs skipped');
+    const markedLine = `run marked as a copy of this harness: exit ${marked.status}, ${said ? 'copy proofs skipped stated in its notice' : 'no copy-proofs-skipped notice'}, ${skipped(marked) ? 'SKIP printed' : 'no SKIP'}`;
+    lines.push(markedLine);
+    if (marked.status !== 0 || !said || !skipped(marked)) { ok = false; fail('gltf-validator-skip-guard', `a run marked as a copy does not state that the copy proofs were skipped: ${markedLine}; last line ${last(marked)}; stderr ${String(marked.stderr).slice(0, 400)}`); }
+    else pass('skip guard: ' + markedLine);
+  }
   const selfExited = (r) => /^gltf-validator: FAIL \(\d+ failures; the skip-guard self-test failed, so the run stops before any skip\)/m.test(String(r.stdout));
   const text = ok ? fs.readFileSync(self, 'utf8') : '';
   const runCopy = (role, edited) => {
@@ -206,6 +232,20 @@ else if (!SelfTest) {
       const line = `scratch copy with the skipOrFail guard line altered (its unguarded copy cannot apply): ${shownCopy(r)}, ${notApplied ? 'did-not-apply reported' : 'no did-not-apply'}`;
       lines.push(line);
       if (r.status !== 1 || !selfExited(r) || !notApplied || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a did-not-apply scratch copy does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      else pass('skip guard: ' + line);
+    }
+  }
+  if (ok && !copyOf) {
+    // The guard written over several lines: the unguarded edit must fail as did-not-apply with that wording (ending the
+    // copy by itself), not produce a copy that does not parse.
+    const edited = text.replace(/(\nfunction skipOrFail\(reason\) \{\n([ \t]*))if \(failures\) \{ ([^\n]*) \}\n/, '$1if (failures) {\n$2  $3\n$2}\n');
+    if (edited === text) { ok = false; fail('gltf-validator-skip-guard', 'the one-line guard `if (failures) { ... }` was not found at the top of skipOrFail, so the multi-line scratch copy did not apply and was not run'); }
+    else {
+      const r = runCopy('multi-line', edited);
+      const several = String(r.stdout).includes('is written over several lines, so the unguarded scratch copy did not apply and was not run');
+      const line = `scratch copy with the skipOrFail guard written over several lines: ${shownCopy(r)}, ${several ? 'several-lines did-not-apply reported' : 'no several-lines did-not-apply'}`;
+      lines.push(line);
+      if (r.status !== 1 || !selfExited(r) || !several || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a guard written over several lines is not reported as did-not-apply: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
       else pass('skip guard: ' + line);
     }
   }
