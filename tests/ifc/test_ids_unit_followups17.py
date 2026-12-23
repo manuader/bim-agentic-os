@@ -3,9 +3,10 @@
 The follow-ups 13 guard follows chained aliases (f = ids._si_factor; g = f; a getsource of g reads that function's source) and
 keeps an alias that is bound again only inside a branch (if False: f = ids._offset_words), a loop, a try, a match case, a conditional
 expression or the right side of `and`/`or`: such a binding may not run, so the alias is still taken as one. docs/ifc.md gives the
-exact-path times as measured on CI: about 0.5 to 0.7 s for a half-to-even tie at 3,000,000 digits, up to about 1.3 s on the macOS
-arm64 job. The follow-ups 16 fuzz reads the P10-148 _plain_number and _leading_digits from tests/ifc/ids_check_p10_148_excerpt.txt,
-lines 840 to 887 of runtimes/ifc/ids_check.py at commit c3b0c0a, copied byte for byte, instead of a hand copy."""
+exact-path times as measured on CI: about 0.5 to 0.7 s for a half-to-even tie at 3,000,000 digits, up to about 1.5 s on the macOS
+arm64 job (1.45 s at most so far, run 51321207824). The follow-ups 16 fuzz reads the P10-148 _plain_number and _leading_digits
+from tests/ifc/ids_check_p10_148_excerpt.txt, lines 840 to 887 of runtimes/ifc/ids_check.py at commit c3b0c0a, copied byte for
+byte, instead of a hand copy."""
 import hashlib
 import inspect
 import pathlib
@@ -137,7 +138,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     def test_the_ids_section_of_the_ifc_notes_gives_the_measured_times(self):
         text = (REPO / 'docs' / 'ifc.md').read_text(encoding='utf-8')
         section = ' '.join(text[text.index('## IDS checks'):text.index('## IFC import to BIM-IR')].split())
-        for words in ('P10-150', 'about 0.5 to 0.7 s', 'half-to-even tie', 'up to about 1.3 s as measured on the macOS arm64 CI job',
+        for words in ('P10-150', 'about 0.5 to 0.7 s', 'half-to-even tie', 'up to about 1.5 s as measured on the macOS arm64 CI job',
                       'tests/ifc/test_ids_unit_followups17.py'):
             with self.subTest(words=words):
                 self.assertIn(words, section)
