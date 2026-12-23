@@ -53,7 +53,7 @@ LOOP_SECOND_PASS = {
                          '    if self:', f'        f = {SI}'), True),
     'in_branch_of_loop': (body(f'f = {OTHER}', 'for _ in range(2):', '    if self:', f'        {GET}(f)', '    else:',
                                f'        f = {SI}'), True),
-    'comprehension': (body(f'f = {OTHER}', f'x = [({GET}(f), f := {SI}) for _ in range(2)]'), True),
+    'comprehension': (body(f'f = {OTHER}', f'x = [({GET}(f),', f'      f := {SI}) for _ in range(2)]'), True),
     # A loop that never binds _si_factor gives no second-pass alias, and a read after the loop is read as before.
     'loop_never_binds': (body(f'f = {OTHER}', 'for _ in range(2):', f'    {GET}(f)', f'    f = {OTHER}'), False),
     'loop_unrelated_name': (body(f'f = {OTHER}', 'for _ in range(2):', f'    {GET}(f)', f'    g = {SI}'), False),
@@ -85,7 +85,7 @@ ALIAS_FORMS = {
     'for_target_chained': (body(f'f = {SI}', 'for g in (f,):', f'    {GET}(g)'), True),
     'for_target_other': (body(f'f = {OTHER}', f'for f in ({OTHER},):', '    pass', f'{GET}(f)'), False),
     'for_target_keeps_it': (body(f'f = {SI}', f'for f in ({OTHER},):', '    pass', f'{GET}(f)'), True),
-    'comprehension_target': (body(f'x = [{GET}(f) for f in ({SI},)]'), True),
+    'comprehension_target': (body(f'x = [{GET}(f)', f'     for f in ({SI},)]'), True),
     'comprehension_target_other': (body(f'x = [{GET}(f) for f in ({OTHER},)]'), False),
     # A with target is what __enter__ gives: _si_factor only through contextlib.nullcontext; any other one ends the alias.
     'with_nullcontext': (body('import contextlib', f'with contextlib.nullcontext({SI}) as f:', f'    {GET}(f)'), True),
@@ -125,6 +125,13 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     def test_a_read_before_a_binding_in_a_loop_sees_the_second_pass(self):
         """A read of f before f = ids._si_factor in a loop body reads that function on the second pass, also through a chain."""
         self.planted(LOOP_SECOND_PASS)
+
+    def test_no_plant_is_caught_by_the_text_check_alone(self):
+        """A line that calls getsource on _si_factor is read as a reader before the code is walked: no plant may hold one."""
+        for cases in (WITH_BODY, LOOP_SECOND_PASS, ALIAS_FORMS, NOT_FOLLOWED):
+            for name, (text, _) in cases.items():
+                with self.subTest(case=name):
+                    self.assertFalse(any('getsource' + '(' in line and '_si_' + 'factor' in line for line in text.splitlines()), text)
 
     def test_tuple_starred_for_with_targets_and_getattr_are_followed(self):
         self.planted(ALIAS_FORMS)
