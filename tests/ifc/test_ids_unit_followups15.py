@@ -90,8 +90,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     def test_an_integer_of_millions_of_digits_is_worded_well_under_a_second(self):
         """Only _plain_number and _offset_words are timed, each call on its own; the integers are built before. Each must take
         under a quarter of a second, a margin under the 1 s asked: the P10-147 code took 0.72 to 1.04 s per call on CI (ubuntu
-        ifc and windows ifc-portable jobs, runs 51213405720 and 51216144924), so 1 s alone would not tell it apart. The timings are printed as a
-        CI notice."""
+        ifc and windows ifc-portable jobs, runs 51213405720 and 51216144924), so 1 s alone would not tell it apart; the P10-148 code took at most
+        0.0002 s per call on the same jobs (run 51218422795). The timings are printed as a CI notice."""
         timings = []
         for name, (build, number) in HUGE.items():
             integer = build()
