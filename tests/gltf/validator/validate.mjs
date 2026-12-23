@@ -295,9 +295,23 @@ else if (!SelfTest) {
   }
   if (ok && runsUnguarded) {
     // The guard must be one complete line (its brackets closed on it): removing only the first line of a guard written
-    // over several lines would leave a copy that does not parse, so that is a did-not-apply of its own.
+    // over several lines would leave a copy that does not parse, so that is a did-not-apply of its own. Only code counts:
+    // text inside '...', "..." and `...` (a template's ${...} included) and a trailing // comment is dropped first, so a
+    // bracket in the message is not taken for an open one. Not parsed: regular expression literals, block comments and
+    // quotes nested inside a template's ${...}; a bracket there still counts.
     const guard = text.match(/\nfunction skipOrFail\(reason\) \{\n[ \t]*(if \(failures\)[^\n]*)\n/);
-    const closed = (l) => ['{}', '()'].every(([o, c]) => l.split(o).length === l.split(c).length);
+    const codeOf = (l) => {
+      let code = '';
+      for (let k = 0, quote = ''; k < l.length; k++) {
+        const ch = l[k];
+        if (quote) { if (ch === '\\') k++; else if (ch === quote) quote = ''; }
+        else if (ch === '/' && l[k + 1] === '/') break;
+        else if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+        else code += ch;
+      }
+      return code;
+    };
+    const closed = (l) => ['{}', '()'].every(([o, c]) => codeOf(l).split(o).length === codeOf(l).split(c).length);
     if (!guard) { ok = false; fail('gltf-validator-skip-guard', 'the guard line `if (failures) ...` was not found at the top of skipOrFail, so the unguarded scratch copy did not apply and was not run'); }
     else if (!closed(guard[1])) { ok = false; fail('gltf-validator-skip-guard', `the guard \`if (failures) ...\` at the top of skipOrFail is written over several lines, so the unguarded scratch copy did not apply and was not run (its first line \`${guard[1].trim()}\` leaves a bracket open)`); }
     else {
