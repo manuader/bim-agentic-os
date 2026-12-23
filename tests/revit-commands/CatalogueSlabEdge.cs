@@ -720,7 +720,8 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-47)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         // P9-47 review: a nullable return type after a modifier (new and ref too, though they are statement words) or with
-        // a qualifier's type arguments stays a declaration, whatever ends the member before it.
+        // a qualifier's type arguments stays a declaration, whatever ends the member before it. Red run 51419228303: main
+        // accepted each, the first P9-47 fix refused those after new or ref and those with Outer<...>.
         foreach (var type in new[] { "public new string?", "public new int?", "new int?", "public ref int?", "public ref readonly int?", "public static unsafe int?", "protected internal override int?",
             "Outer<int>.Inner?", "public Outer<List<int>, int>.Inner?" })
         foreach (var lead in new[] { "    static void Caller() { var y = Twice(int x); }\n    ", "    int a;\n    ", "" })
@@ -881,11 +882,13 @@ static class CatalogueSlabEdgeChecks
     // the type rule decides. A > is type-closing only when it closes type arguments opened by a < after a name (or
     // after delegate*, a function pointer), with no ;, {, } or = between them (List<List<int>> is a type): the > of
     // x >> y.Twice(...) or of Foo(a) > x.Twice(...) closes none, so either is a call by the type rule, as a.Twice(...)
-    // after =, { or ( is. P9-47: nor does a > with a ) whose ( is not between it and the <, or a ( after a name there
-    // (a call; a tuple's ( follows <, , or (): if (a < b) return c > x.Twice(...) and Use(a < b, Foo(c) > x.Twice(...))
-    // are calls. A ? after a name is type-closing only when that name, with its dots, stands where a type can (at the
-    // start, after ;, {, }, ] or a name other than a statement word): var y = c ? a.Twice(...) is a call. A cast's )
-    // and a ? after >, ] or ) are still taken as types. Rejection names the rule that rejects a call.
+    // after =, { or ( is. P9-47: nor does a > with a ) whose ( is not between it and the <, or a ( not after <, , or (
+    // there (a call; a tuple's ( follows <, , or (): if (a < b) return c > x.Twice(...) and Use(a < b, Foo(c) >
+    // x.Twice(...)) are calls. A ? after a name is type-closing only when that name, with its dots and its qualifiers'
+    // type arguments, stands where a type can (at the start, after ;, {, }, ] or a name other than a statement word, or
+    // after the modifier new or ref): var y = c ? a.Twice(...) is a call. A cast's ) and a ? after >, ] or ) are still
+    // taken as types. Like Method(), these rules assume CodeOnly text: a comment before the name is not skipped.
+    // Rejection names the rule that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -935,8 +938,9 @@ static class CatalogueSlabEdgeChecks
     static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
 
     // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name (its dots and ::
-    // walked) stands where a type can: at the start, after ;, {, }, ] or a name other than a statement word. The ? of
-    // var y = c ? a or return c ? a is a conditional.
+    // walked, and a qualifier's type arguments, as in Outer<int>.Inner?) stands where a type can: at the start, after
+    // ;, {, }, ] or a name other than a statement word, or after the modifier new or ref (public new string?, public
+    // ref int?). The ? of var y = c ? a or return c ? a is a conditional.
     static bool NullableName(string code, int mark)
     {
         var at = mark - 1;
@@ -951,13 +955,21 @@ static class CatalogueSlabEdgeChecks
             if (at < 0 || code[at] is not ('.' or ':')) break;
             while (at >= 0 && code[at] is '.' or ':') at--;
             while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            if (at >= 0 && code[at] == '>')
+            {
+                var open = TypeArgumentsOpen(code, at);
+                if (open < 0) return false;
+                at = open - 1;
+                while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            }
             if (at < 0 || !Word(code[at])) return false;
         }
         if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
         if (!Word(code[at])) return false;
         var last = at + 1;
         while (at >= 0 && Word(code[at])) at--;
-        return !NotTypes.Contains(code[(at + 1)..last]);
+        var word = code[(at + 1)..last];
+        return !NotTypes.Contains(word) || word is "new" or "ref";
     }
 
     // P9-43, P9-45: the < that opens the type arguments the > at close closes, nested ones counted, with no ;, braces
@@ -1014,9 +1026,9 @@ static class CatalogueSlabEdgeChecks
 
     // P9-45: a Markdown text's hand wrap: its full lines (a non-blank line followed by a non-blank line that continues
     // its paragraph, not a list item, heading, table row, quote or fence) and how many are width - 9 to width long.
-    // P9-47: a heading or list line followed by paragraph text counts as a full line, and a -, * or + list item starts a
-    // block (as does a numbered item, a heading, a table row, a quote or a fence). Line-ending agnostic (a Windows
-    // checkout's \r is dropped).
+    // P9-47: a heading or list line followed by paragraph text counts as a full line, and a -, * or + list item
+    // starts a block (as does a numbered item, a heading, a table row, a quote or a fence). Line-ending agnostic (a
+    // Windows checkout's \r is dropped).
     static (int Full, int Within) HandWrap(string text, int width)
     {
         var lines = text.Replace("\r", "", StringComparison.Ordinal).Split('\n');
