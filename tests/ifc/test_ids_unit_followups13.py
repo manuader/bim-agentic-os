@@ -123,7 +123,8 @@ def reads_si_factor_source(text):
     # and an f-string of constants in getattr are the function. nullcontext and attrgetter are also read under a name they are
     # imported as. A for takes the elements of a written dict, its keys, values or items, and of enumerate or zip of written
     # sequences (P10-152). Since P10-153 an f-string conversion !s of a constant text is that text, and a written dict keeps, of
-    # duplicate keys (1 and True are one key), the first key with the last value.
+    # duplicate keys (1 and True are one key), the first key with the last value; only equal constants and a plain name with no :=
+    # in the dict are taken as one key, any other key (a call, subscript or attribute) may differ, so its pairs stay apart.
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -375,14 +376,21 @@ def _spread(elements):
 
 def _built(written):
     """The (key, value) pairs of a written dict as Python builds it, or None when it spreads another (**x): of duplicate keys,
-    the first key is kept with the last value, a constant key equal to another (1, True, 1.0) or a key written the same way twice
-    being one key (P10-153: {'a': SI, 'a': OTHER} holds OTHER only)."""
+    the first key is kept with the last value (P10-153: {'a': SI, 'a': OTHER} holds OTHER only). Only keys known to be the same
+    are merged: equal constants (1, True, 1.0) and one plain name written twice in a dict with no := in it. Any other key (next(it),
+    x(), self.k[0], a property self.k) may differ each time it is read, so its pairs stay apart and only add aliases."""
     if None in written.keys:
         return None
+    rebinds = any(isinstance(node, ast.NamedExpr) for node in ast.walk(written))
     pairs, slots = [], {}
     for key, value in zip(written.keys, written.values):
         try:
-            slot = ('constant', key.value) if isinstance(key, ast.Constant) else ('text', ast.unparse(key))
+            if isinstance(key, ast.Constant):
+                slot = ('constant', key.value)
+            elif isinstance(key, ast.Name) and not rebinds:
+                slot = ('name', key.id)
+            else:
+                slot = ('apart', len(pairs))
             index = slots.setdefault(slot, len(pairs))
         except TypeError:  # no written constant is unhashable, but a key that cannot be compared is kept on its own
             index = len(pairs)

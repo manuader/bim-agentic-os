@@ -6,8 +6,9 @@ keys only; a capture inside a sequence, mapping or class pattern holds a part of
 inside parentheses and a capture in a case with a guard keep or make an alias. Subscripts, keywords and f-string conversions that
 look like the followed forms but are not are planted False. Since P10-153 the guard also follows an f-string conversion !s of a
 constant text (str of a text is that text) and reads a written dict as Python builds it: of duplicate keys the first key is kept
-with the last value (1 and True are the same key). `from inspect import getsource as gs` is still not followed, as the comment over
-the reader says, and is planted with its current result."""
+with the last value (1 and True are the same key), merging only equal constants and plain names; a call, subscript or attribute
+key may differ each time it is read, so its pairs stay apart. `from inspect import getsource as gs` is still not followed, as the
+comment over the reader says, and is planted with its current result."""
 import inspect
 import pathlib
 import unittest
