@@ -69,6 +69,28 @@ NAME_KEYS = {
     # A constant is the same key whatever runs between its two places.
     'constant_keys_call_between': (body(f"for f in {{'a': {SI}, g(): 0, 'a': {OTHER}}}.values():", f'    {GET}(f)'), False),
 }
+ZIPPED = {
+    # Python may merge pairs kept apart (k may be rebound by g(), x() may give one key twice, k may equal 'a'), and then holds
+    # fewer pairs, so each position may hold any pair written at it or after it: a zip may reach a pair past the shorter
+    # column's length as written (P10-154).
+    'zip_dict_keys_first': (body(f'for f, h in zip({{k: 0, g(): 0, k: 0, {SI}: 0}}, (1, 2, 3)):', f'    {GET}(f)'), True),
+    'zip_dict_values_second': (body(f'for h, f in zip((1, 2, 3), {{k: 0, g(): 0, k: 1, j: {SI}}}.values()):', f'    {GET}(f)'),
+                               True),
+    'zip_dict_keys_method': (body(f'for h, f in zip((1, 2, 3), {{k: 0, g(): 0, k: 1, {SI}: 0}}.keys()):', f'    {GET}(f)'),
+                             True),
+    'zip_list_dict_values': (body(f'for h, f in zip([1, 2, 3], {{k: 0, g(): 0, k: 1, j: {SI}}}.values()):', f'    {GET}(f)'),
+                             True),
+    'zip_call_keys': (body(f'for f, h in zip({{x(): 0, x(): 0, {SI}: 0}}, (1, 2)):', f'    {GET}(f)'), True),
+    'zip_name_beside_constant': (body(f"for h, f in zip((1,), {{k: 0, 'a': {SI}}}.values()):", f'    {GET}(f)'), True),
+    'enumerate_zip_dict': (body(f'for i, (h, f) in enumerate(zip((1, 2), {{k: 0, g(): 0, k: 0, j: {SI}}}.values())):',
+                                f'    {GET}(f)'), True),
+    'zip_dict_items': (body(f'for h, (k2, f) in zip((1,), {{x(): 0, x(): {SI}}}.items()):', f'    {GET}(f)'), True),
+    # Unequal constants are always distinct keys, so the positions are Python's; the other column holds no alias.
+    'zip_constant_keys_truncated': (body(f"for h, f in zip((1,), {{'a': 0, 'b': 1, 'c': {SI}}}.values()):", f'    {GET}(f)'),
+                                    False),
+    'zip_empty_column': (body(f'for h, f in zip((), {{k: 0, g(): 0, j: {SI}}}.values()):', f'    {GET}(f)'), False),
+    'zip_other_column': (body(f'for h, f in zip((1, 2), {{k: 0, g(): 0, k: 0, j: {SI}}}.values()):', f'    {GET}(h)'), False),
+}
 # Not followed, as the comment over the reader says; planted with what the guard gives today.
 NOT_FOLLOWED = {
     # format('_si_factor', 's') is the text too, but only an empty format spec is read.
@@ -79,7 +101,7 @@ NOT_FOLLOWED = {
     # An attribute read between two name keys is taken to run no code: a property that rebinds k is not followed.
     'attribute_between': (body(f'for f in {{k: {SI}, j: self.k, k: {OTHER}}}.values():', f'    {GET}(f)'), False),
 }
-CASES = (FSTRINGS, NAME_KEYS, NOT_FOLLOWED)
+CASES = (FSTRINGS, NAME_KEYS, ZIPPED, NOT_FOLLOWED)
 
 
 class StandIns(followups4.TemperatureStandIns, partof.Reporting):
@@ -92,6 +114,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_a_name_key_is_one_key_only_when_nothing_between_may_run_code(self):
         self.planted(NAME_KEYS)
+
+    def test_a_zip_over_a_dict_that_python_may_shorten_reaches_every_later_pair(self):
+        self.planted(ZIPPED)
 
     def test_what_is_not_followed_is_planted_with_its_current_result(self):
         self.planted(NOT_FOLLOWED)
@@ -131,6 +156,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         lines = inspect.getsource(reader).splitlines()
         comment = ' '.join(line.strip()[2:] for line in lines if line.strip().startswith('# '))
         for words in ('an empty format spec', 'a nested f-string of constants', 'nothing between its two places may run code',
+                      'conservatively', 'any pair written at it or after it',
                       'a non-empty format spec that gives the text back', 'a constant under unary minus',
                       'a property read between two name keys', 'P10-154'):
             with self.subTest(words=words):
@@ -149,6 +175,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         text = (REPO / 'docs' / 'ifc.md').read_text(encoding='utf-8')
         section = ' '.join(text[text.index('## IDS checks'):text.index('## IFC import to BIM-IR')].split())
         for words in ('P10-154', 'empty format spec', 'nested f-string', 'a call between', 'unary minus',
+                      'any pair written at it or after it',
                       'tests/ifc/test_ids_unit_followups21.py'):
             with self.subTest(words=words):
                 self.assertIn(words, section)
