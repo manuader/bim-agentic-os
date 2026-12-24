@@ -480,7 +480,8 @@ else if (!SelfTest) {
       let quote = '';
       for (let k = 0; k < l.length; k++) {
         const ch = l[k];
-        if (quote) { if (ch === '\\') k++; else if (ch === quote) quote = ''; }
+        if (quote) { code += ch; if (ch === '\\') k++; else if (ch === quote) quote = ''; }
+        else if (ch === '/' && l[k + 1] === '/') break;
         else if (ch === "'" || ch === '"' || ch === '`') quote = ch;
         else code += ch;
       }
