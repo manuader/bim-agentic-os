@@ -814,13 +814,45 @@ static class CatalogueSlabEdgeChecks
         }
         // P9-51: known limits, pinned as they stand (documented-accepted): the label scan stops at a conditional's lone
         // :, so case c ? a : b: reads as the label b, and any lone name is a label, a statement word too (return:).
-        foreach (var statement in new[] { "switch (k) { case c ? a : b: List<int> x.Twice(int x) => 1; }", "return: List<int> x.Twice(int x) => 1;" })
+        // P9-53: and a typed pattern after a comma is not recognised (a base list's IA, IB { looks the same).
+        foreach (var statement in new[] { "switch (k) { case c ? a : b: List<int> x.Twice(int x) => 1; }", "return: List<int> x.Twice(int x) => 1;", "y = x is (1, Point { A: List<int> z.Twice(int x) => 1 });" })
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
             var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
             Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) => 1;",
-                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-51)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-51, P9-53)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
+        // P9-53: a typed property pattern (a type name after is, and, or, not, case or () and a pattern nested at a
+        // pattern's own : are no labels either: the type rule rejects each. Red: main took each as a declaration.
+        foreach (var statement in new[] { "y = x is Point { A: List<int> z.Twice(int x) => 1 };", "y = x is { A: { B: List<int> z.Twice(int x) => 1 } };", "y = x is { A: Point { B: List<int> z.Twice(int x) => 1 } };",
+            "y = x is not Outer.Point<int> { A: List<int> z.Twice(int x) => 1 };", "y = x is (Point { A: List<int> z.Twice(int x) => 1 }, 1);", "y = x is { A: 1, B: { C: int? z.Twice(int x) => 1 } };" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-53)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-53: a block's } is decided by a bounded look that stops at the block's last ; (a pattern holds none), so the
+        // label after a 200-line block reads as after a one-line one, even when the block's { follows is (planted, not
+        // C#: main walked back to that { and took the block for a pattern); a declaration after a typed or nested
+        // pattern's case label stays a declaration.
+        string Block(string opener, int count) => opener + "\n        {\n" + string.Concat(Enumerable.Repeat("            k--;\n", count)) + "        }\n        done:\n                ";
+        foreach (var lead in new[] { Block("if (k > 0)", 1), Block("if (k > 0)", 200), Block("y = x is", 200), "switch (k)\n        {\n            case Point { A: 1 } p when p.B:\n                ",
+            "switch (k)\n        {\n            case Outer.Point<int> { A: 1 }:\n                ", "switch (k)\n        {\n            case (Point { A: 1 }, 1):\n                ", "switch (k)\n        {\n            case { A: { B: 1 } } p:\n                " })
+        foreach (var declared in new[] { "List<int> Twice(int x)", "int[] Twice(int x)", "(int A, int B) Twice(int x)" })
+        {
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + lead + declared + " {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
+            var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
+            var shown = lead.Length > 200 ? lead[..40].Replace("\n", " ") + "... (" + lead.Split('\n').Length + " lines)" : lead.Trim().Replace("\n", " ");
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' after '" + shown + "' (P9-53)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-53: known limit, pinned as it stands: a conditional's : in a case label's when clause ends the label scan,
+        // so a declaration after case { A: 1 } when (c ? a : b): is refused.
+        var whenConditional = "    static void Caller(int k)\n    {\n        switch (k)\n        {\n            case { A: 1 } when (c ? a : b):\n                List<int> Twice(int x) {\n        return x * 2;\n    }\n";
+        Check(Rejection(whenConditional, whenConditional.LastIndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length) == NoType,
+            "planted: the known limit 'case { A: 1 } when (c ? a : b): List<int> Twice(int x)' is refused by " + NoType + ", as documented (P9-53)");
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
             var generic = "    static int Twice<T>(int x)" + gap + "\n        return x * 2;\n    }\n";
@@ -844,10 +876,18 @@ static class CatalogueSlabEdgeChecks
         Check(declarationDoc.Contains(WalkPhrase, StringComparison.Ordinal) && declarationDoc.Contains(TypePhrase, StringComparison.Ordinal)
             && !declarationDoc.Contains("any non-word character before the dotted name", StringComparison.Ordinal),
             "the IsDeclaration doc comment says " + WalkPhrase + ", and " + TypePhrase + " (P9-45)", declarationDoc);
-        // P9-51: Boundary reads a label in one pass over its characters: no Split, Join or range slice per :.
+        // P9-53: the comment's known limits stand in a short block of their own, starting a comment line, and the rules
+        // above it name none.
+        var limitsAt = declarationDoc.IndexOf("Known limits:", StringComparison.Ordinal);
+        var limitsText = limitsAt < 0 ? "" : declarationDoc[limitsAt..];
+        Check(limitsAt > 0 && limitsText.Length <= 600 && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase) && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
+            && limitsText.Contains("case c ? a : b:", StringComparison.Ordinal) && limitsText.Contains("return:", StringComparison.Ordinal) && limitsText.Contains("(1, Point {", StringComparison.Ordinal),
+            "the IsDeclaration comment ends with a short Known limits block of its own, naming the conditional label, the statement-word label and the typed pattern after a comma (P9-53)", limitsText.Length + " chars: " + limitsText);
+        // P9-51: Boundary reads a label in one pass over its characters, building no label string per :. P9-53: only
+        // Split and string.Join are refused (the P9-49 label read split and joined the text); a range slice is harmless.
         var boundaryCode = Method(CodeOnly(self), "Boundary(string code, int at)");
-        Check(boundaryCode.Length > 0 && !boundaryCode.Contains(".Split(", StringComparison.Ordinal) && !boundaryCode.Contains("string.Join(", StringComparison.Ordinal) && !boundaryCode.Contains("..", StringComparison.Ordinal),
-            "Boundary reads a label in place, building no Split/Join label string per : (P9-51)", boundaryCode.Length + " chars");
+        Check(boundaryCode.Length > 0 && !boundaryCode.Contains(".Split(", StringComparison.Ordinal) && !boundaryCode.Contains("string.Join(", StringComparison.Ordinal),
+            "Boundary reads a label in place, building no Split/Join label string per : (P9-51, P9-53)", boundaryCode.Length + " chars");
         // P9-41, P9-43: the fake's non-floor note exists only in the fake; the comment directly above the fake's non-floor
         // reply and the comment directly above FakeNonFloorNote each say so in the words of FakeOnlyPhrase.
         var fakeAbove = CommentAbove(block, "#", "$read.Add(", "'" + FakeNonFloorNote + "'");
