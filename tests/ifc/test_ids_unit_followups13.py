@@ -307,6 +307,7 @@ class _AliasReader(ast.NodeVisitor):
 
     def visit_For(self, node):
         self.visit(node.iter)
+        self._for_target(node.target, node.iter)  # mutant demo (P10-156): a for target read once at loop depth 0
         self._loop(lambda: (self._for_target(node.target, node.iter), self._maybe(node.body)))
         self._maybe(node.orelse)
 
