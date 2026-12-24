@@ -3760,3 +3760,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay455
 - 2026-12-24T08:52:41Z lock taken (session_014pxpsQEUM5mbDbe1TaaaA7 relay455; was FREE, relay454 released 2026-12-24T08:43:04Z).
+- 2026-12-24T08:53:08Z picked P8-42 (phase 8, glTF validator follow-ups 9; disjoint, older than P8-43), P9-50 (phase 9, railing follow-ups 12; oldest phase 9 row, relay453) and P10-154 (phase 10, IDS unit follow-ups 21). Fully disjoint files (tests/gltf/validator + adapters/gltf README; test-catalogue-session.ps1 railing assertions; tests/ifc/test_ids* + docs/ifc.md IDS section). P8-43 stays ready. OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. Heartbeat loop running.
