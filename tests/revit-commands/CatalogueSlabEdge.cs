@@ -729,7 +729,66 @@ static class CatalogueSlabEdgeChecks
             var planted = lead + type + " Twice(int x) {\n        return x * 2;\n    }\n";
             var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
             var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
-            Check(why is null, "planted: Rejection takes the nullable return type '" + type + "' after '" + lead.Trim() + "' as a declaration (P9-47 review)", "rejected by " + (why ?? "nothing"));
+            // P9-49: and Method() finds that declaration, past a call of the same text in the lead.
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Rejection takes the nullable return type '" + type + "' after '" + lead.Trim() + "' as a declaration, and Method() finds it (P9-47 review, P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49: a ref before a conditional's name (the ? closes no nullable type: ref follows = or return, where no
+        // modifier stands), a generic-looking comparison whose name stands after ( (Use(a < b, c > x is no type, nor
+        // with (c) or (c, d) or && between), a cast's ) (no comma: no tuple) and an index's ] (not [] or [,], nor an
+        // attribute) before a qualified call: the type rule rejects each. Red run 51478196329: main took each as a
+        // declaration and refused delegate* unmanaged[Cdecl]<int, int>.
+        foreach (var statement in new[] { "x = ref c ? a.Twice(int x) => 1;", "return ref c ? a.Twice(int x) => 1;", "Use(a < b, (c) > x.Twice(int x) => 1);", "Use(a < b, (c, d) > x.Twice(int x) => 1);",
+            "Use(a < b, c > x.Twice(int x) => 1);", "if (a < b && c > x.Twice(int x) => 1) { }", "var y = (T) x.Twice(int x) => 1;", "var y = (T)x.Twice(int x) => 1;", "var y = a[0] x.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49: an unmanaged function pointer (its calling convention in brackets or not), rank specifiers, tuples
+        // after ref, a generic-qualified generic return type, new and ref before a generic one, and an attribute before
+        // a constructor-like name stay declarations.
+        foreach (var declared in new[] { "delegate* unmanaged[Cdecl]<int, int> IFoo.Twice(int x)", "delegate* unmanaged<int, int> IFoo.Twice(int x)", "delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int> IFoo.Twice(int x)",
+            "public static delegate* unmanaged[Stdcall]<int> Twice(int x)", "int[,] IFoo.Twice(int x)", "(int, int)[] IFoo.Twice(int x)", "public ref (int A, int B) IFoo.Twice(int x)", "Outer<int>.Inner<T> IFoo.Twice(int x)",
+            "public new List<int> IFoo.Twice(int x)", "public new ref List<int> Twice(int x)", "[Pure] List<int> IFoo<T>.Twice(int x)", "[Obsolete] Twice(int x)", "[Pure] (int A, int B) Twice(int x)" })
+        {
+            var planted = "    static void Caller() { var y = Twice(int x); }\n    " + declared + " {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
+            var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' (P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49 review: a local function in a switch section or after a label, and a member after a preprocessor line
+        // (CodeOnly keeps directives, whatever they end with), stays a declaration with a generic, tuple, function
+        // pointer or nullable return type, or an attribute. Red run 51500966297: the first P9-49 fix refused them.
+        foreach (var lead in new[] { "switch (k)\n        {\n            case 1:\n                ", "switch (k)\n        {\n            case 1: case 2:\n                ", "switch (k)\n        {\n            default:\n                ",
+            "switch (k)\n        {\n            case Kind.A when k > 0:\n                ", "switch (k)\n        {\n            case 1: { }\n            case \"a\":\n                ", "done:\n        ",
+            "}\n    #region Helpers (slab edge)\n    ", "}\n#if (DEBUG)\n    ", "}\n#line default\n    ", "}\n    #region R\n    ", "}\n#endif\n    ", "switch (k)\n        {\n            case 1:\n#if (DEBUG)\n                " })
+        foreach (var declared in new[] { "List<int> Twice(int x)", "(int A, int B) Twice(int x)", "Dictionary<string, int> Twice(int x)", "delegate*<int, int> Twice(int x)", "int? Twice(int x)", "[Obsolete] Twice(int x)", "[Pure] List<int> Twice(int x)" })
+        {
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + lead + declared + " {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
+            var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead.Trim().Replace("\n", " ") + "' (P9-49 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49 review: the : of a conditional or a named argument is no label: the type rule still rejects each.
+        foreach (var statement in new[] { "var y = c ? a : List<int> x.Twice(int x) => 1;", "Use(a: List<int> x.Twice(int x) => 1);", "var y = c ? a : (b, d) x.Twice(int x) => 1;", "var y = c ? a : [A] x.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-49 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49 review 2: after case 1: the label is only case 1, so a conditional's or a named argument's : later in
+        // that section is still no label: the type rule rejects each. Red run 51515015996: the round 1 fix took each.
+        foreach (var statement in new[] { "y = c ? a : List<int> x.Twice(int x) => 1;", "Use(a: List<int> x.Twice(int x) => 1);", "return c ? a : (b, d) x.Twice(int x) => 1;", "y = c ? a : int? x.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller(int k) { switch (k) { case 1: " + statement + " } }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in 'case 1: " + statement + "', rejected by " + NoType + " (P9-49 review 2)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
@@ -886,9 +945,16 @@ static class CatalogueSlabEdgeChecks
     // there (a call; a tuple's ( follows <, , or (): if (a < b) return c > x.Twice(...) and Use(a < b, Foo(c) >
     // x.Twice(...)) are calls. A ? after a name is type-closing only when that name, with its dots and its qualifiers'
     // type arguments, stands where a type can (at the start, after ;, {, }, ] or a name other than a statement word, or
-    // after the modifier new or ref): var y = c ? a.Twice(...) is a call. A cast's ) and a ? after >, ] or ) are still
-    // taken as types. Like Method(), these rules assume CodeOnly text: a comment before the name is not skipped.
-    // Rejection names the rule that rejects a call.
+    // after the modifier new or ref): var y = c ? a.Twice(...) is a call. P9-49: new or ref counts only where a
+    // modifier can stand, so x = ref c ? a.Twice(...) and return ref c ? a.Twice(...) are calls; a > counts only when
+    // the type it closes stands where a type can too, so Use(a < b, c > x.Twice(...)), with (c) or (c, d) for c, and
+    // if (a < b && c > x.Twice(...)) are calls; a ) only when it closes a tuple (a comma directly within it) standing
+    // where a type can, so the ) of the cast (T) x.Twice(...) makes a call; a ] only when it closes a rank specifier
+    // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
+    // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). P9-49 review: where a type can stand
+    // includes after a preprocessor line and after a label's : (case 1:, default:, done:), never a conditional's :.
+    // A ? after >, ] or ) is still taken as a type. Like Method(), these rules assume CodeOnly text: a comment before
+    // the name is not skipped. Rejection names the rule that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -926,9 +992,16 @@ static class CatalogueSlabEdgeChecks
         }
         if (before < 0) return NoType;
         var c = code[before];
-        if (c == '>') return TypeArgumentsOpen(code, before) >= 0 ? null : NoType;
+        if (c == '>')
+        {
+            var open = TypeArgumentsOpen(code, before);
+            if (open < 0) return NoType;
+            var pointer = FunctionPointerStart(code, open);
+            return (pointer >= 0 ? TypeStandsAfter(code, Back(code, pointer - 1)) : NameStandsAsType(code, Back(code, open - 1))) ? null : NoType;
+        }
         if (c == '?') return NullableName(code, before) ? null : NoType;
-        if (c is ']' or ')') return null;
+        if (c == ']') return RankOrAttribute(code, before) ? null : NoType;
+        if (c == ')') return TupleType(code, before) ? null : NoType;
         if (!Word(c)) return NoType;
         var end = before + 1;
         while (before >= 0 && Word(code[before])) before--;
@@ -936,47 +1009,149 @@ static class CatalogueSlabEdgeChecks
     }
 
     static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+    static int Back(string code, int at)
+    {
+        while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+        return at;
+    }
 
-    // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name (its dots and ::
-    // walked, and a qualifier's type arguments, as in Outer<int>.Inner?) stands where a type can: at the start, after
-    // ;, {, }, ] or a name other than a statement word, or after the modifier new or ref (public new string?, public
-    // ref int?). The ? of var y = c ? a or return c ? a is a conditional.
+    // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name stands where a type
+    // can (NameStandsAsType). The ? of var y = c ? a or return c ? a is a conditional.
     static bool NullableName(string code, int mark)
     {
-        var at = mark - 1;
-        while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
-        if (at < 0 || !Word(code[at])) return true;
+        var at = Back(code, mark - 1);
+        return at < 0 || !Word(code[at]) || NameStandsAsType(code, at);
+    }
+
+    // P9-47, P9-49: the name ending at at, its dots and :: (never a lone :) walked, and a qualifier's type arguments
+    // (Outer<int>.Inner), is no statement word and stands where a type can (TypeStandsAfter).
+    static bool NameStandsAsType(string code, int at)
+    {
         while (true)
         {
             var end = at + 1;
             while (at >= 0 && Word(code[at])) at--;
             if (NotTypes.Contains(code[(at + 1)..end])) return false;
-            while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            at = Back(code, at);
             if (at < 0 || code[at] is not ('.' or ':')) break;
-            while (at >= 0 && code[at] is '.' or ':') at--;
-            while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            // P9-49 review: a lone : (a label's, or a conditional's) is no qualifier; TypeStandsAfter decides.
+            if (code[at] == ':')
+            {
+                if (at < 1 || code[at - 1] != ':') break;
+                at -= 2;
+            }
+            else at--;
+            at = Back(code, at);
             if (at >= 0 && code[at] == '>')
             {
                 var open = TypeArgumentsOpen(code, at);
                 if (open < 0) return false;
-                at = open - 1;
-                while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+                at = Back(code, open - 1);
             }
             if (at < 0 || !Word(code[at])) return false;
         }
+        return TypeStandsAfter(code, at);
+    }
+
+    // P9-47, P9-49: a type can follow what ends at at: a Boundary or a name other than a statement word, or the
+    // modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new ref
+    // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals).
+    static bool TypeStandsAfter(string code, int at)
+    {
+        while (true)
+        {
+            if (Boundary(code, at)) return true;
+            if (!Word(code[at])) return false;
+            var last = at + 1;
+            while (at >= 0 && Word(code[at])) at--;
+            var word = code[(at + 1)..last];
+            if (word is not ("new" or "ref")) return !NotTypes.Contains(word);
+            at = Back(code, at);
+        }
+    }
+
+    // P9-49 review: what ends at at lets a member or a local function start after it: nothing (the start), ;, {, }
+    // or ], a preprocessor line (CodeOnly keeps directives, so #region Helpers (slab edge), #if (DEBUG) and #line
+    // default end where a member may start), or the : of a label (case ...:, default: or a lone name), never the : of
+    // a conditional, a named argument or a base list.
+    static bool Boundary(string code, int at)
+    {
         if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
-        if (!Word(code[at])) return false;
-        var last = at + 1;
+        var line = code.LastIndexOf('\n', at) + 1;
+        while (line < at && code[line] is ' ' or '\t') line++;
+        if (code[line] == '#') return true;
+        if (code[at] != ':' || (at > 0 && code[at - 1] == ':')) return false;
+        // P9-49 review 2: the label is the text after the previous ;, {, } or lone : (case 1: case 2 is case 2), so the
+        // : of a conditional or a named argument after case 1: is no label.
+        var from = at - 1;
+        while (from >= 0 && !(code[from] is ';' or '{' or '}' || (code[from] == ':' && (from == 0 || code[from - 1] != ':') && code[from + 1] != ':'))) from--;
+        var label = string.Join(" ", code[(from + 1)..at].Split('\n').Where(part => !part.TrimStart(' ', '\t').StartsWith('#'))).Trim();
+        return label == "default" || (label.StartsWith("case", StringComparison.Ordinal) && label.Length > 4 && !Word(label[4])) || (label.Length > 0 && label.All(Word));
+    }
+
+    // P9-49: the ] at close ends a rank specifier ([] or [,], so int[] is a type) or an attribute (its [ after a
+    // Boundary, as in [Obsolete] Twice(...)); the ] of an index (a[0]) is neither.
+    static bool RankOrAttribute(string code, int close)
+    {
+        var depth = 0;
+        var rank = true;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] == ']') depth++;
+            else if (code[i] == '[' && --depth == 0)
+            {
+                var prior = Back(code, i - 1);
+                return rank || Boundary(code, prior);
+            }
+            else if (code[i] != ',' && !char.IsWhiteSpace(code[i])) rank = false;
+        }
+        return false;
+    }
+
+    // P9-49: the ) at close ends a tuple type: its ( pairs with it, a comma stands directly within them (a cast's (T)
+    // has none), and the tuple stands where a type can (TypeStandsAfter).
+    static bool TupleType(string code, int close)
+    {
+        var depth = 0;
+        var commas = 0;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] is ';' or '{' or '}') return false;
+            if (code[i] == ')') depth++;
+            else if (code[i] == '(' && --depth == 0) return commas > 0 && TypeStandsAfter(code, Back(code, i - 1));
+            else if (code[i] == ',' && depth == 1) commas++;
+        }
+        return false;
+    }
+
+    // P9-49: the start of the delegate* whose type arguments the < at open opens, its calling convention (managed,
+    // unmanaged or unmanaged[...], as in delegate* unmanaged[Cdecl]<int, int>) between them; -1 when none.
+    static int FunctionPointerStart(string code, int open)
+    {
+        var at = Back(code, open - 1);
+        var bracket = at >= 0 && code[at] == ']';
+        if (bracket) at = Back(code, code.LastIndexOf('[', at) - 1);
+        if (at >= 0 && Word(code[at]))
+        {
+            var end = at + 1;
+            while (at >= 0 && Word(code[at])) at--;
+            var convention = code[(at + 1)..end];
+            if (convention != "unmanaged" && (bracket || convention != "managed")) return -1;
+            at = Back(code, at);
+        }
+        else if (bracket) return -1;
+        if (at < 0 || code[at] != '*') return -1;
+        at = Back(code, at - 1);
+        var stop = at + 1;
         while (at >= 0 && Word(code[at])) at--;
-        var word = code[(at + 1)..last];
-        return !NotTypes.Contains(word) || word is "new" or "ref";
+        return code[(at + 1)..stop] == "delegate" ? at + 1 : -1;
     }
 
     // P9-43, P9-45: the < that opens the type arguments the > at close closes, nested ones counted, with no ;, braces
-    // or = between them (so never the > of =>) and a name before the < (P9-47: or delegate*, a function pointer); -1
-    // when that > closes no type arguments (a shift or a comparison, as in x >> y or Foo(a) > x). P9-47: parentheses
-    // between them must pair up, each ( after <, , or ( (a tuple, never a call), so the > of if (a < b) return c > x
-    // or of Use(a < b, Foo(c) > x closes none.
+    // or = between them (so never the > of =>) and a name before the < (P9-47: or delegate*, a function pointer, P9-49:
+    // with its calling convention, FunctionPointerStart); -1 when that > closes no type arguments (a shift or a
+    // comparison, as in x >> y or Foo(a) > x). P9-47: parentheses between them must pair up, each ( after <, , or ( (a
+    // tuple, never a call), so the > of if (a < b) return c > x or of Use(a < b, Foo(c) > x closes none.
     static int TypeArgumentsOpen(string code, int close)
     {
         var depth = 0;
@@ -995,17 +1170,8 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == '<' && --depth == 0)
             {
                 if (parens != 0) return -1;
-                var name = i - 1;
-                while (name >= 0 && char.IsWhiteSpace(code[name])) name--;
-                if (name >= 0 && code[name] == '*')
-                {
-                    var star = name - 1;
-                    while (star >= 0 && char.IsWhiteSpace(code[star])) star--;
-                    var end = star + 1;
-                    while (star >= 0 && Word(code[star])) star--;
-                    return code[(star + 1)..end] == "delegate" && (star < 0 || !Word(code[star])) ? i : -1;
-                }
-                return name >= 0 && Word(code[name]) ? i : -1;
+                var name = Back(code, i - 1);
+                return FunctionPointerStart(code, i) >= 0 || (name >= 0 && Word(code[name])) ? i : -1;
             }
         }
         return -1;
