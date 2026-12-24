@@ -8,7 +8,9 @@ look like the followed forms but are not are planted False. Since P10-153 the gu
 constant text (str of a text is that text) and reads a written dict as Python builds it: of duplicate keys the first key is kept
 with the last value (1 and True are the same key), merging only equal constants and plain names; a call, subscript or attribute
 key may differ each time it is read, so its pairs stay apart. `from inspect import getsource as gs` is still not followed, as the
-comment over the reader says, and is planted with its current result."""
+comment over the reader says, and is planted with its current result. Red runs 51477707430 and 51508897689 failed on these plants
+before the guard followed them; green run 51509051064 is the head merged. Since P10-154 two plain name keys are one key only
+when nothing between them may run code (tests/ifc/test_ids_unit_followups21.py)."""
 import inspect
 import pathlib
 import unittest
@@ -80,8 +82,9 @@ FOLLOWED = {
     'getattr_fstring_str_other': (body("f = getattr(self.ids, f'{\"_offset_words\"!s}')", f'{GET}(f)'), False),
     'getattr_fstring_str_of_a_name': (body("f = getattr(self.ids, f'{name!s}')", f'{GET}(f)'), False),
     # A written dict as Python builds it: of duplicate keys the first key is kept with the last value (P10-153). Only constants
-    # and plain names (in a dict with no := in it) are known to be the same key; any other key, even written the same way twice
-    # (next(it), x(), self.k[0], a property self.k), may differ each time, so its pairs stay apart and only add aliases.
+    # and plain names (since P10-154 with no code between) are known to be the same key; any other key, even written the same
+    # way twice (next(it), x(), self.k[0], a property self.k), may differ each time, so its pairs stay apart (since P10-154 a
+    # zip over such a dict lets each position take any pair written at it or after it).
     'duplicate_key_last_value_other': (body(f"for f in {{'a': {SI}, 'a': {OTHER}}}.values():", f'    {GET}(f)'), False),
     'duplicate_key_last_value_si': (body(f"for f in {{'a': {OTHER}, 'a': {SI}}}.values():", f'    {GET}(f)'), True),
     'duplicate_key_items': (body(f"for k, f in {{'a': {SI}, 'a': {OTHER}}}.items():", f'    {GET}(f)'), False),
