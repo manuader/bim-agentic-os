@@ -262,9 +262,7 @@ class _AliasReader(ast.NodeVisitor):
             return _dict_column(function.value, function.attr)
         if not isinstance(function, ast.Name) or any(isinstance(argument, ast.Starred) for argument in arguments):
             return None
-        if function.id in ('list', 'sorted', 'reversed') and len(arguments) == 1:  # MUTANT DEMO (P10-155): followed
-            return self._column(arguments[0])
-        if function.id == 'enumerate' and len(arguments) in (1, 2):  # MUTANT DEMO (P10-155): a start followed
+        if function.id == 'enumerate' and len(arguments) == 1:
             inner = self._column(arguments[0])
             return None if inner is None else [[ast.Tuple(elts=[ast.Constant(index), element], ctx=ast.Load())
                                                 for element in options] for index, options in enumerate(inner)]
@@ -272,8 +270,7 @@ class _AliasReader(ast.NodeVisitor):
             columns = [self._column(argument) for argument in arguments]
             if any(column is None for column in columns):
                 return None
-            rows = [_rows(options) for options in zip(*columns)]
-            return None if None in rows else rows  # MUTANT DEMO (P10-155): the cap returns None
+            return [_rows(options) for options in zip(*columns)]
         return None
 
     def visit_If(self, node):
@@ -368,7 +365,6 @@ def _rows(options):
     seconds 10**5 combinations at their first position took."""
     if math.prod(len(choices) for choices in options) <= ZIP_ROWS:
         return [ast.Tuple(elts=list(row), ctx=ast.Load()) for row in itertools.product(*options)]
-    return None  # MUTANT DEMO (P10-155)
     return [ast.Tuple(elts=[choices[min(index, len(choices) - 1)] for choices in options], ctx=ast.Load())
             for index in range(max(len(choices) for choices in options))]
 
