@@ -964,6 +964,10 @@ static class CatalogueSlabEdgeChecks
     // Words that can stand before a call but never end a return type or a modifier list.
     static readonly HashSet<string> NotTypes = new(StringComparer.Ordinal) { "return", "await", "new", "throw", "yield", "case", "in", "is", "as", "else", "when", "and", "or", "not", "goto", "do", "nameof", "typeof", "sizeof", "default", "checked", "unchecked", "lock", "using", "out", "ref", "params", "var" };
 
+    // P9-51: the modifiers that may stand before a tuple return type; any other name before a tuple-looking ( makes it
+    // a call's or a statement's argument list (Use(a, b), if (a, b), switch (a, b), base(a, b)).
+    static readonly HashSet<string> Modifiers = new(StringComparer.Ordinal) { "public", "private", "protected", "internal", "static", "readonly", "unsafe", "async", "extern", "override", "virtual", "abstract", "sealed", "partial", "volatile", "required", "file", "new", "ref", "scoped" };
+
     // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a body follows it
     // ({, => or a where clause, P9-41: set off by any space, tab or newline), and a type or modifier stands before it (a
     // name other than a statement word, or a type's closing >, ], ? or ), but not the => of a lambda). P9-41: an
@@ -988,8 +992,13 @@ static class CatalogueSlabEdgeChecks
     // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
     // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). P9-49 review: where a type can stand
     // includes after a preprocessor line and after a label's : (case 1:, default:, done:), never a conditional's :.
-    // A ? after >, ] or ) is still taken as a type. Like Method(), these rules assume CodeOnly text: a comment before
-    // the name is not skipped. Rejection names the rule that rejects a call.
+    // A ? after >, ] or ) is still taken as a type. P9-51: nor a property pattern's : (y = x is { A: List<int>
+    // z.Twice(...) is a call); a tuple's ( after a name only when that name is a modifier, so Use(a, b), if (a, b),
+    // switch (a, b) and base(a, b) before x.Twice(...) make calls; a rank specifier or a pointer's * only when the type
+    // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
+    // declaration. Known limits: the label scan stops at a conditional's lone :, so case c ? a : b: reads as the label
+    // b, and any lone name is a label, a statement word too (return:). Like Method(), these rules assume CodeOnly text:
+    // a comment before the name is not skipped. Rejection names the rule that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1025,22 +1034,38 @@ static class CatalogueSlabEdgeChecks
             while (before >= 0 && Word(code[before])) before--;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
         }
-        if (before < 0) return NoType;
-        var c = code[before];
+        return before >= 0 && TypeEnds(code, before) ? null : NoType;
+    }
+
+    // The type rule: the type ending at at (its closing >, ?, ], ) or *, or a name) is one IsDeclaration takes.
+    // P9-51: a pointer's * closes a type only when the type before it stands where a type can (TypeBefore).
+    static bool TypeEnds(string code, int at)
+    {
+        var c = code[at];
         if (c == '>')
         {
-            var open = TypeArgumentsOpen(code, before);
-            if (open < 0) return NoType;
+            var open = TypeArgumentsOpen(code, at);
+            if (open < 0) return false;
             var pointer = FunctionPointerStart(code, open);
-            return (pointer >= 0 ? TypeStandsAfter(code, Back(code, pointer - 1)) : NameStandsAsType(code, Back(code, open - 1))) ? null : NoType;
+            return pointer >= 0 ? TypeStandsAfter(code, Back(code, pointer - 1)) : NameStandsAsType(code, Back(code, open - 1));
         }
-        if (c == '?') return NullableName(code, before) ? null : NoType;
-        if (c == ']') return RankOrAttribute(code, before) ? null : NoType;
-        if (c == ')') return TupleType(code, before) ? null : NoType;
-        if (!Word(c)) return NoType;
-        var end = before + 1;
-        while (before >= 0 && Word(code[before])) before--;
-        return NotTypes.Contains(code[(before + 1)..end]) ? NoType : null;
+        if (c == '?') return NullableName(code, at);
+        if (c == ']') return RankOrAttribute(code, at);
+        if (c == ')') return TupleType(code, at);
+        if (c == '*') return TypeBefore(code, Back(code, at - 1));
+        return Word(c) && !NotTypes.Contains(WordEndingAt(code, at));
+    }
+
+    // P9-51: the type ending at at (before a rank specifier or a pointer's *) stands where a type can: a name by
+    // NameStandsAsType, anything else by the type rule (int?[], List<int>[], int*[], (int, int)[]).
+    static bool TypeBefore(string code, int at) => at >= 0 && (Word(code[at]) ? NameStandsAsType(code, at) : TypeEnds(code, at));
+
+    // The word that ends at at.
+    static string WordEndingAt(string code, int at)
+    {
+        var end = at + 1;
+        while (at >= 0 && Word(code[at])) at--;
+        return code[(at + 1)..end];
     }
 
     static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
@@ -1108,7 +1133,9 @@ static class CatalogueSlabEdgeChecks
     // P9-49 review: what ends at at lets a member or a local function start after it: nothing (the start), ;, {, }
     // or ], a preprocessor line (CodeOnly keeps directives, so #region Helpers (slab edge), #if (DEBUG) and #line
     // default end where a member may start), or the : of a label (case ...:, default: or a lone name), never the : of
-    // a conditional, a named argument or a base list.
+    // a conditional, a named argument or a base list. P9-51: nor of a property pattern ({ A: after is, and, or, not,
+    // case, a comma, (, =, [ or ?, PatternBrace); a label's scan steps over such a pattern (case { A: 1 } x when x.B:),
+    // and reads the label in one pass over its characters, directive lines skipped, building no string per :.
     static bool Boundary(string code, int at)
     {
         if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
@@ -1119,13 +1146,71 @@ static class CatalogueSlabEdgeChecks
         // P9-49 review 2: the label is the text after the previous ;, {, } or lone : (case 1: case 2 is case 2), so the
         // : of a conditional or a named argument after case 1: is no label.
         var from = at - 1;
-        while (from >= 0 && !(code[from] is ';' or '{' or '}' || (code[from] == ':' && (from == 0 || code[from - 1] != ':') && code[from + 1] != ':'))) from--;
-        var label = string.Join(" ", code[(from + 1)..at].Split('\n').Where(part => !part.TrimStart(' ', '\t').StartsWith('#'))).Trim();
-        return label == "default" || (label.StartsWith("case", StringComparison.Ordinal) && label.Length > 4 && !Word(label[4])) || (label.Length > 0 && label.All(Word));
+        while (from >= 0)
+        {
+            if (code[from] == '}')
+            {
+                var open = BraceOpen(code, from);
+                if (open >= 0 && PatternBrace(code, open)) { from = open - 1; continue; }
+                break;
+            }
+            if (code[from] is ';' or '{' || (code[from] == ':' && (from == 0 || code[from - 1] != ':') && code[from + 1] != ':')) break;
+            from--;
+        }
+        if (from >= 0 && code[from] == '{' && PatternBrace(code, from)) return false;
+        // The label's first and last characters outside blanks and directive lines; spaced when a blank or a line
+        // stands between them; a label is case followed by a non-word character, or one run of word characters
+        // (default, done, case 1 and case Kind.A when k > 0 included).
+        int first = -1, last = -1;
+        bool spaced = false, gap = false, word = true, lineStart = true, directive = false;
+        for (var i = from + 1; i < at; i++)
+        {
+            var ch = code[i];
+            if (ch == '\n') { lineStart = true; directive = false; gap = true; continue; }
+            if (lineStart)
+            {
+                if (ch is ' ' or '\t') continue;
+                lineStart = false;
+                directive = ch == '#';
+            }
+            if (directive) continue;
+            if (char.IsWhiteSpace(ch)) { gap = true; continue; }
+            if (first < 0) first = i;
+            else if (gap) spaced = true;
+            gap = false;
+            last = i;
+            if (!Word(ch)) word = false;
+        }
+        if (first < 0) return false;
+        if (last > first + 3 && code[first] == 'c' && code[first + 1] == 'a' && code[first + 2] == 's' && code[first + 3] == 'e' && !Word(code[first + 4])) return true;
+        return !spaced && word;
+    }
+
+    // P9-51: the { at brace opens a property pattern, never a block: it follows is, and, or, not, case, a comma, (, =,
+    // [ or ? (x is { A: 1 }, case { A: 1 }:). A pattern after a type name (x is Point { A: 1 }) is not recognised.
+    static bool PatternBrace(string code, int brace)
+    {
+        var prior = Back(code, brace - 1);
+        if (prior < 0) return false;
+        if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
+        return Word(code[prior]) && WordEndingAt(code, prior) is "is" or "and" or "or" or "not" or "case";
+    }
+
+    // P9-51: the { that the } at close closes, nested braces counted; -1 when none.
+    static int BraceOpen(string code, int close)
+    {
+        var depth = 0;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] == '}') depth++;
+            else if (code[i] == '{' && --depth == 0) return i;
+        }
+        return -1;
     }
 
     // P9-49: the ] at close ends a rank specifier ([] or [,], so int[] is a type) or an attribute (its [ after a
-    // Boundary, as in [Obsolete] Twice(...)); the ] of an index (a[0]) is neither.
+    // Boundary, as in [Obsolete] Twice(...)); the ] of an index (a[0]) is neither. P9-51: a rank specifier only when
+    // the type before it stands where a type can (TypeBefore), so the [] of var y = new int[] x is none.
     static bool RankOrAttribute(string code, int close)
     {
         var depth = 0;
@@ -1136,7 +1221,7 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == '[' && --depth == 0)
             {
                 var prior = Back(code, i - 1);
-                return rank || Boundary(code, prior);
+                return rank ? TypeBefore(code, prior) : Boundary(code, prior);
             }
             else if (code[i] != ',' && !char.IsWhiteSpace(code[i])) rank = false;
         }
@@ -1144,7 +1229,8 @@ static class CatalogueSlabEdgeChecks
     }
 
     // P9-49: the ) at close ends a tuple type: its ( pairs with it, a comma stands directly within them (a cast's (T)
-    // has none), and the tuple stands where a type can (TypeStandsAfter).
+    // has none), and the tuple stands where a type can (TypeStandsAfter). P9-51: a name directly before the ( must be
+    // a modifier (Modifiers), so Use(a, b), if (a, b), switch (a, b) and base(a, b) are no tuple types.
     static bool TupleType(string code, int close)
     {
         var depth = 0;
@@ -1153,7 +1239,11 @@ static class CatalogueSlabEdgeChecks
         {
             if (code[i] is ';' or '{' or '}') return false;
             if (code[i] == ')') depth++;
-            else if (code[i] == '(' && --depth == 0) return commas > 0 && TypeStandsAfter(code, Back(code, i - 1));
+            else if (code[i] == '(' && --depth == 0)
+            {
+                var prior = Back(code, i - 1);
+                return commas > 0 && (Boundary(code, prior) || !Word(code[prior]) || Modifiers.Contains(WordEndingAt(code, prior))) && TypeStandsAfter(code, prior);
+            }
             else if (code[i] == ',' && depth == 1) commas++;
         }
         return false;
