@@ -17,6 +17,8 @@ test's runtime and budget failure, Tóth spelled with its accent.
   now fails the test as an assertion naming the seed and the index of the outline.
 - Tóth: Akitaya, Aloupis, Erickson and Tóth is spelled with its accent in `untangles` and docs/ifc.md.
 
+Red run 51478271142 failed the wording, budget and Tóth checks here (the decision pins passed: the solver was right).
+
 Pure Python but for the modules test_import_spline_join_followups11.py imports; the geometry kernel is not used.
 """
 import ast
