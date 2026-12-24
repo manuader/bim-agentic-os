@@ -214,7 +214,7 @@ else if (!SelfTest) {
   const over = child('too-many-notices');
   const overLine = `child with ${PinnedOver} planted notices: exit ${over.status}, ${overLimit(over) ? 'notice-limit failure printed' : 'no notice-limit failure'}, ${guarded(over) ? 'guard line printed' : 'no guard line'}, ${skipped(over) ? 'SKIP printed' : 'no SKIP'}`;
   lines.push(overLine);
-  if (false) { ok = false; fail('gltf-validator-notice-limit', `${PinnedOver} notices before the local skip did not fail the run: ${overLine}; last line ${last(over)}; stderr ${String(over.stderr).slice(0, 400)}`); }
+  if (over.status !== 1 || !overLimit(over) || !guarded(over) || skipped(over)) { ok = false; fail('gltf-validator-notice-limit', `${PinnedOver} notices before the local skip did not fail the run: ${overLine}; last line ${last(over)}; stderr ${String(over.stderr).slice(0, 400)}`); }
   else pass('notice limit: ' + overLine);
   // Exactly 9 notices are allowed: a child that plants 9 notices before the skip must exit 0 with SKIP and no
   // notice-limit failure, so a stricter limit (the 9th notice failing) is caught.
