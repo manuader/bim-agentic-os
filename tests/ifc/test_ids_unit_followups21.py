@@ -140,7 +140,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 self.assertNotIn(narrowed, comment)
 
     def test_the_follow_ups_20_docstring_cites_its_red_and_green_runs(self):
-        """Runs 51477707430 and 51508897689 are the red runs of the P10-153 branch, 51509051064 its green run on the head merged."""
+        """Runs 51477707430 and 51508897689 are red runs of the P10-153 branch, 51509051064 its green run on the head merged."""
         for run in ('51477707430', '51508897689', '51509051064'):
             with self.subTest(run=run):
                 self.assertIn(run, followups20.__doc__)

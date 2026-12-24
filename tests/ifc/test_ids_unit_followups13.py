@@ -94,7 +94,8 @@ def reads_si_factor_source(text):
     after it in a loop body, and through tuple, starred, for and with targets and getattr(ids, '_si_factor') (P10-151), past a
     tuple target of another length than its value, through a starred written value, a match-case capture, attrgetter, vars, a
     __dict__, an f-string name, renamed imports and a for over enumerate, zip or a written dict (P10-152), an f-string conversion
-    !s and a written dict with duplicate keys read as Python builds it (P10-153)."""
+    !s and a written dict with duplicate keys read as Python builds it (P10-153), an empty format spec and a nested f-string of
+    constants (P10-154)."""
     if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
         return True
     try:
@@ -109,8 +110,11 @@ def reads_si_factor_source(text):
     # as another name, a capture inside a sequence, mapping or class pattern, an attrgetter bound to a name before it is called,
     # a dict read other than by subscript (vars(ids).get(...)), a callable bound to another name than by import (n =
     # contextlib.nullcontext), a binding inside a nested function (read as if it ran where it is written), an f-string with a
-    # conversion other than !s or a format spec (f'{"_si_factor"!r}' quotes it), and a getsource itself bound to another name
-    # (from inspect import getsource as gs; P10-153). Each needs data flow, not a walk of one module.
+    # conversion other than !s or a format spec other than an empty one (f'{"_si_factor"!r}' quotes it), and a getsource itself
+    # bound to another name (from inspect import getsource as gs; P10-153), a non-empty format spec that gives the text back
+    # (f'{"_si_factor":s}'), a constant under unary minus as a dict key (-1 and -1.0 are one key, but are not folded, so both
+    # pairs stay), and a property read between two name keys, or a key's own __hash__ or __eq__, that rebinds the name
+    # (P10-154). Each needs data flow, not a walk of one module.
     # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an alias. A
     # rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a comprehension may not
     # run, so it keeps the alias, even when every branch rebinds; one that always runs ends it (P10-150). So does one in a with
@@ -123,8 +127,11 @@ def reads_si_factor_source(text):
     # and an f-string of constants in getattr are the function. nullcontext and attrgetter are also read under a name they are
     # imported as. A for takes the elements of a written dict, its keys, values or items, and of enumerate or zip of written
     # sequences (P10-152). Since P10-153 an f-string conversion !s of a constant text is that text, and a written dict keeps, of
-    # duplicate keys (1 and True are one key), the first key with the last value; only equal constants and a plain name with no :=
-    # in the dict are taken as one key, any other key (a call, subscript or attribute) may differ, so its pairs stay apart.
+    # duplicate keys (1 and True are one key), the first key with the last value; any other key (a call, subscript or attribute)
+    # may differ, so its pairs stay apart. Since P10-154 an empty format spec gives the text as it is, so does a nested f-string
+    # of constants, and a plain name written twice is one key only when nothing between its two places may run code: a call,
+    # subscript, operator, := or any part but a constant, a name or an attribute read between them (g() may rebind k) keeps
+    # both pairs. Equal constants are one key whatever runs between them.
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -377,21 +384,23 @@ def _spread(elements):
 def _built(written):
     """The (key, value) pairs of a written dict as Python builds it, or None when it spreads another (**x): of duplicate keys,
     the first key is kept with the last value (P10-153: {'a': SI, 'a': OTHER} holds OTHER only). Only keys known to be the same
-    are merged: equal constants (1, True, 1.0) and one plain name written twice in a dict with no := in it. Any other key (next(it),
-    x(), self.k[0], a property self.k) may differ each time it is read, so its pairs stay apart and only add aliases."""
+    are merged: equal constants (1, True, 1.0) and one plain name written twice with nothing between its two places that may run
+    code (P10-154: g() in {k: SI, g(): 0, k: OTHER} may rebind k, as may a := ). Any other key (next(it), x(), self.k[0], a
+    property self.k) may differ each time it is read, so its pairs stay apart and only add aliases."""
     if None in written.keys:
         return None
-    rebinds = any(isinstance(node, ast.NamedExpr) for node in ast.walk(written))
-    pairs, slots = [], {}
-    for key, value in zip(written.keys, written.values):
+    order = [part for key, value in zip(written.keys, written.values) for part in (key, value)]  # as Python reads them
+    pairs, slots = [], {}  # slots: the pair of each key and, for a name, where it was last read
+    for position, (key, value) in enumerate(zip(written.keys, written.values)):
+        index = len(pairs)
         try:
             if isinstance(key, ast.Constant):
-                slot = ('constant', key.value)
-            elif isinstance(key, ast.Name) and not rebinds:
-                slot = ('name', key.id)
-            else:
-                slot = ('apart', len(pairs))
-            index = slots.setdefault(slot, len(pairs))
+                index = slots.setdefault(('constant', key.value), (index, None))[0]
+            elif isinstance(key, ast.Name):
+                earlier = slots.get(('name', key.id))
+                if earlier is not None and not any(_may_run_code(part) for part in order[earlier[1] + 1:2 * position]):
+                    index = earlier[0]
+                slots[('name', key.id)] = (index, 2 * position)
         except TypeError:  # no written constant is unhashable, but a key that cannot be compared is kept on its own
             index = len(pairs)
         if index == len(pairs):
@@ -399,6 +408,12 @@ def _built(written):
         else:
             pairs[index] = (pairs[index][0], value)
     return pairs
+
+
+def _may_run_code(node):
+    """Whether reading `node` may run code that rebinds a name: anything but constants, names and attribute reads (a property
+    that rebinds one is not followed; P10-154)."""
+    return any(not isinstance(part, (ast.Constant, ast.Name, ast.Attribute, ast.expr_context)) for part in ast.walk(node))
 
 
 def _captures(pattern):
@@ -412,7 +427,8 @@ def _captures(pattern):
 
 def _text(node):
     """The text of a plain string or of an f-string of constants (f'_si_factor', f'_si_{"factor"}'; P10-152), also converted by
-    !s, which gives a text back as it is (f'{"_si_factor"!s}'; P10-153), else None."""
+    !s, which gives a text back as it is (f'{"_si_factor"!s}'; P10-153), formatted by an empty spec, which does too, or nested
+    (f'{"_si_factor":}', f'{f"_si_factor"}'; P10-154), else None."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if not isinstance(node, ast.JoinedStr):
@@ -420,12 +436,13 @@ def _text(node):
     parts = []
     for part in node.values:
         if isinstance(part, ast.FormattedValue):
-            if part.conversion not in (-1, ord('s')) or part.format_spec is not None:
+            if part.conversion not in (-1, ord('s')) or (part.format_spec is not None and _text(part.format_spec) != ''):
                 return None
             part = part.value
-        if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):
+        text = _text(part)
+        if text is None:
             return None
-        parts.append(part.value)
+        parts.append(text)
     return ''.join(parts)
 
 
