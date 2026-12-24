@@ -6,12 +6,14 @@
   clear, and the 71 run-back outlines of the P8-33 record, a subset of those, are clear whichever they were); 10006
   refused, 164 of them clear (151 at a spline segment, 13 at a straight pair); 68 passed with no proper crossing that
   200 blind moves seeded by the seed of the fuzz leave crossing (37 of seeds 331 to 333, 31 of 7001 to 7004); every
-  outline with a proper crossing a crossing for `untangles`. It takes about 3 minutes, so it runs on the Linux ifc job
-  of CI (GITHUB_ACTIONS and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded
-  measurements of the P8-34 review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept
-  in the tests) and that every outline of the 12000 a blind move clears is clear for `untangles` (200 moves on each of
-  the about 1500 crossing outlines with no proper crossing take about 15 minutes; the 300-outline fuzz of
-  test_import_spline_join_followups10.py checks it with 50).
+  outline with a proper crossing a crossing for `untangles`; and 1785 refused with no proper crossing (P8-41). It takes
+  about 3 to 21 minutes on CI (3 in the green run of P8-36, 21 in its red one), so it runs on the Linux ifc job of CI
+  (GITHUB_ACTIONS and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded measurements of
+  the P8-34 review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept in the tests) and
+  that every outline of the 12000 a blind move clears is clear for `untangles` (200 moves on each of the 1785 refused
+  outlines with no proper crossing, counted by the slow test, take about 15 minutes; the P8-34 review said about 1500;
+  the 300-outline fuzz of test_import_spline_join_followups10.py checks it with 50). A budget spent by `untangles` there
+  fails the test as an assertion naming the outline (P8-41).
 - `untangles`: its docstring cites the literature on weakly simple polygons and strip systems and says that its strand
   order formulation agrees with small moves of the vertices is checked by tests, not proved. Its solver, `_satisfiable`,
   recursed once per decision, so an outline needing more decisions than the recursion limit (about 1000) raised
@@ -63,18 +65,26 @@ class SplineJoinFollowUps11(unittest.TestCase):
             return error.detail
         return None
 
-    @unittest.skipUnless(SLOW, 'slow (about 3 minutes): runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1')
+    def untangled(self, points, where, budget=10 ** 5):
+        """`untangles(points)`, a budget it spends failing the test as an assertion naming `where` (P8-41)."""
+        try:
+            return untangles(points, budget=budget)
+        except ValueError as error:
+            self.fail(f'untangles spent its budget of {budget} decisions on {where}: {error}')
+
+    @unittest.skipUnless(SLOW, 'slow (about 3 to 21 minutes on CI): runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1')
     def test_the_12000_outlines_of_the_p8_33_fuzz(self):
         got, wrong = {}, []
         for seed, outlines in SEEDS.items():
-            rng, tally = random.Random(seed), {'passed': 0, 'refused': 0, 'clear spline': 0, 'clear straight': 0, 'run back': 0}
+            rng, tally = random.Random(seed), {'passed': 0, 'refused': 0, 'clear spline': 0, 'clear straight': 0, 'run back': 0,
+                                               'refused, no proper crossing': 0}
             for index in range(outlines):
                 name = rng.choice(sorted(FORMS))
                 form, at = FORMS[name]
                 line = random_line(rng, tuple(form[0][-1]))
                 detail = self.crossings_of(form, line)
                 points, flags = sampled(form, line, at)
-                proper, clear = count(points, flags, spline_only=False) > 0, untangles(points)
+                proper, clear = count(points, flags, spline_only=False) > 0, self.untangled(points, f'seed {seed}, outline {index}')
                 if (proper and clear) or (detail is None and not clear):
                     wrong.append((seed, index, name, line, detail, proper, clear))
                 if detail is None:
@@ -82,12 +92,14 @@ class SplineJoinFollowUps11(unittest.TestCase):
                     tally['run back'] += not proper and bool(fewest(points, flags, 200, seed, spline_only=False))
                 else:
                     tally['refused'] += 1
+                    tally['refused, no proper crossing'] += not proper
                     if clear:
                         tally['clear straight' if STRAIGHT in detail else 'clear spline'] += 1
             got[seed] = tally
         self.assertEqual([], wrong)
         total = {key: sum(tally[key] for tally in got.values()) for key in got[331]}
-        self.assertEqual({'passed': 1994, 'refused': 10006, 'clear spline': 151, 'clear straight': 13, 'run back': 68}, total, got)
+        self.assertEqual({'passed': 1994, 'refused': 10006, 'clear spline': 151, 'clear straight': 13, 'run back': 68,
+                          'refused, no proper crossing': 1785}, total, got)
         self.assertEqual(37, sum(got[seed]['run back'] for seed in (331, 332, 333)), got)
         self.assertEqual(31, sum(got[seed]['run back'] for seed in (7001, 7002, 7003, 7004)), got)
 
@@ -100,7 +112,7 @@ class SplineJoinFollowUps11(unittest.TestCase):
 
     def test_untangles_cites_its_literature_and_limits(self):
         doc = ' '.join(untangles.__doc__.split())
-        for words in ('Chang, Erickson and Xu', 'Akitaya, Aloupis, Erickson and Toth', 'strip system', 'weakly simple',
+        for words in ('Chang, Erickson and Xu', 'Akitaya, Aloupis, Erickson and Tóth', 'strip system', 'weakly simple',
                       'checked by tests, not proved'):
             self.assertIn(words, doc)
         doc = ' '.join(crossing_oracle._satisfiable.__doc__.split())
