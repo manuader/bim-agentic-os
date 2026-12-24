@@ -821,8 +821,8 @@ static class CatalogueSlabEdgeChecks
             Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) => 1;",
                 "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-51)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        // P9-53: and a typed pattern after a comma is not recognised (a base list's IA, IB { looks the same), so Method()
-        // takes the call, its expression body running past the pattern's }.
+        // P9-53: and a typed pattern after a comma is not recognised (a base list's IA, IB { looks the same), so
+        // Method() takes the call, its expression body running past the pattern's }.
         const string CommaTyped = "y = x is (1, Point { A: List<int> z.Twice(int x) => 1 });";
         var commaPlanted = "    static void Caller(int k) { " + CommaTyped + " }\n" + TwiceDeclared;
         var commaWhy = Rejection(commaPlanted, commaPlanted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
