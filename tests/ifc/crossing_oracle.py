@@ -229,7 +229,7 @@ def untangles(points, budget=10 ** 5):
 
     Weakly simple polygons and the strip system read here (the walk drawn in a thin neighbourhood of a plane graph, a
     disc round each vertex and a strip along each edge) come from the literature: Chang, Erickson and Xu, Detecting
-    weakly simple polygons (SODA 2015), and Akitaya, Aloupis, Erickson and Toth, Recognizing weakly simple polygons
+    weakly simple polygons (SODA 2015), and Akitaya, Aloupis, Erickson and Tóth, Recognizing weakly simple polygons
     (SoCG 2016; Discrete Comput. Geom. 2017), who decide it in polynomial time. This is not their algorithm: it is a
     small exponential search (clauses and DPLL) for the test outlines, and that its strand orders agree with small moves
     of the vertices (an order with no interleaving join exactly when some move leaves no crossing) is checked by tests,
