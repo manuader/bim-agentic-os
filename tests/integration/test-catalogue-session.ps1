@@ -1132,8 +1132,9 @@ try {
 # path is removed before the pipe starts. Planted: a stale entry there is removed.
 # P9-50: the process id is unique only within this pid namespace, and the path only within this temp folder: a process
 # with the same id in another pid namespace (another container) sharing the temp folder could own a live socket there.
-# So only <temp>/CoreFxPipe_p<this pid in base 36> is touched, and only a socket no listener accepts on (the connect is
-# refused) or a plain file is removed; a live socket, a socket that cannot be probed, a directory or any entry that
+# So of the CoreFxPipe_ entries only <temp>/CoreFxPipe_p<this pid in base 36> is touched (the plants' side paths
+# <temp>/bim950<letter><pid> are used only when empty, and only what this run created there is deleted), and only a
+# socket no listener accepts on (the connect is refused) or a plain file is removed; a live socket, a socket that cannot be probed, a directory or any entry that
 # cannot be checked or removed is kept and named by a failed assertion (Clear-TestStaleSocket; planted on side paths
 # with a live listener and a directory), and the pipe is then not started. The plant leaves a real stale Unix socket
 # there, not a file. The 103-character macOS limit is in the check but untested: no CI job runs this file on macOS
@@ -1149,20 +1150,33 @@ function Test-TestSocketEntry([string]$Path) {
     return $LASTEXITCODE -eq 0
 }
 # P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one. The
-# socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed: .NET deletes the file it
-# bound when the socket is closed, and that is $Side by then, so the moved socket file stays behind, unlinked from any
-# listener.
+# socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed. If .NET unlinks the file
+# it bound when the socket is closed, that is $Side by then, so the moved socket file stays behind either way, with no
+# listener. P9-50 review: an entry already at $Side or $Path is not touched (a named throw), and $Side is deleted only
+# when this call bound it and did not move it.
 function New-TestStaleSocket([string]$Path, [string]$Side) {
+    foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+    $bound = $false
+    $moved = $false
     try {
         $socket.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($Side))
+        $bound = $true
         $socket.Listen(1)
         [IO.File]::Move($Side, $Path)
+        $moved = $true
     } finally {
         $socket.Dispose()
-        if ([IO.File]::Exists($Side)) { [IO.File]::Delete($Side) }
+        if ($bound -and !$moved -and (Test-TestSocketEntry $Side)) { [IO.File]::Delete($Side) }
     }
     return Test-TestSocketEntry $Path
+}
+# P9-50 review: true when nothing is at a side path this run wants to plant on; otherwise a named failed assertion, and
+# the entry there is left untouched (the plant is skipped).
+function Test-TestSidePathFree([string]$Path) {
+    $free = !([IO.File]::Exists($Path) -or [IO.Directory]::Exists($Path))
+    Assert $free "P9-50: an entry is already at the side path $Path; it is left untouched and the plant on it is skipped"
+    return $free
 }
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
@@ -1195,37 +1209,66 @@ function Clear-TestStaleSocket([string]$Path) {
 }
 if (!$IsWindows) {
     # P9-50 plants: a live socket (a listener still accepts) and a directory at a path are kept with a named status, and
-    # a plain stale file is removed (on side paths, so the pipe's own path is not touched by them).
+    # a plain stale file is removed (on side paths, so the pipe's own path is not touched by them). P9-50 review: a side
+    # path that already holds an entry is left untouched and named (Test-TestSidePathFree), and only what this run
+    # created is deleted afterwards.
     $p950Live = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950l' + $p948PidText)
     $p950Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950d' + $p948PidText)
     $p950File = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950f' + $p948PidText)
+    $p950LiveMade = $p950DirMade = $p950FileMade = $false
+    $p950LiveStatus = $p950DirStatus = $p950FileStatus = 'not planted: the side path was taken'
+    $p950LiveKept = $p950DirKept = $p950FileGone = $false
     $p950Listener = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
     try {
-        foreach ($p950Path in $p950Live, $p950Dir, $p950File) { if ([IO.Directory]::Exists($p950Path)) { [IO.Directory]::Delete($p950Path, $true) } elseif ([IO.File]::Exists($p950Path)) { [IO.File]::Delete($p950Path) } }
-        $p950Listener.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p950Live))
-        $p950Listener.Listen(4)
-        $null = [IO.Directory]::CreateDirectory($p950Dir)
-        $p950LiveStatus = [string](Clear-TestStaleSocket $p950Live)
-        $p950LiveKept = Test-TestSocketEntry $p950Live
-        $p950DirStatus = [string](Clear-TestStaleSocket $p950Dir)
-        $p950DirKept = [IO.Directory]::Exists($p950Dir)
-        [IO.File]::WriteAllText($p950File, 'p950 stale file')
-        $p950FileStatus = [string](Clear-TestStaleSocket $p950File)
-        $p950FileGone = ![IO.File]::Exists($p950File)
+        if (Test-TestSidePathFree $p950Live) {
+            $p950Listener.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p950Live))
+            $p950LiveMade = $true
+            $p950Listener.Listen(4)
+            $p950LiveStatus = [string](Clear-TestStaleSocket $p950Live)
+            $p950LiveKept = Test-TestSocketEntry $p950Live
+        }
+        if (Test-TestSidePathFree $p950Dir) {
+            $null = [IO.Directory]::CreateDirectory($p950Dir)
+            $p950DirMade = $true
+            $p950DirStatus = [string](Clear-TestStaleSocket $p950Dir)
+            $p950DirKept = [IO.Directory]::Exists($p950Dir)
+        }
+        if (Test-TestSidePathFree $p950File) {
+            [IO.File]::WriteAllText($p950File, 'p950 stale file')
+            $p950FileMade = $true
+            $p950FileStatus = [string](Clear-TestStaleSocket $p950File)
+            $p950FileGone = ![IO.File]::Exists($p950File)
+        }
     } catch {
         $p950LiveStatus = $p950DirStatus = $p950FileStatus = "threw: $($_.Exception.Message)"
         $p950LiveKept = $p950DirKept = $p950FileGone = $false
     } finally {
         $p950Listener.Dispose()
-        foreach ($p950Path in $p950Live, $p950Dir, $p950File) { if ([IO.Directory]::Exists($p950Path)) { [IO.Directory]::Delete($p950Path, $true) } elseif ([IO.File]::Exists($p950Path)) { [IO.File]::Delete($p950Path) } }
+        if ($p950LiveMade -and (Test-TestSocketEntry $p950Live)) { [IO.File]::Delete($p950Live) }
+        if ($p950DirMade -and [IO.Directory]::Exists($p950Dir)) { [IO.Directory]::Delete($p950Dir, $false) }
+        if ($p950FileMade -and [IO.File]::Exists($p950File)) { [IO.File]::Delete($p950File) }
     }
     Assert ($p950LiveKept -and $p950LiveStatus -clike 'kept: a live socket is at*') "P9-50: a live socket at the path ($p950Live) is kept with a named status, not removed or thrown on: status '$p950LiveStatus', kept $p950LiveKept"
     Assert ($p950DirKept -and $p950DirStatus -clike 'kept: a directory is at*') "P9-50: a directory at the path ($p950Dir) is kept with a named status, not removed or thrown on: status '$p950DirStatus', kept $p950DirKept"
     Assert ($p950FileGone -and $p950FileStatus -ceq 'removed a stale file') "P9-50: a plain stale file at the path ($p950File) is removed: status '$p950FileStatus', gone $p950FileGone"
+    # P9-50 review plant: an entry already at a side path (a file this run makes first, standing in for another
+    # process's) is named by one failed assertion (taken back out of $failures once checked) and left untouched.
+    $p950Taken = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950x' + $p948PidText)
+    if (Test-TestSidePathFree $p950Taken) {
+        try {
+            [IO.File]::WriteAllText($p950Taken, 'p950 taken side path')
+            $p950TakenMark = $failures.Count
+            $p950TakenFree = Test-TestSidePathFree $p950Taken
+            $p950TakenAdded = @($failures | Select-Object -Skip $p950TakenMark)
+            if ($failures.Count -gt $p950TakenMark) { $failures.RemoveRange($p950TakenMark, $failures.Count - $p950TakenMark) }
+            $p950TakenText = if ([IO.File]::Exists($p950Taken)) { [IO.File]::ReadAllText($p950Taken) } else { '' }
+            Assert (!$p950TakenFree -and $p950TakenText -ceq 'p950 taken side path' -and $p950TakenAdded.Count -eq 1 -and [string]$p950TakenAdded[0] -clike "*already at the side path*left untouched*") "P9-50 review: an entry already at a side path ($p950Taken) is named by one failed assertion and left untouched: free $p950TakenFree, text '$p950TakenText', recorded $($p950TakenAdded.Count) '$($p950TakenAdded -join ' | ')'"
+        } finally { if ([IO.File]::Exists($p950Taken)) { [IO.File]::Delete($p950Taken) } }
+    }
 }
 if (!$IsWindows) {
     # P9-50 review: a foreign entry already at New-TestStaleSocket's side path (here a file this run makes first, standing
-    # in for another process's) is left untouched: the bind fails and nothing of it is deleted.
+    # in for another process's) is left untouched: the plant throws a named error before binding and deletes nothing.
     $p950Foreign = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950t' + $p948PidText)
     $p950Target = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950u' + $p948PidText)
     $p950ForeignFree = !([IO.File]::Exists($p950Foreign) -or [IO.Directory]::Exists($p950Foreign) -or [IO.File]::Exists($p950Target) -or [IO.Directory]::Exists($p950Target))
@@ -1243,7 +1286,7 @@ if (!$IsWindows) {
             if ($p950TargetMade -and [IO.File]::Exists($p950Target)) { [IO.File]::Delete($p950Target) }
         }
     }
-    Assert ($p950ForeignFree -and $p950ForeignText -ceq 'p950 foreign entry' -and !$p950TargetMade -and $p950ForeignStatus -clike 'threw: *') "P9-50: an entry already at New-TestStaleSocket's side path ($p950Foreign) is left untouched and the plant fails with a named error: side paths free $p950ForeignFree, status '$p950ForeignStatus', entry text '$p950ForeignText', target made $p950TargetMade"
+    Assert ($p950ForeignFree -and $p950ForeignText -ceq 'p950 foreign entry' -and !$p950TargetMade -and $p950ForeignStatus -clike 'threw: *an entry is already at*left untouched*') "P9-50: an entry already at New-TestStaleSocket's side path ($p950Foreign) is left untouched and the plant fails with a named error: side paths free $p950ForeignFree, status '$p950ForeignStatus', entry text '$p950ForeignText', target made $p950TargetMade"
 }
 $p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
 # P9-50 review: a third case (Unix) plants a live listener at the pipe's own socket path (this process id's path): the
@@ -1280,19 +1323,29 @@ foreach ($p942Case in $p950Cases) {
             $p950Real = $false
             if ($p950Clear -cnotlike 'kept:*' -and $p942Case.Live) {
                 $p950LiveMark = $failures.Count
-                $p950Holder = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
-                $p950Holder.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p942Socket))
-                $p950Holder.Listen(4)
-                $p950Real = Test-TestSocketEntry $p942Socket
-                $p950Plant = [string](Clear-TestStaleSocket $p942Socket)
-                $p950LiveStill = Test-TestSocketEntry $p942Socket
+                try {
+                    $p950Holder = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+                    $p950Holder.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p942Socket))
+                    $p950Holder.Listen(4)
+                    $p950Real = Test-TestSocketEntry $p942Socket
+                    $p950Plant = [string](Clear-TestStaleSocket $p942Socket)
+                    $p950LiveStill = Test-TestSocketEntry $p942Socket
+                } catch { $p950Plant = "live plant threw: $($_.Exception.Message)" }
             } elseif ($p950Clear -cnotlike 'kept:*') {
-                try { $p950Real = New-TestStaleSocket $p942Socket ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950s' + $p948PidText)) } catch { $p950Real = $false; $p950Clear += "; plant threw: $($_.Exception.Message)" }
+                try { $p950Real = New-TestStaleSocket $p942Socket ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950s' + $p948PidText)) } catch { $p950Real = $false; $p950Plant = "plant threw: $($_.Exception.Message)" }
                 $p948Planted = $p950Real
-                $p950Plant = [string](Clear-TestStaleSocket $p942Socket)
+                if ($p950Real) { $p950Plant = [string](Clear-TestStaleSocket $p942Socket) }
             } else { $p950Plant = 'not planted: the path was kept' }
         }
         $p948Free = $IsWindows -or !([IO.File]::Exists($p942Socket) -or [IO.Directory]::Exists($p942Socket))
+        $p950Removed = $IsWindows -or ($p950Clear -cnotlike 'kept:*' -and $p950Plant -ceq 'removed a stale socket')
+        Assert ($p942PipeName -ceq ('p' + $p948PidText) -and $p948Planted -and $p950Real -and $p950Removed -and $p948Free) "$($p942Case.Name): P9-48/P9-50: the set-scrape plant's pipe name '$p942PipeName' carries this process id ($PID, base 36 '$p948PidText') and a stale entry planted at its socket path ($p942Socket) is removed before the pipe starts (P9-50: a real stale Unix socket, and an entry there first is cleared or named): planted $p948Planted, real socket $p950Real, first '$p950Clear', plant '$p950Plant', free $p948Free"
+        # P9-50: the socket path's length in this run (CI's temp folder sets it), printed as well as checked below.
+        $p950Length = "P9-50: $($p942Case.Name) set-scrape socket path $($p942Socket.Length) of at most $p942SocketMax characters ($p942Socket)"
+        if ($IsWindows) { $p950Length = "P9-50: $($p942Case.Name) set-scrape pipe '$p942PipeName' (Windows: no socket path)" }
+        if ($env:GITHUB_ACTIONS) { Write-Host "::notice title=catalogue railing socket path::$p950Length" } else { Write-Host $p950Length }
+        # P9-50 review: when the path is not free the pipe is not started (the assertion above names why).
+        if (!$p948Free) { continue }
         $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
         foreach ($argument in @('-NoProfile', '-File', [IO.Path]::Combine($p942Dir, 'fake-revit-command-pipe.ps1'), '-PipeName', $p942PipeName, '-DocumentUid', $documentUid, '-ReadyFile', $p942Ready, '-LogFile', [IO.Path]::Combine($p942Dir, 'log.txt'), '-MaxRequests', '1', '-TimeoutSeconds', '5', '-RailingFaults', 'RailingPositionUnread')) { $p942Start.ArgumentList.Add($argument) }
         $p942Start.UseShellExecute = $false
@@ -1305,13 +1358,6 @@ foreach ($p942Case in $p950Cases) {
         $p942Text = if ($p942Exited) { $p942Err.GetAwaiter().GetResult() -replace '[\r\n]+', ' ' } else { 'still running after 60 s' }
         $p942Squashed = $p942Text -replace '\x1b\[[0-9;]*m', '' -replace '[\s|]', ''
         $p942PipeOk = if ($p942Case.Extra) { $p942PipePlanted -cne $p942Pipe } else { $true }
-        $p950Removed = $IsWindows -or ($p950Clear -cnotlike 'kept:*' -and $p950Plant -ceq 'removed a stale socket')
-        Assert ($p942PipeName -ceq ('p' + $p948PidText) -and $p948Planted -and $p950Real -and $p950Removed -and $p948Free) "$($p942Case.Name): P9-48: the set-scrape plant's pipe name '$p942PipeName' carries this process id ($PID, base 36 '$p948PidText') and a stale entry planted at its socket path ($p942Socket) is removed before the pipe starts (P9-50: a real stale Unix socket, and an entry there first is cleared or named): planted $p948Planted, real socket $p950Real, first '$p950Clear', plant '$p950Plant', free $p948Free"
-        # P9-50: the socket path's length in this run (CI's temp folder sets it), printed as well as checked below.
-        $p950Length = "P9-50: $($p942Case.Name) set-scrape socket path $($p942Socket.Length) of at most $p942SocketMax characters ($p942Socket)"
-        if ($IsWindows) { $p950Length = "P9-50: $($p942Case.Name) set-scrape pipe '$p942PipeName' (Windows: no socket path)" }
-        if ($env:GITHUB_ACTIONS) { Write-Host "::notice title=catalogue railing socket path::$p950Length" } else { Write-Host $p950Length }
-        if (!$p948Free) { continue }
         Assert ($p942Socket.Length -le $p942SocketMax -and $p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready), P9-46: socket path $($p942Socket.Length) of at most $p942SocketMax characters): $p942Text"
     } finally {
         if ($p942Case.Live) { $p950LiveStarted = $null -ne $p942Server }
