@@ -6,7 +6,10 @@ Since P10-154 it follows an empty format spec (f'{"_si_factor":}' formats a text
 code: a call, subscript, operator, := or any expression but a constant, a name or an attribute read between them (g() may rebind
 k) keeps both pairs. A non-empty format spec that leaves the text as it is (:s), a constant under unary minus (-1 and -1.0 are one
 key, but are not folded, so both pairs stay) and a property read between two name keys that rebinds the name are not followed, as
-the comment over the reader says, each planted with its current result."""
+the comment over the reader says, each planted with its current result. Red runs 51550197848 and 51572297293 failed on these
+plants before the guard followed them; green runs 51550651350 and 51572478127 passed on the branch, the latter on the head merged.
+Since P10-155 a zip past ZIP_ROWS combinations at one position gives each target leaf every option of its column
+(tests/ifc/test_ids_unit_followups22.py)."""
 import inspect
 import pathlib
 import unittest

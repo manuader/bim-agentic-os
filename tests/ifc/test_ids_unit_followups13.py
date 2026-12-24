@@ -11,6 +11,7 @@ where numpy is installed."""
 import ast
 import inspect
 import itertools
+import math
 import pathlib
 import re
 import unittest
@@ -30,6 +31,7 @@ except ImportError:  # not installed in every CI job, nor needed: the stand-ins 
 FACTOR = followups4.FACTOR
 FAHRENHEIT = followups8.FAHRENHEIT
 RANKINE = followups8.RANKINE
+ZIP_ROWS = 256  # the most combinations a zip of written sequences is expanded to at one position (P10-155)
 OFFSET_IF = "if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):"
 # The comment over the offset branch of _si_factor, in short sentences (P10-146).
 OFFSET_COMMENT = ("The refusal names this unit. "
@@ -134,7 +136,10 @@ def reads_si_factor_source(text):
     # (conservatively: a call, subscript, operator, := or any part but a constant, a name or an attribute read between them,
     # as g() may rebind k, keeps both pairs). Equal constants are one key whatever runs between them. A pair kept apart may
     # still be merged by Python, which then holds fewer pairs, so a for or zip over such a dict lets each position take any
-    # pair written at it or after it (zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI).
+    # pair written at it or after it (zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI). Since P10-155 a zip past ZIP_ROWS
+    # combinations at one position gives each target leaf every option of its column, never None. Not followed, as before:
+    # enumerate(seq, start) (enumerate with a start, given or by keyword), list(seq), sorted(seq), reversed(seq) and
+    # dict(zip(...)) over written sequences, as any other call: a for over them takes no alias.
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -242,7 +247,9 @@ class _AliasReader(ast.NodeVisitor):
         or set (a starred written one spread), the keys of a written dict and its keys(), values() or items(), and enumerate
         or zip of those (P10-152). A dict whose keys are not all known to differ may hold fewer pairs than written, so each
         position may hold any element written at it or after it, and zip pairs each position of one column with what may be
-        at that position in the others (P10-154: zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI)."""
+        at that position in the others (P10-154: zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI). Each position's real
+        element is among its options: options may hold elements that are never there, never miss one that is. Past ZIP_ROWS
+        combinations at a position a zip gives each target leaf every option of its column instead (P10-155, see _rows)."""
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
             spread = _spread(iterable.elts)
             return None if spread is None else [[element] for element in spread]
@@ -263,8 +270,7 @@ class _AliasReader(ast.NodeVisitor):
             columns = [self._column(argument) for argument in arguments]
             if any(column is None for column in columns):
                 return None
-            return [[ast.Tuple(elts=list(row), ctx=ast.Load()) for row in itertools.product(*options)]
-                    for options in zip(*columns)]
+            return [_rows(options) for options in zip(*columns)]
         return None
 
     def visit_If(self, node):
@@ -347,6 +353,20 @@ class _AliasReader(ast.NodeVisitor):
 
     def visit_NamedExpr(self, node):
         self._bind([node.target], node.value)
+
+
+def _rows(options):
+    """The tuples a zip may give at one position, from the options of each of its columns there: every combination of them
+    while there are at most ZIP_ROWS, else (P10-155) as many tuples as the longest options hold, the i-th taking the i-th
+    option of each column (its last once it has no more), so that each target leaf still takes every option of its column
+    there. A for target never ends an alias, so a leaf that takes each option of its own column finds every alias that the
+    combinations give it; only the combinations themselves are lost, which nothing reads. Never None: a for over a zip of
+    written sequences stays followed however long, and 5 columns of 10 pairs a dict may shorten take milliseconds, not the
+    seconds 10**5 combinations at their first position took."""
+    if math.prod(len(choices) for choices in options) <= ZIP_ROWS:
+        return [ast.Tuple(elts=list(row), ctx=ast.Load()) for row in itertools.product(*options)]
+    return [ast.Tuple(elts=[choices[min(index, len(choices) - 1)] for choices in options], ctx=ast.Load())
+            for index in range(max(len(choices) for choices in options))]
 
 
 def _leaves(target, value):
