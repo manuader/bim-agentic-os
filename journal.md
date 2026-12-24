@@ -3770,3 +3770,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay456
 - 2026-12-24T13:52:54Z lock taken (session_014pxpsReuYBiMNNkiikBtK3 relay456; was FREE, relay455 released 2026-12-24T13:41:45Z).
+- 2026-12-24T13:53:22Z picked P8-43 (phase 8, spline join follow-ups 13; oldest phase 8 row, relay454), P9-51 (phase 9, slab edge follow-ups 13; oldest phase 9 row, relay454) and P10-155 (phase 10, IDS unit follow-ups 22). P8-43 and P10-155 share tests/ifc and docs/ifc.md in different sections (import vs IDS). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched.
