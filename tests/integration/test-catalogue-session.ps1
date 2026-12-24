@@ -1206,7 +1206,7 @@ function Clear-TestStaleSocket([string]$Path) {
             } catch {
                 $refused = $_.Exception
                 while ($refused -and $refused -isnot [Net.Sockets.SocketException]) { $refused = $refused.InnerException }
-                if (!$refused -or $refused.SocketErrorCode -ne [Net.Sockets.SocketError]::ConnectionRefused) { return "kept: the socket at $Path could not be probed: $($_.Exception.Message)" }
+                if (!$refused -or $refused.SocketErrorCode -notin [Net.Sockets.SocketError]::ConnectionRefused, [Net.Sockets.SocketError]::WouldBlock) { return "kept: the socket at $Path could not be probed: $($_.Exception.Message)" }
             } finally { $probe.Dispose() }
         }
         [IO.File]::Delete($Path)
