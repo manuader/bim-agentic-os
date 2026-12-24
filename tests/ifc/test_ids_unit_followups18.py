@@ -110,7 +110,8 @@ NOT_FOLLOWED = {
     'getattr_computed_name': (body("f = getattr(self.ids, '_si_' + 'factor')", f'{GET}(f)'), False),
     'tuple_from_a_call': (body(f'f, g = tuple([{SI}, {OTHER}])', f'{GET}(f)'), False),
     'held_in_a_container': (body(f'*rest, = {SI}, {OTHER}', f'{GET}(rest[0])'), False),
-    'for_over_a_call': (body(f'for f in list(({SI},)):', f'    {GET}(f)'), False),
+    # list(...) here until P10-156, which follows it (follow-ups 23); iter(...) is still a call not followed.
+    'for_over_a_call': (body(f'for f in iter(({SI},)):', f'    {GET}(f)'), False),
     'with_other_manager': (body(f'with self.hold({SI}) as f:', f'    {GET}(f)'), False),
 }
 

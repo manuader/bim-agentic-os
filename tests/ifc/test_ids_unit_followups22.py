@@ -5,8 +5,9 @@ combination of the options of its columns at each position: 5 columns of 10 pair
 the first position and took about 9 s. Since P10-155 a position past ZIP_ROWS combinations gives as many tuples as its longest
 options hold, the i-th taking the i-th option of each column, so each target leaf still takes every option of its column there
 (a for target never ends an alias, so it finds every alias the combinations give), never None; such a line now takes
-milliseconds. enumerate(seq, start), list(), sorted(), reversed() and dict(zip()) over written sequences are not followed, as the
-comment over the reader says, each planted with its current result, and so is f'{"_si_factor":s}' (named in docs/ifc.md)."""
+milliseconds. enumerate(seq, start), list(), sorted(), reversed() and dict(zip()) over written sequences were not followed, as the
+comment over the reader said, each planted with its current result, and so was f'{"_si_factor":s}' (named in docs/ifc.md); since
+P10-156 all but dict(zip()) are followed and planted True here (tests/ifc/test_ids_unit_followups23.py)."""
 import ast
 import inspect
 import time
@@ -51,13 +52,13 @@ CAPPED = {
     'other_column_read': (wide_zip(4, 'a'), False),
     'no_alias_written': (wide_zip(None, 'f'), False),
 }
-# Not followed, as the comment over the reader says; planted with what the guard gives today (each is a real read it misses).
+# Planted with what the guard gives today: each is a real read, missed until P10-156 followed all but dict(zip(...)).
 SEQUENCE_CALLS = {
-    'enumerate_with_start': (body(f'for i, f in enumerate(({SI},), 1):', f'    {GET}(f)'), False),
-    'enumerate_with_start_keyword': (body(f'for i, f in enumerate(({SI},), start=1):', f'    {GET}(f)'), False),
-    'list_of_written': (body(f'for f in list(({SI},)):', f'    {GET}(f)'), False),
-    'sorted_of_written': (body(f'for f in sorted([{SI}]):', f'    {GET}(f)'), False),
-    'reversed_of_written': (body(f'for f in reversed(({OTHER}, {SI})):', f'    {GET}(f)'), False),
+    'enumerate_with_start': (body(f'for i, f in enumerate(({SI},), 1):', f'    {GET}(f)'), True),
+    'enumerate_with_start_keyword': (body(f'for i, f in enumerate(({SI},), start=1):', f'    {GET}(f)'), True),
+    'list_of_written': (body(f'for f in list(({SI},)):', f'    {GET}(f)'), True),
+    'sorted_of_written': (body(f'for f in sorted([{SI}]):', f'    {GET}(f)'), True),
+    'reversed_of_written': (body(f'for f in reversed(({OTHER}, {SI})):', f'    {GET}(f)'), True),
     'dict_of_zip': (body(f'for f in dict(zip(({SI},), (0,))):', f'    {GET}(f)'), False),
     'dict_of_zip_values': (body(f'for f in dict(zip((0,), ({SI},))).values():', f'    {GET}(f)'), False),
     # The followed forms beside them still give the alias.
@@ -99,20 +100,21 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                                  sorted({ast.unparse(row.elts[column]) for row in rows}))
         small = [choices[:2] for choices in options[:3]]  # 2 * 2 * 1 combinations, under the cap
         self.assertEqual(4, len(followups13._rows(small)))
-        side = 2
-        while side ** 2 <= cap:
-            side += 1
+        side = 17  # written out (P10-156): 17 * 17 = 289 combinations, past a cap of 256
+        self.assertGreater(side * side, cap)
         exact = [options[0][:1], [ast.Constant(index) for index in range(cap)]]  # exactly the cap: every combination
         self.assertEqual(cap, len(followups13._rows(exact)))
         past = [[ast.Constant(index) for index in range(side)]] * 2
         self.assertEqual(side, len(followups13._rows(past)))
 
-    def test_sequence_calls_not_followed_are_planted_with_their_current_result(self):
+    def test_sequence_calls_are_planted_with_their_current_result(self):
         self.planted(SEQUENCE_CALLS)
 
-    def test_the_format_spec_s_is_planted_false(self):
-        """f'{"_si_factor":s}' gives the text back but is not followed; follow-ups 21 plants it False and docs/ifc.md names it."""
-        text, reads = followups21.NOT_FOLLOWED['spec_s']
+    def test_the_format_spec_s_is_followed_and_a_width_spec_planted_false(self):
+        """f'{"_si_factor":s}' gives the text back and is followed since P10-156 (planted False until then); a width spec,
+        which gives it back too, is still not followed: follow-ups 21 plants it False."""
+        self.assertTrue(followups13.reads_si_factor_source(followups21.getattr_of("f'{\"_si_factor\":s}'")))
+        text, reads = followups21.NOT_FOLLOWED['spec_width']
         self.assertFalse(reads)
         self.assertFalse(followups13.reads_si_factor_source(text))
         self.assertEqual(followups21.NAME, eval("f'{\"_si_factor\":s}'"))
