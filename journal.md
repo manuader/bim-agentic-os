@@ -3751,3 +3751,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay454
 - 2026-12-24T00:52:53Z lock taken (session_014pxpsRcpXcx2F4tyEtSFrj relay454; was FREE, relay453 released 2026-12-24T00:05:44Z).
+- 2026-12-24T00:54:03Z picked P8-41 (phase 8, spline join follow-ups 12; oldest phase 8 row, relay452), P9-49 (phase 9, slab edge follow-ups 12; oldest phase 9 row, relay452) and P10-153 (phase 10, IDS unit follow-ups 20). P8-41 and P10-153 share tests/ifc and docs/ifc.md in different sections (import vs IDS). OWNER.md has no answer to the relay412 question: test-of-test follow-ups untouched. main push run 51469601900 macOS job re-run (capacity cancel). Heartbeat loop running.
