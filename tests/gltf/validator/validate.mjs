@@ -30,7 +30,8 @@
 // pinned by a self-test child that plants 10 notices before the local skip, and a child that plants exactly 9 must still
 // skip with exit 0 (so a stricter limit, the 9th failing, is caught too). The children plant the literal counts 10 and 9,
 // not counts computed from MaxNotices, so MaxNotices itself is pinned to 9 (8 or 12 fails a child). The 9-notice child's
-// failure path is pinned on its own by a scratch copy whose limit fails at the 9th notice with a message still naming 9.
+// failure path is pinned on its own by a scratch copy whose limit fails at the 9th notice with a message still naming 9;
+// the 10-notice child's by a copy whose limit fails only at the 11th notice (message still naming 9).
 // Planted broken copies must each be reported with their own validator error code, so the check is not vacuous:
 //   accessor longer than its buffer view (openings, .gltf and .glb)     ACCESSOR_TOO_LONG
 //   an index past the vertex count (openings, .gltf and .glb)           ACCESSOR_INDEX_OOB
@@ -247,15 +248,25 @@ else if (!SelfTest) {
   //   block-comment, nested-template  documented-accepted limits, not supported: a /* ( */ comment on the guard line, or a
   //               template holding a ( nested in a template's ${...}; the ( counts as code, so each is refused as
   //               written over several lines (did-not-apply), although the guard is one line and the copy parses.
+  //   regex-quote, regex-bracket  documented-accepted limits, not supported: a regex literal /'/ on the guard line (its
+  //               quote opens a string for this check, left open at the end of the line) or /[(]/ (its ( counts as
+  //               code); each is refused as written over several lines (did-not-apply), although the copy parses.
   //   strict-limit  the notice limit failing at the 9th notice (message still naming 9): only the 9-notice child can
   //               catch it, so the copy must report that failure alone (below).
-  // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, string-bracket and
-  // string-bracket-escaped copies run only the unguarded proof (they need it); the unguarded copy, the strict-limit copy
-  // and a copy marked with its own path (any other role) run no copy proof. A run marked as a copy says in its notice
-  // which copy proofs it skipped. The plain run also starts itself marked as a copy of this very file (no copy proof
-  // applies to it) and requires that notice.
-  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'string-bracket', 'string-bracket-escaped'];
+  //   lenient-limit  the notice limit failing only at the 11th notice (message still naming 9): only the 10-notice child
+  //               can catch it, so the copy must report that failure alone (below).
+  //   annotate-reformatted  the annotate limit test rewritten with the same meaning (`1 + MaxNotices`): it runs the
+  //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
+  // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
+  // regex-bracket, string-bracket and string-bracket-escaped copies run only the unguarded proof (they need it); the
+  // annotate-reformatted copy runs only the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit
+  // and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A run marked as a
+  // copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as a copy of this very
+  // file (no copy proof applies to it) and requires that notice.
+  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'string-bracket', 'string-bracket-escaped'];
+  const LimitCopyRoles = ['annotate-reformatted'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
+  const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
   if (!copyOf) {
     const marked = spawnSync(process.execPath, [self], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_COPY_OF: self, GLTF_VALIDATOR_COPY_PATH: self } });
     const notice = String(marked.stdout).split('\n').find((l) => l.startsWith('::notice title=gltf-validator-skip-guard::')) ?? '';
@@ -265,7 +276,8 @@ else if (!SelfTest) {
     if (marked.status !== 0 || !said || !skipped(marked)) { ok = false; fail('gltf-validator-skip-guard', `a run marked as a copy does not state that the copy proofs were skipped: ${markedLine}; last line ${last(marked)}; stderr ${String(marked.stderr).slice(0, 400)}`); }
     else pass('skip guard: ' + markedLine);
   } else {
-    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the ${[...CopyRoles, ...(runsUnguarded ? [] : ['unguarded']), 'strict-limit', 'marked-copy'].join(', ')} proofs were not run`);
+    const skippedProofs = [...CopyRoles, ...LimitCopyRoles, ...(runsUnguarded ? [] : ['unguarded']), ...(runsLimitCopies ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
+    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the ${skippedProofs.join(', ')} proofs were not run`);
   }
   const runCopy = (role, edited) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `gltf-validator-${role}-`));
@@ -292,6 +304,7 @@ else if (!SelfTest) {
   // annotate test is `++notices === MaxNotices`, so it fails at the 9th notice while its message still names 9: its
   // 10-notice child still passes and only its 9-notice child can catch it. The copy must exit 1 through the self-exit
   // line with the 9-notice failure and without the 10-notice one, so a harness whose 9-notice check never fails is caught.
+  // Its edit needs the annotate line exactly as written: a reformatted line fails as did-not-apply (annotate-reformatted).
   if (ok && !copyOf) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices) \+ 1\)/, '$1)');
     if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the strict-limit scratch copy did not apply and was not run'); }
@@ -303,6 +316,40 @@ else if (!SelfTest) {
       const line = `scratch copy whose notice limit fails at the ${PinnedLimit}th notice: ${shownCopy(r)}, ${atLimitFailed ? `${PinnedLimit}-notice failure reported` : `no ${PinnedLimit}-notice failure`}, ${overFailed ? `${PinnedOver}-notice failure reported` : `no ${PinnedOver}-notice failure`}`;
       lines.push(line);
       if (r.status !== 1 || !selfExited(r) || !atLimitFailed || overFailed || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-notice-limit', `a notice limit stricter than ${PinnedLimit} is not caught by the ${PinnedLimit}-notice child alone: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      else pass('notice limit: ' + line);
+    }
+  }
+  // The 10-notice child's own failure path (a limit more lenient than 9), shown the same way: a scratch copy
+  // (lenient-limit) whose annotate test is `++notices === MaxNotices + 2`, so it fails only at the 11th notice while its
+  // message still names 9: its 9-notice child still passes and only its 10-notice child can catch it. The copy must exit
+  // 1 through the self-exit line with the 10-notice failure and without the 9-notice one, so a harness whose 10-notice
+  // check never fails (replaced by if (false)) is caught.
+  if (ok && !copyOf) {
+    const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices \+ )1\)/, '$12)');
+    if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the lenient-limit scratch copy did not apply and was not run'); }
+    else {
+      const r = runCopy('lenient-limit', edited);
+      const out = String(r.stdout);
+      const atLimitFailed = out.includes(`::error title=gltf-validator-notice-limit::exactly ${PinnedLimit} notices before the local skip did not skip with exit 0`);
+      const overFailed = out.includes(`::error title=gltf-validator-notice-limit::${PinnedOver} notices before the local skip did not fail the run`);
+      const line = `scratch copy whose notice limit fails only at the ${PinnedOver + 1}th notice: ${shownCopy(r)}, ${overFailed ? `${PinnedOver}-notice failure reported` : `no ${PinnedOver}-notice failure`}, ${atLimitFailed ? `${PinnedLimit}-notice failure reported` : `no ${PinnedLimit}-notice failure`}`;
+      lines.push(line);
+      if (r.status !== 1 || !selfExited(r) || !overFailed || atLimitFailed || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-notice-limit', `a notice limit more lenient than ${PinnedLimit} is not caught by the ${PinnedOver}-notice child alone: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      else pass('notice limit: ' + line);
+    }
+  }
+  // The limit-copy edits are text edits of the annotate line: a scratch copy (annotate-reformatted) whose limit test reads
+  // `++notices === 1 + MaxNotices` (same meaning) runs the strict-limit proof, which must fail with its named
+  // did-not-apply and end the copy through the self-exit line, never pass silently untested.
+  if (ok && !copyOf) {
+    const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === )MaxNotices \+ 1\)/, '$11 + MaxNotices)');
+    if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the annotate-reformatted scratch copy did not apply and was not run'); }
+    else {
+      const r = runCopy('annotate-reformatted', edited);
+      const notApplied = String(r.stdout).includes('::error title=gltf-validator-notice-limit::the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the strict-limit scratch copy did not apply and was not run');
+      const line = `scratch copy with the annotate limit test reformatted: ${shownCopy(r)}, ${notApplied ? 'strict-limit did-not-apply reported' : 'no strict-limit did-not-apply'}`;
+      lines.push(line);
+      if (r.status !== 1 || !selfExited(r) || !notApplied || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-notice-limit', `a reformatted annotate line does not make the strict-limit copy fail as did-not-apply: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
       else pass('notice limit: ' + line);
     }
   }
@@ -326,7 +373,8 @@ else if (!SelfTest) {
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), "$1 void 'x\\\n';\n") },
     // The whole one-line guard followed by a block opened at the end of its line and closed on the next (the copy still
     // parses): the line's parentheses are balanced and no quote is open, only a { is, so dropping the {} count from
-    // closed() lets the line pass as complete (its unguarded copy then leaves a stray } and does not parse).
+    // closed() lets the line pass as complete (its unguarded copy then leaves a stray } and does not parse). The
+    // multi-line plant also catches a dropped {} count (its first line `if (failures) {` leaves only a { open).
     { role: 'open-brace', several: true, what: 'a { left open (parentheses balanced) at the end of the skipOrFail guard line',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 {\n}\n') },
@@ -341,6 +389,16 @@ else if (!SelfTest) {
     { role: 'nested-template', several: true, what: 'a template nested in ${...} holding a ( on the skipOrFail guard line (documented: its backtick ends the outer template)',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 void `${`(`}`;\n') },
+    // Documented-accepted, not supported: a regex literal holding a quote. Its ' opens a string for this check that is still
+    // open at the end of the line, so the line is refused as written over several lines (the copy still parses).
+    { role: 'regex-quote', several: true, what: "a regex literal /'/ on the skipOrFail guard line (documented: its quote opens a string)",
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), "$1 void /'/;\n") },
+    // Documented-accepted, not supported: a regex literal holding a ( with no quote. Its bracket counts as code, so the
+    // line is refused as written over several lines (the copy still parses and the guard is really one line).
+    { role: 'regex-bracket', several: true, what: 'a regex literal /[(]/ on the skipOrFail guard line (documented: its bracket counts)',
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 void /[(]/;\n') },
     // One line, brackets closed in code, but an unmatched ( inside the template text and an unmatched { inside a string.
     { role: 'string-bracket', several: false, what: 'a one-line guard whose message holds an unmatched ( and { in quotes',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
@@ -379,9 +437,11 @@ else if (!SelfTest) {
     // trailing // comment is dropped first, so a bracket in the message is not taken for an open one. A quote or template
     // still open at the end of the line (continued on the next) means the line is not complete either. Not supported:
     // regular expression literals (a quote inside a regex starts a string for this check and hides the brackets after
-    // it; a bracket inside a regex literal with no quote in it is counted as code), block comments (a bracket inside one
-    // still counts; planted as block-comment) and a template nested in a template's ${...} (its backtick ends the outer
-    // template early; planted as nested-template). Both braces and parentheses must balance (planted as open-brace).
+    // it, planted as regex-quote; a bracket inside a regex literal with no quote in it is counted as code, planted as
+    // regex-bracket; a // inside a regex literal is read as a comment, cutting the rest of the line), block comments (a
+    // bracket inside one still counts; planted as block-comment) and a template nested in a template's ${...} (its
+    // backtick ends the outer template early; planted as nested-template). Both braces and parentheses must balance
+    // (planted as open-brace).
     const guard = text.match(/\nfunction skipOrFail\(reason\) \{\n[ \t]*(if \(failures\)[^\n]*)\n/);
     const codeOf = (l) => {
       let code = '';
