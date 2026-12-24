@@ -759,6 +759,28 @@ static class CatalogueSlabEdgeChecks
             Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
                 "planted: Method() takes the declaration '" + declared + "' (P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
+        // P9-49 review: a local function in a switch section or after a label, and a member after a preprocessor line
+        // (CodeOnly keeps directives, whatever they end with), stays a declaration with a generic, tuple, function
+        // pointer or nullable return type, or an attribute.
+        foreach (var lead in new[] { "switch (k)\n        {\n            case 1:\n                ", "switch (k)\n        {\n            case 1: case 2:\n                ", "switch (k)\n        {\n            default:\n                ",
+            "switch (k)\n        {\n            case Kind.A when k > 0:\n                ", "switch (k)\n        {\n            case 1: { }\n            case \"a\":\n                ", "done:\n        ",
+            "}\n    #region Helpers (slab edge)\n    ", "}\n#if (DEBUG)\n    ", "}\n#line default\n    ", "}\n    #region R\n    ", "}\n#endif\n    ", "switch (k)\n        {\n            case 1:\n#if (DEBUG)\n                " })
+        foreach (var declared in new[] { "List<int> Twice(int x)", "(int A, int B) Twice(int x)", "Dictionary<string, int> Twice(int x)", "delegate*<int, int> Twice(int x)", "int? Twice(int x)", "[Obsolete] Twice(int x)", "[Pure] List<int> Twice(int x)" })
+        {
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + lead + declared + " {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
+            var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead.Trim().Replace("\n", " ") + "' (P9-49 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49 review: the : of a conditional or a named argument is no label: the type rule still rejects each.
+        foreach (var statement in new[] { "var y = c ? a : List<int> x.Twice(int x) => 1;", "Use(a: List<int> x.Twice(int x) => 1);", "var y = c ? a : (b, d) x.Twice(int x) => 1;", "var y = c ? a : [A] x.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-49 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
             var generic = "    static int Twice<T>(int x)" + gap + "\n        return x * 2;\n    }\n";
