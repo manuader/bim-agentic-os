@@ -1134,11 +1134,22 @@ try {
 # with the same id in another pid namespace (another container) sharing the temp folder could own a live socket there.
 # So of the CoreFxPipe_ entries only <temp>/CoreFxPipe_p<this pid in base 36> is touched (the plants' side paths
 # <temp>/bim950<letter><pid> are used only when empty, and only what this run created there is deleted), and only a
-# socket no listener accepts on (the connect is refused) or a plain file is removed; a live socket, a socket that cannot be probed, a directory or any entry that
-# cannot be checked or removed is kept and named by a failed assertion (Clear-TestStaleSocket; planted on side paths
-# with a live listener and a directory), and the pipe is then not started. The plant leaves a real stale Unix socket
-# there, not a file. The 103-character macOS limit is in the check but untested: no CI job runs this file on macOS
-# (macOS runs only the ifc-portable job), so neither it nor the socket plant has run there.
+# socket no listener accepts on (the connect is refused) or a plain file is removed; a live socket, a socket that
+# cannot be probed, a directory or any entry that cannot be checked or removed is kept and named by a failed assertion
+# (Clear-TestStaleSocket; planted on side paths with a live listener and a directory), and the pipe is then not
+# started. The plant leaves a real stale Unix socket there, not a file. The 103-character macOS limit is in the check
+# but untested: no CI job runs this file on macOS (macOS runs only the ifc-portable job), so neither it nor the socket
+# plant has run there.
+# P9-52: the side-path files of the bim950x and bim950t plants are written by Use-TestSideFile, which deletes a file
+# only if it wrote it (planted: a file appearing there first is kept). Clear-TestStaleSocket's 'could not be probed'
+# status is planted with a full listen queue (bim952w, Linux); its 'still there after removal' status is untested: it
+# needs a delete that succeeds while the entry stays, which no plant here can arrange without another process.
+# P9-52: the ENTRYNOTSUPPORTED warnings of the core job's artifact zip are not from this file. A one-off diagnostic step
+# (run 51648112460) listed the 26 special entries under .bim/verification: all are FIFOs
+# <temp>/clr-debug-pipe-<pid>-<n>-in/out of 13 .NET processes (the runtime's debugger pipes, left by a process killed or
+# still running when the job uploads), none made while this file ran (in process or through the CLI), and no socket
+# was left. The count was 26 on main long before P9-48 (14 in November, growing with other tests), so it is named here
+# and not removed.
 $p948PidLeft = [long]$PID
 $p948PidText = ''
 do {
@@ -1149,11 +1160,11 @@ function Test-TestSocketEntry([string]$Path) {
     & /bin/sh -c 'test -S "$1"' sh $Path
     return $LASTEXITCODE -eq 0
 }
-# P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one. The
-# socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed. If .NET unlinks the file
-# it bound when the socket is closed, that is $Side by then, so the moved socket file stays behind either way, with no
-# listener. P9-50 review: an entry already at $Side or $Path is not touched (a named throw), and $Side is deleted only
-# when this call bound it and did not move it.
+# P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one.
+# The socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed. If .NET unlinks
+# the file it bound when the socket is closed, that is $Side by then, so the moved socket file stays behind either
+# way, with no listener. P9-50 review: an entry already at $Side or $Path is not touched (a named throw), and $Side is
+# deleted only when this call bound it and did not move it.
 function New-TestStaleSocket([string]$Path, [string]$Side) {
     foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
@@ -1178,12 +1189,21 @@ function Test-TestSidePathFree([string]$Path) {
     Assert $free "P9-50: an entry is already at the side path $Path; it is left untouched and the plant on it is skipped"
     return $free
 }
-# P9-52: writes $Text to a new file at the side path $Path, runs $Body, then deletes the file only if this call wrote it.
+# P9-52: writes $Text to a new file at the side path $Path, runs $Body, then deletes the file only if this call wrote it
+# (the made flag). The file is opened CreateNew, so an entry that appeared there after the side path was checked free
+# makes the write throw ('already exists') before anything is written, and the flag stays false: it is neither
+# overwritten nor deleted (planted below with bim952r).
 function Use-TestSideFile([string]$Path, [string]$Text, [scriptblock]$Body) {
+    $made = $false
     try {
-        [IO.File]::WriteAllText($Path, $Text)
+        $stream = [IO.FileStream]::new($Path, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+        $made = $true
+        try {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($Text)
+            $stream.Write($bytes, 0, $bytes.Length)
+        } finally { $stream.Dispose() }
         & $Body
-    } finally { if ([IO.File]::Exists($Path)) { [IO.File]::Delete($Path) } }
+    } finally { if ($made -and [IO.File]::Exists($Path)) { [IO.File]::Delete($Path) } }
 }
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
@@ -1206,7 +1226,7 @@ function Clear-TestStaleSocket([string]$Path) {
             } catch {
                 $refused = $_.Exception
                 while ($refused -and $refused -isnot [Net.Sockets.SocketException]) { $refused = $refused.InnerException }
-                if (!$refused -or $refused.SocketErrorCode -notin [Net.Sockets.SocketError]::ConnectionRefused, [Net.Sockets.SocketError]::WouldBlock) { return "kept: the socket at $Path could not be probed: $($_.Exception.Message)" }
+                if (!$refused -or $refused.SocketErrorCode -ne [Net.Sockets.SocketError]::ConnectionRefused) { return "kept: the socket at $Path could not be probed: $($_.Exception.Message)" }
             } finally { $probe.Dispose() }
         }
         [IO.File]::Delete($Path)

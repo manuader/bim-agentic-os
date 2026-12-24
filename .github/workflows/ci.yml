@@ -21,9 +21,6 @@ jobs:
       - name: Dependency vulnerability audit
         shell: pwsh
         run: ./scripts/audit-dependencies.ps1
-      - name: P9-52 diagnostic (will revert) list sockets and fifos left under .bim
-        if: always()
-        run: find .bim -type s -o -type p | while read f; do ls -la --time-style=full-iso "$f"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
