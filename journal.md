@@ -3779,3 +3779,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay457
 - 2026-12-24T18:52:49Z lock taken (session_014pxpsQdjNd6LUpZvWG7PQo relay457; was FREE, relay456 released 2026-12-24T18:51:51Z).
+- 2026-12-24T20:29:56Z picked P8-44 (phase 8, glTF validator follow-ups 10; oldest phase 8 row), P9-52 (phase 9, railing follow-ups 13; oldest phase 9 row) and P10-156 (phase 10, IDS unit follow-ups 23). Fully disjoint. OWNER.md has no answer to the relay412 question.
+- 2026-12-24T20:29:56Z workers green: P8-44 b864db4c (red 51648126393 annotate-reformatted copy skipped; mutant demo 51649126963 reverted; green 51650507310 10/10; 0 failed), P9-52 62a0107 (red 51648225189 foreign side file overwritten, would-block socket removed (mutant demo, reverted); green 51654062989 10/10; 0 failed; ENTRYNOTSUPPORTED traced to clr-debug-pipe FIFOs from other tests, present since 2026-11; -Catalogue 221), P10-156 83976330 (red 51648261382; mutant demo 51648965624 reverted; green 51651774891 10/10; 0 failed; fuzz 78k texts 0 missed; ids_check.py unchanged). Independent review next.
