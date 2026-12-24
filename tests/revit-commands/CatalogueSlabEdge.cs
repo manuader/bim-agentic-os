@@ -729,7 +729,34 @@ static class CatalogueSlabEdgeChecks
             var planted = lead + type + " Twice(int x) {\n        return x * 2;\n    }\n";
             var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
             var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
-            Check(why is null, "planted: Rejection takes the nullable return type '" + type + "' after '" + lead.Trim() + "' as a declaration (P9-47 review)", "rejected by " + (why ?? "nothing"));
+            // P9-49: and Method() finds that declaration, past a call of the same text in the lead.
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Rejection takes the nullable return type '" + type + "' after '" + lead.Trim() + "' as a declaration, and Method() finds it (P9-47 review, P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49: a ref before a conditional's name (the ? closes no nullable type: ref follows = or return, where no
+        // modifier stands), a generic-looking comparison whose name stands after ( (Use(a < b, c > x is no type, nor
+        // with (c) or (c, d) or && between), a cast's ) (no comma: no tuple) and an index's ] (not [] or [,], nor an
+        // attribute) before a qualified call: the type rule rejects each.
+        foreach (var statement in new[] { "x = ref c ? a.Twice(int x) => 1;", "return ref c ? a.Twice(int x) => 1;", "Use(a < b, (c) > x.Twice(int x) => 1);", "Use(a < b, (c, d) > x.Twice(int x) => 1);",
+            "Use(a < b, c > x.Twice(int x) => 1);", "if (a < b && c > x.Twice(int x) => 1) { }", "var y = (T) x.Twice(int x) => 1;", "var y = (T)x.Twice(int x) => 1;", "var y = a[0] x.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-49: an unmanaged function pointer (its calling convention in brackets or not), rank specifiers, tuples
+        // after ref, a generic-qualified generic return type, new and ref before a generic one, and an attribute before
+        // a constructor-like name stay declarations.
+        foreach (var declared in new[] { "delegate* unmanaged[Cdecl]<int, int> IFoo.Twice(int x)", "delegate* unmanaged<int, int> IFoo.Twice(int x)", "delegate* unmanaged[Cdecl, SuppressGCTransition]<int, int> IFoo.Twice(int x)",
+            "public static delegate* unmanaged[Stdcall]<int> Twice(int x)", "int[,] IFoo.Twice(int x)", "(int, int)[] IFoo.Twice(int x)", "public ref (int A, int B) IFoo.Twice(int x)", "Outer<int>.Inner<T> IFoo.Twice(int x)",
+            "public new List<int> IFoo.Twice(int x)", "public new ref List<int> Twice(int x)", "[Pure] List<int> IFoo<T>.Twice(int x)", "[Obsolete] Twice(int x)", "[Pure] (int A, int B) Twice(int x)" })
+        {
+            var planted = "    static void Caller() { var y = Twice(int x); }\n    " + declared + " {\n        return x * 2;\n    }\n";
+            var twiceAt = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
+            var why = Rejection(planted, twiceAt, "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' (P9-49)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
