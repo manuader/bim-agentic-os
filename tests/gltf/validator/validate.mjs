@@ -251,6 +251,10 @@ else if (!SelfTest) {
   //   regex-quote, regex-bracket  documented-accepted limits, not supported: a regex literal /'/ on the guard line (its
   //               quote opens a string for this check, left open at the end of the line) or /[(]/ (its ( counts as
   //               code); each is refused as written over several lines (did-not-apply), although the copy parses.
+  //   regex-quote-multi  documented-accepted: a guard really over several lines whose first line hides (() => { between
+  //               two regex quotes /'/: taken as one line, so its unguarded copy does not parse and that proof fails.
+  //   regex-slashes  documented-accepted: a regex literal /[//(]/ on the guard line: its // is read as a comment and cuts
+  //               the line (the ( is not counted), so the guard is taken as one line and its unguarded proof passes.
   //   strict-limit  the notice limit failing at the 9th notice (message still naming 9): only the 9-notice child can
   //               catch it, so the copy must report that failure alone (below).
   //   lenient-limit  the notice limit failing only at the 11th notice (message still naming 9): only the 10-notice child
@@ -258,12 +262,12 @@ else if (!SelfTest) {
   //   annotate-reformatted  the annotate limit test rewritten with the same meaning (`1 + MaxNotices`): it runs the
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
-  // regex-bracket, string-bracket and string-bracket-escaped copies run only the unguarded proof (they need it); the
+  // regex-bracket, regex-quote-multi, regex-slashes, string-bracket and string-bracket-escaped copies run only the unguarded proof (they need it); the
   // annotate-reformatted copy runs only the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit
   // and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A run marked as a
   // copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as a copy of this very
   // file (no copy proof applies to it) and requires that notice.
-  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'string-bracket', 'string-bracket-escaped'];
+  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
@@ -324,6 +328,11 @@ else if (!SelfTest) {
   // message still names 9: its 9-notice child still passes and only its 10-notice child can catch it. The copy must exit
   // 1 through the self-exit line with the 10-notice failure and without the 9-notice one, so a harness whose 10-notice
   // check never fails (replaced by if (false)) is caught.
+  // Its did-not-apply branch below is unreachable: the strict-limit and lenient-limit patterns match the very same text
+  // (`++notices === MaxNotices + 1)` on the annotate line; only where the capture group ends differs, the strict
+  // group being a prefix of this one), so whenever this edit misses, the strict edit (run first) missed too, which already
+  // set ok to false and skips this proof. The miss is proven on the strict edit (annotate-reformatted); the branch is kept so
+  // the two edits cannot silently diverge.
   if (ok && runsLimitCopies) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices \+ )1\)/, '$12)');
     if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the lenient-limit scratch copy did not apply and was not run'); }
@@ -399,6 +408,21 @@ else if (!SelfTest) {
     { role: 'regex-bracket', several: true, what: 'a regex literal /[(]/ on the skipOrFail guard line (documented: its bracket counts)',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 void /[(]/;\n') },
+    // Documented-accepted, not supported: a guard really written over several lines whose first line holds two regex
+    // literals /'/ with the opening (() => { between them. For this check the two quotes pair up as one string and hide
+    // those brackets, so the first line looks complete: no several-lines did-not-apply, and its unguarded copy (only the
+    // first line removed) does not parse, so that proof fails as not ending the run by itself (exit 1 through the
+    // self-exit line, no guard line, no SKIP). Current result, pinned (the copy itself parses and the guard still works).
+    { role: 'regex-quote-multi', broken: true, what: "a guard over several lines whose first line hides (() => { between two regex quotes /'/ (documented: taken as one line)",
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), "$1if (failures) void /'/, (() => { void /'/;\n$2  $3\n$2})();\n") },
+    // Documented-accepted, not supported: a // inside a regex literal /[//(]/ on the guard line. It is read as a comment
+    // and cuts the rest of the line, so the regex's ( is not counted and the guard is taken as one line (correct here
+    // only because the cut text is all inside the regex): its unguarded proof runs and passes, and it skips with exit 0.
+    // Current result, pinned.
+    { role: 'regex-slashes', several: false, what: 'a regex literal /[//(]/ on the skipOrFail guard line (documented: its // cuts the line)',
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 void /[//(]/;\n') },
     // One line, brackets closed in code, but an unmatched ( inside the template text and an unmatched { inside a string.
     { role: 'string-bracket', several: false, what: 'a one-line guard whose message holds an unmatched ( and { in quotes',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
@@ -417,7 +441,13 @@ else if (!SelfTest) {
     const r = runCopy(g.role, edited);
     const out = String(r.stdout);
     const several = out.includes('is written over several lines, so the unguarded scratch copy did not apply and was not run');
-    if (g.several) {
+    if (g.broken) {
+      const notEnded = out.includes('::error title=gltf-validator-skip-guard::a failed skip-guard self-test does not end the run by itself: scratch copy with the skipOrFail guard line removed: exit 1, no self-exit line');
+      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${notEnded ? 'its unguarded copy does not parse (proof failed)' : 'no unparseable-unguarded-copy failure'}`;
+      lines.push(line);
+      if (r.status !== 1 || !selfExited(r) || several || !notEnded || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a guard over several lines whose first line hides its brackets between regex quotes (${g.role}) no longer gives its pinned result (taken as one line, unguarded copy does not parse): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      else pass('skip guard: ' + line);
+    } else if (g.several) {
       const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'several-lines did-not-apply reported' : 'no several-lines did-not-apply'}`;
       lines.push(line);
       if (r.status !== 1 || !selfExited(r) || !several || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a guard that is not one complete line (${g.role}) is not reported as did-not-apply: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
@@ -437,8 +467,10 @@ else if (!SelfTest) {
     // trailing // comment is dropped first, so a bracket in the message is not taken for an open one. A quote or template
     // still open at the end of the line (continued on the next) means the line is not complete either. Not supported:
     // regular expression literals (a quote inside a regex starts a string for this check and hides the brackets after
-    // it, planted as regex-quote; a bracket inside a regex literal with no quote in it is counted as code, planted as
-    // regex-bracket; a // inside a regex literal is read as a comment, cutting the rest of the line), block comments (a
+    // it, planted as regex-quote and, with a later quote hiding real brackets on a guard over several lines, as
+    // regex-quote-multi; a bracket inside a regex literal with no quote in it is counted as code, planted as
+    // regex-bracket; a // inside a regex literal is read as a comment, cutting the rest of the line, planted as
+    // regex-slashes), block comments (a
     // bracket inside one still counts; planted as block-comment) and a template nested in a template's ${...} (its
     // backtick ends the outer template early; planted as nested-template). Both braces and parentheses must balance
     // (planted as open-brace).
