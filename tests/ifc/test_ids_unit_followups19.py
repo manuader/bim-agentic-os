@@ -95,7 +95,8 @@ NOT_FOLLOWED = {
     'vars_get': (body(f"f = vars(self.ids).get('{NAME}')", f'{GET}(f)'), False),
     'getattr_fstring_placeholder': (body("name = 'factor'", "f = getattr(self.ids, f'_si_{name}')", f'{GET}(f)'), False),
     'starred_value_from_a_name': (body(f'f, g = *self.pair, {SI}', f'{GET}(g)'), False),
-    'for_reversed': (body(f'for f in reversed(({SI},)):', f'    {GET}(f)'), False),
+    # reversed() of a written tuple is followed since P10-156 (follow-ups 23); of a name it is still not.
+    'for_reversed': (body(f'x = ({SI},)', 'for f in reversed(x):', f'    {GET}(f)'), False),
     'nullcontext_module_alias': (body('import contextlib as c', 'n = c.nullcontext', f'with n({SI}) as f:', f'    {GET}(f)'), False),
 }
 

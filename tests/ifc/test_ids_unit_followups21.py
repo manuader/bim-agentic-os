@@ -96,8 +96,9 @@ ZIPPED = {
 }
 # Not followed, as the comment over the reader says; planted with what the guard gives today.
 NOT_FOLLOWED = {
-    # format('_si_factor', 's') is the text too, but only an empty format spec is read.
-    'spec_s': (getattr_of("f'{\"_si_factor\":s}'"), False),
+    # format('_si_factor', '10') is the text too, but only an empty format spec and s (since P10-156, which follows the
+    # spec s planted here until then; follow-ups 23) are read.
+    'spec_width': (getattr_of("f'{\"_si_factor\":10}'"), False),
     # -1 == -1.0, so Python holds OTHER only; a constant under unary minus is not folded, so both pairs stay.
     'unary_minus_keys': (body(f'for f in {{-1: {SI}, -1.0: {OTHER}}}.values():', f'    {GET}(f)'), True),
     'unary_minus_keys_other': (body(f'for f in {{-1: {OTHER}, -1.0: {SI}}}.values():', f'    {GET}(f)'), True),

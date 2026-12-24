@@ -109,13 +109,13 @@ def reads_si_factor_source(text):
     # f-string with a placeholder), an alias handed through a function, a container (rest[0] after *rest, = ...) or another
     # module, a tuple or list assignment from anything but a written tuple or list (a starred value that is not a written tuple or
     # list), a for over anything but a written tuple, list or set, a written dict (its keys, values or items) or enumerate or zip
-    # of those (a for over any other call, as reversed(...)), a with target other than contextlib.nullcontext(...), also imported
+    # of those (a for over any other call, as dict(zip(...))), a with target other than contextlib.nullcontext(...), also imported
     # as another name, a capture inside a sequence, mapping or class pattern, an attrgetter bound to a name before it is called,
     # a dict read other than by subscript (vars(ids).get(...)), a callable bound to another name than by import (n =
     # contextlib.nullcontext), a binding inside a nested function (read as if it ran where it is written), an f-string with a
-    # conversion other than !s or a format spec other than an empty one (f'{"_si_factor"!r}' quotes it), and a getsource itself
+    # conversion other than !s or a format spec other than an empty one or s (f'{"_si_factor"!r}' quotes it), and a getsource itself
     # bound to another name (from inspect import getsource as gs; P10-153), a non-empty format spec that gives the text back
-    # (f'{"_si_factor":s}'), a constant under unary minus as a dict key (-1 and -1.0 are one key, but are not folded, so both
+    # (f'{"_si_factor":10}'), a constant under unary minus as a dict key (-1 and -1.0 are one key, but are not folded, so both
     # pairs stay), and a property read between two name keys, or a key's own __hash__ or __eq__, that rebinds the name
     # (P10-154). Each needs data flow, not a walk of one module.
     # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an alias. A
@@ -137,9 +137,11 @@ def reads_si_factor_source(text):
     # as g() may rebind k, keeps both pairs). Equal constants are one key whatever runs between them. A pair kept apart may
     # still be merged by Python, which then holds fewer pairs, so a for or zip over such a dict lets each position take any
     # pair written at it or after it (zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI). Since P10-155 a zip past ZIP_ROWS
-    # combinations at one position gives each target leaf every option of its column, never None. Not followed, as before:
-    # enumerate(seq, start) (enumerate with a start, given or by keyword), list(seq), sorted(seq), reversed(seq) and
-    # dict(zip(...)) over written sequences, as any other call: a for over them takes no alias.
+    # combinations at one position gives each target leaf every option of its column, never None. Since P10-156 a for over
+    # list(seq), sorted(seq), reversed(seq) and enumerate(seq, start) over written sequences (sorted with key or reverse,
+    # the start given or by keyword) takes what seq may put at each position (any of seq's elements for sorted), and the
+    # format spec s gives the text as it is. Still not followed: dict(zip(...)), as any other call (a for over it takes no
+    # alias), and a format spec other than an empty one or s, even one that gives the text back (f'{"_si_factor":10}').
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -249,23 +251,40 @@ class _AliasReader(ast.NodeVisitor):
         position may hold any element written at it or after it, and zip pairs each position of one column with what may be
         at that position in the others (P10-154: zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI). Each position's real
         element is among its options: options may hold elements that are never there, never miss one that is. Past ZIP_ROWS
-        combinations at a position a zip gives each target leaf every option of its column instead (P10-155, see _rows)."""
+        combinations at a position a zip gives each target leaf every option of its column instead (P10-155, see _rows): then
+        each leaf's real element is among the options of its column, not each real tuple among the rows given, which is
+        enough only because a for target never ends an alias. Since P10-156 also list(seq), the same column; sorted(seq),
+        with key or reverse, whose positions each may hold any element of seq; reversed(seq), whose position i may hold
+        what seq may hold at any position up to its last but i, since seq may be shorter than its column; and
+        enumerate(seq, start), as enumerate(seq) (an index is never an alias)."""
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
             spread = _spread(iterable.elts)
             return None if spread is None else [[element] for element in spread]
         if isinstance(iterable, ast.Dict):
             return _dict_column(iterable, 'keys')
-        if not isinstance(iterable, ast.Call) or iterable.keywords:
+        if not isinstance(iterable, ast.Call):
             return None
-        function, arguments = iterable.func, iterable.args
-        if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Dict) and not arguments:
+        function, arguments, keywords = iterable.func, iterable.args, [keyword.arg for keyword in iterable.keywords]
+        if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Dict) and not arguments + keywords:
             return _dict_column(function.value, function.attr)
         if not isinstance(function, ast.Name) or any(isinstance(argument, ast.Starred) for argument in arguments):
             return None
-        if function.id == 'enumerate' and len(arguments) == 1:
+        allowed = {'enumerate': {'start'}, 'sorted': {'key', 'reverse'}}.get(function.id, set())
+        if None in keywords or len(set(keywords)) < len(keywords) or not set(keywords) <= allowed:
+            return None  # **kw, a keyword given twice or one the call does not take (P10-156)
+        if function.id == 'enumerate' and (len(arguments) == 1 or (len(arguments) == 2 and not keywords)):
             inner = self._column(arguments[0])
             return None if inner is None else [[ast.Tuple(elts=[ast.Constant(index), element], ctx=ast.Load())
                                                 for element in options] for index, options in enumerate(inner)]
+        if function.id in ('list', 'sorted', 'reversed') and len(arguments) == 1:  # P10-156
+            inner = self._column(arguments[0])
+            if inner is None or function.id == 'list':
+                return inner
+            if function.id == 'sorted':
+                every = [element for options in inner for element in options]
+                return [every for _ in inner]
+            return [[element for options in inner[:len(inner) - index] for element in options]
+                    for index in range(len(inner))]
         if function.id == 'zip' and arguments:
             columns = [self._column(argument) for argument in arguments]
             if any(column is None for column in columns):
@@ -362,7 +381,10 @@ def _rows(options):
     there. A for target never ends an alias, so a leaf that takes each option of its own column finds every alias that the
     combinations give it; only the combinations themselves are lost, which nothing reads. Never None: a for over a zip of
     written sequences stays followed however long, and 5 columns of 10 pairs a dict may shorten take milliseconds, not the
-    seconds 10**5 combinations at their first position took."""
+    seconds 10**5 combinations at their first position took. This rests on _rows being reached only through _column from
+    _for_target, which runs at loop depth above 0, where an assignment never ends an alias: outside a loop the last option
+    bound would end the alias an earlier one gave, and the rows given are not the real tuples. P10-156 pins that dependency
+    from the code and on every plant (tests/ifc/test_ids_unit_followups23.py)."""
     if math.prod(len(choices) for choices in options) <= ZIP_ROWS:
         return [ast.Tuple(elts=list(row), ctx=ast.Load()) for row in itertools.product(*options)]
     return [ast.Tuple(elts=[choices[min(index, len(choices) - 1)] for choices in options], ctx=ast.Load())
@@ -473,7 +495,8 @@ def _captures(pattern):
 def _text(node):
     """The text of a plain string or of an f-string of constants (f'_si_factor', f'_si_{"factor"}'; P10-152), also converted by
     !s, which gives a text back as it is (f'{"_si_factor"!s}'; P10-153), formatted by an empty spec, which does too, or nested
-    (f'{"_si_factor":}', f'{f"_si_factor"}'; P10-154), else None."""
+    (f'{"_si_factor":}', f'{f"_si_factor"}'; P10-154), or formatted by the spec s, which gives a text as it is
+    (f'{"_si_factor":s}'; P10-156), else None."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if not isinstance(node, ast.JoinedStr):
@@ -481,7 +504,8 @@ def _text(node):
     parts = []
     for part in node.values:
         if isinstance(part, ast.FormattedValue):
-            if part.conversion not in (-1, ord('s')) or (part.format_spec is not None and _text(part.format_spec) != ''):
+            if part.conversion not in (-1, ord('s')) or (part.format_spec is not None
+                                                          and _text(part.format_spec) not in ('', 's')):
                 return None
             part = part.value
         text = _text(part)
