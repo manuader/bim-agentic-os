@@ -88,7 +88,8 @@ FOLLOWED = {
 # Still not followed, as the comment over the reader says; planted with what the guard gives today.
 NOT_FOLLOWED = {
     'getsource_imported_as': (body('from inspect import getsource as gs', f'gs({SI})'), False),
-    'getsource_imported_as_module': ('from inspect import getsource as gs\nfrom ids_check import _si_factor\ngs(_si_factor)\n', False),
+    'getsource_imported_as_module': ('from inspect import getsource as gs\nfrom ids_check import _si_factor\ngs(_si_factor)\n',
+                                     False),
 }
 CASES = (TUPLE_LOOPS, PATTERNS, LOOKALIKES, FOLLOWED, NOT_FOLLOWED)
 
