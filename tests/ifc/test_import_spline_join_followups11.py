@@ -100,7 +100,7 @@ class SplineJoinFollowUps11(unittest.TestCase):
 
     def test_untangles_cites_its_literature_and_limits(self):
         doc = ' '.join(untangles.__doc__.split())
-        for words in ('Chang, Erickson and Xu', 'Akitaya, Aloupis, Erickson and Toth', 'strip system', 'weakly simple',
+        for words in ('Chang, Erickson and Xu', 'Akitaya, Aloupis, Erickson and Tóth', 'strip system', 'weakly simple',
                       'checked by tests, not proved'):
             self.assertIn(words, doc)
         doc = ' '.join(crossing_oracle._satisfiable.__doc__.split())
