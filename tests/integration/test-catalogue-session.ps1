@@ -1178,6 +1178,13 @@ function Test-TestSidePathFree([string]$Path) {
     Assert $free "P9-50: an entry is already at the side path $Path; it is left untouched and the plant on it is skipped"
     return $free
 }
+# P9-52: writes $Text to a new file at the side path $Path, runs $Body, then deletes the file only if this call wrote it.
+function Use-TestSideFile([string]$Path, [string]$Text, [scriptblock]$Body) {
+    try {
+        [IO.File]::WriteAllText($Path, $Text)
+        & $Body
+    } finally { if ([IO.File]::Exists($Path)) { [IO.File]::Delete($Path) } }
+}
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
 # file'). Kept, with a status starting 'kept:', are a socket a listener still accepts on (another process, such as one
@@ -1255,15 +1262,14 @@ if (!$IsWindows) {
     # process's) is named by one failed assertion (taken back out of $failures once checked) and left untouched.
     $p950Taken = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950x' + $p948PidText)
     if (Test-TestSidePathFree $p950Taken) {
-        try {
-            [IO.File]::WriteAllText($p950Taken, 'p950 taken side path')
+        Use-TestSideFile $p950Taken 'p950 taken side path' {
             $p950TakenMark = $failures.Count
             $p950TakenFree = Test-TestSidePathFree $p950Taken
             $p950TakenAdded = @($failures | Select-Object -Skip $p950TakenMark)
             if ($failures.Count -gt $p950TakenMark) { $failures.RemoveRange($p950TakenMark, $failures.Count - $p950TakenMark) }
             $p950TakenText = if ([IO.File]::Exists($p950Taken)) { [IO.File]::ReadAllText($p950Taken) } else { '' }
             Assert (!$p950TakenFree -and $p950TakenText -ceq 'p950 taken side path' -and $p950TakenAdded.Count -eq 1 -and [string]$p950TakenAdded[0] -clike "*already at the side path*left untouched*") "P9-50 review: an entry already at a side path ($p950Taken) is named by one failed assertion and left untouched: free $p950TakenFree, text '$p950TakenText', recorded $($p950TakenAdded.Count) '$($p950TakenAdded -join ' | ')'"
-        } finally { if ([IO.File]::Exists($p950Taken)) { [IO.File]::Delete($p950Taken) } }
+        }
     }
 }
 if (!$IsWindows) {
@@ -1277,16 +1283,73 @@ if (!$IsWindows) {
     $p950TargetMade = $false
     if ($p950ForeignFree) {
         try {
-            [IO.File]::WriteAllText($p950Foreign, 'p950 foreign entry')
-            try { $p950ForeignStatus = "returned $(New-TestStaleSocket $p950Target $p950Foreign)" } catch { $p950ForeignStatus = "threw: $($_.Exception.Message)" }
-            $p950TargetMade = [IO.File]::Exists($p950Target)
-            $p950ForeignText = if ([IO.File]::Exists($p950Foreign)) { [IO.File]::ReadAllText($p950Foreign) } else { '' }
-        } finally {
-            if ([IO.File]::Exists($p950Foreign)) { [IO.File]::Delete($p950Foreign) }
-            if ($p950TargetMade -and [IO.File]::Exists($p950Target)) { [IO.File]::Delete($p950Target) }
-        }
+            Use-TestSideFile $p950Foreign 'p950 foreign entry' {
+                try { $script:p950ForeignStatus = "returned $(New-TestStaleSocket $p950Target $p950Foreign)" } catch { $script:p950ForeignStatus = "threw: $($_.Exception.Message)" }
+                $script:p950TargetMade = [IO.File]::Exists($p950Target)
+                $script:p950ForeignText = if ([IO.File]::Exists($p950Foreign)) { [IO.File]::ReadAllText($p950Foreign) } else { '' }
+            }
+        } finally { if ($p950TargetMade -and [IO.File]::Exists($p950Target)) { [IO.File]::Delete($p950Target) } }
     }
     Assert ($p950ForeignFree -and $p950ForeignText -ceq 'p950 foreign entry' -and !$p950TargetMade -and $p950ForeignStatus -clike 'threw: *an entry is already at*left untouched*') "P9-50: an entry already at New-TestStaleSocket's side path ($p950Foreign) is left untouched and the plant fails with a named error: side paths free $p950ForeignFree, status '$p950ForeignStatus', entry text '$p950ForeignText', target made $p950TargetMade"
+}
+if (!$IsWindows) {
+    # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
+    # writes there (here this run writes it first, so it is this run's to delete afterwards). Use-TestSideFile must not
+    # overwrite or delete it: it fails with a named error and leaves the file and its text as they were.
+    $p952Race = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim952r' + $p948PidText)
+    $p952RaceMade = $false
+    $p952RaceStatus = 'not planted: the side path was taken'
+    $p952RaceRan = $false
+    $p952RaceText = ''
+    if (Test-TestSidePathFree $p952Race) {
+        try {
+            [IO.File]::WriteAllText($p952Race, 'p952 foreign entry')
+            $p952RaceMade = $true
+            try {
+                Use-TestSideFile $p952Race 'p952 this run' { $script:p952RaceRan = $true }
+                $p952RaceStatus = 'returned'
+            } catch { $p952RaceStatus = "threw: $($_.Exception.Message)" }
+            $p952RaceText = if ([IO.File]::Exists($p952Race)) { [IO.File]::ReadAllText($p952Race) } else { '' }
+        } finally { if ($p952RaceMade -and [IO.File]::Exists($p952Race)) { [IO.File]::Delete($p952Race) } }
+    }
+    Assert ($p952RaceMade -and $p952RaceText -ceq 'p952 foreign entry' -and !$p952RaceRan -and $p952RaceStatus -clike 'threw: *already exists*') "P9-52: a file that appears at a side path before Use-TestSideFile writes there is neither overwritten nor deleted, and the plant fails with a named error: planted $p952RaceMade, status '$p952RaceStatus', body ran $p952RaceRan, entry text '$p952RaceText'"
+    # P9-52 plant: a socket whose listen queue is full answers Clear-TestStaleSocket's non-blocking connect with 'would
+    # block' (Linux: a Unix stream socket accepts at most its backlog plus one pending connection), so it is kept as a
+    # socket that could not be probed, not removed. The queue is filled by non-blocking clients until one would block.
+    $p952Busy = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim952w' + $p948PidText)
+    $p952BusyMade = $false
+    $p952BusyStatus = 'not planted: the side path was taken'
+    $p952BusyFull = $false
+    $p952BusyKept = $false
+    $p952Clients = [Collections.Generic.List[Net.Sockets.Socket]]::new()
+    $p952Listener = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+    try {
+        if (Test-TestSidePathFree $p952Busy) {
+            $p952Listener.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p952Busy))
+            $p952BusyMade = $true
+            $p952Listener.Listen(1)
+            for ($p952Try = 0; $p952Try -lt 16 -and !$p952BusyFull; $p952Try++) {
+                $p952Client = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+                $p952Clients.Add($p952Client)
+                $p952Client.Blocking = $false
+                try { $p952Client.Connect([Net.Sockets.UnixDomainSocketEndPoint]::new($p952Busy)) } catch {
+                    $p952Error = $_.Exception
+                    while ($p952Error -and $p952Error -isnot [Net.Sockets.SocketException]) { $p952Error = $p952Error.InnerException }
+                    $p952BusyFull = $p952Error -and $p952Error.SocketErrorCode -eq [Net.Sockets.SocketError]::WouldBlock
+                    if (!$p952BusyFull) { throw }
+                }
+            }
+            if ($p952BusyFull) {
+                $p952BusyStatus = [string](Clear-TestStaleSocket $p952Busy)
+                $p952BusyKept = Test-TestSocketEntry $p952Busy
+            } else { $p952BusyStatus = 'not planted: 16 clients connected without filling the queue' }
+        }
+    } catch { $p952BusyStatus = "threw: $($_.Exception.Message)" } finally {
+        foreach ($p952Client in $p952Clients) { $p952Client.Dispose() }
+        $p952Listener.Dispose()
+        if ($p952BusyMade -and (Test-TestSocketEntry $p952Busy)) { [IO.File]::Delete($p952Busy) }
+    }
+    Assert ($p952BusyFull -and $p952BusyKept -and $p952BusyStatus -clike "kept: the socket at $p952Busy could not be probed: *") "P9-52: a socket whose listen queue is full (the probe would block) is kept with the 'could not be probed' status, not removed: queue full $p952BusyFull, status '$p952BusyStatus', kept $p952BusyKept"
 }
 $p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
 # P9-50 review: a third case (Unix) plants a live listener at the pipe's own socket path (this process id's path): the
