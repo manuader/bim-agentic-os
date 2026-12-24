@@ -6,14 +6,18 @@
   clear, and the 71 run-back outlines of the P8-33 record, a subset of those, are clear whichever they were); 10006
   refused, 164 of them clear (151 at a spline segment, 13 at a straight pair); 68 passed with no proper crossing that
   200 blind moves seeded by the seed of the fuzz leave crossing (37 of seeds 331 to 333, 31 of 7001 to 7004); every
-  outline with a proper crossing a crossing for `untangles`; and 1785 refused with no proper crossing (P8-41). It takes
-  about 3 to 21 minutes on CI (3 in the green run of P8-36, 21 in its red one), so it runs on the Linux ifc job of CI
-  (GITHUB_ACTIONS and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded measurements of
-  the P8-34 review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept in the tests) and
-  that every outline of the 12000 a blind move clears is clear for `untangles` (200 moves on each of the 1785 refused
-  outlines with no proper crossing, counted by the slow test, take about 15 minutes; the P8-34 review said about 1500;
-  the 300-outline fuzz of test_import_spline_join_followups10.py checks it with 50). A budget spent by `untangles` there
-  fails the test as an assertion naming the outline (P8-41).
+  outline with a proper crossing a crossing for `untangles`; and 1785 refused with no proper crossing (P8-41). It took
+  about 21 minutes in the red CI run of P8-36 (51376379401), on the recursive solver that run replaced, and about 3 in
+  its green run; on the iterative solver the whole IFC test step of the Linux ifc job, this test with it, took 10 min
+  28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270) against 9 min 18 s before this test
+  (51304958314); the ifc job sets no timeout of its own (P8-43). So it runs on the Linux ifc job of CI (GITHUB_ACTIONS
+  and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded measurements of the P8-34
+  review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept in the tests) and that
+  every outline of the 12000 a blind move clears is clear for `untangles` (the P8-34 review measured about 15 minutes
+  for 200 blind moves on each of about 1500 refused outlines with no proper crossing; not re-measured on the 1785
+  refused outlines with no proper crossing the slow test counts; the 300-outline fuzz of
+  test_import_spline_join_followups10.py checks it with 50). A budget spent by `untangles` there fails the test as an
+  assertion naming the outline (P8-41); any other ValueError is raised as it is (P8-43).
 - `untangles`: its docstring cites the literature on weakly simple polygons and strip systems and says that its strand
   order formulation agrees with small moves of the vertices is checked by tests, not proved. Its solver, `_satisfiable`,
   recursed once per decision, so an outline needing more decisions than the recursion limit (about 1000) raised
@@ -70,9 +74,12 @@ class SplineJoinFollowUps11(unittest.TestCase):
         try:
             return untangles(points, budget=budget)
         except ValueError as error:
+            if str(error) != crossing_oracle.BUDGET_SPENT:  # any other ValueError is no spent budget (P8-43)
+                raise
             self.fail(f'untangles spent its budget of {budget} decisions on {where}: {error}')
 
-    @unittest.skipUnless(SLOW, 'slow (about 3 to 21 minutes on CI): runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1')
+    @unittest.skipUnless(SLOW, ('slow (minutes on CI: 21 on the recursive solver in the red run of P8-36, the whole IFC test step 10 to 16 now): '
+                                'runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1'))
     def test_the_12000_outlines_of_the_p8_33_fuzz(self):
         got, wrong = {}, []
         for seed, outlines in SEEDS.items():
