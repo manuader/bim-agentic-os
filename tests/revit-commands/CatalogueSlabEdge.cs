@@ -1183,7 +1183,7 @@ static class CatalogueSlabEdgeChecks
         }
         if (first < 0) return false;
         if (last > first + 3 && code[first] == 'c' && code[first + 1] == 'a' && code[first + 2] == 's' && code[first + 3] == 'e' && !Word(code[first + 4])) return true;
-        return !spaced && word && last > first && (code.Substring(first, last - first + 1) == "default" || !NotTypes.Contains(code.Substring(first, last - first + 1)));
+        return !spaced && word;
     }
 
     // P9-51: the { at brace opens a property pattern, never a block: it follows is, and, or, not, case, a comma, (, =,
