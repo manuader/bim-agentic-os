@@ -781,8 +781,8 @@ static class CatalogueSlabEdgeChecks
             Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-49 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        // P9-49 review 2: after case 1: the label is only case 1, so a conditional's or a named argument's : later in that
-        // section is still no label: the type rule rejects each.
+        // P9-49 review 2: after case 1: the label is only case 1, so a conditional's or a named argument's : later in
+        // that section is still no label: the type rule rejects each. Red run 51515015996: the round 1 fix took each.
         foreach (var statement in new[] { "y = c ? a : List<int> x.Twice(int x) => 1;", "Use(a: List<int> x.Twice(int x) => 1);", "return c ? a : (b, d) x.Twice(int x) => 1;", "y = c ? a : int? x.Twice(int x) => 1;" })
         {
             var planted = "    static void Caller(int k) { switch (k) { case 1: " + statement + " } }\n" + TwiceDeclared;
@@ -1078,10 +1078,13 @@ static class CatalogueSlabEdgeChecks
     {
         if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
         var line = code.LastIndexOf('\n', at) + 1;
-        if (code[line..].TrimStart(' ', '\t').StartsWith('#')) return true;
+        while (line < at && code[line] is ' ' or '\t') line++;
+        if (code[line] == '#') return true;
         if (code[at] != ':' || (at > 0 && code[at - 1] == ':')) return false;
+        // P9-49 review 2: the label is the text after the previous ;, {, } or lone : (case 1: case 2 is case 2), so the
+        // : of a conditional or a named argument after case 1: is no label.
         var from = at - 1;
-        while (from >= 0 && code[from] is not (';' or '{' or '}')) from--;
+        while (from >= 0 && !(code[from] is ';' or '{' or '}' || (code[from] == ':' && (from == 0 || code[from - 1] != ':') && code[from + 1] != ':'))) from--;
         var label = string.Join(" ", code[(from + 1)..at].Split('\n').Where(part => !part.TrimStart(' ', '\t').StartsWith('#'))).Trim();
         return label == "default" || (label.StartsWith("case", StringComparison.Ordinal) && label.Length > 4 && !Word(label[4])) || (label.Length > 0 && label.All(Word));
     }
