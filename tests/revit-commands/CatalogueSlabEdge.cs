@@ -913,9 +913,15 @@ static class CatalogueSlabEdgeChecks
     // there (a call; a tuple's ( follows <, , or (): if (a < b) return c > x.Twice(...) and Use(a < b, Foo(c) >
     // x.Twice(...)) are calls. A ? after a name is type-closing only when that name, with its dots and its qualifiers'
     // type arguments, stands where a type can (at the start, after ;, {, }, ] or a name other than a statement word, or
-    // after the modifier new or ref): var y = c ? a.Twice(...) is a call. A cast's ) and a ? after >, ] or ) are still
-    // taken as types. Like Method(), these rules assume CodeOnly text: a comment before the name is not skipped.
-    // Rejection names the rule that rejects a call.
+    // after the modifier new or ref): var y = c ? a.Twice(...) is a call. P9-49: new or ref counts only where a
+    // modifier can stand, so x = ref c ? a.Twice(...) and return ref c ? a.Twice(...) are calls; a > counts only when
+    // the type it closes stands where a type can too, so Use(a < b, c > x.Twice(...)), with (c) or (c, d) for c, and
+    // if (a < b && c > x.Twice(...)) are calls; a ) only when it closes a tuple (a comma directly within it) standing
+    // where a type can, so the ) of the cast (T) x.Twice(...) makes a call; a ] only when it closes a rank specifier
+    // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
+    // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). A ? after >, ] or ) is still taken as a
+    // type. Like Method(), these rules assume CodeOnly text: a comment before the name is not skipped. Rejection names
+    // the rule that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -953,9 +959,16 @@ static class CatalogueSlabEdgeChecks
         }
         if (before < 0) return NoType;
         var c = code[before];
-        if (c == '>') return TypeArgumentsOpen(code, before) >= 0 ? null : NoType;
+        if (c == '>')
+        {
+            var open = TypeArgumentsOpen(code, before);
+            if (open < 0) return NoType;
+            var pointer = FunctionPointerStart(code, open);
+            return (pointer >= 0 ? TypeStandsAfter(code, Back(code, pointer - 1)) : NameStandsAsType(code, Back(code, open - 1))) ? null : NoType;
+        }
         if (c == '?') return NullableName(code, before) ? null : NoType;
-        if (c is ']' or ')') return null;
+        if (c == ']') return RankOrAttribute(code, before) ? null : NoType;
+        if (c == ')') return TupleType(code, before) ? null : NoType;
         if (!Word(c)) return NoType;
         var end = before + 1;
         while (before >= 0 && Word(code[before])) before--;
@@ -963,44 +976,122 @@ static class CatalogueSlabEdgeChecks
     }
 
     static bool Word(char c) => char.IsLetterOrDigit(c) || c == '_';
+    static int Back(string code, int at)
+    {
+        while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+        return at;
+    }
 
-    // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name (its dots and ::
-    // walked, and a qualifier's type arguments, as in Outer<int>.Inner?) stands where a type can: at the start, after
-    // ;, {, }, ] or a name other than a statement word, or after the modifier new or ref (public new string?, public
-    // ref int?). The ? of var y = c ? a or return c ? a is a conditional.
+    // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name stands where a type
+    // can (NameStandsAsType). The ? of var y = c ? a or return c ? a is a conditional.
     static bool NullableName(string code, int mark)
     {
-        var at = mark - 1;
-        while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
-        if (at < 0 || !Word(code[at])) return true;
+        var at = Back(code, mark - 1);
+        return at < 0 || !Word(code[at]) || NameStandsAsType(code, at);
+    }
+
+    // P9-47, P9-49: the name ending at at, its dots and :: walked, and a qualifier's type arguments (Outer<int>.Inner),
+    // is no statement word and stands where a type can (TypeStandsAfter).
+    static bool NameStandsAsType(string code, int at)
+    {
         while (true)
         {
             var end = at + 1;
             while (at >= 0 && Word(code[at])) at--;
             if (NotTypes.Contains(code[(at + 1)..end])) return false;
-            while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            at = Back(code, at);
             if (at < 0 || code[at] is not ('.' or ':')) break;
             while (at >= 0 && code[at] is '.' or ':') at--;
-            while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+            at = Back(code, at);
             if (at >= 0 && code[at] == '>')
             {
                 var open = TypeArgumentsOpen(code, at);
                 if (open < 0) return false;
-                at = open - 1;
-                while (at >= 0 && char.IsWhiteSpace(code[at])) at--;
+                at = Back(code, open - 1);
             }
             if (at < 0 || !Word(code[at])) return false;
         }
-        if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
-        if (!Word(code[at])) return false;
-        var last = at + 1;
+        return TypeStandsAfter(code, at);
+    }
+
+    // P9-47, P9-49: a type can follow what ends at at: nothing (the start), ;, {, }, ] or a name other than a statement
+    // word, or the modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new
+    // ref List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals).
+    static bool TypeStandsAfter(string code, int at)
+    {
+        while (true)
+        {
+            if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
+            if (!Word(code[at])) return false;
+            var last = at + 1;
+            while (at >= 0 && Word(code[at])) at--;
+            var word = code[(at + 1)..last];
+            if (word is not ("new" or "ref")) return !NotTypes.Contains(word);
+            at = Back(code, at);
+        }
+    }
+
+    // P9-49: the ] at close ends a rank specifier ([] or [,], so int[] is a type) or an attribute (its [ at the start
+    // or after ;, {, } or ], as in [Obsolete] Twice(...)); the ] of an index (a[0]) is neither.
+    static bool RankOrAttribute(string code, int close)
+    {
+        var depth = 0;
+        var rank = true;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] == ']') depth++;
+            else if (code[i] == '[' && --depth == 0)
+            {
+                var prior = Back(code, i - 1);
+                return rank || prior < 0 || code[prior] is ';' or '{' or '}' or ']';
+            }
+            else if (code[i] != ',' && !char.IsWhiteSpace(code[i])) rank = false;
+        }
+        return false;
+    }
+
+    // P9-49: the ) at close ends a tuple type: its ( pairs with it, a comma stands directly within them (a cast's (T)
+    // has none), and the tuple stands where a type can (TypeStandsAfter).
+    static bool TupleType(string code, int close)
+    {
+        var depth = 0;
+        var commas = 0;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] is ';' or '{' or '}') return false;
+            if (code[i] == ')') depth++;
+            else if (code[i] == '(' && --depth == 0) return commas > 0 && TypeStandsAfter(code, Back(code, i - 1));
+            else if (code[i] == ',' && depth == 1) commas++;
+        }
+        return false;
+    }
+
+    // P9-49: the start of the delegate* whose type arguments the < at open opens, its calling convention (managed,
+    // unmanaged or unmanaged[...], as in delegate* unmanaged[Cdecl]<int, int>) between them; -1 when none.
+    static int FunctionPointerStart(string code, int open)
+    {
+        var at = Back(code, open - 1);
+        var bracket = at >= 0 && code[at] == ']';
+        if (bracket) at = Back(code, code.LastIndexOf('[', at) - 1);
+        if (at >= 0 && Word(code[at]))
+        {
+            var end = at + 1;
+            while (at >= 0 && Word(code[at])) at--;
+            var convention = code[(at + 1)..end];
+            if (convention != "unmanaged" && (bracket || convention != "managed")) return -1;
+            at = Back(code, at);
+        }
+        else if (bracket) return -1;
+        if (at < 0 || code[at] != '*') return -1;
+        at = Back(code, at - 1);
+        var stop = at + 1;
         while (at >= 0 && Word(code[at])) at--;
-        var word = code[(at + 1)..last];
-        return !NotTypes.Contains(word) || word is "new" or "ref";
+        return code[(at + 1)..stop] == "delegate" ? at + 1 : -1;
     }
 
     // P9-43, P9-45: the < that opens the type arguments the > at close closes, nested ones counted, with no ;, braces
-    // or = between them (so never the > of =>) and a name before the < (P9-47: or delegate*, a function pointer); -1
+    // or = between them (so never the > of =>) and a name before the < (P9-47: or delegate*, a function pointer, P9-49:
+    // with its calling convention, FunctionPointerStart); -1
     // when that > closes no type arguments (a shift or a comparison, as in x >> y or Foo(a) > x). P9-47: parentheses
     // between them must pair up, each ( after <, , or ( (a tuple, never a call), so the > of if (a < b) return c > x
     // or of Use(a < b, Foo(c) > x closes none.
@@ -1022,17 +1113,8 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == '<' && --depth == 0)
             {
                 if (parens != 0) return -1;
-                var name = i - 1;
-                while (name >= 0 && char.IsWhiteSpace(code[name])) name--;
-                if (name >= 0 && code[name] == '*')
-                {
-                    var star = name - 1;
-                    while (star >= 0 && char.IsWhiteSpace(code[star])) star--;
-                    var end = star + 1;
-                    while (star >= 0 && Word(code[star])) star--;
-                    return code[(star + 1)..end] == "delegate" && (star < 0 || !Word(code[star])) ? i : -1;
-                }
-                return name >= 0 && Word(code[name]) ? i : -1;
+                var name = Back(code, i - 1);
+                return FunctionPointerStart(code, i) >= 0 || (name >= 0 && Word(code[name])) ? i : -1;
             }
         }
         return -1;
