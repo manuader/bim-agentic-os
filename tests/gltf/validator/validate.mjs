@@ -220,7 +220,7 @@ else if (!SelfTest) {
   const atLimit = child('notices-at-limit');
   const atLimitLine = `child with ${PinnedLimit} planted notices: exit ${atLimit.status}, ${overLimit(atLimit) ? 'notice-limit failure printed' : 'no notice-limit failure'}, ${skipped(atLimit) ? 'SKIP printed' : 'no SKIP'}`;
   lines.push(atLimitLine);
-  if (false) { ok = false; fail('gltf-validator-notice-limit', `exactly ${PinnedLimit} notices before the local skip did not skip with exit 0 (the limit is stricter than ${PinnedLimit}): ${atLimitLine}; last line ${last(atLimit)}; stderr ${String(atLimit.stderr).slice(0, 400)}`); }
+  if (atLimit.status !== 0 || overLimit(atLimit) || !skipped(atLimit)) { ok = false; fail('gltf-validator-notice-limit', `exactly ${PinnedLimit} notices before the local skip did not skip with exit 0 (the limit is stricter than ${PinnedLimit}): ${atLimitLine}; last line ${last(atLimit)}; stderr ${String(atLimit.stderr).slice(0, 400)}`); }
   else pass('notice limit: ' + atLimitLine);
   // The self-exit sentence lives in one constant: the harness source holds it once (its definition).
   const text = fs.readFileSync(self, 'utf8');
