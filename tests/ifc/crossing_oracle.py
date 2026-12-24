@@ -29,6 +29,8 @@ from fractions import Fraction
 import itertools
 import random
 
+BUDGET_SPENT = 'untangles: budget spent'  # the message of the ValueError past a budget (P8-43)
+
 
 def _basis_point(points, degree, knots, t):
     """de Boor: the point of the clamped spline at t (exact when its inputs are)."""
@@ -185,7 +187,7 @@ def _satisfiable(clauses, variables, budget):
                 return True
             decisions[0] += 1
             if decisions[0] > budget:
-                raise ValueError('untangles: budget spent')
+                raise ValueError(BUDGET_SPENT)
             mark = len(trail)
             if assign(open_):
                 stack.append((open_, mark, False))
