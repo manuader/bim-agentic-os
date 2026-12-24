@@ -47,7 +47,8 @@ PATTERNS = {
     # A capture named again with `as` in parentheses takes the whole subject under both names.
     'match_as_parenthesized_inner': (body(f'match {SI}:', '    case (f as g):', f'        {GET}(f)'), True),
     'match_as_parenthesized_outer': (body(f'match {SI}:', '    case (f as g):', f'        {GET}(g)'), True),
-    # A case with a guard may not run, so its capture of another subject keeps the alias bound before the match.
+    # Python binds the capture before the guard (f = 1; match 2: case f if False: pass leaves f == 2), but the reader does not
+    # prove the case is reached, so it over-approximates: the alias bound before the match is kept.
     'match_guard_keeps_alias': (body(f'f = {SI}', f'match {OTHER}:', '    case f if self.cond:', '        pass', f'{GET}(f)'),
                                 True),
 }
@@ -59,6 +60,8 @@ LOOKALIKES = {
     'vars_no_argument': (body(f"f = vars()['{NAME}']", f'{GET}(f)'), False),
     'vars_two_arguments': (body(f"f = vars(a, b)['{NAME}']", f'{GET}(f)'), False),
     'vars_keyword': (body(f"f = vars(o=self.ids)['{NAME}']", f'{GET}(f)'), False),
+    'vars_argument_and_keyword': (body(f"f = vars(self.ids, k=v)['{NAME}']", f'{GET}(f)'), False),
+    'globals_keyword': (body(f"f = globals(k=v)['{NAME}']", f'{GET}(f)'), False),
     # nullcontext gives its first argument or enter_result, never another keyword.
     'nullcontext_other_keyword': (body('from contextlib import nullcontext as nc', f'with nc(other={SI}) as f:', '    pass',
                                        f'{GET}(f)'), False),
@@ -75,14 +78,24 @@ FOLLOWED = {
     'getattr_fstring_str_part': (body("f = getattr(self.ids, f'_si_{\"factor\"!s}')", f'{GET}(f)'), True),
     'getattr_fstring_str_other': (body("f = getattr(self.ids, f'{\"_offset_words\"!s}')", f'{GET}(f)'), False),
     'getattr_fstring_str_of_a_name': (body("f = getattr(self.ids, f'{name!s}')", f'{GET}(f)'), False),
-    # A written dict as Python builds it: of duplicate keys the first key is kept with the last value (P10-153).
+    # A written dict as Python builds it: of duplicate keys the first key is kept with the last value (P10-153). Only constants
+    # and plain names (in a dict with no := in it) are known to be the same key; any other key, even written the same way twice
+    # (next(it), x(), self.k[0], a property self.k), may differ each time, so its pairs stay apart and only add aliases.
     'duplicate_key_last_value_other': (body(f"for f in {{'a': {SI}, 'a': {OTHER}}}.values():", f'    {GET}(f)'), False),
     'duplicate_key_last_value_si': (body(f"for f in {{'a': {OTHER}, 'a': {SI}}}.values():", f'    {GET}(f)'), True),
     'duplicate_key_items': (body(f"for k, f in {{'a': {SI}, 'a': {OTHER}}}.items():", f'    {GET}(f)'), False),
     'duplicate_equal_constants': (body(f'for f in {{1: {SI}, True: {OTHER}}}.values():', f'    {GET}(f)'), False),
     'duplicate_equal_constants_si': (body(f'for k, f in {{1: {OTHER}, 1.0: {SI}}}.items():', f'    {GET}(f)'), True),
     'duplicate_key_named_twice': (body(f'for f in {{{SI}: 1, {SI}: 2}}:', f'    {GET}(f)'), True),
-    'duplicate_keys_zipped': (body(f'for f, g in zip({{{SI}: 1, {SI}: 2}}, ({OTHER}, {SI})):', f'    {GET}(g)'), False),
+    'duplicate_name_keys_zipped': (body(f'for f, g in zip({{k: 1, k: 2}}, ({OTHER}, {SI})):', f'    {GET}(g)'), False),
+    'duplicate_name_keys_last_value': (body(f'for f in {{k: {SI}, k: {OTHER}}}.values():', f'    {GET}(f)'), False),
+    'duplicate_attribute_keys_zipped': (body(f'for f, g in zip({{{SI}: 1, {SI}: 2}}, ({OTHER}, {SI})):', f'    {GET}(g)'), True),
+    'duplicate_call_keys_next': (body(f'for f in {{next(it): {SI}, next(it): {OTHER}}}.values():', f'    {GET}(f)'), True),
+    'duplicate_call_keys': (body(f'for f in {{x(): {SI}, x(): {OTHER}}}.values():', f'    {GET}(f)'), True),
+    'duplicate_subscript_keys': (body(f'for f in {{self.k[0]: {SI}, self.k[0]: {OTHER}}}.values():', f'    {GET}(f)'), True),
+    'duplicate_property_keys': (body(f'for f in {{self.k: {SI}, self.k: {OTHER}}}.values():', f'    {GET}(f)'), True),
+    'duplicate_name_keys_rebound_between': (body(f'for f in {{k: {SI}, j: (k := 1), k: {OTHER}}}.values():', f'    {GET}(f)'),
+                                            True),
     'distinct_keys_zipped': (body(f'for f, g in zip({{{SI}: 1, {OTHER}: 2}}, ({OTHER}, {SI})):', f'    {GET}(g)'), True),
 }
 # Still not followed, as the comment over the reader says; planted with what the guard gives today.
