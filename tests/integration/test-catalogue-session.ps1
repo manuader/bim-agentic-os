@@ -1223,8 +1223,38 @@ if (!$IsWindows) {
     Assert ($p950DirKept -and $p950DirStatus -clike 'kept: a directory is at*') "P9-50: a directory at the path ($p950Dir) is kept with a named status, not removed or thrown on: status '$p950DirStatus', kept $p950DirKept"
     Assert ($p950FileGone -and $p950FileStatus -ceq 'removed a stale file') "P9-50: a plain stale file at the path ($p950File) is removed: status '$p950FileStatus', gone $p950FileGone"
 }
+if (!$IsWindows) {
+    # P9-50 review: a foreign entry already at New-TestStaleSocket's side path (here a file this run makes first, standing
+    # in for another process's) is left untouched: the bind fails and nothing of it is deleted.
+    $p950Foreign = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950t' + $p948PidText)
+    $p950Target = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950u' + $p948PidText)
+    $p950ForeignFree = !([IO.File]::Exists($p950Foreign) -or [IO.Directory]::Exists($p950Foreign) -or [IO.File]::Exists($p950Target) -or [IO.Directory]::Exists($p950Target))
+    $p950ForeignStatus = 'not planted: a side path was already taken'
+    $p950ForeignText = ''
+    $p950TargetMade = $false
+    if ($p950ForeignFree) {
+        try {
+            [IO.File]::WriteAllText($p950Foreign, 'p950 foreign entry')
+            try { $p950ForeignStatus = "returned $(New-TestStaleSocket $p950Target $p950Foreign)" } catch { $p950ForeignStatus = "threw: $($_.Exception.Message)" }
+            $p950TargetMade = [IO.File]::Exists($p950Target)
+            $p950ForeignText = if ([IO.File]::Exists($p950Foreign)) { [IO.File]::ReadAllText($p950Foreign) } else { '' }
+        } finally {
+            if ([IO.File]::Exists($p950Foreign)) { [IO.File]::Delete($p950Foreign) }
+            if ($p950TargetMade -and [IO.File]::Exists($p950Target)) { [IO.File]::Delete($p950Target) }
+        }
+    }
+    Assert ($p950ForeignFree -and $p950ForeignText -ceq 'p950 foreign entry' -and !$p950TargetMade -and $p950ForeignStatus -clike 'threw: *') "P9-50: an entry already at New-TestStaleSocket's side path ($p950Foreign) is left untouched and the plant fails with a named error: side paths free $p950ForeignFree, status '$p950ForeignStatus', entry text '$p950ForeignText', target made $p950TargetMade"
+}
 $p944Anchor = 'if ($knownRailingFaults.Count -eq 0) { throw ''-RailingFaults: no railing fault found in fake-revit-command-executor.ps1'' }'
-foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; Extra = $true })) {
+# P9-50 review: a third case (Unix) plants a live listener at the pipe's own socket path (this process id's path): the
+# path is kept and named by a failed assertion (taken back out of $failures once checked) and the pipe is not started.
+$p950Cases = @(@{ Name = 'P9-42'; Extra = $false; Live = $false }, @{ Name = 'P9-44'; Extra = $true; Live = $false })
+if (!$IsWindows) { $p950Cases += @{ Name = 'P9-50 live'; Extra = $false; Live = $true } }
+$p950LiveStarted = $null
+$p950LiveStill = $false
+$p950LiveMark = -1
+foreach ($p942Case in $p950Cases) {
+    $p950Holder = $null
     $p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
     $p942Ready = [IO.Path]::Combine($p942Dir, 'ready.txt')
     $p942Server = $null
@@ -1248,7 +1278,15 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
             # ENXIO), and it must be removed before the pipe starts.
             $p950Clear = [string](Clear-TestStaleSocket $p942Socket)
             $p950Real = $false
-            if ($p950Clear -cnotlike 'kept:*') {
+            if ($p950Clear -cnotlike 'kept:*' -and $p942Case.Live) {
+                $p950LiveMark = $failures.Count
+                $p950Holder = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+                $p950Holder.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p942Socket))
+                $p950Holder.Listen(4)
+                $p950Real = Test-TestSocketEntry $p942Socket
+                $p950Plant = [string](Clear-TestStaleSocket $p942Socket)
+                $p950LiveStill = Test-TestSocketEntry $p942Socket
+            } elseif ($p950Clear -cnotlike 'kept:*') {
                 try { $p950Real = New-TestStaleSocket $p942Socket ([IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim950s' + $p948PidText)) } catch { $p950Real = $false; $p950Clear += "; plant threw: $($_.Exception.Message)" }
                 $p948Planted = $p950Real
                 $p950Plant = [string](Clear-TestStaleSocket $p942Socket)
@@ -1276,11 +1314,18 @@ foreach ($p942Case in @(@{ Name = 'P9-42'; Extra = $false }, @{ Name = 'P9-44'; 
         if (!$p948Free) { continue }
         Assert ($p942Socket.Length -le $p942SocketMax -and $p942Planted -cne $p942Executor -and $p942PipeOk -and $p942Exited -and $p942Server.ExitCode -ne 0 -and !(Test-Path -LiteralPath $p942Ready) -and $p942Squashed.Contains('railingfaultscrapeincomplete') -and $p942Squashed.Contains('missed:RailingPathOff')) "$($p942Case.Name): a railing fault check the scrape misses (Faults.ContainsKey(`"RailingPathOff`"))$(if ($p942Case.Extra) { ' with an extra scraped key RailingPlantedExtra (same counts)' }) stops the fake pipe before it is ready with a named error (pipe planted $p942PipeOk, ready $(Test-Path -LiteralPath $p942Ready), P9-46: socket path $($p942Socket.Length) of at most $p942SocketMax characters): $p942Text"
     } finally {
+        if ($p942Case.Live) { $p950LiveStarted = $null -ne $p942Server }
+        if ($p950Holder) { $p950Holder.Dispose() }
         if ($p942Server) { if (!$p942Server.HasExited) { $p942Server.Kill() }; $p942Server.Dispose() }
         if (Test-Path -LiteralPath $p942Dir) { Remove-Item -LiteralPath $p942Dir -Recurse -Force }
         # P9-50: only a stale socket or file is removed here too; a live socket or a directory is kept.
         if ($p942Socket) { $null = Clear-TestStaleSocket $p942Socket }
     }
+}
+if (!$IsWindows) {
+    $p950LiveAdded = @(if ($p950LiveMark -ge 0) { $failures | Select-Object -Skip $p950LiveMark })
+    if ($p950LiveMark -ge 0 -and $failures.Count -gt $p950LiveMark) { $failures.RemoveRange($p950LiveMark, $failures.Count - $p950LiveMark) }
+    Assert ($p950LiveStarted -eq $false -and $p950LiveStill -and $p950LiveAdded.Count -eq 1 -and [string]$p950LiveAdded[0] -clike "*P9-50 live*kept: a live socket is at*") "P9-50 review: a live socket at the pipe's own path is kept, named by one failed assertion, and the pipe is not started: started $p950LiveStarted, socket still there $p950LiveStill, recorded $($p950LiveAdded.Count) '$($p950LiveAdded -join ' | ')'"
 }
 # P9-40: the faulted real-CLI run removes the export folders (<exports>/<utc stamp>) that appeared while it ran in a
 # finally, so a throw anywhere in it (the sequence, the console helpers, an assertion) leaks no .bim/exports folder;
