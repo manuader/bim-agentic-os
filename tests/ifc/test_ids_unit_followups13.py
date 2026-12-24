@@ -93,7 +93,8 @@ def reads_si_factor_source(text):
     through a chain of names (g = f) or past a rebinding that may not run, as one in a branch (P10-150), in a with body or
     after it in a loop body, and through tuple, starred, for and with targets and getattr(ids, '_si_factor') (P10-151), past a
     tuple target of another length than its value, through a starred written value, a match-case capture, attrgetter, vars, a
-    __dict__, an f-string name, renamed imports and a for over enumerate, zip or a written dict (P10-152)."""
+    __dict__, an f-string name, renamed imports and a for over enumerate, zip or a written dict (P10-152), an f-string conversion
+    !s and a written dict with duplicate keys read as Python builds it (P10-153)."""
     if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
         return True
     try:
@@ -107,8 +108,9 @@ def reads_si_factor_source(text):
     # of those (a for over any other call, as reversed(...)), a with target other than contextlib.nullcontext(...), also imported
     # as another name, a capture inside a sequence, mapping or class pattern, an attrgetter bound to a name before it is called,
     # a dict read other than by subscript (vars(ids).get(...)), a callable bound to another name than by import (n =
-    # contextlib.nullcontext), a binding inside a nested function (read as if it ran where it is written), and a getsource
-    # itself bound to another name. Each needs data flow, not a walk of one module.
+    # contextlib.nullcontext), a binding inside a nested function (read as if it ran where it is written), an f-string with a
+    # conversion other than !s or a format spec (f'{"_si_factor"!r}' quotes it), and a getsource itself bound to another name
+    # (from inspect import getsource as gs; P10-153). Each needs data flow, not a walk of one module.
     # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an alias. A
     # rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a comprehension may not
     # run, so it keeps the alias, even when every branch rebinds; one that always runs ends it (P10-150). So does one in a with
@@ -120,7 +122,9 @@ def reads_si_factor_source(text):
     # whole subject takes it. attrgetter of the name called on an object, vars(...), globals() or a __dict__ subscripted by it,
     # and an f-string of constants in getattr are the function. nullcontext and attrgetter are also read under a name they are
     # imported as. A for takes the elements of a written dict, its keys, values or items, and of enumerate or zip of written
-    # sequences (P10-152).
+    # sequences (P10-152). Since P10-153 an f-string conversion !s of a constant text is that text, and a written dict keeps, of
+    # duplicate keys (1 and True are one key), the first key with the last value; only equal constants and a plain name with no :=
+    # in the dict are taken as one key, any other key (a call, subscript or attribute) may differ, so its pairs stay apart.
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -223,16 +227,17 @@ class _AliasReader(ast.NodeVisitor):
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
             return _spread(iterable.elts)
         if isinstance(iterable, ast.Dict):
-            return None if None in iterable.keys else list(iterable.keys)
+            pairs = _built(iterable)
+            return None if pairs is None else [key for key, _ in pairs]
         if not isinstance(iterable, ast.Call) or iterable.keywords:
             return None
         function, arguments = iterable.func, iterable.args
         if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Dict) and not arguments:
-            written = function.value
-            if None in written.keys:
+            built = _built(function.value)
+            if built is None:
                 return None
-            pairs = [ast.Tuple(elts=[key, value], ctx=ast.Load()) for key, value in zip(written.keys, written.values)]
-            return {'keys': list(written.keys), 'values': list(written.values), 'items': pairs}.get(function.attr)
+            pairs = [ast.Tuple(elts=[key, value], ctx=ast.Load()) for key, value in built]
+            return {'keys': [key for key, _ in built], 'values': [value for _, value in built], 'items': pairs}.get(function.attr)
         if not isinstance(function, ast.Name) or any(isinstance(argument, ast.Starred) for argument in arguments):
             return None
         if function.id == 'enumerate' and len(arguments) == 1:
@@ -369,6 +374,33 @@ def _spread(elements):
     return spread
 
 
+def _built(written):
+    """The (key, value) pairs of a written dict as Python builds it, or None when it spreads another (**x): of duplicate keys,
+    the first key is kept with the last value (P10-153: {'a': SI, 'a': OTHER} holds OTHER only). Only keys known to be the same
+    are merged: equal constants (1, True, 1.0) and one plain name written twice in a dict with no := in it. Any other key (next(it),
+    x(), self.k[0], a property self.k) may differ each time it is read, so its pairs stay apart and only add aliases."""
+    if None in written.keys:
+        return None
+    rebinds = any(isinstance(node, ast.NamedExpr) for node in ast.walk(written))
+    pairs, slots = [], {}
+    for key, value in zip(written.keys, written.values):
+        try:
+            if isinstance(key, ast.Constant):
+                slot = ('constant', key.value)
+            elif isinstance(key, ast.Name) and not rebinds:
+                slot = ('name', key.id)
+            else:
+                slot = ('apart', len(pairs))
+            index = slots.setdefault(slot, len(pairs))
+        except TypeError:  # no written constant is unhashable, but a key that cannot be compared is kept on its own
+            index = len(pairs)
+        if index == len(pairs):
+            pairs.append((key, value))
+        else:
+            pairs[index] = (pairs[index][0], value)
+    return pairs
+
+
 def _captures(pattern):
     """The names a match pattern binds to the whole subject: case f, case ... as f, and those on every side of | (P10-152)."""
     if isinstance(pattern, ast.MatchAs) and pattern.name is not None:
@@ -379,7 +411,8 @@ def _captures(pattern):
 
 
 def _text(node):
-    """The text of a plain string or of an f-string of constants (f'_si_factor', f'_si_{"factor"}'; P10-152), else None."""
+    """The text of a plain string or of an f-string of constants (f'_si_factor', f'_si_{"factor"}'; P10-152), also converted by
+    !s, which gives a text back as it is (f'{"_si_factor"!s}'; P10-153), else None."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if not isinstance(node, ast.JoinedStr):
@@ -387,7 +420,7 @@ def _text(node):
     parts = []
     for part in node.values:
         if isinstance(part, ast.FormattedValue):
-            if part.conversion != -1 or part.format_spec is not None:
+            if part.conversion not in (-1, ord('s')) or part.format_spec is not None:
                 return None
             part = part.value
         if not (isinstance(part, ast.Constant) and isinstance(part.value, str)):

@@ -6,7 +6,8 @@ starred written tuple or list in a value (f, g = *(OTHER,), SI binds g to _si_fa
 match-case capture of the whole subject, operator.attrgetter('_si_factor')(ids), vars(ids)['_si_factor'], ids.__dict__['_si_factor']
 and globals()['_si_factor'], contextlib.nullcontext and operator.attrgetter imported as another name, an f-string of constants as
 the name in getattr, and a for over enumerate or zip of written sequences or over a written dict (its keys, values or items).
-What it still does not follow is named in the comment over the reader, and each such form is planted with its current result."""
+What it still does not follow is named in the comment over the reader, and each such form is planted with its current result.
+Red run 51447407085 failed on these plants before the guard followed them; green run 51447891363 (c6be947d) is the head merged."""
 import inspect
 import pathlib
 import unittest
