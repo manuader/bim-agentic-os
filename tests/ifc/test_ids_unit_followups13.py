@@ -90,58 +90,65 @@ def numpy_numbers():
 
 
 def reads_si_factor_source(text):
-    """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, a line calls getsource( and
-    names _si_factor (P10-147), or its code calls getsource on _si_factor, also split across lines or through a name or an
-    attribute bound to it, or imported as another name (P10-148), bound to it last before getsource reads it (P10-149), also
-    through a chain of names (g = f) or past a rebinding that may not run, as one in a branch (P10-150), in a with body or
-    after it in a loop body, and through tuple, starred, for and with targets and getattr(ids, '_si_factor') (P10-151), past a
-    tuple target of another length than its value, through a starred written value, a match-case capture, attrgetter, vars, a
-    __dict__, an f-string name, renamed imports and a for over enumerate, zip or a written dict (P10-152), an f-string conversion
-    !s and a written dict with duplicate keys read as Python builds it (P10-153), an empty format spec and a nested f-string of
-    constants (P10-154)."""
+    """Whether a test's text reads the source of _si_factor: it holds the offset branch's `if`, a line calls getsource(
+    and names _si_factor (P10-147), or its code calls getsource on _si_factor, also split across lines or through a name
+    or an attribute bound to it, or imported as another name (P10-148), bound to it last before getsource reads it
+    (P10-149), also through a chain of names (g = f) or past a rebinding that may not run, as one in a branch (P10-150),
+    in a with body or after it in a loop body, and through tuple, starred, for and with targets and getattr(ids,
+    '_si_factor') (P10-151), past a tuple target of another length than its value, through a starred written value, a
+    match-case capture, attrgetter, vars, a __dict__, an f-string name, renamed imports and a for over enumerate, zip or
+    a written dict (P10-152), an f-string conversion !s and a written dict with duplicate keys read as Python builds it
+    (P10-153), an empty format spec and a nested f-string of constants (P10-154)."""
     if OFFSET_IF in text or any('getsource(' in line and '_si_factor' in line for line in text.splitlines()):
         return True
     try:
         tree = ast.parse(text)
     except SyntaxError:  # a text that is no Python has no calls to read: the two text checks above are all it gets
         return False
-    # Out of scope, as no test writes them: getattr with a name that is not a plain string or an f-string of constants (an
-    # f-string with a placeholder), an alias handed through a function, a container (rest[0] after *rest, = ...) or another
-    # module, a tuple or list assignment from anything but a written tuple or list (a starred value that is not a written tuple or
-    # list), a for over anything but a written tuple, list or set, a written dict (its keys, values or items) or enumerate or zip
-    # of those (a for over any other call, as dict(zip(...))), a with target other than contextlib.nullcontext(...), also imported
-    # as another name, a capture inside a sequence, mapping or class pattern, an attrgetter bound to a name before it is called,
-    # a dict read other than by subscript (vars(ids).get(...)), a callable bound to another name than by import (n =
-    # contextlib.nullcontext), a binding inside a nested function (read as if it ran where it is written), an f-string with a
-    # conversion other than !s or a format spec other than an empty one or s (f'{"_si_factor"!r}' quotes it), and a getsource itself
-    # bound to another name (from inspect import getsource as gs; P10-153), a non-empty format spec that gives the text back
-    # (f'{"_si_factor":10}'), a constant under unary minus as a dict key (-1 and -1.0 are one key, but are not folded, so both
-    # pairs stay), and a property read between two name keys, or a key's own __hash__ or __eq__, that rebinds the name
-    # (P10-154). Each needs data flow, not a walk of one module.
-    # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an alias. A
-    # rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a comprehension may not
-    # run, so it keeps the alias, even when every branch rebinds; one that always runs ends it (P10-150). So does one in a with
-    # body, which contextlib.suppress may cut short, and a loop body is read again until it adds no alias, so a read before a
-    # binding in it sees what that binding gives on a second pass. A tuple, list or starred target takes a written tuple or
-    # list slot by slot, all values read before any target, a for target each element of a written tuple, list or set, and a
-    # with target the value given to contextlib.nullcontext (P10-151). A tuple target of another length than its written value
-    # binds nothing, as Python raises, and a starred written tuple or list in a value is spread. A match-case capture of the
-    # whole subject takes it. attrgetter of the name called on an object, vars(...), globals() or a __dict__ subscripted by it,
-    # and an f-string of constants in getattr are the function. nullcontext and attrgetter are also read under a name they are
-    # imported as. A for takes the elements of a written dict, its keys, values or items, and of enumerate or zip of written
-    # sequences (P10-152). Since P10-153 an f-string conversion !s of a constant text is that text, and a written dict keeps, of
-    # duplicate keys (1 and True are one key), the first key with the last value; any other key (a call, subscript or attribute)
-    # may differ, so its pairs stay apart. Since P10-154 an empty format spec gives the text as it is, so does a nested f-string
-    # of constants, and a plain name written twice is one key only when nothing between its two places may run code
-    # (conservatively: a call, subscript, operator, := or any part but a constant, a name or an attribute read between them,
-    # as g() may rebind k, keeps both pairs). Equal constants are one key whatever runs between them. A pair kept apart may
-    # still be merged by Python, which then holds fewer pairs, so a for or zip over such a dict lets each position take any
-    # pair written at it or after it (zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI). Since P10-155 a zip past ZIP_ROWS
-    # combinations at one position gives each target leaf every option of its column, never None. Since P10-156 a for over
-    # list(seq), sorted(seq), reversed(seq) and enumerate(seq, start) over written sequences (sorted with key or reverse,
-    # the start given or by keyword) takes what seq may put at each position (any of seq's elements for sorted), and the
-    # format spec s gives the text as it is. Still not followed: dict(zip(...)), as any other call (a for over it takes no
-    # alias), and a format spec other than an empty one or s, even one that gives the text back (f'{"_si_factor":10}').
+    # Out of scope, as no test writes them: getattr with a name that is not a plain string or an f-string of constants
+    # (an f-string with a placeholder), an alias handed through a function, a container (rest[0] after *rest, = ...) or
+    # another module, a tuple or list assignment from anything but a written tuple or list (a starred value that is not
+    # a written tuple or list), a for over anything but a written tuple, list or set, a written dict (its keys, values
+    # or items) or enumerate or zip of those (a for over any other call, as dict(zip(...))), a with target other than
+    # contextlib.nullcontext(...), also imported as another name, a capture inside a sequence, mapping or class pattern,
+    # an attrgetter bound to a name before it is called, a dict read other than by subscript (vars(ids).get(...)), a
+    # callable bound to another name than by import (n = contextlib.nullcontext), a binding inside a nested function
+    # (read as if it ran where it is written), an f-string with a conversion other than !s or a format spec other than
+    # an empty one or s (f'{"_si_factor"!r}' quotes it), and a getsource itself bound to another name (from inspect
+    # import getsource as gs; P10-153), a non-empty format spec that gives the text back (f'{"_si_factor":10}'), a
+    # constant under unary minus as a dict key (-1 and -1.0 are one key, but are not folded, so both pairs stay), and a
+    # property read between two name keys, or a key's own __hash__ or __eq__, that rebinds the name (P10-154), and list,
+    # sorted, reversed, zip or enumerate rebound (list = ..., def sorted, an import as zip, a for over enumerate), whose
+    # call is still read as the builtin (P10-157). Each needs data flow, not a walk of one module.
+    # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an
+    # alias. A rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a
+    # comprehension may not run, so it keeps the alias, even when every branch rebinds; one that always runs ends it
+    # (P10-150). So does one in a with body, which contextlib.suppress may cut short, and a loop body is read again
+    # until it adds no alias, so a read before a binding in it sees what that binding gives on a second pass. A tuple,
+    # list or starred target takes a written tuple or list slot by slot, all values read before any target, a for target
+    # each element of a written tuple, list or set, and a with target the value given to contextlib.nullcontext
+    # (P10-151). A tuple target of another length than its written value binds nothing, as Python raises, and a starred
+    # written tuple or list in a value is spread. A match-case capture of the whole subject takes it. attrgetter of the
+    # name called on an object, vars(...), globals() or a __dict__ subscripted by it, and an f-string of constants in
+    # getattr are the function. nullcontext and attrgetter are also read under a name they are imported as. A for takes
+    # the elements of a written dict, its keys, values or items, and of enumerate or zip of written sequences (P10-152).
+    # Since P10-153 an f-string conversion !s of a constant text is that text, and a written dict keeps, of duplicate
+    # keys (1 and True are one key), the first key with the last value; any other key (a call, subscript or attribute)
+    # may differ, so its pairs stay apart. Since P10-154 an empty format spec gives the text as it is, so does a nested
+    # f-string of constants, and a plain name written twice is one key only when nothing between its two places may run
+    # code (conservatively: a call, subscript, operator, := or any part but a constant, a name or an attribute read
+    # between them, as g() may rebind k, keeps both pairs). Equal constants are one key whatever runs between them. A
+    # pair kept apart may still be merged by Python, which then holds fewer pairs, so a for or zip over such a dict lets
+    # each position take any pair written at it or after it (zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI).
+    # Since P10-155 a zip past ZIP_ROWS combinations at one position gives each target leaf every option of its column,
+    # never None. Since P10-156 a for over list(seq), sorted(seq), reversed(seq) and enumerate(seq, start) over written
+    # sequences (sorted with key or reverse, the start given or by keyword) takes what seq may put at each position (any
+    # of seq's elements for sorted), and the format spec s gives the text as it is. Still not followed: dict(zip(...)),
+    # as any other call (a for over it takes no alias), and a format spec other than an empty one or s, even one that
+    # gives the text back (f'{"_si_factor":10}'). Since P10-157 the options of each position are de-duplicated by node
+    # identity, so nested sorted or reversed calls hold at most the elements written (7 deep over 9 names took minutes),
+    # and a set display, which Python iterates in hash order, not in written order, may put any of its elements at any
+    # position (zip((0,), {OTHER, SI}) may give SI), also through list() or sorted() of it.
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -244,22 +251,27 @@ class _AliasReader(ast.NodeVisitor):
         return None if column is None else [element for options in column for element in options]
 
     def _column(self, iterable):
-        """What a for over `iterable` takes, position by position, or None when it is not written out: a list holding, for
-        each position, every element that may be there; the real sequence is no longer than the list. A written tuple, list
-        or set (a starred written one spread), the keys of a written dict and its keys(), values() or items(), and enumerate
-        or zip of those (P10-152). A dict whose keys are not all known to differ may hold fewer pairs than written, so each
-        position may hold any element written at it or after it, and zip pairs each position of one column with what may be
-        at that position in the others (P10-154: zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI). Each position's real
-        element is among its options: options may hold elements that are never there, never miss one that is. Past ZIP_ROWS
-        combinations at a position a zip gives each target leaf every option of its column instead (P10-155, see _rows): then
-        each leaf's real element is among the options of its column, not each real tuple among the rows given, which is
-        enough only because a for target never ends an alias. Since P10-156 also list(seq), the same column; sorted(seq),
-        with key or reverse, whose positions each may hold any element of seq; reversed(seq), whose position i may hold
-        what seq may hold at any position up to its last but i, since seq may be shorter than its column; and
-        enumerate(seq, start), as enumerate(seq) (an index is never an alias)."""
+        """What a for over `iterable` takes, position by position, or None when it is not written out: a list holding,
+        for each position, every element that may be there; the real sequence is no longer than the list. A written
+        tuple, list or set (a starred written one spread), the keys of a written dict and its keys(), values() or
+        items(), and enumerate or zip of those (P10-152). A dict whose keys are not all known to differ may hold fewer
+        pairs than written, so each position may hold any element written at it or after it, and zip pairs each position
+        of one column with what may be at that position in the others (P10-154: zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0})
+        may give SI). Each position's real element is among its options: options may hold elements that are never there,
+        never miss one that is. Past ZIP_ROWS combinations at a position a zip gives each target leaf every option of
+        its column instead (P10-155, see _rows): then each leaf's real element is among the options of its column, not
+        each real tuple among the rows given, which is enough only because a for target never ends an alias. Since
+        P10-156 also list(seq), the same column; sorted(seq), with key or reverse, whose positions each may hold any
+        element of seq; reversed(seq), whose position i may hold what seq may hold at any position up to its last but i,
+        since seq may be shorter than its column; and enumerate(seq, start), as enumerate(seq) (an index is never an
+        alias). Since P10-157 a set, which Python iterates in hash order, lets each position take any of its elements,
+        and the options of each position are de-duplicated by node identity, so nested sorted(seq) or reversed(seq)
+        calls hold no more options than seq has elements."""
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
             spread = _spread(iterable.elts)
-            return None if spread is None else [[element] for element in spread]
+            if spread is None or not isinstance(iterable, ast.Set):
+                return None if spread is None else [[element] for element in spread]
+            return [spread for _ in spread]  # P10-157: a set is not iterated in its written order
         if isinstance(iterable, ast.Dict):
             return _dict_column(iterable, 'keys')
         if not isinstance(iterable, ast.Call):
@@ -281,9 +293,9 @@ class _AliasReader(ast.NodeVisitor):
             if inner is None or function.id == 'list':
                 return inner
             if function.id == 'sorted':
-                every = [element for options in inner for element in options]
+                every = _distinct(element for options in inner for element in options)
                 return [every for _ in inner]
-            return [[element for options in inner[:len(inner) - index] for element in options]
+            return [_distinct(element for options in inner[:len(inner) - index] for element in options)
                     for index in range(len(inner))]
         if function.id == 'zip' and arguments:
             columns = [self._column(argument) for argument in arguments]
@@ -375,20 +387,25 @@ class _AliasReader(ast.NodeVisitor):
 
 
 def _rows(options):
-    """The tuples a zip may give at one position, from the options of each of its columns there: every combination of them
-    while there are at most ZIP_ROWS, else (P10-155) as many tuples as the longest options hold, the i-th taking the i-th
-    option of each column (its last once it has no more), so that each target leaf still takes every option of its column
-    there. A for target never ends an alias, so a leaf that takes each option of its own column finds every alias that the
-    combinations give it; only the combinations themselves are lost, which nothing reads. Never None: a for over a zip of
-    written sequences stays followed however long, and 5 columns of 10 pairs a dict may shorten take milliseconds, not the
-    seconds 10**5 combinations at their first position took. This rests on _rows being reached only through _column from
-    _for_target, which runs at loop depth above 0, where an assignment never ends an alias: outside a loop the last option
-    bound would end the alias an earlier one gave, and the rows given are not the real tuples. P10-156 pins that dependency
-    from the code and on every plant (tests/ifc/test_ids_unit_followups23.py)."""
+    """The tuples a zip may give at one position, from the options of each of its columns there: every combination of
+    them while there are at most ZIP_ROWS, else (P10-155) as many tuples as the longest options hold, the i-th taking
+    the i-th option of each column (its last once it has no more), so that each target leaf still takes every option of
+    its column there. A for target never ends an alias, so a leaf that takes each option of its own column finds every
+    alias that the combinations give it; only the combinations themselves are lost, which nothing reads. Never None: a
+    for over a zip of written sequences stays followed however long, and 5 columns of 10 pairs a dict may shorten take
+    milliseconds, not the seconds 10**5 combinations at their first position took. This rests on _rows being reached
+    only through _column from _for_target, which runs at loop depth above 0, where an assignment never ends an alias:
+    outside a loop the last option bound would end the alias an earlier one gave, and the rows given are not the real
+    tuples. P10-156 pins that dependency from the code and on every plant (tests/ifc/test_ids_unit_followups23.py)."""
     if math.prod(len(choices) for choices in options) <= ZIP_ROWS:
         return [ast.Tuple(elts=list(row), ctx=ast.Load()) for row in itertools.product(*options)]
     return [ast.Tuple(elts=[choices[min(index, len(choices) - 1)] for choices in options], ctx=ast.Load())
             for index in range(max(len(choices) for choices in options))]
+
+
+def _distinct(elements):
+    """`elements` without repeats of one node, in their order: a node read twice binds what it binds once (P10-157)."""
+    return list({id(element): element for element in elements}.values())
 
 
 def _leaves(target, value):
@@ -493,10 +510,10 @@ def _captures(pattern):
 
 
 def _text(node):
-    """The text of a plain string or of an f-string of constants (f'_si_factor', f'_si_{"factor"}'; P10-152), also converted by
-    !s, which gives a text back as it is (f'{"_si_factor"!s}'; P10-153), formatted by an empty spec, which does too, or nested
-    (f'{"_si_factor":}', f'{f"_si_factor"}'; P10-154), or formatted by the spec s, which gives a text as it is
-    (f'{"_si_factor":s}'; P10-156), else None."""
+    """The text of a plain string or of an f-string of constants (f'_si_factor', f'_si_{"factor"}'; P10-152), also
+    converted by !s, which gives a text back as it is (f'{"_si_factor"!s}'; P10-153), formatted by an empty spec, which
+    does too, or nested (f'{"_si_factor":}', f'{f"_si_factor"}'; P10-154), or formatted by the spec s, which gives a
+    text as it is (f'{"_si_factor":s}'; P10-156), else None."""
     if isinstance(node, ast.Constant):
         return node.value if isinstance(node.value, str) else None
     if not isinstance(node, ast.JoinedStr):

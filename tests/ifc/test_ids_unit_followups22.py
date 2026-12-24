@@ -1,13 +1,14 @@
 """IDS unit follow-ups 22 (P10-155), on stand-ins.
 
-The follow-ups 13 guard on tests that read the source of _si_factor expanded a for over a zip of written sequences into every
-combination of the options of its columns at each position: 5 columns of 10 pairs a dict may shorten gave 10**5 combinations at
-the first position and took about 9 s. Since P10-155 a position past ZIP_ROWS combinations gives as many tuples as its longest
-options hold, the i-th taking the i-th option of each column, so each target leaf still takes every option of its column there
-(a for target never ends an alias, so it finds every alias the combinations give), never None; such a line now takes
-milliseconds. enumerate(seq, start), list(), sorted(), reversed() and dict(zip()) over written sequences were not followed, as the
-comment over the reader said, each planted with its current result, and so was f'{"_si_factor":s}' (named in docs/ifc.md); since
-P10-156 all but dict(zip()) are followed and planted True here (tests/ifc/test_ids_unit_followups23.py)."""
+The follow-ups 13 guard on tests that read the source of _si_factor expanded a for over a zip of written sequences into
+every combination of the options of its columns at each position: 5 columns of 10 pairs a dict may shorten gave 10**5
+combinations at the first position and took about 9 s. Since P10-155 a position past ZIP_ROWS combinations gives as many
+tuples as its longest options hold, the i-th taking the i-th option of each column, so each target leaf still takes
+every option of its column there (a for target never ends an alias, so it finds every alias the combinations give),
+never None; such a line now takes milliseconds. enumerate(seq, start), list(), sorted(), reversed() and dict(zip()) over
+written sequences were not followed, as the comment over the reader said, each planted with its current result, and so
+was f'{"_si_factor":s}' (named in docs/ifc.md); since P10-156 all but dict(zip()) are followed and planted True here
+(tests/ifc/test_ids_unit_followups23.py)."""
 import ast
 import inspect
 import time
@@ -111,8 +112,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.planted(SEQUENCE_CALLS)
 
     def test_the_format_spec_s_is_followed_and_a_width_spec_planted_false(self):
-        """f'{"_si_factor":s}' gives the text back and is followed since P10-156 (planted False until then); a width spec,
-        which gives it back too, is still not followed: follow-ups 21 plants it False."""
+        """f'{"_si_factor":s}' gives the text back and is followed since P10-156 (planted False until then); a width
+        spec, which gives it back too, is still not followed: follow-ups 21 plants it False."""
         self.assertTrue(followups13.reads_si_factor_source(followups21.getattr_of("f'{\"_si_factor\":s}'")))
         text, reads = followups21.NOT_FOLLOWED['spec_width']
         self.assertFalse(reads)

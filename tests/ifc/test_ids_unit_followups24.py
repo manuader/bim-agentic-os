@@ -12,6 +12,7 @@ over the reader says, planted with its current result. The comment and docstring
 columns."""
 import ast
 import inspect
+import textwrap
 import time
 import unittest
 
@@ -40,6 +41,17 @@ def nested(depth, kinds, read='f'):
     for level in range(depth):
         inner = f'{kinds[level % len(kinds)]}({inner})'
     return body(f'for h, f in zip((0,), {inner}):', f'    {GET}({read})')
+
+
+def prose_lines(source):
+    """The comment lines and docstring lines of `source` (a module's text or a function's), as written."""
+    lines = source.splitlines()
+    tree = ast.parse(textwrap.dedent(source))
+    nodes = [tree] + [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))]
+    docs = [node.body[0] for node in nodes if node.body and isinstance(node.body[0], ast.Expr)
+            and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str)]
+    numbers = {number for doc in docs for number in range(doc.lineno - 1, doc.end_lineno)}
+    return [line for index, line in enumerate(lines) if index in numbers or line.lstrip().startswith('#')]
 
 
 NESTINGS = (('sorted',), ('reversed',), ('sorted', 'reversed'), ('sorted', 'list', 'reversed'))
@@ -163,14 +175,15 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
             '_column': inspect.getsource(followups13._AliasReader._column),
             '_rows': inspect.getsource(followups13._rows),
             '_text': inspect.getsource(followups13._text),
-            'follow-ups 22': inspect.getsource(followups22).split('import ast', 1)[0],
+            'follow-ups 22': inspect.getsource(followups22).split('import ast', 1)[0] + '\n',
             'follow-ups 22 spec test': inspect.getsource(
                 followups22.StandIns.test_the_format_spec_s_is_followed_and_a_width_spec_planted_false),
         }
         for name, source in blocks.items():
             with self.subTest(block=name):
-                long = [line for line in source.splitlines() if len(line) > COLUMNS]
+                long = [line for line in prose_lines(source) if len(line) > COLUMNS]
                 self.assertEqual([], long)
+                self.assertGreater(len(prose_lines(source)), 1)
 
     def test_no_plant_is_caught_by_the_text_check_alone(self):
         for cases in CASES:
