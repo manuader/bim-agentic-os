@@ -736,7 +736,8 @@ static class CatalogueSlabEdgeChecks
         // P9-49: a ref before a conditional's name (the ? closes no nullable type: ref follows = or return, where no
         // modifier stands), a generic-looking comparison whose name stands after ( (Use(a < b, c > x is no type, nor
         // with (c) or (c, d) or && between), a cast's ) (no comma: no tuple) and an index's ] (not [] or [,], nor an
-        // attribute) before a qualified call: the type rule rejects each.
+        // attribute) before a qualified call: the type rule rejects each. Red run 51478196329: main took each as a
+        // declaration and refused delegate* unmanaged[Cdecl]<int, int>.
         foreach (var statement in new[] { "x = ref c ? a.Twice(int x) => 1;", "return ref c ? a.Twice(int x) => 1;", "Use(a < b, (c) > x.Twice(int x) => 1);", "Use(a < b, (c, d) > x.Twice(int x) => 1);",
             "Use(a < b, c > x.Twice(int x) => 1);", "if (a < b && c > x.Twice(int x) => 1) { }", "var y = (T) x.Twice(int x) => 1;", "var y = (T)x.Twice(int x) => 1;", "var y = a[0] x.Twice(int x) => 1;" })
         {
