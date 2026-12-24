@@ -781,6 +781,15 @@ static class CatalogueSlabEdgeChecks
             Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-49 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
+        // P9-49 review 2: after case 1: the label is only case 1, so a conditional's or a named argument's : later in that
+        // section is still no label: the type rule rejects each.
+        foreach (var statement in new[] { "y = c ? a : List<int> x.Twice(int x) => 1;", "Use(a: List<int> x.Twice(int x) => 1);", "return c ? a : (b, d) x.Twice(int x) => 1;", "y = c ? a : int? x.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller(int k) { switch (k) { case 1: " + statement + " } }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in 'case 1: " + statement + "', rejected by " + NoType + " (P9-49 review 2)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
         foreach (var gap in new[] { "\n        where\tT : struct\n    {", "\twhere\nT : struct {", " where\tT : struct {", "\n\twhere T : struct\n    {" })
         {
             var generic = "    static int Twice<T>(int x)" + gap + "\n        return x * 2;\n    }\n";
