@@ -305,7 +305,7 @@ else if (!SelfTest) {
   // 10-notice child still passes and only its 9-notice child can catch it. The copy must exit 1 through the self-exit
   // line with the 9-notice failure and without the 10-notice one, so a harness whose 9-notice check never fails is caught.
   // Its edit needs the annotate line exactly as written: a reformatted line fails as did-not-apply (annotate-reformatted).
-  if (ok && !copyOf) {
+  if (ok && runsLimitCopies) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices) \+ 1\)/, '$1)');
     if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the strict-limit scratch copy did not apply and was not run'); }
     else {
@@ -324,7 +324,7 @@ else if (!SelfTest) {
   // message still names 9: its 9-notice child still passes and only its 10-notice child can catch it. The copy must exit
   // 1 through the self-exit line with the 10-notice failure and without the 9-notice one, so a harness whose 10-notice
   // check never fails (replaced by if (false)) is caught.
-  if (ok && !copyOf) {
+  if (ok && runsLimitCopies) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices \+ )1\)/, '$12)');
     if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the lenient-limit scratch copy did not apply and was not run'); }
     else {
