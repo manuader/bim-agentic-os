@@ -814,14 +814,20 @@ static class CatalogueSlabEdgeChecks
         }
         // P9-51: known limits, pinned as they stand (documented-accepted): the label scan stops at a conditional's lone
         // :, so case c ? a : b: reads as the label b, and any lone name is a label, a statement word too (return:).
-        // P9-53: and a typed pattern after a comma is not recognised (a base list's IA, IB { looks the same).
-        foreach (var statement in new[] { "switch (k) { case c ? a : b: List<int> x.Twice(int x) => 1; }", "return: List<int> x.Twice(int x) => 1;", "y = x is (1, Point { A: List<int> z.Twice(int x) => 1 });" })
+        foreach (var statement in new[] { "switch (k) { case c ? a : b: List<int> x.Twice(int x) => 1; }", "return: List<int> x.Twice(int x) => 1;" })
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
             var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
             Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) => 1;",
-                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-51, P9-53)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-51)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
+        // P9-53: and a typed pattern after a comma is not recognised (a base list's IA, IB { looks the same), so Method()
+        // takes the call, its expression body running past the pattern's }.
+        const string CommaTyped = "y = x is (1, Point { A: List<int> z.Twice(int x) => 1 });";
+        var commaPlanted = "    static void Caller(int k) { " + CommaTyped + " }\n" + TwiceDeclared;
+        var commaWhy = Rejection(commaPlanted, commaPlanted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+        Check(commaWhy is null && Method(commaPlanted, "Twice(int x)").StartsWith("Twice(int x) => 1 })", StringComparison.Ordinal),
+            "planted: the known limit '" + CommaTyped + "' is taken as a declaration, as documented (P9-53)", "rejected by " + (commaWhy ?? "nothing") + "; Method: " + Method(commaPlanted, "Twice(int x)"));
         // P9-53: a typed property pattern (a type name after is, and, or, not, case or () and a pattern nested at a
         // pattern's own : are no labels either: the type rule rejects each. Red: main took each as a declaration.
         foreach (var statement in new[] { "y = x is Point { A: List<int> z.Twice(int x) => 1 };", "y = x is { A: { B: List<int> z.Twice(int x) => 1 } };", "y = x is { A: Point { B: List<int> z.Twice(int x) => 1 } };",
@@ -1036,9 +1042,12 @@ static class CatalogueSlabEdgeChecks
     // z.Twice(...) is a call); a tuple's ( after a name only when that name is a modifier, so Use(a, b), if (a, b),
     // switch (a, b) and base(a, b) before x.Twice(...) make calls; a rank specifier or a pointer's * only when the type
     // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
-    // declaration. Known limits: the label scan stops at a conditional's lone :, so case c ? a : b: reads as the label
-    // b, and any lone name is a label, a statement word too (return:). Like Method(), these rules assume CodeOnly text:
-    // a comment before the name is not skipped. Rejection names the rule that rejects a call.
+    // declaration. P9-53: nor a typed property pattern's : (x is Point { A: List<int> z.Twice(...) is a call) or a
+    // nested one's (x is { A: { B: ...). Like Method(), these rules assume CodeOnly text: a comment before the name is
+    // not skipped. Rejection names the rule that rejects a call.
+    // Known limits: a conditional's lone : ends the label scan (case c ? a : b: reads as the label b; a declaration
+    // after when (c ? a : b): is refused); any lone name is a label, a statement word too (return:); a typed pattern
+    // after a comma ((1, Point { A: ...) is not recognised, as a base list's IA, IB { looks the same.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1175,7 +1184,8 @@ static class CatalogueSlabEdgeChecks
     // default end where a member may start), or the : of a label (case ...:, default: or a lone name), never the : of
     // a conditional, a named argument or a base list. P9-51: nor of a property pattern ({ A: after is, and, or, not,
     // case, a comma, (, =, [ or ?, PatternBrace); a label's scan steps over such a pattern (case { A: 1 } x when x.B:),
-    // and reads the label in one pass over its characters, directive lines skipped, building no string per :.
+    // and reads the label in one pass over its characters, directive lines skipped, building no string per :. P9-53:
+    // a block's } stops the scan after a bounded look (PatternOpen), never a walk back over the whole block.
     static bool Boundary(string code, int at)
     {
         if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
@@ -1190,9 +1200,10 @@ static class CatalogueSlabEdgeChecks
         {
             if (code[from] == '}')
             {
-                var open = BraceOpen(code, from);
-                if (open >= 0 && PatternBrace(code, open)) { from = open - 1; continue; }
-                break;
+                var open = PatternOpen(code, from);
+                if (open < 0) break;
+                from = open - 1;
+                continue;
             }
             if (code[from] is ';' or '{' || (code[from] == ':' && (from == 0 || code[from - 1] != ':') && code[from + 1] != ':')) break;
             from--;
@@ -1227,23 +1238,73 @@ static class CatalogueSlabEdgeChecks
     }
 
     // P9-51: the { at brace opens a property pattern, never a block: it follows is, and, or, not, case, a comma, (, =,
-    // [ or ? (x is { A: 1 }, case { A: 1 }:). A pattern after a type name (x is Point { A: 1 }) is not recognised.
+    // [ or ? (x is { A: 1 }, case { A: 1 }:). P9-53: or a property pattern's own : (x is { A: { B: 1 } }), or a type
+    // name (dotted, with type arguments) after one of those words, a pattern's : or a ( (x is Point { A: 1 }, case
+    // (Point { A: 1 }, 1):), never after a comma (class C : IA, IB { is a block).
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
         if (prior < 0) return false;
         if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
-        return Word(code[prior]) && WordEndingAt(code, prior) is "is" or "and" or "or" or "not" or "case";
+        if (PatternLead(code, prior)) return true;
+        var lead = TypeNameStart(code, prior);
+        return lead >= 0 && (code[lead] == '(' || PatternLead(code, lead));
     }
 
-    // P9-51: the { that the } at close closes, nested braces counted; -1 when none.
-    static int BraceOpen(string code, int close)
+    // P9-53: is, and, or, not or case ends at at, or a property pattern's lone : (PatternColon) stands there.
+    static bool PatternLead(string code, int at)
+    {
+        if (Word(code[at])) return WordEndingAt(code, at) is "is" or "and" or "or" or "not" or "case";
+        return code[at] == ':' && (at == 0 || code[at - 1] != ':') && code[at + 1] != ':' && PatternColon(code, at);
+    }
+
+    // P9-53: the lone : at colon is a property pattern's: the { enclosing it (balanced braces stepped over) opens a
+    // property pattern. The look stops at a ; (a pattern holds none); the : of case 1: or of a base list is no
+    // pattern's.
+    static bool PatternColon(string code, int colon)
+    {
+        var depth = 0;
+        for (var i = colon - 1; i >= 0; i--)
+        {
+            if (code[i] == ';') return false;
+            if (code[i] == '}') depth++;
+            else if (code[i] == '{' && depth-- == 0) return PatternBrace(code, i);
+        }
+        return false;
+    }
+
+    // P9-53: where what stands before the type name ending at at ends (its dots, :: and type arguments walked); -1 when
+    // no name ends at at or nothing stands before it.
+    static int TypeNameStart(string code, int at)
+    {
+        while (true)
+        {
+            if (at >= 0 && code[at] == '>')
+            {
+                var open = TypeArgumentsOpen(code, at);
+                if (open < 0) return -1;
+                at = Back(code, open - 1);
+            }
+            if (at < 0 || !Word(code[at])) return -1;
+            while (at >= 0 && Word(code[at])) at--;
+            at = Back(code, at);
+            if (at >= 1 && code[at] == ':' && code[at - 1] == ':') at = Back(code, at - 2);
+            else if (at >= 0 && code[at] == '.') at = Back(code, at - 1);
+            else return at;
+        }
+    }
+
+    // P9-53: the { of the property pattern that the } at close closes, nested braces counted; -1 when that } closes a
+    // block. A bounded look: it stops at the first ; (a pattern holds none), so a block is read back no further than
+    // its last statement, never whole (a 200-line block costs what a one-line one does).
+    static int PatternOpen(string code, int close)
     {
         var depth = 0;
         for (var i = close; i >= 0; i--)
         {
+            if (code[i] == ';') return -1;
             if (code[i] == '}') depth++;
-            else if (code[i] == '{' && --depth == 0) return i;
+            else if (code[i] == '{' && --depth == 0) return PatternBrace(code, i) ? i : -1;
         }
         return -1;
     }
