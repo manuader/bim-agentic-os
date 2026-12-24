@@ -93,10 +93,11 @@ class SplineJoinFollowUps12(unittest.TestCase):
             self.assertNotIn('about 1500 crossing', text)
 
     def test_the_slow_test_states_its_runtime_on_ci(self):
+        # P8-43 words where the 21 minutes were measured and the current CI times (test_import_spline_join_followups13.py)
         decorator = next(node for node in slow_test().decorator_list if isinstance(node, ast.Call))
-        self.assertIn('about 3 to 21 minutes on CI', decorator.args[1].value)
+        self.assertIn('minutes on CI', decorator.args[1].value)
         for text in (' '.join(followups11.__doc__.split()), section()):
-            self.assertIn('about 3 to 21 minutes on CI', text)
+            self.assertIn('about 21 minutes in the red CI run of P8-36', text)
             self.assertNotIn('takes about 3 minutes', text)
 
     def test_toth_is_spelled_with_its_accent(self):
