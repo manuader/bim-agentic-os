@@ -10,6 +10,7 @@ numpy is not needed: stand-ins carry the module and class names numpy gives its 
 where numpy is installed."""
 import ast
 import inspect
+import itertools
 import pathlib
 import re
 import unittest
@@ -129,9 +130,11 @@ def reads_si_factor_source(text):
     # sequences (P10-152). Since P10-153 an f-string conversion !s of a constant text is that text, and a written dict keeps, of
     # duplicate keys (1 and True are one key), the first key with the last value; any other key (a call, subscript or attribute)
     # may differ, so its pairs stay apart. Since P10-154 an empty format spec gives the text as it is, so does a nested f-string
-    # of constants, and a plain name written twice is one key only when nothing between its two places may run code: a call,
-    # subscript, operator, := or any part but a constant, a name or an attribute read between them (g() may rebind k) keeps
-    # both pairs. Equal constants are one key whatever runs between them.
+    # of constants, and a plain name written twice is one key only when nothing between its two places may run code
+    # (conservatively: a call, subscript, operator, := or any part but a constant, a name or an attribute read between them,
+    # as g() may rebind k, keeps both pairs). Equal constants are one key whatever runs between them. A pair kept apart may
+    # still be merged by Python, which then holds fewer pairs, so a for or zip over such a dict lets each position take any
+    # pair written at it or after it (zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI).
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -228,34 +231,40 @@ class _AliasReader(ast.NodeVisitor):
             self._assign([target], element)
 
     def _elements(self, iterable):
-        """The elements a for over `iterable` takes, or None when they are not written out: a written tuple, list or set (a
-        starred written one spread), the keys of a written dict and its keys(), values() or items(), and enumerate or zip of
-        those (P10-152)."""
+        """The elements a for over `iterable` takes, or None when they are not written out: every element `_column` may put
+        at any position."""
+        column = self._column(iterable)
+        return None if column is None else [element for options in column for element in options]
+
+    def _column(self, iterable):
+        """What a for over `iterable` takes, position by position, or None when it is not written out: a list holding, for
+        each position, every element that may be there; the real sequence is no longer than the list. A written tuple, list
+        or set (a starred written one spread), the keys of a written dict and its keys(), values() or items(), and enumerate
+        or zip of those (P10-152). A dict whose keys are not all known to differ may hold fewer pairs than written, so each
+        position may hold any element written at it or after it, and zip pairs each position of one column with what may be
+        at that position in the others (P10-154: zip((1, 2), {k: 0, g(): 0, k: 0, SI: 0}) may give SI)."""
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
-            return _spread(iterable.elts)
+            spread = _spread(iterable.elts)
+            return None if spread is None else [[element] for element in spread]
         if isinstance(iterable, ast.Dict):
-            pairs = _built(iterable)
-            return None if pairs is None else [key for key, _ in pairs]
+            return _dict_column(iterable, 'keys')
         if not isinstance(iterable, ast.Call) or iterable.keywords:
             return None
         function, arguments = iterable.func, iterable.args
         if isinstance(function, ast.Attribute) and isinstance(function.value, ast.Dict) and not arguments:
-            built = _built(function.value)
-            if built is None:
-                return None
-            pairs = [ast.Tuple(elts=[key, value], ctx=ast.Load()) for key, value in built]
-            return {'keys': [key for key, _ in built], 'values': [value for _, value in built], 'items': pairs}.get(function.attr)
+            return _dict_column(function.value, function.attr)
         if not isinstance(function, ast.Name) or any(isinstance(argument, ast.Starred) for argument in arguments):
             return None
         if function.id == 'enumerate' and len(arguments) == 1:
-            inner = self._elements(arguments[0])
-            return None if inner is None else [ast.Tuple(elts=[ast.Constant(index), element], ctx=ast.Load())
-                                               for index, element in enumerate(inner)]
+            inner = self._column(arguments[0])
+            return None if inner is None else [[ast.Tuple(elts=[ast.Constant(index), element], ctx=ast.Load())
+                                                for element in options] for index, options in enumerate(inner)]
         if function.id == 'zip' and arguments:
-            columns = [self._elements(argument) for argument in arguments]
+            columns = [self._column(argument) for argument in arguments]
             if any(column is None for column in columns):
                 return None
-            return [ast.Tuple(elts=list(row), ctx=ast.Load()) for row in zip(*columns)]
+            return [[ast.Tuple(elts=list(row), ctx=ast.Load()) for row in itertools.product(*options)]
+                    for options in zip(*columns)]
         return None
 
     def visit_If(self, node):
@@ -381,38 +390,54 @@ def _spread(elements):
     return spread
 
 
+def _dict_column(written, method):
+    """The column (see _AliasReader._column) of a written dict's keys, values or items (`method`), or None."""
+    built = _built(written)
+    if built is None or method not in ('keys', 'values', 'items'):
+        return None
+    pairs, exact = built
+    elements = [{'keys': key, 'values': value, 'items': ast.Tuple(elts=[key, value], ctx=ast.Load())}[method]
+                for key, value in pairs]
+    if exact:
+        return [[element] for element in elements]
+    return [elements[index:] for index in range(len(elements))]  # a merge Python makes shifts what follows it to the left
+
+
 def _built(written):
-    """The (key, value) pairs of a written dict as Python builds it, or None when it spreads another (**x): of duplicate keys,
-    the first key is kept with the last value (P10-153: {'a': SI, 'a': OTHER} holds OTHER only). Only keys known to be the same
-    are merged: equal constants (1, True, 1.0) and one plain name written twice with nothing between its two places that may run
-    code (P10-154: g() in {k: SI, g(): 0, k: OTHER} may rebind k, as may a := ). Any other key (next(it), x(), self.k[0], a
-    property self.k) may differ each time it is read, so its pairs stay apart and only add aliases."""
+    """The (key, value) pairs of a written dict as Python builds it and whether they are exactly its pairs, or None when it
+    spreads another (**x): of duplicate keys, the first key is kept with the last value (P10-153: {'a': SI, 'a': OTHER} holds
+    OTHER only). Only keys known to be the same are merged: equal constants (1, True, 1.0) and one plain name written twice with
+    nothing between its two places that may run code (P10-154: g() in {k: SI, g(): 0, k: OTHER} may rebind k, as may a :=).
+    Any other key (next(it), x(), self.k[0], a property self.k, a name beside another key) may or may not equal another, so
+    its pair is kept apart: the pairs then hold every key and value Python may keep, but Python may hold fewer of them, so
+    they are not exact (P10-154: a zip over them must not take their positions as Python's)."""
     if None in written.keys:
         return None
     order = [part for key, value in zip(written.keys, written.values) for part in (key, value)]  # as Python reads them
     pairs, slots = [], {}  # slots: the pair of each key and, for a name, where it was last read
     for position, (key, value) in enumerate(zip(written.keys, written.values)):
         index = len(pairs)
-        try:
-            if isinstance(key, ast.Constant):
+        if isinstance(key, ast.Constant):
+            try:
                 index = slots.setdefault(('constant', key.value), (index, None))[0]
-            elif isinstance(key, ast.Name):
-                earlier = slots.get(('name', key.id))
-                if earlier is not None and not any(_may_run_code(part) for part in order[earlier[1] + 1:2 * position]):
-                    index = earlier[0]
-                slots[('name', key.id)] = (index, 2 * position)
-        except TypeError:  # no written constant is unhashable, but a key that cannot be compared is kept on its own
-            index = len(pairs)
+            except TypeError:  # only this branch hashes a key: a constant that cannot be compared is kept on its own
+                index = len(pairs)
+        elif isinstance(key, ast.Name):
+            earlier = slots.get(('name', key.id))
+            if earlier is not None and not any(_may_run_code(part) for part in order[earlier[1] + 1:2 * position]):
+                index = earlier[0]
+            slots[('name', key.id)] = (index, 2 * position)
         if index == len(pairs):
             pairs.append((key, value))
         else:
             pairs[index] = (pairs[index][0], value)
-    return pairs
+    exact = len(pairs) < 2 or all(isinstance(key, ast.Constant) for key, _ in pairs)  # unequal constants always differ
+    return pairs, exact
 
 
 def _may_run_code(node):
-    """Whether reading `node` may run code that rebinds a name: anything but constants, names and attribute reads (a property
-    that rebinds one is not followed; P10-154)."""
+    """Whether reading `node` may run code that rebinds a name, conservatively: anything but constants, names and attribute
+    reads (a property that rebinds one is not followed; P10-154)."""
     return any(not isinstance(part, (ast.Constant, ast.Name, ast.Attribute, ast.expr_context)) for part in ast.walk(node))
 
 

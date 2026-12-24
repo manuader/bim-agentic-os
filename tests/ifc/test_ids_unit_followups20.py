@@ -82,8 +82,9 @@ FOLLOWED = {
     'getattr_fstring_str_other': (body("f = getattr(self.ids, f'{\"_offset_words\"!s}')", f'{GET}(f)'), False),
     'getattr_fstring_str_of_a_name': (body("f = getattr(self.ids, f'{name!s}')", f'{GET}(f)'), False),
     # A written dict as Python builds it: of duplicate keys the first key is kept with the last value (P10-153). Only constants
-    # and plain names (in a dict with no := in it) are known to be the same key; any other key, even written the same way twice
-    # (next(it), x(), self.k[0], a property self.k), may differ each time, so its pairs stay apart and only add aliases.
+    # and plain names (since P10-154 with no code between) are known to be the same key; any other key, even written the same
+    # way twice (next(it), x(), self.k[0], a property self.k), may differ each time, so its pairs stay apart (since P10-154 a
+    # zip over such a dict lets each position take any pair written at it or after it).
     'duplicate_key_last_value_other': (body(f"for f in {{'a': {SI}, 'a': {OTHER}}}.values():", f'    {GET}(f)'), False),
     'duplicate_key_last_value_si': (body(f"for f in {{'a': {OTHER}, 'a': {SI}}}.values():", f'    {GET}(f)'), True),
     'duplicate_key_items': (body(f"for k, f in {{'a': {SI}, 'a': {OTHER}}}.items():", f'    {GET}(f)'), False),
