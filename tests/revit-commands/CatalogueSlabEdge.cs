@@ -761,7 +761,7 @@ static class CatalogueSlabEdgeChecks
         }
         // P9-49 review: a local function in a switch section or after a label, and a member after a preprocessor line
         // (CodeOnly keeps directives, whatever they end with), stays a declaration with a generic, tuple, function
-        // pointer or nullable return type, or an attribute.
+        // pointer or nullable return type, or an attribute. Red run 51500966297: the first P9-49 fix refused them.
         foreach (var lead in new[] { "switch (k)\n        {\n            case 1:\n                ", "switch (k)\n        {\n            case 1: case 2:\n                ", "switch (k)\n        {\n            default:\n                ",
             "switch (k)\n        {\n            case Kind.A when k > 0:\n                ", "switch (k)\n        {\n            case 1: { }\n            case \"a\":\n                ", "done:\n        ",
             "}\n    #region Helpers (slab edge)\n    ", "}\n#if (DEBUG)\n    ", "}\n#line default\n    ", "}\n    #region R\n    ", "}\n#endif\n    ", "switch (k)\n        {\n            case 1:\n#if (DEBUG)\n                " })
@@ -942,9 +942,10 @@ static class CatalogueSlabEdgeChecks
     // if (a < b && c > x.Twice(...)) are calls; a ) only when it closes a tuple (a comma directly within it) standing
     // where a type can, so the ) of the cast (T) x.Twice(...) makes a call; a ] only when it closes a rank specifier
     // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
-    // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). A ? after >, ] or ) is still taken as a
-    // type. Like Method(), these rules assume CodeOnly text: a comment before the name is not skipped. Rejection names
-    // the rule that rejects a call.
+    // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). P9-49 review: where a type can stand
+    // includes after a preprocessor line and after a label's : (case 1:, default:, done:), never a conditional's :.
+    // A ? after >, ] or ) is still taken as a type. Like Method(), these rules assume CodeOnly text: a comment before
+    // the name is not skipped. Rejection names the rule that rejects a call.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1013,8 +1014,8 @@ static class CatalogueSlabEdgeChecks
         return at < 0 || !Word(code[at]) || NameStandsAsType(code, at);
     }
 
-    // P9-47, P9-49: the name ending at at, its dots and :: walked, and a qualifier's type arguments (Outer<int>.Inner),
-    // is no statement word and stands where a type can (TypeStandsAfter).
+    // P9-47, P9-49: the name ending at at, its dots and :: (never a lone :) walked, and a qualifier's type arguments
+    // (Outer<int>.Inner), is no statement word and stands where a type can (TypeStandsAfter).
     static bool NameStandsAsType(string code, int at)
     {
         while (true)
@@ -1024,7 +1025,13 @@ static class CatalogueSlabEdgeChecks
             if (NotTypes.Contains(code[(at + 1)..end])) return false;
             at = Back(code, at);
             if (at < 0 || code[at] is not ('.' or ':')) break;
-            while (at >= 0 && code[at] is '.' or ':') at--;
+            // P9-49 review: a lone : (a label's, or a conditional's) is no qualifier; TypeStandsAfter decides.
+            if (code[at] == ':')
+            {
+                if (at < 1 || code[at - 1] != ':') break;
+                at -= 2;
+            }
+            else at--;
             at = Back(code, at);
             if (at >= 0 && code[at] == '>')
             {
@@ -1037,14 +1044,14 @@ static class CatalogueSlabEdgeChecks
         return TypeStandsAfter(code, at);
     }
 
-    // P9-47, P9-49: a type can follow what ends at at: nothing (the start), ;, {, }, ] or a name other than a statement
-    // word, or the modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new
-    // ref List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals).
+    // P9-47, P9-49: a type can follow what ends at at: a Boundary or a name other than a statement word, or the
+    // modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new ref
+    // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals).
     static bool TypeStandsAfter(string code, int at)
     {
         while (true)
         {
-            if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
+            if (Boundary(code, at)) return true;
             if (!Word(code[at])) return false;
             var last = at + 1;
             while (at >= 0 && Word(code[at])) at--;
@@ -1054,8 +1061,24 @@ static class CatalogueSlabEdgeChecks
         }
     }
 
-    // P9-49: the ] at close ends a rank specifier ([] or [,], so int[] is a type) or an attribute (its [ at the start
-    // or after ;, {, } or ], as in [Obsolete] Twice(...)); the ] of an index (a[0]) is neither.
+    // P9-49 review: what ends at at lets a member or a local function start after it: nothing (the start), ;, {, }
+    // or ], a preprocessor line (CodeOnly keeps directives, so #region Helpers (slab edge), #if (DEBUG) and #line
+    // default end where a member may start), or the : of a label (case ...:, default: or a lone name), never the : of
+    // a conditional, a named argument or a base list.
+    static bool Boundary(string code, int at)
+    {
+        if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
+        var line = code.LastIndexOf('\n', at) + 1;
+        if (code[line..].TrimStart(' ', '\t').StartsWith('#')) return true;
+        if (code[at] != ':' || (at > 0 && code[at - 1] == ':')) return false;
+        var from = at - 1;
+        while (from >= 0 && code[from] is not (';' or '{' or '}')) from--;
+        var label = string.Join(" ", code[(from + 1)..at].Split('\n').Where(part => !part.TrimStart(' ', '\t').StartsWith('#'))).Trim();
+        return label == "default" || (label.StartsWith("case", StringComparison.Ordinal) && label.Length > 4 && !Word(label[4])) || (label.Length > 0 && label.All(Word));
+    }
+
+    // P9-49: the ] at close ends a rank specifier ([] or [,], so int[] is a type) or an attribute (its [ after a
+    // Boundary, as in [Obsolete] Twice(...)); the ] of an index (a[0]) is neither.
     static bool RankOrAttribute(string code, int close)
     {
         var depth = 0;
@@ -1066,7 +1089,7 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == '[' && --depth == 0)
             {
                 var prior = Back(code, i - 1);
-                return rank || prior < 0 || code[prior] is ';' or '{' or '}' or ']';
+                return rank || Boundary(code, prior);
             }
             else if (code[i] != ',' && !char.IsWhiteSpace(code[i])) rank = false;
         }
@@ -1114,10 +1137,9 @@ static class CatalogueSlabEdgeChecks
 
     // P9-43, P9-45: the < that opens the type arguments the > at close closes, nested ones counted, with no ;, braces
     // or = between them (so never the > of =>) and a name before the < (P9-47: or delegate*, a function pointer, P9-49:
-    // with its calling convention, FunctionPointerStart); -1
-    // when that > closes no type arguments (a shift or a comparison, as in x >> y or Foo(a) > x). P9-47: parentheses
-    // between them must pair up, each ( after <, , or ( (a tuple, never a call), so the > of if (a < b) return c > x
-    // or of Use(a < b, Foo(c) > x closes none.
+    // with its calling convention, FunctionPointerStart); -1 when that > closes no type arguments (a shift or a
+    // comparison, as in x >> y or Foo(a) > x). P9-47: parentheses between them must pair up, each ( after <, , or ( (a
+    // tuple, never a call), so the > of if (a < b) return c > x or of Use(a < b, Foo(c) > x closes none.
     static int TypeArgumentsOpen(string code, int close)
     {
         var depth = 0;
