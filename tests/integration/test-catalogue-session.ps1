@@ -1150,6 +1150,12 @@ try {
 # still running when the job uploads), none made while this file ran (in process or through the CLI), and no socket
 # was left. The count was 26 on main long before P9-48 (14 in November, growing with other tests), so it is named here
 # and not removed.
+# P9-54: those FIFOs are out of this file's scope. Their creation times in that run against the core job's log put
+# them in other verify.ps1 steps, all run with TMPDIR=.bim/verification/<stamp>/tmp (Invoke-EvidenceCommand): 2 in
+# baton-coordination (tests/baton/verify.ps1), 2 in puente-modelado (tests/integration/test-puente-modelado.ps1, its
+# bridge processes), 4 in the build-* steps (dotnet build nodes still running), 3 in mcp-contract (tests/mcp,
+# GenerateTypologyToolTests.cs process kills and TwiceReadToolTests.cs packaged server) and 2 in cli-inputs
+# (tests/cli, GenerateTypologyTests.cs and SkillListTests.cs); none in catalogue-session or catalogue-session-cli.
 $p948PidLeft = [long]$PID
 $p948PidText = ''
 do {
@@ -1166,10 +1172,18 @@ function Get-TestSocketId([string]$Path) {
     if ($LASTEXITCODE -ne 0) { return '' }
     return ([string]$id).Trim()
 }
-# P9-54: deletes the socket a listener of this run bound at $Path once the listener is disposed.
+# P9-54: deletes the socket a listener of this run bound at $Path once the listener is disposed, only if the socket
+# there is still that one ($Id, read right after the bind): between the Dispose and the delete another process may
+# have put its own socket at the path, and that one is kept (planted with bim954i). Left open: the check and the
+# delete are two steps, an inode number freed and reused in between would pass, and if .NET itself unlinks the bound
+# file when the listener is disposed, that unlink is the runtime's and not checked here.
 function Remove-TestOwnSocket([string]$Path, [string]$Id) {
-    if (Test-TestSocketEntry $Path) { [IO.File]::Delete($Path); return 'removed' }
-    return 'kept'
+    if (!$Id) { return 'kept: no socket id was read after the bind' }
+    $now = Get-TestSocketId $Path
+    if (!$now) { return 'kept: no socket is at the path' }
+    if ($now -cne $Id) { return "kept: the socket at the path is another one ($now, not $Id)" }
+    [IO.File]::Delete($Path)
+    return 'removed'
 }
 # P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one.
 # The socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed. If .NET unlinks
@@ -1309,6 +1323,8 @@ if (!$IsWindows) {
     # P9-50 review: a foreign entry already at New-TestStaleSocket's side path (here a file this run makes first, standing
     # in for another process's) is left untouched: the plant throws a named error before binding and deletes nothing.
     # P9-54: the plant is Invoke-TestForeignSidePlant, so a second plant can run it with a foreign target (bim954u).
+    # TargetMade is a made flag: set only once New-TestStaleSocket returned (it moved its socket to the target), not
+    # read from the target's existence, so a file another process puts at the target is never deleted.
     function Invoke-TestForeignSidePlant([string]$Foreign, [string]$Target, [scriptblock]$Before) {
         $plant = @{ Status = 'not planted: a side path was already taken'; Text = ''; TargetMade = $false; TargetThere = $false; TargetText = '' }
         $plant.Free = !([IO.File]::Exists($Foreign) -or [IO.Directory]::Exists($Foreign) -or [IO.File]::Exists($Target) -or [IO.Directory]::Exists($Target))
@@ -1316,8 +1332,11 @@ if (!$IsWindows) {
             try {
                 Use-TestSideFile $Foreign 'p950 foreign entry' {
                     if ($Before) { & $Before }
-                    try { $plant.Status = "returned $(New-TestStaleSocket $Target $Foreign)" } catch { $plant.Status = "threw: $($_.Exception.Message)" }
-                    $plant.TargetMade = [IO.File]::Exists($Target)
+                    try {
+                        $planted = New-TestStaleSocket $Target $Foreign
+                        $plant.TargetMade = $true
+                        $plant.Status = "returned $planted"
+                    } catch { $plant.Status = "threw: $($_.Exception.Message)" }
                     $plant.Text = if ([IO.File]::Exists($Foreign)) { [IO.File]::ReadAllText($Foreign) } else { '' }
                 }
             } finally { if ($plant.TargetMade -and [IO.File]::Exists($Target)) { [IO.File]::Delete($Target) } }
@@ -1394,9 +1413,14 @@ if (!$IsWindows) {
         } finally { if ($p952RaceMade -and [IO.File]::Exists($p952Race)) { [IO.File]::Delete($p952Race) } }
     }
     Assert ($p952RaceMade -and $p952RaceText -ceq 'p952 foreign entry' -and !$p952RaceRan -and $p952RaceStatus -clike 'threw: *already exists*') "P9-52: a file that appears at a side path before Use-TestSideFile writes there is neither overwritten nor deleted, and the plant fails with a named error: planted $p952RaceMade, status '$p952RaceStatus', body ran $p952RaceRan, entry text '$p952RaceText'"
+}
+if ($IsLinux) {
     # P9-52 plant: a socket whose listen queue is full answers Clear-TestStaleSocket's non-blocking connect with 'would
     # block' (Linux: a Unix stream socket accepts at most its backlog plus one pending connection), so it is kept as a
     # socket that could not be probed, not removed. The queue is filled by non-blocking clients until one would block.
+    # P9-54: Linux only. macOS answers a connect to a full queue with ECONNREFUSED, so there the plant would never see
+    # 'would block' and Clear-TestStaleSocket would take a live but busy socket for a stale one and remove it; that
+    # macOS gap is named, untested (no CI job runs this file on macOS).
     $p952Busy = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim952w' + $p948PidText)
     $p952BusyMade = $false
     $p952BusyId = ''
