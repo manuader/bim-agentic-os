@@ -866,10 +866,11 @@ static class CatalogueSlabEdgeChecks
             var why = Rejection(planted, planted.LastIndexOf(signature, StringComparison.Ordinal), signature.Length);
             Check(why is null, "planted: Rejection takes the declaration '" + declared + "' after '" + lead.Trim().Replace("\n", " ") + "' (P9-53 review)", "rejected by " + (why ?? "nothing"));
         }
-        // P9-55: a positional pattern's (...) before a property pattern's { (case Point(1, 2) { A: 1 }:, case (1, 2) { A: 1
-        // }:) and a switch expression's arms in a when clause are stepped over like a pattern, so a declaration after
-        // either label stays a declaration; a statement's (...) before a block's { (if, catch ... when, delegate (int a))
-        // still opens a block. Red: main read each new label's } as a block's and refused the declaration.
+        // P9-55: a positional pattern's (...) before a property pattern's { (case Point(1, 2) { A: 1 }:, case (1, 2)
+        // { A: 1 }:) and a switch expression's arms in a when clause are stepped over like a pattern, so a declaration
+        // after either label stays a declaration; a statement's (...) before a block's { (if, catch ... when,
+        // delegate (int a)) still opens a block. Red: main read each new label's } as a block's and refused the
+        // declaration.
         foreach (var lead in new[] { "switch (k)\n        {\n            case Point(1, 2) { A: 1 }:\n                ", "switch (k)\n        {\n            case (1, 2) { A: 1 }:\n                ",
             "switch (k)\n        {\n            case Point(1, 2) { A: 1 } p when p.B:\n                ", "switch (k)\n        {\n            case int n when n switch { 1 => true, _ => false }:\n                ",
             "Run(delegate (int a)\n        {\n            done:\n            ", "if (x is (1, 2))\n        {\n            done:\n            ", "try { } catch (E e) when (e is X)\n        {\n            done:\n            " })
@@ -888,8 +889,8 @@ static class CatalogueSlabEdgeChecks
             Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-55)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        // P9-55: known limit, pinned as it stands: a typed pattern whose type name is a BlockWords keyword or ends in one
-        // (a type named get, Outer.set) reads as a block, so its : reads as a label and Method() takes the call.
+        // P9-55: known limit, pinned as it stands: a typed pattern whose type name is a BlockWords keyword or ends in
+        // one (a type named get, Outer.set) reads as a block, so its : reads as a label and Method() takes the call.
         foreach (var statement in new[] { "y = x is get { A: List<int> z.Twice(int x) => 1 };", "y = x is Outer.set { A: List<int> z.Twice(int x) => 1 };" })
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
@@ -1101,7 +1102,8 @@ static class CatalogueSlabEdgeChecks
     // not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: reads as the label b; a declaration
     // after when (c ? a : b): is refused); any lone name is a label, a statement word too (return:); a typed pattern
-    // after a comma ((1, Point { A: ...) is not recognised, as a base list's IA, IB { looks the same.
+    // after a comma ((1, Point { A: ...) is not recognised, as a base list's IA, IB { looks the same; nor one whose
+    // type name is a BlockWords keyword or ends in one (x is get {, x is Outer.set {), read as a block's {.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1296,11 +1298,22 @@ static class CatalogueSlabEdgeChecks
     // [ or ? (x is { A: 1 }, case { A: 1 }:). P9-53: or a property pattern's own : (x is { A: { B: 1 } }), or a type
     // name (dotted, with type arguments) after one of those words, a pattern's : or a ( (x is Point { A: 1 }, case
     // (Point { A: 1 }, 1):), never a type name after a comma (class C : IA, IB { is a block). P9-53 review: nor a
-    // keyword (BlockWords) read as that type name, so the { of Run(delegate { opens a block.
+    // keyword (BlockWords) read as that type name, so the { of Run(delegate { opens a block. P9-55: a positional
+    // pattern's (...) before the { is stepped over (ParenOpen) and what stands before its ( decides as above
+    // (case Point(1, 2) { A: 1 }:, case (1, 2) { A: 1 }:), so a statement's (...) still opens a block (if (a) {,
+    // catch (E e) when (e is X) {, Run(delegate (int a) {); and the { after switch (n switch { 1 => true, _ =>
+    // false }, a switch expression's arms, never a statement's switch (k) {) counts as a pattern's too.
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
         if (prior < 0) return false;
+        if (Word(code[prior]) && WordEndingAt(code, prior) == "switch") return true;
+        if (code[prior] == ')')
+        {
+            var open = ParenOpen(code, prior);
+            prior = open < 0 ? -1 : Back(code, open - 1);
+            if (prior < 0) return false;
+        }
         if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
         if (PatternLead(code, prior)) return true;
         if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior))) return false;
@@ -1310,7 +1323,8 @@ static class CatalogueSlabEdgeChecks
 
     // P9-53 review: keywords that may stand before a block's or an initializer's { and so are never a pattern's type
     // name: the statement words, the modifiers and delegate, stackalloc, fixed, checked, unchecked, else, try, finally
-    // and the accessors.
+    // and the accessors. P9-55: its is, and, or, not and case (from NotTypes) never act, as PatternLead runs first in
+    // PatternBrace and takes each as a pattern's lead.
     static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers).Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally", "get", "set", "init", "add", "remove" }), StringComparer.Ordinal);
 
     // P9-53: is, and, or, not or case ends at at, or a property pattern's lone : (PatternColon) stands there.
@@ -1358,7 +1372,8 @@ static class CatalogueSlabEdgeChecks
 
     // P9-53: the { of the property pattern that the } at close closes, nested braces counted; -1 when that } closes a
     // block. A bounded look: it stops at the first ; (a pattern holds none), so a block is read back no further than
-    // its last statement, never whole (a 200-line block costs what a one-line one does).
+    // its last statement (a 200-line block costs what a one-line one does). P9-55: a block holding no ; is still
+    // walked whole ({ { } }, a block of labels or empty blocks), its cost bounded by that block.
     static int PatternOpen(string code, int close)
     {
         var depth = 0;
@@ -1367,6 +1382,20 @@ static class CatalogueSlabEdgeChecks
             if (code[i] == ';') return -1;
             if (code[i] == '}') depth++;
             else if (code[i] == '{' && --depth == 0) return PatternBrace(code, i) ? i : -1;
+        }
+        return -1;
+    }
+
+    // P9-55: the ( that the ) at close closes, nested ones counted; -1 when a ; stands first (a pattern holds none, so
+    // the look is bounded like PatternOpen's).
+    static int ParenOpen(string code, int close)
+    {
+        var depth = 0;
+        for (var i = close; i >= 0; i--)
+        {
+            if (code[i] == ';') return -1;
+            if (code[i] == ')') depth++;
+            else if (code[i] == '(' && --depth == 0) return i;
         }
         return -1;
     }
