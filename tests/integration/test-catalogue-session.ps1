@@ -1206,7 +1206,7 @@ function Assert-TestOwnSocketGone([string]$Path, [string]$Id, [hashtable]$Record
 # delete $Path the same way. Left open: if the runtime unlinks the bound path at Dispose, that unlink goes by path, not
 # by inode, and is not checked here.
 # P9-58: $BeforeMove is a test hook run between the Listen and the move; bim958s uses it to make the move fail, which
-# reaches the $Side delete after a failed move (a foreign socket swapped in at $Side there is named unplanted at bim958s).
+# reaches the $Side delete after a failed move (a foreign socket swapped in at $Side is named unplanted at bim958s).
 # P9-60: $Out.SideStatus gets the status that delete returned. Only the 'kept: no socket is at the path' branch is
 # planted wherever the runtime unlinks the bound path at Dispose (likely .NET 8 on Unix): there the 'removed' branch
 # (the [IO.File]::Delete line in Remove-TestOwnSocket) does not run and stays unplanted; bim958s prints which one ran.
