@@ -3798,3 +3798,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay459
 - 2026-12-25T03:52:50Z lock taken (session_014pxpsSAXmDDN98UnpuRgNV relay459; was FREE, relay458 released 2026-12-25T02:52:56Z).
+- 2026-12-25T03:54:00Z picked P8-45 (phase 8, spline join follow-ups 14; oldest phase 8 row), P9-54 (phase 9, railing follow-ups 14; older phase 9 row) and P10-158 (phase 10, IDS unit follow-ups 25). P8-45 and P10-158 share tests/ifc and docs/ifc.md in different sections. OWNER.md has no answer to the relay412 question. Heartbeat loop started before spawning workers.
+- 2026-12-25T05:41:33Z workers green: P8-45 6f5f5df1 (red 51720605370 own-time wording, budget plants, mutant tests; green 51720767224 10/10; 0 failed; own time 2:40-3:59 from job logs), P9-54 f8b03374 (red 51720663353 foreign target deleted, foreign socket removed; green 51720718648 10/10; 0 failed; -Catalogue 221), P10-158 089a0169 (red 51720930275; green 51721364831 10/10 after two macOS re-runs; 0 failed; enumerate 5 deep 24.7 s -> 0.005 s; fuzz 15k texts 0 missed in covered forms, 0 regressions). Independent review next.
