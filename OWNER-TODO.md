@@ -1076,3 +1076,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay458 (2026-12-25T02:52:56Z, cloud)
 - Sin pasos nuevos en Revit: la corrida -Catalogue sigue en 221 pasos (`git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once). P9-53 solo cambió las pruebas del reconocedor de bordes de losa; P8-46 y P10-157 son pruebas de glTF e IFC que corren en la CI.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests (contestar en OWNER.md), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
+
+## Relay459 (2026-12-25T06:24:52Z, cloud)
+- Sin pasos nuevos en Revit: la corrida -Catalogue sigue en 221 pasos (`git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once). P9-54 solo cambió las pruebas de barandas (ahora borran un archivo de prueba solo si sigue siendo el que creó la corrida); P8-45 y P10-158 son pruebas de IFC que corren en la CI.
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests (contestar en OWNER.md), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
