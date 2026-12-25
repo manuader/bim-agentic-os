@@ -10,9 +10,8 @@ message matched, the 1785 count's scope stated.
 - Runtime: the slow test of followups11 was said to take about 3 to 21 minutes on CI; the 21 were measured in the red
   run of P8-36 (51376379401) on the recursive solver it replaced. Its docstring, skip reason and docs/ifc.md now say so
   and give the CI times of the iterative solver: the whole IFC test step of the Linux ifc job, this test with it, took
-  10 min 28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270), 9 min 18 s before this test
-  (51304958314). The ifc job sets no timeout of its own. The slow test's own time is not in these figures: CI logs were
-  not read.
+  10 min 28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270). The ifc job sets no timeout of its
+  own. The slow test's own time, read from those job logs, is given since P8-45 (test_import_spline_join_followups14.py).
 - 15 minutes: the claim that 200 blind moves on each refused outline with no proper crossing take about 15 minutes is
   worded as what it is, the P8-34 review's measurement on about 1500 such outlines, not re-measured on the 1785.
 - Budget: `untangled` of followups11 reported any ValueError of `untangles` as a spent budget; only the message
@@ -30,7 +29,7 @@ from unittest import mock
 import crossing_oracle
 import test_import_spline_join_followups11 as followups11
 from test_import_spline_join_followups11 import folded_comb
-from test_import_spline_join_followups12 import section, slow_test
+from test_import_spline_join_followups12 import mutant, section, slow_test, spends_budget
 
 HERE = Path(__file__).resolve().parent
 # 1 then 2 are taken, then both values of 3 fail (4 and not 4); the second value of 2 fails at once (5 and not 5), so the
@@ -52,18 +51,17 @@ class SplineJoinFollowUps13(unittest.TestCase):
     maxDiff = None
 
     def test_an_unsatisfiable_cnf_that_backtracks_is_refused_in_exactly_5_decisions(self):
-        self.assertFalse(crossing_oracle._satisfiable(cnf(), 5, 5))
-        with self.assertRaises(ValueError):
-            crossing_oracle._satisfiable(cnf(), 5, 4)
+        try:
+            got = crossing_oracle._satisfiable(cnf(), 5, 5)
+        except ValueError as error:  # a solver that spends more fails here as an assertion, not an error (P8-45)
+            self.fail(f'the unsatisfiable CNF that backtracks spent its budget of 5 decisions: {error}')
+        self.assertFalse(got)
+        spends_budget(self, crossing_oracle._satisfiable, cnf(), 5, 4)
 
     def test_the_pin_refuses_a_solver_that_drops_the_second_value_on_a_backtrack(self):
-        source = Path(crossing_oracle.__file__).read_text(encoding='utf-8')
-        self.assertEqual(1, source.count(KEPT), 'the backtrack no longer keeps the second value as this test expects')
-        dropping = {'__name__': 'crossing_oracle_dropping'}
-        exec(compile(source.replace(KEPT, DROPPED), 'crossing_oracle_dropping', 'exec'), dropping)  # noqa: S102
+        dropping = mutant(KEPT, DROPPED, 'crossing_oracle_dropping')
         for budget in (5, 10 ** 4):
-            with self.assertRaises(ValueError):
-                dropping['_satisfiable'](cnf(), 5, budget)
+            spends_budget(self, dropping['_satisfiable'], cnf(), 5, budget)
 
     def test_untangled_raises_on_a_value_error_that_is_not_a_spent_budget(self):
         case = followups11.SplineJoinFollowUps11('test_untangles_survives_a_long_fold')
@@ -91,7 +89,7 @@ class SplineJoinFollowUps13(unittest.TestCase):
         for text in (words(followups11.__doc__), section()):
             for phrase in ('about 21 minutes in the red CI run of P8-36 (51376379401), on the recursive solver',
                            '10 min 28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270)',
-                           '9 min 18 s before this test (51304958314)', 'the ifc job sets no timeout'):
+                           'the ifc job sets no timeout'):
                 self.assertIn(phrase, text)
             self.assertNotIn('about 3 to 21 minutes on CI', text)
 
