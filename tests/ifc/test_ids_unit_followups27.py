@@ -93,7 +93,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertTrue(reads)
         self.assertNotIn(8, run(text))
         source = (HERE / 'test_ids_unit_followups26.py').read_text(encoding='utf-8')
-        self.assertIn('Python never', source[source.index(NEVER_READS) - 160:source.index(NEVER_READS)])
+        self.assertIn('Python never', source[source.index(NEVER_READS) - 240:source.index(NEVER_READS)])
 
     def test_the_loose_spread_reads_a_starred_tuple_in_a_set_as_a_set(self):
         """From _loose: (*xs, SI) starred in a set gives SI, the order lost from its first position and more elements

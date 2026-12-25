@@ -109,10 +109,13 @@ def reads_si_factor_source(text):
     # Out of scope, as no test writes them: getattr with a name that is not a plain string or an f-string of constants
     # (an f-string with a placeholder), an alias handed through a function, a container (rest[0] after *rest, = ...) or
     # another module, a tuple or list assignment from anything but a written tuple, list or set (a starred value in a
-    # written tuple or list that is not a written tuple, list or set; P10-159), a tuple bound to a name and unpacked
-    # later (for t in zip(...): h, f = t; P10-159), the elements a starred name, call or dict in a set spreads (read as
-    # never an alias; P10-159), a for over anything but a written tuple, list or set, a written dict (its keys, values
-    # or items) or enumerate or zip of those (a for over any other call, as dict(zip(...))), a with target other than
+    # written tuple or list that is not a written tuple, list or set, unless that tuple or list is starred in a set;
+    # P10-159, P10-160), a tuple bound to a name and unpacked later (for t in zip(...): h, f = t; P10-159), the
+    # elements any starred value in a set other than a written tuple, list or set spreads: a name, call or dict
+    # (P10-159) and a slice, comprehension or conditional (x, f = {*[SI][:1], 0}, f, = {*((SI,) if xs else ())};
+    # P10-160), each read as never an alias, though Python may spread SI from it, a for over anything but a written
+    # tuple, list or set, a written dict (its keys, values or items) or enumerate or zip of those (a for over any other
+    # call, as dict(zip(...))), a with target other than
     # contextlib.nullcontext(...), also imported as another name, a capture inside a sequence, mapping or class pattern,
     # an attrgetter bound to a name before it is called, a dict read other than by subscript (vars(ids).get(...)), a
     # callable bound to another name than by import (n = contextlib.nullcontext), a binding inside a nested function
@@ -163,6 +166,8 @@ def reads_si_factor_source(text):
     # *{OTHER}) gives g no alias), and Python raises when fewer leaves than those are written. And a starred name, call
     # or dict in a set (f, g = {*xs, SI}) spreads elements that are never an alias, so the set may also be longer than
     # written: each leaf may take any element written in it, and a zip over it pairs every position of the others.
+    # Since P10-160 a starred written tuple or list inside a set is read as a set, since a set keeps no order: a starred
+    # name in it is spread as one directly in the set (x, f = {*(*xs, SI)} may give f SI).
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -541,7 +546,9 @@ def _loose(elements, in_set=False):
     elements than written, or None when a starred element is anything else, as a starred dict (P10-158: (*{a, b}, c)
     gives [a, b, c], 0 and False, though the set may give b first and hold one element). Since P10-159 a starred name,
     call, dict or any other value directly in a set ({*xs, SI}) spreads elements that are not read: each is never an
-    alias, they may be any number, and from there on the order is lost, as from a starred set."""
+    alias, they may be any number, and from there on the order is lost, as from a starred set. Since P10-160 a starred
+    written tuple or list inside a set is read as a set, since a set keeps no order: a starred name in it ({*(*xs, SI)})
+    is spread as one directly in the set, while in a written tuple or list it is still not read."""
     spread, unordered, unbounded = [], None, False
     for element in elements:
         if not isinstance(element, ast.Starred):
@@ -553,7 +560,8 @@ def _loose(elements, in_set=False):
             unordered = len(spread) if unordered is None else unordered
             unbounded = True
             continue
-        inner = _loose(element.value.elts, isinstance(element.value, ast.Set))
+        in_a_set = in_set or isinstance(element.value, ast.Set)  # P10-160: inside a set no order is kept
+        inner = _loose(element.value.elts, in_a_set)
         if inner is None:
             return None
         if unordered is None and (isinstance(element.value, ast.Set) or inner[1] is not None):
