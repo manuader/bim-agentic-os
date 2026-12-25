@@ -39,16 +39,19 @@ KEYS = {
     'key_after_an_unterminated_string': (["x = 'open", 'FOLLOWED = {', f"    '{NAME}': 1,", '}'], []),
 }
 TOKENIZE_RAISES = sys.version_info >= (3, 12)
+# What key_lines counts on Python 3.11, whose tokenize reads on past the unterminated string (P10-165).
+READ_ON = {'key_before_an_unterminated_string': [1], 'key_after_an_unterminated_string': [2]}
 
 
 def shape(node):
     """The tree of `node` as text: each node's type and its fields, the empty and version-dependent ones left out, so
-    the same code gives the same text on Python 3.12 and 3.13 (ast.dump does not: 3.13 drops empty fields)."""
+    the same code gives the same text on Python 3.12 and 3.13 (ast.dump does not: 3.13 drops empty fields). A field
+    left out is a missing (None) one or only empty lists (P10-165), so Constant(value=None) prints as Constant()."""
     if isinstance(node, ast.AST):
         fields = []
         for field in node._fields:
             value = getattr(node, field, None)
-            if field in VERSION_FIELDS or value is None or value == []:
+            if field in VERSION_FIELDS or value is None or isinstance(value, list) and not value:
                 continue
             fields.append(f'{field}={shape(value)}')
         return f"{type(node).__name__}({', '.join(fields)})"
@@ -83,11 +86,15 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         lines = ['FOLLOWED = {', '    # Python never gives f SI.', f'    "{NAME}": 1,', '}']
         self.assertEqual('Python never gives f SI.', followups27.comment_block('\n'.join(lines), NAME))
 
-    @unittest.skipUnless(TOKENIZE_RAISES, 'Python 3.11 tokenize reads on past an unterminated string')
     def test_tokens_are_read_up_to_the_first_error(self):
+        """From Python 3.12 tokenize raises at the unterminated string; 3.11 reads on, so it counts the key after it
+        (P10-165)."""
         for name in ('key_before_an_unterminated_string', 'key_after_an_unterminated_string'):
             with self.subTest(case=name):
-                self.check(name)
+                if TOKENIZE_RAISES:
+                    self.check(name)
+                else:
+                    self.assertEqual(READ_ON[name], followups27.key_lines('\n'.join(KEYS[name][0]), NAME))
 
     def test_the_key_lines_docstring_names_the_rules(self):
         doc = ' '.join(inspect.getdoc(followups27.key_lines).split())
