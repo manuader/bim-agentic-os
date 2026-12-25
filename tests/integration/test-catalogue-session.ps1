@@ -1203,7 +1203,9 @@ function Assert-TestOwnSocketGone([string]$Path, [string]$Id) {
 # read right after the bind). $Out.SocketId gets that id when $Out is given; the moved file keeps it, so a caller can
 # delete $Path the same way. Left open: if the runtime unlinks the bound path at Dispose, that unlink goes by path, not
 # by inode, and is not checked here.
-function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out) {
+# P9-58: $BeforeMove is a test hook run between the Listen and the move; bim958s uses it to make the move fail, which
+# plants the $Side delete after a failed move (a foreign socket swapped in at $Side there is named unplanted at bim958s).
+function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scriptblock]$BeforeMove) {
     foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
     $bound = $false
@@ -1215,6 +1217,7 @@ function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out) {
         $sideId = Get-TestSocketId $Side
         if ($Out) { $Out.SocketId = $sideId }
         $socket.Listen(1)
+        if ($BeforeMove) { & $BeforeMove }
         [IO.File]::Move($Side, $Path)
         $moved = $true
     } finally {
@@ -1343,7 +1346,9 @@ if (!$IsWindows) {
     # read from the target's existence, so a file another process puts at the target is never deleted.
     # P9-56: and the target is deleted through Assert-TestOwnSocketGone with the socket id New-TestStaleSocket read after
     # its bind, so a socket another process put at the target after the made flag was set is kept and named.
-    function Invoke-TestForeignSidePlant([string]$Foreign, [string]$Target, [scriptblock]$Before) {
+    # P9-58: $After is a test hook run once the target is made (TargetMade true), before that delete; bim958u uses it to
+    # swap another socket in at the target, which plants the made-target delete keeping it.
+    function Invoke-TestForeignSidePlant([string]$Foreign, [string]$Target, [scriptblock]$Before, [scriptblock]$After) {
         $plant = @{ Status = 'not planted: a side path was already taken'; Text = ''; TargetMade = $false; TargetThere = $false; TargetText = ''; SocketId = '' }
         $plant.Free = !([IO.File]::Exists($Foreign) -or [IO.Directory]::Exists($Foreign) -or [IO.File]::Exists($Target) -or [IO.Directory]::Exists($Target))
         if ($plant.Free) {
@@ -1356,6 +1361,7 @@ if (!$IsWindows) {
                         $plant.Status = "returned $planted"
                     } catch { $plant.Status = "threw: $($_.Exception.Message)" }
                     $plant.Text = if ([IO.File]::Exists($Foreign)) { [IO.File]::ReadAllText($Foreign) } else { '' }
+                    if ($After -and $plant.TargetMade) { & $After }
                 }
             } finally { if ($plant.TargetMade) { Assert-TestOwnSocketGone $Target $plant.SocketId } }
             $plant.TargetThere = [IO.File]::Exists($Target) -or [IO.Directory]::Exists($Target)
