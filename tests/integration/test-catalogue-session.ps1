@@ -1190,8 +1190,10 @@ function Remove-TestOwnSocket([string]$Path, [string]$Id) {
 # 'removed' and 'kept: no socket is at the path' (nothing of this run's is left: the runtime may unlink the bound file
 # at Dispose) pass; any other kept status (no socket id was read right after the bind, so the socket there is left; or
 # another socket is at the path) is a failed assertion naming the path and the status (planted with bim956k).
-function Assert-TestOwnSocketGone([string]$Path, [string]$Id) {
+# P9-60: when $Record is given, $Record.Status gets the status, so a plant can tell which branch was taken.
+function Assert-TestOwnSocketGone([string]$Path, [string]$Id, [hashtable]$Record) {
     $status = [string](Remove-TestOwnSocket $Path $Id)
+    if ($Record) { $Record.Status = $status }
     Assert ($status -ceq 'removed' -or $status -ceq 'kept: no socket is at the path') "P9-56: the socket this run bound at $Path was not removed: '$status'"
 }
 # P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one.
@@ -1204,7 +1206,10 @@ function Assert-TestOwnSocketGone([string]$Path, [string]$Id) {
 # delete $Path the same way. Left open: if the runtime unlinks the bound path at Dispose, that unlink goes by path, not
 # by inode, and is not checked here.
 # P9-58: $BeforeMove is a test hook run between the Listen and the move; bim958s uses it to make the move fail, which
-# plants the $Side delete after a failed move (a foreign socket swapped in at $Side there is named unplanted at bim958s).
+# reaches the $Side delete after a failed move (a foreign socket swapped in at $Side is named unplanted at bim958s).
+# P9-60: $Out.SideStatus gets the status that delete returned. Only the 'kept: no socket is at the path' branch is
+# planted wherever the runtime unlinks the bound path at Dispose (likely .NET 8 on Unix): there the 'removed' branch
+# (the [IO.File]::Delete line in Remove-TestOwnSocket) does not run and stays unplanted; bim958s prints which one ran.
 function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scriptblock]$BeforeMove) {
     foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
@@ -1222,7 +1227,11 @@ function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scr
         $moved = $true
     } finally {
         $socket.Dispose()
-        if ($bound -and !$moved) { Assert-TestOwnSocketGone $Side $sideId }
+        if ($bound -and !$moved) {
+            $sideRecord = @{ Status = '' }
+            Assert-TestOwnSocketGone $Side $sideId $sideRecord
+            if ($Out) { $Out.SideStatus = $sideRecord.Status }
+        }
     }
     return Test-TestSocketEntry $Path
 }
@@ -1483,8 +1492,8 @@ if (!$IsWindows) {
         if ($p958Swap.OtherMade -and $p958Swap.OtherId -and (Get-TestSocketId $p958Target) -ceq $p958Swap.OtherId) { [IO.File]::Delete($p958Target) }
         if ($p958Swap.AsideMade -and $p958Swap.AsideId -and (Get-TestSocketId $p958Aside) -ceq $p958Swap.AsideId) { [IO.File]::Delete($p958Aside) }
     }
-    $p958Kept = "bound at $p958Target was not removed: 'kept: the socket at the path is another one ($($p958Swap.OtherId), not $($p958Plant.SocketId))'"
-    Assert ($p958Threw -ceq 'no' -and $p958Plant.Free -and $p958Swap.Ran -and $p958Plant.TargetMade -and $p958Plant.Status -ceq 'returned True' -and $p958Plant.SocketId -and $p958Swap.AsideId -ceq $p958Plant.SocketId -and $p958Swap.OtherId -and $p958Swap.OtherId -cne $p958Plant.SocketId -and $p958OtherKept -and $p958Plant.TargetThere -and $p958Added.Count -eq 1 -and ([string]$p958Added[0]).Contains($p958Kept)) "P9-58: once Invoke-TestForeignSidePlant made its target ($p958Target), a socket swapped in there is kept by the inode-checked delete and named by one failed assertion: threw '$p958Threw', side paths free $($p958Plant.Free), swapped $($p958Swap.Ran), target made $($p958Plant.TargetMade), status '$($p958Plant.Status)', ids '$($p958Plant.SocketId)' / aside '$($p958Swap.AsideId)' / other '$($p958Swap.OtherId)', other kept $p958OtherKept, target there $($p958Plant.TargetThere), recorded $($p958Added.Count) '$($p958Added -join ' | ')'"
+    $p958KeptText = "bound at $p958Target was not removed: 'kept: the socket at the path is another one ($($p958Swap.OtherId), not $($p958Plant.SocketId))'"
+    Assert ($p958Threw -ceq 'no' -and $p958Plant.Free -and $p958Swap.Ran -and $p958Plant.TargetMade -and $p958Plant.Status -ceq 'returned True' -and $p958Plant.SocketId -and $p958Swap.AsideId -ceq $p958Plant.SocketId -and $p958Swap.OtherId -and $p958Swap.OtherId -cne $p958Plant.SocketId -and $p958OtherKept -and $p958Plant.TargetThere -and $p958Added.Count -eq 1 -and ([string]$p958Added[0]).Contains($p958KeptText)) "P9-58: once Invoke-TestForeignSidePlant made its target ($p958Target), a socket swapped in there is kept by the inode-checked delete and named by one failed assertion: threw '$p958Threw', side paths free $($p958Plant.Free), swapped $($p958Swap.Ran), target made $($p958Plant.TargetMade), status '$($p958Plant.Status)', ids '$($p958Plant.SocketId)' / aside '$($p958Swap.AsideId)' / other '$($p958Swap.OtherId)', other kept $p958OtherKept, target there $($p958Plant.TargetThere), recorded $($p958Added.Count) '$($p958Added -join ' | ')'"
     # P9-58 plant: New-TestStaleSocket's delete of $Side after a failed move. Its $BeforeMove test hook (run between the
     # Listen and the move) writes a file at the target path, so the move throws 'already exists'; the finally then
     # deletes $Side through the inode check (this run's own socket: no failure recorded) and the file at the target is
@@ -1493,7 +1502,7 @@ if (!$IsWindows) {
     # because such a runtime's by-path unlink at Dispose (before the check) would remove it first (named above).
     $p958Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958s' + $p948PidText)
     $p958Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958p' + $p948PidText)
-    $p958Out = @{ SocketId = '' }
+    $p958Out = @{ SocketId = ''; SideStatus = 'not recorded' }
     $p958MoveStatus = 'not planted: a side path was taken'
     $p958HookRan = $p958PathWritten = $false
     $p958SideThere = $true
@@ -1518,6 +1527,12 @@ if (!$IsWindows) {
         if ($p958Out.SocketId -and (Get-TestSocketId $p958Side) -ceq $p958Out.SocketId) { [IO.File]::Delete($p958Side) }
     }
     Assert ($p958HookRan -and $p958PathWritten -and $p958MoveStatus -clike 'threw: *already exists*' -and $p958MoveStatus -cnotlike '*left untouched*' -and $p958Out.SocketId -and !$p958SideThere -and $p958PathText -ceq 'p958 entry at the target' -and $p958MoveAdded.Count -eq 0) "P9-58: when New-TestStaleSocket's move fails (an entry appeared at $p958Path), it deletes its own socket at $p958Side through the inode check, records no failure and leaves the entry at the target: hook ran $p958HookRan, written $p958PathWritten, status '$p958MoveStatus', socket id '$($p958Out.SocketId)', side there $p958SideThere, target text '$p958PathText', recorded $($p958MoveAdded.Count) '$($p958MoveAdded -join ' | ')'"
+    # P9-60: which branch the $Side delete took. 'removed' means the inode-checked delete line ran (this run's own
+    # socket was still at $Side); 'kept: no socket is at the path' means the runtime had already unlinked the bound
+    # path at Dispose, so the delete line did not run. Either passes; the notice puts the branch in the CI annotations.
+    $p958SideStatus = [string]$p958Out.SideStatus
+    Write-Host "::notice title=P9-60 bim958s side delete::New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
+    Assert ($p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path') "P9-60: New-TestStaleSocket records which status the delete of its own socket at $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'"
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
