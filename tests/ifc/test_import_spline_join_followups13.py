@@ -17,8 +17,8 @@ message matched, the 1785 count's scope stated.
   worded as what it is, the P8-34 review's measurement on about 1500 such outlines, not re-measured on the 1785.
 - Budget: `untangled` of followups11 reported any ValueError of `untangles` as a spent budget; only the message
   `crossing_oracle.BUDGET_SPENT` is reported so now, any other ValueError raised on.
-- Count: the 1785 refused outlines with no proper crossing are checked by the slow test only (the Linux ifc job of CI, or
-  BIM_IFC_SLOW=1); docs/ifc.md says so.
+- Count: the 1785 refused outlines with no proper crossing are checked by the slow test only (the Linux ifc job of CI,
+  or BIM_IFC_SLOW=1); docs/ifc.md says so.
 
 Pure Python but for the modules test_import_spline_join_followups11.py imports; the geometry kernel is not used.
 """
@@ -33,9 +33,11 @@ from test_import_spline_join_followups11 import folded_comb
 from test_import_spline_join_followups12 import mutant, section, slow_test, spends_budget
 
 HERE = Path(__file__).resolve().parent
-# 1 then 2 are taken, then both values of 3 fail (4 and not 4); the second value of 2 fails at once (5 and not 5), so the
-# search goes back to the second value of 1, takes 2 and 3 again, fails the same way, and has nothing left: 5 decisions.
-CNF = [[-1, -3, 4], [-1, -3, -4], [-1, 3, 4], [-1, 3, -4], [1, -3, 4], [1, -3, -4], [1, 3, 4], [1, 3, -4], [2, 5], [2, -5]]
+# 1 then 2 are taken, then both values of 3 fail (4 and not 4); the second value of 2 fails at once (5 and not 5), so
+# the search goes back to the second value of 1, takes 2 and 3 again, fails the same way, and has nothing left: 5
+# decisions.
+CNF = [[-1, -3, 4], [-1, -3, -4], [-1, 3, 4], [-1, 3, -4], [1, -3, 4], [1, -3, -4], [1, 3, 4], [1, 3, -4],
+       [2, 5], [2, -5]]
 KEPT = '                    if assign(-var):\n                        stack.append((var, mark, True))'
 DROPPED = '                    if assign(-var):\n                        stack.append((var, mark, False))'
 
@@ -104,7 +106,8 @@ class SplineJoinFollowUps13(unittest.TestCase):
 
     def test_the_docs_say_the_1785_are_checked_by_the_slow_test_only(self):
         text = section()
-        self.assertIn('the 1785 are checked by the slow test only, so only on the Linux ifc job of CI or with BIM_IFC_SLOW=1', text)
+        self.assertIn('the 1785 are checked by the slow test only, '
+                      'so only on the Linux ifc job of CI or with BIM_IFC_SLOW=1', text)
         self.assertIn('test_import_spline_join_followups13.py', text)
         self.assertIn('refused at exactly 5 decisions', text)
 

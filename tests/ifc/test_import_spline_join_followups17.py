@@ -144,7 +144,7 @@ class SplineJoinFollowUps17(unittest.TestCase):
     def test_the_docs_say_so(self):
         text = followups16.paragraph('test_import_spline_join_followups17.py', followups16.docs_text())
         for phrase in ('(P8-52)', 'under the same with statements', 'if, with or assert', 'only the paragraph',
-                       'followups13 to followups17', 'not seen'):
+                       'followups13 to followups17', 'Not seen'):
             self.assertIn(phrase, text)
 
 

@@ -31,7 +31,8 @@ import test_import_spline_join_followups13 as followups13
 from test_import_spline_join_followups12 import section, slow_test
 
 HERE = Path(__file__).resolve().parent
-OWN = '2 min 40 s to 3 min 59 s (about 3 to 4 minutes) in runs 51438183389, 51469601900 and 51548061270, read from the job log'
+OWN = ('2 min 40 s to 3 min 59 s (about 3 to 4 minutes) in runs 51438183389, 51469601900 and 51548061270, '
+       'read from the job log')
 OTHER = 'math domain error'
 
 
@@ -82,7 +83,8 @@ class SplineJoinFollowUps14(unittest.TestCase):
         pins = [followups11.SplineJoinFollowUps11('test_untangles_survives_a_long_fold'),
                 followups12.SplineJoinFollowUps12('test_the_long_fold_takes_exactly_1800_decisions'),
                 followups12.SplineJoinFollowUps12('test_a_fixed_cnf_takes_exactly_7_decisions'),
-                followups13.SplineJoinFollowUps13('test_an_unsatisfiable_cnf_that_backtracks_is_refused_in_exactly_5_decisions')]
+                followups13.SplineJoinFollowUps13(
+                    'test_an_unsatisfiable_cnf_that_backtracks_is_refused_in_exactly_5_decisions')]
         for case in pins:
             result = outcome(case)  # green on the real solver
             self.assertEqual([], result.failures + result.errors, case.id())
@@ -108,13 +110,15 @@ class SplineJoinFollowUps14(unittest.TestCase):
 
     def test_the_5_decision_pin_fails_under_the_dropping_mutant(self):
         dropping = followups12.mutant(followups13.KEPT, followups13.DROPPED, 'crossing_oracle_dropping')
-        case = followups13.SplineJoinFollowUps13('test_an_unsatisfiable_cnf_that_backtracks_is_refused_in_exactly_5_decisions')
+        case = followups13.SplineJoinFollowUps13(
+            'test_an_unsatisfiable_cnf_that_backtracks_is_refused_in_exactly_5_decisions')
         with mock.patch.object(crossing_oracle, '_satisfiable', dropping['_satisfiable']):
             self.assert_fails(case, 'spent its budget of 5 decisions', crossing_oracle.BUDGET_SPENT)
 
     def test_followups12_no_longer_checks_minutes_on_ci(self):
         text = (HERE / 'test_import_spline_join_followups12.py').read_text(encoding='utf-8')
-        node = next(n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef) and n.name == 'test_the_slow_test_states_its_runtime_on_ci')
+        node = next(n for n in ast.walk(ast.parse(text))
+                    if isinstance(n, ast.FunctionDef) and n.name == 'test_the_slow_test_states_its_runtime_on_ci')
         body = ast.get_source_segment(text, node)
         self.assertNotIn("'minutes on CI'", body)
         self.assertIn('test_import_spline_join_followups13.py', body)

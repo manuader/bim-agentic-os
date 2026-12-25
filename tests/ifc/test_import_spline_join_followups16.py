@@ -26,9 +26,9 @@ import test_import_spline_join_followups11 as followups11
 import test_import_spline_join_followups12 as followups12
 import test_import_spline_join_followups13 as followups13
 import test_import_spline_join_followups14 as followups14
-from test_import_spline_join_followups12 import section
 
 HERE = Path(__file__).resolve().parent
+DOCS = HERE.parent.parent / 'docs' / 'ifc.md'
 RUNS = ('51438183389', '51469601900', '51548061270')
 # The code P8-48 added or changed: whole modules, or one function of a module (None: its docstring).
 ADDED = (('test_import_spline_join_followups15.py', '*'),
@@ -50,6 +50,18 @@ def source(name):
 
 def function(name, text):
     return next(n for n in ast.walk(ast.parse(text)) if isinstance(n, ast.FunctionDef) and n.name == name)
+
+
+def docs_text():
+    return DOCS.read_text(encoding='utf-8')
+
+
+def paragraph(name, text):
+    """The one paragraph of the docs `text` that starts with tests/ifc/`name` (P8-52)."""
+    found = [block.strip() for block in text.split('\n\n') if block.strip().startswith(f'`tests/ifc/{name}`')]
+    if len(found) != 1:
+        raise AssertionError(f'{len(found)} paragraphs of docs/ifc.md start with tests/ifc/{name}')
+    return ' '.join(found[0].split())
 
 
 def outcome(case):
@@ -120,7 +132,7 @@ class SplineJoinFollowUps16(unittest.TestCase):
             self.assertEqual(1, words(followups11.__doc__).count(run), run)
 
     def test_the_docs_say_so(self):
-        text = section()
+        text = paragraph('test_import_spline_join_followups16.py', docs_text())  # its own paragraph only (P8-52)
         for phrase in ('test_import_spline_join_followups16.py', 'at most 120 columns', 'on followups12 too',
                        'runs each case once'):
             self.assertIn(phrase, text)
