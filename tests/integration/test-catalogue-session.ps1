@@ -1493,7 +1493,7 @@ if (!$IsWindows) {
     # because such a runtime's by-path unlink at Dispose (before the check) would remove it first (named above).
     $p958Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958s' + $p948PidText)
     $p958Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958p' + $p948PidText)
-    $p958Out = @{ SocketId = '' }
+    $p958Out = @{ SocketId = ''; SideStatus = 'not recorded' }
     $p958MoveStatus = 'not planted: a side path was taken'
     $p958HookRan = $p958PathWritten = $false
     $p958SideThere = $true
@@ -1518,6 +1518,12 @@ if (!$IsWindows) {
         if ($p958Out.SocketId -and (Get-TestSocketId $p958Side) -ceq $p958Out.SocketId) { [IO.File]::Delete($p958Side) }
     }
     Assert ($p958HookRan -and $p958PathWritten -and $p958MoveStatus -clike 'threw: *already exists*' -and $p958MoveStatus -cnotlike '*left untouched*' -and $p958Out.SocketId -and !$p958SideThere -and $p958PathText -ceq 'p958 entry at the target' -and $p958MoveAdded.Count -eq 0) "P9-58: when New-TestStaleSocket's move fails (an entry appeared at $p958Path), it deletes its own socket at $p958Side through the inode check, records no failure and leaves the entry at the target: hook ran $p958HookRan, written $p958PathWritten, status '$p958MoveStatus', socket id '$($p958Out.SocketId)', side there $p958SideThere, target text '$p958PathText', recorded $($p958MoveAdded.Count) '$($p958MoveAdded -join ' | ')'"
+    # P9-60: which branch the $Side delete took. 'removed' means the inode-checked delete line ran (this run's own
+    # socket was still at $Side); 'kept: no socket is at the path' means the runtime had already unlinked the bound
+    # path at Dispose, so the delete line did not run. Either passes; the notice puts the branch in the CI annotations.
+    $p958SideStatus = [string]$p958Out.SideStatus
+    Write-Host "::notice title=P9-60 bim958s side delete::New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
+    Assert ($p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path') "P9-60: New-TestStaleSocket records which status the delete of its own socket at $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'"
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
