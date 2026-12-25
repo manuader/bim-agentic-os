@@ -88,7 +88,7 @@ class SplineJoinFollowUps13(unittest.TestCase):
         self.assertNotIn('about 3 to 21 minutes on CI', reason)
         for text in (words(followups11.__doc__), section()):
             for phrase in ('about 21 minutes in the red CI run of P8-36 (51376379401), on the recursive solver',
-                           '10 min 28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270)',
+                           '10 min 28 s to 15 min 35 s on main in the same runs',
                            'the ifc job sets no timeout'):
                 self.assertIn(phrase, text)
             self.assertNotIn('about 3 to 21 minutes on CI', text)

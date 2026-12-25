@@ -89,9 +89,10 @@ class SplineJoinFollowUps14(unittest.TestCase):
                 self.assert_fails(case, OTHER)
 
     def test_the_mutant_runs_refuse_an_unrelated_value_error(self):
-        for module, name in ((followups12, 'test_the_pin_refuses_a_solver_that_retries_a_second_value'),
-                             (followups13, 'test_the_pin_refuses_a_solver_that_drops_the_second_value_on_a_backtrack')):
-            case = getattr(module, [n for n in dir(module) if n.startswith('SplineJoinFollowUps')][0])(name)
+        for module, kind, name in (
+                (followups12, 'SplineJoinFollowUps12', 'test_the_pin_refuses_a_solver_that_retries_a_second_value'),
+                (followups13, 'SplineJoinFollowUps13', 'test_the_pin_refuses_a_solver_that_drops_the_second_value_on_a_backtrack')):
+            case = getattr(module, kind)(name)  # by name, not the first match of dir() (P8-48)
             self.assertEqual([], outcome(case).failures + outcome(case).errors, case.id())
             real = followups12.mutant
 
