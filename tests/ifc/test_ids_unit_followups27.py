@@ -62,8 +62,10 @@ CASES = (FOLLOWED, NOT_FOLLOWED)
 def key_lines(source, name):
     """The indexes of the lines of `source` that write `name` as a key: the name quoted is a string token of code
     starting its line and followed by ':' (P10-163). A line inside a docstring or another string, or a comment line,
-    holds no such token, whatever it starts with. Tokens are read up to the first error, as a stand-in may be a
-    fragment."""
+    holds no such token, whatever it starts with. The ':' is needed, so a set or list element `'NAME',` is not a key
+    line, and a double-quoted key `"NAME":` is counted like a single-quoted one (P10-164). Tokens are read up to the
+    first error, as a stand-in may be a fragment: from Python 3.12 tokenize raises at an unterminated string, so a key
+    after an unterminated string is not counted."""
     quoted = (f"'{name}'", f'"{name}"')
     tokens = []
     try:

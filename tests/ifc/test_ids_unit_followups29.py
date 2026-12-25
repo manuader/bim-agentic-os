@@ -4,8 +4,9 @@ The follow-ups 27 comment_block reader says plainly what is wrong when the plant
 or on more than one, instead of a bare StopIteration or the block of the first line; it raises, so it says so under
 python -O too. The follow-ups 28 rule on the comment over the reader takes a short line as the end of a paragraph only
 when it ends in '.' and the next comment line is blank or its block ends: a short line ending in '.' in the middle of
-a paragraph is ragged. The comment over the reader marks its paragraph ends that way, and every line of follow-ups 13,
-code, comments and docstrings, wraps at 120 columns, its code unchanged (the guard reads the same tree)."""
+a paragraph is ragged. Follow-ups 29 checks that the follow-ups 28 check of the comment over the reader uses that rule;
+the check itself lives in follow-ups 28 alone (P10-163). Every line of follow-ups 13, code, comments and docstrings,
+wraps at 120 columns, its code unchanged (the guard reads the same tree)."""
 import ast
 import inspect
 import unittest
