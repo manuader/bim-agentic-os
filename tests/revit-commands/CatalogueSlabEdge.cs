@@ -910,9 +910,9 @@ static class CatalogueSlabEdgeChecks
             Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
                 "planted: Method() takes the declaration '" + declared + "' after 'done:' at the start of '" + op + " {' (P9-55 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        // P9-55 review: known limit, pinned as it stands: an anonymous method's block in a case label's when clause ends
-        // the label scan at its }, so a declaration after case Point(1, 2) { A: 1 } when F(delegate (int a) { }): is
-        // refused (main refuses it too).
+        // P9-55 review: known limit, pinned as it stands: an anonymous method's block in a case label's when clause
+        // ends the label scan at its }, so a declaration after case Point(1, 2) { A: 1 } when F(delegate (int a) { }):
+        // is refused (main refuses it too).
         var whenDelegate = "    static void Caller(int k)\n    {\n        switch (k)\n        {\n            case Point(1, 2) { A: 1 } when F(delegate (int a) { }):\n                List<int> Twice(int x) {\n        return x * 2;\n    }\n";
         Check(Rejection(whenDelegate, whenDelegate.LastIndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length) == NoType,
             "planted: the known limit 'case Point(1, 2) { A: 1 } when F(delegate (int a) { }): List<int> Twice(int x)' is refused by " + NoType + ", as documented (P9-55 review)");
@@ -1122,7 +1122,9 @@ static class CatalogueSlabEdgeChecks
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: reads as the label b; a declaration
     // after when (c ? a : b): is refused); any lone name is a label, a statement word too (return:); a typed pattern
     // after a comma ((1, Point { A: ...) is not recognised, as a base list's IA, IB { looks the same; nor one whose
-    // type name is a BlockWords keyword or ends in one (x is get {, x is Outer.set {), read as a block's {.
+    // type name is a BlockWords keyword or ends in one (x is get {, x is Outer.set {), read as a block's {: a false
+    // acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends the label scan, so a
+    // declaration after that label is refused.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1321,7 +1323,8 @@ static class CatalogueSlabEdgeChecks
     // pattern's (...) before the { is stepped over (ParenOpen) and what stands before its ( decides as above
     // (case Point(1, 2) { A: 1 }:, case (1, 2) { A: 1 }:), so a statement's (...) still opens a block (if (a) {,
     // catch (E e) when (e is X) {, Run(delegate (int a) {); and the { after switch (n switch { 1 => true, _ =>
-    // false }, a switch expression's arms, never a statement's switch (k) {) counts as a pattern's too.
+    // false }, a switch expression's arms, never a statement's switch (k) {) counts as a pattern's too. P9-55 review:
+    // an = before that ( is an operator's (operator ==(C a, C b) {), never a pattern's, so that { opens a block.
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
@@ -1331,7 +1334,9 @@ static class CatalogueSlabEdgeChecks
         {
             var open = ParenOpen(code, prior);
             prior = open < 0 ? -1 : Back(code, open - 1);
-            if (prior < 0) return false;
+            // P9-55 review: a positional pattern's ( never follows a bare = (y = (1, 2) { is no C#); there the =
+            // ends an operator (operator ==(, !=(, <=(, >=(, +=(), so the { opens the operator's body.
+            if (prior < 0 || code[prior] == '=') return false;
         }
         if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
         if (PatternLead(code, prior)) return true;
