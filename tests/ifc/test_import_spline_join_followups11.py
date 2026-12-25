@@ -10,9 +10,9 @@
   about 21 minutes in the red CI run of P8-36 (51376379401), on the recursive solver that run replaced, and about 3 in
   its green run; its own time on the iterative solver was 2 min 40 s to 3 min 59 s (about 3 to 4 minutes) in runs
   51438183389, 51469601900 and 51548061270, read from the job log (the timestamps of its `unittest -v` line and the
-  one before it, P8-45), within a whole IFC test step of the Linux ifc job of 10 min 28 s to 15 min 35 s on main (runs
-  51438183389, 51469601900, 51548061270); the ifc job sets no timeout of its own (P8-43). So it runs on the Linux ifc job of CI (GITHUB_ACTIONS
-  and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded measurements of the P8-34
+  one before it, P8-45), within a whole IFC test step of the Linux ifc job of 10 min 28 s to 15 min 35 s on main in the
+  same runs; the ifc job sets no timeout of its own (P8-43). So it runs on the Linux ifc job of CI (GITHUB_ACTIONS and
+  RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded measurements of the P8-34
   review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept in the tests) and that
   every outline of the 12000 a blind move clears is clear for `untangles` (the P8-34 review measured about 15 minutes
   for 200 blind moves on each of about 1500 refused outlines with no proper crossing; not re-measured on the 1785

@@ -48,7 +48,8 @@ def section():
 def mutant(kept, changed, name):
     """The names of `crossing_oracle.py` built from its source with `kept` (found once) replaced by `changed`."""
     source = Path(crossing_oracle.__file__).read_text(encoding='utf-8')
-    assert source.count(kept) == 1, f'{name}: the solver no longer reads as this test expects'
+    if source.count(kept) != 1:  # raised, not asserted, so python -O keeps the check (P8-48)
+        raise AssertionError(f'{name}: the solver no longer reads as this test expects')
     built = {'__name__': name}
     exec(compile(source.replace(kept, changed), name, 'exec'), built)  # noqa: S102
     return built
