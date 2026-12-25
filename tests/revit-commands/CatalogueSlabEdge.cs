@@ -1197,7 +1197,8 @@ static class CatalogueSlabEdgeChecks
     // a conditional, a named argument or a base list. P9-51: nor of a property pattern ({ A: after is, and, or, not,
     // case, a comma, (, =, [ or ?, PatternBrace); a label's scan steps over such a pattern (case { A: 1 } x when x.B:),
     // and reads the label in one pass over its characters, directive lines skipped, building no string per :. P9-53:
-    // a block's } stops the scan after a bounded look (PatternOpen), never a walk back over the whole block.
+    // typed and nested patterns count too (x is Point { A:, x is { A: { B:), and a block's } stops the scan after a
+    // bounded look (PatternOpen), never a walk back over the whole block.
     static bool Boundary(string code, int at)
     {
         if (at < 0 || code[at] is ';' or '{' or '}' or ']') return true;
@@ -1252,16 +1253,23 @@ static class CatalogueSlabEdgeChecks
     // P9-51: the { at brace opens a property pattern, never a block: it follows is, and, or, not, case, a comma, (, =,
     // [ or ? (x is { A: 1 }, case { A: 1 }:). P9-53: or a property pattern's own : (x is { A: { B: 1 } }), or a type
     // name (dotted, with type arguments) after one of those words, a pattern's : or a ( (x is Point { A: 1 }, case
-    // (Point { A: 1 }, 1):), never after a comma (class C : IA, IB { is a block).
+    // (Point { A: 1 }, 1):), never a type name after a comma (class C : IA, IB { is a block). P9-53 review: nor a
+    // keyword (BlockWords) read as that type name, so the { of Run(delegate { opens a block.
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
         if (prior < 0) return false;
         if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
         if (PatternLead(code, prior)) return true;
+        if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior))) return false;
         var lead = TypeNameStart(code, prior);
         return lead >= 0 && (code[lead] == '(' || PatternLead(code, lead));
     }
+
+    // P9-53 review: keywords that may stand before a block's or an initializer's { and so are never a pattern's type
+    // name: the statement words, the modifiers and delegate, stackalloc, fixed, checked, unchecked, else, try, finally
+    // and the accessors.
+    static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers).Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally", "get", "set", "init", "add", "remove" }), StringComparer.Ordinal);
 
     // P9-53: is, and, or, not or case ends at at, or a property pattern's lone : (PatternColon) stands there.
     static bool PatternLead(string code, int at)
