@@ -48,8 +48,9 @@ FOLLOWED = {
     'exact_slot_before_a_starred_set': (body(f'f, g = ({SI}, *{{{OTHER}}})', f'{GET}(f)'), True),
     'set_slot_after_an_exact_one': (body(f'f, g = ({OTHER}, *{{n1, {SI}}})', f'{GET}(g)'), True),
     'trailing_slot_past_a_star_may_be_exact': (body(f'*_, f = ({SI}, *{{*()}})', f'{GET}(f)'), True),
-    # More than Python: f is a or b (a == b), never SI, but each leaf from the starred set on takes any element.
-    'slot_from_a_starred_set_on': (body(f'f, x = (*{{a, b}}, {SI})', f'{GET}(f)'), True),
+    # More than Python: Python never gives f SI (f is a or b, a == b), but each leaf from the starred set on takes any
+    # element, so the guard reads it as an alias: an over-approximation, never a missed read.
+    'slot_from_a_starred_set_on_python_never_reads': (body(f'f, x = (*{{a, b}}, {SI})', f'{GET}(f)'), True),
 }
 # Lookalikes and forms not followed, planted with what the guard gives.
 NOT_FOLLOWED = {
@@ -97,7 +98,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertEqual([8], run(FOLLOWED['trailing_slot_past_a_star_may_be_exact'][0]))
         with self.assertRaises(ValueError):
             run(NOT_FOLLOWED['fewer_targets_than_the_exact_slots'][0])
-        self.assertEqual([2], run(FOLLOWED['slot_from_a_starred_set_on'][0]))
+        self.assertEqual([2], run(FOLLOWED['slot_from_a_starred_set_on_python_never_reads'][0]))
         self.assertIn(8, run(FOLLOWED['tuple_target_from_a_set_with_a_starred_name'][0])
                       + run(FOLLOWED['other_leaf_from_a_set_with_a_starred_name'][0]))
         self.assertEqual([0, 8], run(FOLLOWED['zip_past_a_set_with_a_starred_name'][0], xs=(2,)))
