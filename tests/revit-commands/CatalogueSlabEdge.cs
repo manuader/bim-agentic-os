@@ -898,6 +898,24 @@ static class CatalogueSlabEdgeChecks
             Check(why is null && Method(planted, "Twice(int x)").StartsWith("Twice(int x) => 1 };", StringComparison.Ordinal),
                 "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-55)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
+        // P9-55 review: an operator member's (...) is no positional pattern's, though its operator ends in = (operator
+        // ==(, !=(, <=(, >=(, C# 14 +=(), so a label at the start of its body stays a label. Red: the round 1 fix read
+        // that = as a pattern's lead and refused each declaration.
+        foreach (var op in new[] { "public static bool operator ==(C a, C b)", "public static bool operator !=(C a, C b)", "public static bool operator <=(C a, C b)", "public static bool operator >=(C a, C b)",
+            "public void operator +=(C b)", "public void operator >>>=(int b)", "public static C operator +(C a, C b)" })
+        foreach (var declared in new[] { "List<int> Twice(int x)", "int[] Twice(int x)", "(int A, int B) Twice(int x)" })
+        {
+            var planted = "class C {\n    " + op + " {\n        done:\n        " + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' after 'done:' at the start of '" + op + " {' (P9-55 review)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-55 review: known limit, pinned as it stands: an anonymous method's block in a case label's when clause ends
+        // the label scan at its }, so a declaration after case Point(1, 2) { A: 1 } when F(delegate (int a) { }): is
+        // refused (main refuses it too).
+        var whenDelegate = "    static void Caller(int k)\n    {\n        switch (k)\n        {\n            case Point(1, 2) { A: 1 } when F(delegate (int a) { }):\n                List<int> Twice(int x) {\n        return x * 2;\n    }\n";
+        Check(Rejection(whenDelegate, whenDelegate.LastIndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length) == NoType,
+            "planted: the known limit 'case Point(1, 2) { A: 1 } when F(delegate (int a) { }): List<int> Twice(int x)' is refused by " + NoType + ", as documented (P9-55 review)");
         // P9-53: known limit, pinned as it stands: a conditional's : in a case label's when clause ends the label scan,
         // so a declaration after case { A: 1 } when (c ? a : b): is refused.
         var whenConditional = "    static void Caller(int k)\n    {\n        switch (k)\n        {\n            case { A: 1 } when (c ? a : b):\n                List<int> Twice(int x) {\n        return x * 2;\n    }\n";
@@ -932,8 +950,9 @@ static class CatalogueSlabEdgeChecks
         var limitsText = limitsAt < 0 ? "" : declarationDoc[limitsAt..];
         Check(limitsAt > 0 && limitsText.Length <= 600 && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase) && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
             && limitsText.Contains("case c ? a : b:", StringComparison.Ordinal) && limitsText.Contains("return:", StringComparison.Ordinal) && limitsText.Contains("(1, Point {", StringComparison.Ordinal)
-            && limitsText.Contains("x is get {", StringComparison.Ordinal) && limitsText.Contains("x is Outer.set {", StringComparison.Ordinal),
-            "the IsDeclaration comment ends with a short Known limits block of its own, naming the conditional label, the statement-word label, the typed pattern after a comma (P9-53) and the keyword-named typed pattern (P9-55)",
+            && limitsText.Contains("x is get {", StringComparison.Ordinal) && limitsText.Contains("x is Outer.set {", StringComparison.Ordinal)
+            && limitsText.Contains("false acceptance of a call", StringComparison.Ordinal) && limitsText.Contains("F(delegate (int a) { })", StringComparison.Ordinal),
+            "the IsDeclaration comment ends with a short Known limits block of its own, naming the conditional label, the statement-word label, the typed pattern after a comma (P9-53) the keyword-named typed pattern, a false acceptance of a call (P9-55), and the anonymous method in a when clause (P9-55 review)",
             limitsText.Length + " chars: " + limitsText);
         // P9-55: BlockWords' comment says its is, and, or, not and case never act (PatternLead runs first), and
         // PatternOpen's says a block holding no ; is still walked whole, its cost bounded by that block.
