@@ -58,9 +58,15 @@ CASES = (FOLLOWED, NOT_FOLLOWED)
 
 
 def comment_block(source, name):
-    """The comment lines right over the line that writes the plant name as a key, joined as one text (P10-161)."""
+    """The comment lines right over the line that writes the plant name as a key, joined as one text (P10-161). That
+    line must be one: none, or more than one, raises AssertionError saying so, also under python -O (P10-162)."""
     lines = source.splitlines()
-    index = next(index for index, line in enumerate(lines) if line.strip().startswith(f"'{name}':"))
+    keys = [index for index, line in enumerate(lines) if line.strip().startswith(f"'{name}':")]
+    if not keys:
+        raise AssertionError(f"no line writes '{name}' as a key")
+    if len(keys) > 1:
+        raise AssertionError(f"{len(keys)} lines write '{name}' as a key (lines {', '.join(str(k + 1) for k in keys)})")
+    index = keys[0]
     block = []
     while index > 0 and lines[index - 1].strip().startswith('#'):
         index -= 1

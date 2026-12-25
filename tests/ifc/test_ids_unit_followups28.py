@@ -69,6 +69,20 @@ BLOCKS = {
 }
 
 
+def ragged_lines(lines):
+    """The comment lines of `lines` past 120 columns, or under 100 columns but at the end of a paragraph: a line ending
+    in '.' whose next line is a blank comment line or no comment at all, or the last line (P10-162)."""
+    ragged = []
+    for index, line in enumerate(lines):
+        if not line.strip().startswith('#') or line.strip() == '#':
+            continue
+        after = lines[index + 1].strip() if index + 1 < len(lines) else ''
+        end = line.endswith('.') and (after == '#' or not after.startswith('#'))
+        if len(line) > COLUMNS or (len(line) < SHORTEST and not end):
+            ragged.append(line)
+    return ragged
+
+
 def comment_lines(function):
     return [line for line in inspect.getsource(function).splitlines() if line.strip().startswith('#')]
 
@@ -113,10 +127,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 self.assertIn(words, comment)
 
     def test_the_comment_over_the_reader_has_no_ragged_line(self):
-        """Each comment line over the reader runs between 100 and 120 columns, but one that ends a paragraph."""
-        lines = comment_lines(followups13.reads_si_factor_source)
-        self.assertEqual([], [line for line in lines if len(line) > COLUMNS])
-        self.assertEqual([], [line for line in lines if len(line) < SHORTEST and not line.endswith('.')])
+        """Each comment line over the reader runs between 100 and 120 columns, but one that ends a paragraph: it ends in
+        '.' and the next comment line is blank or its block ends (P10-162)."""
+        reader = followups13.reads_si_factor_source  # kept off the line below, which the guard's text check reads
+        self.assertEqual([], ragged_lines(inspect.getsource(reader).splitlines()))
 
     def test_the_conditional_is_quoted_with_its_parentheses(self):
         paths = sorted(HERE.glob('test_ids*.py')) + [REPO / 'docs' / 'ifc.md']
