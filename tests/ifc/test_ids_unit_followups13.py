@@ -1,13 +1,13 @@
 """IDS unit follow-ups 13 (P10-146), on stand-ins.
 
-A ConversionOffset of zero given as a numpy float (np.float32(0.0), np.float16(-0.0)), a numpy integer or a Decimal (Decimal(0),
-Decimal(-0)) is an offset of zero, as 0.0 is: the unit is converted by its factor, never refused as 'not zero' (until P10-146 it
-was, since only Python numbers were read as zero; this changes results, see the fuzz against main in
-docs/SESSION-2026-12-22-relay447-P8-34-P9-42-P10-146.md). A finite numpy or Decimal offset is written as a plain number (-459.67),
-never as numpy or Decimal write it (np.float32(-459.67), Decimal('-459.67')). A number of more than 30 digits is shortened (10**400
-is 'about 1e400'). The comment over the offset branch of _si_factor is split into short sentences, and only this module pins it.
-numpy is not needed: stand-ins carry the module and class names numpy gives its types, and real numpy values are checked too
-where numpy is installed."""
+A ConversionOffset of zero given as a numpy float (np.float32(0.0), np.float16(-0.0)), a numpy integer or a Decimal
+(Decimal(0), Decimal(-0)) is an offset of zero, as 0.0 is: the unit is converted by its factor, never refused as 'not
+zero' (until P10-146 it was, since only Python numbers were read as zero; this changes results, see the fuzz against
+main in docs/SESSION-2026-12-22-relay447-P8-34-P9-42-P10-146.md). A finite numpy or Decimal offset is written as a plain
+number (-459.67), never as numpy or Decimal write it (np.float32(-459.67), Decimal('-459.67')). A number of more than 30
+digits is shortened (10**400 is 'about 1e400'). The comment over the offset branch of _si_factor is split into short
+sentences, and only this module pins it. numpy is not needed: stand-ins carry the module and class names numpy gives its
+types, and real numpy values are checked too where numpy is installed."""
 import ast
 import inspect
 import itertools
@@ -66,13 +66,15 @@ PlainInt64 = followups12.numpy_type('int64', _Plain)
 def stand_in_zeros():
     """Zero offsets of numpy and Decimal types."""
     return (NumpyFloat32(0.0, 'np.float32(0.0)'), NumpyFloat16(-0.0, 'np.float16(-0.0)'), NumpyInt64(0, 'np.int64(0)'),
-            NumpyLongdouble(0.0, "np.longdouble('0.0')"), Decimal(0), Decimal(-0), Decimal('-0'), Decimal('0.000'), Decimal('0E+5'))
+            NumpyLongdouble(0.0, "np.longdouble('0.0')"), Decimal(0), Decimal(-0), Decimal('-0'), Decimal('0.000'),
+            Decimal('0E+5'))
 
 
 def numpy_zeros():
     if numpy is None:
         return ()
-    return (numpy.float32(0.0), numpy.float16(-0.0), numpy.float64(-0.0), numpy.longdouble(0.0), numpy.int64(0), numpy.uint8(0))
+    return (numpy.float32(0.0), numpy.float16(-0.0), numpy.float64(-0.0), numpy.longdouble(0.0), numpy.int64(0),
+            numpy.uint8(0))
 
 
 def stand_in_numbers():
@@ -87,7 +89,8 @@ def numpy_numbers():
     if numpy is None:
         return ()
     return ((numpy.float32(-459.67), '-459.67, not zero'), (numpy.float16(2.5), '2.5, not zero'),
-            (numpy.float64(-459.67), '-459.67, not zero'), (numpy.int64(-5), '-5, not zero'), (numpy.uint8(3), '3, not zero'))
+            (numpy.float64(-459.67), '-459.67, not zero'), (numpy.int64(-5), '-5, not zero'),
+            (numpy.uint8(3), '3, not zero'))
 
 
 def reads_si_factor_source(text):
@@ -128,6 +131,7 @@ def reads_si_factor_source(text):
     # rebound (list = ..., def sorted, an import as zip, a for over enumerate), whose call is still read as the builtin
     # (P10-157), and a starred dict in a written tuple, list or set ({*{SI: 0}} spreads its keys; P10-158). Each needs
     # data flow, not a walk of one module.
+    #
     # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an
     # alias. A rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a
     # comprehension may not run, so it keeps the alias, even when every branch rebinds; one that always runs ends it
@@ -170,22 +174,25 @@ def reads_si_factor_source(text):
     # Since P10-160 a starred written tuple or list inside a set is read as a set, since a set keeps no order: a starred
     # name in it is spread as one directly in the set (x, f = {*(*xs, SI)} may give f SI), also through starred tuples
     # or lists (P10-161: x, f = {*(*(*xs, SI),)} may give f SI).
-    imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
+    imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names
+               if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
     return _AliasReader(names, renamed).reads(tree)
 
 
 class _AliasReader(ast.NodeVisitor):
-    """Walks a module in the order its text runs: a value before the names it is assigned to, so that `f = getsource(f)` reads
-    the f bound before it. A name or attribute is an alias of _si_factor from an assignment of _si_factor to it until another
-    assignment to it (P10-149: f = ids._si_factor; f = ids._offset_words; getsource(f) reads no source of _si_factor). An
-    assignment of an alias makes another (g = f), and one that may not run only ever adds an alias, never ends one (P10-150).
-    A loop body is walked until it adds no alias, which ends since a part that may not run never removes one (P10-151).
-    `renamed` maps a name a callable is imported as to its own name (from contextlib import nullcontext as nc; P10-152)."""
+    """Walks a module in the order its text runs: a value before the names it is assigned to, so that `f = getsource(f)`
+    reads the f bound before it. A name or attribute is an alias of _si_factor from an assignment of _si_factor to it
+    until another assignment to it (P10-149: f = ids._si_factor; f = ids._offset_words; getsource(f) reads no source of
+    _si_factor). An assignment of an alias makes another (g = f), and one that may not run only ever adds an alias,
+    never ends one (P10-150). A loop body is walked until it adds no alias, which ends since a part that may not run
+    never removes one (P10-151). `renamed` maps a name a callable is imported as to its own name (from contextlib import
+    nullcontext as nc; P10-152)."""
 
     def __init__(self, names, renamed=None):
-        self.names, self.found, self.depth = set(names), False, 0  # depth: how many parts that may not run hold the node
+        # depth: how many parts that may not run hold the node
+        self.names, self.found, self.depth = set(names), False, 0
         self.renamed = dict(renamed or {})
 
     def reads(self, tree):
@@ -201,17 +208,20 @@ class _AliasReader(ast.NodeVisitor):
         return value is not None and (self._names_si_factor(value) or ast.unparse(value) in self.names)
 
     def _callee(self, node):
-        """The last name of `node`, a bare name read through the names imported as another (nc for nullcontext; P10-152)."""
+        """The last name of `node`, a bare name read through the names imported as another (nc for nullcontext;
+        P10-152)."""
         name = _attribute_or_name(node)
         return self.renamed.get(name, name) if isinstance(node, ast.Name) else name
 
     def _names_si_factor(self, node):
-        """Whether `node` is _si_factor itself: self.ids._si_factor, ids_check._si_factor, _si_factor, getattr of an object and
-        the name as a plain string, with or without a default (P10-151), or as an f-string of constants, attrgetter of the name
-        (or a dotted path ending in it) called on an object, and vars(...), globals() or a __dict__ subscripted by it (P10-152)."""
+        """Whether `node` is _si_factor itself: self.ids._si_factor, ids_check._si_factor, _si_factor, getattr of an
+        object and the name as a plain string, with or without a default (P10-151), or as an f-string of constants,
+        attrgetter of the name (or a dotted path ending in it) called on an object, and vars(...), globals() or a
+        __dict__ subscripted by it (P10-152)."""
         if isinstance(node, ast.Call) and self._callee(node.func) == 'getattr' and len(node.args) >= 2:
             return _text(node.args[1]) == '_si_factor'
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Call) and self._callee(node.func.func) == 'attrgetter':
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Call)
+                and self._callee(node.func.func) == 'attrgetter'):
             getter = node.func
             name = _text(getter.args[0]) if len(getter.args) == 1 and not getter.keywords else None
             return len(node.args) == 1 and name is not None and name.split('.')[-1] == '_si_factor'
@@ -231,7 +241,8 @@ class _AliasReader(ast.NodeVisitor):
         self._assign(targets, value)
 
     def _assign(self, targets, value):
-        """Binds each target to `value` (None: a value that is no alias), every value read before any target is bound."""
+        """Binds each target to `value` (None: a value that is no alias), every value read before any target is
+        bound."""
         leaves = [leaf for target in targets for leaf in _leaves(target, value)]
         aliases = [any(self._alias(option) for option in part) if isinstance(part, list) else self._alias(part)
                    for _, part in leaves]  # a list: options any of which may be there (P10-158)
@@ -251,7 +262,8 @@ class _AliasReader(ast.NodeVisitor):
         self.depth -= 1
 
     def _loop(self, run):
-        """Runs `run` as a loop body that may not run, again until it adds no alias: the passes after the first (P10-151)."""
+        """Runs `run` as a loop body that may not run, again until it adds no alias: the passes after the first
+        (P10-151)."""
         self.depth += 1
         while True:
             before = len(self.names)
@@ -267,8 +279,8 @@ class _AliasReader(ast.NodeVisitor):
             self._assign([target], element)
 
     def _elements(self, iterable):
-        """The elements a for over `iterable` takes, or None when they are not written out: every element `_column` may put
-        at any position."""
+        """The elements a for over `iterable` takes, or None when they are not written out: every element `_column` may
+        put at any position."""
         column = self._column(iterable)
         return None if column is None else [element for options in column for element in options]
 
@@ -389,8 +401,8 @@ class _AliasReader(ast.NodeVisitor):
     visit_TryStar = visit_Try
 
     def visit_Match(self, node):
-        """A case may not run; a capture of the whole subject in it (case f, case ... as f, either side of |) takes the subject,
-        one inside a sequence, mapping or class pattern a part of it, which is no alias (P10-152)."""
+        """A case may not run; a capture of the whole subject in it (case f, case ... as f, either side of |) takes the
+        subject, one inside a sequence, mapping or class pattern a part of it, which is no alias (P10-152)."""
         self.visit(node.subject)
         self.depth += 1
         for case in node.cases:
@@ -401,8 +413,8 @@ class _AliasReader(ast.NodeVisitor):
         self.depth -= 1
 
     def _entered(self, manager):
-        """What a with statement binds for `manager`: the value given to contextlib.nullcontext, also imported as another name
-        (P10-152), else None (no alias)."""
+        """What a with statement binds for `manager`: the value given to contextlib.nullcontext, also imported as
+        another name (P10-152), else None (no alias)."""
         if isinstance(manager, ast.Call) and self._callee(manager.func) == 'nullcontext':
             if manager.args:
                 return manager.args[0]
@@ -468,15 +480,15 @@ def _shape(node):
 
 
 def _leaves(target, value):
-    """The names, attributes and subscripts `target` binds, each with its part of `value` (None when no part is known): a
-    tuple or list target takes a written tuple or list slot by slot, a starred one the rest as a list, which is no alias; of
-    a written value of another length it binds none (P10-152). Since P10-158 a part may be a list of options, any of
-    which may be there: a tuple or list target assigned a set, or a written tuple or list that spreads one (x, f = {a,
-    SI}, *_, f = {a, SI}, f, g = *{a}, SI), lets each leaf take any element of it, as Python unpacks a set in hash
+    """The names, attributes and subscripts `target` binds, each with its part of `value` (None when no part is known):
+    a tuple or list target takes a written tuple or list slot by slot, a starred one the rest as a list, which is no
+    alias; of a written value of another length it binds none (P10-152). Since P10-158 a part may be a list of options,
+    any of which may be there: a tuple or list target assigned a set, or a written tuple or list that spreads one (x, f
+    = {a, SI}, *_, f = {a, SI}, f, g = *{a}, SI), lets each leaf take any element of it, as Python unpacks a set in hash
     order, and binds none when the set can never hold enough elements (x, f, g = {a, SI} raises). Since P10-159 the
     leaves before the first starred set take their exact element, as _column gives a for (f, g = (SI, *{a}) gives f SI
-    only), those from it on any element from it on, a leaf after a starred target any element from the target's place
-    or the first starred set on, whichever comes first, and none is bound when fewer leaves are written than the exact
+    only), those from it on any element from it on, a leaf after a starred target any element from the target's place or
+    the first starred set on, whichever comes first, and none is bound when fewer leaves are written than the exact
     elements (f, = (SI, a, *{b}) raises). And a starred name, call or dict in a set (f, g = {*xs, SI}) adds elements
     that are never an alias, as many as it holds, so no length makes Python raise."""
     if isinstance(value, list):
@@ -526,8 +538,8 @@ def _leaves(target, value):
 
 
 def _spread(elements):
-    """The written elements of a tuple, list or set, a starred written tuple or list spread in place, or None when a starred
-    element is anything else (P10-152: f, g = *(OTHER,), SI binds g to SI)."""
+    """The written elements of a tuple, list or set, a starred written tuple or list spread in place, or None when a
+    starred element is anything else (P10-152: f, g = *(OTHER,), SI binds g to SI)."""
     spread = []
     for element in elements:
         if not isinstance(element, ast.Starred):
@@ -596,17 +608,19 @@ def _dict_column(written, method):
                 for key, value in pairs]
     if exact:
         return [[element] for element in elements]
-    return [elements[index:] for index in range(len(elements))]  # a merge Python makes shifts what follows it to the left
+    # a merge Python makes shifts what follows it to the left
+    return [elements[index:] for index in range(len(elements))]
 
 
 def _built(written):
-    """The (key, value) pairs of a written dict as Python builds it and whether they are exactly its pairs, or None when it
-    spreads another (**x): of duplicate keys, the first key is kept with the last value (P10-153: {'a': SI, 'a': OTHER} holds
-    OTHER only). Only keys known to be the same are merged: equal constants (1, True, 1.0) and one plain name written twice with
-    nothing between its two places that may run code (P10-154: g() in {k: SI, g(): 0, k: OTHER} may rebind k, as may a :=).
-    Any other key (next(it), x(), self.k[0], a property self.k, a name beside another key) may or may not equal another, so
-    its pair is kept apart: the pairs then hold every key and value Python may keep, but Python may hold fewer of them, so
-    they are not exact (P10-154: a zip over them must not take their positions as Python's)."""
+    """The (key, value) pairs of a written dict as Python builds it and whether they are exactly its pairs, or None when
+    it spreads another (**x): of duplicate keys, the first key is kept with the last value (P10-153: {'a': SI, 'a':
+    OTHER} holds OTHER only). Only keys known to be the same are merged: equal constants (1, True, 1.0) and one plain
+    name written twice with nothing between its two places that may run code (P10-154: g() in {k: SI, g(): 0, k: OTHER}
+    may rebind k, as may a :=). Any other key (next(it), x(), self.k[0], a property self.k, a name beside another key)
+    may or may not equal another, so its pair is kept apart: the pairs then hold every key and value Python may keep,
+    but Python may hold fewer of them, so they are not exact (P10-154: a zip over them must not take their positions as
+    Python's)."""
     if None in written.keys:
         return None
     order = [part for key, value in zip(written.keys, written.values) for part in (key, value)]  # as Python reads them
@@ -632,13 +646,15 @@ def _built(written):
 
 
 def _may_run_code(node):
-    """Whether reading `node` may run code that rebinds a name, conservatively: anything but constants, names and attribute
-    reads (a property that rebinds one is not followed; P10-154)."""
-    return any(not isinstance(part, (ast.Constant, ast.Name, ast.Attribute, ast.expr_context)) for part in ast.walk(node))
+    """Whether reading `node` may run code that rebinds a name, conservatively: anything but constants, names and
+    attribute reads (a property that rebinds one is not followed; P10-154)."""
+    return any(not isinstance(part, (ast.Constant, ast.Name, ast.Attribute, ast.expr_context))
+               for part in ast.walk(node))
 
 
 def _captures(pattern):
-    """The names a match pattern binds to the whole subject: case f, case ... as f, and those on every side of | (P10-152)."""
+    """The names a match pattern binds to the whole subject: case f, case ... as f, and those on every side of |
+    (P10-152)."""
     if isinstance(pattern, ast.MatchAs) and pattern.name is not None:
         return [pattern.name] + (_captures(pattern.pattern) if pattern.pattern is not None else [])
     if isinstance(pattern, ast.MatchOr):
@@ -689,15 +705,16 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
         return self.fahrenheit(component, entity=helpers.WITH_OFFSET, name=RANKINE, ConversionOffset=offset)
 
     def absolute(self, unit):
-        """An absolute temperature 20 in the project unit `unit`: as a property, as an attribute; and a difference 20."""
+        """An absolute temperature 20 in the project unit `unit`: as a property, as an attribute; and a difference
+        20."""
         units = self.units(unit)
         return (units.property_value(followups4.conversions._Entity(helpers.TEMPERATURE, wrappedValue=20.0), 'x'),
                 self.delta(units, 20.0, entity='IfcLightSourceGoniometric', name='ColourTemperature'),
                 self.delta(units, 20.0))
 
     def test_a_numpy_or_decimal_zero_offset_is_converted_by_its_factor_like_zero(self):
-        """Directly, over another unit of offset zero, and as the factor's unit of one: 20 is 20 times the factor (or its square),
-        as with 0.0, never refused."""
+        """Directly, over another unit of offset zero, and as the factor's unit of one: 20 is 20 times the factor (or
+        its square), as with 0.0, never refused."""
         for offset in stand_in_zeros() + numpy_zeros():
             for label, unit, scale in (('direct', self.rankine(offset), FACTOR),
                                        ('over 0.0', self.rankine(offset, self.rankine(0.0)), FACTOR * FACTOR),
@@ -707,17 +724,20 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                     self.assertEqual(scale, self.ids._si_factor(unit, helpers.TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
                     for value in self.absolute(unit):
                         self.assertAlmostEqual(20.0 * scale, value, delta=1e-12)
-                    reference = self.absolute(self.rankine(0.0, self.rankine(0.0)) if label != 'direct' else self.rankine(0.0))
+                    reference = self.absolute(self.rankine(0.0, self.rankine(0.0)) if label != 'direct'
+                                              else self.rankine(0.0))
                     self.assertEqual(reference, self.absolute(unit))
 
     def test_a_numpy_or_decimal_zero_offset_is_never_refused_as_not_zero(self):
         for offset in stand_in_zeros() + numpy_zeros():
             with self.subTest(offset=repr(offset), type=type(offset).__name__):
-                self.assertEqual(FACTOR, self.ids._si_factor(self.rankine(offset), helpers.TEMPERATURE_UNIT, 'KELVIN', 1, 'x'))
+                self.assertEqual(FACTOR, self.ids._si_factor(self.rankine(offset), helpers.TEMPERATURE_UNIT, 'KELVIN',
+                                                             1, 'x'))
                 self.assertIsNone(self.ids._no_absolute_zero(self.rankine(offset)))
 
     def test_a_numpy_boolean_false_and_a_decimal_nan_are_not_zero(self):
-        """np.False_ equals 0 but is a boolean; a Decimal NaN, quiet or signalling, is not a number: both stay refused."""
+        """np.False_ equals 0 but is a boolean; a Decimal NaN, quiet or signalling, is not a number: both stay
+        refused."""
         cases = [(NumpyBool(False, 'np.False_'), 'a boolean, not a number'), (False, 'a boolean, not a number'),
                  (Decimal('NaN'), 'not a number'), (Decimal('sNaN'), 'not a number'), ('0', 'a text, not a number')]
         if numpy is not None:
@@ -729,7 +749,8 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                     self.assertIn(followups10.refused_for(RANKINE, what), message)
 
     def test_a_finite_numpy_or_decimal_offset_is_written_as_a_plain_number(self):
-        """In the words and in the refusal, directly and nested: -459.67, never np.float32(-459.67) or Decimal('-459.67')."""
+        """In the words and in the refusal, directly and nested: -459.67, never np.float32(-459.67) or
+        Decimal('-459.67')."""
         for offset, words in stand_in_numbers() + numpy_numbers():
             with self.subTest(offset=repr(offset), type=type(offset).__name__):
                 self.assertEqual(words, self.ids._offset_words(offset))
@@ -757,16 +778,18 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
 
     def test_python_offsets_keep_their_words(self):
         """The words of P10-143 to P10-145 for Python values are unchanged."""
-        cases = ((None, 'missing'), (float('nan'), 'not a number'), (float('inf'), 'infinite'), (float('-inf'), 'minus infinite'),
-                 (True, 'a boolean, not a number'), ('x', 'a text, not a number'), (-459.67, '-459.67, not zero'),
-                 (1, '1, not zero'), (2.5, '2.5, not zero'), (1e300, '1e+300, not zero'), (Decimal('Infinity'), 'infinite'),
+        cases = ((None, 'missing'), (float('nan'), 'not a number'), (float('inf'), 'infinite'),
+                 (float('-inf'), 'minus infinite'), (True, 'a boolean, not a number'), ('x', 'a text, not a number'),
+                 (-459.67, '-459.67, not zero'), (1, '1, not zero'), (2.5, '2.5, not zero'),
+                 (1e300, '1e+300, not zero'), (Decimal('Infinity'), 'infinite'),
                  (NumpyFloat32(float('nan'), 'np.float32(nan)'), 'not a number'))
         for offset, words in cases:
             with self.subTest(offset=repr(offset)):
                 self.assertEqual(words, self.ids._offset_words(offset))
 
     def test_the_stand_ins_carry_the_names_numpy_gives(self):
-        for cls, name in ((NumpyFloat16, 'float16'), (NumpyInt64, 'int64'), (PlainFloat32, 'float32'), (PlainInt64, 'int64')):
+        for cls, name in ((NumpyFloat16, 'float16'), (NumpyInt64, 'int64'), (PlainFloat32, 'float32'),
+                          (PlainInt64, 'int64')):
             with self.subTest(name=name):
                 self.assertEqual(('numpy', name), (cls.__module__, cls.__name__))
         if numpy is not None:
@@ -774,7 +797,8 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
             self.assertEqual('np.float32(-459.67)', repr(numpy.float32(-459.67)))
 
     def test_the_offset_branch_comment_is_in_short_sentences(self):
-        """The comment lines between the offset branch's `if` and its `raise`, joined, are exactly the short sentences."""
+        """The comment lines between the offset branch's `if` and its `raise`, joined, are exactly the short
+        sentences."""
         source = inspect.getsource(self.ids._si_factor)
         lines = [line.strip() for line in source.splitlines()]
         start = lines.index(OFFSET_IF) + 1
@@ -789,8 +813,8 @@ class StandIns(followups4.TemperatureStandIns, unittest.TestCase):
                 self.assertNotIn(';', sentence)
 
     def test_only_this_module_pins_the_offset_branch_comment(self):
-        """No other IDS test reads the comment over the offset branch, nor the source of _si_factor at all (follow-ups 11 and
-        12 did until P10-146, follow-ups 10 until P10-147)."""
+        """No other IDS test reads the comment over the offset branch, nor the source of _si_factor at all (follow-ups
+        11 and 12 did until P10-146, follow-ups 10 until P10-147)."""
         here = pathlib.Path(__file__).resolve()
         self.assertEqual([here.name], si_factor_source_readers(here.parent))
         for module in (followups12, __import__('test_ids_unit_followups11')):
