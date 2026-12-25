@@ -854,6 +854,18 @@ static class CatalogueSlabEdgeChecks
             Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
                 "planted: Method() takes the declaration '" + declared + "' after '" + shown + "' (P9-53)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
+        // P9-53 review: a keyword before a { is no pattern's type name, so a label straight after an anonymous method's {
+        // (Run(delegate {), also inside a first local function with a where clause, stays a label. Red: the round 1
+        // fix read delegate as the type name after ( and refused each.
+        foreach (var lead in new[] { "Run(delegate\n        {\n            done:\n            ", "Run(checked(delegate\n        {\n            done:\n            ",
+            "Run(delegate\n        {\n            void L<T>() where T : Foo\n            {\n                done:\n                " })
+        foreach (var (declared, body) in new[] { ("List<int> Twice(int x)", " {\n        return x * 2;\n    }\n"), ("int[] Twice(int x)", " => x * 2;\n"), ("(int A, int B) Twice<T>(int x)", " where T : struct {\n    }\n") })
+        {
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + lead + declared + body;
+            var signature = declared[declared.IndexOf("Twice", StringComparison.Ordinal)..];
+            var why = Rejection(planted, planted.LastIndexOf(signature, StringComparison.Ordinal), signature.Length);
+            Check(why is null, "planted: Rejection takes the declaration '" + declared + "' after '" + lead.Trim().Replace("\n", " ") + "' (P9-53 review)", "rejected by " + (why ?? "nothing"));
+        }
         // P9-53: known limit, pinned as it stands: a conditional's : in a case label's when clause ends the label scan,
         // so a declaration after case { A: 1 } when (c ? a : b): is refused.
         var whenConditional = "    static void Caller(int k)\n    {\n        switch (k)\n        {\n            case { A: 1 } when (c ? a : b):\n                List<int> Twice(int x) {\n        return x * 2;\n    }\n";
