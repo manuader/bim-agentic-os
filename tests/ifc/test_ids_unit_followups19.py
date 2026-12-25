@@ -134,7 +134,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         comment = ' '.join(line.strip()[2:] for line in lines if line.strip().startswith('# '))
         for words in ('a capture inside a sequence, mapping or class pattern', 'an attrgetter bound to a name before it is called',
                       'a dict read other than by subscript', 'an f-string with a placeholder',
-                      'a starred value that is not a written tuple or list', 'a for over any other call',
+                      'a starred value in a written tuple or list that is not a written tuple, list or set', 'a for over any other call',
                       'a callable bound to another name than by import', 'P10-152'):
             with self.subTest(words=words):
                 self.assertIn(words, comment)
