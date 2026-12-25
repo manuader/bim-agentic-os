@@ -282,11 +282,10 @@ else if (!SelfTest) {
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
   // long-source-line, typeerror-source-line, field-markers, string-bracket and string-bracket-escaped copies run only
-  // the unguarded proof (they need it); the
-  // annotate-reformatted copy runs only the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit
-  // and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A run marked as a
-  // copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as a copy of this very
-  // file (no copy proof applies to it) and requires that notice.
+  // the unguarded proof (they need it); the annotate-reformatted copy runs only the strict-limit and lenient-limit
+  // proofs; the unguarded copy, the strict-limit and lenient-limit copies and a copy marked with its own path (any other
+  // role) run no copy proof. A run marked as a copy says in its notice which copy proofs it skipped. The plain run also
+  // starts itself marked as a copy of this very file (no copy proof applies to it) and requires that notice.
   const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut', 'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'typeerror-source-line', 'field-markers', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
@@ -471,9 +470,10 @@ else if (!SelfTest) {
     { role: 'long-source-line', broken: true, longLine: true, what: 'regex-slashes-cut with a 500-character comment on its offending source line',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), `$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\n$2})(); // ${'x'.repeat(500)}\n`) },
-    // regex-slashes-cut whose stray `})();` line, unindented, starts with the label `TypeError: ;` (the copy still parses):
-    // the grandchild's stderr quotes that source line before the caret and SyntaxError, so a check taking the first line
-    // that starts like an error name reads `TypeError: ; })();`. The broken check must still find the SyntaxError.
+    // regex-slashes-cut whose stray `})();` line, unindented, starts with the label `TypeError: ;` (the copy still
+    // parses): the grandchild's stderr quotes that source line before the caret and SyntaxError, so a check taking the
+    // first line that starts like an error name reads `TypeError: ; })();`. The broken check must still find the
+    // SyntaxError.
     { role: 'typeerror-source-line', broken: true, what: 'regex-slashes-cut whose offending source line starts with the label TypeError: ;',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), '$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\nTypeError: ; })();\n') },
