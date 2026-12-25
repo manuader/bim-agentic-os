@@ -3826,3 +3826,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay462
 - 2026-12-25T13:52:40Z lock taken (session_014pxpsQLPHPjt9uwGhCGcbB relay462; was FREE, relay461 released 2026-12-25T13:04:03Z).
+- 2026-12-25T13:53:16Z picked P8-49 (phase 8, glTF validator follow-ups 13; oldest phase 8 row, disjoint), P9-57 (phase 9, slab edge follow-ups 16; older phase 9 row) and P10-161 (phase 10, IDS unit follow-ups 28). Fully disjoint files. OWNER.md has no answer to the relay412 question. main f3243ff3 run 51789370027: macOS ifc-portable cancelled for runner capacity, failed jobs re-run. Heartbeat loop started before spawning workers.
