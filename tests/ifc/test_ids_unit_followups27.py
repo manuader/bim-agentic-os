@@ -11,7 +11,9 @@ The follow-ups 26 plant that lets f take SI where Python never gives it (`f, x =
 name."""
 import ast
 import inspect
+import io
 import time
+import tokenize
 import unittest
 
 import test_ids_partof as partof
@@ -57,11 +59,37 @@ NOT_FOLLOWED = {
 CASES = (FOLLOWED, NOT_FOLLOWED)
 
 
+def key_lines(source, name):
+    """The indexes of the lines of `source` that write `name` as a key: the name quoted is a string token of code
+    starting its line and followed by ':' (P10-163). A line inside a docstring or another string, or a comment line,
+    holds no such token, whatever it starts with. Tokens are read up to the first error, as a stand-in may be a
+    fragment."""
+    quoted = (f"'{name}'", f'"{name}"')
+    tokens = []
+    try:
+        for token in tokenize.generate_tokens(io.StringIO(source).readline):
+            tokens.append(token)
+    except (tokenize.TokenError, SyntaxError):
+        pass
+    code = [token for token in tokens if token.type not in (tokenize.NL, tokenize.COMMENT)]
+    keys = []
+    for index, token in enumerate(code):
+        before = code[index - 1] if index else None
+        first = before is None or before.end[0] < token.start[0] or before.type in (tokenize.INDENT, tokenize.DEDENT)
+        after = code[index + 1] if index + 1 < len(code) else None
+        if token.type == tokenize.STRING and token.string in quoted and first and after is not None \
+                and after.type == tokenize.OP and after.string == ':':
+            keys.append(token.start[0] - 1)
+    return keys
+
+
 def comment_block(source, name):
     """The comment lines right over the line that writes the plant name as a key, joined as one text (P10-161). That
-    line must be one: none, or more than one, raises AssertionError saying so, also under python -O (P10-162)."""
+    line must be one: none, or more than one, raises AssertionError saying so, also under python -O (P10-162). A line
+    writes the key when the name quoted is a string token of code starting its line and followed by ':', so a docstring
+    or comment line starting with the key is neither that line nor a duplicate of it (P10-163, key_lines)."""
     lines = source.splitlines()
-    keys = [index for index, line in enumerate(lines) if line.strip().startswith(f"'{name}':")]
+    keys = key_lines(source, name)
     if not keys:
         raise AssertionError(f"no line writes '{name}' as a key")
     if len(keys) > 1:

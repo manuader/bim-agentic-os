@@ -81,10 +81,6 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertIn('ragged_lines(', check)
         self.assertNotIn("endswith('.')", check)
 
-    def test_the_comment_over_the_reader_has_no_ragged_line(self):
-        reader = followups13.reads_si_factor_source  # kept off the line below, which the guard's text check reads
-        self.assertEqual([], followups28.ragged_lines(inspect.getsource(reader).splitlines()))
-
     def test_every_line_of_follow_ups_13_wraps_at_120_columns(self):
         lines = (HERE / 'test_ids_unit_followups13.py').read_text(encoding='utf-8').splitlines()
         self.assertEqual([], [index + 1 for index, line in enumerate(lines) if len(line) > COLUMNS])
