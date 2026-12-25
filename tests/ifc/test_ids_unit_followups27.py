@@ -57,6 +57,17 @@ NOT_FOLLOWED = {
 CASES = (FOLLOWED, NOT_FOLLOWED)
 
 
+def comment_block(source, name):
+    """The comment lines right over the line that writes the plant name as a key, joined as one text (P10-161)."""
+    lines = source.splitlines()
+    index = next(index for index, line in enumerate(lines) if line.strip().startswith(f"'{name}':"))
+    block = []
+    while index > 0 and lines[index - 1].strip().startswith('#'):
+        index -= 1
+        block.insert(0, lines[index].strip()[1:].strip())
+    return ' '.join(block)
+
+
 class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     """The rules of P10-160: they need no IfcOpenShell nor numpy, so they run everywhere; a failure is also a CI
     annotation."""
@@ -93,7 +104,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertTrue(reads)
         self.assertNotIn(8, run(text))
         source = (HERE / 'test_ids_unit_followups26.py').read_text(encoding='utf-8')
-        self.assertIn('Python never', source[source.index(NEVER_READS) - 240:source.index(NEVER_READS)])
+        self.assertIn('Python never', comment_block(source, NEVER_READS))  # P10-161: its own block, however wrapped
 
     def test_the_loose_spread_reads_a_starred_tuple_in_a_set_as_a_set(self):
         """From _loose: (*xs, SI) starred in a set gives SI, the order lost from its first position and more elements
