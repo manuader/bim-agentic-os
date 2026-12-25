@@ -1150,12 +1150,13 @@ try {
 # still running when the job uploads), none made while this file ran (in process or through the CLI), and no socket
 # was left. The count was 26 on main long before P9-48 (14 in November, growing with other tests), so it is named here
 # and not removed.
-# P9-54: those FIFOs are out of this file's scope. Their creation times in that run against the core job's log put
-# them in other verify.ps1 steps, all run with TMPDIR=.bim/verification/<stamp>/tmp (Invoke-EvidenceCommand): 2 in
-# baton-coordination (tests/baton/verify.ps1), 2 in puente-modelado (tests/integration/test-puente-modelado.ps1, its
-# bridge processes), 4 in the build-* steps (dotnet build nodes still running), 3 in mcp-contract (tests/mcp,
-# GenerateTypologyToolTests.cs process kills and TwiceReadToolTests.cs packaged server) and 2 in cli-inputs
-# (tests/cli, GenerateTypologyTests.cs and SkillListTests.cs); none in catalogue-session or catalogue-session-cli.
+# P9-54: those FIFOs are out of this file's scope. Their creation times in run 51648112460 against that run's core job
+# log put the 13 processes in other verify.ps1 steps, all run with TMPDIR=.bim/verification/<stamp>/tmp
+# (Invoke-EvidenceCommand). The counts below are from run 51648112460 (P9-56): 2 in baton-coordination
+# (tests/baton/verify.ps1), 2 in puente-modelado (tests/integration/test-puente-modelado.ps1, its bridge processes), 4
+# in the build-* steps (dotnet build nodes still running), 3 in mcp-contract (tests/mcp, GenerateTypologyToolTests.cs
+# process kills and TwiceReadToolTests.cs packaged server) and 2 in cli-inputs (tests/cli, GenerateTypologyTests.cs and
+# SkillListTests.cs); none in catalogue-session or catalogue-session-cli.
 $p948PidLeft = [long]$PID
 $p948PidText = ''
 do {
@@ -1185,25 +1186,40 @@ function Remove-TestOwnSocket([string]$Path, [string]$Id) {
     [IO.File]::Delete($Path)
     return 'removed'
 }
+# P9-56: runs Remove-TestOwnSocket where a plant cleans up after its listener, so what it keeps is not dropped silently.
+# 'removed' and 'kept: no socket is at the path' (nothing of this run's is left: the runtime may unlink the bound file
+# at Dispose) pass; any other kept status (no socket id was read right after the bind, so the socket there is left; or
+# another socket is at the path) is a failed assertion naming the path and the status (planted with bim956k).
+function Assert-TestOwnSocketGone([string]$Path, [string]$Id) {
+    $status = [string](Remove-TestOwnSocket $Path $Id)
+    Assert ($status -ceq 'removed' -or $status -ceq 'kept: no socket is at the path') "P9-56: the socket this run bound at $Path was not removed: '$status'"
+}
 # P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one.
 # The socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed. If .NET unlinks
 # the file it bound when the socket is closed, that is $Side by then, so the moved socket file stays behind either
 # way, with no listener. P9-50 review: an entry already at $Side or $Path is not touched (a named throw), and $Side is
 # deleted only when this call bound it and did not move it.
-function New-TestStaleSocket([string]$Path, [string]$Side) {
+# P9-56: and only when the socket at $Side is still the one it bound (Remove-TestOwnSocket with the device and inode
+# read right after the bind). $Out.SocketId gets that id when $Out is given; the moved file keeps it, so a caller can
+# delete $Path the same way. Left open: if the runtime unlinks the bound path at Dispose, that unlink goes by path, not
+# by inode, and is not checked here.
+function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out) {
     foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
     $bound = $false
     $moved = $false
+    $sideId = ''
     try {
         $socket.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($Side))
         $bound = $true
+        $sideId = Get-TestSocketId $Side
+        if ($Out) { $Out.SocketId = $sideId }
         $socket.Listen(1)
         [IO.File]::Move($Side, $Path)
         $moved = $true
     } finally {
         $socket.Dispose()
-        if ($bound -and !$moved -and (Test-TestSocketEntry $Side)) { [IO.File]::Delete($Side) }
+        if ($bound -and !$moved) { Assert-TestOwnSocketGone $Side $sideId }
     }
     return Test-TestSocketEntry $Path
 }
@@ -1298,7 +1314,7 @@ if (!$IsWindows) {
         $p950LiveKept = $p950DirKept = $p950FileGone = $false
     } finally {
         $p950Listener.Dispose()
-        if ($p950LiveMade) { $null = Remove-TestOwnSocket $p950Live $p950LiveId }
+        if ($p950LiveMade) { Assert-TestOwnSocketGone $p950Live $p950LiveId }
         if ($p950DirMade -and [IO.Directory]::Exists($p950Dir)) { [IO.Directory]::Delete($p950Dir, $false) }
         if ($p950FileMade -and [IO.File]::Exists($p950File)) { [IO.File]::Delete($p950File) }
     }
@@ -1325,21 +1341,23 @@ if (!$IsWindows) {
     # P9-54: the plant is Invoke-TestForeignSidePlant, so a second plant can run it with a foreign target (bim954u).
     # TargetMade is a made flag: set only once New-TestStaleSocket returned (it moved its socket to the target), not
     # read from the target's existence, so a file another process puts at the target is never deleted.
+    # P9-56: and the target is deleted through Assert-TestOwnSocketGone with the socket id New-TestStaleSocket read after
+    # its bind, so a socket another process put at the target after the made flag was set is kept and named.
     function Invoke-TestForeignSidePlant([string]$Foreign, [string]$Target, [scriptblock]$Before) {
-        $plant = @{ Status = 'not planted: a side path was already taken'; Text = ''; TargetMade = $false; TargetThere = $false; TargetText = '' }
+        $plant = @{ Status = 'not planted: a side path was already taken'; Text = ''; TargetMade = $false; TargetThere = $false; TargetText = ''; SocketId = '' }
         $plant.Free = !([IO.File]::Exists($Foreign) -or [IO.Directory]::Exists($Foreign) -or [IO.File]::Exists($Target) -or [IO.Directory]::Exists($Target))
         if ($plant.Free) {
             try {
                 Use-TestSideFile $Foreign 'p950 foreign entry' {
                     if ($Before) { & $Before }
                     try {
-                        $planted = New-TestStaleSocket $Target $Foreign
+                        $planted = New-TestStaleSocket $Target $Foreign $plant
                         $plant.TargetMade = $true
                         $plant.Status = "returned $planted"
                     } catch { $plant.Status = "threw: $($_.Exception.Message)" }
                     $plant.Text = if ([IO.File]::Exists($Foreign)) { [IO.File]::ReadAllText($Foreign) } else { '' }
                 }
-            } finally { if ($plant.TargetMade -and [IO.File]::Exists($Target)) { [IO.File]::Delete($Target) } }
+            } finally { if ($plant.TargetMade) { Assert-TestOwnSocketGone $Target $plant.SocketId } }
             $plant.TargetThere = [IO.File]::Exists($Target) -or [IO.Directory]::Exists($Target)
             $plant.TargetText = if ([IO.File]::Exists($Target) -and !(Test-TestSocketEntry $Target)) { [IO.File]::ReadAllText($Target) } else { '' }
         }
@@ -1361,7 +1379,9 @@ if (!$IsWindows) {
     Assert ($p954Plant.Free -and $p954TargetWritten -and !$p954Plant.TargetMade -and $p954Plant.TargetThere -and $p954Plant.TargetText -ceq 'p954 foreign target' -and $p954Plant.Status -clike 'threw: *an entry is already at*left untouched*') "P9-54: a file that appears at New-TestStaleSocket's target path ($p954Target) while the plant throws on its side path is not deleted (the made flag is set only when the plant returned): side paths free $($p954Plant.Free), written $p954TargetWritten, status '$($p954Plant.Status)', target made $($p954Plant.TargetMade), target there $($p954Plant.TargetThere), target text '$($p954Plant.TargetText)'"
     # P9-54 plant: Remove-TestOwnSocket deletes only the socket this run bound (the same device and inode). A listener's
     # socket file is moved away (its inode stays in use, so it cannot be reused), another socket is bound at the path in
-    # its place (standing in for another process's, made after this run's listener was disposed): it is kept.
+    # its place (standing in for another process's): it is kept. P9-56: both listeners are still open when
+    # Remove-TestOwnSocket runs, so this checks the inode logic before Dispose, not the state after a real Dispose (where
+    # the runtime may unlink the bound path itself).
     $p954Own = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim954i' + $p948PidText)
     $p954Moved = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim954j' + $p948PidText)
     $p954OwnStatus = $p954OtherStatus = 'not planted: a side path was taken'
@@ -1390,7 +1410,32 @@ if (!$IsWindows) {
         if ($p954MovedMade -and $p954OwnId -and (Get-TestSocketId $p954Moved) -ceq $p954OwnId) { [IO.File]::Delete($p954Moved) }
         if ($p954OtherMade -and $p954OtherId -and (Get-TestSocketId $p954Own) -ceq $p954OtherId) { [IO.File]::Delete($p954Own) }
     }
-    Assert ($p954OwnId -and $p954OtherId -and $p954OwnId -cne $p954OtherId -and $p954OwnStatus -clike 'kept*' -and $p954OtherKept -and $p954OtherStatus -ceq 'removed' -and $p954OtherGone) "P9-54: Remove-TestOwnSocket keeps a socket at the path that is not the one this run bound (another inode) and removes its own: ids '$p954OwnId' / '$p954OtherId', status for the old id '$p954OwnStatus', other kept $p954OtherKept, status for its id '$p954OtherStatus', gone $p954OtherGone"
+    Assert ($p954OwnId -and $p954OtherId -and $p954OwnId -cne $p954OtherId -and $p954OwnStatus -ceq "kept: the socket at the path is another one ($p954OtherId, not $p954OwnId)" -and $p954OtherKept -and $p954OtherStatus -ceq 'removed' -and $p954OtherGone) "P9-54: Remove-TestOwnSocket keeps a socket at the path that is not the one this run bound (another inode) and removes its own: ids '$p954OwnId' / '$p954OtherId', status for the old id '$p954OwnStatus', other kept $p954OtherKept, status for its id '$p954OtherStatus', gone $p954OtherGone"
+    # P9-56 plant: Get-TestSocketId fails right after the bind (stood in for by an empty id while this run's listener
+    # still holds its socket). Assert-TestOwnSocketGone must keep the socket and name the kept status by one failed
+    # assertion (taken back out of $failures once checked); the socket is then removed by its real id.
+    $p956Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim956k' + $p948PidText)
+    $p956Id = ''
+    $p956Made = $p956Kept = $false
+    $p956Added = @()
+    $p956Threw = 'no'
+    $p956Socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+    try {
+        if (Test-TestSidePathFree $p956Path) {
+            $p956Socket.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p956Path))
+            $p956Made = $true
+            $p956Id = Get-TestSocketId $p956Path
+            $p956Mark = $failures.Count
+            Assert-TestOwnSocketGone $p956Path ''
+            $p956Added = @($failures | Select-Object -Skip $p956Mark)
+            if ($failures.Count -gt $p956Mark) { $failures.RemoveRange($p956Mark, $failures.Count - $p956Mark) }
+            $p956Kept = $p956Id -and (Get-TestSocketId $p956Path) -ceq $p956Id
+        }
+    } catch { $p956Threw = $_.Exception.Message } finally {
+        $p956Socket.Dispose()
+        if ($p956Made) { Assert-TestOwnSocketGone $p956Path $p956Id }
+    }
+    Assert ($p956Made -and $p956Kept -and $p956Added.Count -eq 1 -and [string]$p956Added[0] -clike "*$p956Path*'kept: no socket id was read after the bind'*") "P9-56: when no socket id was read after the bind, Assert-TestOwnSocketGone keeps the socket at $p956Path and names the kept status by one failed assertion: planted $p956Made, kept $p956Kept, threw '$p956Threw', recorded $($p956Added.Count) '$($p956Added -join ' | ')'"
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
@@ -1454,7 +1499,7 @@ if ($IsLinux) {
     } catch { $p952BusyStatus = "threw: $($_.Exception.Message)" } finally {
         foreach ($p952Client in $p952Clients) { $p952Client.Dispose() }
         $p952Listener.Dispose()
-        if ($p952BusyMade) { $null = Remove-TestOwnSocket $p952Busy $p952BusyId }
+        if ($p952BusyMade) { Assert-TestOwnSocketGone $p952Busy $p952BusyId }
     }
     Assert ($p952BusyFull -and $p952BusyKept -and $p952BusyStatus -clike "kept: the socket at $p952Busy could not be probed: *") "P9-52: a socket whose listen queue is full (the probe would block) is kept with the 'could not be probed' status, not removed: queue full $p952BusyFull, status '$p952BusyStatus', kept $p952BusyKept"
 }
