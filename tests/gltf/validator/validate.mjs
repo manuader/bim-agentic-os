@@ -255,6 +255,12 @@ else if (!SelfTest) {
   //               two regex quotes /'/: taken as one line, so its unguarded copy does not parse and that proof fails.
   //   regex-slashes  documented-accepted: a regex literal /[//(]/ on the guard line: its // is read as a comment and cuts
   //               the line (the ( is not counted), so the guard is taken as one line and its unguarded proof passes.
+  //   regex-slashes-cut  documented-accepted: a guard really over several lines whose first line holds /[//]/ before a
+  //               real (() => {: the // cuts those brackets off, so it is taken as one line, its unguarded copy does not
+  //               parse and that proof fails (pinned like regex-quote-multi).
+  //   unguarded-throws  the broken-plant check's control: a top-level throw once the guard line is gone, so its
+  //               unguarded copy parses but exits 1 with an Error, not a SyntaxError; the broken check must refuse it on
+  //               that alone.
   //   strict-limit  the notice limit failing at the 9th notice (message still naming 9): only the 9-notice child can
   //               catch it, so the copy must report that failure alone (below).
   //   lenient-limit  the notice limit failing only at the 11th notice (message still naming 9): only the 10-notice child
@@ -262,12 +268,13 @@ else if (!SelfTest) {
   //   annotate-reformatted  the annotate limit test rewritten with the same meaning (`1 + MaxNotices`): it runs the
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
-  // regex-bracket, regex-quote-multi, regex-slashes, string-bracket and string-bracket-escaped copies run only the unguarded proof (they need it); the
-  // annotate-reformatted copy runs only the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit
-  // and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A run marked as a
-  // copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as a copy of this very
-  // file (no copy proof applies to it) and requires that notice.
-  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'string-bracket', 'string-bracket-escaped'];
+  // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, string-bracket and
+  // string-bracket-escaped copies run only the unguarded proof (they need it); the annotate-reformatted copy runs only
+  // the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit and lenient-limit copies and a copy
+  // marked with its own path (any other role) run no copy proof. A run marked as a copy says in its notice which copy
+  // proofs it skipped. The plain run also starts itself marked as a copy of this very file (no copy proof applies to it)
+  // and requires that notice.
+  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut', 'unguarded-throws', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
@@ -423,6 +430,20 @@ else if (!SelfTest) {
     { role: 'regex-slashes', several: false, what: 'a regex literal /[//(]/ on the skipOrFail guard line (documented: its // cuts the line)',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 void /[//(]/;\n') },
+    // Documented-accepted, not supported: a guard really written over several lines whose first line holds a regex
+    // literal /[//]/ before the opening (() => {. Its // is read as a comment and cuts off those real brackets, so the
+    // first line looks complete: no several-lines did-not-apply, and its unguarded copy (only the first line removed)
+    // does not parse, so that proof fails (exit 1 through the self-exit line, no guard line, no SKIP). Current result,
+    // pinned.
+    { role: 'regex-slashes-cut', broken: true, what: 'a guard over several lines whose first line cuts off (() => { after a regex /[//]/ (documented: its // cuts the line)',
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), '$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\n$2})();\n') },
+    // The broken check's own control: a one-line guard (its unguarded proof runs) and a top-level line that throws once
+    // its own source has lost the guard, so its unguarded copy parses but exits 1 with no self-exit line and an Error,
+    // not a SyntaxError, on stderr. The broken check must refuse it for that stderr alone.
+    { role: 'unguarded-throws', otherExit: 'planted runtime exit', what: 'a top-level throw once the skipOrFail guard line is gone (an exit-1 cause other than a SyntaxError)',
+      find: 'the SelfTest constant line', where: 'at the top level of the harness',
+      edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) throw new Error('planted runtime exit: the skipOrFail guard line is gone');\n") },
     // One line, brackets closed in code, but an unmatched ( inside the template text and an unmatched { inside a string.
     { role: 'string-bracket', several: false, what: 'a one-line guard whose message holds an unmatched ( and { in quotes',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
@@ -434,19 +455,41 @@ else if (!SelfTest) {
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ console\\.log\\(\`[^\`\\n]*\`)(\\)[^\\n]* \\})\\n`), "$1 + \" :(\" + ' it\\'s ('$2 // (\n") },
   ];
+  // A broken plant's copy reports its own unguarded proof failing: the failure line names the grandchild's exit 1 with
+  // no self-exit line and ends with the grandchild's stderr (escaped, first 400 characters), which must hold SyntaxError
+  // (the unguarded copy does not parse), not another exit-1 cause (planted as unguarded-throws).
+  const UnguardedNotEnded = '::error title=gltf-validator-skip-guard::a failed skip-guard self-test does not end the run by itself: scratch copy with the skipOrFail guard line removed: exit 1, no self-exit line';
+  const unguardedLine = (out) => out.split('\n').find((l) => l.startsWith(UnguardedNotEnded)) ?? '';
+  const unguardedNotEnded = (out) => unguardedLine(out) !== '';
+  const unguardedStderr = (out) => { const l = unguardedLine(out); const at = l.lastIndexOf('; stderr '); return at < 0 ? '' : l.slice(at); };
+  const NoSyntaxError = 'no SyntaxError in the reported stderr of its unguarded copy';
   for (const g of guardPlants) {
     if (!ok || copyOf) break;
     const edited = g.edit(text);
-    if (edited === text) { ok = false; fail('gltf-validator-skip-guard', `${g.find} was not found at the top of skipOrFail, so the ${g.role} scratch copy did not apply and was not run`); continue; }
+    if (edited === text) { ok = false; fail('gltf-validator-skip-guard', `${g.find} was not found ${g.where ?? 'at the top of skipOrFail'}, so the ${g.role} scratch copy did not apply and was not run`); continue; }
     const r = runCopy(g.role, edited);
     const out = String(r.stdout);
     const several = out.includes('is written over several lines, so the unguarded scratch copy did not apply and was not run');
-    if (g.broken) {
-      const notEnded = out.includes('::error title=gltf-validator-skip-guard::a failed skip-guard self-test does not end the run by itself: scratch copy with the skipOrFail guard line removed: exit 1, no self-exit line');
-      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${notEnded ? 'its unguarded copy does not parse (proof failed)' : 'no unparseable-unguarded-copy failure'}`;
+    if (g.broken || g.otherExit) {
+      const brokenProblems = [];
+      if (r.status !== 1 || !selfExited(r) || guarded(r) || skipped(r)) brokenProblems.push('not ended through the self-exit line');
+      if (several) brokenProblems.push('reported as written over several lines');
+      if (!unguardedNotEnded(out)) brokenProblems.push('no unguarded-copy failure ending exit 1 without the self-exit line');
+      const shownStderr = unguardedStderr(out);
+      if (!shownStderr.includes('SyntaxError')) brokenProblems.push(NoSyntaxError);
+      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${unguardedNotEnded(out) ? 'its unguarded copy exits 1 without the self-exit line (proof failed)' : 'no unguarded-copy failure'}, ${shownStderr.includes('SyntaxError') ? 'SyntaxError in its reported stderr' : 'no SyntaxError in its reported stderr'}`;
       lines.push(line);
-      if (r.status !== 1 || !selfExited(r) || several || !notEnded || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a guard over several lines whose first line hides its brackets between regex quotes (${g.role}) no longer gives its pinned result (taken as one line, unguarded copy does not parse): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
-      else pass('skip guard: ' + line);
+      if (g.broken) {
+        if (brokenProblems.length) { ok = false; fail('gltf-validator-skip-guard', `a guard plant pinned as taken for one line with an unguarded copy that does not parse (${g.role}) no longer gives that result (${brokenProblems.join('; ')}): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+        else pass('skip guard: ' + line);
+      } else {
+        // The broken check must refuse this copy for its stderr alone: its unguarded copy parses and exits 1 by a
+        // planted throw, so only the SyntaxError criterion tells it from an unguarded copy that does not parse.
+        const planted = shownStderr.includes(g.otherExit);
+        const refusedForStderrAlone = brokenProblems.length === 1 && brokenProblems[0] === NoSyntaxError;
+        if (!refusedForStderrAlone || !planted) { ok = false; fail('gltf-validator-skip-guard', `the broken-plant check does not refuse an unguarded copy that exits 1 for another cause (${g.role}) on its stderr alone (its problems: ${brokenProblems.join('; ') || 'none, accepted'}${planted ? '' : `; reported stderr without ${g.otherExit}`}): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+        else pass('skip guard: ' + line);
+      }
     } else if (g.several) {
       const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'several-lines did-not-apply reported' : 'no several-lines did-not-apply'}`;
       lines.push(line);
@@ -470,8 +513,8 @@ else if (!SelfTest) {
     // it, planted as regex-quote and, with a later quote hiding real brackets on a guard over several lines, as
     // regex-quote-multi; a bracket inside a regex literal with no quote in it is counted as code, planted as
     // regex-bracket; a // inside a regex literal is read as a comment, cutting the rest of the line, planted as
-    // regex-slashes), block comments (a
-    // bracket inside one still counts; planted as block-comment) and a template nested in a template's ${...} (its
+    // regex-slashes and, cutting off real brackets on a guard over several lines, as regex-slashes-cut), block comments
+    // (a bracket inside one still counts; planted as block-comment) and a template nested in a template's ${...} (its
     // backtick ends the outer template early; planted as nested-template). Both braces and parentheses must balance
     // (planted as open-brace).
     const guard = text.match(/\nfunction skipOrFail\(reason\) \{\n[ \t]*(if \(failures\)[^\n]*)\n/);
