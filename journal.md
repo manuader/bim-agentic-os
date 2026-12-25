@@ -3817,3 +3817,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay461
 - 2026-12-25T10:52:44Z lock taken (session_014pxpsQiAUQ8QyVqS9hrUwm relay461; was FREE, relay460 released 2026-12-25T10:49:23Z).
+- 2026-12-25T10:53:30Z picked P8-48 (phase 8, spline join follow-ups 15; oldest phase 8 row), P9-56 (phase 9, railing follow-ups 15; older phase 9 row) and P10-160 (phase 10, IDS unit follow-ups 27). P8-48 and P10-160 share tests/ifc and docs/ifc.md in different sections. OWNER.md has no answer to the relay412 question. Heartbeat loop started before spawning workers.
