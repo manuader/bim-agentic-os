@@ -1329,13 +1329,14 @@ static class CatalogueSlabEdgeChecks
     // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
     // declaration. P9-53: nor a typed property pattern's : (x is Point { A: List<int> z.Twice(...) is a call) or a
     // nested one's (x is { A: { B: ...). P9-57: nor one whose dotted type name ends in a keyword (x is Outer.set { A:
-    // List<int> z.Twice(...) is a call). Like Method(), these rules assume CodeOnly text: a comment before the name is
-    // not skipped. Rejection names the rule that rejects a call.
+    // List<int> z.Twice(...) is a call). P9-59: nor one whose type name is escaped (x is @get {) or a bare keyword
+    // after is, and, or, not or case (case not set {). Like Method(), these rules assume CodeOnly text: a comment
+    // before the name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
-    // as a base list (IA, IB {), and one whose bare type name is a BlockWords word (x is get {) as an accessor's block:
-    // a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends the label scan,
-    // refusing what follows.
+    // as a base list (IA, IB {), and one named by a BlockWords word after ( or a pattern's : (x is (get {, { A: get {)
+    // as Run(delegate {: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
+    // that scan, refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1537,7 +1538,10 @@ static class CatalogueSlabEdgeChecks
     // false }, a switch expression's arms, never a statement's switch (k) {) counts as a pattern's too. P9-55 review:
     // an = before that ( is an operator's (operator ==(C a, C b) {), never a pattern's, so that { opens a block.
     // P9-57: a BlockWords keyword after a dot or :: is a dotted type name's last part (x is Outer.set {), never a
-    // block's keyword (no accessor or statement word follows a dot), so the type name decides as above.
+    // block's keyword (no accessor or statement word follows a dot), so the type name decides as above. P9-59: so is
+    // an escaped word (x is @get {, Outer.@set {: Verbatim); and a bare one directly after is, and, or, not or case
+    // is a type name (x is get {, case not set {), as no block's keyword follows a pattern's lead; after a ( or a
+    // pattern's : it still opens a block (Run(delegate {), so x is (get { and { A: get { stay known limits.
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
@@ -1553,7 +1557,11 @@ static class CatalogueSlabEdgeChecks
         }
         if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
         if (PatternLead(code, prior)) return true;
-        if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior)) && !Qualified(code, prior)) return false;
+        if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior)) && !Verbatim(code, prior) && !Qualified(code, prior))
+        {
+            var before = TypeNameStart(code, prior);
+            return before >= 0 && Word(code[before]) && PatternLead(code, before);
+        }
         var lead = TypeNameStart(code, prior);
         return lead >= 0 && (code[lead] == '(' || PatternLead(code, lead));
     }
@@ -1565,11 +1573,20 @@ static class CatalogueSlabEdgeChecks
     static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers).Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally", "get", "set", "init", "add", "remove" }), StringComparer.Ordinal);
 
     // P9-57: the name ending at at follows a dot or :: (Outer.set, global::init), so it is a dotted name's last part.
+    // P9-59: this holds for unescaped words; an escaped one (@set, Outer.@set) is an identifier wherever it stands,
+    // never a keyword (Verbatim), so PatternBrace asks Verbatim first and the @ stops this walk.
     static bool Qualified(string code, int at)
     {
         while (at >= 0 && Word(code[at])) at--;
         at = Back(code, at);
         return at >= 0 && (code[at] == '.' || (code[at] == ':' && at > 0 && code[at - 1] == ':'));
+    }
+
+    // P9-59: the name ending at at is escaped (@get, Outer.@set): a verbatim identifier, never a keyword.
+    static bool Verbatim(string code, int at)
+    {
+        while (at >= 0 && Word(code[at])) at--;
+        return at >= 0 && code[at] == '@';
     }
 
     // P9-53: is, and, or, not or case ends at at, or a property pattern's lone : (PatternColon) stands there.
@@ -1595,7 +1612,7 @@ static class CatalogueSlabEdgeChecks
     }
 
     // P9-53: where what stands before the type name ending at at ends (its dots, :: and type arguments walked); -1 when
-    // no name ends at at or nothing stands before it.
+    // no name ends at at or nothing stands before it. P9-59: an escaped part's @ (Outer.@set) is stepped over.
     static int TypeNameStart(string code, int at)
     {
         while (true)
@@ -1608,6 +1625,7 @@ static class CatalogueSlabEdgeChecks
             }
             if (at < 0 || !Word(code[at])) return -1;
             while (at >= 0 && Word(code[at])) at--;
+            if (at >= 0 && code[at] == '@') at--;
             at = Back(code, at);
             if (at >= 1 && code[at] == ':' && code[at - 1] == ':') at = Back(code, at - 2);
             else if (at >= 0 && code[at] == '.') at = Back(code, at - 1);
