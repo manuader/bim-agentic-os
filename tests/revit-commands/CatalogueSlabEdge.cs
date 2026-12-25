@@ -866,6 +866,37 @@ static class CatalogueSlabEdgeChecks
             var why = Rejection(planted, planted.LastIndexOf(signature, StringComparison.Ordinal), signature.Length);
             Check(why is null, "planted: Rejection takes the declaration '" + declared + "' after '" + lead.Trim().Replace("\n", " ") + "' (P9-53 review)", "rejected by " + (why ?? "nothing"));
         }
+        // P9-55: a positional pattern's (...) before a property pattern's { (case Point(1, 2) { A: 1 }:, case (1, 2) { A: 1
+        // }:) and a switch expression's arms in a when clause are stepped over like a pattern, so a declaration after
+        // either label stays a declaration; a statement's (...) before a block's { (if, catch ... when, delegate (int a))
+        // still opens a block. Red: main read each new label's } as a block's and refused the declaration.
+        foreach (var lead in new[] { "switch (k)\n        {\n            case Point(1, 2) { A: 1 }:\n                ", "switch (k)\n        {\n            case (1, 2) { A: 1 }:\n                ",
+            "switch (k)\n        {\n            case Point(1, 2) { A: 1 } p when p.B:\n                ", "switch (k)\n        {\n            case int n when n switch { 1 => true, _ => false }:\n                ",
+            "Run(delegate (int a)\n        {\n            done:\n            ", "if (x is (1, 2))\n        {\n            done:\n            ", "try { } catch (E e) when (e is X)\n        {\n            done:\n            " })
+        foreach (var declared in new[] { "List<int> Twice(int x)", "int[] Twice(int x)", "(int A, int B) Twice(int x)" })
+        {
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + lead + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)") == "Twice(int x) {\n        return x * 2;\n    }",
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead.Trim().Replace("\n", " ") + "' (P9-55)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-55: so a positional pattern's property pattern is no label either: the type rule rejects the call in it.
+        foreach (var statement in new[] { "y = x is Point(1, 2) { A: List<int> z.Twice(int x) => 1 };", "y = x is (1, 2) { A: List<int> z.Twice(int x) => 1 };" })
+        {
+            var planted = "    static void Caller() { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-55)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
+        // P9-55: known limit, pinned as it stands: a typed pattern whose type name is a BlockWords keyword or ends in one
+        // (a type named get, Outer.set) reads as a block, so its : reads as a label and Method() takes the call.
+        foreach (var statement in new[] { "y = x is get { A: List<int> z.Twice(int x) => 1 };", "y = x is Outer.set { A: List<int> z.Twice(int x) => 1 };" })
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
+            Check(why is null && Method(planted, "Twice(int x)").StartsWith("Twice(int x) => 1 };", StringComparison.Ordinal),
+                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-55)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+        }
         // P9-53: known limit, pinned as it stands: a conditional's : in a case label's when clause ends the label scan,
         // so a declaration after case { A: 1 } when (c ? a : b): is refused.
         var whenConditional = "    static void Caller(int k)\n    {\n        switch (k)\n        {\n            case { A: 1 } when (c ? a : b):\n                List<int> Twice(int x) {\n        return x * 2;\n    }\n";
@@ -899,8 +930,19 @@ static class CatalogueSlabEdgeChecks
         var limitsAt = declarationDoc.IndexOf("Known limits:", StringComparison.Ordinal);
         var limitsText = limitsAt < 0 ? "" : declarationDoc[limitsAt..];
         Check(limitsAt > 0 && limitsText.Length <= 600 && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase) && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
-            && limitsText.Contains("case c ? a : b:", StringComparison.Ordinal) && limitsText.Contains("return:", StringComparison.Ordinal) && limitsText.Contains("(1, Point {", StringComparison.Ordinal),
-            "the IsDeclaration comment ends with a short Known limits block of its own, naming the conditional label, the statement-word label and the typed pattern after a comma (P9-53)", limitsText.Length + " chars: " + limitsText);
+            && limitsText.Contains("case c ? a : b:", StringComparison.Ordinal) && limitsText.Contains("return:", StringComparison.Ordinal) && limitsText.Contains("(1, Point {", StringComparison.Ordinal)
+            && limitsText.Contains("x is get {", StringComparison.Ordinal) && limitsText.Contains("x is Outer.set {", StringComparison.Ordinal),
+            "the IsDeclaration comment ends with a short Known limits block of its own, naming the conditional label, the statement-word label, the typed pattern after a comma (P9-53) and the keyword-named typed pattern (P9-55)",
+            limitsText.Length + " chars: " + limitsText);
+        // P9-55: BlockWords' comment says its is, and, or, not and case never act (PatternLead runs first), and
+        // PatternOpen's says a block holding no ; is still walked whole, its cost bounded by that block.
+        var blockWordsDoc = CommentAbove(self, "//", "static readonly HashSet<string> BlockWords =");
+        Check(blockWordsDoc.Contains("never act", StringComparison.Ordinal) && blockWordsDoc.Contains("PatternLead runs first", StringComparison.Ordinal),
+            "the BlockWords comment says its NotTypes entries that PatternLead takes never act, as PatternLead runs first (P9-55)", blockWordsDoc);
+        var patternOpenDoc = CommentAbove(self, "//", "static int PatternOpen(");
+        Check(patternOpenDoc.Contains("a block holding no ; is still walked whole", StringComparison.Ordinal) && patternOpenDoc.Contains("bounded by that block", StringComparison.Ordinal)
+            && !patternOpenDoc.Contains("never whole", StringComparison.Ordinal),
+            "the PatternOpen comment says a block holding no ; is still walked whole, its cost bounded by that block (P9-55)", patternOpenDoc);
         // P9-51: Boundary reads a label in one pass over its characters, building no label string per :. P9-53: only
         // Split and string.Join are refused (the P9-49 label read split and joined the text); a range slice is harmless.
         var boundaryCode = Method(CodeOnly(self), "Boundary(string code, int at)");
