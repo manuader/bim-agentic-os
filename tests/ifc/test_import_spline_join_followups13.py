@@ -10,8 +10,9 @@ message matched, the 1785 count's scope stated.
 - Runtime: the slow test of followups11 was said to take about 3 to 21 minutes on CI; the 21 were measured in the red
   run of P8-36 (51376379401) on the recursive solver it replaced. Its docstring, skip reason and docs/ifc.md now say so
   and give the CI times of the iterative solver: the whole IFC test step of the Linux ifc job, this test with it, took
-  10 min 28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270). The ifc job sets no timeout of its
-  own. The slow test's own time, read from those job logs, is given since P8-45 (test_import_spline_join_followups14.py).
+  10 min 28 s to 15 min 35 s on main in the runs that test_import_spline_join_followups11.py lists (P8-50). The ifc
+  job sets no timeout of its own. The slow test's own time, read from those job logs, is given since P8-45
+  (test_import_spline_join_followups14.py).
 - 15 minutes: the claim that 200 blind moves on each refused outline with no proper crossing take about 15 minutes is
   worded as what it is, the P8-34 review's measurement on about 1500 such outlines, not re-measured on the 1785.
 - Budget: `untangled` of followups11 reported any ValueError of `untangles` as a spent budget; only the message
