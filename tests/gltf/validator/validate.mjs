@@ -171,6 +171,8 @@ if (!SelfTest) annotate('notice', SyntheticProof, syntheticLines.join('\n'));
 // MaxNotices, so the limit itself is pinned to 9: MaxNotices = 8 or 12 fails one of the two children.
 // The self-exit sentence: one constant, read by the self-exit log line and by the selfExited check.
 const SelfExit = 'the skip-guard self-test failed, so the run stops before any skip';
+// The field the unguarded proof's failure ends with: the stderr line its error starts on, read by the broken-plant check.
+const ErrorLineAt = '; error line ';
 // The notice limit the self-test children plant at and over: literals, so a changed MaxNotices is caught.
 const PinnedLimit = 9;
 const PinnedOver = 10;
@@ -474,13 +476,18 @@ else if (!SelfTest) {
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ console\\.log\\(\`[^\`\\n]*\`)(\\)[^\\n]* \\})\\n`), "$1 + \" :(\" + ' it\\'s ('$2 // (\n") },
   ];
   // A broken plant's copy reports its own unguarded proof failing: the failure line names the grandchild's exit 1 with
-  // no self-exit line and ends with the grandchild's stderr (escaped, first 400 characters), which must hold SyntaxError
-  // (the unguarded copy does not parse), not another exit-1 cause (planted as unguarded-throws).
+  // no self-exit line, then the grandchild's last stdout line, its stderr (escaped, first 400 characters) and last the
+  // stderr line its error starts on, which must start with SyntaxError: (the unguarded copy does not parse), not name
+  // another exit-1 cause (planted as unguarded-throws). Only that error line is read: not the stdout (planted as
+  // stdout-syntax-error), not the source line quoted in the stderr, and not the 400-character cut, which a long
+  // offending source line fills before SyntaxError (planted as long-source-line).
   const UnguardedNotEnded = '::error title=gltf-validator-skip-guard::a failed skip-guard self-test does not end the run by itself: scratch copy with the skipOrFail guard line removed: exit 1, no self-exit line';
   const unguardedLine = (out) => out.split('\n').find((l) => l.startsWith(UnguardedNotEnded)) ?? '';
   const unguardedNotEnded = (out) => unguardedLine(out) !== '';
   const unguardedStderr = (out) => { const l = unguardedLine(out); const at = l.lastIndexOf('; stderr '); return at < 0 ? '' : l.slice(at); };
+  const unguardedErrorLine = (out) => { const l = unguardedLine(out); const at = l.lastIndexOf(ErrorLineAt); return at < 0 ? '' : l.slice(at + ErrorLineAt.length); };
   const NoSyntaxError = 'no SyntaxError in the reported stderr of its unguarded copy';
+  const LongLineShort = 'its SyntaxError fits in the 400-character stderr cut (the long-line plant is too short)';
   for (const g of guardPlants) {
     if (!ok || copyOf) break;
     const edited = g.edit(text);
@@ -494,8 +501,12 @@ else if (!SelfTest) {
       if (several) brokenProblems.push('reported as written over several lines');
       if (!unguardedNotEnded(out)) brokenProblems.push('no unguarded-copy failure ending exit 1 without the self-exit line');
       const shownStderr = unguardedStderr(out);
-      if (!shownStderr.includes('SyntaxError')) brokenProblems.push(NoSyntaxError);
-      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${unguardedNotEnded(out) ? 'its unguarded copy exits 1 without the self-exit line (proof failed)' : 'no unguarded-copy failure'}, ${shownStderr.includes('SyntaxError') ? 'SyntaxError in its reported stderr' : 'no SyntaxError in its reported stderr'}`;
+      const syntaxError = unguardedErrorLine(out).startsWith('SyntaxError:');
+      if (!syntaxError) brokenProblems.push(NoSyntaxError);
+      // The long-line plant must really push SyntaxError past the cut, or it would not tell the two readings apart.
+      const cut = shownStderr.slice(0, Math.max(0, shownStderr.lastIndexOf(ErrorLineAt)));
+      if (g.longLine && cut.includes('SyntaxError')) brokenProblems.push(LongLineShort);
+      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${unguardedNotEnded(out) ? 'its unguarded copy exits 1 without the self-exit line (proof failed)' : 'no unguarded-copy failure'}, ${syntaxError ? 'SyntaxError in its reported stderr' : 'no SyntaxError in its reported stderr'}${g.longLine ? `, ${cut.includes('SyntaxError') ? 'SyntaxError within the 400-character cut' : 'SyntaxError past the 400-character cut'}` : ''}`;
       lines.push(line);
       if (g.broken) {
         if (brokenProblems.length) { ok = false; fail('gltf-validator-skip-guard', `a guard plant pinned as taken for one line with an unguarded copy that does not parse (${g.role}) no longer gives that result (${brokenProblems.join('; ')}): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
@@ -559,7 +570,10 @@ else if (!SelfTest) {
       const selfTestFailed = String(r.stdout).includes('::error title=gltf-validator-skip-guard::');
       const line = `scratch copy with the skipOrFail guard line removed: ${shownCopy(r)}, ${selfTestFailed ? 'self-test failure reported' : 'no self-test failure'}`;
       lines.push(line);
-      if (r.status !== 1 || !selfTestFailed || !selfExited(r) || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
+      // Its failure also names the stderr line the error starts on (`SyntaxError: ...` when the copy does not parse), whole
+      // and last, so the broken-plant check does not depend on the 400-character stderr cut (planted as long-source-line).
+      const errorLine = String(r.stderr).split('\n').find((l) => /^[A-Za-z]*Error\b/.test(l)) ?? '(none)';
+      if (r.status !== 1 || !selfTestFailed || !selfExited(r) || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}${ErrorLineAt}${errorLine}`); }
       else pass('skip guard: ' + line);
     }
   }
