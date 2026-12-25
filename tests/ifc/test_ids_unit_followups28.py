@@ -71,7 +71,8 @@ BLOCKS = {
 
 def ragged_lines(lines):
     """The comment lines of `lines` past 120 columns, or under 100 columns but at the end of a paragraph: a line ending
-    in '.' whose next line is a blank comment line or no comment at all, or the last line (P10-162)."""
+    in '.' whose next line is a blank comment line or no comment at all, or the last line (P10-162). Both parts are
+    needed, so a short line without '.' is ragged even before a blank comment line, a blank line or code (P10-163)."""
     ragged = []
     for index, line in enumerate(lines):
         if not line.strip().startswith('#') or line.strip() == '#':
