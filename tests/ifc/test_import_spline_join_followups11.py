@@ -8,9 +8,10 @@
   200 blind moves seeded by the seed of the fuzz leave crossing (37 of seeds 331 to 333, 31 of 7001 to 7004); every
   outline with a proper crossing a crossing for `untangles`; and 1785 refused with no proper crossing (P8-41). It took
   about 21 minutes in the red CI run of P8-36 (51376379401), on the recursive solver that run replaced, and about 3 in
-  its green run; on the iterative solver the whole IFC test step of the Linux ifc job, this test with it, took 10 min
-  28 s to 15 min 35 s on main (runs 51438183389, 51469601900, 51548061270) against 9 min 18 s before this test
-  (51304958314); the ifc job sets no timeout of its own (P8-43). So it runs on the Linux ifc job of CI (GITHUB_ACTIONS
+  its green run; its own time on the iterative solver was 2 min 40 s to 3 min 59 s (about 3 to 4 minutes) in runs
+  51438183389, 51469601900 and 51548061270, read from the job log (the timestamps of its `unittest -v` line and the
+  one before it, P8-45), within a whole IFC test step of the Linux ifc job of 10 min 28 s to 15 min 35 s on main (runs
+  51438183389, 51469601900, 51548061270); the ifc job sets no timeout of its own (P8-43). So it runs on the Linux ifc job of CI (GITHUB_ACTIONS
   and RUNNER_OS Linux) and elsewhere only with BIM_IFC_SLOW=1. Two claims stay recorded measurements of the P8-34
   review: that the 164 were all refused before P8-33 too (the code before P8-33 is not kept in the tests) and that
   every outline of the 12000 a blind move clears is clear for `untangles` (the P8-34 review measured about 15 minutes
@@ -78,7 +79,8 @@ class SplineJoinFollowUps11(unittest.TestCase):
                 raise
             self.fail(f'untangles spent its budget of {budget} decisions on {where}: {error}')
 
-    @unittest.skipUnless(SLOW, ('slow (minutes on CI: 21 on the recursive solver in the red run of P8-36, the whole IFC test step 10 to 16 now): '
+    @unittest.skipUnless(SLOW, ('slow (about 3 to 4 minutes of its own on CI on the iterative solver, '
+                                '21 on the recursive solver in the red run of P8-36): '
                                 'runs on the Linux ifc job of CI, elsewhere with BIM_IFC_SLOW=1'))
     def test_the_12000_outlines_of_the_p8_33_fuzz(self):
         got, wrong = {}, []
@@ -112,8 +114,9 @@ class SplineJoinFollowUps11(unittest.TestCase):
 
     def test_untangles_survives_a_long_fold(self):
         comb = folded_comb(30, 6)
-        with self.assertRaises(ValueError):  # it needs more decisions than the recursion limit
+        with self.assertRaises(ValueError) as caught:  # it needs more decisions than the recursion limit
             untangles(comb, budget=sys.getrecursionlimit())
+        self.assertEqual(crossing_oracle.BUDGET_SPENT, str(caught.exception))  # no other ValueError (P8-45)
         self.assertTrue(untangles(comb))
         self.assertFalse(untangles(comb[:-1] + [(0.5, 2)]))  # closed across the teeth instead
 

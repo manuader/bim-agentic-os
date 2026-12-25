@@ -45,6 +45,22 @@ def section():
     return ' '.join(text[start:text.index('## Schema validation of exported IFC')].split())
 
 
+def mutant(kept, changed, name):
+    """The names of `crossing_oracle.py` built from its source with `kept` (found once) replaced by `changed`."""
+    source = Path(crossing_oracle.__file__).read_text(encoding='utf-8')
+    assert source.count(kept) == 1, f'{name}: the solver no longer reads as this test expects'
+    built = {'__name__': name}
+    exec(compile(source.replace(kept, changed), name, 'exec'), built)  # noqa: S102
+    return built
+
+
+def spends_budget(case, solve, *args):
+    """`solve(*args)` raises the ValueError of a spent budget, its message `crossing_oracle.BUDGET_SPENT` (P8-45)."""
+    with case.assertRaises(ValueError) as caught:
+        solve(*args)
+    case.assertEqual(crossing_oracle.BUDGET_SPENT, str(caught.exception))
+
+
 def slow_test():
     tree = ast.parse((HERE / 'test_import_spline_join_followups11.py').read_text(encoding='utf-8'))
     return next(node for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == 'test_the_12000_outlines_of_the_p8_33_fuzz')
@@ -56,23 +72,17 @@ class SplineJoinFollowUps12(unittest.TestCase):
     def test_the_long_fold_takes_exactly_1800_decisions(self):
         comb = folded_comb(30, 6)
         self.assertTrue(untangles(comb, budget=1800))
-        with self.assertRaises(ValueError):
-            untangles(comb, budget=1799)
+        spends_budget(self, untangles, comb, 1799)
 
     def test_a_fixed_cnf_takes_exactly_7_decisions(self):
         self.assertTrue(crossing_oracle._satisfiable([list(c) for c in CNF], 5, 7))
-        with self.assertRaises(ValueError):
-            crossing_oracle._satisfiable([list(c) for c in CNF], 5, 6)
+        spends_budget(self, crossing_oracle._satisfiable, [list(c) for c in CNF], 5, 6)
         self.assertFalse(crossing_oracle._satisfiable([list(c) for c in CNF] + [[1], [2, 3]], 5, 7))
 
     def test_the_pin_refuses_a_solver_that_retries_a_second_value(self):
-        source = Path(crossing_oracle.__file__).read_text(encoding='utf-8')
-        self.assertEqual(1, source.count(KEPT), 'the second value of a decision is no longer kept as this test expects')
-        retrying = {'__name__': 'crossing_oracle_retrying'}
-        exec(compile(source.replace(KEPT, RETRIED), 'crossing_oracle_retrying', 'exec'), retrying)  # noqa: S102
+        retrying = mutant(KEPT, RETRIED, 'crossing_oracle_retrying')
         self.assertTrue(retrying['_satisfiable']([list(c) for c in CNF], 5, 8))  # the same answer, one decision more
-        with self.assertRaises(ValueError):
-            retrying['_satisfiable']([list(c) for c in CNF], 5, 7)
+        spends_budget(self, retrying['_satisfiable'], [list(c) for c in CNF], 5, 7)
 
     def test_a_spent_budget_fails_the_slow_test_as_an_assertion(self):
         case = followups11.SplineJoinFollowUps11('test_untangles_survives_a_long_fold')
@@ -93,9 +103,8 @@ class SplineJoinFollowUps12(unittest.TestCase):
             self.assertNotIn('about 1500 crossing', text)
 
     def test_the_slow_test_states_its_runtime_on_ci(self):
-        # P8-43 words where the 21 minutes were measured and the current CI times (test_import_spline_join_followups13.py)
-        decorator = next(node for node in slow_test().decorator_list if isinstance(node, ast.Call))
-        self.assertIn('minutes on CI', decorator.args[1].value)
+        # The skip reason is checked by test_import_spline_join_followups13.py (where the 21 minutes were measured) and
+        # test_import_spline_join_followups14.py (the slow test's own time on CI, read from the job log).
         for text in (' '.join(followups11.__doc__.split()), section()):
             self.assertIn('about 21 minutes in the red CI run of P8-36', text)
             self.assertNotIn('takes about 3 minutes', text)
