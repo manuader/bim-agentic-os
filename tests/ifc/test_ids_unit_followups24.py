@@ -75,7 +75,8 @@ NOT_FOLLOWED = {
     'rebound_zip': (body(f'zip = lambda *seqs: [(0, {SI})]', 'for h, f in zip((), ()):', f'    {GET}(f)'), False),
     'rebound_sorted_by_def': (body('def sorted(seq):', f'    return [{SI}]', 'for f in sorted(()):', f'    {GET}(f)'),
                               False),
-    'rebound_reversed_by_import': (body('from x import y as reversed', 'for f in reversed(()):', f'    {GET}(f)'), False),
+    'rebound_reversed_by_import': (body('from x import y as reversed', 'for f in reversed(()):', f'    {GET}(f)'),
+                                   False),
     'rebound_enumerate_by_for': (body(f'for enumerate in (0,):', '    pass', 'for i, f in enumerate(()):',
                                       f'    {GET}(f)'), False),
 }

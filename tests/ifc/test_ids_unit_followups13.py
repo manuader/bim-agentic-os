@@ -119,7 +119,8 @@ def reads_si_factor_source(text):
     # constant under unary minus as a dict key (-1 and -1.0 are one key, but are not folded, so both pairs stay), and a
     # property read between two name keys, or a key's own __hash__ or __eq__, that rebinds the name (P10-154), and list,
     # sorted, reversed, zip or enumerate rebound (list = ..., def sorted, an import as zip, a for over enumerate), whose
-    # call is still read as the builtin (P10-157). Each needs data flow, not a walk of one module.
+    # call is still read as the builtin (P10-157), and a starred dict in a written tuple, list or set ({*{SI: 0}}
+    # spreads its keys; P10-158). Each needs data flow, not a walk of one module.
     # Bindings are read in the order of the text, the whole module as one scope (P10-149). A chain g = f carries an
     # alias. A rebinding in a branch, loop, try, match case, conditional expression, the right of and/or or a
     # comprehension may not run, so it keeps the alias, even when every branch rebinds; one that always runs ends it
@@ -148,7 +149,13 @@ def reads_si_factor_source(text):
     # gives the text back (f'{"_si_factor":10}'). Since P10-157 the options of each position are de-duplicated by node
     # identity, so nested sorted or reversed calls hold at most the elements written (7 deep over 9 names took minutes),
     # and a set display, which Python iterates in hash order, not in written order, may put any of its elements at any
-    # position (zip((0,), {OTHER, SI}) may give SI), also through list() or sorted() of it.
+    # position (zip((0,), {OTHER, SI}) may give SI), also through list() or sorted() of it. Since P10-158 options are
+    # de-duplicated by structure: two tuples are one option when their parts are one node each or both a constant, so
+    # the tuples enumerate, zip and a dict's items() build anew stay as few as the names written (sorted(enumerate(...))
+    # 5 deep took 25 s), and a starred set in a written tuple, list or set is spread with no written order: from it on
+    # each position may take any element from it on, as the set may also be shorter than written. And a tuple or starred
+    # target assigned a set, or a written tuple or list that spreads one (x, f = {OTHER, SI}, *_, f = {OTHER, SI}), lets
+    # each leaf take any element, and binds none when the set can never hold enough (x, f, g = {OTHER, SI} raises).
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -212,7 +219,8 @@ class _AliasReader(ast.NodeVisitor):
     def _assign(self, targets, value):
         """Binds each target to `value` (None: a value that is no alias), every value read before any target is bound."""
         leaves = [leaf for target in targets for leaf in _leaves(target, value)]
-        aliases = [self._alias(part) for _, part in leaves]
+        aliases = [any(self._alias(option) for option in part) if isinstance(part, list) else self._alias(part)
+                   for _, part in leaves]  # a list: options any of which may be there (P10-158)
         for (target, _), alias in zip(leaves, aliases):
             self.visit(target)
             if alias:
@@ -266,12 +274,21 @@ class _AliasReader(ast.NodeVisitor):
         since seq may be shorter than its column; and enumerate(seq, start), as enumerate(seq) (an index is never an
         alias). Since P10-157 a set, which Python iterates in hash order, lets each position take any of its elements,
         and the options of each position are de-duplicated by node identity, so nested sorted(seq) or reversed(seq)
-        calls hold no more options than seq has elements."""
+        calls hold no more options than seq has elements. Since P10-158 they are de-duplicated by structure (see
+        _distinct), so the tuples enumerate, zip and items() build anew are as few as the shapes the written names can
+        make, and a starred set in a written tuple, list or set lets each position from it on take any element from it
+        on, the positions before it keeping theirs (see _loose)."""
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
-            spread = _spread(iterable.elts)
-            if spread is None or not isinstance(iterable, ast.Set):
-                return None if spread is None else [[element] for element in spread]
-            return [spread for _ in spread]  # P10-157: a set is not iterated in its written order
+            loose = _loose(iterable.elts)
+            if loose is None:
+                return None
+            spread, unordered = loose  # unordered: the first position a starred set spreads to (P10-158)
+            if isinstance(iterable, ast.Set):
+                unordered = 0  # P10-157: a set is not iterated in its written order
+            if unordered is None:
+                return [[element] for element in spread]
+            rest = spread[unordered:]  # a set may be shorter than written, so what follows it may come sooner
+            return [[element] for element in spread[:unordered]] + [rest for _ in rest]
         if isinstance(iterable, ast.Dict):
             return _dict_column(iterable, 'keys')
         if not isinstance(iterable, ast.Call):
@@ -404,14 +421,34 @@ def _rows(options):
 
 
 def _distinct(elements):
-    """`elements` without repeats of one node, in their order: a node read twice binds what it binds once (P10-157)."""
-    return list({id(element): element for element in elements}.values())
+    """`elements` without repeats of one shape (see _shape), in their order: a node read twice binds what it binds once
+    (P10-157), and so do two tuples whose parts are one node each or both a constant, as the tuples enumerate, zip and
+    a dict's items() build anew for each option (P10-158: (0, a) and (1, a) bind a to the same leaf, and an index, as
+    any constant, is never an alias)."""
+    return list({_shape(element): element for element in elements}.values())
+
+
+def _shape(node):
+    """What binding `node` to a target depends on: a tuple by the shapes of its parts, any constant as one, any other
+    node as itself (P10-158)."""
+    if isinstance(node, ast.Tuple):
+        return ('tuple',) + tuple(_shape(element) for element in node.elts)
+    return ('constant',) if isinstance(node, ast.Constant) else id(node)
 
 
 def _leaves(target, value):
     """The names, attributes and subscripts `target` binds, each with its part of `value` (None when no part is known): a
     tuple or list target takes a written tuple or list slot by slot, a starred one the rest as a list, which is no alias; of
-    a written value of another length it binds none (P10-152)."""
+    a written value of another length it binds none (P10-152). Since P10-158 a part may be a list of options, any of
+    which may be there: a tuple or list target assigned a set, or a written tuple or list that spreads one (x, f = {a,
+    SI}, *_, f = {a, SI}, f, g = *{a}, SI), lets each leaf take any element of it, as Python unpacks a set in hash
+    order, and binds none when the set can never hold enough elements (x, f, g = {a, SI} raises)."""
+    if isinstance(value, list):
+        grouped = {}  # each leaf, by node, with every part any option gives it
+        for option in value:
+            for leaf, part in _leaves(target, option):
+                grouped.setdefault(id(leaf), (leaf, []))[1].extend(part if isinstance(part, list) else [part])
+        return list(grouped.values())
     if isinstance(target, ast.Starred):
         return _leaves(target.value, None)
     if not isinstance(target, (ast.Tuple, ast.List)):
@@ -419,6 +456,12 @@ def _leaves(target, value):
     elements = target.elts
     stars = [index for index, element in enumerate(elements) if isinstance(element, ast.Starred)]
     parts = _spread(value.elts) if isinstance(value, (ast.Tuple, ast.List)) else None
+    loose = _loose(value.elts) if parts is None and isinstance(value, (ast.Tuple, ast.List, ast.Set)) else None
+    if loose is not None:  # a set, or a starred set in a written tuple or list: any element may come at any leaf
+        if len(elements) - len(stars) > len(loose[0]) or len(stars) > 1:
+            return []  # Python raises: a set holds at most its written elements
+        return [leaf for element in elements
+                for leaf in _leaves(element, None if isinstance(element, ast.Starred) else loose[0])]
     if parts is not None and len(parts) != len(elements) and not (len(stars) == 1 and len(parts) >= len(elements) - 1):
         return []  # Python raises ValueError before binding any of them, so none is bound (P10-152)
     if parts is not None and not stars and len(parts) == len(elements):
@@ -447,6 +490,27 @@ def _spread(elements):
         else:
             return None
     return spread
+
+
+def _loose(elements):
+    """The written elements of a tuple, list or set, each starred written tuple, list or set spread in place, and the
+    first position a starred set spreads to (None when none does), or None when a starred element is anything else, as
+    a starred dict (P10-158: (*{a, b}, c) gives [a, b, c] and 0, though the set may give b first and hold one
+    element)."""
+    spread, unordered = [], None
+    for element in elements:
+        if not isinstance(element, ast.Starred):
+            spread.append(element)
+            continue
+        if not isinstance(element.value, (ast.Tuple, ast.List, ast.Set)):
+            return None
+        inner = _loose(element.value.elts)
+        if inner is None:
+            return None
+        if unordered is None and (isinstance(element.value, ast.Set) or inner[1] is not None):
+            unordered = len(spread) + (0 if isinstance(element.value, ast.Set) else inner[1])
+        spread.extend(inner[0])
+    return spread, unordered
 
 
 def _dict_column(written, method):
