@@ -84,16 +84,19 @@ class SplineJoinFollowUps14(unittest.TestCase):
                 followups12.SplineJoinFollowUps12('test_a_fixed_cnf_takes_exactly_7_decisions'),
                 followups13.SplineJoinFollowUps13('test_an_unsatisfiable_cnf_that_backtracks_is_refused_in_exactly_5_decisions')]
         for case in pins:
-            self.assertEqual([], outcome(case).failures + outcome(case).errors, case.id())  # green on the real solver
+            result = outcome(case)  # green on the real solver
+            self.assertEqual([], result.failures + result.errors, case.id())
             with mock.patch.object(crossing_oracle, '_satisfiable', disguised(crossing_oracle._satisfiable)):
                 self.assert_fails(case, OTHER)
 
     def test_the_mutant_runs_refuse_an_unrelated_value_error(self):
         for module, kind, name in (
                 (followups12, 'SplineJoinFollowUps12', 'test_the_pin_refuses_a_solver_that_retries_a_second_value'),
-                (followups13, 'SplineJoinFollowUps13', 'test_the_pin_refuses_a_solver_that_drops_the_second_value_on_a_backtrack')):
+                (followups13, 'SplineJoinFollowUps13',
+                 'test_the_pin_refuses_a_solver_that_drops_the_second_value_on_a_backtrack')):
             case = getattr(module, kind)(name)  # by name, not the first match of dir() (P8-48)
-            self.assertEqual([], outcome(case).failures + outcome(case).errors, case.id())
+            result = outcome(case)
+            self.assertEqual([], result.failures + result.errors, case.id())
             real = followups12.mutant
 
             def mutant(*args, real=real):

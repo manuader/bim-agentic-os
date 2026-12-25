@@ -3,15 +3,16 @@ docstring line wrapped, the test classes of followups14 found by name.
 
 - Mutant: `mutant` of test_import_spline_join_followups12.py checked that the text it replaces occurs once in
   `crossing_oracle.py` with a bare assert, which python -O drops, so a mutant whose replaced text is missing ran as the
-  real solver and its pin passed. It now raises AssertionError itself, so a TestCase records a failure. Planted here: the
-  pin of followups12, its replaced text missing, fails also with followups12 compiled as python -O compiles it.
+  real solver and its pin passed. It now raises AssertionError itself, so a TestCase records a failure. Planted here:
+  the pin of followups12, its replaced text missing, fails also with followups12 compiled as python -O compiles it.
 - Run ids: the docstring of test_import_spline_join_followups11.py and its paragraph of docs/ifc.md gave runs
   51438183389, 51469601900 and 51548061270 twice, once for the slow test's own time and once for the IFC test step; the
   step's times now say "in the same runs".
 - Wrap: line 14 of that docstring ran to 143 columns; its lines are now at most 120.
 - Classes: followups14 took the test class of followups12 and followups13 as the first name of the module starting
   with `SplineJoinFollowUps`, so a class of that prefix imported there would have been taken instead; it now names
-  them. Planted here: with `SplineJoinFollowUps11` set on followups13, its mutant run test still passes.
+  them. Planted here: with `SplineJoinFollowUps11` set on followups12 and followups13 (P8-50), its mutant run test
+  still passes.
 
 Pure Python but for the modules test_import_spline_join_followups11.py imports; the geometry kernel is not used.
 """
@@ -74,7 +75,8 @@ class SplineJoinFollowUps15(unittest.TestCase):
                 case, patch = optimized['SplineJoinFollowUps12'](PIN), mock.patch.dict(optimized, KEPT=MISSING)
             else:
                 case, patch = module.SplineJoinFollowUps12(PIN), mock.patch.object(module, 'KEPT', MISSING)
-            self.assertEqual([], outcome(case).failures + outcome(case).errors, name)  # green with the real text
+            result = outcome(case)  # green with the real text
+            self.assertEqual([], result.failures + result.errors, name)
             with patch:
                 result = outcome(case)
             self.assertEqual([], [text for _, text in result.errors], name)
@@ -100,9 +102,13 @@ class SplineJoinFollowUps15(unittest.TestCase):
 
     def test_followups14_finds_the_test_classes_by_name(self):
         case = followups14.SplineJoinFollowUps14('test_the_mutant_runs_refuse_an_unrelated_value_error')
-        self.assertEqual([], outcome(case).failures + outcome(case).errors)
-        # a class of the prefix imported into followups13, first in dir(), is not taken for its test class
-        with mock.patch.object(followups13, 'SplineJoinFollowUps11', followups11.SplineJoinFollowUps11, create=True):
+        result = outcome(case)
+        self.assertEqual([], result.failures + result.errors)
+        # a class of the prefix imported into followups12 and followups13, first in dir(), is not taken for their test
+        # classes (followups12 too since P8-50)
+        decoy = followups11.SplineJoinFollowUps11
+        with mock.patch.object(followups12, 'SplineJoinFollowUps11', decoy, create=True), \
+                mock.patch.object(followups13, 'SplineJoinFollowUps11', decoy, create=True):
             result = outcome(case)
         self.assertEqual([], result.failures + result.errors)
         text = (HERE / 'test_import_spline_join_followups14.py').read_text(encoding='utf-8')
