@@ -476,6 +476,7 @@ else if (!SelfTest) {
       if (several) brokenProblems.push('reported as written over several lines');
       if (!unguardedNotEnded(out)) brokenProblems.push('no unguarded-copy failure ending exit 1 without the self-exit line');
       const shownStderr = unguardedStderr(out);
+      if (!shownStderr.includes('SyntaxError')) brokenProblems.push(NoSyntaxError);
       const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${unguardedNotEnded(out) ? 'its unguarded copy exits 1 without the self-exit line (proof failed)' : 'no unguarded-copy failure'}, ${shownStderr.includes('SyntaxError') ? 'SyntaxError in its reported stderr' : 'no SyntaxError in its reported stderr'}`;
       lines.push(line);
       if (g.broken) {
