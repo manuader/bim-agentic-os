@@ -153,7 +153,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_python_may_put_any_element_of_a_set_at_any_target(self):
         """Python's own reading: a set unpacks in hash order, so the first written element may land last, a starred
-        set may put its second written element first, and a set of equal elements is shorter than written."""
+        set may put its second written element first, and a set of equal elements is shorter than written. The
+        literals rely on CPython's small-int hashing (hash(n) == n, so 8 takes slot 0 and 1 slot 1 of a new set's 8
+        slots)."""
         x, f = {1, 8}
         self.assertEqual((8, 1), (x, f))
         *_, f = {1, 8}

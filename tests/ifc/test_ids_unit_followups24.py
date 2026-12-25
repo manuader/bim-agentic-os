@@ -137,7 +137,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                                                          for options in column])
 
     def test_python_may_give_the_second_written_element_of_a_set_first(self):
-        """Python's own reading: a set iterates in hash order, not in written order."""
+        """Python's own reading: a set iterates in hash order, not in written order. The literals rely on CPython's
+        small-int hashing (hash(n) == n, so 8 takes slot 0 and 1 slot 1 of a new set's 8 slots)."""
         self.assertEqual(8, next(iter({1, 8})))
         self.assertEqual([(0, 8)], list(zip((0,), {1, 8})))
 

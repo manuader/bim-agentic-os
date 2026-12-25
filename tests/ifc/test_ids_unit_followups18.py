@@ -152,7 +152,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         lines = inspect.getsource(reader).splitlines()
         comment = ' '.join(line.strip()[2:] for line in lines if line.strip().startswith('# '))
         for words in ('getattr with a name that is not a plain string', 'a container', 'a nested function',
-                      'a tuple or list assignment from anything but a written tuple or list',
+                      'a tuple or list assignment from anything but a written tuple, list or set',
                       'a for over anything but a written tuple, list or set', 'a with target other than contextlib.nullcontext',
                       'with body', 'second pass', 'P10-151'):
             with self.subTest(words=words):

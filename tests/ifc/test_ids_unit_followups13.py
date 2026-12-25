@@ -32,6 +32,7 @@ FACTOR = followups4.FACTOR
 FAHRENHEIT = followups8.FAHRENHEIT
 RANKINE = followups8.RANKINE
 ZIP_ROWS = 256  # the most combinations a zip of written sequences is expanded to at one position (P10-155)
+UNKNOWN = ast.Constant(None)  # an element that is not read, as a starred name in a set gives: never an alias (P10-159)
 OFFSET_IF = "if unit.is_a('IfcConversionBasedUnitWithOffset') and not _zero_offset(unit):"
 # The comment over the offset branch of _si_factor, in short sentences (P10-146).
 OFFSET_COMMENT = ("The refusal names this unit. "
@@ -107,8 +108,10 @@ def reads_si_factor_source(text):
         return False
     # Out of scope, as no test writes them: getattr with a name that is not a plain string or an f-string of constants
     # (an f-string with a placeholder), an alias handed through a function, a container (rest[0] after *rest, = ...) or
-    # another module, a tuple or list assignment from anything but a written tuple or list (a starred value that is not
-    # a written tuple or list), a for over anything but a written tuple, list or set, a written dict (its keys, values
+    # another module, a tuple or list assignment from anything but a written tuple, list or set (a starred value in a
+    # written tuple or list that is not a written tuple, list or set; P10-159), a tuple bound to a name and unpacked
+    # later (for t in zip(...): h, f = t; P10-159), the elements a starred name, call or dict in a set spreads (read as
+    # never an alias; P10-159), a for over anything but a written tuple, list or set, a written dict (its keys, values
     # or items) or enumerate or zip of those (a for over any other call, as dict(zip(...))), a with target other than
     # contextlib.nullcontext(...), also imported as another name, a capture inside a sequence, mapping or class pattern,
     # an attrgetter bound to a name before it is called, a dict read other than by subscript (vars(ids).get(...)), a
@@ -156,6 +159,10 @@ def reads_si_factor_source(text):
     # each position may take any element from it on, as the set may also be shorter than written. And a tuple or starred
     # target assigned a set, or a written tuple or list that spreads one (x, f = {OTHER, SI}, *_, f = {OTHER, SI}), lets
     # each leaf take any element, and binds none when the set can never hold enough (x, f, g = {OTHER, SI} raises).
+    # Since P10-159 the leaves before the first starred set take their exact element, as a for does (f, g = (SI,
+    # *{OTHER}) gives g no alias), and Python raises when fewer leaves than those are written. And a starred name, call
+    # or dict in a set (f, g = {*xs, SI}) spreads elements that are never an alias, so the set may also be longer than
+    # written: each leaf may take any element written in it, and a zip over it pairs every position of the others.
     imports = [alias for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) for alias in node.names if alias.asname]
     names = {alias.asname for alias in imports if alias.name == '_si_factor'}
     renamed = {alias.asname: alias.name for alias in imports if alias.name in ('nullcontext', 'attrgetter')}
@@ -277,18 +284,22 @@ class _AliasReader(ast.NodeVisitor):
         calls hold no more options than seq has elements. Since P10-158 they are de-duplicated by structure (see
         _distinct), so the tuples enumerate, zip and items() build anew are as few as the shapes the written names can
         make, and a starred set in a written tuple, list or set lets each position from it on take any element from it
-        on, the positions before it keeping theirs (see _loose)."""
+        on, the positions before it keeping theirs (see _loose). Since P10-159 a set that holds a starred name, call or
+        dict ({*xs, SI}) may be longer than written: its column is an _Open one, whose later positions may hold any
+        element written in the set or one that is never an alias; zip pads such a column to the others (to the
+        longest when all are open), and enumerate, list, sorted and reversed of one stay open."""
         if isinstance(iterable, (ast.Tuple, ast.List, ast.Set)):
-            loose = _loose(iterable.elts)
+            loose = _loose(iterable.elts, isinstance(iterable, ast.Set))
             if loose is None:
                 return None
-            spread, unordered = loose  # unordered: the first position a starred set spreads to (P10-158)
+            spread, unordered, unbounded = loose  # unordered: the first position a starred set spreads to (P10-158)
             if isinstance(iterable, ast.Set):
                 unordered = 0  # P10-157: a set is not iterated in its written order
             if unordered is None:
                 return [[element] for element in spread]
             rest = spread[unordered:]  # a set may be shorter than written, so what follows it may come sooner
-            return [[element] for element in spread[:unordered]] + [rest for _ in rest]
+            column = [[element] for element in spread[:unordered]] + [rest for _ in rest]
+            return _open(column, rest + [UNKNOWN]) if unbounded else column  # P10-159: it may be longer, too
         if isinstance(iterable, ast.Dict):
             return _dict_column(iterable, 'keys')
         if not isinstance(iterable, ast.Call):
@@ -303,12 +314,20 @@ class _AliasReader(ast.NodeVisitor):
             return None  # **kw, a keyword given twice or one the call does not take (P10-156)
         if function.id == 'enumerate' and (len(arguments) == 1 or (len(arguments) == 2 and not keywords)):
             inner = self._column(arguments[0])
-            return None if inner is None else [[ast.Tuple(elts=[ast.Constant(index), element], ctx=ast.Load())
-                                                for element in options] for index, options in enumerate(inner)]
+            if inner is None:
+                return None
+            column = [[ast.Tuple(elts=[ast.Constant(index), element], ctx=ast.Load()) for element in options]
+                      for index, options in enumerate(inner)]
+            if not isinstance(inner, _Open):
+                return column
+            return _open(column, [ast.Tuple(elts=[UNKNOWN, element], ctx=ast.Load()) for element in inner.beyond])
         if function.id in ('list', 'sorted', 'reversed') and len(arguments) == 1:  # P10-156
             inner = self._column(arguments[0])
             if inner is None or function.id == 'list':
                 return inner
+            if isinstance(inner, _Open):  # P10-159: any element, written or not, may come at any position
+                every = _distinct([element for options in inner for element in options] + inner.beyond)
+                return _open([every for _ in inner], every)
             if function.id == 'sorted':
                 every = _distinct(element for options in inner for element in options)
                 return [every for _ in inner]
@@ -318,7 +337,12 @@ class _AliasReader(ast.NodeVisitor):
             columns = [self._column(argument) for argument in arguments]
             if any(column is None for column in columns):
                 return None
-            return [_rows(options) for options in zip(*columns)]
+            closed = [len(column) for column in columns if not isinstance(column, _Open)]
+            length = min(closed) if closed else max(len(column) for column in columns)
+            padded = [column + [column.beyond] * (length - len(column)) if isinstance(column, _Open) else column
+                      for column in columns]  # P10-159: a column that may be longer pairs every later position
+            rows = [_rows(options) for options in zip(*padded)]
+            return rows if closed else _open(rows, _rows([column.beyond for column in columns]))
         return None
 
     def visit_If(self, node):
@@ -442,7 +466,12 @@ def _leaves(target, value):
     a written value of another length it binds none (P10-152). Since P10-158 a part may be a list of options, any of
     which may be there: a tuple or list target assigned a set, or a written tuple or list that spreads one (x, f = {a,
     SI}, *_, f = {a, SI}, f, g = *{a}, SI), lets each leaf take any element of it, as Python unpacks a set in hash
-    order, and binds none when the set can never hold enough elements (x, f, g = {a, SI} raises)."""
+    order, and binds none when the set can never hold enough elements (x, f, g = {a, SI} raises). Since P10-159 the
+    leaves before the first starred set take their exact element, as _column gives a for (f, g = (SI, *{a}) gives f SI
+    only), those from it on any element from it on, a leaf after a starred target any element from the target's place
+    or the first starred set on, whichever comes first, and none is bound when fewer leaves are written than the exact
+    elements (f, = (SI, a, *{b}) raises). And a starred name, call or dict in a set (f, g = {*xs, SI}) adds elements
+    that are never an alias, as many as it holds, so no length makes Python raise."""
     if isinstance(value, list):
         grouped = {}  # each leaf, by node, with every part any option gives it
         for option in value:
@@ -456,12 +485,26 @@ def _leaves(target, value):
     elements = target.elts
     stars = [index for index, element in enumerate(elements) if isinstance(element, ast.Starred)]
     parts = _spread(value.elts) if isinstance(value, (ast.Tuple, ast.List)) else None
-    loose = _loose(value.elts) if parts is None and isinstance(value, (ast.Tuple, ast.List, ast.Set)) else None
-    if loose is not None:  # a set, or a starred set in a written tuple or list: any element may come at any leaf
-        if len(elements) - len(stars) > len(loose[0]) or len(stars) > 1:
-            return []  # Python raises: a set holds at most its written elements
-        return [leaf for element in elements
-                for leaf in _leaves(element, None if isinstance(element, ast.Starred) else loose[0])]
+    loose = None
+    if parts is None and isinstance(value, (ast.Tuple, ast.List, ast.Set)):
+        loose = _loose(value.elts, isinstance(value, ast.Set))
+    if loose is not None:  # a set, or a starred set in a written tuple or list: from it on, any element at any leaf
+        spread, unordered, unbounded = loose
+        unordered = 0 if isinstance(value, ast.Set) else unordered
+        if len(stars) > 1 or (not unbounded and len(elements) - len(stars) > len(spread)) or (
+                not stars and len(elements) < unordered):
+            return []  # Python raises: a set holds at most its written elements, and those before it are exact
+        unknown = [UNKNOWN] if unbounded else []  # P10-159: elements a starred name in a set gives, never an alias
+        leaves = []
+        for index, element in enumerate(elements):
+            if isinstance(element, ast.Starred):
+                part = None
+            elif stars and index > stars[0]:  # counted from the end: the value may be as short as the targets
+                part = spread[min(stars[0], unordered):] + unknown
+            else:
+                part = spread[index] if index < unordered else spread[unordered:] + unknown
+            leaves.extend(_leaves(element, part))
+        return leaves
     if parts is not None and len(parts) != len(elements) and not (len(stars) == 1 and len(parts) >= len(elements) - 1):
         return []  # Python raises ValueError before binding any of them, so none is bound (P10-152)
     if parts is not None and not stars and len(parts) == len(elements):
@@ -492,25 +535,44 @@ def _spread(elements):
     return spread
 
 
-def _loose(elements):
-    """The written elements of a tuple, list or set, each starred written tuple, list or set spread in place, and the
-    first position a starred set spreads to (None when none does), or None when a starred element is anything else, as
-    a starred dict (P10-158: (*{a, b}, c) gives [a, b, c] and 0, though the set may give b first and hold one
-    element)."""
-    spread, unordered = [], None
+def _loose(elements, in_set=False):
+    """The written elements of a tuple, list or set (`in_set`), each starred written tuple, list or set spread in
+    place, the first position a starred set spreads to (None when none does), and whether the sequence may hold more
+    elements than written, or None when a starred element is anything else, as a starred dict (P10-158: (*{a, b}, c)
+    gives [a, b, c], 0 and False, though the set may give b first and hold one element). Since P10-159 a starred name,
+    call, dict or any other value directly in a set ({*xs, SI}) spreads elements that are not read: each is never an
+    alias, they may be any number, and from there on the order is lost, as from a starred set."""
+    spread, unordered, unbounded = [], None, False
     for element in elements:
         if not isinstance(element, ast.Starred):
             spread.append(element)
             continue
         if not isinstance(element.value, (ast.Tuple, ast.List, ast.Set)):
-            return None
-        inner = _loose(element.value.elts)
+            if not in_set:
+                return None
+            unordered = len(spread) if unordered is None else unordered
+            unbounded = True
+            continue
+        inner = _loose(element.value.elts, isinstance(element.value, ast.Set))
         if inner is None:
             return None
         if unordered is None and (isinstance(element.value, ast.Set) or inner[1] is not None):
             unordered = len(spread) + (0 if isinstance(element.value, ast.Set) else inner[1])
         spread.extend(inner[0])
-    return spread, unordered
+        unbounded = unbounded or inner[2]
+    return spread, unordered, unbounded
+
+
+class _Open(list):
+    """A column (see _AliasReader._column) whose sequence may be longer than the list: each position past it may
+    hold any option of `beyond` (P10-159)."""
+
+
+def _open(column, beyond):
+    """`column` as an _Open column whose later positions may hold any option of `beyond`."""
+    column = _Open(column)
+    column.beyond = _distinct(beyond)
+    return column
 
 
 def _dict_column(written, method):
