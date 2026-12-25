@@ -267,6 +267,10 @@ else if (!SelfTest) {
   //               reported stderr may be read, so it is refused on the missing SyntaxError alone.
   //   long-source-line  regex-slashes-cut whose offending source line is 500 characters longer, so SyntaxError lies past
   //               the 400-character stderr cut: the broken check reads the line SyntaxError: starts and still finds it.
+  //   typeerror-source-line  regex-slashes-cut whose offending source line starts with the label `TypeError: ;`: the
+  //               broken check takes the first ^\w*Error: line after Node's caret line, not that quoted source line.
+  //   field-markers  unguarded-throws whose unguarded copy prints `; stderr ` and `; error line ` on stdout and in its
+  //               Error message: each grandchild field is one JSON string, so that text stays inside its own field.
   //   strict-limit  the notice limit failing at the 9th notice (message still naming 9): only the 9-notice child can
   //               catch it, so the copy must report that failure alone (below).
   //   lenient-limit  the notice limit failing only at the 11th notice (message still naming 9): only the 10-notice child
@@ -275,12 +279,13 @@ else if (!SelfTest) {
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
-  // long-source-line, string-bracket and string-bracket-escaped copies run only the unguarded proof (they need it); the
+  // long-source-line, typeerror-source-line, field-markers, string-bracket and string-bracket-escaped copies run only
+  // the unguarded proof (they need it); the
   // annotate-reformatted copy runs only the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit
   // and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A run marked as a
   // copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as a copy of this very
   // file (no copy proof applies to it) and requires that notice.
-  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut', 'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'string-bracket', 'string-bracket-escaped'];
+  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut', 'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'typeerror-source-line', 'field-markers', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
@@ -464,6 +469,20 @@ else if (!SelfTest) {
     { role: 'long-source-line', broken: true, longLine: true, what: 'regex-slashes-cut with a 500-character comment on its offending source line',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), `$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\n$2})(); // ${'x'.repeat(500)}\n`) },
+    // regex-slashes-cut whose stray `})();` line, unindented, starts with the label `TypeError: ;` (the copy still parses):
+    // the grandchild's stderr quotes that source line before the caret and SyntaxError, so a check taking the first line
+    // that starts like an error name reads `TypeError: ; })();`. The broken check must still find the SyntaxError.
+    { role: 'typeerror-source-line', broken: true, what: 'regex-slashes-cut whose offending source line starts with the label TypeError: ;',
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), '$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\nTypeError: ; })();\n') },
+    // unguarded-throws whose unguarded copy prints `; stderr ` and `; error line ` (each before a SyntaxError text) on
+    // stdout and in its Error message, so those markers sit in its last line, stderr and error line fields: a check that
+    // splits the failure at the last (or first) marker reads a SyntaxError that is not the error line. It must be refused
+    // for the missing SyntaxError alone. The texts are joined at run time, so the quoted source line does not spell them.
+    { role: 'field-markers', otherExit: 'planted runtime exit', stdoutText: 'stdout; stderr SyntaxError: planted on stdout; error line SyntaxError: planted on stdout',
+      what: 'a top-level throw once the skipOrFail guard line is gone, with the field markers on stdout and in its message',
+      find: 'the SelfTest constant line', where: 'at the top level of the harness',
+      edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) { console.log('stdout; stderr Syntax' + 'Error: planted on stdout; error line Syntax' + 'Error: planted on stdout'); throw new Error('planted runtime exit; stderr Syntax' + 'Error: planted in the message; error line Syntax' + 'Error: planted in the message'); }\n") },
     // One line, brackets closed in code, but an unmatched ( inside the template text and an unmatched { inside a string.
     { role: 'string-bracket', several: false, what: 'a one-line guard whose message holds an unmatched ( and { in quotes',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
