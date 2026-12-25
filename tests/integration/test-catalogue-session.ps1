@@ -1185,6 +1185,10 @@ function Remove-TestOwnSocket([string]$Path, [string]$Id) {
     [IO.File]::Delete($Path)
     return 'removed'
 }
+# P9-56: runs Remove-TestOwnSocket where a plant cleans up after its listener, so what it keeps is not dropped silently.
+function Assert-TestOwnSocketGone([string]$Path, [string]$Id) {
+    $null = Remove-TestOwnSocket $Path $Id
+}
 # P9-50: leaves a real Unix socket at $Path with no listener, as a run killed before it closed its pipe leaves one.
 # The socket is bound and listening at $Side, its file is moved to $Path, then the socket is closed. If .NET unlinks
 # the file it bound when the socket is closed, that is $Side by then, so the moved socket file stays behind either
@@ -1391,6 +1395,31 @@ if (!$IsWindows) {
         if ($p954OtherMade -and $p954OtherId -and (Get-TestSocketId $p954Own) -ceq $p954OtherId) { [IO.File]::Delete($p954Own) }
     }
     Assert ($p954OwnId -and $p954OtherId -and $p954OwnId -cne $p954OtherId -and $p954OwnStatus -clike 'kept*' -and $p954OtherKept -and $p954OtherStatus -ceq 'removed' -and $p954OtherGone) "P9-54: Remove-TestOwnSocket keeps a socket at the path that is not the one this run bound (another inode) and removes its own: ids '$p954OwnId' / '$p954OtherId', status for the old id '$p954OwnStatus', other kept $p954OtherKept, status for its id '$p954OtherStatus', gone $p954OtherGone"
+    # P9-56 plant: Get-TestSocketId fails right after the bind (stood in for by an empty id while this run's listener
+    # still holds its socket). Assert-TestOwnSocketGone must keep the socket and name the kept status by one failed
+    # assertion (taken back out of $failures once checked); the socket is then removed by its real id.
+    $p956Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim956k' + $p948PidText)
+    $p956Id = ''
+    $p956Made = $p956Kept = $false
+    $p956Added = @()
+    $p956Threw = 'no'
+    $p956Socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
+    try {
+        if (Test-TestSidePathFree $p956Path) {
+            $p956Socket.Bind([Net.Sockets.UnixDomainSocketEndPoint]::new($p956Path))
+            $p956Made = $true
+            $p956Id = Get-TestSocketId $p956Path
+            $p956Mark = $failures.Count
+            Assert-TestOwnSocketGone $p956Path ''
+            $p956Added = @($failures | Select-Object -Skip $p956Mark)
+            if ($failures.Count -gt $p956Mark) { $failures.RemoveRange($p956Mark, $failures.Count - $p956Mark) }
+            $p956Kept = $p956Id -and (Get-TestSocketId $p956Path) -ceq $p956Id
+        }
+    } catch { $p956Threw = $_.Exception.Message } finally {
+        $p956Socket.Dispose()
+        if ($p956Made) { Assert-TestOwnSocketGone $p956Path $p956Id }
+    }
+    Assert ($p956Made -and $p956Kept -and $p956Added.Count -eq 1 -and [string]$p956Added[0] -clike "*$p956Path*'kept: no socket id was read after the bind'*") "P9-56: when no socket id was read after the bind, Assert-TestOwnSocketGone keeps the socket at $p956Path and names the kept status by one failed assertion: planted $p956Made, kept $p956Kept, threw '$p956Threw', recorded $($p956Added.Count) '$($p956Added -join ' | ')'"
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
