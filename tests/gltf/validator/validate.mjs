@@ -171,8 +171,10 @@ if (!SelfTest) annotate('notice', SyntheticProof, syntheticLines.join('\n'));
 // MaxNotices, so the limit itself is pinned to 9: MaxNotices = 8 or 12 fails one of the two children.
 // The self-exit sentence: one constant, read by the self-exit log line and by the selfExited check.
 const SelfExit = 'the skip-guard self-test failed, so the run stops before any skip';
-// The field the unguarded proof's failure ends with: the stderr line its error starts on, read by the broken-plant check.
+// The grandchild fields the unguarded proof's failure ends with, in this order, each one JSON string: its last stdout
+// line, its stderr (first 400 characters) and the stderr line its error starts on, read by the broken-plant check.
 const ErrorLineAt = '; error line ';
+const GrandchildFields = ['; last line ', '; stderr ', ErrorLineAt];
 // The notice limit the self-test children plant at and over: literals, so a changed MaxNotices is caught.
 const PinnedLimit = 9;
 const PinnedOver = 10;
@@ -267,6 +269,10 @@ else if (!SelfTest) {
   //               reported stderr may be read, so it is refused on the missing SyntaxError alone.
   //   long-source-line  regex-slashes-cut whose offending source line is 500 characters longer, so SyntaxError lies past
   //               the 400-character stderr cut: the broken check reads the line SyntaxError: starts and still finds it.
+  //   typeerror-source-line  regex-slashes-cut whose offending source line starts with the label `TypeError: ;`: the
+  //               broken check takes the first ^\w*Error: line after Node's caret line, not that quoted source line.
+  //   field-markers  unguarded-throws whose unguarded copy prints `; stderr ` and `; error line ` on stdout and in its
+  //               Error message: each grandchild field is one JSON string, so that text stays inside its own field.
   //   strict-limit  the notice limit failing at the 9th notice (message still naming 9): only the 9-notice child can
   //               catch it, so the copy must report that failure alone (below).
   //   lenient-limit  the notice limit failing only at the 11th notice (message still naming 9): only the 10-notice child
@@ -275,12 +281,12 @@ else if (!SelfTest) {
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
-  // long-source-line, string-bracket and string-bracket-escaped copies run only the unguarded proof (they need it); the
-  // annotate-reformatted copy runs only the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit
-  // and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A run marked as a
-  // copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as a copy of this very
-  // file (no copy proof applies to it) and requires that notice.
-  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut', 'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'string-bracket', 'string-bracket-escaped'];
+  // long-source-line, typeerror-source-line, field-markers, string-bracket and string-bracket-escaped copies run only
+  // the unguarded proof (they need it); the annotate-reformatted copy runs only the strict-limit and lenient-limit
+  // proofs; the unguarded copy, the strict-limit and lenient-limit copies and a copy marked with its own path (any other
+  // role) run no copy proof. A run marked as a copy says in its notice which copy proofs it skipped. The plain run also
+  // starts itself marked as a copy of this very file (no copy proof applies to it) and requires that notice.
+  const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment', 'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut', 'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'typeerror-source-line', 'field-markers', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
@@ -464,6 +470,21 @@ else if (!SelfTest) {
     { role: 'long-source-line', broken: true, longLine: true, what: 'regex-slashes-cut with a 500-character comment on its offending source line',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), `$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\n$2})(); // ${'x'.repeat(500)}\n`) },
+    // regex-slashes-cut whose stray `})();` line, unindented, starts with the label `TypeError: ;` (the copy still
+    // parses): the grandchild's stderr quotes that source line before the caret and SyntaxError, so a check taking the
+    // first line that starts like an error name reads `TypeError: ; })();`. The broken check must still find the
+    // SyntaxError.
+    { role: 'typeerror-source-line', broken: true, what: 'regex-slashes-cut whose offending source line starts with the label TypeError: ;',
+      find: 'the one-line guard `if (failures) { ... }`',
+      edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), '$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\nTypeError: ; })();\n') },
+    // unguarded-throws whose unguarded copy prints `; stderr ` and `; error line ` (each before a SyntaxError text) on
+    // stdout and in its Error message, so those markers sit in its last line, stderr and error line fields: a check that
+    // splits the failure at the last (or first) marker reads a SyntaxError that is not the error line. It must be refused
+    // for the missing SyntaxError alone. The texts are joined at run time, so the quoted source line does not spell them.
+    { role: 'field-markers', otherExit: 'planted runtime exit', stdoutText: 'stdout; stderr SyntaxError: planted on stdout; error line SyntaxError: planted on stdout',
+      what: 'a top-level throw once the skipOrFail guard line is gone, with the field markers on stdout and in its message',
+      find: 'the SelfTest constant line', where: 'at the top level of the harness',
+      edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) { console.log('stdout; stderr Syntax' + 'Error: planted on stdout; error line Syntax' + 'Error: planted on stdout'); throw new Error('planted runtime exit; stderr Syntax' + 'Error: planted in the message; error line Syntax' + 'Error: planted in the message'); }\n") },
     // One line, brackets closed in code, but an unmatched ( inside the template text and an unmatched { inside a string.
     { role: 'string-bracket', several: false, what: 'a one-line guard whose message holds an unmatched ( and { in quotes',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
@@ -476,16 +497,36 @@ else if (!SelfTest) {
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ console\\.log\\(\`[^\`\\n]*\`)(\\)[^\\n]* \\})\\n`), "$1 + \" :(\" + ' it\\'s ('$2 // (\n") },
   ];
   // A broken plant's copy reports its own unguarded proof failing: the failure line names the grandchild's exit 1 with
-  // no self-exit line, then the grandchild's last stdout line, its stderr (escaped, first 400 characters) and last the
-  // stderr line its error starts on, which must start with SyntaxError: (the unguarded copy does not parse), not name
-  // another exit-1 cause (planted as unguarded-throws). Only that error line is read: not the stdout (planted as
-  // stdout-syntax-error), not the source line quoted in the stderr, and not the 400-character cut, which a long
-  // offending source line fills before SyntaxError (planted as long-source-line).
+  // no self-exit line, then the grandchild fields (GrandchildFields, each one JSON string): its last stdout line, its
+  // stderr (first 400 characters) and last the stderr line its error starts on, which must start with SyntaxError: (the
+  // unguarded copy does not parse), not name another exit-1 cause (planted as unguarded-throws). Only that error line is
+  // read: not the stdout (planted as stdout-syntax-error), not the source line quoted in the stderr (planted as
+  // typeerror-source-line), and not the 400-character cut, which a long offending source line fills before SyntaxError
+  // (planted as long-source-line). Each field is read by scanning its JSON string to the closing quote, never by
+  // searching for the next marker, so a grandchild printing `; stderr ` or `; error line ` cannot move a field boundary
+  // (planted as field-markers).
   const UnguardedNotEnded = '::error title=gltf-validator-skip-guard::a failed skip-guard self-test does not end the run by itself: scratch copy with the skipOrFail guard line removed: exit 1, no self-exit line';
   const unguardedLine = (out) => out.split('\n').find((l) => l.startsWith(UnguardedNotEnded)) ?? '';
   const unguardedNotEnded = (out) => unguardedLine(out) !== '';
-  const unguardedStderr = (out) => { const l = unguardedLine(out); const at = l.lastIndexOf('; stderr '); return at < 0 ? '' : l.slice(at); };
-  const unguardedErrorLine = (out) => { const l = unguardedLine(out); const at = l.lastIndexOf(ErrorLineAt); return at < 0 ? '' : l.slice(at + ErrorLineAt.length); };
+  const unescapeAnnotation = (s) => s.replace(/%0A/g, '\n').replace(/%0D/g, '\r').replace(/%25/g, '%');
+  // The three grandchild fields, or null when the line does not end with them in order.
+  const unguardedFields = (out) => {
+    const l = unguardedLine(out).trimEnd();
+    let at = l.indexOf(GrandchildFields[0] + '"', UnguardedNotEnded.length);
+    if (at < 0) return null;
+    const fields = [];
+    for (const name of GrandchildFields) {
+      if (!l.startsWith(name + '"', at)) return null;
+      let end = at + name.length + 1;
+      while (end < l.length && l[end] !== '"') end += l[end] === '\\' ? 2 : 1;
+      if (end >= l.length) return null;
+      try { fields.push(unescapeAnnotation(JSON.parse(l.slice(at + name.length, end + 1)))); } catch { return null; }
+      at = end + 1;
+    }
+    return at === l.length ? fields : null;
+  };
+  const unguardedStderr = (out) => unguardedFields(out)?.[1] ?? '';
+  const unguardedErrorLine = (out) => unguardedFields(out)?.[2] ?? '';
   const NoSyntaxError = 'no SyntaxError in the reported stderr of its unguarded copy';
   const LongLineShort = 'its SyntaxError fits in the 400-character stderr cut (the long-line plant is too short)';
   for (const g of guardPlants) {
@@ -500,13 +541,12 @@ else if (!SelfTest) {
       if (r.status !== 1 || !selfExited(r) || guarded(r) || skipped(r)) brokenProblems.push('not ended through the self-exit line');
       if (several) brokenProblems.push('reported as written over several lines');
       if (!unguardedNotEnded(out)) brokenProblems.push('no unguarded-copy failure ending exit 1 without the self-exit line');
-      const shownStderr = unguardedStderr(out);
+      const reportedStderr = unguardedStderr(out);
       const syntaxError = unguardedErrorLine(out).startsWith('SyntaxError:');
       if (!syntaxError) brokenProblems.push(NoSyntaxError);
       // The long-line plant must really push SyntaxError past the cut, or it would not tell the two readings apart.
-      const cut = shownStderr.slice(0, Math.max(0, shownStderr.lastIndexOf(ErrorLineAt)));
-      if (g.longLine && cut.includes('SyntaxError')) brokenProblems.push(LongLineShort);
-      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${unguardedNotEnded(out) ? 'its unguarded copy exits 1 without the self-exit line (proof failed)' : 'no unguarded-copy failure'}, ${syntaxError ? 'SyntaxError in its reported stderr' : 'no SyntaxError in its reported stderr'}${g.longLine ? `, ${cut.includes('SyntaxError') ? 'SyntaxError within the 400-character cut' : 'SyntaxError past the 400-character cut'}` : ''}`;
+      if (g.longLine && reportedStderr.includes('SyntaxError')) brokenProblems.push(LongLineShort);
+      const line = `scratch copy with ${g.what}: ${shownCopy(r)}, ${several ? 'reported as written over several lines' : 'not reported as several lines'}, ${unguardedNotEnded(out) ? 'its unguarded copy exits 1 without the self-exit line (proof failed)' : 'no unguarded-copy failure'}, ${syntaxError ? 'SyntaxError in its reported stderr' : 'no SyntaxError in its reported stderr'}${g.longLine ? `, ${reportedStderr.includes('SyntaxError') ? 'SyntaxError within the 400-character cut' : 'SyntaxError past the 400-character cut'}` : ''}`;
       lines.push(line);
       if (g.broken) {
         if (brokenProblems.length) { ok = false; fail('gltf-validator-skip-guard', `a guard plant pinned as taken for one line with an unguarded copy that does not parse (${g.role}) no longer gives that result (${brokenProblems.join('; ')}): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
@@ -516,8 +556,8 @@ else if (!SelfTest) {
         // planted throw, so only the SyntaxError criterion tells it from an unguarded copy that does not parse.
         // A stdoutText control must show that text in the failure line outside its reported stderr (its stdout), or it
         // would not tell a check reading the whole line from one reading the stderr.
-        const planted = shownStderr.includes(g.otherExit);
-        const onStdout = !g.stdoutText || (unguardedLine(out).includes(g.stdoutText) && !shownStderr.includes(g.stdoutText));
+        const planted = reportedStderr.includes(g.otherExit);
+        const onStdout = !g.stdoutText || ((unguardedFields(out)?.[0] ?? '').includes(g.stdoutText) && !reportedStderr.includes(g.stdoutText));
         const refusedForStderrAlone = brokenProblems.length === 1 && brokenProblems[0] === NoSyntaxError;
         if (!refusedForStderrAlone || !planted || !onStdout) { ok = false; fail('gltf-validator-skip-guard', `the broken-plant check does not refuse an unguarded copy that exits 1 for another cause (${g.role}) on its stderr alone (its problems: ${brokenProblems.join('; ') || 'none, accepted'}${planted ? '' : `; reported stderr without ${g.otherExit}`}${onStdout ? '' : `; ${g.stdoutText} not shown on its stdout alone`}): ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`); }
         else pass('skip guard: ' + line);
@@ -572,8 +612,14 @@ else if (!SelfTest) {
       lines.push(line);
       // Its failure also names the stderr line the error starts on (`SyntaxError: ...` when the copy does not parse), whole
       // and last, so the broken-plant check does not depend on the 400-character stderr cut (planted as long-source-line).
-      const errorLine = String(r.stderr).split('\n').find((l) => /^[A-Za-z]*Error\b/.test(l)) ?? '(none)';
-      if (r.status !== 1 || !selfTestFailed || !selfExited(r) || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}; last line ${last(r)}; stderr ${String(r.stderr).slice(0, 400)}${ErrorLineAt}${errorLine}`); }
+      // That line is the first one matching ^\w*Error: after Node's caret line (from the top when there is none), so the
+      // offending source line Node quotes above the caret is not taken (planted as typeerror-source-line). The grandchild
+      // fields are JSON strings in the GrandchildFields order (planted as field-markers).
+      const stderrLines = String(r.stderr).split(/\r?\n/);
+      const caret = stderrLines.findIndex((l) => /^\s*\^+\s*$/.test(l));
+      const errorLine = stderrLines.slice(caret + 1).find((l) => /^\w*Error: /.test(l)) ?? '(none)';
+      const [lastAt, stderrAt] = GrandchildFields;
+      if (r.status !== 1 || !selfTestFailed || !selfExited(r) || guarded(r) || skipped(r)) { ok = false; fail('gltf-validator-skip-guard', `a failed skip-guard self-test does not end the run by itself: ${line}${lastAt}${JSON.stringify(last(r))}${stderrAt}${JSON.stringify(String(r.stderr).slice(0, 400))}${ErrorLineAt}${JSON.stringify(errorLine)}`); }
       else pass('skip guard: ' + line);
     }
   }
