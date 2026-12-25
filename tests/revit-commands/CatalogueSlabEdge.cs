@@ -1263,14 +1263,14 @@ static class CatalogueSlabEdgeChecks
     // switch (a, b) and base(a, b) before x.Twice(...) make calls; a rank specifier or a pointer's * only when the type
     // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
     // declaration. P9-53: nor a typed property pattern's : (x is Point { A: List<int> z.Twice(...) is a call) or a
-    // nested one's (x is { A: { B: ...). Like Method(), these rules assume CodeOnly text: a comment before the name is
+    // nested one's (x is { A: { B: ...). P9-57: nor one whose dotted type name ends in a keyword (x is Outer.set { A:
+    // List<int> z.Twice(...) is a call). Like Method(), these rules assume CodeOnly text: a comment before the name is
     // not skipped. Rejection names the rule that rejects a call.
-    // Known limits: a conditional's lone : ends the label scan (case c ? a : b: reads as the label b; a declaration
-    // after when (c ? a : b): is refused); any lone name is a label, a statement word too (return:); a typed pattern
-    // after a comma ((1, Point { A: ...) is not recognised, as a base list's IA, IB { looks the same; nor one whose
-    // type name is a BlockWords keyword or ends in one (x is get {, x is Outer.set {), read as a block's {: a false
-    // acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends the label scan, so a
-    // declaration after that label is refused.
+    // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
+    // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
+    // as a base list (IA, IB {), and one whose bare type name is a BlockWords word (x is get {) as an accessor's block:
+    // a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends the label scan,
+    // refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1471,6 +1471,8 @@ static class CatalogueSlabEdgeChecks
     // catch (E e) when (e is X) {, Run(delegate (int a) {); and the { after switch (n switch { 1 => true, _ =>
     // false }, a switch expression's arms, never a statement's switch (k) {) counts as a pattern's too. P9-55 review:
     // an = before that ( is an operator's (operator ==(C a, C b) {), never a pattern's, so that { opens a block.
+    // P9-57: a BlockWords keyword after a dot or :: is a dotted type name's last part (x is Outer.set {), never a
+    // block's keyword (no accessor or statement word follows a dot), so the type name decides as above.
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
@@ -1486,7 +1488,7 @@ static class CatalogueSlabEdgeChecks
         }
         if (code[prior] is ',' or '(' or '=' or '[' or '?') return true;
         if (PatternLead(code, prior)) return true;
-        if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior))) return false;
+        if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior)) && !Qualified(code, prior)) return false;
         var lead = TypeNameStart(code, prior);
         return lead >= 0 && (code[lead] == '(' || PatternLead(code, lead));
     }
@@ -1496,6 +1498,14 @@ static class CatalogueSlabEdgeChecks
     // and the accessors. P9-55: its is, and, or, not and case (from NotTypes) never act, as PatternLead runs first in
     // PatternBrace and takes each as a pattern's lead.
     static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers).Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally", "get", "set", "init", "add", "remove" }), StringComparer.Ordinal);
+
+    // P9-57: the name ending at at follows a dot or :: (Outer.set, global::init), so it is a dotted name's last part.
+    static bool Qualified(string code, int at)
+    {
+        while (at >= 0 && Word(code[at])) at--;
+        at = Back(code, at);
+        return at >= 0 && (code[at] == '.' || (code[at] == ':' && at > 0 && code[at - 1] == ':'));
+    }
 
     // P9-53: is, and, or, not or case ends at at, or a property pattern's lone : (PatternColon) stands there.
     static bool PatternLead(string code, int at)
