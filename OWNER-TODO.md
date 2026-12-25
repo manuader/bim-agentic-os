@@ -1084,3 +1084,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay460 (2026-12-25T10:49:23Z, cloud)
 - Sin pasos nuevos en Revit: la corrida -Catalogue sigue en 221 pasos (`git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once). P9-55 solo cambió la regla que reconoce etiquetas en el chequeo de bordes de losa (ahora acepta más formas válidas de C#); se prueba sola en CI, no necesita Revit.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests (contestar en OWNER.md), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
+
+## Relay461 (2026-12-25T13:04:03Z, cloud)
+- Sin pasos nuevos en Revit: la corrida -Catalogue sigue en 221 pasos (`git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once). P9-56 solo endureció las pruebas de barandas (si una prueba no puede borrar su archivo de prueba, ahora lo dice en vez de callarlo); P8-48 y P10-160 son pruebas de IFC que corren en la CI.
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests (contestar en OWNER.md), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
