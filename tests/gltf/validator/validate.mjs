@@ -288,9 +288,10 @@ else if (!SelfTest) {
   //               can catch it, so the copy must report that failure alone (below).
   //   annotate-reformatted  the annotate limit test rewritten with the same meaning (`1 + MaxNotices`): it runs the
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
-  //   comment-width  three code lines with a trailing // comment, 122, 123 and 123 columns wide (the last after a regex
-  //               literal holding a quote): it runs the comment-width check, which must report the two 123-column
-  //               lines alone (below), and lists every copy proof but its own as not run.
+  //   comment-width  four code lines with a trailing // comment, 122 and three times 123 columns wide (two after a
+  //               regex literal holding a quote, one of them escaping a slash): it runs the comment-width check, which
+  //               must report the three 123-column lines alone (below), and leaves comment-width out of the proofs it
+  //               prints as not run.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
   // long-source-line, typeerror-source-line, field-markers, quote-percent, no-caret, trailing-text, string-bracket and
@@ -307,7 +308,9 @@ else if (!SelfTest) {
   const WidthCopyRole = 'comment-width';
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
-  // The proofs a copy with this role lists in its notice as not run: every copy proof but its own.
+  // The proofs a copy with this role lists in its notice as not run: every copy role (its own too) and every proof
+  // but the one it runs (unguarded, or strict-limit and lenient-limit). Only the comment-width copy leaves its own
+  // role out, since comment-width names the check it runs.
   const copyProofsSkipped = (role) => [...CopyRoles, ...LimitCopyRoles,
     ...(role === WidthCopyRole ? [] : [WidthCopyRole]),
     ...(CopyRoles.includes(role) ? [] : ['unguarded']),
@@ -321,8 +324,11 @@ else if (!SelfTest) {
     if (marked.status !== 0 || !said || !skipped(marked)) { ok = false; fail('gltf-validator-skip-guard', `a run marked as a copy does not state that the copy proofs were skipped: ${markedLine}; last line ${last(marked)}; stderr ${String(marked.stderr).slice(0, 400)}`); }
     else pass('skip guard: ' + markedLine);
   } else {
-    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the `
-      + `${copyProofsSkipped(copyOf).join(', ')} proofs were not run`);
+    // Printed on stdout too, so it is read also when the copy fails (its notice is emitted only on success).
+    const copyNotice = `copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the `
+      + `${copyProofsSkipped(copyOf).join(', ')} proofs were not run`;
+    console.log(copyNotice);
+    lines.push(copyNotice);
   }
   const runCopy = (role, edited) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `gltf-validator-${role}-`));
@@ -845,8 +851,8 @@ else if (!SelfTest) {
   const checksWidth = !copyOf || copyOf === WidthCopyRole;
   if (checksWidth && wide.length) {
     ok = false;
-    fail('gltf-validator-comment-width', `${wide.length} comment lines of the harness are over ${CommentWidth} `
-      + 'columns: ' + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
+    fail('gltf-validator-comment-width', `${wide.length} comment ${wide.length === 1 ? 'line of the harness is'
+      : 'lines of the harness are'} over ${CommentWidth} columns: ` + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
   } else if (checksWidth) lines.push(`comment lines of the harness: all at most ${CommentWidth} columns`);
   // A failed self-test ends the run here, by itself: it does not wait for skipOrFail, whose guard it tests.
   if (!ok) { console.log(`gltf-validator: FAIL (${failures} failures; ${SelfExit})`); process.exit(1); }
