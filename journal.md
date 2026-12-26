@@ -3863,3 +3863,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay466
 - 2026-12-25T23:52:53Z lock taken (session_014pxpsRXcWPMAuzNWT29mY8 relay466; was FREE, relay465 released 2026-12-25T23:38:25Z).
+- 2026-12-26T02:05:25Z picked P8-53 (phase 8, glTF validator follow-ups 15; oldest phase 8 row), P9-61 (phase 9, slab edge follow-ups 18) and P10-165 (phase 10, IDS unit follow-ups 32); disjoint files. OWNER.md has no answer to the relay412 question. Workers green: P8-53 03ad4d8e (red 51867690372 comment-width 15 lines; green 51868717320 10/10 after one macOS capacity re-run; 0 failed), P9-61 ac4de01e (red 51868168151 core/core-windows P9-61 FAILs; green 51872446180 10/10 after macOS capacity + one IFC timing re-run; 0 failed; replayed fuzz main 31/67/1780/2000 -> 0), P10-165 993654c1 (red 51867318650; green 51867433054 10/10 first try; 0 failed). Independent review next.
