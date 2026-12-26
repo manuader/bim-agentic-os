@@ -51,28 +51,135 @@ def stand_in(directory, name, decorators, body='pass'):
     return path
 
 
-def source_reads(tree):
-    """The getsource calls of `tree` that read shape() or the tokenize-stop check: those given exactly one of TARGETS,
-    not any call whose text holds 'check' (P10-167). The target may be given as `object=` or through a name bound to a
-    target (`f = followups31.shape`, chains included), and getsource may be reached through `import inspect as i` or
-    `from inspect import getsource as gs` (P10-168)."""
-    modules, functions = {'inspect'}, {'getsource'}
-    for node in ast.walk(tree):
+# Scopes as Python has them; a comprehension is taken as part of the scope around it (P10-169).
+SCOPES = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+# inspect's readers of source, and what their names mean when nothing binds them.
+READERS = {'inspect.getsource', 'inspect.getsourcelines'}
+UNBOUND = {'getsource': 'inspect.getsource', 'getsourcelines': 'inspect.getsourcelines'}
+
+
+def opaque(name):
+    """What a name bound to no value read here means: itself, or nothing when it would pass for inspect."""
+    return '' if name in ('inspect', *UNBOUND) else name
+
+
+def own_nodes(scope):
+    """The nodes of `scope` outside the scopes nested in it, save a nested scope's decorators, defaults and bases."""
+    stack = list(ast.iter_child_nodes(scope))
+    while stack:
+        node = stack.pop()
+        yield node
+        if isinstance(node, SCOPES):
+            arguments = getattr(node, 'args', None)
+            outer = [*getattr(node, 'decorator_list', []), *getattr(node, 'bases', []),
+                     *(word.value for word in getattr(node, 'keywords', [])),
+                     *(arguments.defaults if arguments else []), *(arguments.kw_defaults if arguments else [])]
+            stack.extend(value for value in outer if value is not None)
+        else:
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def bindings(scope):
+    """What each name of `scope` is bound to: expressions read in that scope, or strings already resolved."""
+    bound = {}
+
+    def bind(target, value):
+        if isinstance(target, ast.Name):
+            bound.setdefault(target.id, []).append(value if value is not None else opaque(target.id))
+        elif isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)) \
+                and len(target.elts) == len(value.elts) \
+                and not any(isinstance(item, ast.Starred) for item in [*target.elts, *value.elts]):
+            for item, part in zip(target.elts, value.elts):
+                bind(item, part)
+        else:
+            for name in ast.walk(target):
+                if isinstance(name, ast.Name):
+                    bind(name, None)
+
+    if not isinstance(scope, (ast.Module, ast.ClassDef)):
+        arguments = scope.args
+        for argument in [*arguments.posonlyargs, *arguments.args, arguments.vararg, *arguments.kwonlyargs,
+                         arguments.kwarg]:
+            if argument is not None:
+                bound.setdefault(argument.arg, []).append(opaque(argument.arg))
+    for node in own_nodes(scope):
         if isinstance(node, ast.Import):
-            modules.update(alias.asname for alias in node.names if alias.name == 'inspect' and alias.asname)
-        elif isinstance(node, ast.ImportFrom) and node.module == 'inspect':
-            functions.update(alias.asname or alias.name for alias in node.names if alias.name == 'getsource')
-    readers = functions | {f'{module}.getsource' for module in modules}
-    bindings = [(node.targets if isinstance(node, ast.Assign) else [node.target], node.value)
-                for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None]
-    targets, more = set(TARGETS), True
-    while more:
-        more = {name.id for names, value in bindings if ast.unparse(value) in targets
-                for name in names if isinstance(name, ast.Name)} - targets
-        targets |= more
-    return [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)
-            and ast.unparse(node.func) in readers
-            and any(ast.unparse(value) in targets
+            for alias in node.names:
+                local = alias.asname or alias.name.split('.')[0]
+                bound.setdefault(local, []).append('inspect' if alias.name == 'inspect' else opaque(local))
+        elif isinstance(node, ast.ImportFrom):
+            for alias in node.names:
+                local = alias.asname or alias.name
+                bound.setdefault(local, []).append(
+                    f'inspect.{alias.name}' if node.module == 'inspect' else opaque(local))
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                bind(target, node.value)
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)) and node.value is not None:
+            bind(node.target, node.value)
+        elif isinstance(node, (ast.For, ast.AsyncFor, ast.comprehension)):
+            if isinstance(node.iter, (ast.Tuple, ast.List, ast.Set)):
+                for item in node.iter.elts:
+                    bind(node.target, item)
+            else:
+                bind(node.target, None)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.setdefault(node.name, []).append(opaque(node.name))
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bound.setdefault(node.name, []).append(opaque(node.name))
+    for node in own_nodes(scope):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id not in bound:
+            bound[node.id] = [opaque(node.id)]
+    return bound
+
+
+def source_reads(tree):
+    """The getsource and getsourcelines calls of `tree` that read shape() or the tokenize-stop check: those given
+    exactly one of TARGETS, not any call whose text holds 'check' (P10-167). The target may be given as `object=` or
+    through a name bound to a target (`f = followups31.shape`, chains included), and getsource may be reached through
+    `import inspect as i` or `from inspect import getsource as gs` (P10-168). Since P10-169 a name may also be bound by
+    tuple unpacking of a tuple or list written out, by a walrus or as a for target over a tuple, list or set written
+    out, inspect or its readers may be bound by assignment (`i = inspect`, `gs = inspect.getsource`), and names are
+    looked up per scope as Python does: a function sees its own names, then those of the functions around it, then
+    the module's, never a class body's, so an alias imported in one function does not count in another. Known limits:
+    a comprehension is taken as part of the scope around it, global and nonlocal statements are not followed, a
+    scope's bindings count wherever they stand in it (any of them may be the one read), and a name bound by starred
+    unpacking or over anything but a tuple, list or set written out is bound to no target."""
+    parents, scopes = {}, [tree]
+    for scope in scopes:
+        for node in own_nodes(scope):
+            if isinstance(node, SCOPES):
+                parents[node] = scope
+                scopes.append(node)
+    bound = {scope: bindings(scope) for scope in scopes}
+
+    def lookup(name, scope):
+        here = scope
+        while here is not None:
+            if name in bound[here] and (here is scope or not isinstance(here, ast.ClassDef)):
+                return here
+            here = parents.get(here)
+        return None
+
+    def resolve(expr, scope, seen=frozenset()):
+        if isinstance(expr, str):
+            return {expr}
+        if isinstance(expr, ast.Name):
+            where = lookup(expr.id, scope)
+            if where is None:
+                return {UNBOUND.get(expr.id, expr.id)}
+            if (expr.id, where) in seen:
+                return set()
+            return {meaning for value in bound[where][expr.id]
+                    for meaning in resolve(value, where, seen | {(expr.id, where)})}
+        if isinstance(expr, ast.Attribute):
+            return {f'{base}.{expr.attr}' for base in resolve(expr.value, scope, seen) if base}
+        return {ast.unparse(expr)}
+
+    calls = {node: scope for scope in scopes for node in own_nodes(scope) if isinstance(node, ast.Call)}
+    return [ast.unparse(node) for node in ast.walk(tree) if node in calls
+            and resolve(node.func, calls[node]) & READERS
+            and any(resolve(value, calls[node]) & TARGETS
                     for value in [*node.args, *(word.value for word in node.keywords if word.arg == 'object')])]
 
 
