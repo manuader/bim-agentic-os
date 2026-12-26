@@ -5,7 +5,7 @@
 Regressions: `dotnet run --project tests/gltf --configuration Release` (registered in `scripts/verify.ps1`, so CI runs it on Linux and Windows); the CLI verb is covered by `tests/cli`.
 
 Khronos glTF-Validator (P8-20, P8-23, P8-30, P8-32, P8-35, P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-46, P8-47,
-P8-49, P8-51, P8-53, P8-55, P8-57), CI job `gltf-validator`, harness `tests/gltf/validator/validate.mjs`:
+P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tests/gltf/validator/validate.mjs`:
 
 - **Fetch:** npm `gltf-validator` 2.0.0-dev.3.10 (Apache-2.0) on Node 22.12.0 via `npm pack`, in a step that runs with
   `set -euo pipefail`. The tarball is refused unless its sha512 equals the integrity pinned in
@@ -103,7 +103,9 @@ P8-49, P8-51, P8-53, P8-55, P8-57), CI job `gltf-validator`, harness `tests/gltf
   string-bracket-escaped copies run only the unguarded proof (they need it); the annotate-reformatted copy runs only the
   strict-limit and lenient-limit proofs; the comment-width copy runs only the comment-width check; the unguarded copy,
   the strict-limit and lenient-limit copies and a copy marked with its own path (any other role) run none. Every copy
-  says in its skip-guard notice which copy proofs it skipped; the plain run starts itself marked as a copy of its own
+  says in its skip-guard notice which copy proofs it skipped (every copy role and every proof but the one it runs;
+  only the comment-width copy leaves its own role out) and prints that `copy proofs skipped:` line on stdout too, so it
+  is read also when the copy fails; the plain run starts itself marked as a copy of its own
   file (`GLTF_VALIDATOR_COPY_OF` and `GLTF_VALIDATOR_COPY_PATH` both the real harness path) and requires that notice,
   exit 0 and `SKIP`.
 - **Field reads (P8-53, P8-55):** three more copies run only the unguarded proof, like field-markers. A control
@@ -120,18 +122,22 @@ P8-49, P8-51, P8-53, P8-55, P8-57), CI job `gltf-validator`, harness `tests/gltf
   with none quotes no source line, and nothing in it tells a source line from the error line. The older top-level
   controls (unguarded-throws, stdout-syntax-error, field-markers) are written with the same helpers as quote-percent and
   no-caret (`SelfTestLine`, `GuardGone`; their copies are unchanged).
-- **Comment width (P8-53, P8-55, P8-57):** every line of the harness that holds a `//` comment, a whole-line one or
-  one trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A `//` inside quoted
-  or template text is not a comment. A `/` at the start of a line or after an operator, an opening bracket, a comma, a
-  semicolon or a keyword such as `return` starts a regex literal: its quotes open no string, so in
+- **Comment width (P8-53, P8-55, P8-57, P8-59):** every line of the harness that holds a `//` comment, a whole-line
+  one or one trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A `//` inside
+  quoted or template text is not a comment. A `/` at the start of a line or after an operator, an opening bracket, a
+  comma, a semicolon or a keyword such as `return` starts a regex literal: its quotes open no string, so in
   `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as a comment (safe side: a long
-  code line is flagged). Known gap: a regex literal right after `)`, `]` or another identifier is read as a division,
-  so a quote in it can still hide a comment. The check has a scratch copy of its own (comment-width) holding three code
-  lines with a trailing comment, 122, 123 and 123 columns wide, the last after `/'/`: that copy runs the width check
-  and must exit 1 through the self-exit line with the two 123-column lines reported alone and the 122-column line's
-  number absent from that failure (so the boundary is pinned whatever lines of the harness are 122 columns wide);
-  reading only whole-line comments, an off-by-one limit or a regex quote read as a string fails the run. That copy's
-  notice lists every copy proof but comment-width as not run.
+  code line is flagged). A backslash in a regex literal skips the next character, so in `/\/'/` the escaped slash
+  does not end it (P8-59). Known gap: a regex literal right after `)`, `]` or another identifier is read as a division,
+  so a quote in it can still hide a comment. The check has a scratch copy of its own (comment-width) holding four code
+  lines with a trailing comment, 122 and three times 123 columns wide, two of them after `/'/` and `/\/'/`: that copy
+  runs the width check and must exit 1 through the self-exit line with one failure exactly naming the three
+  123-column lines (the exact match pins the boundary: the 122-column line is not in it; its number is also checked
+  absent, so a failure says the boundary moved); reading only whole-line comments, an off-by-one limit, a regex quote
+  read as a string or a regex escape not skipped fails the run. The `copy proofs skipped:` line that copy prints must
+  not list comment-width; a second comment-width copy with no width plant, whose notice is built from a hard-coded
+  list holding comment-width, must pass and its printed line must be read as listing it, so the reading is not
+  vacuous.
 - **Annotations (P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-51):** the validation step emits at most 9 notices, one
   per kind of result, and a run that emits more fails, so GitHub's limit of 10 annotations of a kind per step never
   hides a failure. The run's last log line prints how many notices it emitted: it begins with `gltf-validator: PASS (0
