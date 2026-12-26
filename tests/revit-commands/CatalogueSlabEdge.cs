@@ -1767,8 +1767,8 @@ static class CatalogueSlabEdgeChecks
     // name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
-    // as a base list (IA, IB {): a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
-    // ends that scan, refusing what follows.
+    // as a base list: a false acceptance of a call in it, as is x is @var f ? f.Twice() (and x is Foo f ?: f? read as
+    // a type); a block in a when clause (F(delegate (int a) { })) ends that scan, refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1892,6 +1892,8 @@ static class CatalogueSlabEdgeChecks
     // modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new ref
     // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals). P9-65: an
     // escaped word (@public, @new, @return) is a name, never a modifier or a statement word, so a type can follow it.
+    // P9-67: the walk stops at the escaped word (the word before it is not checked), so x is @var f ? f.Twice(...)
+    // reads f? as a type after the name @var, as x is Foo f ? does (a Known limit of IsDeclaration's).
     static bool TypeStandsAfter(string code, int at)
     {
         while (true)
