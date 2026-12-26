@@ -37,6 +37,8 @@ SKIPS = {
 READS = (
     'inspect.getsource(followups31.shape)',
     'getsource(shape)',
+    f'getsource({CHECK})',
+    f'inspect.getsource(StandIns.{CHECK})',
     f'inspect.getsource(followups31.StandIns.{CHECK})',
     'inspect.getsource(getattr(followups31.StandIns, CHECK))',
     f"inspect.getsource(getattr(followups31.StandIns, '{CHECK}'))",

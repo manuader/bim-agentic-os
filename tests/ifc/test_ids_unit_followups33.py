@@ -53,10 +53,27 @@ def stand_in(directory, name, decorators, body='pass'):
 
 def source_reads(tree):
     """The getsource calls of `tree` that read shape() or the tokenize-stop check: those given exactly one of TARGETS,
-    not any call whose text holds 'check' (P10-167)."""
+    not any call whose text holds 'check' (P10-167). The target may be given as `object=` or through a name bound to a
+    target (`f = followups31.shape`, chains included), and getsource may be reached through `import inspect as i` or
+    `from inspect import getsource as gs` (P10-168)."""
+    modules, functions = {'inspect'}, {'getsource'}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            modules.update(alias.asname for alias in node.names if alias.name == 'inspect' and alias.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module == 'inspect':
+            functions.update(alias.asname or alias.name for alias in node.names if alias.name == 'getsource')
+    readers = functions | {f'{module}.getsource' for module in modules}
+    bindings = [(node.targets if isinstance(node, ast.Assign) else [node.target], node.value)
+                for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign)) and node.value is not None]
+    targets, more = set(TARGETS), True
+    while more:
+        more = {name.id for names, value in bindings if ast.unparse(value) in targets
+                for name in names if isinstance(name, ast.Name)} - targets
+        targets |= more
     return [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)
-            and ast.unparse(node.func) in ('inspect.getsource', 'getsource')
-            and any(ast.unparse(arg) in TARGETS for arg in node.args)]
+            and ast.unparse(node.func) in readers
+            and any(ast.unparse(value) in targets
+                    for value in [*node.args, *(word.value for word in node.keywords if word.arg == 'object')])]
 
 
 def planted_followed(directory, decorator):
