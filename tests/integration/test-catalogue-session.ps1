@@ -1260,7 +1260,8 @@ function Move-TestLinkBack([string]$Keep, [string]$Side, [string]$Id, [bool]$Lin
         return 'renamed back: the runtime unlinked the side path at Dispose'
     }
     [IO.File]::Delete($Keep)
-    return 'link deleted: the runtime left the side path at Dispose'
+    if ((Get-TestSocketId $Side) -ceq $Id) { return 'link deleted: the runtime left the side path at Dispose' }
+    return 'link deleted: a foreign entry is at the side path'
 }
 # P9-52: writes $Text to a new file at the side path $Path, runs $Body, then deletes the file only if this call wrote it
 # (the made flag). The file is opened CreateNew, so an entry that appeared there after the side path was checked free
@@ -1297,10 +1298,13 @@ function Get-TestBaseError($Err) {
     return $e.GetBaseException()
 }
 # P9-66: true when $Err is the error .NET throws for an entry already at the path (a CreateNew open or a move onto a
-# taken path), tested without the message, which .NET localizes ('already exists' is the English text).
+# taken path), tested without the message, which .NET localizes ('already exists' is the English text): the exact
+# type IOException (not a subclass such as FileNotFoundException) and its HResult, the EEXIST errno 17 on Linux and
+# macOS, or on Windows ERROR_FILE_EXISTS (0x80070050) or ERROR_ALREADY_EXISTS (0x800700B7) as an HRESULT.
 function Test-TestExistsError($Err) {
     $e = Get-TestBaseError $Err
-    return $null -ne $e -and ([string]$e.Message) -clike '*already exists*'
+    if ($null -eq $e -or $e.GetType() -ne [IO.IOException]) { return $false }
+    return @(17, -2147024816, -2147024713) -contains $e.HResult
 }
 # P9-66 plant: Test-TestExistsError on a non-English message with the EEXIST HResult (bare and wrapped as PowerShell
 # wraps a .NET throw), on the English text with another HResult, and on a FileNotFoundException.
@@ -1686,7 +1690,8 @@ if (!$IsWindows) {
     # (Write-TestNewFile) and written-flag line those hooks run. The write must throw 'already exists' without touching
     # that file, the flag stays false, so the finally (the same flag check) leaves it, and the socket at $Side is still
     # deleted through the inode check. The foreign file is this plant's own and is deleted once checked.
-    # P9-66: the plant's own cleanup is $p964Clean (its foreign file only when $p964Foreign is set, then any path
+    # P9-66: the foreign write is Write-TestNewFile too, its flag set only after it returns (bim964s race below).
+    # The plant's own cleanup is $p964Clean (its foreign file only when $p964Foreign is set, then any path
     # still holding this run's socket id); the bim964s race plant below runs the same hook and cleanup.
     $p964Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim964s' + $p948PidText)
     $p964Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim964p' + $p948PidText)
@@ -1698,7 +1703,7 @@ if (!$IsWindows) {
     $p964PathText = ''
     $p964MoveAdded = @()
     $p964Before = {
-        [IO.File]::WriteAllText($p964Path, 'p964 foreign entry')
+        Write-TestNewFile $p964Path 'p964 foreign entry'
         $script:p964Foreign = $true
         Write-TestNewFile $p964Path 'p964 entry at the target'
         $script:p964PathWritten = $true
