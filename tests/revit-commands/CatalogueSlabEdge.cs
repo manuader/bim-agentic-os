@@ -907,18 +907,56 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-61)",
                 Got(why, planted));
         }
-        // P9-61 review: known limit, pinned as it stands: a type named by a contextual keyword other than an accessor
-        // (async, await, when, scoped: BlockWords) after a ( or a pattern's : still reads as a block, as delegate's
-        // does, so its : reads as a label and Method() takes the call.
-        foreach (var statement in new[] { "y = x is (async { A: List<int> z.Twice(int x) => 1 }, 1);",
-            "y = x is { A: await { B: List<int> z.Twice(int x) => 1 } };",
-            "y = x is { A: when { B: List<int> z.Twice(int x) => 1 } };",
-            "y = x is (scoped { A: List<int> z.Twice(int x) => 1 }, 1);" })
+        // P9-63: so is any other BlockWords word there (async, await, when, scoped, yield, partial: x is (async {,
+        // { A: await {): only delegate, checked, unchecked and new open a block or an initializer after a ( or a
+        // pattern's :. The type rule rejects the call in each. Red: main read each { as a block's and took the call
+        // (the P9-61 review known limit).
+        foreach (var statement in ContextualCalls)
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
             var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
-            Check(why is null && Method(planted, Sig).StartsWith("Twice(int x) => 1 }", StringComparison.Ordinal),
-                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-61 review)",
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-63)",
+                Got(why, planted));
+        }
+        // P9-63: so a declaration after a case label holding such a pattern stays a declaration (red: main refused
+        // each), and one after a label in a delegate, checked, unchecked or new block after a ( or a conditional's :
+        // still follows a label (regression guards: main accepted them).
+        foreach (var lead in ContextualCases.Concat(OpenerLeads))
+        foreach (var declared in shapes)
+        {
+            var opened = lead.Replace(" { case ", "\n        {\n            case ", StringComparison.Ordinal);
+            var label = lead.Contains("case ", StringComparison.Ordinal) ? "" : "done:\n            ";
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + opened
+                + "\n                " + label + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead.Replace("\n", " ")
+                    + "' (P9-63)",
+                Got(why, planted));
+        }
+        // P9-63: NameStandsAsType steps over an escaped name's @, so an escaped return type name before a ?, type
+        // arguments, a rank specifier or a pointer's * (@Foo? Twice(, @Outer.Inner? Twice(, @Foo<int> Twice(, @Foo[]
+        // Twice() is a type, as a member or after a label; red: main refused each but the bare @Foo. A conditional
+        // whose condition is escaped (var y = @c ? a.Twice() is still a call.
+        foreach (var type in EscapedTypes)
+        foreach (var lead in new[] { "    static void Caller() { var y = Twice(int x); }\n    ",
+            "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n"
+                + "        switch (k) { case 1:\n            " })
+        {
+            var planted = lead + type + " Twice(int x) {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + type + " Twice(int x)' after '"
+                    + lead.Trim().Replace("\n", " ") + "' (P9-63)",
+                Got(why, planted));
+        }
+        foreach (var statement in EscapedCalls)
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the escaped call '" + statement + "', rejected by " + NoType + " (P9-63)",
                 Got(why, planted));
         }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
@@ -1095,7 +1133,7 @@ static class CatalogueSlabEdgeChecks
         // under that cap, so the next limit found (one about 120 characters, a comment line) fits without rewording.
         // P9-61: the headroom left (LimitsCap minus the block's length) is named in the check and must be LimitsRoom or
         // more; an accessor-word pattern after a ( or a pattern's : is no limit now (read as a type name), so the block
-        // names no get {, but one named by another contextual keyword (x is (async {) still is.
+        // names no get {. P9-63: nor one named by another contextual keyword (x is (async {, read as a type name too).
         const int LimitsCap = 600;
         const int LimitsRoom = 120;
         var limitsAt = declarationDoc.IndexOf("Known limits:", StringComparison.Ordinal);
@@ -1106,15 +1144,14 @@ static class CatalogueSlabEdgeChecks
             && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase)
             && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
             && Names("case c ? a : b:") && Names("return:")
-            && Names("(1, Point {") && !Names("get {") && Names("x is (async {") && !Names("Outer.set")
+            && Names("(1, Point {") && !Names("get {") && !Names("async {") && !Names("Outer.set")
             && Names("false acceptance of a call") && Names("F(delegate (int a) { })"),
             "the IsDeclaration comment ends with a short Known limits block of its own, " + limitsText.Length
                 + " characters, leaving " + headroom + " of headroom under its " + LimitsCap
                 + " cap (at least LimitsRoom, " + LimitsRoom + ", P9-57, P9-61), naming the conditional label, the"
                 + " statement-word label, the typed pattern after a comma (P9-53), a false acceptance of a call"
-                + " (P9-55), the non-accessor contextual keyword pattern after a ( or a pattern's : (x is (async {,"
-                + " P9-61 review) and the anonymous method in a when clause (P9-55 review); no accessor-word pattern"
-                + " (read as a type name, P9-61)",
+                + " (P9-55) and the anonymous method in a when clause (P9-55 review); no keyword-named pattern after"
+                + " a ( or a pattern's : (an accessor word or async {, read as a type name, P9-61, P9-63)",
             limitsText.Length + " chars: " + limitsText);
         // P9-55: BlockWords' comment says its is, and, or, not and case never act (PatternLead runs first), and
         // PatternOpen's says a block holding no ; is still walked whole, its cost bounded by that block.
