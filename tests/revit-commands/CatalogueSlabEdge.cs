@@ -1573,8 +1573,9 @@ static class CatalogueSlabEdgeChecks
             + " taken as declarations", Shown(wideCalls.Missed));
         // P9-63: the stream continues again. Leads add delegate, checked, unchecked and new blocks after a ( or a
         // conditional's : (accepted by main too); ContextualCases joins like AccessorCases and escaped return type
-        // names (@Foo?, @Foo<int>, @Foo[]) replace the types (each refused by main only); calls in contextual-keyword
-        // patterns and after an escaped conditional must be rejected by NoType.
+        // names (@Foo?, @Foo<int>, @Foo[]) replace the types (each refused by main only, but the bare @Foo, accepted by
+        // main too); calls in contextual-keyword patterns and after an escaped conditional must be rejected by NoType.
+        // P9-65: OpenerLeads grew (Run(async delegate {), so these runs draw other programs from the same stream.
         var opener = wide with { Leads = wide.Leads.Concat(OpenerLeads).ToArray() };
         var openerDeclarations = Declarations(3000, null, opener);
         Check(openerDeclarations.Missed.Count == 0, Named("P9-63", openerDeclarations, "local declarations after"
@@ -1733,8 +1734,11 @@ static class CatalogueSlabEdgeChecks
     // escaped label (@done:) is a label; the dotted-name walk steps over an escaped part's @ and over :: (int
     // @I.Twice(...), int global::I.Twice(...) are declarations). P9-63: nor one whose type name is any other keyword
     // but delegate, checked, unchecked or new there (x is (async {, { A: await {); an escaped name before a ?, type
-    // arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int> Twice(...)). Like Method(), these rules
-    // assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule that rejects a call.
+    // arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int> Twice(...)). P9-65: an escaped word is
+    // a name wherever it stands: a return type (@var Twice(...), @new Twice(...)), and before a type a name, never a
+    // statement word or a modifier (@new int? Twice(...) reads as Foo int? Twice(...) does; @public(a, b) x.Twice(...)
+    // is a call, as Use(a, b) x.Twice(...) is). Like Method(), these rules assume CodeOnly text: a comment before the
+    // name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
     // as a base list (IA, IB {): a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
@@ -1780,7 +1784,8 @@ static class CatalogueSlabEdgeChecks
     }
 
     // The type rule: the type ending at at (its closing >, ?, ], ) or *, or a name) is one IsDeclaration takes.
-    // P9-51: a pointer's * closes a type only when the type before it stands where a type can (TypeBefore).
+    // P9-51: a pointer's * closes a type only when the type before it stands where a type can (TypeBefore). P9-65: an
+    // escaped word (@var, @new) is a type name, never a keyword (Verbatim); a bare NotTypes word is none (var Twice().
     static bool TypeEnds(string code, int at)
     {
         var c = code[at];
@@ -1795,7 +1800,7 @@ static class CatalogueSlabEdgeChecks
         if (c == ']') return RankOrAttribute(code, at);
         if (c == ')') return TupleType(code, at);
         if (c == '*') return TypeBefore(code, Back(code, at - 1));
-        return Word(c) && !NotTypes.Contains(WordEndingAt(code, at));
+        return Word(c) && (Verbatim(code, at) || !NotTypes.Contains(WordEndingAt(code, at)));
     }
 
     // P9-51: the type ending at at (before a rank specifier or a pointer's *) stands where a type can: a name by
@@ -1859,7 +1864,8 @@ static class CatalogueSlabEdgeChecks
 
     // P9-47, P9-49: a type can follow what ends at at: a Boundary or a name other than a statement word, or the
     // modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new ref
-    // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals).
+    // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals). P9-65: an
+    // escaped word (@public, @new, @return) is a name, never a modifier or a statement word, so a type can follow it.
     static bool TypeStandsAfter(string code, int at)
     {
         while (true)
@@ -1869,6 +1875,7 @@ static class CatalogueSlabEdgeChecks
             var last = at + 1;
             while (at >= 0 && Word(code[at])) at--;
             var word = code[(at + 1)..last];
+            if (at >= 0 && code[at] == '@') return true;
             if (word is not ("new" or "ref")) return !NotTypes.Contains(word);
             at = Back(code, at);
         }
@@ -1987,7 +1994,9 @@ static class CatalogueSlabEdgeChecks
         new(StringComparer.Ordinal) { "get", "set", "init", "add", "remove" };
 
     // P9-63: the BlockWords words that open a block or an initializer after a ( or a pattern's : (Run(delegate {,
-    // c ? a : checked {, Run((new {); any other there names a typed pattern's type (PatternBrace).
+    // c ? a : checked {, Run((new {); any other there names a typed pattern's type (PatternBrace). P9-65: in real code
+    // an anonymous method (Run(async delegate {, async before it: PatternLead decides), an anonymous object holding
+    // one (c ? a : new { F = delegate {) or a checked or unchecked expression; a label stands only in a delegate's.
     static readonly HashSet<string> BlockOpeners =
         new(StringComparer.Ordinal) { "delegate", "checked", "unchecked", "new" };
 
@@ -2112,7 +2121,8 @@ static class CatalogueSlabEdgeChecks
 
     // P9-49: the ) at close ends a tuple type: its ( pairs with it, a comma stands directly within them (a cast's (T)
     // has none), and the tuple stands where a type can (TypeStandsAfter). P9-51: a name directly before the ( must be
-    // a modifier (Modifiers), so Use(a, b), if (a, b), switch (a, b) and base(a, b) are no tuple types.
+    // a modifier (Modifiers), so Use(a, b), if (a, b), switch (a, b) and base(a, b) are no tuple types. P9-65: nor is
+    // an escaped one (@public(a, b), @new(a, b): a call's name, Verbatim).
     static bool TupleType(string code, int close)
     {
         var depth = 0;
@@ -2124,7 +2134,9 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == '(' && --depth == 0)
             {
                 var prior = Back(code, i - 1);
-                return commas > 0 && (Boundary(code, prior) || !Word(code[prior]) || Modifiers.Contains(WordEndingAt(code, prior))) && TypeStandsAfter(code, prior);
+                return commas > 0 && (Boundary(code, prior) || !Word(code[prior])
+                    || (Modifiers.Contains(WordEndingAt(code, prior)) && !Verbatim(code, prior)))
+                    && TypeStandsAfter(code, prior);
             }
             else if (code[i] == ',' && depth == 1) commas++;
         }
