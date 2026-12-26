@@ -63,20 +63,29 @@ def opaque(name):
     return '' if name in ('inspect', *UNBOUND) else name
 
 
+def outer_parts(scope):
+    """The parts of a nested `scope` read in the scope around it: decorators, bases and class keywords, defaults, and
+    argument and return annotations (P10-170)."""
+    arguments = getattr(scope, 'args', None)
+    every = [*arguments.posonlyargs, *arguments.args, arguments.vararg, *arguments.kwonlyargs, arguments.kwarg] \
+        if arguments else []
+    parts = [*getattr(scope, 'decorator_list', []), *getattr(scope, 'bases', []),
+             *(word.value for word in getattr(scope, 'keywords', [])),
+             *(arguments.defaults if arguments else []), *(arguments.kw_defaults if arguments else []),
+             *(argument.annotation for argument in every if argument is not None), getattr(scope, 'returns', None)]
+    return [part for part in parts if part is not None]
+
+
 def own_nodes(scope):
-    """The nodes of `scope` outside the scopes nested in it, save a nested scope's decorators, defaults and bases."""
-    stack = list(ast.iter_child_nodes(scope))
+    """The nodes of `scope` outside the scopes nested in it, with a nested scope's outer_parts and without its own."""
+    skipped = {id(part) for part in outer_parts(scope)} if isinstance(scope, SCOPES[1:]) else set()
+    stack = [node for node in ast.iter_child_nodes(scope) if id(node) not in skipped]
     while stack:
         node = stack.pop()
+        if id(node) in skipped:
+            continue
         yield node
-        if isinstance(node, SCOPES):
-            arguments = getattr(node, 'args', None)
-            outer = [*getattr(node, 'decorator_list', []), *getattr(node, 'bases', []),
-                     *(word.value for word in getattr(node, 'keywords', [])),
-                     *(arguments.defaults if arguments else []), *(arguments.kw_defaults if arguments else [])]
-            stack.extend(value for value in outer if value is not None)
-        else:
-            stack.extend(ast.iter_child_nodes(node))
+        stack.extend(outer_parts(node) if isinstance(node, SCOPES) else ast.iter_child_nodes(node))
 
 
 def bindings(scope):
@@ -127,6 +136,10 @@ def bindings(scope):
             bound.setdefault(node.name, []).append(opaque(node.name))
         elif isinstance(node, ast.ExceptHandler) and node.name:
             bound.setdefault(node.name, []).append(opaque(node.name))
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound.setdefault(node.name, []).append(opaque(node.name))
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound.setdefault(node.rest, []).append(opaque(node.rest))
     for node in own_nodes(scope):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id not in bound:
             bound[node.id] = [opaque(node.id)]
@@ -141,10 +154,14 @@ def source_reads(tree):
     tuple unpacking of a tuple or list written out, by a walrus or as a for target over a tuple, list or set written
     out, inspect or its readers may be bound by assignment (`i = inspect`, `gs = inspect.getsource`), and names are
     looked up per scope as Python does: a function sees its own names, then those of the functions around it, then
-    the module's, never a class body's, so an alias imported in one function does not count in another. Known limits:
-    a comprehension is taken as part of the scope around it, global and nonlocal statements are not followed, a
-    scope's bindings count wherever they stand in it (any of them may be the one read), and a name bound by starred
-    unpacking or over anything but a tuple, list or set written out is bound to no target."""
+    the module's, never a class body's, so an alias imported in one function does not count in another. Since P10-170
+    a name bound by `except E as f`, `with ... as f` or a match capture is the function's own, so it shadows a target
+    of a scope around it, and the decorators, defaults, bases and argument and return annotations of a function or
+    class are read in the scope around it, as Python evaluates them. Known limits: a comprehension is taken as part of
+    the scope around it, global and nonlocal statements are not followed, a scope's bindings count wherever they stand
+    in it (any of them may be the one read), a name bound by starred unpacking or over anything but a tuple, list or
+    set written out is bound to no target, annotations count as read even under `from __future__ import annotations`,
+    which leaves them unevaluated, and the scopes of type parameters (Python 3.12) are not modelled."""
     parents, scopes = {}, [tree]
     for scope in scopes:
         for node in own_nodes(scope):

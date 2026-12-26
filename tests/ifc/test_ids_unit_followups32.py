@@ -138,7 +138,7 @@ def skipped_on(path, case, test, versions=VERSIONS):
     3.11, 3.12 and 3.13 takes about 2 ms against 1 ms with one load (a mean of 50 runs on Python 3.11 to 3.13,
     P10-169), small beside the IDS unit tests, so both loads are always made rather than the second only when needed.
     Known limit: a skip keyed on a late micro and a final release together is not seen, nor one keyed on micro 0 with
-    a release candidate."""
+    a release candidate (both planted as known misses, P10-170)."""
     return [version for version in versions
             if any(run_as(path, case, test, (*version, micro, level)).skipped for micro, level in LOADS)]
 
