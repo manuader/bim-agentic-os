@@ -9,8 +9,9 @@ the target of a comprehension, the line of the budget pins found by search.
   `from pathlib import Path` made `Path.outcome(case)` a call of `outcome`; the same held for `import pathlib` in
   followups18. `helpers` here adds `<name>.outcome` only for a name imported from a module named
   test_import_spline_join_followups<n> (the last part of a dotted name; planted: `Path.outcome` and `pathlib.outcome`
-  are not read, a followups module with and without `as` still is). Not seen: a followups module brought in under
-  another module's name (`from test_import_spline_join_followups19 import followups16`), pinned as not reported.
+  are not read; a followups module, dotted or not, with and without `as`, still is). Not seen: a followups module
+  brought in under another module's name (`from test_import_spline_join_followups19 import followups16`), pinned as
+  not reported.
 - Target: the target of each generator of a comprehension is visited inside its loop, the first one too (planted:
   `[0 for found[outcome(case)] in range(2)]` is reported).
 - Budget pins: followups19 compared one fixed line of followups14 with the pin text, so a line added above it gave a
@@ -40,15 +41,36 @@ OVER = {  # reported by followups19, not here
     'import pathlib': ('import pathlib\n\n\ndef test(self):\n'
                        '    result = pathlib.outcome(case)\n    result = pathlib.outcome(case)\n'),
 }
+DOTTED = {  # a followups module named by a dotted name, reported
+    'dotted as': ('import tests.ifc.test_import_spline_join_followups16 as f16\n\n\ndef test(self):\n'
+                  '    result = f16.outcome(case)\n    result = f16.outcome(case)\n'),
+    'dotted': ('import tests.ifc.test_import_spline_join_followups16\n\n\ndef test(self):\n'
+               '    result = tests.ifc.test_import_spline_join_followups16.outcome(case)\n'
+               '    result = tests.ifc.test_import_spline_join_followups16.outcome(case)\n'),
+}
 GAPS = {  # runs one case twice and is not reported (the docstring names it)
     'module under another name': ('from test_import_spline_join_followups19 import followups16\n\n\ndef test(self):\n'
                                   '    result = followups16.outcome(case)\n    result = followups16.outcome(case)\n'),
 }
 
 
+def module(name):
+    """True for a module test_import_spline_join_followups<n>, also as the last part of a dotted name."""
+    return MODULE.fullmatch(name.rpartition('.')[2]) is not None
+
+
 def helpers(tree):
-    """The names that call `outcome`; red: those of followups19."""
-    return followups19.helpers(tree)
+    """The names that call `outcome`: itself, its import aliases, and `<name>.outcome` for each name bound to a
+    followups module by `import` or `from` (not `Path.outcome` for `from pathlib import Path`)."""
+    names = {'outcome'}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if isinstance(node, ast.ImportFrom) and alias.name == 'outcome':
+                    names.add(alias.asname or alias.name)
+                elif module(alias.name):
+                    names.add(f'{alias.asname or alias.name}.outcome')
+    return names
 
 
 def runs_twice(text):
@@ -80,6 +102,8 @@ class SplineJoinFollowUps20(unittest.TestCase):
         for name, text in OVER.items():
             self.assertEqual(1, len(followups19.runs_twice(text)), f'{name}: followups19 over-matches')
             self.assertEqual([], runs_twice(text), name)
+        for name, text in DOTTED.items():
+            self.assertEqual(1, len(runs_twice(text)), name)
         tree = ast.parse(OVER['from pathlib'] + OVER['import pathlib'])
         self.assertEqual(set(), {'Path.outcome', 'pathlib.outcome'} & helpers(tree))
         for name, text in GAPS.items():
@@ -95,7 +119,6 @@ class SplineJoinFollowUps20(unittest.TestCase):
             self.assertEqual([], runs_twice(text), name)
 
     def test_the_budget_pins_line_is_found_by_search(self):
-        self.assertTrue(hasattr(followups19, 'pin_problem'), 'followups19 has no pin_problem')
         name, number, text = followups19.PIN
         source = (HERE / name).read_text(encoding='utf-8')
         self.assertIsNone(followups19.pin_problem(name, source, number, text))

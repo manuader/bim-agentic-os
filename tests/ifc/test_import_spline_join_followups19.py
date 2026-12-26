@@ -56,6 +56,16 @@ GAPS = {  # each runs one case on every turn and is not reported (the docstring 
 }
 
 
+def pin_problem(name, source, number, text):
+    """None when `text` is the whole of line `number` of `source` (module `name`), else a message giving the lines it
+    is on, found by search (P8-58)."""
+    found = [n for n, line in enumerate(source.splitlines(), 1) if line.strip() == text]
+    if found == [number]:
+        return None
+    where = f'on line(s) {found} of {name}' if found else f'not found in {name}'
+    return f'the pin {text!r} is {where}, not line {number}: update PIN here and the comment by ADDED of followups16'
+
+
 def helpers(tree):
     """The names of followups18, and `<name>.outcome` for each name a `from` import binds (a module of a package)."""
     names = followups18.helpers(tree)
@@ -131,7 +141,8 @@ class SplineJoinFollowUps19(unittest.TestCase):
 
     def test_followups16_gives_the_budget_pins_line_number(self):
         name, number, text = PIN
-        self.assertEqual(text, (HERE / name).read_text(encoding='utf-8').splitlines()[number - 1].strip())
+        problem = pin_problem(name, (HERE / name).read_text(encoding='utf-8'), number, text)
+        self.assertIsNone(problem, problem)
         lines = (HERE / 'test_import_spline_join_followups16.py').read_text(encoding='utf-8').splitlines()
         at = next(n for n, line in enumerate(lines) if line.startswith('ADDED = '))
         comment = []
