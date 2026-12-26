@@ -5,7 +5,8 @@ or a plant fails. That check also sees a getsource call given its target as `obj
 as i` or `from inspect import getsource as gs`, or given a name bound to a target. The follow-ups 32 stand-in for
 Python stands in sys.version, platform.python_version() and python_version_tuple() and sys.implementation.version
 beside sys.version_info and sys.hexversion, and loads each version at micro 0 and at a late micro, so a skip keyed on
-any of them, or on a micro such as `sys.version_info >= (3, 12, 1)`, is seen; releaselevel is always 'final'."""
+any of them, or on a micro such as `sys.version_info >= (3, 12, 1)`, is seen; releaselevel was then always 'final'
+(varied since P10-169)."""
 import ast
 import pathlib
 import platform
@@ -139,7 +140,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     def test_the_stand_in_docstring_names_what_it_stands_in(self):
         doc = ' '.join(followups32.as_python.__doc__.split())
         for words in ('sys.version', 'platform.python_version()', 'python_version_tuple()',
-                      'sys.implementation.version', "releaselevel is always 'final'", 'MICROS'):
+                      'sys.implementation.version', "releaselevel 'final' when left out", 'LOADS'):
             with self.subTest(words=words):
                 self.assertIn(words, doc)
         doc = ' '.join(followups33.source_reads.__doc__.split())
@@ -167,7 +168,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                       'given its target as `object=`', '`import inspect as i`', 'a name bound to a target',
                       'sys.version, platform.python_version() and python_version_tuple() and '
                       'sys.implementation.version', 'at micro 0 and at a late micro',
-                      '`sys.version_info >= (3, 12, 1)`', "releaselevel is always 'final'",
+                      '`sys.version_info >= (3, 12, 1)`', "releaselevel was then always 'final', varied since P10-169",
                       'tests/ifc/test_ids_unit_followups35.py'):
             with self.subTest(words=words):
                 self.assertIn(words, section)

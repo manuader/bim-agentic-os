@@ -49,6 +49,7 @@ READS = (
 NOT_READS = (
     'import inspect\nf, g = 1, followups31.shape\ninspect.getsource(f)',
     'import inspect\nfor f in (1, 2):\n    inspect.getsource(f)',
+    'import inspect\nf, g, h = followups31.shape, 1\ninspect.getsource(f)',
     'import inspect\nprint(f := followups31.shape_of_the_tree)\ninspect.getsource(f)',
     'import inspect\ni = os\ni.getsource(shape)',
     'import inspect\ninspect.getsourcefile(followups31.shape)',

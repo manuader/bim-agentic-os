@@ -87,21 +87,31 @@ def origin_source():
 VersionInfo = collections.namedtuple('VersionInfo', 'major minor micro releaselevel serial')
 # The micros skipped_on loads each version at: the first and a late one (P10-168).
 MICROS = (0, 99)
+# The releaselevel each micro is loaded with (P10-169): a final release, then a release candidate.
+LEVELS = ('final', 'candidate')
+# What skipped_on loads each version as: a first final release and a late release candidate.
+LOADS = tuple(zip(MICROS, LEVELS))
+# How a releaselevel is written in sys.version and in sys.hexversion.
+SUFFIXES = {'alpha': ('a', 0xA), 'beta': ('b', 0xB), 'candidate': ('rc', 0xC), 'final': ('', 0xF)}
 
 
 @contextlib.contextmanager
 def as_python(version):
-    """sys.version_info and sys.hexversion stood in for `version`, a (major, minor) pair or a (major, minor, micro)
-    triple whose micro is 0 when left out (P10-167): a version check through items, fields (`sys.version_info.minor`)
-    or sys.hexversion sees that version. sys.version, platform.python_version() and python_version_tuple() and
-    sys.implementation.version are stood in beside them (P10-168); releaselevel is always 'final'. skipped_on loads
-    each version at every micro of MICROS, so a skip keyed on a micro, such as `sys.version_info >= (3, 12, 1)`, is
-    seen too."""
-    major, minor, micro = (*version, 0)[:3]
-    info = VersionInfo(major, minor, micro, 'final', 0)
-    text = f'{major}.{minor}.{micro}'
+    """sys.version_info and sys.hexversion stood in for `version`, a (major, minor) pair, a (major, minor, micro)
+    triple or a (major, minor, micro, releaselevel) quadruple whose micro is 0 and releaselevel 'final' when left out
+    (P10-167): a version check through items, fields (`sys.version_info.minor`) or sys.hexversion sees that version.
+    sys.version, platform.python_version() and python_version_tuple() and sys.implementation.version are stood in
+    beside them (P10-168). A releaselevel other than 'final', such as 'candidate', comes with serial 1 and is written
+    as CPython writes it (3.12.99rc1, hexversion 0x030C63C1; P10-169). skipped_on loads each version as every pair of
+    LOADS, so a skip keyed on a micro, such as `sys.version_info >= (3, 12, 1)`, or on the releaselevel, such as
+    `sys.version_info.releaselevel != 'final'`, is seen too."""
+    major, minor, micro, level = (*version, *(0, 'final')[len(version) - 2:])
+    serial = 0 if level == 'final' else 1
+    suffix, nibble = SUFFIXES[level]
+    info = VersionInfo(major, minor, micro, level, serial)
+    text = f"{major}.{minor}.{micro}{suffix}{serial if serial else ''}"
     with mock.patch.object(sys, 'version_info', info), \
-            mock.patch.object(sys, 'hexversion', major << 24 | minor << 16 | micro << 8 | 0xF0), \
+            mock.patch.object(sys, 'hexversion', major << 24 | minor << 16 | micro << 8 | nibble << 4 | serial), \
             mock.patch.object(sys, 'version', f'{text} (stand-in)'), \
             mock.patch.object(sys.implementation, 'version', info), \
             mock.patch.object(platform, 'python_version', lambda: text), \
@@ -123,9 +133,14 @@ def run_as(path, case, test, version):
 
 def skipped_on(path, case, test, versions=VERSIONS):
     """The versions of `versions` on which `test` is skipped (P10-166): a skip for one version only is seen on any. A
-    version counts as skipped when the test is skipped at any micro of MICROS (P10-168)."""
+    version counts as skipped when the test is skipped as any pair of LOADS (P10-168, P10-169): a first final release
+    and a late release candidate. That is two loads a version, twice the cost of one: the follow-ups 31 guard over
+    3.11, 3.12 and 3.13 takes about 2 ms against 1 ms with one load (a mean of 50 runs on Python 3.11 to 3.13,
+    P10-169), small beside the IDS unit tests, so both loads are always made rather than the second only when needed.
+    Known limit: a skip keyed on a late micro and a final release together is not seen, nor one keyed on micro 0 with
+    a release candidate."""
     return [version for version in versions
-            if any(run_as(path, case, test, (*version, micro)).skipped for micro in MICROS)]
+            if any(run_as(path, case, test, (*version, micro, level)).skipped for micro, level in LOADS)]
 
 
 def read_on_failures(version, answers):
