@@ -1106,3 +1106,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay467 (2026-12-26, cloud)
 - [ ] No new Revit steps. -Catalogue stays at 221 steps (P9-62 added a railing socket plant that runs only in the headless test session): `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue`. Still open: relay412 question (drop the 15 test-of-test follow-ups and put relays on new Revit/IFC functions? phases 8-10 rows are also follow-up loops now), ADR0010/ADR0011, N21 run 3, delete two probe branches.
+
+## Relay468 (2026-12-26T11:03:29Z, cloud)
+- Sin pasos nuevos de Revit: la sesión de catálogo sigue en 221 pasos (`pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once; solo copia de prueba).
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
