@@ -890,16 +890,95 @@ static class CatalogueSlabEdgeChecks
             Check(why == NoType && Method(planted, "Twice(int x)") == "Twice(int x)\n    {\n        return x * 2;\n    }",
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-55)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
-        // P9-55: known limit, pinned as it stands: a typed pattern whose bare type name is a BlockWords keyword (a type
-        // named get) reads as an accessor's block (int P { get {), so its : reads as a label and Method() takes the
-        // call. P9-57: a dotted one (Outer.set) is read as a type name, below. P9-59: so is one after is, and, or, not
-        // or case (x is get {, below); after a ( or a pattern's : it still reads as a block, as Run(delegate { does.
-        foreach (var statement in new[] { "y = x is (get { A: List<int> z.Twice(int x) => 1 }, 1);", "y = x is { A: get { B: List<int> z.Twice(int x) => 1 } };" })
+        // P9-61: an accessor word (get, set, init, add, remove) after a ( or a pattern's : is a typed pattern's type
+        // name (x is (get {, { A: get {): no block's keyword follows there, as delegate does (Run(delegate {). The type
+        // rule rejects the call in each. Red: main read each { as a block's and took the call (the P9-55 known limit).
+        const string Sig = "Twice(int x)";
+        const string Taken = "Twice(int x) {\n        return x * 2;\n    }";
+        const string Skipped = "Twice(int x)\n    {\n        return x * 2;\n    }";
+        string Got(string? why, string planted) =>
+            "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, Sig);
+        var shapes = new[] { "List<int> Twice(int x)", "int[] Twice(int x)", "(int A, int B) Twice(int x)" };
+        foreach (var statement in AccessorCalls)
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
-            var why = Rejection(planted, planted.IndexOf("Twice(int x)", StringComparison.Ordinal), "Twice(int x)".Length);
-            Check(why is null && Method(planted, "Twice(int x)").StartsWith("Twice(int x) => 1 }", StringComparison.Ordinal),
-                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-55, P9-59)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-61)",
+                Got(why, planted));
+        }
+        // P9-61 review: known limit, pinned as it stands: a type named by a contextual keyword other than an accessor
+        // (async, await, when, scoped: BlockWords) after a ( or a pattern's : still reads as a block, as delegate's
+        // does, so its : reads as a label and Method() takes the call.
+        foreach (var statement in new[] { "y = x is (async { A: List<int> z.Twice(int x) => 1 }, 1);",
+            "y = x is { A: await { B: List<int> z.Twice(int x) => 1 } };",
+            "y = x is { A: when { B: List<int> z.Twice(int x) => 1 } };",
+            "y = x is (scoped { A: List<int> z.Twice(int x) => 1 }, 1);" })
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig).StartsWith("Twice(int x) => 1 }", StringComparison.Ordinal),
+                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-61 review)",
+                Got(why, planted));
+        }
+        // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
+        // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
+        // pattern's braces) still follows a label: delegate is no accessor word. Red: main refused the first group.
+        foreach (var lead in AccessorCases.Concat(ConditionalLeads))
+        foreach (var declared in shapes)
+        {
+            var opened = lead.Replace(" { case ", "\n        {\n            case ", StringComparison.Ordinal);
+            var label = lead.Contains("case ", StringComparison.Ordinal) ? "" : "done:\n            ";
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + opened
+                + "\n                " + label + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead.Replace("\n", " ")
+                    + "' (P9-61)",
+                Got(why, planted));
+        }
+        // P9-61: a property named and, or or not (int not { get {) keeps its accessor's block, though its { follows a
+        // pattern's lead word, and an escaped label (@done:, done: @again:) is a label: a declaration after either
+        // stays a declaration. Regression guards for the properties (main accepted them); red: main refused the
+        // escaped labels.
+        var opening = AccessorMembers.Select(member => (Member: member, Label: "done:"))
+            .Concat(EscapedLabels.Select(label => (Member: "static void Caller(int k) {", Label: label)));
+        foreach (var (member, label) in opening)
+        foreach (var declared in shapes)
+        {
+            var planted = "class C\n{\n    " + member + "\n        " + label + "\n        " + declared
+                + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + declared + "' after '" + label + "' at the start of '"
+                    + member.Replace("\n", " ") + "' (P9-61)",
+                Got(why, planted));
+        }
+        // P9-61: the dotted-name walk steps over an escaped part's @ and over ::, so an explicit implementation of an
+        // escaped or global:: interface name is a declaration, while a call so named is still rejected by the type
+        // rule. Red: main refused each declaration.
+        foreach (var qualifier in EscapedQualifiers.Where(qualifier => qualifier.Length > 0))
+        {
+            var planted = "    static void Caller() { var y = Twice(int x); }\n    int " + qualifier
+                + "Twice(int x) {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the explicit interface implementation 'int " + qualifier
+                    + "Twice(int x)' (P9-61)",
+                Got(why, planted));
+        }
+        foreach (var (call, rule) in new[] { ("y = @a.Twice(int x) => 1", NoType),
+            ("x switch { @a.Twice(int x) => 1 }", NoType), ("Use(@a).Twice(int x) => 1", DottedWalk),
+            ("y = @IFoo<T>.Twice(int x) => 1", NoType),
+            ("y = global::IFoo.Twice(int x) => 1", NoType), ("x switch { global::a.Twice(int x) => 1 }", NoType),
+            ("y = global :: IFoo . Twice(int x) => 1", NoType) })
+        {
+            var planted = "    static void Caller() { var y = " + call + "; }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == rule && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the escaped or global:: qualified call '" + call + "', rejected by " + rule
+                    + " (P9-61)",
+                Got(why, planted));
         }
         // P9-59: an escaped word (@get, Outer.@set) is a verbatim identifier, never a keyword, so it is a typed
         // pattern's type name wherever it stands; and a bare BlockWords word directly after is, and, or, not or case is
@@ -923,7 +1002,8 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() takes the declaration '" + declared + "' after '" + lead + "' (P9-59)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         // P9-59: an explicit interface member named by an accessor word (int I.set, void I.add, event Action I.remove)
-        // still opens a block, and so do its own accessors: a label at the start of the body stays a label.
+        // still opens a block, and so do its own accessors: a label at the start of the body stays a label. These are
+        // regression guards, not fixes: main accepted them before P9-59 too.
         foreach (var member in new[] { "int I.set { get {", "void I.add(int v) {", "event Action I.remove { add {", "int IFoo<T>.init\n    {\n        get\n        {", "event Action global::I.add { remove {", "int I.@get { set {", "int @set { get {" })
         foreach (var declared in new[] { "List<int> Twice(int x)", "int[] Twice(int x)", "(int A, int B) Twice(int x)" })
         {
@@ -1013,21 +1093,41 @@ static class CatalogueSlabEdgeChecks
         // above it name none. P9-57: why 600: the block is read as one sentence list beside the rules, and 600
         // characters is about five comment lines, past which it would read as more rules; it is held to LimitsRoom
         // under that cap, so the next limit found (one about 120 characters, a comment line) fits without rewording.
+        // P9-61: the headroom left (LimitsCap minus the block's length) is named in the check and must be LimitsRoom or
+        // more; an accessor-word pattern after a ( or a pattern's : is no limit now (read as a type name), so the block
+        // names no get {, but one named by another contextual keyword (x is (async {) still is.
         const int LimitsCap = 600;
         const int LimitsRoom = 120;
         var limitsAt = declarationDoc.IndexOf("Known limits:", StringComparison.Ordinal);
         var limitsText = limitsAt < 0 ? "" : declarationDoc[limitsAt..];
-        Check(limitsAt > 0 && limitsText.Length <= LimitsCap - LimitsRoom && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase) && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
-            && limitsText.Contains("case c ? a : b:", StringComparison.Ordinal) && limitsText.Contains("return:", StringComparison.Ordinal) && limitsText.Contains("(1, Point {", StringComparison.Ordinal)
-            && !limitsText.Contains("x is get {", StringComparison.Ordinal) && limitsText.Contains("x is (get {", StringComparison.Ordinal) && limitsText.Contains("{ A: get {", StringComparison.Ordinal) && !limitsText.Contains("Outer.set", StringComparison.Ordinal)
-            && limitsText.Contains("false acceptance of a call", StringComparison.Ordinal) && limitsText.Contains("F(delegate (int a) { })", StringComparison.Ordinal),
-            "the IsDeclaration comment ends with a short Known limits block of its own, at most " + (LimitsCap - LimitsRoom) + " characters (" + LimitsRoom + " of room under its " + LimitsCap + " cap, P9-57), naming the conditional label, the statement-word label, the typed pattern after a comma (P9-53), the keyword-named typed pattern after a ( or a pattern's : (x is (get {, { A: get {; a dotted one is read as a type name, P9-57, and so is one after is, and, or, not or case, P9-59), a false acceptance of a call (P9-55), and the anonymous method in a when clause (P9-55 review)",
+        var headroom = LimitsCap - limitsText.Length;
+        bool Names(string phrase) => limitsText.Contains(phrase, StringComparison.Ordinal);
+        Check(limitsAt > 0 && headroom >= LimitsRoom
+            && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase)
+            && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
+            && Names("case c ? a : b:") && Names("return:")
+            && Names("(1, Point {") && !Names("get {") && Names("x is (async {") && !Names("Outer.set")
+            && Names("false acceptance of a call") && Names("F(delegate (int a) { })"),
+            "the IsDeclaration comment ends with a short Known limits block of its own, " + limitsText.Length
+                + " characters, leaving " + headroom + " of headroom under its " + LimitsCap
+                + " cap (at least LimitsRoom, " + LimitsRoom + ", P9-57, P9-61), naming the conditional label, the"
+                + " statement-word label, the typed pattern after a comma (P9-53), a false acceptance of a call"
+                + " (P9-55), the non-accessor contextual keyword pattern after a ( or a pattern's : (x is (async {,"
+                + " P9-61 review) and the anonymous method in a when clause (P9-55 review); no accessor-word pattern"
+                + " (read as a type name, P9-61)",
             limitsText.Length + " chars: " + limitsText);
         // P9-55: BlockWords' comment says its is, and, or, not and case never act (PatternLead runs first), and
         // PatternOpen's says a block holding no ; is still walked whole, its cost bounded by that block.
         var blockWordsDoc = CommentAbove(self, "//", "static readonly HashSet<string> BlockWords =");
         Check(blockWordsDoc.Contains("never act", StringComparison.Ordinal) && blockWordsDoc.Contains("PatternLead runs first", StringComparison.Ordinal),
             "the BlockWords comment says its NotTypes entries that PatternLead takes never act, as PatternLead runs first (P9-55)", blockWordsDoc);
+        // P9-61: the comment above the explicit-interface accessor-word plants says they are regression guards (main
+        // accepted them before P9-59 too), so they are not read as fixes.
+        var guardsDoc = CommentAbove(self, "//", "foreach (var member in new[] { \"int I.set { get {\"");
+        Check(guardsDoc.Contains("regression guards", StringComparison.Ordinal)
+            && guardsDoc.Contains("main accepted them", StringComparison.Ordinal),
+            "the comment above the explicit-interface accessor-word plants says they are regression guards, main"
+                + " accepting them too (P9-61)", guardsDoc);
         // P9-59: Qualified's comment says it holds for unescaped words, an escaped one (@set) never being a keyword.
         var qualifiedDoc = CommentAbove(self, "//", "static bool Qualified(");
         Check(qualifiedDoc.Contains("unescaped", StringComparison.Ordinal) && qualifiedDoc.Contains("@set", StringComparison.Ordinal),
@@ -1157,15 +1257,68 @@ static class CatalogueSlabEdgeChecks
         "y = x is (@add { A: List<int> z.Twice(int x) => 1 }, 1);", "y = x is { A: @set { B: List<int> z.Twice(int x) => 1 } };", "y = x is Outer<int>.@remove { A: List<int> z.Twice(int x) => 1 };",
         "y = x is @set(1, 2) { A: List<int> z.Twice(int x) => 1 };", "y = x is get(1, 2) { A: List<int> z.Twice(int x) => 1 };", "y = x is @var { B: int? z.Twice(int x) => 1 };",
     };
+    // P9-61: calls in typed patterns whose type name is an accessor word after a ( or a pattern's :.
+    static readonly string[] AccessorCalls =
+    {
+        "y = x is (get { A: List<int> z.Twice(int x) => 1 }, 1);",
+        "y = x is { A: get { B: List<int> z.Twice(int x) => 1 } };",
+        "y = x is (set(1, 2) { A: List<int> z.Twice(int x) => 1 }, 1);",
+        "y = x is not (add { A: List<int> z.Twice(int x) => 1 });",
+        "y = x is { A: 1, B: init { C: List<int> z.Twice(int x) => 1 } };",
+        "y = x is { A: remove { B: int? z.Twice(int x) => 1 } };",
+        "y = x is ((get { A: List<int> z.Twice(int x) => 1 }), 1);",
+        "y = x is { A: { B: set { C: List<int> z.Twice(int x) => 1 } } };",
+    };
+    // P9-61: case labels holding such a pattern; main refused a declaration after each.
+    static readonly string[] AccessorCases =
+    {
+        "switch (k) { case (get { A: 1 }, 1):", "switch (k) { case { A: set { B: 1 } } p when p.B:",
+        "switch (k) { case not (add { A: 1 }):", "switch (k) { case (init(1, 2) { A: 1 }, 1):",
+        "switch (k) { case { A: 1, B: remove { C: 2 } }:", "switch (k) { case { A: get { B: 1 } }:",
+    };
+    // P9-61: anonymous methods after a ( or a conditional's : (inside a switch expression's braces, which PatternBrace
+    // takes for a pattern's, so that : is read as a pattern's): their { opens a block, delegate being no accessor word.
+    static readonly string[] ConditionalLeads =
+    {
+        "y = k switch { 1 => c ? a : delegate {", "y = k switch { 1 => c ? a : delegate (int v) {",
+        "y = k switch { 1 => c ? a : checked(delegate {", "Run((delegate {", "Use(a: delegate {",
+        "y = x is { A: 1 } ? a : delegate {",
+    };
+    // P9-61: members named and, or or not, whose { follows a pattern's lead word (PatternLead takes that property's {
+    // for a pattern's), while the accessor's { still opens a block, the character before it being {, never a ( or a
+    // pattern's :; and member bodies opened by escaped labels.
+    static readonly string[] AccessorMembers =
+    {
+        "int not { get {", "int and { set {", "int or\n    {\n        get\n        {", "int not { init {",
+        "event Action or { add {", "int and { private get {", "int not { [A] get {", "int I.not { get {",
+        "public int and { get; set; }\n    int or { get {",
+    };
+    static readonly string[] EscapedLabels =
+    {
+        "@done:", "@done: again:", "done: @again:", "@_x:", "switch (k) { case 1: @L1:",
+        "if (a) { k--; }\n        @next:",
+    };
+    // P9-61: explicit interface names with an escaped part or global:: before the member's name (empty: none).
+    static readonly string[] EscapedQualifiers =
+    {
+        "", "@I.", "@I<T>.", "Outer.@I.", "@Outer.@I.", "@I . ", "global::I.", "global::@I.", "global :: I . ",
+        "global::Outer.I<T>.",
+    };
 
     static string FuzzPick(Random random, string[] pool) => pool[random.Next(pool.Length)];
 
+    // P9-61: the member, label and lead pools a fuzz run's programs are drawn from.
+    record struct FuzzPools(string[] Members, string[] Labels, string[] Leads);
+
     // The member, its labels and 0 to 3 leads (one from dotted when given), each ending where a statement starts.
-    static string FuzzPrefix(Random random, string[]? dotted, bool call)
+    // P9-61: drawn from pools when given (the P9-57 and P9-59 runs keep the original pools).
+    static string FuzzPrefix(Random random, string[]? dotted, bool call, FuzzPools? pools = null)
     {
-        var text = new System.Text.StringBuilder("class C\n{\n    " + FuzzPick(random, FuzzMembers) + "\n    {\n        " + FuzzPick(random, FuzzLabels) + "\n        ");
+        var (members, labels, leadPool) = pools ?? new FuzzPools(FuzzMembers, FuzzLabels, FuzzLeads);
+        var text = new System.Text.StringBuilder("class C\n{\n    " + FuzzPick(random, members) + "\n    {\n        "
+            + FuzzPick(random, labels) + "\n        ");
         if (call) text.Append("var y = Twice(int x);\n        ");
-        var leads = Enumerable.Range(0, random.Next(4)).Select(_ => FuzzPick(random, FuzzLeads)).ToList();
+        var leads = Enumerable.Range(0, random.Next(4)).Select(_ => FuzzPick(random, leadPool)).ToList();
         if (dotted is not null) leads.Insert(random.Next(leads.Count + 1), FuzzPick(random, dotted));
         foreach (var lead in leads) text.Append(lead).Append("\n            ");
         return text.ToString();
@@ -1175,7 +1328,8 @@ static class CatalogueSlabEdgeChecks
     {
         const int Seed = 5707;
         var random = new Random(Seed);
-        (int Count, List<string> Missed) Declarations(int count, string[]? dotted)
+        (int Count, List<string> Missed) Declarations(int count, string[]? dotted, FuzzPools? pools = null,
+            string[]? qualifiers = null)
         {
             var missed = new List<string>();
             for (var n = 0; n < count; n++)
@@ -1184,7 +1338,9 @@ static class CatalogueSlabEdgeChecks
                 var signature = generic ? "Twice<T>(int x)" : "Twice(int x)";
                 var bodies = generic ? new[] { " {\n        return x * 2;\n    }\n", " => x * 2;\n", "\n        {\n            return x;\n        }\n", " where T : struct {\n    }\n", "\n        where T : struct\n        {\n        }\n" }
                     : new[] { " {\n        return x * 2;\n    }\n", " => x * 2;\n", "\n        {\n            return x;\n        }\n" };
-                var planted = FuzzPrefix(random, dotted, random.Next(2) == 0) + FuzzPick(random, FuzzAttributes) + FuzzPick(random, FuzzModifiers) + FuzzPick(random, FuzzTypes) + " " + signature + FuzzPick(random, bodies);
+                var planted = FuzzPrefix(random, dotted, random.Next(2) == 0, pools) + FuzzPick(random, FuzzAttributes)
+                    + FuzzPick(random, FuzzModifiers) + FuzzPick(random, FuzzTypes) + " "
+                    + (qualifiers is null ? "" : FuzzPick(random, qualifiers)) + signature + FuzzPick(random, bodies);
                 var at = planted.LastIndexOf(signature, StringComparison.Ordinal);
                 var why = Rejection(planted, at, signature.Length);
                 var member = Method(planted, signature);
@@ -1193,12 +1349,12 @@ static class CatalogueSlabEdgeChecks
             return (count, missed);
         }
         // P9-59: with a rule given, a call rejected by any other rule (or taken) is missed too.
-        (int Count, List<string> Missed) Calls(int count, string[] pool, string? rule = null)
+        (int Count, List<string> Missed) Calls(int count, string[] pool, string? rule = null, FuzzPools? pools = null)
         {
             var missed = new List<string>();
             for (var n = 0; n < count; n++)
             {
-                var planted = FuzzPrefix(random, null, false) + FuzzPick(random, pool) + "\n        }\n";
+                var planted = FuzzPrefix(random, null, false, pools) + FuzzPick(random, pool) + "\n        }\n";
                 var at = planted.LastIndexOf("Twice(int x)", StringComparison.Ordinal);
                 var why = Rejection(planted, at, "Twice(int x)".Length);
                 if (rule is null ? why is null : why != rule) missed.Add("rejected by " + (why ?? "nothing") + ": " + planted.Replace("\n", " "));
@@ -1218,6 +1374,34 @@ static class CatalogueSlabEdgeChecks
         Check(keywordDeclarations.Missed.Count == 0, "fuzz (P9-59, seed " + Seed + "): " + keywordDeclarations.Count + " local declarations with an escaped or lead-following keyword-named case pattern among the leads, " + keywordDeclarations.Missed.Count + " refused or misread", Shown(keywordDeclarations.Missed));
         var keywordCalls = Calls(2000, KeywordCalls, NoType);
         Check(keywordCalls.Missed.Count == 0, "fuzz (P9-59, seed " + Seed + "): " + keywordCalls.Count + " calls in escaped or lead-following keyword-named typed patterns after label-first member bodies and leads, " + keywordCalls.Missed.Count + " not rejected by " + NoType, Shown(keywordCalls.Missed));
+        // P9-61: the same random stream continues, so the runs above keep their programs. Members add properties
+        // named and, or and not, labels and leads add escaped labels, leads add anonymous methods after a ( or a
+        // conditional's :; the accessor-word case patterns and escaped or global:: interface names join like
+        // KeywordCases (refused by main only); calls in accessor-word patterns must be rejected by NoType.
+        var properties = AccessorMembers.Select(member => member.TrimEnd('{').TrimEnd());
+        var wide = new FuzzPools(FuzzMembers.Concat(properties).ToArray(), FuzzLabels.Concat(EscapedLabels).ToArray(),
+            FuzzLeads.Concat(ConditionalLeads).Concat(EscapedLabels).ToArray());
+        string Named(string runs, (int Count, List<string> Missed) run, string what) =>
+            "fuzz (" + runs + ", seed " + Seed + "): " + run.Count + " " + what + ", " + run.Missed.Count;
+        var wideDeclarations = Declarations(3000, null, wide);
+        Check(wideDeclarations.Missed.Count == 0, Named("P9-61", wideDeclarations, "local declarations after properties"
+            + " named and, or, not, escaped labels and anonymous methods after a conditional's :")
+            + " refused or misread",
+            Shown(wideDeclarations.Missed));
+        var accessorDeclarations = Declarations(2000, AccessorCases, wide);
+        Check(accessorDeclarations.Missed.Count == 0, Named("P9-61", accessorDeclarations, "local declarations with an"
+            + " accessor-word case pattern after a ( or a pattern's : among the leads") + " refused or misread",
+            Shown(accessorDeclarations.Missed));
+        var qualifiedDeclarations = Declarations(2000, null, wide, EscapedQualifiers);
+        Check(qualifiedDeclarations.Missed.Count == 0, Named("P9-61", qualifiedDeclarations, "local declarations, most"
+            + " named with an escaped or global:: interface name (int @I.Twice)") + " refused or misread",
+            Shown(qualifiedDeclarations.Missed));
+        var accessorCalls = Calls(2000, AccessorCalls, NoType, wide);
+        Check(accessorCalls.Missed.Count == 0, Named("P9-61", accessorCalls, "calls in accessor-word typed patterns"
+            + " after a ( or a pattern's :") + " not rejected by " + NoType, Shown(accessorCalls.Missed));
+        var wideCalls = Calls(2000, FuzzCalls.Concat(DottedCalls).Concat(KeywordCalls).ToArray(), null, wide);
+        Check(wideCalls.Missed.Count == 0, Named("P9-61", wideCalls, "calls after the wider members, labels and leads")
+            + " taken as declarations", Shown(wideCalls.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
@@ -1330,13 +1514,16 @@ static class CatalogueSlabEdgeChecks
     // declaration. P9-53: nor a typed property pattern's : (x is Point { A: List<int> z.Twice(...) is a call) or a
     // nested one's (x is { A: { B: ...). P9-57: nor one whose dotted type name ends in a keyword (x is Outer.set { A:
     // List<int> z.Twice(...) is a call). P9-59: nor one whose type name is escaped (x is @get {) or a bare keyword
-    // after is, and, or, not or case (case not set {). Like Method(), these rules assume CodeOnly text: a comment
-    // before the name is not skipped. Rejection names the rule that rejects a call.
+    // after is, and, or, not or case (case not set {). P9-61: nor one whose type name is an accessor word (get, set,
+    // init, add, remove) after a ( or a pattern's : (x is (get {, { A: get {), where no accessor's block can open; an
+    // escaped label (@done:) is a label; the dotted-name walk steps over an escaped part's @ and over :: (int
+    // @I.Twice(...), int global::I.Twice(...) are declarations). Like Method(), these rules assume CodeOnly text: a
+    // comment before the name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
-    // as a base list (IA, IB {), and one named by a BlockWords word after ( or a pattern's : (x is (get {, { A: get {)
-    // as Run(delegate {: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
-    // that scan, refusing what follows.
+    // as a base list (IA, IB {), and one named by a non-accessor contextual keyword after ( or a pattern's : (x is
+    // (async {) as a block: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
+    // ends that scan, refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1357,9 +1544,10 @@ static class CatalogueSlabEdgeChecks
         var before = start - 1;
         while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
         // The interface's dotted name: each part a name, with or without type arguments, the whole followed by a dot.
-        while (before >= 0 && code[before] == '.')
+        // P9-61: a part may be escaped (@I) and follow :: (global::I).
+        while (before >= 0 && (code[before] == '.' || (code[before] == ':' && before > 0 && code[before - 1] == ':')))
         {
-            before--;
+            before -= code[before] == '.' ? 1 : 2;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
             if (before >= 0 && code[before] == '>')
             {
@@ -1370,6 +1558,7 @@ static class CatalogueSlabEdgeChecks
             }
             if (before < 0 || !Word(code[before])) return DottedWalk;
             while (before >= 0 && Word(code[before])) before--;
+            if (before >= 0 && code[before] == '@') before--;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
         }
         return before >= 0 && TypeEnds(code, before) ? null : NoType;
@@ -1501,7 +1690,8 @@ static class CatalogueSlabEdgeChecks
         if (from >= 0 && code[from] == '{' && PatternBrace(code, from)) return false;
         // The label's first and last characters outside blanks and directive lines; spaced when a blank or a line
         // stands between them; a label is case followed by a non-word character, or one run of word characters
-        // (default, done, case 1 and case Kind.A when k > 0 included).
+        // (default, done, case 1 and case Kind.A when k > 0 included). P9-61: the run may open with an escaped
+        // identifier's @ (@done), which adds no acceptance beyond the known limit that any lone name is a label.
         int first = -1, last = -1;
         bool spaced = false, gap = false, word = true, lineStart = true, directive = false;
         for (var i = from + 1; i < at; i++)
@@ -1520,7 +1710,7 @@ static class CatalogueSlabEdgeChecks
             else if (gap) spaced = true;
             gap = false;
             last = i;
-            if (!Word(ch)) word = false;
+            if (!Word(ch) && !(ch == '@' && i == first && i + 1 < at && Word(code[i + 1]))) word = false;
         }
         if (first < 0) return false;
         if (last > first + 3 && code[first] == 'c' && code[first + 1] == 'a' && code[first + 2] == 's' && code[first + 3] == 'e' && !Word(code[first + 4])) return true;
@@ -1541,7 +1731,9 @@ static class CatalogueSlabEdgeChecks
     // block's keyword (no accessor or statement word follows a dot), so the type name decides as above. P9-59: so is
     // an escaped word (x is @get {, Outer.@set {: Verbatim); and a bare one directly after is, and, or, not or case
     // is a type name (x is get {, case not set {), as no block's keyword follows a pattern's lead; after a ( or a
-    // pattern's : it still opens a block (Run(delegate {), so x is (get { and { A: get { stay known limits.
+    // pattern's : it still opens a block (Run(delegate {). P9-61: unless it is an accessor word (AccessorWords: x is
+    // (get {, { A: get {), as an accessor's block opens only after a property's { or another accessor, never after a
+    // ( or a :; delegate, checked and the rest still open a block there (k switch { 1 => c ? a : delegate {).
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
@@ -1560,17 +1752,28 @@ static class CatalogueSlabEdgeChecks
         if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior)) && !Verbatim(code, prior) && !Qualified(code, prior))
         {
             var before = TypeNameStart(code, prior);
-            return before >= 0 && Word(code[before]) && PatternLead(code, before);
+            if (before < 0) return false;
+            if (Word(code[before])) return PatternLead(code, before);
+            return AccessorWords.Contains(WordEndingAt(code, prior))
+                && (code[before] == '(' || PatternLead(code, before));
         }
         var lead = TypeNameStart(code, prior);
         return lead >= 0 && (code[lead] == '(' || PatternLead(code, lead));
     }
 
+    // P9-61: the accessor words, keywords only where an accessor's block opens (after a property's { or another
+    // accessor), so after a ( or a pattern's : they name a typed pattern's type (PatternBrace). Declared before
+    // BlockWords, which takes them in at type initialization.
+    static readonly HashSet<string> AccessorWords =
+        new(StringComparer.Ordinal) { "get", "set", "init", "add", "remove" };
+
     // P9-53 review: keywords that may stand before a block's or an initializer's { and so are never a pattern's type
     // name: the statement words, the modifiers and delegate, stackalloc, fixed, checked, unchecked, else, try, finally
     // and the accessors. P9-55: its is, and, or, not and case (from NotTypes) never act, as PatternLead runs first in
     // PatternBrace and takes each as a pattern's lead.
-    static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers).Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally", "get", "set", "init", "add", "remove" }), StringComparer.Ordinal);
+    static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers)
+        .Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally" })
+        .Concat(AccessorWords), StringComparer.Ordinal);
 
     // P9-57: the name ending at at follows a dot or :: (Outer.set, global::init), so it is a dotted name's last part.
     // P9-59: this holds for unescaped words; an escaped one (@set, Outer.@set) is an identifier wherever it stands,
