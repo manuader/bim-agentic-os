@@ -17,6 +17,7 @@ import hashlib
 import importlib.util
 import inspect
 import io
+import platform
 import shutil
 import subprocess
 import sys
@@ -84,22 +85,34 @@ def origin_source():
 
 # A stand-in for sys.version_info: items and fields alike (P10-167), compared with tuples as the real one is.
 VersionInfo = collections.namedtuple('VersionInfo', 'major minor micro releaselevel serial')
+# The micros skipped_on loads each version at: the first and a late one (P10-168).
+MICROS = (0, 99)
 
 
 @contextlib.contextmanager
 def as_python(version):
-    """sys.version_info and sys.hexversion stood in for `version`, a (major, minor) pair (P10-167): a version check
-    through items, fields (`sys.version_info.minor`) or sys.hexversion sees that version."""
-    major, minor = version
-    with mock.patch.object(sys, 'version_info', VersionInfo(major, minor, 0, 'final', 0)), \
-            mock.patch.object(sys, 'hexversion', major << 24 | minor << 16 | 0xF0):
+    """sys.version_info and sys.hexversion stood in for `version`, a (major, minor) pair or a (major, minor, micro)
+    triple whose micro is 0 when left out (P10-167): a version check through items, fields (`sys.version_info.minor`)
+    or sys.hexversion sees that version. sys.version, platform.python_version() and python_version_tuple() and
+    sys.implementation.version are stood in beside them (P10-168); releaselevel is always 'final'. skipped_on loads
+    each version at every micro of MICROS, so a skip keyed on a micro, such as `sys.version_info >= (3, 12, 1)`, is
+    seen too."""
+    major, minor, micro = (*version, 0)[:3]
+    info = VersionInfo(major, minor, micro, 'final', 0)
+    text = f'{major}.{minor}.{micro}'
+    with mock.patch.object(sys, 'version_info', info), \
+            mock.patch.object(sys, 'hexversion', major << 24 | minor << 16 | micro << 8 | 0xF0), \
+            mock.patch.object(sys, 'version', f'{text} (stand-in)'), \
+            mock.patch.object(sys.implementation, 'version', info), \
+            mock.patch.object(platform, 'python_version', lambda: text), \
+            mock.patch.object(platform, 'python_version_tuple', lambda: tuple(text.split('.'))):
         yield
 
 
 def run_as(path, case, test, version):
     """The result of `test` of the TestCase `case` in the module at `path`, loaded and run as Python `version` would:
     a skip decorator and a version check in the body both see that version. What the test prints is dropped."""
-    spec = importlib.util.spec_from_file_location(f'_{path.stem}_as_{version[0]}_{version[1]}', path)
+    spec = importlib.util.spec_from_file_location(f"_{path.stem}_as_{'_'.join(map(str, version))}", path)
     module = importlib.util.module_from_spec(spec)
     result = unittest.TestResult()
     with as_python(version), contextlib.redirect_stdout(io.StringIO()):
@@ -109,8 +122,10 @@ def run_as(path, case, test, version):
 
 
 def skipped_on(path, case, test, versions=VERSIONS):
-    """The versions of `versions` on which `test` is skipped (P10-166): a skip for one version only is seen on any."""
-    return [version for version in versions if run_as(path, case, test, version).skipped]
+    """The versions of `versions` on which `test` is skipped (P10-166): a skip for one version only is seen on any. A
+    version counts as skipped when the test is skipped at any micro of MICROS (P10-168)."""
+    return [version for version in versions
+            if any(run_as(path, case, test, (*version, micro)).skipped for micro in MICROS)]
 
 
 def read_on_failures(version, answers):
