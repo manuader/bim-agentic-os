@@ -1207,10 +1207,13 @@ function Assert-TestOwnSocketGone([string]$Path, [string]$Id, [hashtable]$Record
 # by inode, and is not checked here.
 # P9-58: $BeforeMove is a test hook run between the Listen and the move; bim958s uses it to make the move fail, which
 # reaches the $Side delete after a failed move (a foreign socket swapped in at $Side is named unplanted at bim958s).
-# P9-60: $Out.SideStatus gets the status that delete returned. Only the 'kept: no socket is at the path' branch is
-# planted wherever the runtime unlinks the bound path at Dispose (likely .NET 8 on Unix): there the 'removed' branch
-# (the [IO.File]::Delete line in Remove-TestOwnSocket) does not run and stays unplanted; bim958s prints which one ran.
-function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scriptblock]$BeforeMove) {
+# P9-60: $Out.SideStatus gets the status that delete returned. bim958s prints which one ran: Linux core job
+# 160319717812 showed 'kept: no socket is at the path' (.NET 8 unlinks the bound path at Dispose), so there the
+# 'removed' branch (the [IO.File]::Delete line in Remove-TestOwnSocket) does not run at bim958s.
+# P9-62: $AfterDispose is a test hook run after the Dispose and before that delete; bim962s uses it (with a hard link
+# made in $BeforeMove) to put this run's own socket back at $Side, so the 'removed' branch is planted.
+function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scriptblock]$BeforeMove,
+    [scriptblock]$AfterDispose) {
     foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
     $bound = $false
@@ -1228,6 +1231,7 @@ function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scr
     } finally {
         $socket.Dispose()
         if ($bound -and !$moved) {
+            if ($AfterDispose) { & $AfterDispose }
             $sideRecord = @{ Status = '' }
             Assert-TestOwnSocketGone $Side $sideId $sideRecord
             if ($Out) { $Out.SideStatus = $sideRecord.Status }
@@ -1502,7 +1506,7 @@ if (!$IsWindows) {
     # because such a runtime's by-path unlink at Dispose (before the check) would remove it first (named above).
     $p958Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958s' + $p948PidText)
     $p958Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958p' + $p948PidText)
-    $p958Out = @{ SocketId = ''; SideStatus = 'not recorded' }
+    $p958Out = @{ SocketId = ''; SideStatus = 'not planted: the side delete status was not recorded' }
     $p958MoveStatus = 'not planted: a side path was taken'
     $p958HookRan = $p958PathWritten = $false
     $p958SideThere = $true
@@ -1530,9 +1534,13 @@ if (!$IsWindows) {
     # P9-60: which branch the $Side delete took. 'removed' means the inode-checked delete line ran (this run's own
     # socket was still at $Side); 'kept: no socket is at the path' means the runtime had already unlinked the bound
     # path at Dispose, so the delete line did not run. Either passes; the notice puts the branch in the CI annotations.
+    # P9-62: the status is seeded 'not planted: ...', so the notice says 'not planted' when no status was recorded.
     $p958SideStatus = [string]$p958Out.SideStatus
-    Write-Host "::notice title=P9-60 bim958s side delete::New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
-    Assert ($p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path') "P9-60: New-TestStaleSocket records which status the delete of its own socket at $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'"
+    $p958Notice = "New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
+    Write-Host "::notice title=P9-60 bim958s side delete::$p958Notice"
+    $p958SideOk = $p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path'
+    Assert $p958SideOk ("P9-60: New-TestStaleSocket records which status the delete of its own socket at" +
+        " $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'")
     # P9-62 plant: the 'removed' branch of New-TestStaleSocket's $Side delete after a failed move (the
     # [IO.File]::Delete line in Remove-TestOwnSocket). Linux core job 160319717812 showed bim958s taking 'kept: no
     # socket is at the path' (.NET 8 unlinks the bound path at Dispose). Here the $BeforeMove hook also hard-links the
