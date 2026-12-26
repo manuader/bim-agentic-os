@@ -1304,6 +1304,50 @@ static class CatalogueSlabEdgeChecks
         "", "@I.", "@I<T>.", "Outer.@I.", "@Outer.@I.", "@I . ", "global::I.", "global::@I.", "global :: I . ",
         "global::Outer.I<T>.",
     };
+    // P9-63: calls in typed patterns whose type name is a BlockWords word other than delegate, checked, unchecked or
+    // new after a ( or a pattern's : (contextual keywords async, await, when, scoped, yield, partial).
+    static readonly string[] ContextualCalls =
+    {
+        "y = x is (async { A: List<int> z.Twice(int x) => 1 }, 1);",
+        "y = x is { A: await { B: List<int> z.Twice(int x) => 1 } };",
+        "y = x is { A: when { B: List<int> z.Twice(int x) => 1 } };",
+        "y = x is (scoped { A: List<int> z.Twice(int x) => 1 }, 1);",
+        "y = x is not (async(1, 2) { A: List<int> z.Twice(int x) => 1 });",
+        "y = x is { A: 1, B: scoped { C: int? z.Twice(int x) => 1 } };",
+        "y = x is ((await { A: List<int> z.Twice(int x) => 1 }), 1);",
+        "y = x is { A: { B: when { C: List<int> z.Twice(int x) => 1 } } };",
+        "y = x is (yield { A: List<int> z.Twice(int x) => 1 }, 1);",
+        "y = x is { A: partial { B: List<int> z.Twice(int x) => 1 } };",
+    };
+    // P9-63: case labels holding such a pattern; main refused a declaration after each.
+    static readonly string[] ContextualCases =
+    {
+        "switch (k) { case (async { A: 1 }, 1):", "switch (k) { case { A: await { B: 1 } } p when p.B:",
+        "switch (k) { case not (when { A: 1 }):", "switch (k) { case (scoped(1, 2) { A: 1 }, 1):",
+        "switch (k) { case { A: 1, B: yield { C: 2 } }:", "switch (k) { case { A: partial { B: 1 } }:",
+    };
+    // P9-63: delegate, checked, unchecked and new after a ( or a conditional's : (inside a switch expression's braces,
+    // read as a pattern's :) still open a block or an initializer: a label in it stays a label.
+    static readonly string[] OpenerLeads =
+    {
+        "y = k switch { 1 => c ? a : checked {", "y = k switch { 1 => c ? a : unchecked {",
+        "y = k switch { 1 => c ? a : new {", "y = k switch { 1 => c ? a : delegate {", "Run((checked {",
+        "Run((unchecked {", "Run((new {", "Run((delegate {",
+    };
+    // P9-63: escaped return type names before a ?, type arguments, a rank specifier or a pointer's *
+    // (NameStandsAsType).
+    static readonly string[] EscapedTypes =
+    {
+        "@Foo?", "@Outer.Inner?", "@Foo<int>", "@Foo[]", "@Foo*", "Outer.@Inner?", "@Outer<int>.Inner[]", "@Foo",
+        "global::@Foo?",
+    };
+    // P9-63: calls after a conditional's ? whose condition or qualifier is escaped; the type rule rejects each.
+    static readonly string[] EscapedCalls =
+    {
+        "var y = @c ? a.Twice(int x) => 1;", "var y = @c ? @a.Twice(int x) => 1;",
+        "return @c ? @Outer.a.Twice(int x) => 1;",
+        "Use(@a < b, @c > x.Twice(int x) => 1);", "y = x is { A: @c ? a.Twice(int x) => 1 };",
+    };
 
     static string FuzzPick(Random random, string[] pool) => pool[random.Next(pool.Length)];
 
@@ -1329,7 +1373,7 @@ static class CatalogueSlabEdgeChecks
         const int Seed = 5707;
         var random = new Random(Seed);
         (int Count, List<string> Missed) Declarations(int count, string[]? dotted, FuzzPools? pools = null,
-            string[]? qualifiers = null)
+            string[]? qualifiers = null, string[]? types = null)
         {
             var missed = new List<string>();
             for (var n = 0; n < count; n++)
@@ -1339,7 +1383,7 @@ static class CatalogueSlabEdgeChecks
                 var bodies = generic ? new[] { " {\n        return x * 2;\n    }\n", " => x * 2;\n", "\n        {\n            return x;\n        }\n", " where T : struct {\n    }\n", "\n        where T : struct\n        {\n        }\n" }
                     : new[] { " {\n        return x * 2;\n    }\n", " => x * 2;\n", "\n        {\n            return x;\n        }\n" };
                 var planted = FuzzPrefix(random, dotted, random.Next(2) == 0, pools) + FuzzPick(random, FuzzAttributes)
-                    + FuzzPick(random, FuzzModifiers) + FuzzPick(random, FuzzTypes) + " "
+                    + FuzzPick(random, FuzzModifiers) + FuzzPick(random, types ?? FuzzTypes) + " "
                     + (qualifiers is null ? "" : FuzzPick(random, qualifiers)) + signature + FuzzPick(random, bodies);
                 var at = planted.LastIndexOf(signature, StringComparison.Ordinal);
                 var why = Rejection(planted, at, signature.Length);
@@ -1402,6 +1446,29 @@ static class CatalogueSlabEdgeChecks
         var wideCalls = Calls(2000, FuzzCalls.Concat(DottedCalls).Concat(KeywordCalls).ToArray(), null, wide);
         Check(wideCalls.Missed.Count == 0, Named("P9-61", wideCalls, "calls after the wider members, labels and leads")
             + " taken as declarations", Shown(wideCalls.Missed));
+        // P9-63: the stream continues again. Leads add delegate, checked, unchecked and new blocks after a ( or a
+        // conditional's : (accepted by main too); ContextualCases joins like AccessorCases and escaped return type
+        // names (@Foo?, @Foo<int>, @Foo[]) replace the types (each refused by main only); calls in contextual-keyword
+        // patterns and after an escaped conditional must be rejected by NoType.
+        var opener = wide with { Leads = wide.Leads.Concat(OpenerLeads).ToArray() };
+        var openerDeclarations = Declarations(3000, null, opener);
+        Check(openerDeclarations.Missed.Count == 0, Named("P9-63", openerDeclarations, "local declarations after"
+            + " delegate, checked, unchecked and new blocks after a ( or a conditional's :") + " refused or misread",
+            Shown(openerDeclarations.Missed));
+        var contextualDeclarations = Declarations(2000, ContextualCases, opener);
+        Check(contextualDeclarations.Missed.Count == 0, Named("P9-63", contextualDeclarations, "local declarations"
+            + " with a contextual-keyword case pattern after a ( or a pattern's : among the leads")
+            + " refused or misread", Shown(contextualDeclarations.Missed));
+        var escapedDeclarations = Declarations(2000, null, opener, null, EscapedTypes);
+        Check(escapedDeclarations.Missed.Count == 0, Named("P9-63", escapedDeclarations, "local declarations with an"
+            + " escaped return type name (@Foo?, @Outer.Inner?, @Foo<int>, @Foo[])") + " refused or misread",
+            Shown(escapedDeclarations.Missed));
+        var contextualCalls = Calls(2000, ContextualCalls, NoType, opener);
+        Check(contextualCalls.Missed.Count == 0, Named("P9-63", contextualCalls, "calls in contextual-keyword typed"
+            + " patterns after a ( or a pattern's :") + " not rejected by " + NoType, Shown(contextualCalls.Missed));
+        var escapedCalls = Calls(2000, EscapedCalls, NoType, opener);
+        Check(escapedCalls.Missed.Count == 0, Named("P9-63", escapedCalls, "calls after an escaped conditional or"
+            + " escaped type arguments") + " not rejected by " + NoType, Shown(escapedCalls.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
