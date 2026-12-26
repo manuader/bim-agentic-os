@@ -1207,10 +1207,13 @@ function Assert-TestOwnSocketGone([string]$Path, [string]$Id, [hashtable]$Record
 # by inode, and is not checked here.
 # P9-58: $BeforeMove is a test hook run between the Listen and the move; bim958s uses it to make the move fail, which
 # reaches the $Side delete after a failed move (a foreign socket swapped in at $Side is named unplanted at bim958s).
-# P9-60: $Out.SideStatus gets the status that delete returned. Only the 'kept: no socket is at the path' branch is
-# planted wherever the runtime unlinks the bound path at Dispose (likely .NET 8 on Unix): there the 'removed' branch
-# (the [IO.File]::Delete line in Remove-TestOwnSocket) does not run and stays unplanted; bim958s prints which one ran.
-function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scriptblock]$BeforeMove) {
+# P9-60: $Out.SideStatus gets the status that delete returned. bim958s prints which one ran: Linux core job
+# 160319717812 showed 'kept: no socket is at the path' (.NET 8 unlinks the bound path at Dispose), so there the
+# 'removed' branch (the [IO.File]::Delete line in Remove-TestOwnSocket) does not run at bim958s.
+# P9-62: $AfterDispose is a test hook run after the Dispose and before that delete; bim962s uses it (with a hard link
+# made in $BeforeMove) to put this run's own socket back at $Side, so the 'removed' branch is planted.
+function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scriptblock]$BeforeMove,
+    [scriptblock]$AfterDispose) {
     foreach ($taken in $Side, $Path) { if ([IO.File]::Exists($taken) -or [IO.Directory]::Exists($taken)) { throw "New-TestStaleSocket: an entry is already at $taken; left untouched" } }
     $socket = [Net.Sockets.Socket]::new([Net.Sockets.AddressFamily]::Unix, [Net.Sockets.SocketType]::Stream, [Net.Sockets.ProtocolType]::Unspecified)
     $bound = $false
@@ -1228,6 +1231,7 @@ function New-TestStaleSocket([string]$Path, [string]$Side, [hashtable]$Out, [scr
     } finally {
         $socket.Dispose()
         if ($bound -and !$moved) {
+            if ($AfterDispose) { & $AfterDispose }
             $sideRecord = @{ Status = '' }
             Assert-TestOwnSocketGone $Side $sideId $sideRecord
             if ($Out) { $Out.SideStatus = $sideRecord.Status }
@@ -1502,7 +1506,7 @@ if (!$IsWindows) {
     # because such a runtime's by-path unlink at Dispose (before the check) would remove it first (named above).
     $p958Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958s' + $p948PidText)
     $p958Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim958p' + $p948PidText)
-    $p958Out = @{ SocketId = ''; SideStatus = 'not recorded' }
+    $p958Out = @{ SocketId = ''; SideStatus = 'not planted: the side delete status was not recorded' }
     $p958MoveStatus = 'not planted: a side path was taken'
     $p958HookRan = $p958PathWritten = $false
     $p958SideThere = $true
@@ -1530,9 +1534,86 @@ if (!$IsWindows) {
     # P9-60: which branch the $Side delete took. 'removed' means the inode-checked delete line ran (this run's own
     # socket was still at $Side); 'kept: no socket is at the path' means the runtime had already unlinked the bound
     # path at Dispose, so the delete line did not run. Either passes; the notice puts the branch in the CI annotations.
+    # P9-62: the status is seeded 'not planted: ...', so the notice says 'not planted' when no status was recorded.
     $p958SideStatus = [string]$p958Out.SideStatus
-    Write-Host "::notice title=P9-60 bim958s side delete::New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
-    Assert ($p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path') "P9-60: New-TestStaleSocket records which status the delete of its own socket at $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'"
+    $p958Notice = "New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
+    Write-Host "::notice title=P9-60 bim958s side delete::$p958Notice"
+    $p958SideOk = $p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path'
+    Assert $p958SideOk ("P9-60: New-TestStaleSocket records which status the delete of its own socket at" +
+        " $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'")
+    # P9-62 plant: the 'removed' branch of New-TestStaleSocket's $Side delete after a failed move (the
+    # [IO.File]::Delete line in Remove-TestOwnSocket). Linux core job 160319717812 showed bim958s taking 'kept: no
+    # socket is at the path' (.NET 8 unlinks the bound path at Dispose). Here the $BeforeMove hook also hard-links the
+    # socket at $Side to a keep path (same device and inode) before it makes the move fail, and the $AfterDispose hook
+    # (run after Dispose, before the inode-checked delete) renames the link back to $Side when the runtime unlinked
+    # $Side, or deletes the link when the runtime left $Side there. Either way the check finds this run's own socket at
+    # $Side and deletes it: status 'removed', nothing left at $Side or the keep path, the entry at the target kept.
+    $p962Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim962s' + $p948PidText)
+    $p962Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim962p' + $p948PidText)
+    $p962Keep = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim962k' + $p948PidText)
+    $p962Out = @{ SocketId = ''; SideStatus = 'not planted: a side path was taken' }
+    $p962MoveStatus = 'not planted: a side path was taken'
+    $p962Linked = $p962PathWritten = $false
+    $p962Back = 'not run'
+    $p962SideThere = $p962KeepThere = $true
+    $p962PathText = ''
+    $p962MoveAdded = @()
+    $p962Before = {
+        & /bin/sh -c 'ln "$1" "$2"' sh $p962Side $p962Keep
+        $script:p962Linked = $LASTEXITCODE -eq 0
+        [IO.File]::WriteAllText($p962Path, 'p962 entry at the target')
+        $script:p962PathWritten = $true
+    }
+    $p962After = {
+        $keepOwn = $script:p962Linked -and (Get-TestSocketId $p962Keep) -ceq $p962Out.SocketId
+        if ($keepOwn -and !(Test-TestSocketEntry $p962Side) -and ![IO.File]::Exists($p962Side)) {
+            [IO.File]::Move($p962Keep, $p962Side)
+            $script:p962Back = 'renamed back: the runtime unlinked the side path at Dispose'
+        } elseif ($keepOwn) {
+            [IO.File]::Delete($p962Keep)
+            $script:p962Back = 'link deleted: the runtime left the side path at Dispose'
+        } else { $script:p962Back = 'no link of this run at the keep path' }
+    }
+    try {
+        $p962Free = (Test-TestSidePathFree $p962Side) -and (Test-TestSidePathFree $p962Path)
+        if ($p962Free -and (Test-TestSidePathFree $p962Keep)) {
+            $p962MoveMark = $failures.Count
+            try {
+                $p962Returned = New-TestStaleSocket $p962Path $p962Side $p962Out $p962Before -AfterDispose $p962After
+                $p962MoveStatus = "returned $p962Returned"
+            } catch { $p962MoveStatus = "threw: $($_.Exception.Message)" } finally {
+                $p962MoveAdded = @($failures | Select-Object -Skip $p962MoveMark)
+                if ($failures.Count -gt $p962MoveMark) {
+                    $failures.RemoveRange($p962MoveMark, $failures.Count - $p962MoveMark)
+                }
+            }
+            $p962SideThere = [IO.File]::Exists($p962Side) -or [IO.Directory]::Exists($p962Side)
+            $p962KeepThere = [IO.File]::Exists($p962Keep) -or [IO.Directory]::Exists($p962Keep)
+            if ([IO.File]::Exists($p962Path) -and !(Test-TestSocketEntry $p962Path)) {
+                $p962PathText = [IO.File]::ReadAllText($p962Path)
+            }
+        }
+    } finally {
+        if ($p962PathWritten -and [IO.File]::Exists($p962Path) -and !(Test-TestSocketEntry $p962Path)) {
+            [IO.File]::Delete($p962Path)
+        }
+        foreach ($p962Left in $p962Path, $p962Side, $p962Keep) {
+            if ($p962Out.SocketId -and (Get-TestSocketId $p962Left) -ceq $p962Out.SocketId) {
+                [IO.File]::Delete($p962Left)
+            }
+        }
+    }
+    $p962Notice = "New-TestStaleSocket's side delete after the failed move returned '$($p962Out.SideStatus)'" +
+        " (hard link: $p962Linked, after Dispose: $p962Back)"
+    Write-Host "::notice title=P9-62 bim962s side delete::$p962Notice"
+    $p962Ok = $p962Linked -and $p962PathWritten -and $p962MoveStatus -clike 'threw: *already exists*' -and
+        $p962Out.SocketId -and $p962Out.SideStatus -ceq 'removed' -and !$p962SideThere -and !$p962KeepThere -and
+        $p962PathText -ceq 'p962 entry at the target' -and $p962MoveAdded.Count -eq 0
+    Assert $p962Ok ("P9-62: New-TestStaleSocket's inode-checked delete of its own socket at $p962Side after a failed" +
+        " move takes the 'removed' branch when this run's socket is still there: linked $p962Linked, written" +
+        " $p962PathWritten, status '$p962MoveStatus', socket id '$($p962Out.SocketId)', side status" +
+        " '$($p962Out.SideStatus)', after Dispose '$p962Back', side there $p962SideThere, keep there $p962KeepThere," +
+        " target text '$p962PathText', recorded $($p962MoveAdded.Count) '$($p962MoveAdded -join ' | ')'")
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
