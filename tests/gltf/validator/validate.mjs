@@ -308,7 +308,8 @@ else if (!SelfTest) {
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
   // The proofs a copy with this role lists in its notice as not run: every copy proof but its own.
-  const copyProofsSkipped = (role) => [...CopyRoles, ...LimitCopyRoles, ...(role === WidthCopyRole ? [] : [WidthCopyRole]),
+  const copyProofsSkipped = (role) => [...CopyRoles, ...LimitCopyRoles,
+    ...(role === WidthCopyRole ? [] : [WidthCopyRole]),
     ...(CopyRoles.includes(role) ? [] : ['unguarded']),
     ...(LimitCopyRoles.includes(role) ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
   if (!copyOf) {
