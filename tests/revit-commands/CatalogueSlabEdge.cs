@@ -1012,6 +1012,19 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() takes the declaration '" + declared + "' after a label in '" + lead + "' (P9-65)",
                 Got(why, planted));
         }
+        // P9-67: known limit, pinned as it stands (documented-accepted): a declaration pattern before a conditional's
+        // ? reads as a name before a nullable type (f?) and the call's dotted name (f.Twice), so x is @var f ?
+        // f.Twice(...) is taken, as x is Foo f ? f.Twice(...) is: TypeStandsAfter stops at the escaped word.
+        foreach (var statement in new[] { "y = x is @var f ? f.Twice(int x) => 1;",
+            "y = x is @new f ? f.Twice(int x) => 1;", "return x is @var f ? f.Twice(int x) => 1;",
+            "y = x is Foo f ? f.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == "Twice(int x) => 1;",
+                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-67)",
+                Got(why, planted));
+        }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
         // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
         // pattern's braces) still follows a label: delegate is no accessor word. Red: main refused the first group.
@@ -1206,6 +1219,16 @@ static class CatalogueSlabEdgeChecks
                 + " (P9-55) and the anonymous method in a when clause (P9-55 review); no keyword-named pattern after"
                 + " a ( or a pattern's : (an accessor word or async {, read as a type name, P9-61, P9-63)",
             limitsText.Length + " chars: " + limitsText);
+        // P9-67: the block names the declaration pattern before a conditional's ? (x is @var f ?, as x is Foo f ?),
+        // still within the headroom above, and TypeStandsAfter's comment says its walk stops at an escaped word.
+        Check(Names("x is @var f ?") && Names("x is Foo f ?") && headroom >= LimitsRoom,
+            "the Known limits block names the declaration pattern before a conditional's ? (x is @var f ?, as x is Foo"
+                + " f ?), leaving " + headroom + " of headroom (P9-67)", limitsText);
+        var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
+        Check(standsAfterDoc.Contains("the walk stops at the escaped word", StringComparison.Ordinal)
+            && standsAfterDoc.Contains("the word before it is not checked", StringComparison.Ordinal),
+            "the TypeStandsAfter comment says the walk stops at the escaped word, the word before it not checked"
+                + " (P9-67)", standsAfterDoc);
         // P9-65: the P9-63 fuzz comment says the bare @Foo is accepted by main too (only the other escaped return
         // types were refused by main), and the BlockOpeners comment names the real forms (Run(async delegate {).
         var openerFuzzDoc = CommentAbove(self, "//", "var opener = wide with");
@@ -1604,11 +1627,14 @@ static class CatalogueSlabEdgeChecks
         Check(caseDeclarations.Missed.Count == 0, Named("P9-65", caseDeclarations, "local declarations after real"
             + " anonymous-method leads and statement blocks after a case label") + " refused or misread",
             Shown(caseDeclarations.Missed));
+        // P9-67: the pool also draws a rank specifier after an escaped word (@new int[], as planted), so this run and
+        // its counts draw other return types from the same stream (the number of draws is unchanged).
         var escapedReturns = EscapedWordTypes.Concat(EscapedLeadWords.Select(word => word + " int?"))
-            .Concat(EscapedLeadWords.Select(word => word + " List<int>")).ToArray();
+            .Concat(EscapedLeadWords.Select(word => word + " List<int>"))
+            .Concat(EscapedLeadWords.Select(word => word + " int[]")).ToArray();
         var wordDeclarations = Declarations(2000, null, cased, null, escapedReturns);
-        Check(wordDeclarations.Missed.Count == 0, Named("P9-65", wordDeclarations, "local declarations with an escaped"
-            + " NotTypes return type name (@var, @new) or a type after an escaped word (@new int?)")
+        Check(wordDeclarations.Missed.Count == 0, Named("P9-65, P9-67", wordDeclarations, "local declarations with an"
+            + " escaped NotTypes return type name (@var, @new) or a type after an escaped word (@new int?, @new int[])")
             + " refused or misread", Shown(wordDeclarations.Missed));
         var modifierCalls = Calls(2000, EscapedModifierCalls, NoType, cased);
         Check(modifierCalls.Missed.Count == 0, Named("P9-65", modifierCalls, "calls after an escaped modifier's"
