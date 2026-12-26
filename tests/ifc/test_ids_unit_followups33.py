@@ -67,6 +67,21 @@ def opaque(name):
 UNKNOWN = ''
 
 
+class Default:
+    """The default of an argument: an expression read in the scope around the function (P10-171)."""
+
+    def __init__(self, expr):
+        self.expr = expr
+
+
+def defaults(arguments):
+    """Each argument of `arguments` with the default it holds, None for one without."""
+    positional = [*arguments.posonlyargs, *arguments.args]
+    given = [None] * (len(positional) - len(arguments.defaults)) + list(arguments.defaults)
+    return [*zip(positional, given), (arguments.vararg, None), *zip(arguments.kwonlyargs, arguments.kw_defaults),
+            (arguments.kwarg, None)]
+
+
 def annotations(tree):
     """The argument, return and variable annotations of `tree` when it starts `from __future__ import annotations`,
     which leaves them unevaluated (P10-171); none otherwise."""
@@ -126,11 +141,11 @@ def bindings(scope, hidden=frozenset()):
                     bind(name, None)
 
     if not isinstance(scope, (ast.Module, ast.ClassDef)):
-        arguments = scope.args
-        for argument in [*arguments.posonlyargs, *arguments.args, arguments.vararg, *arguments.kwonlyargs,
-                         arguments.kwarg]:
+        for argument, default in defaults(scope.args):
             if argument is not None:
                 bound.setdefault(argument.arg, []).append(UNKNOWN)
+                if default is not None:
+                    bound[argument.arg].append(Default(default))
     for node in own_nodes(scope, hidden):
         if isinstance(node, ast.Import):
             for alias in node.names:
@@ -179,9 +194,11 @@ def source_reads(tree):
     of a scope around it, and the decorators, defaults, bases and argument and return annotations of a function or
     class are read in the scope around it, as Python evaluates them. Since P10-171 that holds for the annotation of a
     positional-only argument and for class keywords such as `metaclass=` too (planted), a name bound to no value in a
-    scope (an argument, `except E as shape`, a with or match capture, a for target over a call) is that scope's own
-    unknown value and never a target, even when it is called after one, while a name imported or defined by def or
-    class still passes for what it is called, and argument, return and variable annotations, with any call or walrus
+    scope (an argument without a default, `except E as shape`, a with or match capture, a for target over a call) is
+    that scope's own unknown value and never a target, even when it is called after one, a defaulted argument (of a
+    function or lambda, positional-only, positional or keyword-only) holds any value passed in and its default read in
+    the scope around the function, a name imported or defined by def or class still passes for what it is called, and
+    argument, return and variable annotations, with any call or walrus
     in them, are skipped under `from __future__ import annotations`, which leaves them unevaluated. Known limits: a
     comprehension is taken as part of the scope around it, global and nonlocal statements are not followed, a scope's
     bindings count wherever they stand in it (any of them may be the one read), a name bound by starred unpacking or
@@ -213,7 +230,9 @@ def source_reads(tree):
             if (expr.id, where) in seen:
                 return set()
             return {meaning for value in bound[where][expr.id]
-                    for meaning in resolve(value, where, seen | {(expr.id, where)})}
+                    for meaning in (resolve(value.expr, parents[where], seen | {(expr.id, where)})
+                                    if isinstance(value, Default) else
+                                    resolve(value, where, seen | {(expr.id, where)}))}
         if isinstance(expr, ast.Attribute):
             return {f'{base}.{expr.attr}' for base in resolve(expr.value, scope, seen) if base}
         return {ast.unparse(expr)}
