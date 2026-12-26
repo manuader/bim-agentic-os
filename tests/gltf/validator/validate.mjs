@@ -234,14 +234,15 @@ else if (!SelfTest) {
   // A failed self-test must end the run by itself, not through the guard it tests. Scratch copies of this harness (text
   // edits of the live source, each failing as did-not-apply if its line moves) run with no validator and no --require,
   // each in a temporary directory:
-  //   unguarded   the guard line removed from skipOrFail: its planted child skips, so its self-test fails and it must exit
-  //               1 by itself (the self-exit line), with no guard line and no SKIP;
+  //   unguarded   the guard line removed from skipOrFail: its planted child skips, so its self-test fails and it must
+  //               exit 1 by itself (the self-exit line), with no guard line and no SKIP;
   //   altered     the guard line rewritten so the unguarded edit cannot match: its own unguarded copy does not apply, and
   //               that did-not-apply failure must also end it by itself (the self-exit line), not through the guard;
   //   multi-line  the guard written over several lines: its own unguarded edit must fail as did-not-apply with that
   //               wording (and end it by itself), never produce a copy that does not parse.
-  //   open-template, open-quote  a template, or a '...' string continued by a backslash, left open at the end of the guard
-  //               line (closed on the next): the line is not complete, so it fails as did-not-apply like multi-line.
+  //   open-template, open-quote  a template, or a '...' string continued by a backslash, left open at the end of the
+  //               guard line (closed on the next): the line is not complete, so it fails as did-not-apply like
+  //               multi-line.
   //   string-bracket  a one-line guard whose message holds an unmatched ( in template text and an unmatched { in string
   //               text: brackets inside quotes are not code, so it is not reported as written over several lines; its
   //               own unguarded copy applies and fails as it should, and it skips with exit 0.
@@ -249,9 +250,10 @@ else if (!SelfTest) {
   //               dropping the double-quote case, the escape skip or the comment cut is caught.
   //   open-brace  the whole one-line guard followed by a { opened at the end of its line and closed on the next
   //               (parentheses balanced): dropping the {} count from closed() is caught; did-not-apply like multi-line.
-  //   block-comment, nested-template  documented-accepted limits, not supported: a /* ( */ comment on the guard line, or a
-  //               template holding a ( nested in a template's ${...}; the ( counts as code, so each is refused as
-  //               written over several lines (did-not-apply), although the guard is one line and the copy parses.
+  //   block-comment, nested-template  documented-accepted limits, not supported: a /* ( */ comment on the guard
+  //               line, or a template holding a ( nested in a template's ${...}; the ( counts as code, so each is
+  //               refused as written over several lines (did-not-apply), although the guard is one line and the copy
+  //               parses.
   //   regex-quote, regex-bracket  documented-accepted limits, not supported: a regex literal /'/ on the guard line (its
   //               quote opens a string for this check, left open at the end of the line) or /[(]/ (its ( counts as
   //               code); each is refused as written over several lines (did-not-apply), although the copy parses.
@@ -333,11 +335,12 @@ else if (!SelfTest) {
       else pass('skip guard: ' + line);
     }
   }
-  // The 9-notice child's own failure path (a limit stricter than 9), shown on its own: a scratch copy (strict-limit) whose
-  // annotate test is `++notices === MaxNotices`, so it fails at the 9th notice while its message still names 9: its
-  // 10-notice child still passes and only its 9-notice child can catch it. The copy must exit 1 through the self-exit
-  // line with the 9-notice failure and without the 10-notice one, so a harness whose 9-notice check never fails is caught.
-  // Its edit needs the annotate line exactly as written: a reformatted line fails as did-not-apply (annotate-reformatted).
+  // The 9-notice child's own failure path (a limit stricter than 9), shown on its own: a scratch copy (strict-limit)
+  // whose annotate test is `++notices === MaxNotices`, so it fails at the 9th notice while its message still names 9:
+  // its 10-notice child still passes and only its 9-notice child can catch it. The copy must exit 1 through the
+  // self-exit line with the 9-notice failure and without the 10-notice one, so a harness whose 9-notice check never
+  // fails is caught. Its edit needs the annotate line exactly as written: a reformatted line fails as did-not-apply
+  // (annotate-reformatted).
   if (ok && runsLimitCopies) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices) \+ 1\)/, '$1)');
     if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the strict-limit scratch copy did not apply and was not run'); }
@@ -359,9 +362,9 @@ else if (!SelfTest) {
   // check never fails (replaced by if (false)) is caught.
   // Its did-not-apply branch below is unreachable: the strict-limit and lenient-limit patterns match the very same text
   // (`++notices === MaxNotices + 1)` on the annotate line; only where the capture group ends differs, the strict
-  // group being a prefix of this one), so whenever this edit misses, the strict edit (run first) missed too, which already
-  // set ok to false and skips this proof. The miss is proven on the strict edit (annotate-reformatted); the branch is kept so
-  // the two edits cannot silently diverge.
+  // group being a prefix of this one), so whenever this edit misses, the strict edit (run first) missed too, which
+  // already set ok to false and skips this proof. The miss is proven on the strict edit (annotate-reformatted); the
+  // branch is kept so the two edits cannot silently diverge.
   if (ok && runsLimitCopies) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === MaxNotices \+ )1\)/, '$12)');
     if (edited === text) { ok = false; fail('gltf-validator-notice-limit', 'the notice-limit test `++notices === MaxNotices + 1` was not found in annotate, so the lenient-limit scratch copy did not apply and was not run'); }
@@ -376,8 +379,8 @@ else if (!SelfTest) {
       else pass('notice limit: ' + line);
     }
   }
-  // The limit-copy edits are text edits of the annotate line: a scratch copy (annotate-reformatted) whose limit test reads
-  // `++notices === 1 + MaxNotices` (same meaning) runs the strict-limit proof, which must fail with its named
+  // The limit-copy edits are text edits of the annotate line: a scratch copy (annotate-reformatted) whose limit test
+  // reads `++notices === 1 + MaxNotices` (same meaning) runs the strict-limit proof, which must fail with its named
   // did-not-apply and end the copy through the self-exit line, never pass silently untested.
   if (ok && !copyOf) {
     const edited = text.replace(/(\n  if \(level === 'notice' && \+\+notices === )MaxNotices \+ 1\)/, '$11 + MaxNotices)');
@@ -422,8 +425,9 @@ else if (!SelfTest) {
     { role: 'open-brace', several: true, what: 'a { left open (parentheses balanced) at the end of the skipOrFail guard line',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 {\n}\n') },
-    // Documented-accepted, not supported: a block comment holding a ( on the guard line. Its bracket still counts as code,
-    // so the line is refused as written over several lines (the copy still parses and the guard is really one line).
+    // Documented-accepted, not supported: a block comment holding a ( on the guard line. Its bracket still counts as
+    // code, so the line is refused as written over several lines (the copy still parses and the guard is really one
+    // line).
     { role: 'block-comment', several: true, what: 'a block comment /* ( */ on the skipOrFail guard line (documented: its bracket counts)',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 /* ( */\n') },
@@ -433,8 +437,8 @@ else if (!SelfTest) {
     { role: 'nested-template', several: true, what: 'a template nested in ${...} holding a ( on the skipOrFail guard line (documented: its backtick ends the outer template)',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), '$1 void `${`(`}`;\n') },
-    // Documented-accepted, not supported: a regex literal holding a quote. Its ' opens a string for this check that is still
-    // open at the end of the line, so the line is refused as written over several lines (the copy still parses).
+    // Documented-accepted, not supported: a regex literal holding a quote. Its ' opens a string for this check that is
+    // still open at the end of the line, so the line is refused as written over several lines (the copy still parses).
     { role: 'regex-quote', several: true, what: "a regex literal /'/ on the skipOrFail guard line (documented: its quote opens a string)",
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ [^\\n]* \\})\\n`), "$1 void /'/;\n") },
@@ -480,9 +484,10 @@ else if (!SelfTest) {
       what: 'a top-level throw once the skipOrFail guard line is gone, after a SyntaxError line printed on stdout',
       find: 'the SelfTest constant line', where: 'at the top level of the harness',
       edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) { console.log('Syntax' + 'Error: planted on stdout only'); throw new Error('planted runtime exit: the skipOrFail guard line is gone'); }\n") },
-    // regex-slashes-cut with a long offending source line: its stray `})();` line ends with a 500-character comment, so the
-    // grandchild's stderr (the file line, that source line, the caret, then SyntaxError) passes SyntaxError beyond the
-    // first 400 characters. The broken check must still find it (it reads the line SyntaxError: starts, not that cut).
+    // regex-slashes-cut with a long offending source line: its stray `})();` line ends with a 500-character comment, so
+    // the grandchild's stderr (the file line, that source line, the caret, then SyntaxError) passes SyntaxError beyond
+    // the first 400 characters. The broken check must still find it (it reads the line SyntaxError: starts, not that
+    // cut).
     { role: 'long-source-line', broken: true, longLine: true, what: 'regex-slashes-cut with a 500-character comment on its offending source line',
       find: 'the one-line guard `if (failures) { ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}([ \\t]*))if \\(failures\\) \\{ ([^\\n]*) \\}\\n`), `$1if (failures) void /[//]/, (() => { void 0;\n$2  $3\n$2})(); // ${'x'.repeat(500)}\n`) },
@@ -542,9 +547,10 @@ else if (!SelfTest) {
     { role: 'string-bracket', several: false, what: 'a one-line guard whose message holds an unmatched ( and { in quotes',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ console\\.log\\(\`[^\`\\n]*)\`\\)`), "$1 :(` + ' {')") },
-    // One line, brackets closed in code, with an unmatched ( in "..." text, an escaped \' inside a '...' string followed
-    // by an unmatched ( in it, and a trailing // ( comment: dropping the double-quote case, the escape skip or the comment
-    // cut each leaves a ( in code (or a quote open), so the guard would be reported as written over several lines.
+    // One line, brackets closed in code, with an unmatched ( in "..." text, an escaped \' inside a '...' string
+    // followed by an unmatched ( in it, and a trailing // ( comment: dropping the double-quote case, the escape skip or
+    // the comment cut each leaves a ( in code (or a quote open), so the guard would be reported as written over several
+    // lines.
     { role: 'string-bracket-escaped', several: false, what: 'a one-line guard with "...(", an escaped \\\' quote before a ( in \'...\' and a trailing // ( comment',
       find: 'the guard `if (failures) { console.log(`...`) ... }`',
       edit: (t) => t.replace(new RegExp(`(${GuardAt}[ \\t]*if \\(failures\\) \\{ console\\.log\\(\`[^\`\\n]*\`)(\\)[^\\n]* \\})\\n`), "$1 + \" :(\" + ' it\\'s ('$2 // (\n") },
@@ -681,11 +687,13 @@ else if (!SelfTest) {
       const selfTestFailed = String(r.stdout).includes('::error title=gltf-validator-skip-guard::');
       const line = `scratch copy with the skipOrFail guard line removed: ${shownCopy(r)}, ${selfTestFailed ? 'self-test failure reported' : 'no self-test failure'}`;
       lines.push(line);
-      // Its failure also names the stderr line the error starts on (`SyntaxError: ...` when the copy does not parse), whole
-      // and last, so the broken-plant check does not depend on the 400-character stderr cut (planted as long-source-line).
-      // That line is the first one matching ^\w*Error: after Node's caret line (from the top when there is none), so the
-      // offending source line Node quotes above the caret is not taken (planted as typeerror-source-line). The grandchild
-      // fields are JSON strings in the GrandchildFields order (planted as field-markers).
+      // Its failure also names the stderr line the error starts on (`SyntaxError: ...` when the copy does not parse),
+      // whole and last, so the broken-plant check does not depend on the 400-character stderr cut (planted as
+      // long-source-line). That line is the first one matching ^\w*Error: after Node's caret line, so the offending
+      // source line Node quotes above the caret is not taken (planted as typeerror-source-line); with no caret line it
+      // is read from the top, so a quoted source line starting XError: is taken (documented, planted as no-caret). The
+      // grandchild fields are JSON strings in the GrandchildFields order (planted as field-markers, quote-percent and
+      // trailing-text).
       const stderrLines = String(r.stderr).split(/\r?\n/);
       const caret = stderrLines.findIndex((l) => /^\s*\^+\s*$/.test(l));
       const errorLine = stderrLines.slice(caret + 1).find((l) => /^\w*Error: /.test(l)) ?? '(none)';
