@@ -19,6 +19,7 @@ Pure Python but for the modules test_import_spline_join_followups11.py imports; 
 """
 import ast
 from pathlib import Path
+import re
 import unittest
 from unittest import mock
 
@@ -31,6 +32,8 @@ HERE = Path(__file__).resolve().parent
 DOCS = HERE.parent.parent / 'docs' / 'ifc.md'
 RUNS = ('51438183389', '51469601900', '51548061270')
 # The code P8-48 added or changed: whole modules, or one function of a module (None: its docstring).
+# Not listed: the line of followups14 `test_the_budget_pins_refuse_an_unrelated_value_error` that P8-50 edited (the
+# `followups13.SplineJoinFollowUps13(` pin); followups17 checks it with followups14 whole (P8-52, P8-54).
 ADDED = (('test_import_spline_join_followups15.py', '*'),
          ('test_import_spline_join_followups16.py', '*'),
          ('test_import_spline_join_followups14.py', 'test_the_mutant_runs_refuse_an_unrelated_value_error'),
@@ -57,8 +60,10 @@ def docs_text():
 
 
 def paragraph(name, text):
-    """The one paragraph of the docs `text` that starts with tests/ifc/`name` (P8-52)."""
-    found = [block.strip() for block in text.split('\n\n') if block.strip().startswith(f'`tests/ifc/{name}`')]
+    """The one paragraph of the docs `text` that starts with tests/ifc/`name` (P8-52); any blank line, also one
+    holding spaces, ends a paragraph, and CRLF is read as LF (P8-54)."""
+    blocks = re.split(r'\n[ \t]*\n', text.replace('\r\n', '\n'))
+    found = [block.strip() for block in blocks if block.strip().startswith(f'`tests/ifc/{name}`')]
     if len(found) != 1:
         raise AssertionError(f'{len(found)} paragraphs of docs/ifc.md start with tests/ifc/{name}')
     return ' '.join(found[0].split())

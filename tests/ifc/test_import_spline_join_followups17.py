@@ -13,8 +13,9 @@ phrases of followups16 read in its own paragraph, the older long lines of follow
   then the plant) is two runs under different conditions and is allowed.
 - Wrap: line 85 of test_import_spline_join_followups14.py, in `test_the_budget_pins_refuse_an_unrelated_value_error`
   and edited by P8-50, ran to 129 columns; it is wrapped, and so are lines 20, 36, 38 and 107 of followups13 and lines
-  34, 111 and 117 of followups14. The width check here covers followups13 to followups17 whole, each line at most 120
-  columns; the older spline join modules (OLDER) are not counted.
+  34, 111 and 117 of followups14. The width check here covers followups13 to followups17 whole (since P8-54
+  followups13 and every later module), each line at most 120 columns; the older spline join modules (OLDER) are not
+  counted.
 - Docs: `test_the_docs_say_so` of followups16 looked for its phrases in the whole import section of docs/ifc.md; it
   now reads only the paragraph on followups16. Planted here: a phrase moved from that paragraph to the one on
   followups15 fails it, while the whole section still holds the phrase.
@@ -23,13 +24,24 @@ Pure Python but for the modules test_import_spline_join_followups11.py imports; 
 """
 import ast
 from pathlib import Path
+import re
 import unittest
 from unittest import mock
 
 import test_import_spline_join_followups16 as followups16
+from test_import_spline_join_followups16 import outcome  # one helper, not a copy (P8-54)
 
 HERE = Path(__file__).resolve().parent
-WIDE = tuple(f'test_import_spline_join_followups{n}.py' for n in range(13, 18))
+
+
+def wide(names):
+    """followups13 and every later module of `names`, with no upper bound (P8-54)."""
+    later = [m for m in map(re.compile(r'test_import_spline_join_followups(\d+)\.py').fullmatch, names)
+             if m and int(m[1]) >= 13]
+    return tuple(m[0] for m in sorted(later, key=lambda m: int(m[1])))
+
+
+WIDE = wide([path.name for path in HERE.glob('test_import_spline_join*.py')])
 # not counted by the width check: older modules with lines over 120 columns
 OLDER = ('test_import_spline_join_angles.py', 'test_import_spline_joins.py', 'test_import_spline_join_stubs.py',
          *(f'test_import_spline_join_followups{n}.py' for n in range(4, 13)))
@@ -93,12 +105,6 @@ def twice_per_statement(text):
     return found
 
 
-def outcome(case):
-    result = unittest.TestResult()
-    case.run(result)
-    return result
-
-
 class SplineJoinFollowUps17(unittest.TestCase):
     maxDiff = None
 
@@ -114,7 +120,7 @@ class SplineJoinFollowUps17(unittest.TestCase):
             self.assertEqual(1, len(runs_twice(text)), name)
         self.assertEqual([], runs_twice(ALLOWED))
 
-    def test_followups13_to_followups17_wrap_at_120_columns(self):
+    def test_followups13_and_later_wrap_at_120_columns(self):
         self.assertEqual(set(), set(WIDE) & set(OLDER))
         wide = []
         for name in WIDE:
