@@ -3,9 +3,9 @@
 The follow-ups 27 key_lines reader counts a line as writing the plant name as a key only when the quoted name is
 followed by ':', so a set or list element written `'NAME',` is no key line; a double-quoted key `"NAME":` is counted
 like a single-quoted one; tokens are read up to the first tokenize error, so a key written after an unterminated
-string is not counted (Python 3.12 and later raise there; 3.11 read on). The code tree of test_ids.py, as last wrapped
-in P10-163, is pinned by a digest of its shape, and the follow-ups 29 docstring leaves the paragraph-end check of the
-comment over the reader to follow-ups 28."""
+string is not counted (Python 3.12 and later raise there; 3.11 reads on, and the 3.11 result is pinned). The code
+tree of test_ids.py, as last wrapped in P10-163, is pinned by a digest of its shape, and the follow-ups 29 docstring
+leaves the paragraph-end check of the comment over the reader to follow-ups 28."""
 import ast
 import hashlib
 import inspect

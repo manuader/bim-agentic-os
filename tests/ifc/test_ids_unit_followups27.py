@@ -90,9 +90,8 @@ def key_lines(source, name):
 
 def comment_block(source, name):
     """The comment lines right over the line that writes the plant name as a key, joined as one text (P10-161). That
-    line must be one: none, or more than one, raises AssertionError saying so, also under python -O (P10-162). A line
-    writes the key when the name quoted is a string token of code starting its line and followed by ':', so a docstring
-    or comment line starting with the key is neither that line nor a duplicate of it (P10-163, key_lines)."""
+    line must be one: none, or more than one, raises AssertionError saying so, also under python -O (P10-162). Which
+    lines write the key is for key_lines to say (P10-163): see key_lines' rules, not repeated here (P10-166)."""
     lines = source.splitlines()
     keys = key_lines(source, name)
     if not keys:
