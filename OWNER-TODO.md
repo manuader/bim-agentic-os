@@ -1114,3 +1114,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay469 (2026-12-26T14:02:22Z, cloud)
 - Sin pasos nuevos de Revit: la sesión de catálogo sigue en 221 pasos (P9-64 solo cambió ayudas de prueba de barandas): `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once; solo copia de prueba.
 - Siguen abiertos: la decisión de relay412 (¿dejar las tareas que solo retocan tests y pasar a funciones nuevas de Revit/IFC? las filas de fases 8-10 también son ya bucles de seguimiento), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
+
+## Relay470 (2026-12-26T17:13:39Z, cloud)
+- Sin pasos nuevos de Revit: la sesión de catálogo sigue en 221 pasos (P9-65 solo cambió reglas y pruebas del catálogo de bordes de losa): `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue`, clic en Load Once; solo copia de prueba.
+- Siguen abiertos: la decisión de relay412 (¿dejar las tareas que solo retocan tests y pasar a funciones nuevas de Revit/IFC? las filas de fases 8-10 también son ya bucles de seguimiento), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
