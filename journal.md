@@ -3908,3 +3908,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay471
 - 2026-12-26T17:52:47Z lock taken (session_014pxpsRnQzjJvNWreCNLgj6 relay471; was FREE, relay470 released 2026-12-26T17:13:39Z).
+- 2026-12-26T17:53:07Z picked P8-58 (phase 8, spline join follow-ups 20; oldest phase 8 row), P9-66 (phase 9, railing follow-ups 20; older phase 9 row) and P10-170 (phase 10, IDS unit follow-ups 37). P8-58 and P10-170 share tests/ifc and docs/ifc.md in different sections. OWNER.md has no answer to the relay412 question. main c3be815c run 51980815723: macOS ifc-portable cancelled for capacity, failed jobs re-run. Heartbeat loop started before spawning workers.
