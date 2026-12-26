@@ -1249,6 +1249,19 @@ function Test-TestSidePathFree([string]$Path) {
     Assert $free "P9-50: an entry is already at the side path $Path; it is left untouched and the plant on it is skipped"
     return $free
 }
+# P9-66: the bim962s and bim966s $AfterDispose step, run with this run's hard link of its socket at $Keep. When the
+# runtime unlinked $Side at Dispose (nothing is there) it renames the link back to $Side; otherwise it deletes the
+# link. The label says which, and names a foreign entry at $Side apart from this run's socket still being there.
+function Move-TestLinkBack([string]$Keep, [string]$Side, [string]$Id, [bool]$Linked) {
+    $keepOwn = $Linked -and $Id -and (Get-TestSocketId $Keep) -ceq $Id
+    if (!$keepOwn) { return 'no link of this run at the keep path' }
+    if (!([IO.File]::Exists($Side) -or [IO.Directory]::Exists($Side) -or (Test-TestSocketEntry $Side))) {
+        [IO.File]::Move($Keep, $Side)
+        return 'renamed back: the runtime unlinked the side path at Dispose'
+    }
+    [IO.File]::Delete($Keep)
+    return 'link deleted: the runtime left the side path at Dispose'
+}
 # P9-52: writes $Text to a new file at the side path $Path, runs $Body, then deletes the file only if this call wrote it
 # (the made flag). The file is opened CreateNew, so an entry that appeared there after the side path was checked free
 # makes the write throw ('already exists') before anything is written, and the flag stays false: it is neither
@@ -1276,6 +1289,29 @@ function Write-TestNewFile([string]$Path, [string]$Text) {
         $stream.Write($bytes, 0, $bytes.Length)
     } finally { $stream.Dispose() }
 }
+# P9-66: the innermost exception of $Err (an ErrorRecord or an exception). PowerShell wraps a .NET method's throw in a
+# MethodInvocationException, so the IOException a move or a CreateNew open throws is the inner one.
+function Get-TestBaseError($Err) {
+    $e = if ($Err -is [Management.Automation.ErrorRecord]) { $Err.Exception } else { $Err }
+    if ($null -eq $e) { return $null }
+    return $e.GetBaseException()
+}
+# P9-66: true when $Err is the error .NET throws for an entry already at the path (a CreateNew open or a move onto a
+# taken path), tested without the message, which .NET localizes ('already exists' is the English text).
+function Test-TestExistsError($Err) {
+    $e = Get-TestBaseError $Err
+    return $null -ne $e -and ([string]$e.Message) -clike '*already exists*'
+}
+# P9-66 plant: Test-TestExistsError on a non-English message with the EEXIST HResult (bare and wrapped as PowerShell
+# wraps a .NET throw), on the English text with another HResult, and on a FileNotFoundException.
+$p966Localized = [IO.IOException]::new("Le fichier '/tmp/x' existe deja.", 17)
+$p966Wrapped = [Management.Automation.MethodInvocationException]::new('Exception calling "Move"', $p966Localized)
+$p966Other = [IO.IOException]::new("The file '/tmp/x' already exists.", 5)
+$p966Missing = [IO.FileNotFoundException]::new("The file '/tmp/x' already exists.")
+$p966Matches = @($p966Localized, $p966Wrapped, $p966Other, $p966Missing | ForEach-Object { Test-TestExistsError $_ })
+Assert ($p966Matches -join ',' -ceq 'True,True,False,False') ("P9-66: Test-TestExistsError matches the 'already" +
+    " exists' IOException by type and HResult, not by its English message (localized EEXIST, wrapped, English" +
+    " text with HResult 5, FileNotFoundException): '$($p966Matches -join ',')', want 'True,True,False,False'")
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
 # file'). Kept, with a status starting 'kept:', are a socket a listener still accepts on (another process, such as one
@@ -1526,6 +1562,7 @@ if (!$IsWindows) {
     $p958SideThere = $true
     $p958PathText = ''
     $p958MoveAdded = @()
+    $p958Exists = $false
     try {
         if ((Test-TestSidePathFree $p958Side) -and (Test-TestSidePathFree $p958Path)) {
             $p958MoveMark = $failures.Count
@@ -1536,7 +1573,10 @@ if (!$IsWindows) {
                     $script:p958PathWritten = $true
                 }
                 $p958MoveStatus = "returned $p958MoveReturned"
-            } catch { $p958MoveStatus = "threw: $($_.Exception.Message)" } finally {
+            } catch {
+                $p958MoveStatus = "threw: $($_.Exception.Message)"
+                $p958Exists = Test-TestExistsError $_
+            } finally {
                 $p958MoveAdded = @($failures | Select-Object -Skip $p958MoveMark)
                 if ($failures.Count -gt $p958MoveMark) { $failures.RemoveRange($p958MoveMark, $failures.Count - $p958MoveMark) }
             }
@@ -1548,7 +1588,15 @@ if (!$IsWindows) {
         if ($p958Out.SocketId -and (Get-TestSocketId $p958Path) -ceq $p958Out.SocketId) { [IO.File]::Delete($p958Path) }
         if ($p958Out.SocketId -and (Get-TestSocketId $p958Side) -ceq $p958Out.SocketId) { [IO.File]::Delete($p958Side) }
     }
-    Assert ($p958HookRan -and $p958PathWritten -and $p958MoveStatus -clike 'threw: *already exists*' -and $p958MoveStatus -cnotlike '*left untouched*' -and $p958Out.SocketId -and !$p958SideThere -and $p958PathText -ceq 'p958 entry at the target' -and $p958MoveAdded.Count -eq 0) "P9-58: when New-TestStaleSocket's move fails (an entry appeared at $p958Path), it deletes its own socket at $p958Side through the inode check, records no failure and leaves the entry at the target: hook ran $p958HookRan, written $p958PathWritten, status '$p958MoveStatus', socket id '$($p958Out.SocketId)', side there $p958SideThere, target text '$p958PathText', recorded $($p958MoveAdded.Count) '$($p958MoveAdded -join ' | ')'"
+    # P9-66: the move's 'already exists' error is matched by Test-TestExistsError (type and HResult), not the message.
+    $p958Ok = $p958HookRan -and $p958PathWritten -and $p958MoveStatus -clike 'threw: *' -and $p958Exists -and
+        $p958MoveStatus -cnotlike '*left untouched*' -and $p958Out.SocketId -and !$p958SideThere -and
+        $p958PathText -ceq 'p958 entry at the target' -and $p958MoveAdded.Count -eq 0
+    Assert $p958Ok ("P9-58: when New-TestStaleSocket's move fails (an entry appeared at $p958Path), it deletes its" +
+        " own socket at $p958Side through the inode check, records no failure and leaves the entry at the target:" +
+        " hook ran $p958HookRan, written $p958PathWritten, status '$p958MoveStatus', exists error $p958Exists," +
+        " socket id '$($p958Out.SocketId)', side there $p958SideThere, target text '$p958PathText', recorded" +
+        " $($p958MoveAdded.Count) '$($p958MoveAdded -join ' | ')'")
     # P9-60: which branch the $Side delete took. 'removed' means the inode-checked delete line ran (this run's own
     # socket was still at $Side); 'kept: no socket is at the path' means the runtime had already unlinked the bound
     # path at Dispose, so the delete line did not run. Either passes; the notice puts the branch in the CI annotations.
@@ -1567,9 +1615,10 @@ if (!$IsWindows) {
     # $Side, or deletes the link when the runtime left $Side there. Either way the check finds this run's own socket at
     # $Side and deletes it: status 'removed', nothing left at $Side or the keep path, the entry at the target kept.
     # P9-64: when an entry other than this run's socket is at $Side after Dispose, the hook still deletes its own link
-    # but labels it 'link deleted: a foreign entry is at the side path' (not planted: nothing here puts one there; the
-    # inode-checked delete then keeps that entry and the assertion below fails naming it). The target write is
-    # Write-TestNewFile (CreateNew; an entry that appeared there first is planted with bim964s).
+    # but labels it 'link deleted: a foreign entry is at the side path' (the inode-checked delete then keeps that
+    # entry and the assertion below fails naming it). The target write is Write-TestNewFile (CreateNew; an entry that
+    # appeared there first is planted with bim964s).
+    # P9-66: the hook is Move-TestLinkBack; its foreign-entry label is planted with bim966s.
     $p962Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim962s' + $p948PidText)
     $p962Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim962p' + $p948PidText)
     $p962Keep = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim962k' + $p948PidText)
@@ -1580,25 +1629,14 @@ if (!$IsWindows) {
     $p962SideThere = $p962KeepThere = $true
     $p962PathText = ''
     $p962MoveAdded = @()
+    $p962Exists = $false
     $p962Before = {
         & /bin/sh -c 'ln "$1" "$2"' sh $p962Side $p962Keep
         $script:p962Linked = $LASTEXITCODE -eq 0
         Write-TestNewFile $p962Path 'p962 entry at the target'
         $script:p962PathWritten = $true
     }
-    $p962After = {
-        $keepOwn = $script:p962Linked -and (Get-TestSocketId $p962Keep) -ceq $p962Out.SocketId
-        if ($keepOwn -and !(Test-TestSocketEntry $p962Side) -and ![IO.File]::Exists($p962Side)) {
-            [IO.File]::Move($p962Keep, $p962Side)
-            $script:p962Back = 'renamed back: the runtime unlinked the side path at Dispose'
-        } elseif ($keepOwn -and (Get-TestSocketId $p962Side) -ceq $p962Out.SocketId) {
-            [IO.File]::Delete($p962Keep)
-            $script:p962Back = 'link deleted: the runtime left the side path at Dispose'
-        } elseif ($keepOwn) {
-            [IO.File]::Delete($p962Keep)
-            $script:p962Back = 'link deleted: a foreign entry is at the side path'
-        } else { $script:p962Back = 'no link of this run at the keep path' }
-    }
+    $p962After = { $script:p962Back = Move-TestLinkBack $p962Keep $p962Side $p962Out.SocketId $script:p962Linked }
     try {
         $p962Free = (Test-TestSidePathFree $p962Side) -and (Test-TestSidePathFree $p962Path)
         if ($p962Free -and (Test-TestSidePathFree $p962Keep)) {
@@ -1606,7 +1644,10 @@ if (!$IsWindows) {
             try {
                 $p962Returned = New-TestStaleSocket $p962Path $p962Side $p962Out $p962Before -AfterDispose $p962After
                 $p962MoveStatus = "returned $p962Returned"
-            } catch { $p962MoveStatus = "threw: $($_.Exception.Message)" } finally {
+            } catch {
+                $p962MoveStatus = "threw: $($_.Exception.Message)"
+                $p962Exists = Test-TestExistsError $_
+            } finally {
                 $p962MoveAdded = @($failures | Select-Object -Skip $p962MoveMark)
                 if ($failures.Count -gt $p962MoveMark) {
                     $failures.RemoveRange($p962MoveMark, $failures.Count - $p962MoveMark)
@@ -1631,24 +1672,28 @@ if (!$IsWindows) {
     $p962Notice = "New-TestStaleSocket's side delete after the failed move returned '$($p962Out.SideStatus)'" +
         " (hard link: $p962Linked, after Dispose: $p962Back)"
     Write-Host "::notice title=P9-62 bim962s side delete::$p962Notice"
-    $p962Ok = $p962Linked -and $p962PathWritten -and $p962MoveStatus -clike 'threw: *already exists*' -and
+    $p962Ok = $p962Linked -and $p962PathWritten -and $p962MoveStatus -clike 'threw: *' -and $p962Exists -and
         $p962Out.SocketId -and $p962Out.SideStatus -ceq 'removed' -and !$p962SideThere -and !$p962KeepThere -and
         $p962PathText -ceq 'p962 entry at the target' -and $p962MoveAdded.Count -eq 0
     Assert $p962Ok ("P9-62: New-TestStaleSocket's inode-checked delete of its own socket at $p962Side after a failed" +
         " move takes the 'removed' branch when this run's socket is still there: linked $p962Linked, written" +
-        " $p962PathWritten, status '$p962MoveStatus', socket id '$($p962Out.SocketId)', side status" +
-        " '$($p962Out.SideStatus)', after Dispose '$p962Back', side there $p962SideThere, keep there $p962KeepThere," +
-        " target text '$p962PathText', recorded $($p962MoveAdded.Count) '$($p962MoveAdded -join ' | ')'")
+        " $p962PathWritten, status '$p962MoveStatus', exists error $p962Exists, socket id '$($p962Out.SocketId)'," +
+        " side status '$($p962Out.SideStatus)', after Dispose '$p962Back', side there $p962SideThere, keep there" +
+        " $p962KeepThere, target text '$p962PathText', recorded $($p962MoveAdded.Count)" +
+        " '$($p962MoveAdded -join ' | ')'")
     # P9-64 plant: an entry appears at the target after the free check and before the bim958s/bim962s target write.
     # The $BeforeMove hook here writes another process's file at the target first, then runs the same write
     # (Write-TestNewFile) and written-flag line those hooks run. The write must throw 'already exists' without touching
     # that file, the flag stays false, so the finally (the same flag check) leaves it, and the socket at $Side is still
     # deleted through the inode check. The foreign file is this plant's own and is deleted once checked.
+    # P9-66: the plant's own cleanup is $p964Clean (its foreign file only when $p964Foreign is set, then any path
+    # still holding this run's socket id); the bim964s race plant below runs the same hook and cleanup.
     $p964Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim964s' + $p948PidText)
     $p964Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim964p' + $p948PidText)
     $p964Out = @{ SocketId = ''; SideStatus = 'not planted: a side path was taken' }
     $p964MoveStatus = 'not planted: a side path was taken'
-    $p964Foreign = $p964PathWritten = $false
+    $p964Foreign = $p964PathWritten = $p964Exists = $false
+    $p964Kind = 'none'
     $p964SideThere = $true
     $p964PathText = ''
     $p964MoveAdded = @()
@@ -1658,13 +1703,28 @@ if (!$IsWindows) {
         Write-TestNewFile $p964Path 'p964 entry at the target'
         $script:p964PathWritten = $true
     }
+    $p964Clean = {
+        if ($p964Foreign -and [IO.File]::Exists($p964Path) -and !(Test-TestSocketEntry $p964Path)) {
+            [IO.File]::Delete($p964Path)
+        }
+        foreach ($p964Left in $p964Path, $p964Side) {
+            if ($p964Out.SocketId -and (Get-TestSocketId $p964Left) -ceq $p964Out.SocketId) {
+                [IO.File]::Delete($p964Left)
+            }
+        }
+    }
     try {
         if ((Test-TestSidePathFree $p964Side) -and (Test-TestSidePathFree $p964Path)) {
             $p964MoveMark = $failures.Count
             try {
                 $p964Returned = New-TestStaleSocket $p964Path $p964Side $p964Out $p964Before
                 $p964MoveStatus = "returned $p964Returned"
-            } catch { $p964MoveStatus = "threw: $($_.Exception.Message)" } finally {
+            } catch {
+                $p964MoveStatus = "threw: $($_.Exception.Message)"
+                $p964Exists = Test-TestExistsError $_
+                $p964Base = Get-TestBaseError $_
+                $p964Kind = "$($p964Base.GetType().FullName) HResult $($p964Base.HResult)"
+            } finally {
                 $p964MoveAdded = @($failures | Select-Object -Skip $p964MoveMark)
                 if ($failures.Count -gt $p964MoveMark) {
                     $failures.RemoveRange($p964MoveMark, $failures.Count - $p964MoveMark)
@@ -1678,23 +1738,136 @@ if (!$IsWindows) {
                 $p964PathText = [IO.File]::ReadAllText($p964Path)
             }
         }
-    } finally {
-        if ($p964Foreign -and [IO.File]::Exists($p964Path) -and !(Test-TestSocketEntry $p964Path)) {
-            [IO.File]::Delete($p964Path)
-        }
-        foreach ($p964Left in $p964Path, $p964Side) {
-            if ($p964Out.SocketId -and (Get-TestSocketId $p964Left) -ceq $p964Out.SocketId) {
-                [IO.File]::Delete($p964Left)
-            }
-        }
-    }
-    $p964Ok = $p964Foreign -and !$p964PathWritten -and $p964MoveStatus -clike 'threw: *already exists*' -and
+    } finally { & $p964Clean }
+    $p964Ok = $p964Foreign -and !$p964PathWritten -and $p964MoveStatus -clike 'threw: *' -and $p964Exists -and
         $p964Out.SocketId -and !$p964SideThere -and $p964PathText -ceq 'p964 foreign entry' -and
         $p964MoveAdded.Count -eq 0
     Assert $p964Ok ("P9-64: a target write that finds an entry already at $p964Path throws without overwriting it," +
         " and the written-flag finally leaves it: foreign $p964Foreign, written $p964PathWritten, status" +
-        " '$p964MoveStatus', socket id '$($p964Out.SocketId)', side there $p964SideThere, target text" +
-        " '$p964PathText', recorded $($p964MoveAdded.Count) '$($p964MoveAdded -join ' | ')'")
+        " '$p964MoveStatus', exists error $p964Exists ($p964Kind), socket id '$($p964Out.SocketId)', side there" +
+        " $p964SideThere, target text '$p964PathText', recorded $($p964MoveAdded.Count)" +
+        " '$($p964MoveAdded -join ' | ')'")
+    # P9-66 plant (bim964s race): an entry appears at the target after the free check and before bim964s's own
+    # foreign write. That write is Write-TestNewFile (CreateNew) too, so the hook throws before writing anything,
+    # $p964Foreign stays false and $p964Clean leaves the entry. The entry is this plant's own, deleted once checked.
+    $p964RaceStatus = 'not planted: the target path was taken'
+    $p964RaceMade = $p964RaceExists = $false
+    $p964RaceText = ''
+    if (Test-TestSidePathFree $p964Path) {
+        $p964Foreign = $p964PathWritten = $false
+        try {
+            Write-TestNewFile $p964Path 'p964 entry already at the target'
+            $p964RaceMade = $true
+            try {
+                & $p964Before
+                $p964RaceStatus = 'returned'
+            } catch {
+                $p964RaceStatus = "threw: $($_.Exception.Message)"
+                $p964RaceExists = Test-TestExistsError $_
+            } finally { & $p964Clean }
+            if ([IO.File]::Exists($p964Path) -and !(Test-TestSocketEntry $p964Path)) {
+                $p964RaceText = [IO.File]::ReadAllText($p964Path)
+            }
+        } finally {
+            if ($p964RaceMade -and [IO.File]::Exists($p964Path) -and !(Test-TestSocketEntry $p964Path)) {
+                [IO.File]::Delete($p964Path)
+            }
+        }
+    }
+    $p964RaceOk = $p964RaceMade -and $p964RaceStatus -clike 'threw: *' -and $p964RaceExists -and !$p964Foreign -and
+        !$p964PathWritten -and $p964RaceText -ceq 'p964 entry already at the target'
+    Assert $p964RaceOk ("P9-66: bim964s's foreign write finds an entry already at $p964Path and throws without" +
+        " overwriting it, and the plant's cleanup leaves it: planted $p964RaceMade, status '$p964RaceStatus', exists" +
+        " error $p964RaceExists, foreign $p964Foreign, written $p964PathWritten, entry text '$p964RaceText'")
+    # P9-66: puts in the CI annotations that bim964s ran on this runner and how the 'exists' error was matched.
+    $p964Notice = "the target write $p964MoveStatus (exists error: $p964Exists, $p964Kind); target text" +
+        " '$p964PathText'; race: $p964RaceStatus (exists error: $p964RaceExists), entry text '$p964RaceText'"
+    Write-Host "::notice title=P9-66 bim964s target write::$p964Notice"
+    # P9-66 plant (bim966s): the foreign-entry label of Move-TestLinkBack, the bim962s $AfterDispose step. Same
+    # hard link and failed move as bim962s, but the $AfterDispose hook first writes a foreign file at $Side (only when
+    # the runtime unlinked $Side at Dispose, as Linux core does; elsewhere it stays named 'not planted'). The link
+    # back must label it 'link deleted: a foreign entry is at the side path' and delete only its own link; the
+    # inode-checked delete then finds no socket at $Side ('kept: no socket is at the path') and keeps the file.
+    $p966Side = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim966s' + $p948PidText)
+    $p966Path = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim966p' + $p948PidText)
+    $p966Keep = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim966k' + $p948PidText)
+    $p966Out = @{ SocketId = ''; SideStatus = 'not planted: a side path was taken' }
+    $p966MoveStatus = 'not planted: a side path was taken'
+    $p966Linked = $p966PathWritten = $p966SideMade = $p966Exists = $false
+    $p966Back = $p966Planted = 'not run'
+    $p966KeepThere = $true
+    $p966SideText = $p966PathText = ''
+    $p966MoveAdded = @()
+    $p966Before = {
+        & /bin/sh -c 'ln "$1" "$2"' sh $p966Side $p966Keep
+        $script:p966Linked = $LASTEXITCODE -eq 0
+        Write-TestNewFile $p966Path 'p966 entry at the target'
+        $script:p966PathWritten = $true
+    }
+    $p966After = {
+        if ([IO.File]::Exists($p966Side) -or [IO.Directory]::Exists($p966Side) -or (Test-TestSocketEntry $p966Side)) {
+            $script:p966Planted = 'not planted: the runtime left the side path at Dispose'
+        } else {
+            Write-TestNewFile $p966Side 'p966 foreign entry at the side path'
+            $script:p966SideMade = $true
+            $script:p966Planted = 'planted'
+        }
+        $script:p966Back = Move-TestLinkBack $p966Keep $p966Side $p966Out.SocketId $script:p966Linked
+    }
+    try {
+        $p966Free = (Test-TestSidePathFree $p966Side) -and (Test-TestSidePathFree $p966Path)
+        if ($p966Free -and (Test-TestSidePathFree $p966Keep)) {
+            $p966MoveMark = $failures.Count
+            try {
+                $p966Returned = New-TestStaleSocket $p966Path $p966Side $p966Out $p966Before -AfterDispose $p966After
+                $p966MoveStatus = "returned $p966Returned"
+            } catch {
+                $p966MoveStatus = "threw: $($_.Exception.Message)"
+                $p966Exists = Test-TestExistsError $_
+            } finally {
+                $p966MoveAdded = @($failures | Select-Object -Skip $p966MoveMark)
+                if ($failures.Count -gt $p966MoveMark) {
+                    $failures.RemoveRange($p966MoveMark, $failures.Count - $p966MoveMark)
+                }
+            }
+            $p966KeepThere = [IO.File]::Exists($p966Keep) -or [IO.Directory]::Exists($p966Keep)
+            if ([IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side)) {
+                $p966SideText = [IO.File]::ReadAllText($p966Side)
+            }
+            if ([IO.File]::Exists($p966Path) -and !(Test-TestSocketEntry $p966Path)) {
+                $p966PathText = [IO.File]::ReadAllText($p966Path)
+            }
+        }
+    } finally {
+        if ($p966PathWritten -and [IO.File]::Exists($p966Path) -and !(Test-TestSocketEntry $p966Path)) {
+            [IO.File]::Delete($p966Path)
+        }
+        if ($p966SideMade -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side)) {
+            [IO.File]::Delete($p966Side)
+        }
+        foreach ($p966Left in $p966Path, $p966Side, $p966Keep) {
+            if ($p966Out.SocketId -and (Get-TestSocketId $p966Left) -ceq $p966Out.SocketId) {
+                [IO.File]::Delete($p966Left)
+            }
+        }
+    }
+    $p966Notice = "side path after Dispose: $p966Planted; link back: $p966Back; side delete returned" +
+        " '$($p966Out.SideStatus)'"
+    Write-Host "::notice title=P9-66 bim966s foreign label::$p966Notice"
+    $p966Common = $p966Linked -and $p966PathWritten -and $p966MoveStatus -clike 'threw: *' -and $p966Exists -and
+        $p966Out.SocketId -and !$p966KeepThere -and $p966PathText -ceq 'p966 entry at the target' -and
+        $p966MoveAdded.Count -eq 0
+    $p966Labelled = $p966Planted -ceq 'planted' -and
+        $p966Back -ceq 'link deleted: a foreign entry is at the side path' -and
+        $p966Out.SideStatus -ceq 'kept: no socket is at the path' -and
+        $p966SideText -ceq 'p966 foreign entry at the side path'
+    $p966Unplanted = !$IsLinux -and $p966Planted -clike 'not planted: *'
+    Assert ($p966Common -and ($p966Labelled -or $p966Unplanted)) ("P9-66: with a foreign file at $p966Side after" +
+        " Dispose, Move-TestLinkBack labels it 'link deleted: a foreign entry is at the side path', deletes only its" +
+        " own link and the file is kept: linked $p966Linked, written $p966PathWritten, status '$p966MoveStatus'," +
+        " exists error $p966Exists, socket id '$($p966Out.SocketId)', side path $p966Planted, after Dispose" +
+        " '$p966Back', side status '$($p966Out.SideStatus)', side text '$p966SideText', keep there $p966KeepThere," +
+        " target text '$p966PathText', recorded $($p966MoveAdded.Count) '$($p966MoveAdded -join ' | ')'")
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
@@ -1705,6 +1878,7 @@ if (!$IsWindows) {
     $p952RaceStatus = 'not planted: the side path was taken'
     $p952RaceRan = $false
     $p952RaceText = ''
+    $p952RaceExists = $false
     if (Test-TestSidePathFree $p952Race) {
         try {
             [IO.File]::WriteAllText($p952Race, 'p952 foreign entry')
@@ -1712,11 +1886,19 @@ if (!$IsWindows) {
             try {
                 Use-TestSideFile $p952Race 'p952 this run' { $script:p952RaceRan = $true }
                 $p952RaceStatus = 'returned'
-            } catch { $p952RaceStatus = "threw: $($_.Exception.Message)" }
+            } catch {
+                $p952RaceStatus = "threw: $($_.Exception.Message)"
+                $p952RaceExists = Test-TestExistsError $_
+            }
             $p952RaceText = if ([IO.File]::Exists($p952Race)) { [IO.File]::ReadAllText($p952Race) } else { '' }
         } finally { if ($p952RaceMade -and [IO.File]::Exists($p952Race)) { [IO.File]::Delete($p952Race) } }
     }
-    Assert ($p952RaceMade -and $p952RaceText -ceq 'p952 foreign entry' -and !$p952RaceRan -and $p952RaceStatus -clike 'threw: *already exists*') "P9-52: a file that appears at a side path before Use-TestSideFile writes there is neither overwritten nor deleted, and the plant fails with a named error: planted $p952RaceMade, status '$p952RaceStatus', body ran $p952RaceRan, entry text '$p952RaceText'"
+    # P9-66: the 'already exists' error is matched by Test-TestExistsError (type and HResult), not the message.
+    $p952RaceOk = $p952RaceMade -and $p952RaceText -ceq 'p952 foreign entry' -and !$p952RaceRan -and
+        $p952RaceStatus -clike 'threw: *' -and $p952RaceExists
+    Assert $p952RaceOk ("P9-52: a file that appears at a side path before Use-TestSideFile writes there is neither" +
+        " overwritten nor deleted, and the plant fails with a named error: planted $p952RaceMade, status" +
+        " '$p952RaceStatus', exists error $p952RaceExists, body ran $p952RaceRan, entry text '$p952RaceText'")
 }
 if ($IsLinux) {
     # P9-52 plant: a socket whose listen queue is full answers Clear-TestStaleSocket's non-blocking connect with 'would
