@@ -1,0 +1,118 @@
+"""P8-58: the run-once check over the first iterable of a comprehension inside a loop, the names a `from` import binds,
+the target of a comprehension, the line of the budget pins found by search.
+
+- First iterable: test_import_spline_join_followups19.py reads the first iterable of a comprehension outside its loop,
+  but no plant there put that iterable inside another loop, so a check that skipped the first iterable entirely passed
+  every test. Planted here: `[x for x in outcome(case).failures]` inside a for loop that does not change the case is
+  reported once.
+- Over-match: `helpers` of followups19 added `<name>.outcome` for every name a `from` import binds, so
+  `from pathlib import Path` made `Path.outcome(case)` a call of `outcome`; the same held for `import pathlib` in
+  followups18. `helpers` here adds `<name>.outcome` only for a name imported from a module named
+  test_import_spline_join_followups<n> (the last part of a dotted name; planted: `Path.outcome` and `pathlib.outcome`
+  are not read, a followups module with and without `as` still is). Not seen: a followups module brought in under
+  another module's name (`from test_import_spline_join_followups19 import followups16`), pinned as not reported.
+- Target: the target of each generator of a comprehension is visited inside its loop, the first one too (planted:
+  `[0 for found[outcome(case)] in range(2)]` is reported).
+- Budget pins: followups19 compared one fixed line of followups14 with the pin text, so a line added above it gave a
+  bare mismatch. `pin_problem` of followups19 now searches followups14 for the pin text and gives the lines it is on
+  (planted: one line added above it, and the text gone).
+
+Pure Python but for the modules test_import_spline_join_followups11.py imports; the geometry kernel is not used.
+"""
+import ast
+import inspect
+from pathlib import Path
+import re
+import unittest
+
+import test_import_spline_join_followups16 as followups16
+import test_import_spline_join_followups17 as followups17
+import test_import_spline_join_followups19 as followups19
+
+HERE = Path(__file__).resolve().parent
+NAME = 'test_import_spline_join_followups20.py'
+MODULE = re.compile(r'test_import_spline_join_followups\d+')
+FIRST = 'def test(self):\n    for _ in range(2):\n        failures = [x for x in outcome(case).failures]\n'
+TARGET = 'def test(self):\n    results = [0 for found[outcome(case)] in range(2)]\n'
+OVER = {  # reported by followups19, not here
+    'from pathlib': ('from pathlib import Path\n\n\ndef test(self):\n'
+                     '    result = Path.outcome(case)\n    result = Path.outcome(case)\n'),
+    'import pathlib': ('import pathlib\n\n\ndef test(self):\n'
+                       '    result = pathlib.outcome(case)\n    result = pathlib.outcome(case)\n'),
+}
+GAPS = {  # runs one case twice and is not reported (the docstring names it)
+    'module under another name': ('from test_import_spline_join_followups19 import followups16\n\n\ndef test(self):\n'
+                                  '    result = followups16.outcome(case)\n    result = followups16.outcome(case)\n'),
+}
+
+
+def helpers(tree):
+    """The names that call `outcome`; red: those of followups19."""
+    return followups19.helpers(tree)
+
+
+def runs_twice(text):
+    """(function, line) of each `outcome` call that runs a case its function already ran under the same withs."""
+    tree = ast.parse(text)
+    runs = followups19._Runs(helpers(tree))
+    runs.visit(tree)
+    return runs.twice
+
+
+class SplineJoinFollowUps20(unittest.TestCase):
+    maxDiff = None
+
+    def test_each_case_is_run_once_per_test(self):
+        twice = []
+        for path in sorted(HERE.glob('test_import_spline_join*.py')):
+            twice += [(path.name, *at) for at in runs_twice(path.read_text(encoding='utf-8'))]
+        self.assertEqual([], twice)
+
+    def test_the_first_iterable_inside_a_loop_is_read(self):
+        self.assertEqual([('test', 3)], followups19.runs_twice(FIRST))
+        self.assertEqual([('test', 3)], runs_twice(FIRST))
+
+    def test_the_comprehension_target_is_visited(self):
+        self.assertEqual([('test', 2)], followups19.runs_twice(TARGET))
+        self.assertEqual([('test', 2)], runs_twice(TARGET))
+
+    def test_only_followups_modules_add_outcome(self):
+        for name, text in OVER.items():
+            self.assertEqual(1, len(followups19.runs_twice(text)), f'{name}: followups19 over-matches')
+            self.assertEqual([], runs_twice(text), name)
+        tree = ast.parse(OVER['from pathlib'] + OVER['import pathlib'])
+        self.assertEqual(set(), {'Path.outcome', 'pathlib.outcome'} & helpers(tree))
+        for name, text in GAPS.items():
+            self.assertEqual([], runs_twice(text), f'{name}: the gap is pinned as not reported')
+        self.assertIn('(`from test_import_spline_join_followups19 import followups16`)', ' '.join(__doc__.split()))
+
+    def test_the_older_plants_and_allowed_cases_hold(self):
+        followups18 = followups19.followups18
+        for name, text in {**followups17.PLANTS, **followups18.PLANTS, **followups19.PLANTS,
+                           **followups19.CAUGHT}.items():
+            self.assertEqual(1, len(runs_twice(text)), name)
+        for name, text in {**followups18.ALLOWED, **followups19.ALLOWED, **followups19.GAPS}.items():
+            self.assertEqual([], runs_twice(text), name)
+
+    def test_the_budget_pins_line_is_found_by_search(self):
+        self.assertTrue(hasattr(followups19, 'pin_problem'), 'followups19 has no pin_problem')
+        name, number, text = followups19.PIN
+        source = (HERE / name).read_text(encoding='utf-8')
+        self.assertIsNone(followups19.pin_problem(name, source, number, text))
+        shifted = followups19.pin_problem(name, '# added\n' + source, number, text)
+        self.assertIn(f'on line(s) [{number + 1}] of {name}, not line {number}', shifted)
+        gone = followups19.pin_problem(name, source.replace(text, 'gone('), number, text)
+        self.assertIn(f'not found in {name}', gone)
+        check = inspect.getsource(followups19.SplineJoinFollowUps19.test_followups16_gives_the_budget_pins_line_number)
+        self.assertIn('pin_problem(', check)
+
+    def test_the_docs_say_so(self):
+        self.assertIn(NAME, followups17.WIDE)
+        text = followups16.paragraph(NAME, followups16.docs_text())
+        for phrase in ('(P8-58)', 'first iterable', 'inside a for loop', '`Path.outcome`',
+                       'test_import_spline_join_followups<n>', 'target', 'by search', 'Not seen'):
+            self.assertIn(phrase, text)
+
+
+if __name__ == '__main__':
+    unittest.main()
