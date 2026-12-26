@@ -306,6 +306,10 @@ else if (!SelfTest) {
   const WidthCopyRole = 'comment-width';
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
+  // The proofs a copy with this role lists in its notice as not run: every copy proof but its own.
+  const copyProofsSkipped = (role) => [...CopyRoles, ...LimitCopyRoles, WidthCopyRole,
+    ...(CopyRoles.includes(role) ? [] : ['unguarded']),
+    ...(LimitCopyRoles.includes(role) ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
   if (!copyOf) {
     const marked = spawnSync(process.execPath, [self], { encoding: 'utf8', env: { ...env, GLTF_VALIDATOR_COPY_OF: self, GLTF_VALIDATOR_COPY_PATH: self } });
     const notice = String(marked.stdout).split('\n').find((l) => l.startsWith('::notice title=gltf-validator-skip-guard::')) ?? '';
@@ -315,9 +319,7 @@ else if (!SelfTest) {
     if (marked.status !== 0 || !said || !skipped(marked)) { ok = false; fail('gltf-validator-skip-guard', `a run marked as a copy does not state that the copy proofs were skipped: ${markedLine}; last line ${last(marked)}; stderr ${String(marked.stderr).slice(0, 400)}`); }
     else pass('skip guard: ' + markedLine);
   } else {
-    const skippedProofs = [...CopyRoles, ...LimitCopyRoles, WidthCopyRole, ...(runsUnguarded ? [] : ['unguarded']),
-      ...(runsLimitCopies ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
-    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the ${skippedProofs.join(', ')} proofs were not run`);
+    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the ${copyProofsSkipped(copyOf).join(', ')} proofs were not run`);
   }
   const runCopy = (role, edited) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `gltf-validator-${role}-`));
@@ -721,35 +723,48 @@ else if (!SelfTest) {
       else pass('skip guard: ' + line);
     }
   }
-  // The comment-width check's own plant (comment-width): a scratch copy with two code lines that end in a trailing //
-  // comment, one exactly CommentWidth columns wide (allowed) and one a column wider. That copy runs the width check (no
-  // other copy does: their edits may add long lines), so it must exit 1 through the self-exit line with one width
-  // failure naming the wider line alone: a check reading only lines that start with //, or a limit off by one, fails.
+  // The comment-width check's own plant (comment-width): a scratch copy with three code lines that end in a trailing
+  // // comment, one exactly CommentWidth columns wide (allowed), one a column wider, and one as wide whose code holds a
+  // regex literal with a quote (`/'/`, so a scan that opens a string at that quote misses the comment). That copy runs
+  // the width check (no other copy does: their edits may add long lines), so it must exit 1 through the self-exit line
+  // with one width failure naming the two wider lines alone, and the allowed line's number must not appear in it: a
+  // check reading only lines that start with //, a limit off by one, or a regex quote read as a string fails. Its
+  // notice must not list the comment-width check among the proofs it did not run (it runs it).
   const CommentWidth = 122;
   if (ok && !copyOf) {
-    const trailing = (width) => {
-      const head = 'void 0; // planted trailing comment ';
+    const trailing = (width, code = 'void 0;') => {
+      const head = `${code} // planted trailing comment `;
       return head + 'x'.repeat(width - head.length);
     };
+    const allowed = trailing(CommentWidth);
     const wider = trailing(CommentWidth + 1);
-    const edited = text.replace(SelfTestLine, (m) => `${m}${trailing(CommentWidth)}\n${wider}\n`);
+    const regexQuote = trailing(CommentWidth + 1, "const plantedRegexQuote = /'/;");
+    const edited = text.replace(SelfTestLine, (m) => `${m}${allowed}\n${wider}\n${regexQuote}\n`);
     if (edited === text) {
       ok = false;
       fail('gltf-validator-comment-width', 'the SelfTestLine was not found at the top level of the harness, so the '
         + `${WidthCopyRole} scratch copy did not apply and was not run`);
     } else {
       const r = runCopy(WidthCopyRole, edited);
-      const at = edited.split(/\r?\n/).indexOf(wider) + 1;
+      const editedLines = edited.split(/\r?\n/);
+      const [atAllowed, at, atRegex] = [allowed, wider, regexQuote].map((l) => editedLines.indexOf(l) + 1);
       const widthTitle = '::error title=gltf-validator-comment-width::';
-      const expected = `${widthTitle}1 comment lines of the harness are over ${CommentWidth} columns: `
-        + `line ${at} (${CommentWidth + 1})`;
+      const expected = `${widthTitle}2 comment lines of the harness are over ${CommentWidth} columns: `
+        + `line ${at} (${CommentWidth + 1}), line ${atRegex} (${CommentWidth + 1})`;
       const widthErrors = String(r.stdout).split('\n').filter((l) => l.startsWith(widthTitle));
       const named = widthErrors.length === 1 && widthErrors[0] === expected;
-      const line = `scratch copy with trailing comments of ${CommentWidth} and ${CommentWidth + 1} columns: `
-        + `${shownCopy(r)}, ` + (named ? `only the ${CommentWidth + 1}-column line reported`
-          : `width failures: ${widthErrors.join(' | ') || 'none'}`);
+      // Pinned on its own, so the boundary holds whatever lines of the harness itself are 122 columns wide.
+      const allowedNamed = widthErrors.some((l) => l.includes(` line ${atAllowed} (`));
+      const ownSkipped = copyProofsSkipped(WidthCopyRole);
+      const listsItself = ownSkipped.includes(WidthCopyRole);
+      const line = `scratch copy with trailing comments of ${CommentWidth} and ${CommentWidth + 1} columns and a `
+        + `${CommentWidth + 1}-column one after a regex quote: ${shownCopy(r)}, `
+        + (named ? `only the two ${CommentWidth + 1}-column lines reported`
+          : `width failures: ${widthErrors.join(' | ') || 'none'}`)
+        + (allowedNamed ? `, the ${CommentWidth}-column line reported` : '')
+        + (listsItself ? `, its notice lists ${WidthCopyRole} as not run` : '');
       lines.push(line);
-      if (r.status !== 1 || !selfExited(r) || !named || guarded(r) || skipped(r)) {
+      if (r.status !== 1 || !selfExited(r) || !named || allowedNamed || listsItself || guarded(r) || skipped(r)) {
         ok = false;
         fail('gltf-validator-comment-width', `a trailing comment over ${CommentWidth} columns is not caught alone `
           + `(expected ${JSON.stringify(expected)}): ${line}; last line ${last(r)}; `
