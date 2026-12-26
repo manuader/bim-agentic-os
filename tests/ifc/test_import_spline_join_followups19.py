@@ -86,7 +86,10 @@ class _Runs(followups18._Runs):
 
 def runs_twice(text):
     """(function, line) of each `outcome` call that runs a case its function already ran under the same withs."""
-    return followups18.runs_twice(text)  # RED: the check of followups18 until P8-56 lands
+    tree = ast.parse(text)
+    runs = _Runs(helpers(tree))
+    runs.visit(tree)
+    return runs.twice
 
 
 class SplineJoinFollowUps19(unittest.TestCase):
