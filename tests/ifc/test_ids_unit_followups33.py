@@ -59,13 +59,46 @@ UNBOUND = {'getsource': 'inspect.getsource', 'getsourcelines': 'inspect.getsourc
 
 
 def opaque(name):
-    """What a name bound to no value read here means: itself, or nothing when it would pass for inspect."""
+    """What a name imported or defined by def or class means: itself, or nothing when it would pass for inspect."""
     return '' if name in ('inspect', *UNBOUND) else name
 
 
+# What a name bound to no value read here (an argument, `except E as shape`, a capture) means: nothing (P10-171).
+UNKNOWN = ''
+
+
+class Default:
+    """The default of an argument: an expression read in the scope around the function (P10-171)."""
+
+    def __init__(self, expr):
+        self.expr = expr
+
+
+def defaults(arguments):
+    """Each argument of `arguments` with the default it holds, None for one without."""
+    positional = [*arguments.posonlyargs, *arguments.args]
+    given = [None] * (len(positional) - len(arguments.defaults)) + list(arguments.defaults)
+    return [*zip(positional, given), (arguments.vararg, None), *zip(arguments.kwonlyargs, arguments.kw_defaults),
+            (arguments.kwarg, None)]
+
+
+def annotations(tree):
+    """The argument, return and variable annotations of `tree` when it starts `from __future__ import annotations`,
+    which leaves them unevaluated (P10-171); none otherwise."""
+    future = any(isinstance(node, ast.ImportFrom) and node.module == '__future__'
+                 and any(alias.name == 'annotations' for alias in node.names) for node in tree.body)
+    found = []
+    for node in ast.walk(tree) if future else ():
+        if isinstance(node, ast.arg) or isinstance(node, ast.AnnAssign):
+            found.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            found.append(node.returns)
+    return {id(part) for part in found if part is not None}
+
+
 def outer_parts(scope):
-    """The parts of a nested `scope` read in the scope around it: decorators, bases and class keywords, defaults, and
-    argument and return annotations (P10-170)."""
+    """The parts of a nested `scope` read in the scope around it: decorators, bases and class keywords (`metaclass=`),
+    defaults, and argument and return annotations (P10-170), positional-only ones included (planted in P10-171)."""
     arguments = getattr(scope, 'args', None)
     every = [*arguments.posonlyargs, *arguments.args, arguments.vararg, *arguments.kwonlyargs, arguments.kwarg] \
         if arguments else []
@@ -76,9 +109,11 @@ def outer_parts(scope):
     return [part for part in parts if part is not None]
 
 
-def own_nodes(scope):
-    """The nodes of `scope` outside the scopes nested in it, with a nested scope's outer_parts and without its own."""
+def own_nodes(scope, hidden=frozenset()):
+    """The nodes of `scope` outside the scopes nested in it, with a nested scope's outer_parts and without its own,
+    and outside the `hidden` ones (unevaluated annotations)."""
     skipped = {id(part) for part in outer_parts(scope)} if isinstance(scope, SCOPES[1:]) else set()
+    skipped |= hidden
     stack = [node for node in ast.iter_child_nodes(scope) if id(node) not in skipped]
     while stack:
         node = stack.pop()
@@ -88,13 +123,13 @@ def own_nodes(scope):
         stack.extend(outer_parts(node) if isinstance(node, SCOPES) else ast.iter_child_nodes(node))
 
 
-def bindings(scope):
+def bindings(scope, hidden=frozenset()):
     """What each name of `scope` is bound to: expressions read in that scope, or strings already resolved."""
     bound = {}
 
     def bind(target, value):
         if isinstance(target, ast.Name):
-            bound.setdefault(target.id, []).append(value if value is not None else opaque(target.id))
+            bound.setdefault(target.id, []).append(value if value is not None else UNKNOWN)
         elif isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List)) \
                 and len(target.elts) == len(value.elts) \
                 and not any(isinstance(item, ast.Starred) for item in [*target.elts, *value.elts]):
@@ -106,12 +141,12 @@ def bindings(scope):
                     bind(name, None)
 
     if not isinstance(scope, (ast.Module, ast.ClassDef)):
-        arguments = scope.args
-        for argument in [*arguments.posonlyargs, *arguments.args, arguments.vararg, *arguments.kwonlyargs,
-                         arguments.kwarg]:
+        for argument, default in defaults(scope.args):
             if argument is not None:
-                bound.setdefault(argument.arg, []).append(opaque(argument.arg))
-    for node in own_nodes(scope):
+                bound.setdefault(argument.arg, []).append(UNKNOWN)
+                if default is not None:
+                    bound[argument.arg].append(Default(default))
+    for node in own_nodes(scope, hidden):
         if isinstance(node, ast.Import):
             for alias in node.names:
                 local = alias.asname or alias.name.split('.')[0]
@@ -135,14 +170,14 @@ def bindings(scope):
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             bound.setdefault(node.name, []).append(opaque(node.name))
         elif isinstance(node, ast.ExceptHandler) and node.name:
-            bound.setdefault(node.name, []).append(opaque(node.name))
+            bound.setdefault(node.name, []).append(UNKNOWN)
         elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
-            bound.setdefault(node.name, []).append(opaque(node.name))
+            bound.setdefault(node.name, []).append(UNKNOWN)
         elif isinstance(node, ast.MatchMapping) and node.rest:
-            bound.setdefault(node.rest, []).append(opaque(node.rest))
-    for node in own_nodes(scope):
+            bound.setdefault(node.rest, []).append(UNKNOWN)
+    for node in own_nodes(scope, hidden):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id not in bound:
-            bound[node.id] = [opaque(node.id)]
+            bound[node.id] = [UNKNOWN]
     return bound
 
 
@@ -157,18 +192,25 @@ def source_reads(tree):
     the module's, never a class body's, so an alias imported in one function does not count in another. Since P10-170
     a name bound by `except E as f`, `with ... as f` or a match capture is the function's own, so it shadows a target
     of a scope around it, and the decorators, defaults, bases and argument and return annotations of a function or
-    class are read in the scope around it, as Python evaluates them. Known limits: a comprehension is taken as part of
-    the scope around it, global and nonlocal statements are not followed, a scope's bindings count wherever they stand
-    in it (any of them may be the one read), a name bound by starred unpacking or over anything but a tuple, list or
-    set written out is bound to no target, annotations count as read even under `from __future__ import annotations`,
-    which leaves them unevaluated, and the scopes of type parameters (Python 3.12) are not modelled."""
-    parents, scopes = {}, [tree]
+    class are read in the scope around it, as Python evaluates them. Since P10-171 that holds for the annotation of a
+    positional-only argument and for class keywords such as `metaclass=` too (planted), a name bound to no value in a
+    scope (an argument without a default, `except E as shape`, a with or match capture, a for target over a call) is
+    that scope's own unknown value and never a target, even when it is called after one, a defaulted argument (of a
+    function or lambda, positional-only, positional or keyword-only) holds any value passed in and its default read in
+    the scope around the function, a name imported or defined by def or class still passes for what it is called, and
+    argument, return and variable annotations, with any call or walrus
+    in them, are skipped under `from __future__ import annotations`, which leaves them unevaluated. Known limits: a
+    comprehension is taken as part of the scope around it, global and nonlocal statements are not followed, a scope's
+    bindings count wherever they stand in it (any of them may be the one read), a name bound by starred unpacking or
+    over anything but a tuple, list or set written out is bound to no target, and the scopes of type parameters
+    (Python 3.12) are not modelled."""
+    parents, scopes, hidden = {}, [tree], annotations(tree)
     for scope in scopes:
-        for node in own_nodes(scope):
+        for node in own_nodes(scope, hidden):
             if isinstance(node, SCOPES):
                 parents[node] = scope
                 scopes.append(node)
-    bound = {scope: bindings(scope) for scope in scopes}
+    bound = {scope: bindings(scope, hidden) for scope in scopes}
 
     def lookup(name, scope):
         here = scope
@@ -188,12 +230,14 @@ def source_reads(tree):
             if (expr.id, where) in seen:
                 return set()
             return {meaning for value in bound[where][expr.id]
-                    for meaning in resolve(value, where, seen | {(expr.id, where)})}
+                    for meaning in (resolve(value.expr, parents[where], seen | {(expr.id, where)})
+                                    if isinstance(value, Default) else
+                                    resolve(value, where, seen | {(expr.id, where)}))}
         if isinstance(expr, ast.Attribute):
             return {f'{base}.{expr.attr}' for base in resolve(expr.value, scope, seen) if base}
         return {ast.unparse(expr)}
 
-    calls = {node: scope for scope in scopes for node in own_nodes(scope) if isinstance(node, ast.Call)}
+    calls = {node: scope for scope in scopes for node in own_nodes(scope, hidden) if isinstance(node, ast.Call)}
     return [ast.unparse(node) for node in ast.walk(tree) if node in calls
             and resolve(node.func, calls[node]) & READERS
             and any(resolve(value, calls[node]) & TARGETS
