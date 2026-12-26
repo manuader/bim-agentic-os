@@ -11,6 +11,7 @@ The no-skip guard loads follow-ups 31 as Python 3.11, 3.12 and 3.13 would and ru
 fails on every Python; the 3.11 read-on branch against a real 3.11 tokenize and the digest-origin test run only locally:
 CI runs Python 3.12 on a shallow checkout. On CI the read-on branch runs on a stand-in 3.11 alone."""
 import ast
+import collections
 import contextlib
 import hashlib
 import importlib.util
@@ -81,9 +82,18 @@ def origin_source():
     return shown.stdout.decode('utf-8'), None
 
 
+# A stand-in for sys.version_info: items and fields alike (P10-167), compared with tuples as the real one is.
+VersionInfo = collections.namedtuple('VersionInfo', 'major minor micro releaselevel serial')
+
+
+@contextlib.contextmanager
 def as_python(version):
-    """sys.version_info stood in for `version`, a (major, minor) pair."""
-    return mock.patch.object(sys, 'version_info', (*version, 0, 'final', 0))
+    """sys.version_info and sys.hexversion stood in for `version`, a (major, minor) pair (P10-167): a version check
+    through items, fields (`sys.version_info.minor`) or sys.hexversion sees that version."""
+    major, minor = version
+    with mock.patch.object(sys, 'version_info', VersionInfo(major, minor, 0, 'final', 0)), \
+            mock.patch.object(sys, 'hexversion', major << 24 | minor << 16 | 0xF0):
+        yield
 
 
 def run_as(path, case, test, version):

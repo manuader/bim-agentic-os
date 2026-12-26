@@ -3,9 +3,10 @@
 The follow-ups 32 guard that the follow-ups 31 tokenize-stop check is not skipped loads that module as Python 3.11,
 3.12 and 3.13 would (sys.version_info stood in) and runs the check on each, so a skip written for one version only, as
 a planted skipUnless, fails the guard on every Python, 3.12 and later included. The follow-ups 32 checks on shape() and
-READ_ON read no source text: they run the code. The 3.11 read-on branch against a real 3.11 tokenize and the
-digest-origin test run only locally (CI runs Python 3.12 on a shallow checkout). The comment_block docstring points at
-key_lines' rules instead of repeating them, and the follow-ups 31 docstring says the 3.11 result is pinned."""
+READ_ON read no source text: they run the code (no getsource call is given shape() or that check, written out
+exactly; P10-167). The 3.11 read-on branch against a real 3.11 tokenize and the digest-origin test run only locally
+(CI runs Python 3.12 on a shallow checkout). The comment_block docstring points at key_lines' rules instead of
+repeating them, and the follow-ups 31 docstring says the 3.11 result is pinned."""
 import ast
 import inspect
 import pathlib
@@ -20,12 +21,11 @@ import test_ids_unit_followups17 as followups17
 import test_ids_unit_followups27 as followups27
 import test_ids_unit_followups31 as followups31
 import test_ids_unit_followups32 as followups32
+from test_ids_unit_followups32 import CHECK, FOLLOWED
 
 HERE = followups17.HERE
 REPO = followups17.REPO
 COLUMNS = 120
-FOLLOWED = HERE / 'test_ids_unit_followups31.py'
-CHECK = 'test_tokens_are_read_up_to_the_first_error'
 # The versions the guard loads a test as; those of them from 3.12 on.
 VERSIONS = [(3, 11), (3, 12), (3, 13)]
 LATER = [(3, 12), (3, 13)]
@@ -36,6 +36,9 @@ SKIPS = {
     'skip_if_3_11': (["    @unittest.skipIf(sys.version_info < (3, 12), 'reads on')"], [(3, 11)]),
     'skip_in_the_body': ([], LATER),
 }
+# What a getsource call reading shape() or the tokenize-stop check is given, written out exactly (P10-167).
+TARGETS = {'shape', 'followups31.shape', CHECK, f'StandIns.{CHECK}', f'followups31.StandIns.{CHECK}',
+           'getattr(followups31.StandIns, CHECK)', f"getattr(followups31.StandIns, '{CHECK}')"}
 # The words of key_lines' rules that comment_block's docstring no longer repeats.
 RULE_WORDS = ('a string token of code starting its line', "followed by ':'")
 
@@ -46,6 +49,14 @@ def stand_in(directory, name, decorators, body='pass'):
     path.write_text('\n'.join(['import sys', 'import unittest', '', '', 'class StandIns(unittest.TestCase):', '',
                                *decorators, '    def test_it(self):', f'        {body}', '']), encoding='utf-8')
     return path
+
+
+def source_reads(tree):
+    """The getsource calls of `tree` that read shape() or the tokenize-stop check: those given exactly one of TARGETS,
+    not any call whose text holds 'check' (P10-167)."""
+    return [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)
+            and ast.unparse(node.func) in ('inspect.getsource', 'getsource')
+            and any(ast.unparse(arg) in TARGETS for arg in node.args)]
 
 
 def planted_followed(directory, decorator):
@@ -96,10 +107,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_follow_ups_32_reads_no_source_of_shape_or_the_tokenize_stop_check(self):
         tree = ast.parse((HERE / 'test_ids_unit_followups32.py').read_text(encoding='utf-8'))
-        read = [ast.unparse(node) for node in ast.walk(tree) if isinstance(node, ast.Call)
-                and ast.unparse(node.func) in ('inspect.getsource', 'getsource')
-                and any(word in ast.unparse(node) for word in ('shape', CHECK, 'check'))]
-        self.assertEqual([], read)
+        self.assertEqual([], source_reads(tree))
 
     def test_the_local_only_checks_are_named(self):
         doc = ' '.join(inspect.getdoc(followups32).split())
