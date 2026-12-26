@@ -151,9 +151,6 @@ def runs_twice(text):
     return runs.twice
 
 
-runs_twice = followups17.runs_twice  # red first: the check of followups17
-
-
 class SplineJoinFollowUps18(unittest.TestCase):
     maxDiff = None
 
