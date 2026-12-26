@@ -55,6 +55,30 @@ STILL_READ = (
     ('import inspect\ndef a():\n    from test_ids_unit_followups31 import shape\n    return inspect.getsource(shape)',
      'inspect.getsource(shape)'),
 )
+# A defaulted argument holds its default, read in the scope around the function, as well as any value passed in.
+DEFAULTS = (
+    ('import inspect\nfrom test_ids_unit_followups31 import shape\ndef a(shape=shape):\n'
+     '    return inspect.getsource(shape)', 'inspect.getsource(shape)'),
+    ('import inspect\nfrom test_ids_unit_followups31 import shape\nb = lambda shape=shape: inspect.getsource(shape)',
+     'inspect.getsource(shape)'),
+    ('import inspect\nimport test_ids_unit_followups31 as followups31\ndef a(followups31=followups31):\n'
+     '    return inspect.getsource(followups31.shape)', 'inspect.getsource(followups31.shape)'),
+    ('import inspect\ndef a(f=shape):\n    return inspect.getsource(f)', READ),
+    ('import inspect\ndef a(f=shape, /):\n    return inspect.getsource(f)', READ),
+    ('import inspect\ndef a(g, f=shape, /, h=1):\n    return inspect.getsource(f)', READ),
+    ('import inspect\ndef a(*, g, f=shape):\n    return inspect.getsource(f)', READ),
+    ('import inspect\nb = lambda *, f=shape: inspect.getsource(f)', READ),
+    ('import inspect\ndef a():\n    f = shape\n    def b(f=f):\n        return inspect.getsource(f)', READ),
+)
+# Arguments whose default is something else, or that have none: they read nothing.
+NOT_DEFAULTS = (
+    'import inspect\ndef a(f, g=shape):\n    return inspect.getsource(f)',
+    'import inspect\ndef a(f=1, g=shape):\n    return inspect.getsource(f)',
+    'import inspect\ndef a(f, /, g=shape):\n    return inspect.getsource(f)',
+    'import inspect\ndef a(*, f, g=shape):\n    return inspect.getsource(f)',
+    'import inspect\nshape = 1\ndef a(shape=shape):\n    return inspect.getsource(shape)',
+    'import inspect\ndef a():\n    f = 1\n    def b(f=f):\n        return inspect.getsource(f)',
+)
 # Modules whose only read is in an annotation, found without the future import and skipped with it.
 ANNOTATED = (
     'import inspect\nf = shape\ndef b(x: inspect.getsource(f)):\n    pass',
@@ -85,9 +109,12 @@ def without(kind):
 
     def parts(scope):
         arguments = getattr(scope, 'args', None)
-        dropped = [argument.annotation for argument in arguments.posonlyargs] \
-            if kind == 'posonlyargs' and arguments else \
-            [word.value for word in getattr(scope, 'keywords', [])] if kind == 'keywords' else []
+        if kind == 'posonlyargs' and arguments:
+            dropped = [argument.annotation for argument in arguments.posonlyargs]
+        elif kind == 'keywords':
+            dropped = [word.value for word in getattr(scope, 'keywords', [])]
+        else:
+            dropped = []
         return [part for part in real(scope) if not any(part is gone for gone in dropped)]
     return parts
 
@@ -118,6 +145,14 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
             with self.subTest(module=module):
                 self.assertEqual([call], found(module))
 
+    def test_a_defaulted_argument_holds_its_default_read_in_the_enclosing_scope(self):
+        for module, call in DEFAULTS:
+            with self.subTest(module=module):
+                self.assertEqual([call], found(module))
+        for module in NOT_DEFAULTS:
+            with self.subTest(module=module):
+                self.assertEqual([], found(module))
+
     def test_annotations_are_skipped_under_the_future_import(self):
         for module in ANNOTATED:
             with self.subTest(module=module):
@@ -137,6 +172,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         for function, phrases in (
                 (followups33.source_reads, ('a positional-only argument', 'class keywords such as `metaclass=`',
                                             'bound to no value', '`except E as shape`',
+                                            'an argument without a default',
+                                            'its default read in the scope around the function',
                                             'imported or defined by def or class',
                                             'skipped under `from __future__ import annotations`',
                                             'type parameters')),
@@ -161,8 +198,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     def test_the_ids_section_of_the_ifc_notes_names_the_new_checks(self):
         text = section()
         for words in ('P10-171', 'a positional-only argument', 'class keywords such as `metaclass=`',
-                      'a target name bound to no value', 'skipped under `from __future__ import annotations`',
-                      'tests/ifc/test_ids_unit_followups38.py'):
+                      'a target name bound to no value', 'an argument without a default',
+                      'its default read in the scope around the function',
+                      'skipped under `from __future__ import annotations`', 'tests/ifc/test_ids_unit_followups38.py'):
             with self.subTest(words=words):
                 self.assertIn(words, text)
         self.assertNotIn('annotations still count under', text)
