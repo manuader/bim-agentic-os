@@ -1100,3 +1100,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay465 (2026-12-25, cloud)
 - [ ] No new Revit steps. -Catalogue stays at 221 steps (P9-60 changed only railing test helpers): `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue`. Still open: relay412 question (drop the 15 test-of-test follow-ups?), ADR0010/ADR0011, N21 run 3, delete two probe branches.
+
+## Relay466 (2026-12-26, cloud)
+- [ ] No new Revit steps. -Catalogue stays at 221 steps (P9-61 changed only the slab edge source scanner tests): `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue`. Still open: relay412 question (drop the 15 test-of-test follow-ups and put relays on new Revit/IFC functions? phases 8-10 rows are also follow-up loops now), ADR0010/ADR0011, N21 run 3, delete two probe branches.
