@@ -959,6 +959,59 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() skips the escaped call '" + statement + "', rejected by " + NoType + " (P9-63)",
                 Got(why, planted));
         }
+        // P9-65: TypeEnds' word branch reads an escaped NotTypes word as a type name (@var Twice(, @new Twice(), as a
+        // member or after a label, and TypeStandsAfter reads an escaped word before a type as a name, never a
+        // modifier or a statement word (@new int? Twice( reads as Foo int? Twice( does). Red: main refused each but
+        // the three @public ones (regression guards: public is no statement word).
+        var memberLeads = new[] { "    static void Caller() { var y = Twice(int x); }\n    ",
+            "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n"
+                + "        switch (k) { case 1:\n            " };
+        var escapedReturns = EscapedWordTypes
+            .Concat(EscapedLeadWords.SelectMany(word => new[] { word + " int?", word + " List<int>",
+                word + " int[]" }));
+        foreach (var type in escapedReturns)
+        foreach (var lead in memberLeads)
+        {
+            var planted = lead + type + " Twice(int x) {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + type + " Twice(int x)' after '"
+                    + lead.Trim().Replace("\n", " ") + "' (P9-65)",
+                Got(why, planted));
+        }
+        // P9-65: a bare NotTypes word is still no return type (var Twice(, new Twice(): the type rule refuses it.
+        foreach (var type in new[] { "var", "new", "return" })
+        foreach (var lead in memberLeads)
+        {
+            var planted = lead + type + " Twice(int x) {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == NoType, "planted: '" + type + " Twice(int x)' after '" + lead.Trim().Replace("\n", " ")
+                + "' is refused by " + NoType + " (P9-65)", Got(why, planted));
+        }
+        // P9-65: an escaped modifier before a tuple-looking (...) is a call's name (@public(a, b) x.Twice(), as
+        // Use(a, b) x.Twice( is. Red: main took each but @new(a, b) and @ref (a, b) (refused, its walk stopped at @).
+        foreach (var statement in EscapedModifierCalls)
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the call '" + statement + "', rejected by " + NoType + " (P9-65)",
+                Got(why, planted));
+        }
+        // P9-65: a statement block after a case label (case 1: try {, default: try {, case 1: lock (o) {) is a
+        // block: a label in it and a declaration after that label stay so. Regression guards: main accepted them.
+        foreach (var lead in CaseBlocks)
+        foreach (var declared in shapes)
+        {
+            var opened = lead.Replace(" { case ", "\n        {\n            case ", StringComparison.Ordinal)
+                .Replace(" { default:", "\n        {\n            default:", StringComparison.Ordinal);
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + opened
+                + "\n                done:\n                " + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + declared + "' after a label in '" + lead + "' (P9-65)",
+                Got(why, planted));
+        }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
         // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
         // pattern's braces) still follows a label: delegate is no accessor word. Red: main refused the first group.
@@ -1153,6 +1206,16 @@ static class CatalogueSlabEdgeChecks
                 + " (P9-55) and the anonymous method in a when clause (P9-55 review); no keyword-named pattern after"
                 + " a ( or a pattern's : (an accessor word or async {, read as a type name, P9-61, P9-63)",
             limitsText.Length + " chars: " + limitsText);
+        // P9-65: the P9-63 fuzz comment says the bare @Foo is accepted by main too (only the other escaped return
+        // types were refused by main), and the BlockOpeners comment names the real forms (Run(async delegate {).
+        var openerFuzzDoc = CommentAbove(self, "//", "var opener = wide with");
+        Check(openerFuzzDoc.Contains("but the bare @Foo, accepted by main too", StringComparison.Ordinal),
+            "the P9-63 fuzz comment says the bare @Foo is accepted by main too (P9-65)", openerFuzzDoc);
+        var openersDoc = CommentAbove(self, "//", "static readonly HashSet<string> BlockOpeners =");
+        Check(openersDoc.Contains("Run(async delegate {", StringComparison.Ordinal)
+            && openersDoc.Contains("c ? a : new { F = delegate {", StringComparison.Ordinal),
+            "the BlockOpeners comment names the real forms Run(async delegate { and c ? a : new { F = delegate {"
+                + " (P9-65)", openersDoc);
         // P9-55: BlockWords' comment says its is, and, or, not and case never act (PatternLead runs first), and
         // PatternOpen's says a block holding no ; is still walked whole, its cost bounded by that block.
         var blockWordsDoc = CommentAbove(self, "//", "static readonly HashSet<string> BlockWords =");
@@ -1371,6 +1434,30 @@ static class CatalogueSlabEdgeChecks
         "y = k switch { 1 => c ? a : checked {", "y = k switch { 1 => c ? a : unchecked {",
         "y = k switch { 1 => c ? a : new {", "y = k switch { 1 => c ? a : delegate {", "Run((checked {",
         "Run((unchecked {", "Run((new {", "Run((delegate {",
+        // P9-65: real anonymous-method leads, a label standing in each block: an async delegate as an argument and
+        // a delegate in an anonymous object after a conditional's :.
+        "Run(async delegate {", "Run(async delegate (int a) {", "y = c ? a : new { F = delegate {",
+        "y = k switch { 1 => c ? a : new { F = delegate {",
+    };
+    // P9-65: statement blocks after a case label: each { opens a block, so a label in it is a label.
+    static readonly string[] CaseBlocks =
+    {
+        "switch (k) { case 1: try {", "switch (k) { default: try {", "switch (k) { case { A: 1 }: try {",
+        "switch (k) { case (1, 2): try { } finally {", "switch (k) { case 1: lock (o) {", "switch (k) { case 1: {",
+    };
+    // P9-65: escaped return type names spelled as NotTypes words (TypeEnds' word branch): an escaped word is a
+    // verbatim identifier, never a keyword.
+    static readonly string[] EscapedWordTypes = { "@var", "@new", "@return", "@await", "@is", "@ref", "@default" };
+    // P9-65: escaped words before a return type (TypeStandsAfter): each is a name, never a statement word or a
+    // modifier, so it reads as Foo int? Twice( does.
+    static readonly string[] EscapedLeadWords = { "@public", "@new", "@ref", "@return", "@await" };
+    // P9-65: calls after a tuple-looking (...) whose name is an escaped modifier: @public(a, b) is a call, as
+    // Use(a, b) is (TupleType); the type rule rejects each.
+    static readonly string[] EscapedModifierCalls =
+    {
+        "@public(a, b) x.Twice(int x) => 1;", "@static(a, b) x.Twice(int x) => 1;", "@new(a, b) x.Twice(int x) => 1;",
+        "@async(a, b) x.Twice(int x) => 1;", "y = @readonly(a, b) x.Twice(int x) => 1;",
+        "@ref (a, b) x.Twice(int x) => 1;",
     };
     // P9-63: escaped return type names before a ?, type arguments, a rank specifier or a pointer's *
     // (NameStandsAsType).
@@ -1486,8 +1573,9 @@ static class CatalogueSlabEdgeChecks
             + " taken as declarations", Shown(wideCalls.Missed));
         // P9-63: the stream continues again. Leads add delegate, checked, unchecked and new blocks after a ( or a
         // conditional's : (accepted by main too); ContextualCases joins like AccessorCases and escaped return type
-        // names (@Foo?, @Foo<int>, @Foo[]) replace the types (each refused by main only); calls in contextual-keyword
-        // patterns and after an escaped conditional must be rejected by NoType.
+        // names (@Foo?, @Foo<int>, @Foo[]) replace the types (each refused by main only, but the bare @Foo, accepted by
+        // main too); calls in contextual-keyword patterns and after an escaped conditional must be rejected by NoType.
+        // P9-65: OpenerLeads grew (Run(async delegate {), so these runs draw other programs from the same stream.
         var opener = wide with { Leads = wide.Leads.Concat(OpenerLeads).ToArray() };
         var openerDeclarations = Declarations(3000, null, opener);
         Check(openerDeclarations.Missed.Count == 0, Named("P9-63", openerDeclarations, "local declarations after"
@@ -1507,6 +1595,28 @@ static class CatalogueSlabEdgeChecks
         var escapedCalls = Calls(2000, EscapedCalls, NoType, opener);
         Check(escapedCalls.Missed.Count == 0, Named("P9-63", escapedCalls, "calls after an escaped conditional or"
             + " escaped type arguments") + " not rejected by " + NoType, Shown(escapedCalls.Missed));
+        // P9-65: the stream continues. Leads add statement blocks after a case label (case 1: try {, accepted by main
+        // too); return types are escaped NotTypes words (@var, @new) or a type after an escaped word (@new int?),
+        // each refused by main but those after @public; calls after an escaped modifier's (...) (@public(a, b)
+        // x.Twice() must be rejected by NoType, and no call in the earlier pools may be taken.
+        var cased = opener with { Leads = opener.Leads.Concat(CaseBlocks).ToArray() };
+        var caseDeclarations = Declarations(3000, null, cased);
+        Check(caseDeclarations.Missed.Count == 0, Named("P9-65", caseDeclarations, "local declarations after real"
+            + " anonymous-method leads and statement blocks after a case label") + " refused or misread",
+            Shown(caseDeclarations.Missed));
+        var escapedReturns = EscapedWordTypes.Concat(EscapedLeadWords.Select(word => word + " int?"))
+            .Concat(EscapedLeadWords.Select(word => word + " List<int>")).ToArray();
+        var wordDeclarations = Declarations(2000, null, cased, null, escapedReturns);
+        Check(wordDeclarations.Missed.Count == 0, Named("P9-65", wordDeclarations, "local declarations with an escaped"
+            + " NotTypes return type name (@var, @new) or a type after an escaped word (@new int?)")
+            + " refused or misread", Shown(wordDeclarations.Missed));
+        var modifierCalls = Calls(2000, EscapedModifierCalls, NoType, cased);
+        Check(modifierCalls.Missed.Count == 0, Named("P9-65", modifierCalls, "calls after an escaped modifier's"
+            + " (...) (@public(a, b) x.Twice()") + " not rejected by " + NoType, Shown(modifierCalls.Missed));
+        var casedCalls = Calls(2000, FuzzCalls.Concat(KeywordCalls).Concat(ContextualCalls).Concat(EscapedCalls)
+            .ToArray(), null, cased);
+        Check(casedCalls.Missed.Count == 0, Named("P9-65", casedCalls, "calls after the case-block leads")
+            + " taken as declarations", Shown(casedCalls.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
@@ -1624,8 +1734,11 @@ static class CatalogueSlabEdgeChecks
     // escaped label (@done:) is a label; the dotted-name walk steps over an escaped part's @ and over :: (int
     // @I.Twice(...), int global::I.Twice(...) are declarations). P9-63: nor one whose type name is any other keyword
     // but delegate, checked, unchecked or new there (x is (async {, { A: await {); an escaped name before a ?, type
-    // arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int> Twice(...)). Like Method(), these rules
-    // assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule that rejects a call.
+    // arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int> Twice(...)). P9-65: an escaped word is
+    // a name wherever it stands: a return type (@var Twice(...), @new Twice(...)), and before a type a name, never a
+    // statement word or a modifier (@new int? Twice(...) reads as Foo int? Twice(...) does; @public(a, b) x.Twice(...)
+    // is a call, as Use(a, b) x.Twice(...) is). Like Method(), these rules assume CodeOnly text: a comment before the
+    // name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
     // as a base list (IA, IB {): a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
@@ -1671,7 +1784,8 @@ static class CatalogueSlabEdgeChecks
     }
 
     // The type rule: the type ending at at (its closing >, ?, ], ) or *, or a name) is one IsDeclaration takes.
-    // P9-51: a pointer's * closes a type only when the type before it stands where a type can (TypeBefore).
+    // P9-51: a pointer's * closes a type only when the type before it stands where a type can (TypeBefore). P9-65: an
+    // escaped word (@var, @new) is a type name, never a keyword (Verbatim); a bare NotTypes word is none (var Twice().
     static bool TypeEnds(string code, int at)
     {
         var c = code[at];
@@ -1686,7 +1800,7 @@ static class CatalogueSlabEdgeChecks
         if (c == ']') return RankOrAttribute(code, at);
         if (c == ')') return TupleType(code, at);
         if (c == '*') return TypeBefore(code, Back(code, at - 1));
-        return Word(c) && !NotTypes.Contains(WordEndingAt(code, at));
+        return Word(c) && (Verbatim(code, at) || !NotTypes.Contains(WordEndingAt(code, at)));
     }
 
     // P9-51: the type ending at at (before a rank specifier or a pointer's *) stands where a type can: a name by
@@ -1750,7 +1864,8 @@ static class CatalogueSlabEdgeChecks
 
     // P9-47, P9-49: a type can follow what ends at at: a Boundary or a name other than a statement word, or the
     // modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new ref
-    // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals).
+    // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals). P9-65: an
+    // escaped word (@public, @new, @return) is a name, never a modifier or a statement word, so a type can follow it.
     static bool TypeStandsAfter(string code, int at)
     {
         while (true)
@@ -1760,6 +1875,7 @@ static class CatalogueSlabEdgeChecks
             var last = at + 1;
             while (at >= 0 && Word(code[at])) at--;
             var word = code[(at + 1)..last];
+            if (at >= 0 && code[at] == '@') return true;
             if (word is not ("new" or "ref")) return !NotTypes.Contains(word);
             at = Back(code, at);
         }
@@ -1878,7 +1994,9 @@ static class CatalogueSlabEdgeChecks
         new(StringComparer.Ordinal) { "get", "set", "init", "add", "remove" };
 
     // P9-63: the BlockWords words that open a block or an initializer after a ( or a pattern's : (Run(delegate {,
-    // c ? a : checked {, Run((new {); any other there names a typed pattern's type (PatternBrace).
+    // c ? a : checked {, Run((new {); any other there names a typed pattern's type (PatternBrace). P9-65: in real code
+    // an anonymous method (Run(async delegate {, async before it: PatternLead decides), an anonymous object holding
+    // one (c ? a : new { F = delegate {) or a checked or unchecked expression; a label stands only in a delegate's.
     static readonly HashSet<string> BlockOpeners =
         new(StringComparer.Ordinal) { "delegate", "checked", "unchecked", "new" };
 
@@ -2003,7 +2121,8 @@ static class CatalogueSlabEdgeChecks
 
     // P9-49: the ) at close ends a tuple type: its ( pairs with it, a comma stands directly within them (a cast's (T)
     // has none), and the tuple stands where a type can (TypeStandsAfter). P9-51: a name directly before the ( must be
-    // a modifier (Modifiers), so Use(a, b), if (a, b), switch (a, b) and base(a, b) are no tuple types.
+    // a modifier (Modifiers), so Use(a, b), if (a, b), switch (a, b) and base(a, b) are no tuple types. P9-65: nor is
+    // an escaped one (@public(a, b), @new(a, b): a call's name, Verbatim).
     static bool TupleType(string code, int close)
     {
         var depth = 0;
@@ -2015,7 +2134,9 @@ static class CatalogueSlabEdgeChecks
             else if (code[i] == '(' && --depth == 0)
             {
                 var prior = Back(code, i - 1);
-                return commas > 0 && (Boundary(code, prior) || !Word(code[prior]) || Modifiers.Contains(WordEndingAt(code, prior))) && TypeStandsAfter(code, prior);
+                return commas > 0 && (Boundary(code, prior) || !Word(code[prior])
+                    || (Modifiers.Contains(WordEndingAt(code, prior)) && !Verbatim(code, prior)))
+                    && TypeStandsAfter(code, prior);
             }
             else if (code[i] == ',' && depth == 1) commas++;
         }
