@@ -278,7 +278,8 @@ else if (!SelfTest) {
   //   quote-percent  unguarded-throws whose unguarded copy prints a ", a %, a literal %0A and a closing backslash on
   //               stdout and in its Error message: the JSON scan's backslash skip and the %25 round-trip read them.
   //   no-caret    documented-accepted: an unguarded copy whose stderr has no caret line and starts with a line
-  //               `XError: ...`: the error line is read from the top, so that line is taken (pinned).
+  //               `XError: ...`: the error line is read from the top, so that line is taken (pinned; Node quotes a
+  //               source line only above a caret line, so with none there is no quoted line to skip).
   //   trailing-text  regex-slashes-cut whose unguarded failure line goes on after its error line field: the fields
   //               must end the line, so it is not read (refused on the missing SyntaxError alone).
   //   strict-limit  the notice limit failing at the 9th notice (message still naming 9): only the 9-notice child can
@@ -287,14 +288,16 @@ else if (!SelfTest) {
   //               can catch it, so the copy must report that failure alone (below).
   //   annotate-reformatted  the annotate limit test rewritten with the same meaning (`1 + MaxNotices`): it runs the
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
+  //   comment-width  two code lines with a trailing // comment, 122 and 123 columns wide: it runs the comment-width
+  //               check, which must report the 123-column line alone (below).
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
   // long-source-line, typeerror-source-line, field-markers, quote-percent, no-caret, trailing-text, string-bracket and
   // string-bracket-escaped copies run only the unguarded proof (they need it); the annotate-reformatted copy runs only
-  // the strict-limit and lenient-limit proofs; the unguarded copy, the strict-limit and lenient-limit copies and a copy
-  // marked with its own path (any other role) run no copy proof. A run marked as a copy says in its notice which copy
-  // proofs it skipped. The plain run also starts itself marked as a copy of this very file (no copy proof applies to
-  // it) and requires that notice.
+  // the strict-limit and lenient-limit proofs; the comment-width copy runs only the comment-width check; the unguarded
+  // copy, the strict-limit and lenient-limit copies and a copy marked with its own path (any other role) run no copy
+  // proof. A run marked as a copy says in its notice which copy proofs it skipped. The plain run also starts itself
+  // marked as a copy of this very file (no copy proof applies to it) and requires that notice.
   const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment',
     'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut',
     'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'typeerror-source-line', 'field-markers',
@@ -401,8 +404,10 @@ else if (!SelfTest) {
   // no guard line, no SKIP); otherwise the guard must be taken as one line (its unguarded proof runs and passes, exit 0
   // with SKIP).
   const GuardAt = String.raw`\nfunction skipOrFail\(reason\) \{\n`;
-  // For the top-level plants below: the SelfTest constant line they follow, the test that is true once the copy's own
-  // guard line is gone, and the text with a quote, a %, a literal %0A and a closing backslash (quote-percent).
+  // For the top-level plants below (unguarded-throws, stdout-syntax-error, field-markers, quote-percent, no-caret;
+  // the comment-width copy uses SelfTestLine too): the SelfTest constant line they follow, the test that is true once
+  // the copy's own guard line is gone, and the text with a quote, a %, a literal %0A and a closing backslash
+  // (quote-percent).
   const SelfTestLine = /\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n/;
   const GuardGone = String.raw`if (!/\nfunction skipOrFail\(reason\) \{\n[ \t]*if \(failures\)/`
     + ".test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8')))";
@@ -477,7 +482,8 @@ else if (!SelfTest) {
     // not a SyntaxError, on stderr. The broken check must refuse it for that stderr alone.
     { role: 'unguarded-throws', otherExit: 'planted runtime exit', what: 'a top-level throw once the skipOrFail guard line is gone (an exit-1 cause other than a SyntaxError)',
       find: 'the SelfTest constant line', where: 'at the top level of the harness',
-      edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) throw new Error('planted runtime exit: the skipOrFail guard line is gone');\n") },
+      edit: (t) => t.replace(SelfTestLine, (m) => `${m}${GuardGone} `
+        + "throw new Error('planted runtime exit: the skipOrFail guard line is gone');\n") },
     // The same control, but its unguarded copy first prints a SyntaxError line on stdout (its last stdout line, quoted in
     // the failure as `last line`), so only its stdout names SyntaxError: a check reading the whole failure line instead
     // of the reported stderr accepts it. The broken check must refuse it for the missing SyntaxError alone. The text is
@@ -485,7 +491,9 @@ else if (!SelfTest) {
     { role: 'stdout-syntax-error', otherExit: 'planted runtime exit', stdoutText: 'SyntaxError: planted on stdout only',
       what: 'a top-level throw once the skipOrFail guard line is gone, after a SyntaxError line printed on stdout',
       find: 'the SelfTest constant line', where: 'at the top level of the harness',
-      edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) { console.log('Syntax' + 'Error: planted on stdout only'); throw new Error('planted runtime exit: the skipOrFail guard line is gone'); }\n") },
+      edit: (t) => t.replace(SelfTestLine, (m) => `${m}${GuardGone} { `
+        + "console.log('Syntax' + 'Error: planted on stdout only'); "
+        + "throw new Error('planted runtime exit: the skipOrFail guard line is gone'); }\n") },
     // regex-slashes-cut with a long offending source line: its stray `})();` line ends with a 500-character comment, so
     // the grandchild's stderr (the file line, that source line, the caret, then SyntaxError) passes SyntaxError beyond
     // the first 400 characters. The broken check must still find it (it reads the line SyntaxError: starts, not that
@@ -507,7 +515,11 @@ else if (!SelfTest) {
     { role: 'field-markers', otherExit: 'planted runtime exit', stdoutText: 'stdout; stderr SyntaxError: planted on stdout; error line SyntaxError: planted on stdout',
       what: 'a top-level throw once the skipOrFail guard line is gone, with the field markers on stdout and in its message',
       find: 'the SelfTest constant line', where: 'at the top level of the harness',
-      edit: (t) => t.replace(/(\nconst SelfTest = process\.env\.GLTF_VALIDATOR_SELF_TEST \?\? '';\n)/, "$1if (!/\\nfunction skipOrFail\\(reason\\) \\{\\n[ \\t]*if \\(failures\\)/.test(fs.readFileSync(fileURLToPath(import.meta.url), 'utf8'))) { console.log('stdout; stderr Syntax' + 'Error: planted on stdout; error line Syntax' + 'Error: planted on stdout'); throw new Error('planted runtime exit; stderr Syntax' + 'Error: planted in the message; error line Syntax' + 'Error: planted in the message'); }\n") },
+      edit: (t) => t.replace(SelfTestLine, (m) => `${m}${GuardGone} { `
+        + "console.log('stdout; stderr Syntax' + 'Error: planted on stdout; error line Syntax' "
+        + "+ 'Error: planted on stdout'); "
+        + "throw new Error('planted runtime exit; stderr Syntax' + 'Error: planted in the message; error line Syntax' "
+        + "+ 'Error: planted in the message'); }\n") },
     // unguarded-throws whose unguarded copy prints QuotedText (a ", a %, a literal %0A and a closing backslash) on
     // stdout and in its Error message: each field is read by skipping the escaped character after a backslash in its
     // JSON string and by undoing the annotation's %25 last, so dropping the backslash skip (the field ends at \"),
@@ -524,7 +536,10 @@ else if (!SelfTest) {
     // Documented-accepted: a stderr with no caret line. The error line is then read from the top, so a quoted source
     // line that starts `XError: ` is taken. Its unguarded copy writes `XError: planted source line` and then
     // `Error: planted runtime exit with no caret line` to stderr, with no caret line, and exits 1: it must be refused
-    // for the missing SyntaxError alone and its error line must be that XError line. Current result, pinned.
+    // for the missing SyntaxError alone and its error line must be that XError line. Current result, pinned, not fixed:
+    // Node writes a caret line under every source line it quotes, so a stderr with no caret line quotes none, and
+    // nothing in it tells a source line from the error line (taking the last match instead would only move the guess to
+    // an error message that runs over several lines).
     { role: 'no-caret', otherExit: 'planted runtime exit', errorLineIs: 'XError: planted source line',
       what: 'an exit 1 once the skipOrFail guard line is gone, whose stderr has no caret line and starts with XError: '
         + '(documented)',
@@ -617,21 +632,22 @@ else if (!SelfTest) {
       } else {
         // The broken check must refuse this copy for its stderr alone: its unguarded copy parses and exits 1 by a
         // planted throw, so only the SyntaxError criterion tells it from an unguarded copy that does not parse.
-        // A stdoutText control must show that text in the failure line outside its reported stderr (its stdout), or it
-        // would not tell a check reading the whole line from one reading the stderr.
+        // A stdoutText control must show that text in its `; last line` field (its last stdout line), outside its
+        // reported stderr, or it would not tell a check reading the whole line from one reading the stderr.
         // A trailing-text plant must still hold a SyntaxError error line field (before its trailing text), so only the
         // end-of-line check refuses it. An errorLineIs control must have exactly that error line read.
         const planted = g.trailing ? unguardedLine(out).includes(`${ErrorLineAt}"SyntaxError:`)
           : reportedStderr.includes(g.otherExit);
-        const onStdout = !g.stdoutText
+        const inLastLine = !g.stdoutText
           || ((unguardedFields(out)?.[0] ?? '').includes(g.stdoutText) && !reportedStderr.includes(g.stdoutText));
         const errorLineRead = g.errorLineIs === undefined || unguardedErrorLine(out) === g.errorLineIs;
         const refusedForStderrAlone = brokenProblems.length === 1 && brokenProblems[0] === NoSyntaxError;
-        if (!refusedForStderrAlone || !planted || !onStdout || !errorLineRead) {
+        if (!refusedForStderrAlone || !planted || !inLastLine || !errorLineRead) {
           ok = false;
           const notPlanted = g.trailing ? '; no SyntaxError error line field before its trailing text'
             : `; reported stderr without ${g.otherExit}`;
-          const why = `${planted ? '' : notPlanted}${onStdout ? '' : `; ${g.stdoutText} not shown on its stdout alone`}`
+          const why = `${planted ? '' : notPlanted}`
+            + (inLastLine ? '' : `; ${g.stdoutText} not shown in its last line field alone`)
             + (errorLineRead ? ''
               : `; error line ${JSON.stringify(unguardedErrorLine(out))}, not ${JSON.stringify(g.errorLineIs)}`);
           const problems = brokenProblems.join('; ') || 'none, accepted';
@@ -693,7 +709,8 @@ else if (!SelfTest) {
       // whole and last, so the broken-plant check does not depend on the 400-character stderr cut (planted as
       // long-source-line). That line is the first one matching ^\w*Error: after Node's caret line, so the offending
       // source line Node quotes above the caret is not taken (planted as typeerror-source-line); with no caret line it
-      // is read from the top, so a quoted source line starting XError: is taken (documented, planted as no-caret). The
+      // is read from the top, so a quoted source line starting XError: is taken (documented, planted as no-caret; kept
+      // because Node quotes a source line only above a caret line, so with none there is no quoted line to skip). The
       // grandchild fields are JSON strings in the GrandchildFields order (planted as field-markers, quote-percent and
       // trailing-text).
       const stderrLines = String(r.stderr).split(/\r?\n/);
@@ -740,11 +757,23 @@ else if (!SelfTest) {
       } else pass('comment width: ' + line);
     }
   }
-  // Every comment line of the harness (a line whose first non-blank characters are //) is at most CommentWidth columns.
+  // Every line of the harness that holds a // comment, whole-line or trailing after code, is at most CommentWidth
+  // columns. A // inside '...', "..." or `...` text is not a comment (a backslash skips the next character there); a //
+  // inside a regex literal is read as one (safe side: a long code line is flagged, never a long comment missed).
   // Checked last, so the copy proofs still run when it fails; copies skip it (their text is this one, edited), except
   // the comment-width copy, whose plant it must report.
+  const commentAt = (l) => {
+    let quote = '';
+    for (let k = 0; k < l.length; k++) {
+      const ch = l[k];
+      if (quote) { if (ch === '\\') k++; else if (ch === quote) quote = ''; }
+      else if (ch === '/' && l[k + 1] === '/') return k;
+      else if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+    }
+    return -1;
+  };
   const wide = text.split(/\r?\n/).map((l, n) => ({ n: n + 1, l }))
-    .filter(({ l }) => /^\s*\/\//.test(l) && l.length > CommentWidth);
+    .filter(({ l }) => commentAt(l) >= 0 && l.length > CommentWidth);
   const checksWidth = !copyOf || copyOf === WidthCopyRole;
   if (checksWidth && wide.length) {
     ok = false;
@@ -991,7 +1020,8 @@ function indexPastVertexCount(bin, json) {
   const { position, indices } = firstPrimitive(json);
   const view = json.bufferViews?.[indices.bufferView];
   if (indices.componentType !== 5125 || !view) throw new Error('the indices accessor is not UNSIGNED_INT in a buffer view');
-  bin.writeUInt32LE(position.count, (view.byteOffset ?? 0) + (indices.byteOffset ?? 0)); // first index = one past the last vertex
+  // The first index is set to one past the last vertex.
+  bin.writeUInt32LE(position.count, (view.byteOffset ?? 0) + (indices.byteOffset ?? 0));
 }
 const minBelowData = (json) => { firstPrimitive(json).position.min[0] -= 1; };
 const maxAboveData = (json) => { firstPrimitive(json).position.max[1] += 1; };
