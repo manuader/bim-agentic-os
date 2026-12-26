@@ -988,7 +988,8 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() takes the declaration '" + declared + "' after '" + lead + "' (P9-59)", "rejected by " + (why ?? "nothing") + "; Method: " + Method(planted, "Twice(int x)"));
         }
         // P9-59: an explicit interface member named by an accessor word (int I.set, void I.add, event Action I.remove)
-        // still opens a block, and so do its own accessors: a label at the start of the body stays a label.
+        // still opens a block, and so do its own accessors: a label at the start of the body stays a label. These are
+        // regression guards, not fixes: main accepted them before P9-59 too.
         foreach (var member in new[] { "int I.set { get {", "void I.add(int v) {", "event Action I.remove { add {", "int IFoo<T>.init\n    {\n        get\n        {", "event Action global::I.add { remove {", "int I.@get { set {", "int @set { get {" })
         foreach (var declared in new[] { "List<int> Twice(int x)", "int[] Twice(int x)", "(int A, int B) Twice(int x)" })
         {
@@ -1497,13 +1498,15 @@ static class CatalogueSlabEdgeChecks
     // declaration. P9-53: nor a typed property pattern's : (x is Point { A: List<int> z.Twice(...) is a call) or a
     // nested one's (x is { A: { B: ...). P9-57: nor one whose dotted type name ends in a keyword (x is Outer.set { A:
     // List<int> z.Twice(...) is a call). P9-59: nor one whose type name is escaped (x is @get {) or a bare keyword
-    // after is, and, or, not or case (case not set {). Like Method(), these rules assume CodeOnly text: a comment
-    // before the name is not skipped. Rejection names the rule that rejects a call.
+    // after is, and, or, not or case (case not set {). P9-61: nor one whose type name is an accessor word (get, set,
+    // init, add, remove) after a ( or a pattern's : (x is (get {, { A: get {), where no accessor's block can open; an
+    // escaped label (@done:) is a label; the dotted-name walk steps over an escaped part's @ and over :: (int
+    // @I.Twice(...), int global::I.Twice(...) are declarations). Like Method(), these rules assume CodeOnly text: a
+    // comment before the name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
-    // as a base list (IA, IB {), and one named by a BlockWords word after ( or a pattern's : (x is (get {, { A: get {)
-    // as Run(delegate {: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
-    // that scan, refusing what follows.
+    // as a base list (IA, IB {): a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
+    // ends that scan, refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1524,9 +1527,10 @@ static class CatalogueSlabEdgeChecks
         var before = start - 1;
         while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
         // The interface's dotted name: each part a name, with or without type arguments, the whole followed by a dot.
-        while (before >= 0 && code[before] == '.')
+        // P9-61: a part may be escaped (@I) and follow :: (global::I).
+        while (before >= 0 && (code[before] == '.' || (code[before] == ':' && before > 0 && code[before - 1] == ':')))
         {
-            before--;
+            before -= code[before] == '.' ? 1 : 2;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
             if (before >= 0 && code[before] == '>')
             {
@@ -1537,6 +1541,7 @@ static class CatalogueSlabEdgeChecks
             }
             if (before < 0 || !Word(code[before])) return DottedWalk;
             while (before >= 0 && Word(code[before])) before--;
+            if (before >= 0 && code[before] == '@') before--;
             while (before >= 0 && char.IsWhiteSpace(code[before])) before--;
         }
         return before >= 0 && TypeEnds(code, before) ? null : NoType;
@@ -1668,7 +1673,8 @@ static class CatalogueSlabEdgeChecks
         if (from >= 0 && code[from] == '{' && PatternBrace(code, from)) return false;
         // The label's first and last characters outside blanks and directive lines; spaced when a blank or a line
         // stands between them; a label is case followed by a non-word character, or one run of word characters
-        // (default, done, case 1 and case Kind.A when k > 0 included).
+        // (default, done, case 1 and case Kind.A when k > 0 included). P9-61: the run may open with an escaped
+        // identifier's @ (@done).
         int first = -1, last = -1;
         bool spaced = false, gap = false, word = true, lineStart = true, directive = false;
         for (var i = from + 1; i < at; i++)
@@ -1687,7 +1693,7 @@ static class CatalogueSlabEdgeChecks
             else if (gap) spaced = true;
             gap = false;
             last = i;
-            if (!Word(ch)) word = false;
+            if (!Word(ch) && !(ch == '@' && i == first && i + 1 < at && Word(code[i + 1]))) word = false;
         }
         if (first < 0) return false;
         if (last > first + 3 && code[first] == 'c' && code[first + 1] == 'a' && code[first + 2] == 's' && code[first + 3] == 'e' && !Word(code[first + 4])) return true;
@@ -1708,7 +1714,9 @@ static class CatalogueSlabEdgeChecks
     // block's keyword (no accessor or statement word follows a dot), so the type name decides as above. P9-59: so is
     // an escaped word (x is @get {, Outer.@set {: Verbatim); and a bare one directly after is, and, or, not or case
     // is a type name (x is get {, case not set {), as no block's keyword follows a pattern's lead; after a ( or a
-    // pattern's : it still opens a block (Run(delegate {), so x is (get { and { A: get { stay known limits.
+    // pattern's : it still opens a block (Run(delegate {). P9-61: unless it is an accessor word (AccessorWords: x is
+    // (get {, { A: get {), as an accessor's block opens only after a property's { or another accessor, never after a
+    // ( or a :; delegate, checked and the rest still open a block there (k switch { 1 => c ? a : delegate {).
     static bool PatternBrace(string code, int brace)
     {
         var prior = Back(code, brace - 1);
@@ -1727,17 +1735,28 @@ static class CatalogueSlabEdgeChecks
         if (Word(code[prior]) && BlockWords.Contains(WordEndingAt(code, prior)) && !Verbatim(code, prior) && !Qualified(code, prior))
         {
             var before = TypeNameStart(code, prior);
-            return before >= 0 && Word(code[before]) && PatternLead(code, before);
+            if (before < 0) return false;
+            if (Word(code[before])) return PatternLead(code, before);
+            return AccessorWords.Contains(WordEndingAt(code, prior))
+                && (code[before] == '(' || PatternLead(code, before));
         }
         var lead = TypeNameStart(code, prior);
         return lead >= 0 && (code[lead] == '(' || PatternLead(code, lead));
     }
 
+    // P9-61: the accessor words, keywords only where an accessor's block opens (after a property's { or another
+    // accessor), so after a ( or a pattern's : they name a typed pattern's type (PatternBrace). Declared before
+    // BlockWords, which takes them in at type initialization.
+    static readonly HashSet<string> AccessorWords =
+        new(StringComparer.Ordinal) { "get", "set", "init", "add", "remove" };
+
     // P9-53 review: keywords that may stand before a block's or an initializer's { and so are never a pattern's type
     // name: the statement words, the modifiers and delegate, stackalloc, fixed, checked, unchecked, else, try, finally
     // and the accessors. P9-55: its is, and, or, not and case (from NotTypes) never act, as PatternLead runs first in
     // PatternBrace and takes each as a pattern's lead.
-    static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers).Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally", "get", "set", "init", "add", "remove" }), StringComparer.Ordinal);
+    static readonly HashSet<string> BlockWords = new(NotTypes.Concat(Modifiers)
+        .Concat(new[] { "delegate", "stackalloc", "fixed", "checked", "unchecked", "else", "try", "finally" })
+        .Concat(AccessorWords), StringComparer.Ordinal);
 
     // P9-57: the name ending at at follows a dot or :: (Outer.set, global::init), so it is a dotted name's last part.
     // P9-59: this holds for unescaped words; an escaped one (@set, Outer.@set) is an identifier wherever it stands,
