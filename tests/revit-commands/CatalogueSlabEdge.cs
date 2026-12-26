@@ -907,6 +907,20 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() skips the qualified call in '" + statement + "', rejected by " + NoType + " (P9-61)",
                 Got(why, planted));
         }
+        // P9-61 review: known limit, pinned as it stands: a type named by a contextual keyword other than an accessor
+        // (async, await, when, scoped: BlockWords) after a ( or a pattern's : still reads as a block, as delegate's
+        // does, so its : reads as a label and Method() takes the call.
+        foreach (var statement in new[] { "y = x is (async { A: List<int> z.Twice(int x) => 1 }, 1);",
+            "y = x is { A: await { B: List<int> z.Twice(int x) => 1 } };",
+            "y = x is { A: when { B: List<int> z.Twice(int x) => 1 } };",
+            "y = x is (scoped { A: List<int> z.Twice(int x) => 1 }, 1);" })
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig).StartsWith("Twice(int x) => 1 }", StringComparison.Ordinal),
+                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-61 review)",
+                Got(why, planted));
+        }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
         // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
         // pattern's braces) still follows a label: delegate is no accessor word. Red: main refused the first group.
@@ -1080,8 +1094,8 @@ static class CatalogueSlabEdgeChecks
         // characters is about five comment lines, past which it would read as more rules; it is held to LimitsRoom
         // under that cap, so the next limit found (one about 120 characters, a comment line) fits without rewording.
         // P9-61: the headroom left (LimitsCap minus the block's length) is named in the check and must be LimitsRoom or
-        // more; the keyword-named pattern after a ( or a pattern's : is no limit now (an accessor word there is read as
-        // a type name), so the block names no get {.
+        // more; an accessor-word pattern after a ( or a pattern's : is no limit now (read as a type name), so the block
+        // names no get {, but one named by another contextual keyword (x is (async {) still is.
         const int LimitsCap = 600;
         const int LimitsRoom = 120;
         var limitsAt = declarationDoc.IndexOf("Known limits:", StringComparison.Ordinal);
@@ -1092,14 +1106,15 @@ static class CatalogueSlabEdgeChecks
             && !declarationDoc[..limitsAt].Contains("limit", StringComparison.OrdinalIgnoreCase)
             && self.Contains("\n    // Known limits:", StringComparison.Ordinal)
             && Names("case c ? a : b:") && Names("return:")
-            && Names("(1, Point {") && !Names("get {") && !Names("BlockWords") && !Names("Outer.set")
+            && Names("(1, Point {") && !Names("get {") && Names("x is (async {") && !Names("Outer.set")
             && Names("false acceptance of a call") && Names("F(delegate (int a) { })"),
             "the IsDeclaration comment ends with a short Known limits block of its own, " + limitsText.Length
                 + " characters, leaving " + headroom + " of headroom under its " + LimitsCap
                 + " cap (at least LimitsRoom, " + LimitsRoom + ", P9-57, P9-61), naming the conditional label, the"
                 + " statement-word label, the typed pattern after a comma (P9-53), a false acceptance of a call"
-                + " (P9-55), and the anonymous method in a when clause (P9-55 review); no keyword-named pattern after"
-                + " a ( or a pattern's : (read as a type name, P9-61)",
+                + " (P9-55), the non-accessor contextual keyword pattern after a ( or a pattern's : (x is (async {,"
+                + " P9-61 review) and the anonymous method in a when clause (P9-55 review); no accessor-word pattern"
+                + " (read as a type name, P9-61)",
             limitsText.Length + " chars: " + limitsText);
         // P9-55: BlockWords' comment says its is, and, or, not and case never act (PatternLead runs first), and
         // PatternOpen's says a block holding no ; is still walked whole, its cost bounded by that block.
@@ -1269,8 +1284,9 @@ static class CatalogueSlabEdgeChecks
         "y = k switch { 1 => c ? a : checked(delegate {", "Run((delegate {", "Use(a: delegate {",
         "y = x is { A: 1 } ? a : delegate {",
     };
-    // P9-61: members named and, or or not, whose { follows a pattern's lead word, and member bodies opened by escaped
-    // labels.
+    // P9-61: members named and, or or not, whose { follows a pattern's lead word (PatternLead takes that property's {
+    // for a pattern's), while the accessor's { still opens a block, the character before it being {, never a ( or a
+    // pattern's :; and member bodies opened by escaped labels.
     static readonly string[] AccessorMembers =
     {
         "int not { get {", "int and { set {", "int or\n    {\n        get\n        {", "int not { init {",
@@ -1505,7 +1521,8 @@ static class CatalogueSlabEdgeChecks
     // comment before the name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
-    // as a base list (IA, IB {): a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
+    // as a base list (IA, IB {), and one named by a non-accessor contextual keyword after ( or a pattern's : (x is
+    // (async {) as a block: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { }))
     // ends that scan, refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
@@ -1674,7 +1691,7 @@ static class CatalogueSlabEdgeChecks
         // The label's first and last characters outside blanks and directive lines; spaced when a blank or a line
         // stands between them; a label is case followed by a non-word character, or one run of word characters
         // (default, done, case 1 and case Kind.A when k > 0 included). P9-61: the run may open with an escaped
-        // identifier's @ (@done).
+        // identifier's @ (@done), which adds no acceptance beyond the known limit that any lone name is a label.
         int first = -1, last = -1;
         bool spaced = false, gap = false, word = true, lineStart = true, directive = false;
         for (var i = from + 1; i < at; i++)
