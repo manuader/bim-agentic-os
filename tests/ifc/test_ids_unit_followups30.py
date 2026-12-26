@@ -88,7 +88,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_the_comment_block_docstring_names_the_rule(self):
         doc = ' '.join(inspect.getdoc(followups27.comment_block).split())
-        self.assertIn('a string token of code starting its line and followed by', doc)
+        # The rule is key_lines' own; the docstring points at it rather than repeating it (P10-166).
+        self.assertIn("key_lines' rules", doc)
         self.assertIn('P10-163', doc)
 
     def test_a_short_line_without_a_period_is_ragged_before_a_blank_line(self):

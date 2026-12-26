@@ -5,13 +5,22 @@ tokenize reads on past an unterminated string, it asserts that read-on result in
 shape drops only empty lists and missing (None) fields, so Constant(value=None) prints as Constant(). The pinned
 TEST_IDS_DIGEST is checked against test_ids.py as committed in 84eb0f76 whenever git and that commit are at hand (a
 shallow CI checkout has not got it, and the check skips, saying so). A prefixed (`r'NAME':`) or triple-quoted key is
-not counted by the follow-ups 27 key_lines reader (planted), and its docstring gives its rules as a short list."""
+not counted by the follow-ups 27 key_lines reader (planted), and its docstring gives its rules as a short list.
+
+The no-skip guard loads follow-ups 31 as Python 3.11, 3.12 and 3.13 would and runs the check on each (P10-166), so it
+fails on every Python; the 3.11 read-on branch against a real 3.11 tokenize and the digest-origin test run only locally:
+CI runs Python 3.12 on a shallow checkout. On CI the read-on branch runs on a stand-in 3.11 alone."""
 import ast
+import contextlib
 import hashlib
+import importlib.util
 import inspect
+import io
 import shutil
 import subprocess
+import sys
 import unittest
+from unittest import mock
 
 import test_ids_partof as partof
 import test_ids_unit_followups4 as followups4
@@ -37,6 +46,11 @@ NOT_COUNTED = {
     'triple_single_quoted': f"    '''{NAME}''': 1,",
     'triple_double_quoted': f'    """{NAME}""": 1,',
 }
+# The Python versions the no-skip guard loads a test as (P10-166), the running one included.
+VERSIONS = sorted({(3, 11), (3, 12), (3, 13), tuple(sys.version_info[:2])})
+# The follow-ups 31 tokenize-stop check, guarded against a skip.
+FOLLOWED = HERE / 'test_ids_unit_followups31.py'
+CHECK = 'test_tokens_are_read_up_to_the_first_error'
 # key_lines' docstring: the most rules, and the most lines one rule may take.
 MOST_RULES = 8
 MOST_LINES_A_RULE = 3
@@ -67,6 +81,43 @@ def origin_source():
     return shown.stdout.decode('utf-8'), None
 
 
+def as_python(version):
+    """sys.version_info stood in for `version`, a (major, minor) pair."""
+    return mock.patch.object(sys, 'version_info', (*version, 0, 'final', 0))
+
+
+def run_as(path, case, test, version):
+    """The result of `test` of the TestCase `case` in the module at `path`, loaded and run as Python `version` would:
+    a skip decorator and a version check in the body both see that version. What the test prints is dropped."""
+    spec = importlib.util.spec_from_file_location(f'_{path.stem}_as_{version[0]}_{version[1]}', path)
+    module = importlib.util.module_from_spec(spec)
+    result = unittest.TestResult()
+    with as_python(version), contextlib.redirect_stdout(io.StringIO()):
+        spec.loader.exec_module(module)
+        getattr(module, case)(test).run(result)
+    return result
+
+
+def skipped_on(path, case, test, versions=VERSIONS):
+    """The versions of `versions` on which `test` is skipped (P10-166): a skip for one version only is seen on any."""
+    return [version for version in versions if run_as(path, case, test, version).skipped]
+
+
+def read_on_failures(version, answers):
+    """The failures of the follow-ups 31 tokenize-stop check loaded as Python `version`, with key_lines answering
+    `answers` (plant name to key lines) as that version's tokenize would (P10-166): a behavioural check that 3.11 reads
+    READ_ON and later versions the plants' own keys."""
+    sources = {'\n'.join(lines): answers[name] for name, (lines, _) in followups31.KEYS.items() if name in answers}
+    real = followups27.key_lines
+
+    def key_lines(source, name):
+        return list(sources[source]) if source in sources else real(source, name)
+
+    with mock.patch.object(followups27, 'key_lines', key_lines):
+        result = run_as(FOLLOWED, 'StandIns', CHECK, version)
+    return [str(test) for test, _ in result.failures + result.errors + [(test, '') for test, _ in result.skipped]]
+
+
 def rules(doc):
     """The rules of a docstring written as a list: each item starts with '- ' and goes on over indented lines."""
     items = []
@@ -83,20 +134,17 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
     annotation."""
 
     def test_the_tokenize_stop_check_runs_on_every_python(self):
-        check = followups31.StandIns.test_tokens_are_read_up_to_the_first_error
-        self.assertFalse(getattr(check, '__unittest_skip__', False))
-        source = inspect.getsource(check)
-        self.assertIn('TOKENIZE_RAISES', source)
-        self.assertIn('READ_ON', source)
-        # On 3.11 the key after the unterminated string (line 2) is read on and counted.
+        # Loaded as each version would, so a skip meant for 3.11 alone also fails here on 3.12 and later (P10-166).
+        self.assertEqual([], skipped_on(FOLLOWED, 'StandIns', CHECK))
+        # On 3.11 the key after the unterminated string (line 2) is read on and counted: run on a stand-in 3.11.
         self.assertEqual([2], followups31.READ_ON['key_after_an_unterminated_string'])
         self.assertEqual([1], followups31.READ_ON['key_before_an_unterminated_string'])
+        self.assertEqual([], read_on_failures((3, 11), followups31.READ_ON))
 
     def test_the_shape_drops_only_empty_lists_and_none(self):
         self.assertEqual('Constant(value=LikeAnEmptyList())', followups31.shape(ast.Constant(value=LikeAnEmptyList())))
         self.assertEqual('Constant()', followups31.shape(ast.parse('None', mode='eval').body))
         self.assertEqual('Tuple(ctx=Load())', followups31.shape(ast.parse('()', mode='eval').body))
-        self.assertIn('isinstance(value, list) and not value', inspect.getsource(followups31.shape))
 
     def test_the_shape_docstring_names_how_none_prints(self):
         doc = ' '.join(inspect.getdoc(followups31.shape).split())
