@@ -300,6 +300,7 @@ else if (!SelfTest) {
     'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'typeerror-source-line', 'field-markers',
     'quote-percent', 'no-caret', 'trailing-text', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
+  const WidthCopyRole = 'comment-width';
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
   if (!copyOf) {
@@ -311,7 +312,8 @@ else if (!SelfTest) {
     if (marked.status !== 0 || !said || !skipped(marked)) { ok = false; fail('gltf-validator-skip-guard', `a run marked as a copy does not state that the copy proofs were skipped: ${markedLine}; last line ${last(marked)}; stderr ${String(marked.stderr).slice(0, 400)}`); }
     else pass('skip guard: ' + markedLine);
   } else {
-    const skippedProofs = [...CopyRoles, ...LimitCopyRoles, ...(runsUnguarded ? [] : ['unguarded']), ...(runsLimitCopies ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
+    const skippedProofs = [...CopyRoles, ...LimitCopyRoles, WidthCopyRole, ...(runsUnguarded ? [] : ['unguarded']),
+      ...(runsLimitCopies ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
     lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the ${skippedProofs.join(', ')} proofs were not run`);
   }
   const runCopy = (role, edited) => {
@@ -702,16 +704,53 @@ else if (!SelfTest) {
       else pass('skip guard: ' + line);
     }
   }
-  // Every comment line of the harness (a line whose first non-blank characters are //) is at most CommentWidth columns.
-  // Checked last, so the copy proofs still run when it fails; copies skip it (their text is this one, edited).
+  // The comment-width check's own plant (comment-width): a scratch copy with two code lines that end in a trailing //
+  // comment, one exactly CommentWidth columns wide (allowed) and one a column wider. That copy runs the width check (no
+  // other copy does: their edits may add long lines), so it must exit 1 through the self-exit line with one width
+  // failure naming the wider line alone: a check reading only lines that start with //, or a limit off by one, fails.
   const CommentWidth = 122;
+  if (ok && !copyOf) {
+    const trailing = (width) => {
+      const head = 'void 0; // planted trailing comment ';
+      return head + 'x'.repeat(width - head.length);
+    };
+    const wider = trailing(CommentWidth + 1);
+    const edited = text.replace(SelfTestLine, (m) => `${m}${trailing(CommentWidth)}\n${wider}\n`);
+    if (edited === text) {
+      ok = false;
+      fail('gltf-validator-comment-width', 'the SelfTestLine was not found at the top level of the harness, so the '
+        + `${WidthCopyRole} scratch copy did not apply and was not run`);
+    } else {
+      const r = runCopy(WidthCopyRole, edited);
+      const at = edited.split(/\r?\n/).indexOf(wider) + 1;
+      const widthTitle = '::error title=gltf-validator-comment-width::';
+      const expected = `${widthTitle}1 comment lines of the harness are over ${CommentWidth} columns: `
+        + `line ${at} (${CommentWidth + 1})`;
+      const widthErrors = String(r.stdout).split('\n').filter((l) => l.startsWith(widthTitle));
+      const named = widthErrors.length === 1 && widthErrors[0] === expected;
+      const line = `scratch copy with trailing comments of ${CommentWidth} and ${CommentWidth + 1} columns: `
+        + `${shownCopy(r)}, ` + (named ? `only the ${CommentWidth + 1}-column line reported`
+          : `width failures: ${widthErrors.join(' | ') || 'none'}`);
+      lines.push(line);
+      if (r.status !== 1 || !selfExited(r) || !named || guarded(r) || skipped(r)) {
+        ok = false;
+        fail('gltf-validator-comment-width', `a trailing comment over ${CommentWidth} columns is not caught alone `
+          + `(expected ${JSON.stringify(expected)}): ${line}; last line ${last(r)}; `
+          + `stderr ${String(r.stderr).slice(0, 400)}`);
+      } else pass('comment width: ' + line);
+    }
+  }
+  // Every comment line of the harness (a line whose first non-blank characters are //) is at most CommentWidth columns.
+  // Checked last, so the copy proofs still run when it fails; copies skip it (their text is this one, edited), except
+  // the comment-width copy, whose plant it must report.
   const wide = text.split(/\r?\n/).map((l, n) => ({ n: n + 1, l }))
     .filter(({ l }) => /^\s*\/\//.test(l) && l.length > CommentWidth);
-  if (!copyOf && wide.length) {
+  const checksWidth = !copyOf || copyOf === WidthCopyRole;
+  if (checksWidth && wide.length) {
     ok = false;
     fail('gltf-validator-comment-width', `${wide.length} comment lines of the harness are over ${CommentWidth} `
       + 'columns: ' + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
-  } else if (!copyOf) lines.push(`comment lines of the harness: all at most ${CommentWidth} columns`);
+  } else if (checksWidth) lines.push(`comment lines of the harness: all at most ${CommentWidth} columns`);
   // A failed self-test ends the run here, by itself: it does not wait for skipOrFail, whose guard it tests.
   if (!ok) { console.log(`gltf-validator: FAIL (${failures} failures; ${SelfExit})`); process.exit(1); }
   annotate('notice', 'gltf-validator-skip-guard', lines.join('\n'));
