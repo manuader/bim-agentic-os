@@ -106,7 +106,7 @@ def skipped_on(path, case, test, versions=VERSIONS):
 def read_on_failures(version, answers):
     """The failures of the follow-ups 31 tokenize-stop check loaded as Python `version`, with key_lines answering
     `answers` (plant name to key lines) as that version's tokenize would (P10-166): a behavioural check that 3.11 reads
-    READ_ON and later versions the plants' own keys."""
+    READ_ON and later versions the plants' own keys. A skip counts as a failure."""
     sources = {'\n'.join(lines): answers[name] for name, (lines, _) in followups31.KEYS.items() if name in answers}
     real = followups27.key_lines
 
@@ -145,6 +145,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertEqual('Constant(value=LikeAnEmptyList())', followups31.shape(ast.Constant(value=LikeAnEmptyList())))
         self.assertEqual('Constant()', followups31.shape(ast.parse('None', mode='eval').body))
         self.assertEqual('Tuple(ctx=Load())', followups31.shape(ast.parse('()', mode='eval').body))
+        # Falsy values that are no list nor None are kept: a plain `not value` would drop them.
+        for value in (0, 0.0, '', False, b'', ()):
+            with self.subTest(value=value):
+                self.assertEqual(f'Constant(value={value!r})', followups31.shape(ast.Constant(value=value)))
 
     def test_the_shape_docstring_names_how_none_prints(self):
         doc = ' '.join(inspect.getdoc(followups31.shape).split())
