@@ -5,11 +5,36 @@
 Regressions: `dotnet run --project tests/gltf --configuration Release` (registered in `scripts/verify.ps1`, so CI runs it on Linux and Windows); the CLI verb is covered by `tests/cli`.
 
 Khronos glTF-Validator (P8-20, P8-23, P8-30, P8-32, P8-35, P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-46, P8-47,
-P8-49, P8-51, P8-53, P8-55), CI job `gltf-validator`, harness `tests/gltf/validator/validate.mjs`:
+P8-49, P8-51, P8-53, P8-55, P8-57), CI job `gltf-validator`, harness `tests/gltf/validator/validate.mjs`:
 
-- **Fetch:** npm `gltf-validator` 2.0.0-dev.3.10 (Apache-2.0) on Node 22.12.0 via `npm pack`, in a step that runs with `set -euo pipefail`. The tarball is refused unless its sha512 equals the integrity pinned in `.github/workflows/ci.yml` (`GLTF_VALIDATOR_INTEGRITY`, also the registry `dist.integrity`) and it declares no dependencies; only then is it installed under the runner temp directory (`--no-save --offline --ignore-scripts`, never committed). The harness also checks the licence is `Apache-2.0`.
-- **Projects (0 errors each, as `.glb` and `.gltf`):** the `tests/gltf` fixtures `tests/gltf/validator/fixtures/{walls,openings,empty}.json` (envelope and bytes matched to the golden SHA-256 values read from `tests/gltf/Program.cs`; the empty `.gltf`, with no golden, must equal the JSON chunk of the golden empty `.glb`), a diagonal wall with a window (`diagonal-window.json`), a transom over a door (`transom-door.json`), stacked windows (`stacked-windows.json`), a door and window staggered (`staggered-door-window.json`), and two layout intents compiled through the CLI `init` of `layout-head.json` and `apply-intent` (store head exported): `layout.intent.json` (one room, a door and a window) and `multi-level.intent.json` (two levels; stacked windows and a transom staggered over a door on the ground floor, two rooms sharing a wall upstairs; exactly 4 walls on the ground floor and 7 upstairs). Each envelope's opening count is checked.
-- **Counts:** in every report, planted ones included, the listed messages per severity must equal `numErrors`, `numWarnings`, `numInfos` and `numHints` (nothing truncated); warnings, infos and hints are listed. The check is proven not vacuous (P8-32): synthetic reports (1 error, 2 warnings, 3 infos and 4 hints, so a count compared with the wrong severity flags the matching report) with one listed warning, info or hint removed, a message moved to another severity, or `truncated` removed or set to true must each be flagged, as a required check that also runs on a local skip (the synthetic count proof, notice `gltf-validator-count-synthetic`). Mutants of the real `countProblems` (P8-35) are text edits of the live `countProblems` source (`countProblems.toString()`), compiled in the harness; an edit that no longer matches after a refactor fails as did-not-apply, so a mutant is never silently untested. Each must be caught: wrong index (s + 1, s + 2, s + 3), only `numErrors` compared, only the total compared, `truncated` check dropped, `truncated` flagged only when true; the unmutated source compiled the same way must pass. Each count is read once, so a failure message prints the count it compared (a wrong-index mutant shows its own index's count, and the harness requires it). A real report with one message removed must also be flagged; warning, info and hint appear in no real export, so the real-report notice (`gltf-validator-count-proof`) says they are not proven there and points to the synthetic count proof by name.
+- **Fetch:** npm `gltf-validator` 2.0.0-dev.3.10 (Apache-2.0) on Node 22.12.0 via `npm pack`, in a step that runs with
+  `set -euo pipefail`. The tarball is refused unless its sha512 equals the integrity pinned in
+  `.github/workflows/ci.yml` (`GLTF_VALIDATOR_INTEGRITY`, also the registry `dist.integrity`) and it declares no
+  dependencies; only then is it installed under the runner temp directory (`--no-save --offline --ignore-scripts`, never
+  committed). The harness also checks the licence is `Apache-2.0`.
+- **Projects (0 errors each, as `.glb` and `.gltf`):** the `tests/gltf` fixtures
+  `tests/gltf/validator/fixtures/{walls,openings,empty}.json` (envelope and bytes matched to the golden SHA-256 values
+  read from `tests/gltf/Program.cs`; the empty `.gltf`, with no golden, must equal the JSON chunk of the golden empty
+  `.glb`), a diagonal wall with a window (`diagonal-window.json`), a transom over a door (`transom-door.json`), stacked
+  windows (`stacked-windows.json`), a door and window staggered (`staggered-door-window.json`), and two layout intents
+  compiled through the CLI `init` of `layout-head.json` and `apply-intent` (store head exported): `layout.intent.json`
+  (one room, a door and a window) and `multi-level.intent.json` (two levels; stacked windows and a transom staggered
+  over a door on the ground floor, two rooms sharing a wall upstairs; exactly 4 walls on the ground floor and 7
+  upstairs). Each envelope's opening count is checked.
+- **Counts:** in every report, planted ones included, the listed messages per severity must equal `numErrors`,
+  `numWarnings`, `numInfos` and `numHints` (nothing truncated); warnings, infos and hints are listed. The check is
+  proven not vacuous (P8-32): synthetic reports (1 error, 2 warnings, 3 infos and 4 hints, so a count compared with the
+  wrong severity flags the matching report) with one listed warning, info or hint removed, a message moved to another
+  severity, or `truncated` removed or set to true must each be flagged, as a required check that also runs on a local
+  skip (the synthetic count proof, notice `gltf-validator-count-synthetic`). Mutants of the real `countProblems` (P8-35)
+  are text edits of the live `countProblems` source (`countProblems.toString()`), compiled in the harness; an edit that
+  no longer matches after a refactor fails as did-not-apply, so a mutant is never silently untested. Each must be
+  caught: wrong index (s + 1, s + 2, s + 3), only `numErrors` compared, only the total compared, `truncated` check
+  dropped, `truncated` flagged only when true; the unmutated source compiled the same way must pass. Each count is read
+  once, so a failure message prints the count it compared (a wrong-index mutant shows its own index's count, and the
+  harness requires it). A real report with one message removed must also be flagged; warning, info and hint appear in no
+  real export, so the real-report notice (`gltf-validator-count-proof`) says they are not proven there and points to the
+  synthetic count proof by name.
 - **Skip guard (P8-35):** the harness runs itself twice as a child without a validator and without `--require`: clean it
   must print `SKIP` and exit 0; with a failure planted before the skip it must exit 1 with the guard line and no `SKIP`
   (notice `gltf-validator-skip-guard`). Removing the guard in `skipOrFail` makes this check fail. A failed self-test
@@ -95,16 +120,47 @@ P8-49, P8-51, P8-53, P8-55), CI job `gltf-validator`, harness `tests/gltf/valida
   with none quotes no source line, and nothing in it tells a source line from the error line. The older top-level
   controls (unguarded-throws, stdout-syntax-error, field-markers) are written with the same helpers as quote-percent and
   no-caret (`SelfTestLine`, `GuardGone`; their copies are unchanged).
-- **Comment width (P8-53, P8-55):** every line of the harness that holds a `//` comment, a whole-line one or one
-  trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A `//` inside quoted or
-  template text is not a comment; one inside a regex literal is read as a comment (safe side: a long code line is
-  flagged, never a long comment missed). The check has a scratch copy of its own (comment-width) holding two code lines
-  with a trailing comment, 122 and 123 columns wide: that copy runs the width check and must exit 1 through the
-  self-exit line with the 123-column line reported alone, so reading only whole-line comments or an off-by-one limit
-  fails the run.
-- **Annotations (P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-51):** the validation step emits at most 9 notices, one per kind of result, and a run that emits more fails, so GitHub's limit of 10 annotations of a kind per step never hides a failure. The run's last log line prints how many notices it emitted: it begins with `gltf-validator: PASS (0 failures, N notices)` and goes on with `, outputs in <dir>`. The count covers only the harness's own notices (those it prints through its `annotate`), not notices from other steps of the job such as the fetch step's, nor anything a tool prints by itself. The 10th notice fails the run as it is emitted, also before a local skip; this is pinned by a self-test child that plants 10 notices before the skip and must exit 1 with the notice-limit failure and the guard line, and no `SKIP`. A second self-test child plants exactly 9 notices and must exit 0 with `SKIP` and no notice-limit failure, so a stricter limit (the 9th failing) is caught too (P8-39). The two children plant the literal counts 10 and 9, not counts computed from `MaxNotices`, so the limit itself is pinned to 9: `MaxNotices = 8` or `12` fails a child (P8-40). The 9-notice child's failure path is pinned on its own (P8-42): a scratch copy (strict-limit) whose limit fails at the 9th notice while its message still names 9 (`++notices === MaxNotices`) keeps its 10-notice child passing, so it must exit 1 through the self-exit line with the 9-notice failure and without the 10-notice one; a harness whose 9-notice check never fails is caught. The 10-notice child's failure path is pinned the same way (P8-44): a scratch copy (lenient-limit) whose limit fails only at the 11th notice while its message still names 9 (`++notices === MaxNotices + 2`) keeps its 9-notice child passing, so it must exit 1 through the self-exit line with the 10-notice failure and without the 9-notice one; replacing the 10-notice check with `if (false)` is caught. The lenient-limit copy's own did-not-apply cannot happen: its edit matches the very same text as the strict-limit edit (which runs first and whose miss already ends the proofs), so the miss is proven on the strict edit only (P8-46). Both limit copies are text edits of the annotate line: a scratch copy (annotate-reformatted) whose test reads `++notices === 1 + MaxNotices` (same meaning) runs the strict-limit proof and must exit 1 through the self-exit line with its named did-not-apply, so a reformatted annotate line never leaves the limit copies silently untested.
+- **Comment width (P8-53, P8-55, P8-57):** every line of the harness that holds a `//` comment, a whole-line one or
+  one trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A `//` inside quoted
+  or template text is not a comment. A `/` at the start of a line or after an operator, an opening bracket, a comma, a
+  semicolon or a keyword such as `return` starts a regex literal: its quotes open no string, so in
+  `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as a comment (safe side: a long
+  code line is flagged). Known gap: a regex literal right after `)`, `]` or another identifier is read as a division,
+  so a quote in it can still hide a comment. The check has a scratch copy of its own (comment-width) holding three code
+  lines with a trailing comment, 122, 123 and 123 columns wide, the last after `/'/`: that copy runs the width check
+  and must exit 1 through the self-exit line with the two 123-column lines reported alone and the 122-column line's
+  number absent from that failure (so the boundary is pinned whatever lines of the harness are 122 columns wide);
+  reading only whole-line comments, an off-by-one limit or a regex quote read as a string fails the run. That copy's
+  notice lists every copy proof but comment-width as not run.
+- **Annotations (P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-51):** the validation step emits at most 9 notices, one
+  per kind of result, and a run that emits more fails, so GitHub's limit of 10 annotations of a kind per step never
+  hides a failure. The run's last log line prints how many notices it emitted: it begins with `gltf-validator: PASS (0
+  failures, N notices)` and goes on with `, outputs in <dir>`. The count covers only the harness's own notices (those it
+  prints through its `annotate`), not notices from other steps of the job such as the fetch step's, nor anything a tool
+  prints by itself. The 10th notice fails the run as it is emitted, also before a local skip; this is pinned by a
+  self-test child that plants 10 notices before the skip and must exit 1 with the notice-limit failure and the guard
+  line, and no `SKIP`. A second self-test child plants exactly 9 notices and must exit 0 with `SKIP` and no notice-limit
+  failure, so a stricter limit (the 9th failing) is caught too (P8-39). The two children plant the literal counts 10 and
+  9, not counts computed from `MaxNotices`, so the limit itself is pinned to 9: `MaxNotices = 8` or `12` fails a child
+  (P8-40). The 9-notice child's failure path is pinned on its own (P8-42): a scratch copy (strict-limit) whose limit
+  fails at the 9th notice while its message still names 9 (`++notices === MaxNotices`) keeps its 10-notice child
+  passing, so it must exit 1 through the self-exit line with the 9-notice failure and without the 10-notice one; a
+  harness whose 9-notice check never fails is caught. The 10-notice child's failure path is pinned the same way (P8-44):
+  a scratch copy (lenient-limit) whose limit fails only at the 11th notice while its message still names 9 (`++notices
+  === MaxNotices + 2`) keeps its 9-notice child passing, so it must exit 1 through the self-exit line with the 10-notice
+  failure and without the 9-notice one; replacing the 10-notice check with `if (false)` is caught. The lenient-limit
+  copy's own did-not-apply cannot happen: its edit matches the very same text as the strict-limit edit (which runs first
+  and whose miss already ends the proofs), so the miss is proven on the strict edit only (P8-46). Both limit copies are
+  text edits of the annotate line: a scratch copy (annotate-reformatted) whose test reads `++notices === 1 + MaxNotices`
+  (same meaning) runs the strict-limit proof and must exit 1 through the self-exit line with its named did-not-apply, so
+  a reformatted annotate line never leaves the limit copies silently untested.
 - **Limits:** the first bullet of Limits below (the evidence sentence P8-30 extended to stacked and staggered openings and the two compiled layouts) names the same projects as this list; keep the two in step.
-- **Planted breaks, each with its own error code:** POSITION accessor 1000 vertices too long (`ACCESSOR_TOO_LONG`), first index equal to the vertex count (`ACCESSOR_INDEX_OOB`), POSITION min below / max above the data (`ACCESSOR_MIN_MISMATCH`, `ACCESSOR_MAX_MISMATCH`), POSITION buffer view byteStride 8 (`ACCESSOR_SMALL_BYTESTRIDE`) and POSITION byteOffset off by 2 bytes (`ACCESSOR_OFFSET_ALIGNMENT`), each in both forms; GLB BIN chunk length past the end of the file (`GLB_CHUNK_TOO_BIG`), GLB magic with its last byte changed (`GLB_INVALID_MAGIC`) and GLB version 1 (`GLB_INVALID_VERSION`).
+- **Planted breaks, each with its own error code:** POSITION accessor 1000 vertices too long (`ACCESSOR_TOO_LONG`),
+  first index equal to the vertex count (`ACCESSOR_INDEX_OOB`), POSITION min below / max above the data
+  (`ACCESSOR_MIN_MISMATCH`, `ACCESSOR_MAX_MISMATCH`), POSITION buffer view byteStride 8 (`ACCESSOR_SMALL_BYTESTRIDE`)
+  and POSITION byteOffset off by 2 bytes (`ACCESSOR_OFFSET_ALIGNMENT`), each in both forms; GLB BIN chunk length past
+  the end of the file (`GLB_CHUNK_TOO_BIG`), GLB magic with its last byte changed (`GLB_INVALID_MAGIC`) and GLB version
+  1 (`GLB_INVALID_VERSION`).
 - **Local runs:** `--validator <dir holding node_modules/gltf-validator> --cli interfaces/cli/bin/Release/net8.0/Bim.Cli.dll --work <dir>`; without the validator, the CLI build or `dotnet` it prints a `SKIP` line with the reason and exits 0 (`--require`, used in CI, turns that into an error).
 
 ## CLI

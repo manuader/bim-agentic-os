@@ -288,8 +288,9 @@ else if (!SelfTest) {
   //               can catch it, so the copy must report that failure alone (below).
   //   annotate-reformatted  the annotate limit test rewritten with the same meaning (`1 + MaxNotices`): it runs the
   //               strict-limit proof, whose edit no longer matches, so it must fail with that named did-not-apply.
-  //   comment-width  two code lines with a trailing // comment, 122 and 123 columns wide: it runs the comment-width
-  //               check, which must report the 123-column line alone (below).
+  //   comment-width  three code lines with a trailing // comment, 122, 123 and 123 columns wide (the last after a regex
+  //               literal holding a quote): it runs the comment-width check, which must report the two 123-column
+  //               lines alone (below), and lists every copy proof but its own as not run.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
   // long-source-line, typeerror-source-line, field-markers, quote-percent, no-caret, trailing-text, string-bracket and
@@ -307,7 +308,7 @@ else if (!SelfTest) {
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
   // The proofs a copy with this role lists in its notice as not run: every copy proof but its own.
-  const copyProofsSkipped = (role) => [...CopyRoles, ...LimitCopyRoles, WidthCopyRole,
+  const copyProofsSkipped = (role) => [...CopyRoles, ...LimitCopyRoles, ...(role === WidthCopyRole ? [] : [WidthCopyRole]),
     ...(CopyRoles.includes(role) ? [] : ['unguarded']),
     ...(LimitCopyRoles.includes(role) ? [] : ['strict-limit', 'lenient-limit']), 'marked-copy'];
   if (!copyOf) {
@@ -319,7 +320,8 @@ else if (!SelfTest) {
     if (marked.status !== 0 || !said || !skipped(marked)) { ok = false; fail('gltf-validator-skip-guard', `a run marked as a copy does not state that the copy proofs were skipped: ${markedLine}; last line ${last(marked)}; stderr ${String(marked.stderr).slice(0, 400)}`); }
     else pass('skip guard: ' + markedLine);
   } else {
-    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the ${copyProofsSkipped(copyOf).join(', ')} proofs were not run`);
+    lines.push(`copy proofs skipped: this run is marked as a copy (GLTF_VALIDATOR_COPY_OF ${copyOf}), so the `
+      + `${copyProofsSkipped(copyOf).join(', ')} proofs were not run`);
   }
   const runCopy = (role, edited) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `gltf-validator-${role}-`));
@@ -773,10 +775,28 @@ else if (!SelfTest) {
     }
   }
   // Every line of the harness that holds a // comment, whole-line or trailing after code, is at most CommentWidth
-  // columns. A // inside '...', "..." or `...` text is not a comment (a backslash skips the next character there); a //
-  // inside a regex literal is read as one (safe side: a long code line is flagged, never a long comment missed).
+  // columns. A // inside '...', "..." or `...` text is not a comment (a backslash skips the next character there). A /
+  // (not // or /*) at the start of the line or after an operator, an opening bracket, a comma, a semicolon or a keyword
+  // such as return starts a regex literal that ends at the next / outside [...] (a backslash skipping the next
+  // character): its quotes open no string (`const r = /'/; // ...` is read as a comment), and a // inside it is read
+  // as a comment (safe side: a long code line is flagged). Any other / is a division, and so is one whose regex would
+  // stay open to the end of the line. Known gap: a regex literal right after ) or ] or an identifier other than those
+  // keywords is read as a division, so a quote inside it opens a string and may hide a comment after it.
   // Checked last, so the copy proofs still run when it fails; copies skip it (their text is this one, edited), except
   // the comment-width copy, whose plant it must report.
+  const RegexBefore = new RegExp('(?:^|[(,=:[!&|?{};+\\-*%<>~^]'
+    + '|\\b(?:return|typeof|void|delete|in|of|case|throw|new|else|do|yield|await))\\s*$');
+  const regexEnd = (l, start) => {
+    let inClass = false;
+    for (let k = start + 1; k < l.length; k++) {
+      const ch = l[k];
+      if (ch === '\\') k++;
+      else if (inClass) { if (ch === ']') inClass = false; }
+      else if (ch === '[') inClass = true;
+      else if (ch === '/') return k;
+    }
+    return -1;
+  };
   const commentAt = (l) => {
     let quote = '';
     for (let k = 0; k < l.length; k++) {
@@ -784,6 +804,12 @@ else if (!SelfTest) {
       if (quote) { if (ch === '\\') k++; else if (ch === quote) quote = ''; }
       else if (ch === '/' && l[k + 1] === '/') return k;
       else if (ch === "'" || ch === '"' || ch === '`') quote = ch;
+      else if (ch === '/' && l[k + 1] !== '*' && RegexBefore.test(l.slice(0, k))) {
+        const end = regexEnd(l, k);
+        const inner = end < 0 ? -1 : l.slice(k + 1, end).indexOf('//');
+        if (inner >= 0) return k + 1 + inner;
+        if (end >= 0) k = end;
+      }
     }
     return -1;
   };
