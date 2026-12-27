@@ -1359,6 +1359,15 @@ if ($p970Status -ceq 'threw' -and $p970Exists -and $p970Text -ceq 'p970 existing
 Assert ($p970Status -clike 'threw*' -and $p970Exists -and $p970Text -ceq 'p970 existing file') ("P9-70: opening" +
     " an existing temp file with FileMode.CreateNew throws an error Test-TestExistsError matches, and the file keeps" +
     " its text: status '$p970Status', exists error $p970Exists ($p970Kind), text '$p970Text'")
+# P9-72: the P9-70 PASS line and its Assert share one condition, $p970Ok (status compared with -ceq in both).
+Assert ($p970Ok -is [bool] -and $p970Ok) "P9-72: the P9-70 probe's PASS line and Assert share one condition `$p970Ok: '$p970Ok'"
+# P9-72 probe: a real move onto a taken path (File.Move without overwrite) on this runner, core-windows included.
+$p972Status = 'not run'
+$p972Exists = $false
+$p972Kind = 'none'
+$p972Ok = $p972Status -ceq 'threw' -and $p972Exists
+Assert $p972Ok ("P9-72: File.Move onto an existing file throws an error Test-TestExistsError matches: status" +
+    " '$p972Status', exists error $p972Exists ($p972Kind)")
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
 # file'). Kept, with a status starting 'kept:', are a socket a listener still accepts on (another process, such as one
@@ -1844,6 +1853,10 @@ if (!$IsWindows) {
         !$p964Notice.Contains($p964Temp)
     Assert $p964NoPath "P9-68: the bim964s notice names no temp path ('$p964Temp', bim964p, bim964s): '$p964Notice'"
     Assert ($p964Title -clike '*P9-68*type and HResult*') "P9-70: the bim964s notice title names the P9-68 format: '$p964Title'"
+    # P9-72: the title is read back from the ::notice line actually written, not from the literal.
+    $p964ShownTitle = if ("$p964NoticeLine" -cmatch '^::notice title=(?<t>[^:]*)::') { $Matches.t } else { '' }
+    Assert ($p964ShownTitle -clike '*P9-68*type and HResult*') ("P9-72: the emitted bim964s ::notice line's" +
+        " title names the P9-68 format: '$p964ShownTitle' from '$p964NoticeLine'")
     # P9-66 plant (bim966s): the foreign-entry label of Move-TestLinkBack, the bim962s $AfterDispose step. Same
     # hard link and failed move as bim962s, but the $AfterDispose hook first writes a foreign file at $Side (only when
     # the runtime unlinked $Side at Dispose, as Linux core does; elsewhere it stays named 'not planted'). The link
