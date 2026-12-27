@@ -3,10 +3,10 @@ the narrower one, the home of `outcome` pinned.
 
 - Use of pin_problem: test_import_spline_join_followups20.py checked that the budget pins test of followups19 uses
   `pin_problem` by looking for the text `pin_problem(` in its source, so a test that compared one fixed line again and
-  kept `# pin_problem(` in a comment passed. `calls` of followups20 now parses the source and looks for a call whose
-  function is named `pin_problem` (a name or an attribute); a comment or a string is not a call. `calls` raises a
-  SyntaxError on unparsable source (P8-62; an attribute now counts only on a followups module). Planted: the
-  fixed-line test with the comment is not a use, and the followups20 test fails on it.
+  kept `# pin_problem(` in a comment passed. `calls` of followups20 now parses the source and looks for a call of
+  `pin_problem`: `pin_problem` counts as a plain name or an attribute of a followups module (P8-62, P8-64); a comment
+  or a string is not a call. `calls` raises a SyntaxError on unparsable source (P8-62). Planted: the fixed-line test
+  with the comment is not a use, and the followups20 test fails on it.
 - One message: the budget pins test of followups19 gave its message twice (`assertIsNone(problem, problem)` prints
   `'...' is not None : ...`); it now calls `self.fail(problem)`, so the message is printed once (planted: a message
   from a patched pin_problem appears once in the failure).
@@ -59,14 +59,24 @@ GAPS = {  # runs one case twice and is not reported (the docstring names it)
 
 
 def lookup(node):
-    """True for a call `getattr(<x>, 'outcome')`, with or without a default (P8-62)."""
-    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr'
+    """True for a call `getattr(<x>, 'outcome')`, with or without a default (P8-62), also a getattr reached as an
+    attribute (`builtins.getattr(<x>, 'outcome')`), and for `vars(<x>)['outcome']` and `<x>.__dict__['outcome']`
+    (P8-64). Not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')`, `operator.attrgetter('outcome')`."""
+    if isinstance(node, ast.Subscript):
+        key, owner = node.slice, node.value
+        return (isinstance(key, ast.Constant) and key.value == 'outcome'
+                and (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == 'vars'
+                     or isinstance(owner, ast.Attribute) and owner.attr == '__dict__'))
+    return (isinstance(node, ast.Call)
+            and (isinstance(node.func, ast.Name) and node.func.id == 'getattr'
+                 or isinstance(node.func, ast.Attribute) and node.func.attr == 'getattr')
             and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'outcome')
 
 
 def strays(text):
     """(line, text) of each `<name>.outcome` in `text` that the run-once check of followups20 does not read, and of
-    each `getattr(<x>, 'outcome')`, which it never reads (P8-62)."""
+    each lookup of `outcome` it never reads: `getattr(<x>, 'outcome')` (P8-62), `builtins.getattr(<x>, 'outcome')`,
+    `vars(<x>)['outcome']` and `<x>.__dict__['outcome']` (P8-64)."""
     tree = ast.parse(text)
     seen = followups20.helpers(tree)
     return [(node.lineno, ast.unparse(node)) for node in ast.walk(tree)

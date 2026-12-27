@@ -302,6 +302,17 @@ side_effect that gives the fixed line only for the budget pins test of followups
 `strays` also gives each `getattr(mod, 'outcome')`, a lookup the run-once check never reads (planted). The followups21
 docstring says `calls` raises a SyntaxError on unparsable source. The geometry kernel is not used.
 
+`tests/ifc/test_import_spline_join_followups23.py` (P8-64) narrows and pins what followups22 left open: the followups21
+docstring says `pin_problem` counts as a plain name or an attribute of a followups module. `calls` of followups20 reads
+the last part of a dotted owner for `followups<n>` too, so `pkg.followups19.pin_problem` counts like
+`pkg.test_import_spline_join_followups19.pin_problem` (planted; `pkg.other.pin_problem` does not). `strays` of
+followups21 also gives `builtins.getattr(m, 'outcome')`, `vars(m)['outcome']` and `m.__dict__['outcome']` (planted, each
+also added to spline_join_checks.py); not seen, pinned: `globals()['outcome']`, `m.__getattribute__('outcome')` and
+`operator.attrgetter('outcome')`. The scoped getsource patch is shown by behaviour: the fixed-line plant runs with a spy
+in place of `fixed_source` that asks the patched inspect.getsource for another function (its real source) and for the
+budget pins test of followups19 (the fixed line). The named over-match is planted as counted: `followups99 = other`
+then `followups99.pin_problem(*PIN)` is a use, the name alone deciding. The geometry kernel is not used.
+
 ## Schema validation of exported IFC (P8-08)
 
 `runtimes/ifc/ifc_validate.py` runs the approved `ifcopenshell.validate` (pinned 0.9.0.post1) on one file with `express_rules=True` and prints a deterministic JSON report (`bim.ifc-validate/1`). The input is read once (at most 256MiB + 1 byte) into a private temporary copy with an ASCII name; that copy is hashed and passed by path, so the reported SHA-256 is the validated content, a file changing underneath cannot mix versions, and non-ASCII directories do not reach the native parser. Passing a path makes the validator parse the file itself and log parser errors that an already opened model silently drops (unknown entity names, dangling `#` references, wrong attribute counts); the existing publication gates in `worker.validate` and `ifc_import._schema_check` validate the opened model and so would not see those defects in a foreign file (not changed in P8-08). The report is QA evidence, not publish-safe: messages quote model content (names, GlobalIds, STEP lines); local paths are scrubbed (input basename, `<tmp>`, `<dir>`) before messages are capped.

@@ -79,13 +79,17 @@ def calls(text, name):
     """True when the source `text` calls a function named `name`, read by ast: a comment or a string holding `name(`
     is not a call (P8-60). The function is a plain name or an attribute of a followups module (P8-62): a name
     test_import_spline_join_followups<n>, also as the last part of a dotted name, or `followups<n>`, the alias the
-    spline join tests give one; `other.pin_problem` is not counted. The over-match: any name `followups<n>` is taken
-    for a followups module by its name alone, not by what it is bound to. Raises a SyntaxError on unparsable source."""
+    spline join tests give one, also as the last part of a dotted name (P8-64: `pkg.followups19.pin_problem` counts
+    like `pkg.test_import_spline_join_followups19.pin_problem`); `other.pin_problem` is not counted. The over-match: any
+    name `followups<n>` is taken for a followups module by its name alone, not by what it is bound to. Raises a
+    SyntaxError on unparsable source."""
     def owned(func):
         if isinstance(func, ast.Name):
             return func.id == name
-        return (isinstance(func, ast.Attribute) and func.attr == name
-                and (module(ast.unparse(func.value)) or ALIAS.fullmatch(ast.unparse(func.value)) is not None))
+        if not (isinstance(func, ast.Attribute) and func.attr == name):
+            return False
+        last = ast.unparse(func.value).rpartition('.')[2]
+        return MODULE.fullmatch(last) is not None or ALIAS.fullmatch(last) is not None
 
     tree = ast.parse(textwrap.dedent(text))
     return any(isinstance(node, ast.Call) and owned(node.func) for node in ast.walk(tree))
