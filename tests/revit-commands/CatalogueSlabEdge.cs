@@ -1012,17 +1012,32 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() takes the declaration '" + declared + "' after a label in '" + lead + "' (P9-65)",
                 Got(why, planted));
         }
-        // P9-67: known limit, pinned as it stands (documented-accepted): a declaration pattern before a conditional's
-        // ? reads as a name before a nullable type (f?) and the call's dotted name (f.Twice), so x is @var f ?
-        // f.Twice(...) is taken, as x is Foo f ? f.Twice(...) is: TypeStandsAfter stops at the escaped word.
-        foreach (var statement in new[] { "y = x is @var f ? f.Twice(int x) => 1;",
-            "y = x is @new f ? f.Twice(int x) => 1;", "return x is @var f ? f.Twice(int x) => 1;",
-            "y = x is Foo f ? f.Twice(int x) => 1;" })
+        // P9-67 pinned a declaration pattern before a conditional's ? as taken: f? read as a nullable type after the
+        // name @var (TypeStandsAfter stopped at the escaped word) and f.Twice as the call's dotted name. P9-69: a name
+        // after is, and, or, not or case is a pattern's type, so the name after it is its designation, never a type;
+        // the four P9-67 plants flip to refused. The Foo control (x is Foo f ?) is no escaped word: there the walk
+        // stops at a type-like name (Foo, int, Outer.Foo) too, and asks what stands before it. Foo<int> and Foo[]
+        // (no name before f) were refused by main too: regression guards. Red: main took the others.
+        foreach (var statement in PatternCalls)
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
             var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
-            Check(why is null && Method(planted, Sig) == "Twice(int x) => 1;",
-                "planted: the known limit '" + statement + "' is taken as a declaration, as documented (P9-67)",
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the call after a declaration pattern in '" + statement + "', rejected by "
+                    + NoType + " (P9-67, P9-69)",
+                Got(why, planted));
+        }
+        // P9-69: a declaration after a declaration pattern (y = x is Foo f;, case int f:, if (x is not Foo f) {)
+        // stays a declaration: a Boundary stands before its type. Regression guards: main accepted them.
+        foreach (var lead in PatternLeads)
+        foreach (var declared in shapes.Append("int? Twice(int x)").Append("Foo Twice(int x)"))
+        {
+            var opened = lead.Replace(" { case ", "\n        {\n            case ", StringComparison.Ordinal);
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + opened
+                + "\n                " + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead + "' (P9-69)",
                 Got(why, planted));
         }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
@@ -1219,12 +1234,26 @@ static class CatalogueSlabEdgeChecks
                 + " (P9-55) and the anonymous method in a when clause (P9-55 review); no keyword-named pattern after"
                 + " a ( or a pattern's : (an accessor word or async {, read as a type name, P9-61, P9-63)",
             limitsText.Length + " chars: " + limitsText);
-        // P9-67: the block names the declaration pattern before a conditional's ? (x is @var f ?, as x is Foo f ?),
-        // still within the headroom above, and TypeStandsAfter's comment says its walk stops at an escaped word.
-        Check(Names("x is @var f ?") && Names("x is Foo f ?") && headroom >= LimitsRoom,
-            "the Known limits block names the declaration pattern before a conditional's ? (x is @var f ?, as x is Foo"
-                + " f ?), leaving " + headroom + " of headroom (P9-67)", limitsText);
+        // P9-67 named the declaration pattern before a conditional's ? in the block; P9-69 reads the name after is,
+        // and, or, not or case as a pattern's type, so the block names it no more (nor a ?: of a pattern) and the
+        // rules above name it in its place: x is Foo f ? (f? read as a type), as x is @var f ? was.
+        var rulesText = declarationDoc[..Math.Max(limitsAt, 0)];
+        Check(!Names("x is @var f") && !Names("x is Foo f") && !Names("?:") && headroom >= LimitsRoom
+            && rulesText.Contains("x is Foo f ? (f? read as a type", StringComparison.Ordinal)
+            && rulesText.Contains("x is @var f ?", StringComparison.Ordinal),
+            "the Known limits block names no declaration pattern before a conditional's ? and no ?:, leaving "
+                + headroom + " of headroom; the rules name x is Foo f ? (f? read as a type) and x is @var f ? (P9-69)",
+            limitsText);
+        var patternPlantDoc = CommentAbove(self, "//", "foreach (var statement in PatternCalls)");
+        Check(patternPlantDoc.Contains("The Foo control (x is Foo f ?)", StringComparison.Ordinal)
+            && patternPlantDoc.Contains("the walk stops at a type-like name", StringComparison.Ordinal),
+            "the pattern-conditional plant comment covers the Foo control: the walk stops at a type-like name (P9-69)",
+            patternPlantDoc);
         var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
+        Check(standsAfterDoc.Contains("P9-69: a name after is, and, or, not or case", StringComparison.Ordinal)
+            && standsAfterDoc.Contains("is a pattern's type (PatternType)", StringComparison.Ordinal),
+            "the TypeStandsAfter comment says a name after is, and, or, not or case is a pattern's type (P9-69)",
+            standsAfterDoc);
         Check(standsAfterDoc.Contains("the walk stops at the escaped word", StringComparison.Ordinal)
             && standsAfterDoc.Contains("the word before it is not checked", StringComparison.Ordinal),
             "the TypeStandsAfter comment says the walk stops at the escaped word, the word before it not checked"
@@ -1496,6 +1525,26 @@ static class CatalogueSlabEdgeChecks
         "return @c ? @Outer.a.Twice(int x) => 1;",
         "Use(@a < b, @c > x.Twice(int x) => 1);", "y = x is { A: @c ? a.Twice(int x) => 1 };",
     };
+    // P9-67, P9-69: calls after a conditional's ? whose condition ends in a declaration pattern (x is Foo f ?): the
+    // name after is, and, or, not or case is the pattern's type, so f is no type and the type rule rejects each.
+    static readonly string[] PatternCalls =
+    {
+        "y = x is @var f ? f.Twice(int x) => 1;", "y = x is @new f ? f.Twice(int x) => 1;",
+        "return x is @var f ? f.Twice(int x) => 1;", "y = x is Foo f ? f.Twice(int x) => 1;",
+        "y = x is int f ? f.Twice(int x) => 1;", "y = x is Foo<int> f ? f.Twice(int x) => 1;",
+        "y = x is Foo[] f ? f.Twice(int x) => 1;", "y = x is Outer.Foo f ? f.Twice(int x) => 1;",
+        "y = x is global::Foo f ? f.Twice(int x) => 1;", "y = x is Outer<int>.Foo f ? f.Twice(int x) => 1;",
+        "y = x is A and Foo f ? f.Twice(int x) => 1;", "y = x is A or int f ? f.Twice(int x) => 1;",
+        "y = x is not null and @Foo f ? f.Twice(int x) => 1;", "y = x is Foo @f ? @f.Twice(int x) => 1;",
+        "y = x is @Outer.@Foo f ? f.Twice(int x) => 1;", "return x is string f ? f.Twice(int x) => 1;",
+    };
+    // P9-69: statements holding a declaration pattern, ending where a statement starts.
+    static readonly string[] PatternLeads =
+    {
+        "y = x is Foo f;", "switch (k) { case int f:", "switch (k) { case Foo f when f.A:", "if (x is not Foo f) {",
+        "y = x is A or Foo f ? 1 : 2;", "switch (k) { case Outer.Foo f:", "if (x is @var f && f > 0) {",
+        "y = o is int f ? f : 0;",
+    };
 
     static string FuzzPick(Random random, string[] pool) => pool[random.Next(pool.Length)];
 
@@ -1643,6 +1692,18 @@ static class CatalogueSlabEdgeChecks
             .ToArray(), null, cased);
         Check(casedCalls.Missed.Count == 0, Named("P9-65", casedCalls, "calls after the case-block leads")
             + " taken as declarations", Shown(casedCalls.Missed));
+        // P9-69: the stream continues. Leads add declaration patterns (y = x is Foo f;, case int f:, accepted by main
+        // too) before declarations of every return type, int? and a bare Foo among them; calls after a declaration
+        // pattern's conditional (x is Foo f ? f.Twice(), x is @var f ?) must be rejected by NoType (main took most).
+        var patterned = cased with { Leads = cased.Leads.Concat(PatternLeads).ToArray() };
+        var patternDeclarations = Declarations(3000, PatternLeads, patterned, null, FuzzTypes.Append("Foo").ToArray());
+        Check(patternDeclarations.Missed.Count == 0, Named("P9-69", patternDeclarations, "local declarations after"
+            + " declaration patterns (y = x is Foo f;, case int f:)") + " refused or misread",
+            Shown(patternDeclarations.Missed));
+        var patternCalls = Calls(2000, PatternCalls, NoType, patterned);
+        Check(patternCalls.Missed.Count == 0, Named("P9-69", patternCalls, "calls after a declaration pattern's"
+            + " conditional (x is Foo f ? f.Twice(), x is @var f ?)") + " not rejected by " + NoType,
+            Shown(patternCalls.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
