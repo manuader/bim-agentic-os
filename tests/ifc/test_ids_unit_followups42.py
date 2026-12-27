@@ -80,7 +80,8 @@ BARE = spellings(ast.Module([], []))
 def builtin_isinstance(func, spelt=BARE):
     """Whether `func` names the builtin isinstance, bare or as `builtins.isinstance` (P10-177), or by a name or module
     of `spelt` (from spellings), so `from builtins import isinstance as i` is followed (P10-178); an alias bound by
-    assignment (`i = isinstance`) or by getattr and a shadowed isinstance are not followed."""
+    assignment (`i = isinstance`) or by getattr is not followed; a shadowed isinstance is still taken for the
+    builtin."""
     names, modules = spelt
     if isinstance(func, ast.Name):
         return func.id in names
