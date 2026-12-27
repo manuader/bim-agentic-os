@@ -136,8 +136,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
             negated = comment.replace('at module level', f'{negation} at module level')
             with self.subTest(negation=negation):
                 self.assertFalse(followups41.holds(negated, followups41.NAMED))
-                # The P10-175 phrases held there.
-                self.assertTrue(followups41.holds(negated, ('class shape', 'module level')))
+                # The phrase before it is still held; `module level` is denied too since P10-177 (a negation a few
+                # words before it).
+                self.assertTrue(followups41.holds(negated, ('class shape',)))
+                self.assertFalse(followups41.holds(negated, ('module level',)))
 
     def test_the_follow_ups_39_and_40_prose_checks_are_key_phrases_that_occur_once(self):
         for where, phrases, text in prose():

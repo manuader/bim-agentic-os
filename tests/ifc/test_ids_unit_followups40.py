@@ -6,7 +6,8 @@ and an outer `f = shape` is not read (planted: unevaluated_walruses finding noth
 decorators of a function in a class body were already read in that class body before P10-172, which only planted them;
 the follow-ups 33 docstring and docs/ifc.md now say so. Dropping ClassDef (or either def) from the def/class binding is
 caught by a stand-in whose name, left unbound there, would resolve to an outer non-target. The follow-ups 39 width test
-is named for follow-ups 33 too."""
+is named for follow-ups 33 too. Since P10-176 the ALREADY and WALRUS checks are phrases that carry their facts and
+occur once; since P10-177 GONE is key phrases of the old claims."""
 import ast
 import unittest
 from unittest import mock
@@ -58,8 +59,10 @@ WALRUS = (
     ('unevaluated_walruses', (WALRUS_RULE, 'never runs', 'local name', 'of no value')),
     ('docs/ifc.md', (WALRUS_RULE, 'never runs', 'local name', 'no value, as')),
 )
-GONE = ('Since P10-172 a function in a class body has its defaults and decorators read',
-        'nor is a walrus in a function-body annotation')
+# Key phrases of the claims the source_reads docstring made before P10-173, each occurring once in that old text, so a
+# rewording of either claim still holds one of them (P10-177).
+GONE = ('Since P10-172 a function in a class body', 'has its defaults and decorators read',
+        'walrus in a function-body annotation')
 
 
 def found(module):
@@ -80,6 +83,11 @@ def dropping(kind):
                     del bound[node.name]
         return bound
     return bindings
+
+
+def gone(text):
+    """The GONE key phrases `text` still holds at word boundaries, negated or not (P10-177)."""
+    return [phrase for phrase in GONE if followups39.places(text, phrase)]
 
 
 def docstring():
@@ -117,8 +125,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         for where, words in (('source_reads', docstring()), ('docs/ifc.md', text)):
             with self.subTest(where=where):
                 self.assertTrue(followups39.holds(words, ALREADY))
-                for phrase in GONE:
-                    self.assertNotIn(phrase, words)
+                self.assertEqual([], gone(words))
 
     def test_the_docstrings_name_the_walrus_rule(self):
         texts = {'source_reads': docstring(), 'unevaluated_walruses': followups33.unevaluated_walruses.__doc__,
