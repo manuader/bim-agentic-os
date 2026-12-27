@@ -50,9 +50,9 @@ SWAPS = (
      'never evaluates the annotation of an argument of a function'),
     ('followups39 source_reads', 'of a function in a class body', 'of a class in a function body'),
     ('followups39 docs/ifc.md', 'of a function in a class body', 'of a class in a function body'),
-    ('followups40 source_reads', 'were already read in that class body before P10-172',
-     'were read in that class body after P10-172, never already'),
-    ('followups40 unevaluated_walruses', 'a walrus in the annotation of a variable in a function body',
+    ('followups40 ALREADY source_reads', 'were already read in that class body before P10-172',
+     'were already read in the function, not in that class body, before P10-172'),
+    ('followups40 WALRUS unevaluated_walruses', 'a walrus in the annotation of a variable in a function body',
      'a walrus in the annotation of an argument of a function'),
 )
 
@@ -73,9 +73,9 @@ def prose():
     checks = [(f'followups39 {name}', phrases, getattr(followups33, name).__doc__)
               for name, phrases in followups39.DOCS]
     checks += [('followups39 docs/ifc.md', followups39.NOTES, section),
-               ('followups40 source_reads', followups40.ALREADY, reads),
-               ('followups40 docs/ifc.md', followups40.ALREADY, section)]
-    checks += [(f'followups40 {name}', phrases,
+               ('followups40 ALREADY source_reads', followups40.ALREADY, reads),
+               ('followups40 ALREADY docs/ifc.md', followups40.ALREADY, section)]
+    checks += [(f'followups40 WALRUS {name}', phrases,
                 section if name == 'docs/ifc.md' else getattr(followups33, name).__doc__)
                for name, phrases in followups40.WALRUS]
     return checks

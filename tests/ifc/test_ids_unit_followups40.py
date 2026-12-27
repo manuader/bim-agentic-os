@@ -50,12 +50,13 @@ SHADOWED = (
 )
 OLD_WIDTH = 'test_every_line_of_follow_ups_39_wraps_at_120_columns'
 NEW_WIDTH = 'test_every_line_of_follow_ups_39_and_33_wraps_at_120_columns'
-# Key phrases of the prose checks, each occurring once in its text (P10-176).
-ALREADY = ('already read', 'that class body', 'before P10-172')
+# Phrases of the prose checks that carry their facts, each occurring once in its text (P10-176).
+ALREADY = ('were already read in that class body before P10-172',)
+WALRUS_RULE = 'a walrus in the annotation of a variable in a function body'
 WALRUS = (
-    ('source_reads', ('walrus in the annotation', 'never runs', 'local name of', 'no value, as')),
-    ('unevaluated_walruses', ('walrus in the annotation', 'never runs', 'local name of', 'of no value')),
-    ('docs/ifc.md', ('walrus in the annotation', 'never runs', 'local name of', 'no value, as')),
+    ('source_reads', (WALRUS_RULE, 'never runs', 'local name', 'no value, as')),
+    ('unevaluated_walruses', (WALRUS_RULE, 'never runs', 'local name', 'of no value')),
+    ('docs/ifc.md', (WALRUS_RULE, 'never runs', 'local name', 'no value, as')),
 )
 GONE = ('Since P10-172 a function in a class body has its defaults and decorators read',
         'nor is a walrus in a function-body annotation')

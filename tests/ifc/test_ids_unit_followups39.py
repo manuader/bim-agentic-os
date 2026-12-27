@@ -68,22 +68,25 @@ DEFINED = (
     'import inspect\nclass C:\n    class shape:\n        pass\n    inspect.getsource(shape)',
 )
 
-# Key phrases of the prose checks, each occurring once in its text (P10-176).
+# Phrases of the prose checks that carry their facts, each occurring once in its text (P10-176).
 DOCS = (
-    ('source_reads', ('defaults and decorators', 'that class body', 'never evaluates the annotation', "a target's name",
-                      'PEP 649', 'defers every annotation', 'models Python 3.11', 'to 3.13', 'CI runs Python')),
+    ('source_reads', ('a function in a class body', 'read in that class body',
+                      'never evaluates the annotation of a variable in a function body',
+                      "a def or class bearing a target's name", 'Python 3.14 (PEP 649) defers every annotation',
+                      'models Python 3.11 to 3.13', 'CI runs Python 3.12')),
     ('local_annotations', ('function body', 'never evaluates')),
     ('visible', ('any class body', 'that class body')),
 )
-NOTES = ('defaults and decorators', 'that class body', 'never evaluates the annotation', "a target's name", 'PEP 649',
-         'defers every annotation', 'models Python 3.11', 'to 3.13', 'and CI runs Python')
+NOTES = ('a function in a class body', 'read in that class body',
+         'never evaluates the annotation of a variable in a function body', "a def or class bearing a target's name",
+         'Python 3.14 (PEP 649) defers every annotation', 'models Python 3.11 to 3.13', 'and CI runs Python 3.12')
 # A key phrase right after one of these words is denied, not held.
 NEGATIONS = ('no', 'nor', 'not', 'never')
 
 
 def places(text, phrase):
-    """The word right before each place of `phrase` at word boundaries in folded `text`, lower case ('' at its
-    start)."""
+    """For each place of `phrase` at word boundaries in folded `text`, the word right before it in lower case ('' when
+    the phrase starts the text)."""
     text = ' '.join(text.split())
     return [(re.findall(r'\w+', text[:match.start()]) or [''])[-1].lower()
             for match in re.finditer(r'(?<!\w)' + re.escape(phrase) + r'(?!\w)', text)]
