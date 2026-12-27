@@ -67,7 +67,9 @@ def pin_problem(name, source, number, text):
 
 
 def helpers(tree):
-    """The names of followups18, and `<name>.outcome` for each name a `from` import binds (a module of a package)."""
+    """The names of followups18, and `<name>.outcome` for each name a `from` import binds (a module of a package).
+    It over-matches (`Path.outcome` for `from pathlib import Path`); test_import_spline_join_followups20.py adds
+    `<name>.outcome` only for a followups module (P8-60)."""
     names = followups18.helpers(tree)
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
@@ -142,7 +144,8 @@ class SplineJoinFollowUps19(unittest.TestCase):
     def test_followups16_gives_the_budget_pins_line_number(self):
         name, number, text = PIN
         problem = pin_problem(name, (HERE / name).read_text(encoding='utf-8'), number, text)
-        self.assertIsNone(problem, problem)
+        if problem:
+            self.fail(problem)  # the message once (P8-60)
         lines = (HERE / 'test_import_spline_join_followups16.py').read_text(encoding='utf-8').splitlines()
         at = next(n for n, line in enumerate(lines) if line.startswith('ADDED = '))
         comment = []

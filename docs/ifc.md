@@ -265,6 +265,18 @@ An outline that contains a spline (whole, trimmed or Bezier) is now refused when
 
 `tests/ifc/test_import_spline_join_followups20.py` (P8-58) pins and narrows the run-once check of followups19: an `outcome` call in the first iterable of a comprehension inside a for loop that does not change the case is reported once, so a check that skipped the first iterable entirely fails (planted). Only a name bound to a module named test_import_spline_join_followups<n> (the last part of a dotted name), by `import` or `from`, adds `<name>.outcome`: `from pathlib import Path` no longer adds `Path.outcome`, nor `import pathlib` `pathlib.outcome` (planted). The target of each generator of a comprehension, the first one too, is visited inside its loop (planted: `[0 for found[outcome(case)] in range(2)]` is reported). The budget pins pin of followups14 is found by search: followups19 gives the lines the pin text is on, or says it is not found, instead of a bare mismatch when a line is added above it (planted). Not seen: a followups module brought in under another module's name (`from test_import_spline_join_followups19 import followups16`), pinned as not reported. The geometry kernel is not used.
 
+`tests/ifc/test_import_spline_join_followups21.py` (P8-60) tightens the checks of followups19 and followups20:
+followups20 now reads by ast whether the budget pins test of followups19 calls `pin_problem` (a name or an attribute),
+so a test that compares one fixed line and keeps `# pin_problem(` in a comment, or the text in a string, is not a use
+and fails (planted). The budget pins test of followups19 calls `self.fail(problem)`, so its message is printed once
+instead of twice (planted with a patched pin_problem). The docstrings of `helpers` of followups18 and followups19 say
+they over-match and point to test_import_spline_join_followups20.py. Not seen: an `outcome` call through a module other
+than one named test_import_spline_join_followups<n>, so if `outcome` moved to spline_join_checks.py,
+`checks.outcome(case)` run twice would go unseen (pinned as not reported); the home of `outcome` is pinned instead:
+every `def outcome` of the spline join tests is in a followups module and every `<name>.outcome` they read is one the
+check sees. A followups module re-exported under another module's name stays pinned as not reported. The geometry kernel
+is not used.
+
 ## Schema validation of exported IFC (P8-08)
 
 `runtimes/ifc/ifc_validate.py` runs the approved `ifcopenshell.validate` (pinned 0.9.0.post1) on one file with `express_rules=True` and prints a deterministic JSON report (`bim.ifc-validate/1`). The input is read once (at most 256MiB + 1 byte) into a private temporary copy with an ASCII name; that copy is hashed and passed by path, so the reported SHA-256 is the validated content, a file changing underneath cannot mix versions, and non-ASCII directories do not reach the native parser. Passing a path makes the validator parse the file itself and log parser errors that an already opened model silently drops (unknown entity names, dangling `#` references, wrong attribute counts); the existing publication gates in `worker.validate` and `ifc_import._schema_check` validate the opened model and so would not see those defects in a foreign file (not changed in P8-08). The report is QA evidence, not publish-safe: messages quote model content (names, GlobalIds, STEP lines); local paths are scrubbed (input basename, `<tmp>`, `<dir>`) before messages are capped.

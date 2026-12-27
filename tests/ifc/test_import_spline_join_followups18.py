@@ -69,7 +69,9 @@ def loaded(nodes):
 
 
 def helpers(tree):
-    """The names that call `outcome`: itself, its import aliases, and `<module>.outcome` for each imported module."""
+    """The names that call `outcome`: itself, its import aliases, and `<module>.outcome` for each imported module.
+    It over-matches (`pathlib.outcome` for `import pathlib`); test_import_spline_join_followups20.py adds
+    `<name>.outcome` only for a followups module (P8-60)."""
     names, modules = {'outcome'}, set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):

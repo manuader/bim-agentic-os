@@ -1,0 +1,133 @@
+"""P8-60: the use of pin_problem read by ast, one failure message for the budget pins, the older `helpers` pointing to
+the narrower one, the home of `outcome` pinned.
+
+- Use of pin_problem: test_import_spline_join_followups20.py checked that the budget pins test of followups19 uses
+  `pin_problem` by looking for the text `pin_problem(` in its source, so a test that compared one fixed line again and
+  kept `# pin_problem(` in a comment passed. `calls` of followups20 now parses the source and looks for a call whose
+  function is named `pin_problem` (a name or an attribute); a comment or a string is not a call. Planted: the fixed-line
+  test with the comment is not a use, and the followups20 test fails on it.
+- One message: the budget pins test of followups19 gave its message twice (`assertIsNone(problem, problem)` prints
+  `'...' is not None : ...`); it now calls `self.fail(problem)`, so the message is printed once (planted: a message
+  from a patched pin_problem appears once in the failure).
+- Older helpers: the docstrings of `helpers` of followups18 and followups19 say they over-match (any imported module,
+  any name a `from` import binds) and point to test_import_spline_join_followups20.py, which adds `<name>.outcome` only
+  for a followups module.
+- Outcome home: the run-once check reads `<name>.outcome` only for a name bound to a module named
+  test_import_spline_join_followups<n>. Not seen: a call through any other module, so if `outcome` moved to
+  spline_join_checks.py and a test called `checks.outcome(case)` twice, it would go unseen (pinned in GAPS: not
+  reported). The home is pinned instead: every `def outcome` of the spline join tests is in a followups module and
+  every `<name>.outcome` they read is one the check sees (`strays`; planted: `checks.outcome` is a stray). A followups
+  module re-exported under another module's name (`from test_import_spline_join_followups19 import followups16`) stays
+  pinned as not reported.
+
+Pure Python but for the modules test_import_spline_join_followups11.py imports; the geometry kernel is not used.
+"""
+import ast
+import inspect
+from pathlib import Path
+import unittest
+from unittest import mock
+
+import test_import_spline_join_followups16 as followups16
+import test_import_spline_join_followups17 as followups17
+import test_import_spline_join_followups18 as followups18
+import test_import_spline_join_followups19 as followups19
+import test_import_spline_join_followups20 as followups20
+
+HERE = Path(__file__).resolve().parent
+NAME = 'test_import_spline_join_followups21.py'
+FIXED = ('    def test_followups16_gives_the_budget_pins_line_number(self):\n'
+         '        lines = (HERE / PIN[0]).read_text(encoding="utf-8").splitlines()\n'
+         '        self.assertEqual(PIN[2], lines[PIN[1] - 1].strip())  # pin_problem(\n')
+USES = {  # a call of pin_problem
+    'name': 'def test(self):\n    problem = pin_problem(*PIN)\n',
+    'attribute': 'def test(self):\n    problem = followups19.pin_problem(*PIN)\n',
+}
+NOT_USES = {  # pin_problem( in the text, not called
+    'comment': FIXED,
+    'string': 'def test(self):\n    self.assertIn("pin_problem(", source)\n',
+    'other call': 'def test(self):\n    problem = pin_problems(*PIN)\n',
+}
+MOVED = ('import spline_join_checks as checks\n\n\ndef test(self):\n'
+         '    result = checks.outcome(case)\n    result = checks.outcome(case)\n')
+GAPS = {  # runs one case twice and is not reported (the docstring names it)
+    'outcome moved': MOVED,
+    'module under another name': followups20.GAPS['module under another name'],
+}
+
+
+def strays(text):
+    """(line, text) of each `<name>.outcome` in `text` that the run-once check of followups20 does not read."""
+    tree = ast.parse(text)
+    seen = followups20.helpers(tree)
+    return [(node.lineno, ast.unparse(node)) for node in ast.walk(tree)
+            if isinstance(node, ast.Attribute) and node.attr == 'outcome' and ast.unparse(node) not in seen]
+
+
+def homes():
+    """The spline join test modules that define `outcome`."""
+    found = []
+    for path in sorted(HERE.glob('test_import_spline_join*.py')):
+        tree = ast.parse(path.read_text(encoding='utf-8'))
+        if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'outcome' for n in ast.walk(tree)):
+            found.append(path.stem)
+    return found
+
+
+class SplineJoinFollowUps21(unittest.TestCase):
+    maxDiff = None
+
+    def test_the_use_of_pin_problem_is_a_call(self):
+        for name, text in USES.items():
+            self.assertTrue(followups20.calls(text, 'pin_problem'), name)
+        for name, text in NOT_USES.items():
+            self.assertFalse(followups20.calls(text, 'pin_problem'), name)
+        check = followups19.SplineJoinFollowUps19.test_followups16_gives_the_budget_pins_line_number
+        self.assertTrue(followups20.calls(inspect.getsource(check), 'pin_problem'))
+
+    def test_followups20_fails_on_a_fixed_line_with_the_name_in_a_comment(self):
+        fixed = followups20.SplineJoinFollowUps20('test_the_budget_pins_line_is_found_by_search')
+        with mock.patch('inspect.getsource', return_value=FIXED):
+            result = followups16.outcome(fixed)
+        self.assertEqual(1, len(result.failures), result.errors)
+
+    def test_the_budget_pins_message_is_printed_once(self):
+        pin = followups19.SplineJoinFollowUps19('test_followups16_gives_the_budget_pins_line_number')
+        with mock.patch.object(followups19, 'pin_problem', return_value='PIN MOVED'):
+            result = followups16.outcome(pin)
+        self.assertEqual(1, len(result.failures), result.errors)
+        self.assertEqual(1, result.failures[0][1].count('PIN MOVED'), result.failures[0][1])
+
+    def test_the_older_helpers_point_to_followups20(self):
+        for helpers in (followups18.helpers, followups19.helpers):
+            doc = ' '.join(helpers.__doc__.split())
+            self.assertIn('over-match', doc, helpers.__module__)
+            self.assertIn('test_import_spline_join_followups20.py', doc, helpers.__module__)
+
+    def test_outcome_has_a_home_the_check_sees(self):
+        for name, text in GAPS.items():
+            self.assertEqual([], followups20.runs_twice(text), f'{name}: the gap is pinned as not reported')
+        self.assertEqual([(5, 'checks.outcome'), (6, 'checks.outcome')], strays(MOVED))
+        self.assertEqual([], strays(followups20.DOTTED['dotted as']))
+        self.assertEqual([], [n for n in homes() if not followups20.module(n)])
+        self.assertIn('test_import_spline_join_followups16', homes())
+        self.assertEqual('test_import_spline_join_followups16', followups17.outcome.__module__)
+        found = []
+        for path in sorted(HERE.glob('test_import_spline_join*.py')):
+            found += [(path.name, *at) for at in strays(path.read_text(encoding='utf-8'))]
+        self.assertEqual([], found)
+        doc = ' '.join(__doc__.split())
+        self.assertIn('if `outcome` moved to spline_join_checks.py', doc)
+        self.assertIn('(`from test_import_spline_join_followups19 import followups16`) stays pinned', doc)
+
+    def test_the_docs_say_so(self):
+        self.assertIn(NAME, followups17.WIDE)
+        text = followups16.paragraph(NAME, followups16.docs_text())
+        for phrase in ('(P8-60)', 'ast', 'comment', '`self.fail(problem)`', 'once', 'over-match',
+                       'test_import_spline_join_followups20.py', 'spline_join_checks.py', 'Not seen',
+                       'stays pinned'):
+            self.assertIn(phrase, text)
+
+
+if __name__ == '__main__':
+    unittest.main()
