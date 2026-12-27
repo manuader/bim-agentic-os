@@ -947,7 +947,7 @@ else if (!SelfTest) {
   // under another name, or through a name built at run time, is not seen.
   if (!copyOf) {
     const Helper = 'copyProofs' + 'Skipped';
-    const HelperAt = new RegExp(`\\b${Helper}\\b`);
+    const HelperAt = new RegExp(`\\b${Helper}\\b`, 'g');
     const VerdictCall = 'const [ownNotice, hardNotice] = [r, h].map(widthNoticeVerdict);';
     const HelperSites = [['definition', (c) => c.startsWith(`const ${Helper} = `)],
       ['copy notice', (c) => c.includes('${' + Helper + '(copyOf)')],
@@ -958,10 +958,14 @@ else if (!SelfTest) {
       const problems = [];
       const calls = code.filter(({ c }) => c === VerdictCall).length;
       if (calls !== 1) problems.push({ kind: 'one-call', text: `\`${VerdictCall}\` found ${calls} times` });
-      const uses = code.filter(({ c }) => HelperAt.test(c));
-      for (const { n, c } of uses.filter(({ c }) => !HelperSites.some(([, is]) => is(c)))) {
-        problems.push({ kind: 'helper-use', text: `${Helper} used at line ${n} outside its three sites: \`${c}\``,
-          key: c });
+      // Counted per use: an allowed site's line accounts for one use, every other use on any line is a helper-use.
+      const uses = code.map((u) => ({ ...u, k: (u.c.match(HelperAt) ?? []).length })).filter(({ k }) => k > 0);
+      for (const { n, c, k } of uses) {
+        const extra = k - (HelperSites.some(([, is]) => is(c)) ? 1 : 0);
+        for (let e = 0; e < extra; e++) {
+          problems.push({ kind: 'helper-use', text: `${Helper} used at line ${n} outside its three sites`
+            + `${k > 1 ? ` (${extra} of its ${k} uses)` : ''}: \`${c}\``, key: `${c} #${e}` });
+        }
       }
       for (const [what, is] of HelperSites) {
         const k = uses.filter(({ c }) => is(c)).length;
@@ -971,7 +975,12 @@ else if (!SelfTest) {
     };
     // The problems a planted text adds over a base text's own, and their kinds in order of first appearance.
     const judge = (base, planted) => {
-      const problems = bindingProblems(planted);
+      const left = bindingProblems(base).map((p) => `${p.kind}: ${p.key ?? p.text}`);
+      const problems = bindingProblems(planted).filter((p) => {
+        const k = left.indexOf(`${p.kind}: ${p.key ?? p.text}`);
+        if (k >= 0) left.splice(k, 1);
+        return k < 0;
+      });
       return { problems, kinds: [...new Set(problems.map((p) => p.kind))] };
     };
     const shown = (problems) => problems.map((p) => `${p.kind}: ${p.text}`).join(' | ') || 'no problem found';
