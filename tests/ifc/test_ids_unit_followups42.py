@@ -4,7 +4,9 @@ A walrus in a comprehension's if clause in the annotation of a variable in a fun
 z if (f := y)]`) binds its target in the function, as Python does, so an outer `f = shape` is not read (planted:
 unevaluated_walruses stopping at ast.comprehension over-reports). The follow-ups 41 stopping replica is compared with
 the real unevaluated_walruses by ast dump once its guard is put back, so a drift no fixture shows still fails. The
-follow-ups 41 prose checks match key phrases, not whole sentences, where they only pin a fact."""
+follow-ups 41 prose checks match key phrases, not whole sentences, where they only pin a fact.
+Since P10-176 guard() finds the Lambda guard by ast however it is written, real() strips only the docstring and Guarded
+puts ast.Lambda back only inside the guard's isinstance call."""
 import ast
 import unittest
 from unittest import mock
@@ -60,12 +62,20 @@ def function(body, name):
     return next(node for node in body if isinstance(node, ast.FunctionDef) and node.name == name)
 
 
+def builtin_isinstance(func):
+    """Whether `func` names the builtin isinstance, bare or as `builtins.isinstance` (P10-177); an alias such as
+    `from builtins import isinstance as i` or `getattr(builtins, 'isinstance')` is not followed."""
+    if isinstance(func, ast.Name):
+        return func.id == 'isinstance'
+    return isinstance(func, ast.Attribute) and func.attr == 'isinstance' and isinstance(func.value, ast.Name) \
+        and func.value.id == 'builtins'
+
+
 def guard(module):
     """The isinstance call of unevaluated_walruses in `module` whose kinds are ast.Lambda, found by ast however it is
-    written (P10-176); a ValueError unless there is exactly one."""
+    written (P10-176), `builtins.isinstance` included (P10-177); a ValueError unless there is exactly one."""
     calls = [node for node in ast.walk(function(module.body, 'unevaluated_walruses')) if isinstance(node, ast.Call)
-             and isinstance(node.func, ast.Name) and node.func.id == 'isinstance' and len(node.args) == 2
-             and ast.dump(node.args[1]) == LAMBDA]
+             and builtin_isinstance(node.func) and len(node.args) == 2 and ast.dump(node.args[1]) == LAMBDA]
     if len(calls) != 1:
         raise ValueError(f'{len(calls)} Lambda guards in unevaluated_walruses')
     return calls[0]

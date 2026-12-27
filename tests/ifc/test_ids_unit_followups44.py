@@ -26,7 +26,7 @@ DENIED = ('no longer at module level', "isn't at module level", 'isn’t at modu
           'never, as here, at module level', "doesn't sit at module level", 'neither at module level')
 # Words before the phrase that deny nothing: the phrase is still held.
 PLAIN = ('defined at module level', 'only ever at module level', 'once more at module level',
-         'a note. Defined, as here, at module level')
+         'It was never moved. Defined, as here, at module level')
 # The follow-ups 39 and 40 GONE claims as the follow-ups 33 source_reads docstring said them before P10-173.
 OLD = ('Since P10-172 a function in a class body has its defaults and decorators read in that class body, so `class C:'
        ' f = shape; def a(self, g=f): inspect.getsource(g)` is found, while its own body skips the class body (both '
@@ -35,8 +35,13 @@ OLD = ('Since P10-172 a function in a class body has its defaults and decorators
        'annotation, which Python makes a local name of no value.')
 # The same claims reworded: a key phrase of each is still there.
 REWORDED = ('Since P10-172 a function in a class body gets its defaults and decorators read in that class body.',
-            'Only since P10-172 does a function in a class body have its defaults read there.',
+            'Each function in a class body has its defaults and decorators read there since P10-172.',
             'Neither the scopes of type parameters nor a walrus in a function-body annotation are modelled.')
+# True sentences on the same subjects: a GONE key phrase cut below its claim would flag them.
+TRUE = ('A function in a class body reads its defaults and decorators in that class body, as it did before P10-172.',
+        'The defaults and decorators read in a class body were read there before P10-172 too.',
+        'Since P10-172 Python never evaluates the annotation of a variable in a function body.',
+        'A walrus in the annotation of a variable in a function body binds a local name of no value.')
 # The facts of each follow-ups 39 and 40 prose text turned around.
 INVERTED = {
     'source_reads': (('Python never evaluates the annotation', 'Python always evaluates the annotation'),
@@ -124,6 +129,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 self.assertEqual([], followups40.gone(current))
                 for text in (*OLD, *REWORDED):
                     self.assertNotEqual([], followups40.gone(f'{current} {text}'))
+                for text in TRUE:
+                    self.assertEqual([], followups40.gone(f'{current} {text}'))
 
     def test_guard_finds_a_builtins_isinstance(self):
         text = followups43.source()

@@ -6,7 +6,9 @@ class body; P10-172 only planted both on the scope lookup. Python never evaluate
 function body (`def a(): x: inspect.getsource(f) = 1`), so such an annotation is skipped without the future import
 (planted), unlike one at module level or in a class body. A def or class bearing a target's name still passes for the
 target (planted: binding it to no value fails). Python 3.14 (PEP 649) defers every annotation; the check models 3.11
-to 3.13 and CI runs Python 3.12."""
+to 3.13 and CI runs Python 3.12. Since P10-176 holds() matches key phrases at word boundaries, refusing one after a
+negation (one of the few words before it in its sentence since P10-177), and the prose checks are phrases that carry
+their facts and occur once."""
 import ast
 import re
 import unittest
@@ -80,21 +82,31 @@ DOCS = (
 NOTES = ('a function in a class body', 'read in that class body',
          'never evaluates the annotation of a variable in a function body', "a def or class bearing a target's name",
          'Python 3.14 (PEP 649) defers every annotation', 'models Python 3.11 to 3.13', 'and CI runs Python 3.12')
-# A key phrase right after one of these words is denied, not held.
-NEGATIONS = ('no', 'nor', 'not', 'never')
+# A key phrase with one of these words, or a word ending in n't, among the WINDOW words before it in its sentence is
+# denied, not held (P10-177).
+NEGATIONS = ('no', 'nor', 'not', 'never', 'neither', 'cannot')
+WINDOW = 3
+
+
+def denies(word):
+    """Whether lower-case `word` is a negation: one of NEGATIONS or a contraction such as isn't (P10-177)."""
+    return word in NEGATIONS or word.replace('\u2019', "'").endswith("n't")
 
 
 def places(text, phrase):
-    """For each place of `phrase` at word boundaries in folded `text`, the word right before it in lower case ('' when
-    the phrase starts the text)."""
+    """For each place of `phrase` at word boundaries in folded `text`, the WINDOW words before it in its sentence in
+    lower case, fewer near the start of the sentence (P10-177: not only the word right before it)."""
     text = ' '.join(text.split())
-    return [(re.findall(r'\w+', text[:match.start()]) or [''])[-1].lower()
+    return [tuple(word.lower() for word in re.findall(r"[\w'\u2019]+", re.split(r'[.;!?](?=\s)',
+                                                                                  text[:match.start()])[-1])[-WINDOW:])
             for match in re.finditer(r'(?<!\w)' + re.escape(phrase) + r'(?!\w)', text)]
 
 
 def holds(text, phrases):
-    """Whether `text` holds each of the key `phrases` at word boundaries, at least once not right after a negation."""
-    return all(any(word not in NEGATIONS for word in places(text, phrase)) for phrase in phrases)
+    """Whether `text` holds each of the key `phrases` at word boundaries, and no place of it has a negation among the
+    few words before it (P10-177: a phrase once denied and once plain is not held)."""
+    return all(places(text, phrase) and not any(denies(word) for words in places(text, phrase) for word in words)
+               for phrase in phrases)
 
 
 def found(module):

@@ -5,7 +5,8 @@ its target in the lambda, not in the function, so an outer `f = shape` is still 
 without its Lambda guard finds nothing). A walrus in a comprehension there (`x: [(f := y) for y in z]`) binds its
 target in the function, as Python does, so the outer `f = shape` is not read (planted: unevaluated_walruses finding
 nothing, or stopping at the comprehension, over-reports). The follow-ups 40 use of follow-ups 39 DEFINED[2] names its
-shape in a comment, and the follow-ups 39 docstring says class-body defaults were read before P10-172."""
+shape in a comment, and the follow-ups 39 docstring says class-body defaults were read before P10-172.
+Since P10-176 holds() is the follow-ups 39 one, matching key phrases at word boundaries."""
 import ast
 import unittest
 from unittest import mock

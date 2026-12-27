@@ -81,6 +81,15 @@ Supported subset:
   comparison strips the docstring alone, prose checks match their phrases at word boundaries and not right after
   no, nor, not or never, and the follow-ups 39 and 40 prose checks are phrases that carry their facts and occur once
   (a false fact swapped in fails them); all planted in `tests/ifc/test_ids_unit_followups43.py`.
+  Since P10-177 a prose check also refuses a phrase with no, nor, not, never, neither, cannot or a word ending in n't
+  a few words before it in its sentence (`no longer at module level`, `isn't at module level`), and a phrase written
+  once denied and once plainly; the follow-ups 40 checks of claims removed in P10-173 are key phrases that occur once
+  in the old text, so a rewording of them still fails; the drift test also finds a guard written
+  `builtins.isinstance(node, ast.Lambda)`; the follow-ups 39 to 42 module docstrings name their P10-176 changes, and
+  an inverted text fails the follow-ups 39 and 40 prose checks; all planted in
+  `tests/ifc/test_ids_unit_followups44.py`. Known limits: only the three words before a phrase in its sentence are
+  read, so a negation further back or in an earlier sentence is missed; a removed claim reworded without any of its
+  key phrases passes; an alias of isinstance (`from builtins import isinstance as i`) is not followed.
 - Own units: the Unit of an IfcPropertySingleValue or of a simple quantity replaces the project's for that value, whatever the project uses. Length, area and volume are converted from an IfcSIUnit with any prefix, and a plane angle from an IfcSIUnit RADIAN with any prefix, or either from a conversion-based unit of that type, read as above (P10-132); a mass, time or temperature from its own unit of that type as from a project unit (grams, pounds, hours; not degrees Celsius); every other number is compared only when its own unit is an SI base unit, alone or derived from such units; a mass with a kilogram of its own is compared in a project in pounds. The unit must be of the kind the measure asks for (LENGTHUNIT for an IfcPositiveLengthMeasure). Types without a unit of their own (IfcReal, IfcInteger, ratios, counts) follow the same rule, so an IfcReal in millimetres, a ratio in percent or a count in dozens is refused rather than converted or read as it is. An IfcMonetaryMeasure with its own currency is compared only when the project assigns that same currency. Everything else is `IFC_UNSUPPORTED_UNIT`. A unit on a text or a boolean changes nothing, and a facet without `value` reads no unit.
 - Specification cardinality from applicability `minOccurs/maxOccurs`: `1/unbounded` required (no applicable entity fails), `0/unbounded` optional, `0/0` prohibited (every applicable entity fails; requirements are not allowed). Facet `cardinality` required/optional/prohibited. Empty strings and nulls count as absent. A specification for another schema is `skipped`.
 
