@@ -782,7 +782,8 @@ else if (!SelfTest) {
     const regexEscape = trailing(CommentWidth + 1, "const plantedRegexEscape = /\\/'/;");
     const edited = plant([allowed, wider, regexQuote, regexEscape]);
     const single = plant([wider]);
-    const HardCodedFrom = "${copyProofsSkipped(copyOf).join(', ')}";
+    // Written in two pieces, so the anchor's text stands in the harness only where the copy notice is built.
+    const HardCodedFrom = '${copyProofsSkipped' + "(copyOf).join(', ')}";
     const anchors = text.split(HardCodedFrom).length - 1;
     const hardCoded = anchors !== 1 ? text : text.replace(HardCodedFrom, () => '${[...CopyRoles, ...LimitCopyRoles, '
       + "WidthCopyRole, 'unguarded', 'strict-limit', 'lenient-limit', 'marked-copy'].join(', ')}");
@@ -881,7 +882,8 @@ else if (!SelfTest) {
   if (checksWidth && wide.length) {
     ok = false;
     fail('gltf-validator-comment-width', `${wide.length} comment ${wide.length === 1 ? 'line of the harness is'
-      : 'lines of the harness are'} over ${CommentWidth} columns: ` + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
+      : 'lines of the harness are'} over ${CommentWidth} columns: `
+      + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
   } else if (checksWidth) lines.push(`comment lines of the harness: all at most ${CommentWidth} columns`);
   // A failed self-test ends the run here, by itself: it does not wait for skipOrFail, whose guard it tests.
   if (!ok) { console.log(`gltf-validator: FAIL (${failures} failures; ${SelfExit})`); process.exit(1); }
