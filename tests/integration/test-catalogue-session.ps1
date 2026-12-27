@@ -1394,7 +1394,9 @@ try {
 $p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq 'p972 source file' -and
     $p972TargetText -ceq 'p972 existing target'
 if ($p972Ok) { Write-Host "PASS P9-72 move-onto-existing probe on ${p970Os}: Test-TestExistsError True on $p972Kind" }
-if ($env:GITHUB_ACTIONS) {
+# The notice is Windows-only: GitHub keeps 10 notices per step, and on core (Linux) the bim958s-bim966s notices
+# already fill most of them, so another one there hides the P9-38 step-count notice.
+if ($env:GITHUB_ACTIONS -and $IsWindows) {
     Write-Host "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
 }
 Assert $p972Ok ("P9-72: File.Move onto an existing file throws an error Test-TestExistsError matches, and both" +
