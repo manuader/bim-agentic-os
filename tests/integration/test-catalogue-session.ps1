@@ -34,6 +34,16 @@ $root = Split-Path (Split-Path $PSScriptRoot)
 . "$PSScriptRoot/fake-doc-update.ps1"
 $failures = [Collections.Generic.List[string]]::new()
 function Assert([bool]$Condition, [string]$Message) { if (!$Condition) { $failures.Add($Message) } }
+# P9-74: this script's ::notice lines go through Add-TestNotice; $testAnnotated records each line actually written as
+# a CI annotation (GitHub keeps 10 notices per step, the first ones), so the P9-38 '221 steps' notice can be checked.
+$testNotices = [Collections.Generic.List[string]]::new()
+$testAnnotated = [Collections.Generic.List[string]]::new()
+function Write-TestNotices([string[]]$Lines) {
+    foreach ($line in $Lines) {
+        if ($env:GITHUB_ACTIONS) { Write-Host $line; $testAnnotated.Add($line) } else { Write-Host "notice: $line" }
+    }
+}
+function Add-TestNotice([string]$Line) { $testNotices.Add($Line); Write-TestNotices @($Line) }
 
 $stamp = '20261030T120000Z'
 $documentUid = '0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9-0000abcd'
@@ -1396,8 +1406,8 @@ $p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq 'p
 if ($p972Ok) { Write-Host "PASS P9-72 move-onto-existing probe on ${p970Os}: Test-TestExistsError True on $p972Kind" }
 # The notice is Windows-only: GitHub keeps 10 notices per step, and on core (Linux) the bim958s-bim966s notices
 # already fill most of them, so another one there hides the P9-38 step-count notice.
-if ($env:GITHUB_ACTIONS -and $IsWindows) {
-    Write-Host "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
+if ($IsWindows) {
+    Add-TestNotice "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
 }
 Assert $p972Ok ("P9-72: File.Move onto an existing file throws an error Test-TestExistsError matches, and both" +
     " files keep their text: status '$p972Status', exists error $p972Exists ($p972Kind), source text" +
@@ -1693,7 +1703,7 @@ if (!$IsWindows) {
     # P9-62: the status is seeded 'not planted: ...', so the notice says 'not planted' when no status was recorded.
     $p958SideStatus = [string]$p958Out.SideStatus
     $p958Notice = "New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
-    Write-Host "::notice title=P9-60 bim958s side delete::$p958Notice"
+    Add-TestNotice "::notice title=P9-60 bim958s side delete::$p958Notice"
     $p958SideOk = $p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path'
     Assert $p958SideOk ("P9-60: New-TestStaleSocket records which status the delete of its own socket at" +
         " $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'")
@@ -1761,7 +1771,7 @@ if (!$IsWindows) {
     }
     $p962Notice = "New-TestStaleSocket's side delete after the failed move returned '$($p962Out.SideStatus)'" +
         " (hard link: $p962Linked, after Dispose: $p962Back)"
-    Write-Host "::notice title=P9-62 bim962s side delete::$p962Notice"
+    Add-TestNotice "::notice title=P9-62 bim962s side delete::$p962Notice"
     $p962Ok = $p962Linked -and $p962PathWritten -and $p962MoveStatus -clike 'threw: *' -and $p962Exists -and
         $p962Out.SocketId -and $p962Out.SideStatus -ceq 'removed' -and !$p962SideThere -and !$p962KeepThere -and
         $p962PathText -ceq 'p962 entry at the target' -and $p962MoveAdded.Count -eq 0
@@ -1880,7 +1890,7 @@ if (!$IsWindows) {
         " '$p964RaceText'"
     $p964Title = 'P9-66 bim964s target write (P9-68 format by type and HResult)'
     $p964NoticeLine = "::notice title=$p964Title::$p964Notice"
-    Write-Host $p964NoticeLine
+    Add-TestNotice $p964NoticeLine
     # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
     # P9-70: nor the temp directory or the side path's name; the title names the P9-68 format.
     $p964Temp = [IO.Path]::GetTempPath()
@@ -1968,7 +1978,7 @@ if (!$IsWindows) {
     } finally { & $p966Clean }
     $p966Notice = "side path after Dispose: $p966Planted; link back: $p966Back; side delete returned" +
         " '$($p966Out.SideStatus)'"
-    Write-Host "::notice title=P9-66 bim966s foreign label::$p966Notice"
+    Add-TestNotice "::notice title=P9-66 bim966s foreign label::$p966Notice"
     $p966Common = $p966Linked -and $p966PathWritten -and $p966MoveStatus -clike 'threw: *' -and $p966Exists -and
         $p966Out.SocketId -and !$p966KeepThere -and $p966PathText -ceq 'p966 entry at the target' -and
         $p966MoveAdded.Count -eq 0
@@ -2145,7 +2155,7 @@ foreach ($p942Case in $p950Cases) {
         # P9-50: the socket path's length in this run (CI's temp folder sets it), printed as well as checked below.
         $p950Length = "P9-50: $($p942Case.Name) set-scrape socket path $($p942Socket.Length) of at most $p942SocketMax characters ($p942Socket)"
         if ($IsWindows) { $p950Length = "P9-50: $($p942Case.Name) set-scrape pipe '$p942PipeName' (Windows: no socket path)" }
-        if ($env:GITHUB_ACTIONS) { Write-Host "::notice title=catalogue railing socket path::$p950Length" } else { Write-Host $p950Length }
+        Add-TestNotice "::notice title=catalogue railing socket path::$p950Length"
         # P9-50 review: when the path is not free the pipe is not started (the assertion above names why).
         if (!$p948Free) { continue }
         $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
@@ -2701,6 +2711,11 @@ Assert ($sessionCall -match '-InvokeDocUpdate \$catalogueDocUpdate\b' -and $sess
 } finally {
     if ([IO.Path]::GetFileName($inProcessTree).StartsWith('bim-catalogue-session-', [StringComparison]::Ordinal) -and $inProcessTree.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()), [StringComparison]::Ordinal)) { Remove-Item -LiteralPath $inProcessTree -Recurse -Force -ErrorAction SilentlyContinue }
 }
+# P9-74: the in-process run annotates nothing: the real-CLI run repeats these checks and annotates their notices.
+if (!$Dotnet -and !$CliDll) {
+    Assert ($testAnnotated.Count -eq 0) ("P9-74: the in-process run writes no ::notice annotation (the real-CLI run" +
+        " annotates them): $($testAnnotated.Count) written: $($testAnnotated -join ' | ')")
+}
 if ($failures.Count -and $env:GITHUB_ACTIONS) { '::error title=catalogue session::' + ((@($failures | Select-Object -First 12) | ForEach-Object { $_ -replace '[\r\n]+', ' ' }) -join '%0A') }
 if ($failures.Count) { throw ("catalogue session unit checks failed:`n" + ($failures -join "`n")) }
 'PASS catalogue session: envelopes, picking, 17-step v1 sequence, one-run groups (all pass, failing group, lost pipe), P1-11 groups (direct shapes, extrusion roofs, move/copy/rotate/mirror, save_copy), P1-14 save_as and the P4-14 doc-update documentation update against the Core contracts and fault detection (in-process fake executor)'
@@ -3029,7 +3044,7 @@ try {
                 $railRunLine = [string](@($railLines | Where-Object { $_ -like '>>> Ejecución 1:*' }) | Select-Object -Last 1)
                 $railSteps = @(foreach ($key in 'm-on-stair', 'm-on-stair-stringer') { Get-Step $railReal $key })
                 $railUnread = @($railSteps | ForEach-Object { Get-CatalogueList (Get-CataloguePath $_.response 'readback') 'railings' | ForEach-Object { $_ } } | Where-Object { $null -eq $_.position -and $_.position_verified -eq $false })
-                if ($env:GITHUB_ACTIONS) { "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines" }
+                Add-TestNotice "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines"
                 Assert ($railReal.overall.total -eq $full.overall.total -and $railReal.overall.total -eq 221 -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
                 Assert ($railNotes.Count -ge 4 -and @($railNotes | Where-Object { $_ -like 'm-on-stair: *' }).Count -ge 2 -and @($railNotes | Where-Object { $_ -like 'm-on-stair-stringer: *' }).Count -ge 2 -and $railMissing.Count -eq 0 -and $railRunLine -like "*(con $($railNotes.Count) sin verificar en barandas*") "P9-38: through the real CLI the owner console prints each 'Sin verificar (barandas)' line once and the run line counts them: $($railLines -join ' / ')"
                 # P9-40: the console line count differs by OS (run 50972796476: 33 on core-windows, 38 on core/ubuntu) because
@@ -3069,6 +3084,18 @@ try {
     $boundary = [IO.Path]::GetFullPath((Join-Path $root '.bim/native-runs')) + [IO.Path]::DirectorySeparatorChar
     $target = [IO.Path]::GetFullPath($runDirectory)
     if ($target.StartsWith($boundary, [StringComparison]::Ordinal) -and [IO.Path]::GetFileName($target).StartsWith('catalogue-test-', [StringComparison]::Ordinal)) { Remove-Item -LiteralPath $target -Recurse -Force }
+}
+# P9-74: the real-CLI run's notices fit GitHub's 10 per step beside the 3 other notices core-windows prints in it, the
+# P9-38 step-count notice (221 steps, the -Catalogue total) one of them and the first this script annotates.
+$p974Steps = 221
+$p974Railing = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
+$p974Want = "::notice title=P9-38 railing faults through the real CLI::$p974Steps steps (in-process $p974Steps);*"
+Assert ($testNotices.Count -le 7 -and $p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the" +
+    " real-CLI run has at most 7 notices, one the P9-38 '$p974Steps steps' notice: $($testNotices.Count):" +
+    " $($testNotices -join ' | ')")
+if ($env:GITHUB_ACTIONS) {
+    Assert ($testAnnotated.Count -eq $testNotices.Count -and $testAnnotated.Count -ge 1 -and $testAnnotated[0] -clike $p974Want) ("P9-74:" +
+        " the P9-38 step-count notice is the first annotation this script writes: $($testAnnotated -join ' | ')")
 }
 if ($failures.Count -and $env:GITHUB_ACTIONS) { '::error title=catalogue session CLI::' + ((@($failures | Select-Object -First 12) | ForEach-Object { $_ -replace '[\r\n]+', ' ' }) -join '%0A') }
 if ($failures.Count) { throw ("catalogue session CLI checks failed:`n" + ($failures -join "`n")) }
