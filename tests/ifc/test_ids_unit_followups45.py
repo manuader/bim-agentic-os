@@ -33,7 +33,7 @@ DENIED = ("it is 'not' at module level", 'it is ’not’ at module level', 'it 
           "not '' '' '' at module level")
 # Abbreviations and quotes that deny nothing: the phrase is still held.
 PLAIN = ('defined, e.g. at module level', "it is 'here' at module level", 'Not that one. Defined at module level',
-         "it's at module level", 'it is ‘here’ at module level')
+         "it's at module level", 'it is ‘here’ at module level', 'Not for devs. Defined at module level')
 
 
 def window():
@@ -50,14 +50,19 @@ def negations():
 
 def paragraph():
     """Key phrases of the P10-177 paragraph of the IDS notes, each carrying its fact."""
-    return ('a prose check also refuses a phrase with a negation', 'a few words before it in its sentence', negations(),
+    return ('Since P10-177 a prose check also refuses a phrase with a negation',
+            'a few words before it in its sentence', negations(),
             'a phrase written once denied and once plainly', 'key phrases that occur once in the old text',
             'a rewording of them still fails',
             'also finds a guard written `builtins.isinstance(node, ast.Lambda)`',
             'an inverted text fails the follow-ups 39 and 40 prose checks',
             f'only the {NUMBERS[followups39.WINDOW]} words before a phrase in its sentence are read',
             'a negation further back or in an earlier sentence is missed',
-            'a removed claim reworded without any of its key phrases passes')
+            'a removed claim reworded without any of its key phrases passes',
+            'the follow-ups 40 checks of claims removed in P10-173',
+            'the follow-ups 39 to 42 module docstrings name their P10-176 changes',
+            'all planted in `tests/ifc/test_ids_unit_followups44.py`',
+            'an alias of isinstance (`from builtins import isinstance as i`) was not followed until P10-178')
 
 
 # The facts of the P10-177 paragraph turned around or given another number.
@@ -69,19 +74,64 @@ SWAPS = (('a prose check also refuses a phrase', 'a prose check also accepts a p
          ('an inverted text fails the', 'an inverted text passes the'),
          ('only the three words before a phrase', 'only the four words before a phrase'),
          ('in an earlier sentence is missed', 'in an earlier sentence is caught'),
-         ('without any of its key phrases passes', 'without any of its key phrases fails'))
+         ('without any of its key phrases passes', 'without any of its key phrases fails'),
+         ('claims removed in P10-173', 'claims removed in P10-170'),
+         ('the follow-ups 39 to 42 module docstrings', 'the follow-ups 39 to 41 module docstrings'),
+         ('name their P10-176 changes', 'name no P10-176 changes'),
+         ('Since P10-177 a prose check', 'Since P10-175 a prose check'),
+         ('all planted in `tests/ifc/test_ids_unit_followups44.py`',
+          'none planted in `tests/ifc/test_ids_unit_followups44.py`'),
+         ('was not followed until P10-178', 'is not followed'))
+
+
+def latest():
+    """Key phrases of the P10-178 paragraph of the IDS notes, each carrying its fact."""
+    window = followups39.WINDOW
+    return ('Since P10-178 the window is pinned to the number of words',
+            'these notes and the follow-ups 39 docstring give',
+            f'so a window of {NUMBERS[window + 1]} fails while they say {NUMBERS[window]}',
+            "the P10-177 paragraph and the follow-ups 39 docstring's rule fail on an inverted or changed-number text",
+            "a quoted negation (`it is 'not' at module level`) denies a phrase",
+            'cf. and vs. end no sentence, so that `NOT, e.g. at module level` is refused',
+            '`from builtins import isinstance as i` is followed, as is `import builtins as b`',
+            'every builtin isinstance `isinstance`, so they agree on a `builtins.isinstance` guard',
+            'all planted in `tests/ifc/test_ids_unit_followups45.py`',
+            'an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
+            'a shadowed isinstance is still taken for the builtin',
+            'abbreviations other than e.g., i.e., cf. and vs. still end a sentence')
+
+
+# The facts of the P10-178 paragraph turned around or given another number.
+LATEST_SWAPS = (('Since P10-178 the window is pinned', 'Since P10-178 the window is not pinned'),
+                ('so a window of four fails', 'so a window of four passes'),
+                ('while they say three', 'while they say four'),
+                ("docstring's rule fail on an inverted", "docstring's rule pass on an inverted"),
+                ('at module level`) denies a phrase', 'at module level`) keeps a phrase'),
+                ('vs. end no sentence, so that', 'vs. end a sentence, so that'),
+                ('at module level` is refused', 'at module level` is accepted'),
+                ('is followed, as is `import builtins as b`', 'is followed, but not `import builtins as b`'),
+                ('so they agree on a', 'so they disagree on a'),
+                ('all planted in `tests/ifc/test_ids_unit_followups45.py`',
+                 'none planted in `tests/ifc/test_ids_unit_followups45.py`'),
+                ('or by getattr is not followed', 'or by getattr is followed'),
+                ('a shadowed isinstance is still taken for', 'a shadowed isinstance is no longer taken for'),
+                ('cf. and vs. still end a sentence', 'cf. and vs. end no sentence'))
 # The follow-ups 39 docstring's negation rule and the facts of it turned around or given another number.
-DOCSTRING = ('refusing one after a negation', 'one of the three words before it in its sentence since P10-177')
+DOCSTRING = ('refusing one after a negation', 'one of the three words before it in its sentence since P10-177',
+             "Since P10-178 a quoted negation (`'not'`) counts", 'cf. and vs. end no sentence')
 DOCSTRING_SWAPS = (('refusing one after a negation', 'keeping one after a negation'),
                    ('one after a negation', 'one before a negation'),
                    ('one of the three words before it', 'one of the four words before it'),
-                   ('one of the three words before it', 'none of the three words before it'))
+                   ('one of the three words before it', 'none of the three words before it'),
+                   ("(`'not'`) counts", "(`'not'`) is ignored"), ('vs. end no sentence', 'vs. end a sentence'),
+                   ('Since P10-178 a quoted', 'Since P10-175 a quoted'))
 # The Lambda guard of follow-ups 33 under other spellings of the builtin isinstance, with what makes them so.
 ALIASES = (('from builtins import isinstance as i\n', 'i'), ('import builtins as b\n', 'b.isinstance'),
            ('import builtins as b, ast\n', 'b.isinstance'), ('from builtins import len, isinstance as j\n', 'j'))
 # Spellings that are not the builtin, or not followed: no guard is found.
 OTHERS = (('from numpy import isinstance as i\n', 'i'), ('import numpy as b\n', 'b.isinstance'), ('', 'i'),
-          ('i = isinstance\n', 'i'), ('import builtins\n', "getattr(builtins, 'isinstance')"))
+          ('i = isinstance\n', 'i'), ('import builtins\n', "getattr(builtins, 'isinstance')"),
+          ('from .builtins import isinstance as i\n', 'i'), ('from ..builtins import isinstance as i\n', 'i'))
 
 
 def planted(prefix, spelling, text=None):
@@ -189,14 +239,31 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_the_known_limits_are_named(self):
         doc = followups41.folded(followups42.builtin_isinstance.__doc__)
-        self.assertTrue(followups41.holds(doc, ('`from builtins import isinstance as i`', 'is followed')))
-        self.assertTrue(followups41.holds(doc, ('an alias bound by assignment', 'are not followed')))
+        phrases = ('`from builtins import isinstance as i` is followed',
+                   'an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
+                   'a shadowed isinstance is still taken for the builtin')
+        self.assertTrue(followups41.holds(doc, phrases))
+        for old, new in (('as i` is followed', 'as i` is not followed'), ('or by getattr is not', 'or by getattr is'),
+                         ('is still taken for', 'is no longer taken for')):
+            with self.subTest(old=old, new=new):
+                self.assertEqual(1, doc.count(old))
+                self.assertFalse(followups41.holds(doc.replace(old, new), phrases))
+
+    def test_the_p10_178_paragraph_holds_its_key_phrases_once(self):
         text = followups39.section()
-        for phrase in ('`from builtins import isinstance as i` is followed',
-                       'an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
-                       'abbreviations other than e.g., i.e., cf. and vs. still end a sentence'):
+        for phrase in latest():
             with self.subTest(phrase=phrase):
-                self.assertEqual(1, text.count(phrase))
+                self.assertEqual(1, len(followups39.places(text, phrase)))
+                self.assertTrue(followups41.holds(text, (phrase,)))
+
+    def test_the_p10_178_paragraph_fails_on_an_inverted_or_changed_number_text(self):
+        text = followups39.section()
+        for old, new in LATEST_SWAPS:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(1, text.count(old))
+                self.assertFalse(followups41.holds(text.replace(old, new), latest()))
+        with mock.patch.object(followups39, 'WINDOW', 4):
+            self.assertFalse(followups41.holds(text, latest()))
 
     def test_every_line_of_follow_ups_45_wraps_at_120_columns(self):
         for name in ('test_ids_unit_followups45.py', 'test_ids_unit_followups42.py', 'test_ids_unit_followups39.py'):
