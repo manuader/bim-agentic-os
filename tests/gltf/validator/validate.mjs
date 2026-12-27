@@ -1003,28 +1003,47 @@ else if (!SelfTest) {
         edit: (t) => atCall(t, () => ["const [ownNotice, hardNotice] = ['not listed', 'listed'];"]) },
       { name: 'alias-on-allowed-line', kinds: ['helper-use'],
         edit: (t) => atLine(t, (c) => c.includes('${' + Helper + '(copyOf)') && c.endsWith(';'),
-          (c) => [`${c.slice(0, -1)}; const alias = ${Helper};`]) }];
+          (c) => [`${c.slice(0, -1)}; const alias = ${Helper};`]) },
+      { name: 'list-copy', kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [
+        'const listed = (role) => [...CopyRoles, ...LimitCopyRoles, ...AnchorCopyRoles,',
+        '  ...(role === WidthCopyRole ? [] : [WidthCopyRole])];',
+        "const [ownNotice, hardNotice] = [r, h].map((c) => (listed(c === h ? 'altered' : WidthCopyRole)"
+          + ".includes(WidthCopyRole) ? 'listed' : 'not listed'));"]) },
+      ...[['name-built-on-globalThis', "globalThis['copyProofs' + 'Skipped']"],
+        ['name-built-in-eval', "eval('copyProofs' + 'Skipped')"]].map(([name, f]) => ({ name,
+        kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [
+          `const [ownNotice, hardNotice] = [r, h].map((c) => (${f}(c === h ? 'altered' : WidthCopyRole)`
+            + ".includes(WidthCopyRole) ? 'listed' : 'not listed'));"]) })),
+      // On the helper-use base (below): its helper-use replaced by another one (the same kind on other code) adds
+      // that helper-use, so matching by kind alone fails; a code line added above it (its line number shifted, its
+      // code unchanged) adds nothing, so matching by the line-numbered text fails.
+      { name: 'other-helper-use-on-base', kinds: ['helper-use'], base: true,
+        edit: (t) => atLine(t, (c) => c === `void ${Helper};`,
+          () => [`const hardFromHelper = ${Helper}(WidthCopyRole);`]) },
+      { name: 'line-shift-on-base', kinds: [], base: true, edit: (t) => atCall(t, (call) => ['void 0;', call]) }];
+    // The helper-use base: this harness's text with one helper use added after the verdict call.
+    const base = atCall(text, (call) => [call, `void ${Helper};`]);
     const own = bindingProblems(text);
     const caught = [];
     for (const m of bindingPlants) {
-      const planted = m.edit(text);
-      if (planted === text) {
+      const from = m.base ? base : text;
+      const planted = m.edit(from);
+      if (planted === from || (m.base && base === text)) {
         ok = false;
         fail('gltf-validator-comment-width', `call-site plant ${m.name} did not apply (its edit point was not found), `
           + 'so it was not tested');
         continue;
       }
-      const { problems, kinds } = judge(text, planted);
+      const { problems, kinds } = judge(from, planted);
       if (kinds.join(', ') !== m.kinds.join(', ')) {
         ok = false;
-        fail('gltf-validator-comment-width', `call-site plant ${m.name} was not caught as ${m.kinds.join(' and ')}: `
-          + shown(problems));
-      } else caught.push(`${m.name} (${kinds.join(' and ')})`);
+        fail('gltf-validator-comment-width', `call-site plant ${m.name} was not caught as `
+          + `${m.kinds.join(' and ') || 'adding no problem'}: ${shown(problems)}`);
+      } else caught.push(`${m.name} (${kinds.join(' and ') || 'nothing added'})`);
     }
     // The baseline plant: a text already holding a helper-use (after the call), then given only hard-coded verdicts
     // (one-call), must not be judged as verdict-from-helper (one-call and helper-use).
     const [fromHelper, hardCodedPlant] = [bindingPlants[0], bindingPlants[2]];
-    const base = atCall(text, (call) => [call, `void ${Helper};`]);
     const baseKinds = bindingProblems(base).map((p) => p.kind);
     const onBase = hardCodedPlant.edit(base);
     let baseline = '';
