@@ -1,0 +1,179 @@
+"""IDS unit follow-ups 42 (P10-175), on stand-ins.
+
+A walrus in a comprehension's if clause in the annotation of a variable in a function body (`def a(): x: [y for y in
+z if (f := y)]`) binds its target in the function, as Python does, so an outer `f = shape` is not read (planted:
+unevaluated_walruses stopping at ast.comprehension over-reports). The follow-ups 41 stopping replica is compared with
+the real unevaluated_walruses by ast dump once its guard is put back, so a drift no fixture shows still fails. The
+follow-ups 41 prose checks match key phrases, not whole sentences, where they only pin a fact."""
+import ast
+import unittest
+from unittest import mock
+
+import test_ids_partof as partof
+import test_ids_unit_followups4 as followups4
+import test_ids_unit_followups13 as followups13
+import test_ids_unit_followups17 as followups17
+import test_ids_unit_followups33 as followups33
+import test_ids_unit_followups39 as followups39
+import test_ids_unit_followups41 as followups41
+
+HERE = followups17.HERE
+COLUMNS = 120
+READ = 'inspect.getsource(f)'
+WORDS = 3
+# A walrus in a comprehension's if clause in a function-body annotation: a local of the function of no value.
+CLAUSES = (
+    'import inspect\nf = shape\ndef a():\n    x: [y for y in z if (f := y)]\n    return inspect.getsource(f)',
+    'import inspect\nf = shape\ndef a():\n    x: {y for y in z if y if (f := y)} = 1\n    return inspect.getsource(f)',
+    'import inspect\nf = shape\ndef a():\n    x: {y: y for y in z if (f := y)}\n    return inspect.getsource(f)',
+    'import inspect\nf = shape\nasync def a():\n    x: list[(y for y in z if (f := y))]\n'
+    '    return inspect.getsource(f)',
+    'import inspect\nf = shape\nclass C:\n    def a(self):\n        x: [y for w in z for y in w if (f := y)]\n'
+    '        return inspect.getsource(f)',
+)
+# The same walrus in a lambda: left to the lambda, so the outer `f = shape` is still read.
+LAMBDA_CLAUSES = (
+    'import inspect\nf = shape\ndef a():\n    x: (lambda: [y for y in z if (f := y)])\n    return inspect.getsource(f)',
+)
+# The followups41 constants and helper that hold its prose checks.
+PROSE = ('NAMED', 'ALREADY', 'RULES')
+# The docstring rules inverted: a lambda's walrus left to the function, a comprehension's bound in the comprehension.
+INVERTED = (('left to the lambda', 'left to the function'), ('binds in the function', 'binds in the comprehension'))
+
+
+def targets():
+    """Each followups41 prose constant with the folded text it pins."""
+    return {'NAMED': followups41.comment_above('test_ids_unit_followups40.py', 'followups39.DEFINED[2]'),
+            'ALREADY': followups41.folded(followups39.__doc__),
+            'RULES': followups41.folded(followups33.unevaluated_walruses.__doc__)}
+
+
+def tree(name):
+    """The parsed source of file `name` next to this one."""
+    return ast.parse((HERE / name).read_text(encoding='utf-8'))
+
+
+def function(body, name):
+    """The def called `name` directly in `body`."""
+    return next(node for node in body if isinstance(node, ast.FunctionDef) and node.name == name)
+
+
+class Guarded(ast.NodeTransformer):
+    """The follow-ups 41 replica with `kinds` put back to ast.Lambda and `followups33.own_nodes` to own_nodes."""
+
+    def visit_Name(self, node):
+        return ast.Attribute(ast.Name('ast', ast.Load()), 'Lambda', ast.Load()) if node.id == 'kinds' else node
+
+    def visit_Attribute(self, node):
+        if isinstance(node.value, ast.Name) and node.value.id == 'followups33' and node.attr == 'own_nodes':
+            return ast.Name('own_nodes', ast.Load())
+        return self.generic_visit(node)
+
+
+def real(module=None):
+    """The ast dump of the real unevaluated_walruses in `module` (follow-ups 33 by default), without its docstring."""
+    module = module or tree('test_ids_unit_followups33.py')
+    node = function(module.body, 'unevaluated_walruses')
+    node.body = [part for part in node.body if not (isinstance(part, ast.Expr) and isinstance(part.value, ast.Constant)
+                                                    and isinstance(part.value.value, str))]
+    return ast.dump(node)
+
+
+def replica():
+    """The ast dump of the follow-ups 41 stopping replica with its guard put back."""
+    stopping = function(tree('test_ids_unit_followups41.py').body, 'stopping')
+    return ast.dump(Guarded().visit(function(stopping.body, 'unevaluated_walruses')))
+
+
+class StandIns(followups4.TemperatureStandIns, partof.Reporting):
+    """The rules of P10-175: they need no IfcOpenShell nor numpy, so they run everywhere; a failure is also a CI
+    annotation."""
+
+    def test_a_walrus_in_a_comprehension_if_clause_binds_a_local_of_no_value(self):
+        for module in CLAUSES:
+            with self.subTest(module=module):
+                self.assertEqual([], followups41.found(module))
+                for planted in (lambda scope, hidden: [], followups41.stopping((ast.Lambda, ast.comprehension))):
+                    with mock.patch.object(followups33, 'unevaluated_walruses', planted):
+                        self.assertEqual([READ], followups41.found(module))
+
+    def test_a_walrus_in_a_comprehension_if_clause_in_a_lambda_is_left_to_the_lambda(self):
+        for module in LAMBDA_CLAUSES:
+            with self.subTest(module=module):
+                self.assertEqual([READ], followups41.found(module))
+                with mock.patch.object(followups33, 'unevaluated_walruses', followups41.stopping(())):
+                    self.assertEqual([], followups41.found(module))
+
+    def test_the_stopping_replica_with_its_guard_is_the_real_rule_by_ast_dump(self):
+        self.assertEqual(real(), replica())
+
+    def test_a_drift_of_the_real_rule_outside_the_fixtures_is_seen_by_the_dump(self):
+        source, guard = (HERE / 'test_ids_unit_followups33.py').read_text(encoding='utf-8'), 'node, ast.Lambda)'
+        self.assertEqual(1, source.count(guard))
+        drifted = ast.parse(source.replace(guard, 'node, (ast.Lambda, ast.Starred))'))
+        self.assertNotEqual(real(drifted), replica())
+        # The drift is not seen by behaviour on the follow-ups 41 and 42 fixtures, only by the dump.
+        for module in (*followups41.LAMBDAS, *followups41.CAPTURED, *CLAUSES, *LAMBDA_CLAUSES):
+            with self.subTest(module=module):
+                expected = followups41.found(module)
+                with mock.patch.object(followups33, 'unevaluated_walruses',
+                                       followups41.stopping((ast.Lambda, ast.Starred))):
+                    self.assertEqual(expected, followups41.found(module))
+
+    def test_the_follow_ups_41_prose_checks_are_key_phrases(self):
+        for name in PROSE:
+            for phrases in getattr(followups41, name):
+                phrases = (phrases,) if isinstance(phrases, str) else phrases
+                for phrase in phrases:
+                    with self.subTest(name=name, phrase=phrase):
+                        self.assertLessEqual(len(phrase.split()), WORDS)
+
+    def test_key_phrases_survive_a_rewording_of_the_sentence(self):
+        self.assertTrue(followups41.holds('Only `class shape: pass`, defined at module level here.',
+                                          followups41.NAMED))
+        self.assertFalse(followups41.holds('Only `class shape: pass`, in a function.', followups41.NAMED))
+        self.assertTrue(followups41.holds('These defaults were, in fact, already read in that class body, so before '
+                                          'P10-172 too.', followups41.ALREADY))
+
+    def test_the_rules_fail_on_an_inverted_docstring(self):
+        doc = targets()['RULES']
+        for old, new in INVERTED:
+            self.assertEqual(1, doc.count(old))
+            doc = doc.replace(old, new)
+        for phrases in followups41.RULES:
+            with self.subTest(phrases=phrases):
+                self.assertFalse(followups41.holds(doc, phrases))
+
+    def test_each_key_phrase_occurs_once_in_its_text(self):
+        for name, text in targets().items():
+            for phrases in getattr(followups41, name):
+                for phrase in (phrases,) if isinstance(phrases, str) else phrases:
+                    with self.subTest(name=name, phrase=phrase):
+                        self.assertEqual(1, text.count(phrase))
+
+    def test_the_unevaluated_walruses_docstring_names_the_if_clause(self):
+        doc = followups41.folded(followups33.unevaluated_walruses.__doc__)
+        for words in ('if clause', 'P10-175'):
+            with self.subTest(words=words):
+                self.assertIn(words, doc)
+
+    def test_every_line_of_follow_ups_42_wraps_at_120_columns(self):
+        for name in ('test_ids_unit_followups42.py', 'test_ids_unit_followups41.py', 'test_ids_unit_followups33.py'):
+            lines = (HERE / name).read_text(encoding='utf-8').splitlines()
+            with self.subTest(file=name):
+                self.assertEqual([], [index + 1 for index, line in enumerate(lines) if len(line) > COLUMNS])
+
+    def test_the_real_tests_still_have_one_reader(self):
+        here = (HERE / 'test_ids_unit_followups42.py').read_text(encoding='utf-8')
+        self.assertFalse(followups13.reads_si_factor_source(here))
+        self.assertEqual(['test_ids_unit_followups13.py'], followups13.si_factor_source_readers(HERE))
+
+    def test_the_ids_section_of_the_ifc_notes_names_the_new_checks(self):
+        text = followups39.section()
+        for words in ('P10-175', 'if clause', 'ast dump', 'tests/ifc/test_ids_unit_followups42.py'):
+            with self.subTest(words=words):
+                self.assertIn(words, text)
+
+
+if __name__ == '__main__':
+    unittest.main()
