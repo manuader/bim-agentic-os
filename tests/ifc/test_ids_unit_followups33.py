@@ -136,6 +136,21 @@ def own_nodes(scope, hidden=frozenset()):
         stack.extend(outer_parts(node) if isinstance(node, SCOPES) else ast.iter_child_nodes(node))
 
 
+def unevaluated_walruses(scope, hidden):
+    """The names bound by a walrus in the annotation of a variable in a function body of `scope` (`def a(): x: (f :=
+    shape) = 1`): the walrus never runs, yet Python still makes its target a local name of the function, of no value
+    (P10-173); a walrus in a lambda there is left to the lambda."""
+    names, stack = [], [node.annotation for node in own_nodes(scope, hidden)
+                        if isinstance(node, ast.AnnAssign) and id(node.annotation) in hidden]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, ast.NamedExpr):
+            names.append(node.target.id)
+        if not isinstance(node, ast.Lambda):
+            stack.extend(ast.iter_child_nodes(node))
+    return names
+
+
 def bindings(scope, hidden=frozenset()):
     """What each name of `scope` is bound to: expressions read in that scope, or strings already resolved."""
     bound = {}
@@ -188,6 +203,8 @@ def bindings(scope, hidden=frozenset()):
             bound.setdefault(node.name, []).append(UNKNOWN)
         elif isinstance(node, ast.MatchMapping) and node.rest:
             bound.setdefault(node.rest, []).append(UNKNOWN)
+    for name in unevaluated_walruses(scope, hidden):
+        bound.setdefault(name, []).append(UNKNOWN)
     for node in own_nodes(scope, hidden):
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store) and node.id not in bound:
             bound[node.id] = [UNKNOWN]
@@ -224,18 +241,19 @@ def source_reads(tree):
     function or lambda, positional-only, positional or keyword-only) holds any value passed in and its default read in
     the scope around the function, a name imported or defined by def or class still passes for what it is called, and
     argument, return and variable annotations, with any call or walrus
-    in them, are skipped under `from __future__ import annotations`, which leaves them unevaluated. Since P10-172 a
-    function in a class body has its defaults and decorators read in that class body, so `class C: f = shape; def
-    a(self, g=f): inspect.getsource(g)` is found, while its own body skips the class body (both planted), Python
-    never evaluates the annotation of a variable in a function body, so it is skipped without the future import too
-    (planted), and a def or class bearing a target's name still passes for the target (planted). Python 3.14 (PEP 649)
-    defers every annotation, as the future import does, and the check models Python 3.11 to 3.13 (CI runs Python
-    3.12), so annotations count as evaluated there. Known limits: a
-    comprehension is taken as part of the scope around it, global and nonlocal statements are not followed, a scope's
-    bindings count wherever they stand in it (any of them may be the one read), a name bound by starred unpacking or
-    over anything but a tuple, list or set written out is bound to no target, and the scopes of type parameters
-    (Python 3.12) are not modelled, nor is a walrus in a function-body annotation, which Python makes a local name of
-    no value."""
+    in them, are skipped under `from __future__ import annotations`, which leaves them unevaluated. The defaults and
+    decorators of a function in a class body were already read in that class body before P10-172, so `class C: f =
+    shape; def a(self, g=f): inspect.getsource(g)` is found, while its own body skips the class body; P10-172 planted
+    both. Since P10-172 Python never evaluates the annotation of a variable in a function body, so it is skipped
+    without the future import too (planted), and a def or class bearing a target's name still passes for the target
+    (planted). Since P10-173 a walrus in the annotation of a variable in a function body, which never runs, binds its
+    target as a local name of that function of no value, as Python does, so an outer target of that name is not read
+    (planted). Python 3.14 (PEP 649) defers every annotation, as the future import does, and the check models Python
+    3.11 to 3.13 (CI runs Python 3.12), so annotations count as evaluated there. Known limits: a comprehension is taken
+    as part of the scope around it, global and nonlocal statements are not followed, a scope's bindings count wherever
+    they stand in it (any of them may be the one read), a name bound by starred unpacking or over anything but a
+    tuple, list or set written out is bound to no target, and the scopes of type parameters (Python 3.12) are not
+    modelled."""
     parents, scopes, hidden = {}, [tree], annotations(tree)
     for scope in scopes:
         for node in own_nodes(scope, hidden):

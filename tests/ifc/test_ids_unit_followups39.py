@@ -164,7 +164,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 with self.subTest(function=function.__name__, words=words):
                     self.assertIn(words, doc)
 
-    def test_every_line_of_follow_ups_39_wraps_at_120_columns(self):
+    def test_every_line_of_follow_ups_39_and_33_wraps_at_120_columns(self):
         for name in ('test_ids_unit_followups39.py', 'test_ids_unit_followups33.py'):
             lines = (HERE / name).read_text(encoding='utf-8').splitlines()
             with self.subTest(file=name):
