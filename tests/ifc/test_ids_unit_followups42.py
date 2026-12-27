@@ -37,6 +37,15 @@ LAMBDA_CLAUSES = (
 )
 # The followups41 constants and helper that hold its prose checks.
 PROSE = ('NAMED', 'ALREADY', 'RULES')
+# The docstring rules inverted: a lambda's walrus left to the function, a comprehension's bound in the comprehension.
+INVERTED = (('left to the lambda', 'left to the function'), ('binds in the function', 'binds in the comprehension'))
+
+
+def targets():
+    """Each followups41 prose constant with the folded text it pins."""
+    return {'NAMED': followups41.comment_above('test_ids_unit_followups40.py', 'followups39.DEFINED[2]'),
+            'ALREADY': followups41.folded(followups39.__doc__),
+            'RULES': followups41.folded(followups33.unevaluated_walruses.__doc__)}
 
 
 def tree(name):
@@ -125,6 +134,22 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertFalse(followups41.holds('Only `class shape: pass`, in a function.', followups41.NAMED))
         self.assertTrue(followups41.holds('These defaults were, in fact, already read in the class body, so before '
                                           'P10-172 too.', followups41.ALREADY))
+
+    def test_the_rules_fail_on_an_inverted_docstring(self):
+        doc = targets()['RULES']
+        for old, new in INVERTED:
+            self.assertEqual(1, doc.count(old))
+            doc = doc.replace(old, new)
+        for phrases in followups41.RULES:
+            with self.subTest(phrases=phrases):
+                self.assertFalse(followups41.holds(doc, phrases))
+
+    def test_each_key_phrase_occurs_once_in_its_text(self):
+        for name, text in targets().items():
+            for phrases in getattr(followups41, name):
+                for phrase in (phrases,) if isinstance(phrases, str) else phrases:
+                    with self.subTest(name=name, phrase=phrase):
+                        self.assertEqual(1, text.count(phrase))
 
     def test_the_unevaluated_walruses_docstring_names_the_if_clause(self):
         doc = followups41.folded(followups33.unevaluated_walruses.__doc__)
