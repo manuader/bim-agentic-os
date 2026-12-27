@@ -300,22 +300,25 @@ else if (!SelfTest) {
   //   missing-anchor  the hard-coded-notice copy itself (its anchor gone) with the SelfTestLine also changed: it
   //               resolves only the comment-width edit points and must report the missing SelfTestLine together with
   //               the missing anchor, each with its did-not-apply message.
+  //   anchor-only-missing  the hard-coded-notice copy itself (its anchor gone, the SelfTestLine intact): it resolves
+  //               only the comment-width edit points and must fail with the missing anchor's did-not-apply message
+  //               alone.
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
   // long-source-line, typeerror-source-line, field-markers, quote-percent, no-caret, trailing-text, string-bracket and
   // string-bracket-escaped copies run only the unguarded proof (they need it); the annotate-reformatted copy runs only
   // the strict-limit and lenient-limit proofs; the comment-width copy runs only the comment-width check; the
-  // duplicate-anchor and missing-anchor copies only resolve the comment-width edit points; the unguarded copy, the
-  // strict-limit and lenient-limit copies and a copy marked with its own path (any other role) run no copy proof. A
-  // run marked as a copy says in its notice which copy proofs it skipped. The plain run also starts itself marked as
-  // a copy of this very file (no copy proof applies to it) and requires that notice.
+  // duplicate-anchor, missing-anchor and anchor-only-missing copies only resolve the comment-width edit points; the
+  // unguarded copy, the strict-limit and lenient-limit copies and a copy marked with its own path (any other role) run
+  // no copy proof. A run marked as a copy says in its notice which copy proofs it skipped. The plain run also starts
+  // itself marked as a copy of this very file (no copy proof applies to it) and requires that notice.
   const CopyRoles = ['altered', 'multi-line', 'open-template', 'open-quote', 'open-brace', 'block-comment',
     'nested-template', 'regex-quote', 'regex-bracket', 'regex-quote-multi', 'regex-slashes', 'regex-slashes-cut',
     'unguarded-throws', 'stdout-syntax-error', 'long-source-line', 'typeerror-source-line', 'field-markers',
     'quote-percent', 'no-caret', 'trailing-text', 'string-bracket', 'string-bracket-escaped'];
   const LimitCopyRoles = ['annotate-reformatted'];
   const WidthCopyRole = 'comment-width';
-  const AnchorCopyRoles = ['duplicate-anchor', 'missing-anchor'];
+  const AnchorCopyRoles = ['duplicate-anchor', 'missing-anchor', 'anchor-only-missing'];
   const runsUnguarded = !copyOf || CopyRoles.includes(copyOf);
   const runsLimitCopies = !copyOf || LimitCopyRoles.includes(copyOf);
   // The proofs a copy with this role lists in its notice as not run: every copy role (its own too) and every proof
@@ -759,11 +762,13 @@ else if (!SelfTest) {
   // unique anchor in the harness and the plants' edit point is the SelfTestLine: both are resolved in the plain run
   // and in the duplicate-anchor and missing-anchor copies, and each problem is reported with its own did-not-apply
   // message, a missing SelfTestLine together with the anchor problem. The duplicate-anchor copy (anchor written twice)
-  // must fail with the anchor message alone, the missing-anchor copy (no anchor, SelfTestLine changed) with both. A
-  // failure prints the expected text of the copies that failed, and only theirs.
+  // must fail with the anchor message alone, the missing-anchor copy (no anchor, SelfTestLine changed) with both and
+  // the anchor-only-missing copy (no anchor, SelfTestLine intact) with the missing anchor's message alone. A failure
+  // prints the expected text of the copies that failed, and only theirs.
   const CommentWidth = 122;
   // The repository's comment limit, written apart from CommentWidth: the plants and the expected messages follow
-  // CommentWidth, so without this pin a changed CommentWidth would move the check and its test together.
+  // CommentWidth, so without this pin a changed CommentWidth would move the check and its test together. Known gap:
+  // the pin is beaten by editing both literals (CommentWidth and RepositoryCommentWidth changed together pass).
   const RepositoryCommentWidth = 122;
   const CopyNoticeLead = 'copy proofs skipped: ';
   // Every `copy proofs skipped:` line a copy printed on stdout, and the proofs the line lists as not run when there
@@ -836,10 +841,14 @@ else if (!SelfTest) {
     // anchor) with the SelfTestLine's quotes changed (same meaning): each resolves only the edit points.
     const dup = runCopy(AnchorCopyRoles[0], plant([`// ${HardCodedFrom}`]));
     const gone = runCopy(AnchorCopyRoles[1], hardCoded.replace(SelfTestLine, (m) => m.replace("?? '';", '?? "";')));
+    // The hard-coded-notice copy (no anchor) run with an anchor role, its SelfTestLine intact: the anchor alone.
+    const only = runCopy(AnchorCopyRoles[2], hardCoded);
     const expectedDup = [anchorMissing(2)].map((l) => widthTitle + l);
     const expectedGone = [selfTestMissing, anchorMissing(0)].map((l) => widthTitle + l);
+    const expectedOnly = [anchorMissing(0)].map((l) => widthTitle + l);
     const exactly = (c, want) => widthErrors(c).join('\n') === want.join('\n');
-    const [dupNamed, goneNamed] = [exactly(dup, expectedDup), exactly(gone, expectedGone)];
+    const [dupNamed, goneNamed, onlyNamed] = [exactly(dup, expectedDup), exactly(gone, expectedGone),
+      exactly(only, expectedOnly)];
     const errorsOf = (c, good) => (good ? `its did-not-apply message${c === gone ? 's' : ''} alone`
       : `width failures: ${widthErrors(c).join(' | ') || 'none'}`);
     const line = `scratch copy with trailing comments of ${CommentWidth} and ${CommentWidth + 1} columns and `
@@ -852,7 +861,8 @@ else if (!SelfTest) {
       + (singleNamed ? 'the one line reported in the singular' : `width failures: ${sErrors.join(' | ') || 'none'}`)
       + `; its hard-coded-notice copy: ${shownCopy(h)}, ${WidthCopyRole} in its printed notice: ${hardNotice}`
       + `; its duplicate-anchor copy: ${shownCopy(dup)}, ${errorsOf(dup, dupNamed)}`
-      + `; its missing-anchor copy: ${shownCopy(gone)}, ${errorsOf(gone, goneNamed)}`;
+      + `; its missing-anchor copy: ${shownCopy(gone)}, ${errorsOf(gone, goneNamed)}`
+      + `; its anchor-only-missing copy: ${shownCopy(only)}, ${errorsOf(only, onlyNamed)}`;
     lines.push(line);
     // Only the copies that failed are named, each with its own expected text, last line and stderr.
     const failed = [];
@@ -874,6 +884,10 @@ else if (!SelfTest) {
     }
     if (!viaSelfExit(gone) || !goneNamed) {
       report(gone, 'missing-anchor copy', `exit 1 through the self-exit line with ${JSON.stringify(expectedGone)}`);
+    }
+    if (!viaSelfExit(only) || !onlyNamed) {
+      report(only, 'anchor-only-missing copy', 'exit 1 through the self-exit line with '
+        + JSON.stringify(expectedOnly));
     }
     if (failed.length) {
       ok = false;
@@ -920,15 +934,20 @@ else if (!SelfTest) {
     }
     return -1;
   };
-  // The call-site binding (P8-63): both comment-width verdicts come from the one call `[r, h].map(widthNoticeVerdict)`
-  // (its whole line found once), and copyProofsSkipped is used in code only where it is defined, where the copy notice
-  // is built and in the hard-coded-notice anchor, so a verdict computed from it at the call site fails. Planted on this
-  // harness's text: a call computing a verdict from the helper, a helper read added after the call and a call with
-  // hard-coded verdicts must each be caught with their own problems (an edit that no longer matches fails as
-  // did-not-apply). Known gap: a bypass through a copy of the helper's list under another name is not seen.
+  // The call-site binding (P8-63, P8-65): both comment-width verdicts come from the one call
+  // `[r, h].map(widthNoticeVerdict)` (its whole line found once), and copyProofsSkipped is used in code only where it
+  // is defined, where the copy notice is built and in the hard-coded-notice anchor, each of those lines holding it once
+  // (counted per use: a second use on an allowed line is a helper-use), so a verdict computed from it at the call site
+  // fails. Planted on this harness's text: a call computing a verdict from the helper, a helper read added after the
+  // call, a call with hard-coded verdicts and an alias of the helper added on the copy notice line must each be caught
+  // with their own problems (an edit that no longer matches fails as did-not-apply). A plant is judged by the problems
+  // it adds over the harness's own (compared by kind and code, not line number), so a helper-use already in the text
+  // cannot stand in for one the plant should add: a plant adding only one-call to a text that already holds a
+  // helper-use is not read as verdict-from-helper (planted). Known gap: a bypass through a copy of the helper's list
+  // under another name, or through a name built at run time, is not seen.
   if (!copyOf) {
     const Helper = 'copyProofs' + 'Skipped';
-    const HelperAt = new RegExp(`\\b${Helper}\\b`);
+    const HelperAt = new RegExp(`\\b${Helper}\\b`, 'g');
     const VerdictCall = 'const [ownNotice, hardNotice] = [r, h].map(widthNoticeVerdict);';
     const HelperSites = [['definition', (c) => c.startsWith(`const ${Helper} = `)],
       ['copy notice', (c) => c.includes('${' + Helper + '(copyOf)')],
@@ -939,9 +958,14 @@ else if (!SelfTest) {
       const problems = [];
       const calls = code.filter(({ c }) => c === VerdictCall).length;
       if (calls !== 1) problems.push({ kind: 'one-call', text: `\`${VerdictCall}\` found ${calls} times` });
-      const uses = code.filter(({ c }) => HelperAt.test(c));
-      for (const { n, c } of uses.filter(({ c }) => !HelperSites.some(([, is]) => is(c)))) {
-        problems.push({ kind: 'helper-use', text: `${Helper} used at line ${n} outside its three sites: \`${c}\`` });
+      // Counted per use: an allowed site's line accounts for one use, every other use on any line is a helper-use.
+      const uses = code.map((u) => ({ ...u, k: (u.c.match(HelperAt) ?? []).length })).filter(({ k }) => k > 0);
+      for (const { n, c, k } of uses) {
+        const extra = k - (HelperSites.some(([, is]) => is(c)) ? 1 : 0);
+        for (let e = 0; e < extra; e++) {
+          problems.push({ kind: 'helper-use', text: `${Helper} used at line ${n} outside its three sites`
+            + `${k > 1 ? ` (${extra} of its ${k} uses)` : ''}: \`${c}\``, key: `${c} #${e}` });
+        }
       }
       for (const [what, is] of HelperSites) {
         const k = uses.filter(({ c }) => is(c)).length;
@@ -949,13 +973,26 @@ else if (!SelfTest) {
       }
       return problems;
     };
-    // Replaces the verdict call's line (kept indented) with the given lines; the text is unchanged when it is absent.
-    const atCall = (t, to) => {
+    // The problems a planted text adds over a base text's own, and their kinds in order of first appearance.
+    const judge = (base, planted) => {
+      const left = bindingProblems(base).map((p) => `${p.kind}: ${p.key ?? p.text}`);
+      const problems = bindingProblems(planted).filter((p) => {
+        const k = left.indexOf(`${p.kind}: ${p.key ?? p.text}`);
+        if (k >= 0) left.splice(k, 1);
+        return k < 0;
+      });
+      return { problems, kinds: [...new Set(problems.map((p) => p.kind))] };
+    };
+    const shown = (problems) => problems.map((p) => `${p.kind}: ${p.text}`).join(' | ') || 'no problem found';
+    // Replaces the first line whose code (trimmed) passes the test with the given lines, kept indented; the text is
+    // unchanged when there is none.
+    const atLine = (t, is, to) => {
       const ls = t.split('\n');
-      const k = ls.findIndex((l) => l.trim() === VerdictCall);
-      if (k >= 0) ls.splice(k, 1, ...to(VerdictCall).map((l) => ls[k].slice(0, ls[k].indexOf(VerdictCall)) + l));
+      const k = ls.findIndex((l) => is(l.trim()));
+      if (k >= 0) ls.splice(k, 1, ...to(ls[k].trim()).map((l) => ls[k].slice(0, ls[k].indexOf(ls[k].trim())) + l));
       return ls.join('\n');
     };
+    const atCall = (t, to) => atLine(t, (c) => c === VerdictCall, to);
     const bindingPlants = [
       { name: 'verdict-from-helper', kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [
         `const [ownNotice, hardNotice] = [r, h].map((c) => (${Helper}(c === h ? 'altered' : WidthCopyRole)`
@@ -963,32 +1000,57 @@ else if (!SelfTest) {
       { name: 'helper-read-after-call', kinds: ['helper-use'],
         edit: (t) => atCall(t, (call) => [call, `const hardFromHelper = ${Helper}(WidthCopyRole);`]) },
       { name: 'verdicts-hard-coded', kinds: ['one-call'],
-        edit: (t) => atCall(t, () => ["const [ownNotice, hardNotice] = ['not listed', 'listed'];"]) }];
+        edit: (t) => atCall(t, () => ["const [ownNotice, hardNotice] = ['not listed', 'listed'];"]) },
+      { name: 'alias-on-allowed-line', kinds: ['helper-use'],
+        edit: (t) => atLine(t, (c) => c.includes('${' + Helper + '(copyOf)') && c.endsWith(';'),
+          (c) => [`${c.slice(0, -1)}; const alias = ${Helper};`]) }];
     const own = bindingProblems(text);
     const caught = [];
     for (const m of bindingPlants) {
       const planted = m.edit(text);
       if (planted === text) {
         ok = false;
-        fail('gltf-validator-comment-width', `call-site plant ${m.name} did not apply (\`${VerdictCall}\` not found), `
+        fail('gltf-validator-comment-width', `call-site plant ${m.name} did not apply (its edit point was not found), `
           + 'so it was not tested');
         continue;
       }
-      const problems = bindingProblems(planted);
-      const kinds = [...new Set(problems.map((p) => p.kind))];
+      const { problems, kinds } = judge(text, planted);
       if (kinds.join(', ') !== m.kinds.join(', ')) {
         ok = false;
         fail('gltf-validator-comment-width', `call-site plant ${m.name} was not caught as ${m.kinds.join(' and ')}: `
-          + `${problems.map((p) => `${p.kind}: ${p.text}`).join(' | ') || 'no problem found'}`);
+          + shown(problems));
       } else caught.push(`${m.name} (${kinds.join(' and ')})`);
+    }
+    // The baseline plant: a text already holding a helper-use (after the call), then given only hard-coded verdicts
+    // (one-call), must not be judged as verdict-from-helper (one-call and helper-use).
+    const [fromHelper, hardCodedPlant] = [bindingPlants[0], bindingPlants[2]];
+    const base = atCall(text, (call) => [call, `void ${Helper};`]);
+    const baseKinds = bindingProblems(base).map((p) => p.kind);
+    const onBase = hardCodedPlant.edit(base);
+    let baseline = '';
+    if (base === text || onBase === base || baseKinds.join(', ') !== 'helper-use') {
+      ok = false;
+      fail('gltf-validator-comment-width', 'the baseline call-site plant did not apply (its base must hold one '
+        + `helper-use and take the ${hardCodedPlant.name} edit), so it was not tested: base `
+        + shown(bindingProblems(base)));
+    } else {
+      const { problems, kinds } = judge(base, onBase);
+      if (kinds.join(', ') === fromHelper.kinds.join(', ')) {
+        ok = false;
+        fail('gltf-validator-comment-width', `a pre-existing helper-use makes a plant adding only one-call count as `
+          + `${fromHelper.name}: the plant is judged by every problem of its text, not the ones it adds: `
+          + shown(problems));
+      } else {
+        baseline = `a ${hardCodedPlant.name} plant on a text already holding a helper-use adds ${kinds.join(' and ')
+          || 'nothing'}, not read as ${fromHelper.name}`;
+      }
     }
     if (own.length) {
       ok = false;
-      fail('gltf-validator-comment-width', `the comment-width verdicts are not bound to the one call: `
-        + own.map((p) => `${p.kind}: ${p.text}`).join(' | '));
-    } else if (caught.length === bindingPlants.length) {
-      const bound = `call-site binding: both verdicts through \`${VerdictCall}\`, ${Helper} only at its three sites; `
-        + `plants caught: ${caught.join(', ')}`;
+      fail('gltf-validator-comment-width', `the comment-width verdicts are not bound to the one call: ${shown(own)}`);
+    } else if (caught.length === bindingPlants.length && baseline) {
+      const bound = `call-site binding: both verdicts through \`${VerdictCall}\`, ${Helper} only at its three sites `
+        + `(once each); plants caught: ${caught.join(', ')}; ${baseline}`;
       lines.push(bound);
       pass('comment width: ' + bound);
     }
