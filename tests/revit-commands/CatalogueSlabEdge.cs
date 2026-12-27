@@ -1914,8 +1914,10 @@ static class CatalogueSlabEdgeChecks
     // a name wherever it stands: a return type (@var Twice(...), @new Twice(...)), and before a type a name, never a
     // statement word or a modifier (@new int? Twice(...) reads as Foo int? Twice(...) does; @public(a, b) x.Twice(...)
     // is a call, as Use(a, b) x.Twice(...) is). P9-69: nor a name after a pattern's type, its designation (x is Foo
-    // f ? (f? read as a type before), x is @var f ?, x is int f ? f.Twice(...) are calls). Like Method(), these rules
-    // assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule that rejects a call.
+    // f ? (f? read as a type before), x is @var f ?, x is int f ? f.Twice(...) are calls). P9-71: so after a nullable
+    // array type, a property pattern or a list pattern (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?). Like
+    // Method(), these rules assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule
+    // that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
     // as a base list: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
@@ -2046,12 +2048,14 @@ static class CatalogueSlabEdgeChecks
     // P9-67: the walk stops at the escaped word (the word before it is not checked as a modifier or a statement
     // word). P9-69: a name after is, and, or, not or case, escaped or not, dotted or with type arguments, is a
     // pattern's type (PatternType): the name after it is the pattern's designation, so no type follows it (x is Foo
-    // f ? and x is @var f ? f.Twice(...) are calls, f? no nullable type).
+    // f ? and x is @var f ? f.Twice(...) are calls, f? no nullable type). P9-71: nor after a property pattern's }
+    // (PatternOpen), as in x is Foo { } f ? and x is { } f ?: no declaration follows that }.
     static bool TypeStandsAfter(string code, int at)
     {
         while (true)
         {
             if (at >= 0 && code[at] == ']' && PatternType(code, at)) return false;
+            if (at >= 0 && code[at] == '}' && PatternOpen(code, at) >= 0) return false;
             if (Boundary(code, at)) return true;
             if (!Word(code[at])) return false;
             if (PatternType(code, at)) return false;
@@ -2066,14 +2070,26 @@ static class CatalogueSlabEdgeChecks
 
     // P9-69: the type ending at at is a declaration pattern's type: what stands before its dotted name (TypeNameStart,
     // type arguments, :: and an escaped part's @ walked, rank specifiers stepped over first) is is, and, or, not or
-    // case (x is Outer<int>.Foo f, x is Foo[] f, whose ] Boundary would take for an attribute's).
+    // case (x is Outer<int>.Foo f, x is Foo[] f, whose ] Boundary would take for an attribute's). P9-71: a nullable
+    // ? before a rank specifier is stepped over too (x is int?[] f), and a [...] whose [ follows is, and, or, not or
+    // case is a list pattern (x is [] f, x is [1, 2] f), nested brackets paired. Only TypeStandsAfter asks this: on
+    // the declaration path a ] before the signature (int[] Twice(...)) goes to RankOrAttribute (TypeEnds), never here.
     static bool PatternType(string code, int at)
     {
         while (at >= 0 && code[at] == ']')
         {
-            var open = code.LastIndexOf('[', at);
-            if (open < 0 || code[(open + 1)..at].Any(c => c != ',' && !char.IsWhiteSpace(c))) return false;
-            at = Back(code, open - 1);
+            var open = at;
+            for (var depth = 0; open >= 0; open--)
+            {
+                if (code[open] == ';') return false;
+                if (code[open] == ']') depth++;
+                else if (code[open] == '[' && --depth == 0) break;
+            }
+            if (open < 0) return false;
+            var prior = Back(code, open - 1);
+            if (prior >= 0 && Word(code[prior]) && PatternLead(code, prior)) return true;
+            if (code[(open + 1)..at].Any(c => c != ',' && !char.IsWhiteSpace(c))) return false;
+            at = prior >= 0 && code[prior] == '?' ? Back(code, prior - 1) : prior;
         }
         var lead = TypeNameStart(code, at);
         return lead >= 0 && Word(code[lead]) && PatternLead(code, lead);
