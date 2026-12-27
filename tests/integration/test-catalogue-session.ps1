@@ -1304,6 +1304,9 @@ function Get-TestBaseError($Err) {
 # P9-68: the two Windows values are backed only by these literals: every plant that throws a real error into this
 # check runs off Windows (core-windows skips those blocks) and the contract test below feeds made-up exceptions, so
 # no Windows run has thrown either value here yet.
+# P9-72: superseded on core-windows by the two probes below, which throw real errors on every runner and print the
+# HResult seen: the P9-70 CreateNew open (ERROR_FILE_EXISTS) and the P9-72 File.Move onto a taken path (expected
+# ERROR_ALREADY_EXISTS).
 function Test-TestExistsError($Err) {
     $e = Get-TestBaseError $Err
     if ($null -eq $e -or $e.GetType() -ne [IO.IOException]) { return $false }
@@ -1352,22 +1355,51 @@ try {
     }
     $p970Text = [IO.File]::ReadAllText($p970File)
 } finally { if ([IO.File]::Exists($p970File)) { [IO.File]::Delete($p970File) } }
-if ($p970Status -ceq 'threw' -and $p970Exists -and $p970Text -ceq 'p970 existing file') {
-    $p970Os = if ($IsWindows) { 'Windows' } elseif ($IsMacOS) { 'macOS' } else { 'Linux' }
-    Write-Host "PASS P9-70 exists-error probe on ${p970Os}: Test-TestExistsError True on $p970Kind"
-}
-Assert ($p970Status -clike 'threw*' -and $p970Exists -and $p970Text -ceq 'p970 existing file') ("P9-70: opening" +
+# P9-72: one condition, $p970Ok, gates both the PASS line and the Assert (status compared with -ceq).
+$p970Ok = $p970Status -ceq 'threw' -and $p970Exists -and $p970Text -ceq 'p970 existing file'
+$p970Os = if ($IsWindows) { 'Windows' } elseif ($IsMacOS) { 'macOS' } else { 'Linux' }
+if ($p970Ok) { Write-Host "PASS P9-70 exists-error probe on ${p970Os}: Test-TestExistsError True on $p970Kind" }
+Assert $p970Ok ("P9-70: opening" +
     " an existing temp file with FileMode.CreateNew throws an error Test-TestExistsError matches, and the file keeps" +
     " its text: status '$p970Status', exists error $p970Exists ($p970Kind), text '$p970Text'")
 # P9-72: the P9-70 PASS line and its Assert share one condition, $p970Ok (status compared with -ceq in both).
 Assert ($p970Ok -is [bool] -and $p970Ok) "P9-72: the P9-70 probe's PASS line and Assert share one condition `$p970Ok: '$p970Ok'"
-# P9-72 probe: a real move onto a taken path (File.Move without overwrite) on this runner, core-windows included.
+# P9-72 probe: a real move onto a taken path on this runner (core-windows included): File.Move without overwrite
+# moves one temp file onto another. Test-TestExistsError must return True on the real exception (Windows:
+# ERROR_ALREADY_EXISTS -2147024713 expected; Linux and macOS: EEXIST 17); both files keep their text. The PASS line
+# and a ::notice print the HResult seen; one condition, $p972Ok, gates the PASS line and the Assert.
 $p972Status = 'not run'
 $p972Exists = $false
 $p972Kind = 'none'
-$p972Ok = $p972Status -ceq 'threw' -and $p972Exists
-Assert $p972Ok ("P9-72: File.Move onto an existing file throws an error Test-TestExistsError matches: status" +
-    " '$p972Status', exists error $p972Exists ($p972Kind)")
+$p972SourceText = ''
+$p972TargetText = ''
+$p972Source = [IO.Path]::GetTempFileName()
+$p972Target = [IO.Path]::GetTempFileName()
+try {
+    [IO.File]::WriteAllText($p972Source, 'p972 source file')
+    [IO.File]::WriteAllText($p972Target, 'p972 existing target')
+    try {
+        [IO.File]::Move($p972Source, $p972Target)
+        $p972Status = 'returned'
+    } catch {
+        $p972Status = 'threw'
+        $p972Exists = Test-TestExistsError $_
+        $p972Kind = Get-TestErrorKind $_
+    }
+    if ([IO.File]::Exists($p972Source)) { $p972SourceText = [IO.File]::ReadAllText($p972Source) }
+    $p972TargetText = [IO.File]::ReadAllText($p972Target)
+} finally {
+    foreach ($p972File in @($p972Source, $p972Target)) { if ([IO.File]::Exists($p972File)) { [IO.File]::Delete($p972File) } }
+}
+$p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq 'p972 source file' -and
+    $p972TargetText -ceq 'p972 existing target'
+if ($p972Ok) { Write-Host "PASS P9-72 move-onto-existing probe on ${p970Os}: Test-TestExistsError True on $p972Kind" }
+if ($env:GITHUB_ACTIONS) {
+    Write-Host "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
+}
+Assert $p972Ok ("P9-72: File.Move onto an existing file throws an error Test-TestExistsError matches, and both" +
+    " files keep their text: status '$p972Status', exists error $p972Exists ($p972Kind), source text" +
+    " '$p972SourceText', target text '$p972TargetText'")
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
 # file'). Kept, with a status starting 'kept:', are a socket a listener still accepts on (another process, such as one
@@ -1845,7 +1877,8 @@ if (!$IsWindows) {
         " '$p964PathText'; race: $p964RaceShown (exists error: $p964RaceExists, $p964RaceKind), entry text" +
         " '$p964RaceText'"
     $p964Title = 'P9-66 bim964s target write (P9-68 format by type and HResult)'
-    Write-Host "::notice title=$p964Title::$p964Notice"
+    $p964NoticeLine = "::notice title=$p964Title::$p964Notice"
+    Write-Host $p964NoticeLine
     # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
     # P9-70: nor the temp directory or the side path's name; the title names the P9-68 format.
     $p964Temp = [IO.Path]::GetTempPath()
