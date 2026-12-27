@@ -34,8 +34,10 @@ $root = Split-Path (Split-Path $PSScriptRoot)
 . "$PSScriptRoot/fake-doc-update.ps1"
 $failures = [Collections.Generic.List[string]]::new()
 function Assert([bool]$Condition, [string]$Message) { if (!$Condition) { $failures.Add($Message) } }
-# P9-74: this script's ::notice lines go through Add-TestNotice; $testAnnotated records each line actually written as
-# a CI annotation (GitHub keeps 10 notices per step, the first ones), so the P9-38 '221 steps' notice can be checked.
+# P9-74: this script's ::notice lines go through Add-TestNotice, which only buffers them; $testAnnotated records each
+# line actually written as a CI annotation. GitHub keeps 10 notices per step (the first ones): the in-process run
+# prints its notices as plain log lines (the real-CLI run repeats the same checks), and the real-CLI run annotates its
+# notices once, at its end, with the P9-38 '221 steps' notice first (Write-TestNoticesOrdered), so it is never dropped.
 $testNotices = [Collections.Generic.List[string]]::new()
 $testAnnotated = [Collections.Generic.List[string]]::new()
 function Write-TestNotices([string[]]$Lines) {
@@ -43,7 +45,11 @@ function Write-TestNotices([string[]]$Lines) {
         if ($env:GITHUB_ACTIONS) { Write-Host $line; $testAnnotated.Add($line) } else { Write-Host "notice: $line" }
     }
 }
-function Add-TestNotice([string]$Line) { $testNotices.Add($Line); Write-TestNotices @($Line) }
+function Add-TestNotice([string]$Line) { $testNotices.Add($Line) }
+function Write-TestNoticesOrdered {
+    $first = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
+    Write-TestNotices (@($first) + @($testNotices | Where-Object { $_ -cnotlike '::notice title=P9-38 *' }))
+}
 
 $stamp = '20261030T120000Z'
 $documentUid = '0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9-0000abcd'
@@ -1316,7 +1322,8 @@ function Get-TestBaseError($Err) {
 # no Windows run has thrown either value here yet.
 # P9-72: superseded on core-windows by the two probes below, which throw real errors on every runner and print the
 # HResult seen: the P9-70 CreateNew open (ERROR_FILE_EXISTS, -2147024816 seen) and the P9-72 File.Move onto a taken
-# path (ERROR_ALREADY_EXISTS, -2147024713 seen in CI run 52099325019).
+# path (ERROR_ALREADY_EXISTS, -2147024713 seen). Each core-windows run prints the HResult it sees in the probes' PASS
+# lines and the P9-72 notice.
 function Test-TestExistsError($Err) {
     $e = Get-TestBaseError $Err
     if ($null -eq $e -or $e.GetType() -ne [IO.IOException]) { return $false }
@@ -1353,8 +1360,10 @@ $p970Exists = $false
 $p970Kind = 'none'
 $p970Text = ''
 $p970File = [IO.Path]::GetTempFileName()
+# P9-74: the existing file's text is one variable, written and compared.
+$p970Want = 'p970 existing file'
 try {
-    [IO.File]::WriteAllText($p970File, 'p970 existing file')
+    [IO.File]::WriteAllText($p970File, $p970Want)
     try {
         Write-TestNewFile $p970File 'p970 overwrite'
         $p970Status = 'returned'
@@ -1366,14 +1375,22 @@ try {
     $p970Text = [IO.File]::ReadAllText($p970File)
 } finally { if ([IO.File]::Exists($p970File)) { [IO.File]::Delete($p970File) } }
 # P9-72: one condition, $p970Ok, gates both the PASS line and the Assert (status compared with -ceq).
-$p970Ok = $p970Status -ceq 'threw' -and $p970Exists -and $p970Text -ceq 'p970 existing file'
+$p970Ok = $p970Status -ceq 'threw' -and $p970Exists -and $p970Text -ceq $p970Want
 $p970Os = if ($IsWindows) { 'Windows' } elseif ($IsMacOS) { 'macOS' } else { 'Linux' }
 if ($p970Ok) { Write-Host "PASS P9-70 exists-error probe on ${p970Os}: Test-TestExistsError True on $p970Kind" }
 Assert $p970Ok ("P9-70: opening" +
     " an existing temp file with FileMode.CreateNew throws an error Test-TestExistsError matches, and the file keeps" +
     " its text: status '$p970Status', exists error $p970Exists ($p970Kind), text '$p970Text'")
-# P9-72: the P9-70 PASS line and its Assert share one condition, $p970Ok (status compared with -ceq in both).
-Assert ($p970Ok -is [bool] -and $p970Ok) "P9-72: the P9-70 probe's PASS line and Assert share one condition `$p970Ok: '$p970Ok'"
+# P9-74 (replacing the P9-72 'Assert ($p970Ok -is [bool] -and $p970Ok)', which only repeated the Assert above): this
+# script's own text gates the P9-70 PASS line and its Assert on the same variable, $p970Ok, once each.
+$p974Self = [IO.File]::ReadAllLines($PSCommandPath)
+$p974Pass = @($p974Self | Where-Object { $_ -clike 'if (*) { Write-Host "PASS P9-70 exists-error probe *' })
+$p974Gate = @($p974Self | Where-Object { $_ -clike 'Assert * ("P9-70: opening"*' })
+$p974PassVar = if ($p974Pass.Count -eq 1 -and $p974Pass[0] -cmatch '^if \((?<v>\$\w+)\) \{') { $Matches.v } else { '' }
+$p974GateVar = if ($p974Gate.Count -eq 1 -and $p974Gate[0] -cmatch '^Assert (?<v>\$\w+) \(') { $Matches.v } else { '' }
+Assert ($p974PassVar -ceq '$p970Ok' -and $p974GateVar -ceq '$p970Ok') ("P9-74: the P9-70 PASS line and its Assert" +
+    " are each gated once on `$p970Ok: PASS line '$p974PassVar' ($($p974Pass.Count)), Assert '$p974GateVar'" +
+    " ($($p974Gate.Count))")
 # P9-72 probe: a real move onto a taken path on this runner (core-windows included): File.Move without overwrite
 # moves one temp file onto another. Test-TestExistsError must return True on the real exception (Windows:
 # ERROR_ALREADY_EXISTS -2147024713 expected; Linux and macOS: EEXIST 17); both files keep their text. The PASS line
@@ -1385,9 +1402,12 @@ $p972SourceText = ''
 $p972TargetText = ''
 $p972Source = [IO.Path]::GetTempFileName()
 $p972Target = [IO.Path]::GetTempFileName()
+# P9-74: each file's text is one variable, written and compared.
+$p972SourceWant = 'p972 source file'
+$p972TargetWant = 'p972 existing target'
 try {
-    [IO.File]::WriteAllText($p972Source, 'p972 source file')
-    [IO.File]::WriteAllText($p972Target, 'p972 existing target')
+    [IO.File]::WriteAllText($p972Source, $p972SourceWant)
+    [IO.File]::WriteAllText($p972Target, $p972TargetWant)
     try {
         [IO.File]::Move($p972Source, $p972Target)
         $p972Status = 'returned'
@@ -1401,11 +1421,11 @@ try {
 } finally {
     foreach ($p972File in @($p972Source, $p972Target)) { if ([IO.File]::Exists($p972File)) { [IO.File]::Delete($p972File) } }
 }
-$p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq 'p972 source file' -and
-    $p972TargetText -ceq 'p972 existing target'
+$p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq $p972SourceWant -and
+    $p972TargetText -ceq $p972TargetWant
 if ($p972Ok) { Write-Host "PASS P9-72 move-onto-existing probe on ${p970Os}: Test-TestExistsError True on $p972Kind" }
 # The notice is Windows-only: GitHub keeps 10 notices per step, and on core (Linux) the bim958s-bim966s notices
-# already fill most of them, so another one there hides the P9-38 step-count notice.
+# already take four of them (P9-74: the P9-38 step-count notice is annotated first either way).
 if ($IsWindows) {
     Add-TestNotice "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
 }
@@ -2108,6 +2128,8 @@ if (!$IsWindows) { $p950Cases += @{ Name = 'P9-50 live'; Extra = $false; Live = 
 $p950LiveStarted = $null
 $p950LiveStill = $false
 $p950LiveMark = -1
+# P9-74: the set-scrape socket paths of all cases go into one notice (one per case pushed the P9-38 notice out on core).
+$p950Lengths = [Collections.Generic.List[string]]::new()
 foreach ($p942Case in $p950Cases) {
     $p950Holder = $null
     $p942Dir = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'bim-p942-pipe-' + [guid]::NewGuid())
@@ -2155,7 +2177,7 @@ foreach ($p942Case in $p950Cases) {
         # P9-50: the socket path's length in this run (CI's temp folder sets it), printed as well as checked below.
         $p950Length = "P9-50: $($p942Case.Name) set-scrape socket path $($p942Socket.Length) of at most $p942SocketMax characters ($p942Socket)"
         if ($IsWindows) { $p950Length = "P9-50: $($p942Case.Name) set-scrape pipe '$p942PipeName' (Windows: no socket path)" }
-        Add-TestNotice "::notice title=catalogue railing socket path::$p950Length"
+        $p950Lengths.Add($p950Length)
         # P9-50 review: when the path is not free the pipe is not started (the assertion above names why).
         if (!$p948Free) { continue }
         $p942Start = [Diagnostics.ProcessStartInfo]::new($p940Pwsh)
@@ -2180,6 +2202,7 @@ foreach ($p942Case in $p950Cases) {
         if ($p942Socket) { $null = Clear-TestStaleSocket $p942Socket }
     }
 }
+Add-TestNotice "::notice title=catalogue railing socket paths::$($p950Lengths -join '; ')"
 if (!$IsWindows) {
     $p950LiveAdded = @(if ($p950LiveMark -ge 0) { $failures | Select-Object -Skip $p950LiveMark })
     if ($p950LiveMark -ge 0 -and $failures.Count -gt $p950LiveMark) { $failures.RemoveRange($p950LiveMark, $failures.Count - $p950LiveMark) }
@@ -2713,9 +2736,11 @@ Assert ($sessionCall -match '-InvokeDocUpdate \$catalogueDocUpdate\b' -and $sess
 }
 # P9-74: the in-process run annotates nothing: the real-CLI run repeats these checks and annotates their notices.
 if (!$Dotnet -and !$CliDll) {
+    foreach ($line in $testNotices) { Write-Host "notice (annotated by the real-CLI run): $line" }
     Assert ($testAnnotated.Count -eq 0) ("P9-74: the in-process run writes no ::notice annotation (the real-CLI run" +
         " annotates them): $($testAnnotated.Count) written: $($testAnnotated -join ' | ')")
 }
+if ($failures.Count -and ($Dotnet -or $CliDll)) { Write-TestNoticesOrdered }
 if ($failures.Count -and $env:GITHUB_ACTIONS) { '::error title=catalogue session::' + ((@($failures | Select-Object -First 12) | ForEach-Object { $_ -replace '[\r\n]+', ' ' }) -join '%0A') }
 if ($failures.Count) { throw ("catalogue session unit checks failed:`n" + ($failures -join "`n")) }
 'PASS catalogue session: envelopes, picking, 17-step v1 sequence, one-run groups (all pass, failing group, lost pipe), P1-11 groups (direct shapes, extrusion roofs, move/copy/rotate/mirror, save_copy), P1-14 save_as and the P4-14 doc-update documentation update against the Core contracts and fault detection (in-process fake executor)'
@@ -3088,6 +3113,7 @@ try {
 # P9-74: the real-CLI run's notices fit GitHub's 10 per step beside the 3 other notices core-windows prints in it, the
 # P9-38 step-count notice (221 steps, the -Catalogue total) one of them and the first this script annotates.
 $p974Steps = 221
+Write-TestNoticesOrdered
 $p974Railing = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
 $p974Want = "::notice title=P9-38 railing faults through the real CLI::$p974Steps steps (in-process $p974Steps);*"
 Assert ($testNotices.Count -le 7 -and $p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the" +
