@@ -1339,6 +1339,23 @@ $p970Status = 'not run'
 $p970Exists = $false
 $p970Kind = 'none'
 $p970Text = ''
+$p970File = [IO.Path]::GetTempFileName()
+try {
+    [IO.File]::WriteAllText($p970File, 'p970 existing file')
+    try {
+        Write-TestNewFile $p970File 'p970 overwrite'
+        $p970Status = 'returned'
+    } catch {
+        $p970Status = 'threw'
+        $p970Exists = Test-TestExistsError $_
+        $p970Kind = Get-TestErrorKind $_
+    }
+    $p970Text = [IO.File]::ReadAllText($p970File)
+} finally { if ([IO.File]::Exists($p970File)) { [IO.File]::Delete($p970File) } }
+if ($p970Status -ceq 'threw' -and $p970Exists -and $p970Text -ceq 'p970 existing file') {
+    $p970Os = if ($IsWindows) { 'Windows' } elseif ($IsMacOS) { 'macOS' } else { 'Linux' }
+    Write-Host "PASS P9-70 exists-error probe on ${p970Os}: Test-TestExistsError True on $p970Kind"
+}
 Assert ($p970Status -clike 'threw*' -and $p970Exists -and $p970Text -ceq 'p970 existing file') ("P9-70: opening" +
     " an existing temp file with FileMode.CreateNew throws an error Test-TestExistsError matches, and the file keeps" +
     " its text: status '$p970Status', exists error $p970Exists ($p970Kind), text '$p970Text'")
@@ -1818,7 +1835,7 @@ if (!$IsWindows) {
     $p964Notice = "the target write $p964MoveShown (exists error: $p964Exists, $p964Kind); target text" +
         " '$p964PathText'; race: $p964RaceShown (exists error: $p964RaceExists, $p964RaceKind), entry text" +
         " '$p964RaceText'"
-    $p964Title = 'P9-66 bim964s target write'
+    $p964Title = 'P9-66 bim964s target write (P9-68 format by type and HResult)'
     Write-Host "::notice title=$p964Title::$p964Notice"
     # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
     # P9-70: nor the temp directory or the side path's name; the title names the P9-68 format.
@@ -1864,6 +1881,9 @@ if (!$IsWindows) {
             [IO.File]::Delete($p966Path)
         }
         # P9-68: the side file goes only while its text is still the plant's own (another file put there is kept).
+        # P9-70: the own-text check reads the file, then deletes it in a second step: a file another process puts
+        # at $p966Side between that read and the Delete is deleted (no atomic compare-and-delete exists here). The
+        # bim968s own-text check below has the same window.
         $p966SideOwn = $p966SideMade -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side) -and
             [IO.File]::ReadAllText($p966Side) -ceq 'p966 foreign entry at the side path'
         if ($p966SideOwn) { [IO.File]::Delete($p966Side) }
@@ -1915,6 +1935,8 @@ if (!$IsWindows) {
         " exists error $p966Exists, socket id '$($p966Out.SocketId)', side path $p966Planted, after Dispose" +
         " '$p966Back', side status '$($p966Out.SideStatus)', side text '$p966SideText', keep there $p966KeepThere," +
         " target text '$p966PathText', recorded $($p966MoveAdded.Count) '$($p966MoveAdded -join ' | ')'")
+    # P9-70: bim968s must stay after bim966s inside this same non-Windows block: it runs $p966Clean with the
+    # bim966s variables ($p966Side, $p966Out) still set, and the same block skip keeps both off Windows together.
     # P9-68 plant (bim968s): after bim966s wrote its foreign file at $p966Side, another process replaces it with its
     # own file before the finally. $p966Clean must keep that file (its text is not the plant's own) and its text.
     # The replacement is this plant's own, deleted once checked.
@@ -1935,6 +1957,7 @@ if (!$IsWindows) {
             }
         } finally {
             $p966SideMade, $p966PathWritten = $p968Saved
+            # P9-70: read then delete, the same two-step window as $p966Clean's own-text check.
             $p968Own = $p968Made -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side) -and
                 [IO.File]::ReadAllText($p966Side) -ceq 'p968 replacement at the side path'
             if ($p968Own) { [IO.File]::Delete($p966Side) }
