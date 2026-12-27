@@ -1,8 +1,8 @@
 """IDS unit follow-ups 39 (P10-172), on stand-ins.
 
-The follow-ups 33 no-getsource check reads the defaults and decorators of a function in a class body in that class
-body, so `class C: f = shape; def a(self, g=f): inspect.getsource(g)` is found, while the function's own body still
-skips the class body (both planted on the scope lookup). Python never evaluates the annotation of a variable in a
+The defaults and decorators of a function in a class body were already read in that class body before P10-172, so
+`class C: f = shape; def a(self, g=f): inspect.getsource(g)` is found, while the function's own body still skips the
+class body; P10-172 only planted both on the scope lookup. Python never evaluates the annotation of a variable in a
 function body (`def a(): x: inspect.getsource(f) = 1`), so such an annotation is skipped without the future import
 (planted), unlike one at module level or in a class body. A def or class bearing a target's name still passes for the
 target (planted: binding it to no value fails). Python 3.14 (PEP 649) defers every annotation; the check models 3.11

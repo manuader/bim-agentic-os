@@ -139,7 +139,8 @@ def own_nodes(scope, hidden=frozenset()):
 def unevaluated_walruses(scope, hidden):
     """The names bound by a walrus in the annotation of a variable in a function body of `scope` (`def a(): x: (f :=
     shape) = 1`): the walrus never runs, yet Python still makes its target a local name of the function, of no value
-    (P10-173); a walrus in a lambda there is left to the lambda."""
+    (P10-173); a walrus in a lambda there is left to the lambda, while a walrus in a comprehension there binds in the
+    function, as Python does (both planted in P10-174)."""
     names, stack = [], [node.annotation for node in own_nodes(scope, hidden)
                         if isinstance(node, ast.AnnAssign) and id(node.annotation) in hidden]
     while stack:
