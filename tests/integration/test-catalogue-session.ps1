@@ -1331,6 +1331,17 @@ Assert ($p966Matches -join ',' -ceq 'True,True,False,False,False') ("P9-66: Test
     " 'already exists' IOException by type and HResult, not by its English message (localized EEXIST, wrapped," +
     " English text with HResult 5, FileNotFoundException, P9-68: DirectoryNotFoundException with HResult" +
     " $($p968Subclass.HResult)): '$($p966Matches -join ',')', want 'True,True,False,False,False'")
+# P9-70 probe: a real 'already exists' error on this runner (core-windows included, where every other plant that
+# throws into Test-TestExistsError is skipped): Write-TestNewFile opens an existing temp file with FileMode.CreateNew.
+# Test-TestExistsError must return True on the real exception, and the PASS line prints its type and HResult
+# (Windows: ERROR_FILE_EXISTS -2147024816 expected; Linux and macOS: EEXIST 17).
+$p970Status = 'not run'
+$p970Exists = $false
+$p970Kind = 'none'
+$p970Text = ''
+Assert ($p970Status -clike 'threw*' -and $p970Exists -and $p970Text -ceq 'p970 existing file') ("P9-70: opening" +
+    " an existing temp file with FileMode.CreateNew throws an error Test-TestExistsError matches, and the file keeps" +
+    " its text: status '$p970Status', exists error $p970Exists ($p970Kind), text '$p970Text'")
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
 # file'). Kept, with a status starting 'kept:', are a socket a listener still accepts on (another process, such as one
@@ -1807,9 +1818,15 @@ if (!$IsWindows) {
     $p964Notice = "the target write $p964MoveShown (exists error: $p964Exists, $p964Kind); target text" +
         " '$p964PathText'; race: $p964RaceShown (exists error: $p964RaceExists, $p964RaceKind), entry text" +
         " '$p964RaceText'"
-    Write-Host "::notice title=P9-66 bim964s target write::$p964Notice"
+    $p964Title = 'P9-66 bim964s target write'
+    Write-Host "::notice title=$p964Title::$p964Notice"
     # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
-    Assert (!$p964Notice.Contains('bim964p')) "P9-68: the bim964s notice names no temp path: '$p964Notice'"
+    # P9-70: nor the temp directory or the side path's name; the title names the P9-68 format.
+    $p964Temp = [IO.Path]::GetTempPath()
+    $p964NoPath = !$p964Notice.Contains('bim964p') -and !$p964Notice.Contains('bim964s') -and
+        !$p964Notice.Contains($p964Temp)
+    Assert $p964NoPath "P9-68: the bim964s notice names no temp path ('$p964Temp', bim964p, bim964s): '$p964Notice'"
+    Assert ($p964Title -clike '*P9-68*type and HResult*') "P9-70: the bim964s notice title names the P9-68 format: '$p964Title'"
     # P9-66 plant (bim966s): the foreign-entry label of Move-TestLinkBack, the bim962s $AfterDispose step. Same
     # hard link and failed move as bim962s, but the $AfterDispose hook first writes a foreign file at $Side (only when
     # the runtime unlinked $Side at Dispose, as Linux core does; elsewhere it stays named 'not planted'). The link
