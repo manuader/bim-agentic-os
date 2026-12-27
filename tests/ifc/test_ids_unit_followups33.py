@@ -82,9 +82,22 @@ def defaults(arguments):
             (arguments.kwarg, None)]
 
 
+def local_annotations(tree):
+    """The annotations of variables in a function body of `tree` (`def a(): x: int = 1`), which Python never evaluates,
+    future import or not (P10-172); those in a class body, even one inside a function, are evaluated."""
+    found, stack = [], [(tree, False)]
+    while stack:
+        node, local = stack.pop()
+        if local and isinstance(node, ast.AnnAssign):
+            found.append(node.annotation)
+        inner = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) if isinstance(node, SCOPES) else local
+        stack.extend((child, inner) for child in ast.iter_child_nodes(node))
+    return {id(part) for part in found}
+
+
 def annotations(tree):
     """The argument, return and variable annotations of `tree` when it starts `from __future__ import annotations`,
-    which leaves them unevaluated (P10-171); none otherwise."""
+    which leaves them unevaluated (P10-171), with the local_annotations, never evaluated, in any case (P10-172)."""
     future = any(isinstance(node, ast.ImportFrom) and node.module == '__future__'
                  and any(alias.name == 'annotations' for alias in node.names) for node in tree.body)
     found = []
@@ -93,7 +106,7 @@ def annotations(tree):
             found.append(node.annotation)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             found.append(node.returns)
-    return {id(part) for part in found if part is not None}
+    return {id(part) for part in found if part is not None} | local_annotations(tree)
 
 
 def outer_parts(scope):
@@ -181,6 +194,18 @@ def bindings(scope, hidden=frozenset()):
     return bound
 
 
+def visible(name, scope, bound, parents):
+    """The scope whose binding of `name` a read in `scope` sees: its own, then those of the scopes around it, skipping
+    any class body but the reading one, so the defaults and decorators of a function in a class body, read in that
+    class body, see its names while the function's own body does not (planted in P10-172); None when none binds it."""
+    here = scope
+    while here is not None:
+        if name in bound[here] and (here is scope or not isinstance(here, ast.ClassDef)):
+            return here
+        here = parents.get(here)
+    return None
+
+
 def source_reads(tree):
     """The getsource and getsourcelines calls of `tree` that read shape() or the tokenize-stop check: those given
     exactly one of TARGETS, not any call whose text holds 'check' (P10-167). The target may be given as `object=` or
@@ -199,11 +224,18 @@ def source_reads(tree):
     function or lambda, positional-only, positional or keyword-only) holds any value passed in and its default read in
     the scope around the function, a name imported or defined by def or class still passes for what it is called, and
     argument, return and variable annotations, with any call or walrus
-    in them, are skipped under `from __future__ import annotations`, which leaves them unevaluated. Known limits: a
+    in them, are skipped under `from __future__ import annotations`, which leaves them unevaluated. Since P10-172 a
+    function in a class body has its defaults and decorators read in that class body, so `class C: f = shape; def
+    a(self, g=f): inspect.getsource(g)` is found, while its own body skips the class body (both planted), Python
+    never evaluates the annotation of a variable in a function body, so it is skipped without the future import too
+    (planted), and a def or class bearing a target's name still passes for the target (planted). Python 3.14 (PEP 649)
+    defers every annotation, as the future import does, and the check models Python 3.11 to 3.13 (CI runs Python
+    3.12), so annotations count as evaluated there. Known limits: a
     comprehension is taken as part of the scope around it, global and nonlocal statements are not followed, a scope's
     bindings count wherever they stand in it (any of them may be the one read), a name bound by starred unpacking or
     over anything but a tuple, list or set written out is bound to no target, and the scopes of type parameters
-    (Python 3.12) are not modelled."""
+    (Python 3.12) are not modelled, nor is a walrus in a function-body annotation, which Python makes a local name of
+    no value."""
     parents, scopes, hidden = {}, [tree], annotations(tree)
     for scope in scopes:
         for node in own_nodes(scope, hidden):
@@ -212,19 +244,11 @@ def source_reads(tree):
                 scopes.append(node)
     bound = {scope: bindings(scope, hidden) for scope in scopes}
 
-    def lookup(name, scope):
-        here = scope
-        while here is not None:
-            if name in bound[here] and (here is scope or not isinstance(here, ast.ClassDef)):
-                return here
-            here = parents.get(here)
-        return None
-
     def resolve(expr, scope, seen=frozenset()):
         if isinstance(expr, str):
             return {expr}
         if isinstance(expr, ast.Name):
-            where = lookup(expr.id, scope)
+            where = visible(expr.id, scope, bound, parents)
             if where is None:
                 return {UNBOUND.get(expr.id, expr.id)}
             if (expr.id, where) in seen:
