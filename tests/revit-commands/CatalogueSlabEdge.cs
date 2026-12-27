@@ -1863,7 +1863,8 @@ static class CatalogueSlabEdgeChecks
             + " conditional (x is Foo f ? f.Twice(), x is @var f ?)") + " not rejected by " + NoType,
             Shown(patternCalls.Missed));
         // P9-71: the stream continues. Leads add nullable array, property and list declaration patterns and blocks
-        // ending in a } (accepted by main too) before declarations of every return type, Foo? and (int, int)? among
+        // ending in a } (accepted by main too: on main's rules, red run 52078239343 (d0e55755), the 3000 declarations
+        // below, 0 refused or misread) before declarations of every return type, Foo? and (int, int)? among
         // them (a type before the signature that asks what stands before a }); calls after such a pattern's
         // conditional (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?) must be rejected by NoType (main took most).
         var shaped = patterned with { Leads = patterned.Leads.Concat(ShapedLeads).ToArray() };
@@ -1880,8 +1881,9 @@ static class CatalogueSlabEdgeChecks
         Check(shapedOthers.Missed.Count == 0, Named("P9-71", shapedOthers, "earlier calls after the shaped leads")
             + " taken as declarations", Shown(shapedOthers.Missed));
         // P9-73: the stream continues. Return types add nullable tuples ((int, int)?, now asked of TupleType) after
-        // the shaped leads; calls after a ? that follows a pattern's } or ) (x is { } ?, x is (Foo f) ?) must be
-        // rejected by NoType; no earlier call may be taken.
+        // the shaped leads (accepted by main too: red run 52126522021 (6f71dd24), on main's rules, 3000 declarations,
+        // 0 refused or misread; the 2000 earlier calls, 0 taken); calls after a ? that follows a pattern's } or ) (x
+        // is { } ?, x is (Foo f) ?) must be rejected by NoType (main took all 2000); no earlier call may be taken.
         var tupleDeclarations = Declarations(3000, ShapedLeads, shaped, null, NullableTupleTypes);
         Check(tupleDeclarations.Missed.Count == 0, Named("P9-73", tupleDeclarations, "local declarations of nullable"
             + " tuple and nullable name return types ((int, int)?, (int, int)?[]) after the shaped leads")
@@ -1998,7 +2000,7 @@ static class CatalogueSlabEdgeChecks
     // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
     // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). P9-49 review: where a type can stand
     // includes after a preprocessor line and after a label's : (case 1:, default:, done:), never a conditional's :.
-    // A ? after >, ] or ) is still taken as a type. P9-51: nor a property pattern's : (y = x is { A: List<int>
+    // A ? after > or ] is still taken as a type. P9-51: nor a property pattern's : (y = x is { A: List<int>
     // z.Twice(...) is a call); a tuple's ( after a name only when that name is a modifier, so Use(a, b), if (a, b),
     // switch (a, b) and base(a, b) before x.Twice(...) make calls; a rank specifier or a pointer's * only when the type
     // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
@@ -2015,13 +2017,15 @@ static class CatalogueSlabEdgeChecks
     // statement word or a modifier (@new int? Twice(...) reads as Foo int? Twice(...) does; @public(a, b) x.Twice(...)
     // is a call, as Use(a, b) x.Twice(...) is). P9-69: nor a name after a pattern's type, its designation (x is Foo
     // f ? (f? read as a type before), x is @var f ?, x is int f ? f.Twice(...) are calls). P9-71: so after a nullable
-    // array type, a property pattern or a list pattern (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?). Like
-    // Method(), these rules assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule
-    // that rejects a call.
+    // array type, a property pattern or a list pattern (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?). P9-73: a ?
+    // after a ) only when TupleType takes it ((int, int)? Twice(...); x is (Foo f) ? f.Twice(...) is a call), and
+    // never after a } (x is { } ? a.Twice(...) is a call). Like Method(), these rules assume CodeOnly text: a comment
+    // before the name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
     // as a base list: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
-    // that scan, refusing what follows.
+    // that scan, refusing what follows; event Action or { add { } remove { } } (so and, not) reads as a pattern,
+    // refusing a typed member after it.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -2102,10 +2106,13 @@ static class CatalogueSlabEdgeChecks
     }
 
     // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name stands where a type
-    // can (NameStandsAsType). The ? of var y = c ? a or return c ? a is a conditional.
+    // can (NameStandsAsType). The ? of var y = c ? a or return c ? a is a conditional. P9-73: a } before it closes no
+    // type (x is { } ? a is a conditional), and a ) only a tuple type (TupleType: x is (Foo f) ? a is a conditional).
     static bool NullableName(string code, int mark)
     {
         var at = Back(code, mark - 1);
+        if (at >= 0 && code[at] == '}') return false;
+        if (at >= 0 && code[at] == ')') return TupleType(code, at);
         return at < 0 || !Word(code[at]) || NameStandsAsType(code, at);
     }
 
@@ -2174,6 +2181,8 @@ static class CatalogueSlabEdgeChecks
     // ? before a rank specifier is stepped over too (x is int?[] f), and a [...] whose [ follows is, and, or, not or
     // case is a list pattern (x is [] f, x is [1, 2] f), nested brackets paired. Only TypeStandsAfter asks this: on
     // the declaration path a ] before the signature (int[] Twice(...)) goes to RankOrAttribute (TypeEnds), never here.
+    // P9-73: the bracket scan stops at the first ; (a pattern holds none), so it reads back no further than the
+    // statement holding the ] and a [ before that ; is never paired with it: the ] is then no pattern's.
     static bool PatternType(string code, int at)
     {
         while (at >= 0 && code[at] == ']')
