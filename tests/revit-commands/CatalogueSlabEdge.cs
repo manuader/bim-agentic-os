@@ -1040,6 +1040,43 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() takes the declaration '" + declared + "' after '" + lead + "' (P9-69)",
                 Got(why, planted));
         }
+        // P9-71: so with a nullable array type (x is int?[] f ?, the ? before the rank stepped over), a property
+        // pattern (x is Foo { } f ?, x is { } f ?: its } closes a pattern's {, PatternOpen) and a list pattern (x is
+        // [] f ?, x is [1, 2] f ?: its [ follows is, and, or, not or case): f is the designation, never a type.
+        foreach (var statement in ShapedCalls)
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the call after a shaped declaration pattern in '" + statement
+                    + "', rejected by " + NoType + " (P9-71)",
+                Got(why, planted));
+        }
+        // P9-71: a declaration after such a pattern (y = x is { } f;, if (x is [1, 2] f) {) stays a declaration, as
+        // does one after a block's } (if (a) { }, try { } finally { }). Regression guards: main accepted them.
+        foreach (var lead in ShapedLeads)
+        foreach (var declared in shapes.Append("int? Twice(int x)").Append("Foo? Twice(int x)"))
+        {
+            var opened = lead.Replace(" { case ", "\n        {\n            case ", StringComparison.Ordinal);
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        " + opened
+                + "\n                " + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + declared + "' after '" + lead + "' (P9-71)",
+                Got(why, planted));
+        }
+        // P9-71: pinned as it stands under the documented rule (A ? after >, ] or ) is still taken as a type): in x
+        // is (Foo f) ? f.Twice(...) the ? after the parenthesised pattern's ) reads as a nullable type's, so the
+        // call is taken, as (int A, int B)? I.Twice(...) is a declaration; NullableName asks nothing of the ).
+        foreach (var statement in new[] { "y = x is (Foo f) ? f.Twice(int x) => 1;",
+            "return x is (Foo f) ? f.Twice(int x) => 1;" })
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == "Twice(int x) => 1;",
+                "planted: '" + statement + "' is taken as a declaration under the documented ? after ) rule (P9-71)",
+                Got(why, planted));
+        }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
         // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
         // pattern's braces) still follows a label: delegate is no accessor word. Red: main refused the first group.
@@ -1249,6 +1286,19 @@ static class CatalogueSlabEdgeChecks
             && patternPlantDoc.Contains("the walk stops at a type-like name", StringComparison.Ordinal),
             "the pattern-conditional plant comment covers the Foo control: the walk stops at a type-like name (P9-69)",
             patternPlantDoc);
+        // P9-71: PatternType's comment says a declaration's own ] goes to RankOrAttribute (TypeEnds), never to it; the
+        // parenthesised-pattern plant names the rule it stands under; TypeStandsAfter names the property pattern's }.
+        var patternTypeDoc = CommentAbove(self, "//", "static bool PatternType(");
+        Check(patternTypeDoc.Contains("P9-71", StringComparison.Ordinal)
+            && patternTypeDoc.Contains("RankOrAttribute (TypeEnds)", StringComparison.Ordinal)
+            && patternTypeDoc.Contains("list pattern", StringComparison.Ordinal),
+            "the PatternType comment names RankOrAttribute for the declaration path and the list pattern (P9-71)",
+            patternTypeDoc);
+        var parenPlantDoc = CommentAbove(self, "//", "foreach (var statement in new[] { \"y = x is (Foo f) ?");
+        Check(parenPlantDoc.Contains("(A ? after >, ] or ) is still taken as a type)", StringComparison.Ordinal)
+            && declarationDoc.Contains("A ? after >, ] or ) is still taken as a type", StringComparison.Ordinal),
+            "the x is (Foo f) ? plant names the documented ? after ) rule of the IsDeclaration comment (P9-71)",
+            parenPlantDoc);
         var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
         Check(standsAfterDoc.Contains("P9-69: a name after is, and, or, not or case", StringComparison.Ordinal)
             && standsAfterDoc.Contains("is a pattern's type (PatternType)", StringComparison.Ordinal),
@@ -1258,6 +1308,9 @@ static class CatalogueSlabEdgeChecks
             && standsAfterDoc.Contains("the word before it is not checked", StringComparison.Ordinal),
             "the TypeStandsAfter comment says the walk stops at the escaped word, the word before it not checked"
                 + " (P9-67)", standsAfterDoc);
+        Check(standsAfterDoc.Contains("P9-71: nor after a property pattern's } (PatternOpen)",
+            StringComparison.Ordinal),
+            "the TypeStandsAfter comment says no type follows a property pattern's } (P9-71)", standsAfterDoc);
         // P9-65: the P9-63 fuzz comment says the bare @Foo is accepted by main too (only the other escaped return
         // types were refused by main), and the BlockOpeners comment names the real forms (Run(async delegate {).
         var openerFuzzDoc = CommentAbove(self, "//", "var opener = wide with");
@@ -1545,6 +1598,25 @@ static class CatalogueSlabEdgeChecks
         "y = x is A or Foo f ? 1 : 2;", "switch (k) { case Outer.Foo f:", "if (x is @var f && f > 0) {",
         "y = o is int f ? f : 0;",
     };
+    // P9-71: calls after a conditional's ? whose condition ends in a nullable array type's, a property pattern's or a
+    // list pattern's designation (x is int?[] f ?, x is Foo { } f ?, x is [1, 2] f ?); the type rule rejects each.
+    static readonly string[] ShapedCalls =
+    {
+        "y = x is int?[] f ? f.Twice(int x) => 1;", "y = x is Foo { } f ? f.Twice(int x) => 1;",
+        "y = x is { } f ? f.Twice(int x) => 1;", "y = x is [] f ? f.Twice(int x) => 1;",
+        "y = x is [1, 2] f ? f.Twice(int x) => 1;", "y = x is Foo { A: 1 } f ? f.Twice(int x) => 1;",
+        "y = x is { A: { B: 1 } } f ? f.Twice(int x) => 1;", "y = x is [[1], { A: 1 }] f ? f.Twice(int x) => 1;",
+        "return x is int?[,][] f ? f.Twice(int x) => 1;", "y = x is A and [1, .. var r] f ? f.Twice(int x) => 1;",
+        "y = x is Point(1, 2) { } f ? f.Twice(int x) => 1;", "return x is List<int>?[] f ? f.Twice(int x) => 1;",
+        "y = x is not null and { } f ? f.Twice(int x) => 1;", "y = x is Outer.Foo?[] f ? f.Twice(int x) => 1;",
+    };
+    // P9-71: statements holding such a pattern, or ending in a block's }, ending where a statement starts.
+    static readonly string[] ShapedLeads =
+    {
+        "y = x is { } f;", "if (x is [1, 2] f) {", "switch (k) { case int?[] f:", "y = x is Foo { A: 1 } f;",
+        "switch (k) { case [] f when f.A:", "if (a) { }", "try { } finally { }", "{ }", "if (x is { } f) { }",
+        "y = k switch { 1 => 2, _ => 3 };", "Run(() => { });",
+    };
 
     static string FuzzPick(Random random, string[] pool) => pool[random.Next(pool.Length)];
 
@@ -1704,6 +1776,23 @@ static class CatalogueSlabEdgeChecks
         Check(patternCalls.Missed.Count == 0, Named("P9-69", patternCalls, "calls after a declaration pattern's"
             + " conditional (x is Foo f ? f.Twice(), x is @var f ?)") + " not rejected by " + NoType,
             Shown(patternCalls.Missed));
+        // P9-71: the stream continues. Leads add nullable array, property and list declaration patterns and blocks
+        // ending in a } (accepted by main too) before declarations of every return type, Foo? and (int, int)? among
+        // them (a type before the signature that asks what stands before a }); calls after such a pattern's
+        // conditional (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?) must be rejected by NoType (main took most).
+        var shaped = patterned with { Leads = patterned.Leads.Concat(ShapedLeads).ToArray() };
+        var shapedTypes = FuzzTypes.Concat(new[] { "Foo", "Foo?", "(int, int)?", "int?[]", "Foo[]" }).ToArray();
+        var shapedDeclarations = Declarations(3000, ShapedLeads, shaped, null, shapedTypes);
+        Check(shapedDeclarations.Missed.Count == 0, Named("P9-71", shapedDeclarations, "local declarations after"
+            + " nullable array, property and list patterns and blocks ending in a } (y = x is { } f;, if (a) { })")
+            + " refused or misread", Shown(shapedDeclarations.Missed));
+        var shapedCalls = Calls(2000, ShapedCalls, NoType, shaped);
+        Check(shapedCalls.Missed.Count == 0, Named("P9-71", shapedCalls, "calls after a nullable array, property or"
+            + " list pattern's conditional (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?)") + " not rejected by "
+            + NoType, Shown(shapedCalls.Missed));
+        var shapedOthers = Calls(2000, FuzzCalls.Concat(PatternCalls).Concat(EscapedCalls).ToArray(), null, shaped);
+        Check(shapedOthers.Missed.Count == 0, Named("P9-71", shapedOthers, "earlier calls after the shaped leads")
+            + " taken as declarations", Shown(shapedOthers.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
