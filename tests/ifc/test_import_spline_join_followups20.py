@@ -24,6 +24,7 @@ import ast
 import inspect
 from pathlib import Path
 import re
+import textwrap
 import unittest
 
 import test_import_spline_join_followups16 as followups16
@@ -71,6 +72,14 @@ def helpers(tree):
                 elif module(alias.name):
                     names.add(f'{alias.asname or alias.name}.outcome')
     return names
+
+
+def calls(text, name):
+    """True when the source `text` calls a function named `name` (a name or an attribute), read by ast: a comment
+    or a string holding `name(` is not a call (P8-60)."""
+    tree = ast.parse(textwrap.dedent(text))
+    return any(isinstance(node, ast.Call) and name in (getattr(node.func, 'id', None), getattr(node.func, 'attr', None))
+               for node in ast.walk(tree))
 
 
 def runs_twice(text):
@@ -127,7 +136,7 @@ class SplineJoinFollowUps20(unittest.TestCase):
         gone = followups19.pin_problem(name, source.replace(text, 'gone('), number, text)
         self.assertIn(f'not found in {name}', gone)
         check = inspect.getsource(followups19.SplineJoinFollowUps19.test_followups16_gives_the_budget_pins_line_number)
-        self.assertIn('pin_problem(', check)
+        self.assertTrue(calls(check, 'pin_problem'), 'the budget pins test of followups19 does not call pin_problem')
 
     def test_the_docs_say_so(self):
         self.assertIn(NAME, followups17.WIDE)
