@@ -806,9 +806,9 @@ else if (!SelfTest) {
     + 'scratch copies did not apply and were not run';
   const anchorMissing = (n) => `${HardCodedFrom} was found ${n} times in the harness (its edit point must be one `
     + `unique anchor), so the hard-coded-notice ${WidthCopyRole} scratch copy did not apply and was not run`;
-  if (!copyOf) {
+  if (!copyOf || AnchorCopyRoles.includes(copyOf)) {
     if (edited === text || single === text) { ok = false; fail('gltf-validator-comment-width', selfTestMissing); }
-    else if (anchors !== 1) { ok = false; fail('gltf-validator-comment-width', anchorMissing(anchors)); }
+    if (anchors !== 1) { ok = false; fail('gltf-validator-comment-width', anchorMissing(anchors)); }
   }
   if (ok && !copyOf) {
     const widthTitle = '::error title=gltf-validator-comment-width::';
