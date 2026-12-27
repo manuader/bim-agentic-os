@@ -287,6 +287,16 @@ every `def outcome` of the spline join tests is in a followups module and every 
 check sees. A followups module re-exported under another module's name stays pinned as not reported. The geometry kernel
 is not used.
 
+`tests/ifc/test_import_spline_join_followups22.py` (P8-62) closes the gaps left by followups21: `homes` and the stray
+scan now read spline_join_checks.py as well as every test_import_spline_join*.py (`sources`), so a `def outcome` added
+to spline_join_checks.py fails (planted). `calls` of followups20 counts `pin_problem` only as a plain name or an
+attribute of a followups module (test_import_spline_join_followups<n>, or `followups<n>`, the alias the tests use), so
+`other.pin_problem` and `self.pin_problem` are not uses (planted); the over-match is named: any name `followups<n>` is
+taken for a followups module by its name alone. The fixed-line plant of followups21 patches inspect.getsource with a
+side_effect that gives the fixed line only for the budget pins test of followups19 and the real source otherwise.
+`strays` also gives each `getattr(mod, 'outcome')`, a lookup the run-once check never reads (planted). The followups21
+docstring says `calls` raises a SyntaxError on unparsable source. The geometry kernel is not used.
+
 ## Schema validation of exported IFC (P8-08)
 
 `runtimes/ifc/ifc_validate.py` runs the approved `ifcopenshell.validate` (pinned 0.9.0.post1) on one file with `express_rules=True` and prints a deterministic JSON report (`bim.ifc-validate/1`). The input is read once (at most 256MiB + 1 byte) into a private temporary copy with an ASCII name; that copy is hashed and passed by path, so the reported SHA-256 is the validated content, a file changing underneath cannot mix versions, and non-ASCII directories do not reach the native parser. Passing a path makes the validator parse the file itself and log parser errors that an already opened model silently drops (unknown entity names, dangling `#` references, wrong attribute counts); the existing publication gates in `worker.validate` and `ifc_import._schema_check` validate the opened model and so would not see those defects in a foreign file (not changed in P8-08). The report is QA evidence, not publish-safe: messages quote model content (names, GlobalIds, STEP lines); local paths are scrubbed (input basename, `<tmp>`, `<dir>`) before messages are capped.
