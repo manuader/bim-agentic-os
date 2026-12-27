@@ -1134,3 +1134,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay474 (2026-12-27T05:48:06Z, cloud)
 - Sin pasos nuevos en Revit: -Catalogue sigue en 221 pasos (`pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue`).
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, un IFC real de Revit o ArchiCAD para probar, un DXF real de oficina, la documentación oficial de IDS, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8).
+
+## Relay475 (2026-12-27T07:46:54Z, cloud)
+- Sin pasos nuevos de Revit: la corrida `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` sigue en 221 pasos (sobre la copia de prueba, clic en Load Once).
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
