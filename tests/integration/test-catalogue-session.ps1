@@ -1301,10 +1301,20 @@ function Get-TestBaseError($Err) {
 # taken path), tested without the message, which .NET localizes ('already exists' is the English text): the exact
 # type IOException (not a subclass such as FileNotFoundException) and its HResult, the EEXIST errno 17 on Linux and
 # macOS, or on Windows ERROR_FILE_EXISTS (0x80070050) or ERROR_ALREADY_EXISTS (0x800700B7) as an HRESULT.
+# P9-68: the two Windows values are backed only by these literals: every plant that throws a real error into this
+# check runs off Windows (core-windows skips those blocks) and the contract test below feeds made-up exceptions, so
+# no Windows run has thrown either value here yet.
 function Test-TestExistsError($Err) {
     $e = Get-TestBaseError $Err
     if ($null -eq $e -or $e.GetType() -ne [IO.IOException]) { return $false }
     return @(17, -2147024816, -2147024713) -contains $e.HResult
+}
+# P9-68: names $Err for a notice by its innermost exception's type and HResult, without the message (which carries
+# the temp path).
+function Get-TestErrorKind($Err) {
+    $e = Get-TestBaseError $Err
+    if ($null -eq $e) { return 'no exception' }
+    return "$($e.GetType().FullName) HResult $($e.HResult)"
 }
 # P9-66 plant: Test-TestExistsError on a non-English message with the EEXIST HResult (bare and wrapped as PowerShell
 # wraps a .NET throw), on the English text with another HResult, and on a FileNotFoundException.
@@ -1732,8 +1742,7 @@ if (!$IsWindows) {
             } catch {
                 $p964MoveStatus = "threw: $($_.Exception.Message)"
                 $p964Exists = Test-TestExistsError $_
-                $p964Base = Get-TestBaseError $_
-                $p964Kind = "$($p964Base.GetType().FullName) HResult $($p964Base.HResult)"
+                $p964Kind = Get-TestErrorKind $_
             } finally {
                 $p964MoveAdded = @($failures | Select-Object -Skip $p964MoveMark)
                 if ($failures.Count -gt $p964MoveMark) {
@@ -1763,6 +1772,7 @@ if (!$IsWindows) {
     $p964RaceStatus = 'not planted: the target path was taken'
     $p964RaceMade = $p964RaceExists = $false
     $p964RaceText = ''
+    $p964RaceKind = 'none'
     if (Test-TestSidePathFree $p964Path) {
         $p964Foreign = $p964PathWritten = $false
         try {
@@ -1774,6 +1784,7 @@ if (!$IsWindows) {
             } catch {
                 $p964RaceStatus = "threw: $($_.Exception.Message)"
                 $p964RaceExists = Test-TestExistsError $_
+                $p964RaceKind = Get-TestErrorKind $_
             } finally { & $p964Clean }
             if ([IO.File]::Exists($p964Path) -and !(Test-TestSocketEntry $p964Path)) {
                 $p964RaceText = [IO.File]::ReadAllText($p964Path)
@@ -1790,8 +1801,12 @@ if (!$IsWindows) {
         " overwriting it, and the plant's cleanup leaves it: planted $p964RaceMade, status '$p964RaceStatus', exists" +
         " error $p964RaceExists, foreign $p964Foreign, written $p964PathWritten, entry text '$p964RaceText'")
     # P9-66: puts in the CI annotations that bim964s ran on this runner and how the 'exists' error was matched.
-    $p964Notice = "the target write $p964MoveStatus (exists error: $p964Exists, $p964Kind); target text" +
-        " '$p964PathText'; race: $p964RaceStatus (exists error: $p964RaceExists), entry text '$p964RaceText'"
+    # P9-68: a throw is shown by type and HResult only; the full messages stay in the assert texts.
+    $p964MoveShown = if ($p964MoveStatus -clike 'threw: *') { 'threw' } else { $p964MoveStatus }
+    $p964RaceShown = if ($p964RaceStatus -clike 'threw: *') { 'threw' } else { $p964RaceStatus }
+    $p964Notice = "the target write $p964MoveShown (exists error: $p964Exists, $p964Kind); target text" +
+        " '$p964PathText'; race: $p964RaceShown (exists error: $p964RaceExists, $p964RaceKind), entry text" +
+        " '$p964RaceText'"
     Write-Host "::notice title=P9-66 bim964s target write::$p964Notice"
     # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
     Assert (!$p964Notice.Contains('bim964p')) "P9-68: the bim964s notice names no temp path: '$p964Notice'"
@@ -1831,9 +1846,10 @@ if (!$IsWindows) {
         if ($p966PathWritten -and [IO.File]::Exists($p966Path) -and !(Test-TestSocketEntry $p966Path)) {
             [IO.File]::Delete($p966Path)
         }
-        if ($p966SideMade -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side)) {
-            [IO.File]::Delete($p966Side)
-        }
+        # P9-68: the side file goes only while its text is still the plant's own (another file put there is kept).
+        $p966SideOwn = $p966SideMade -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side) -and
+            [IO.File]::ReadAllText($p966Side) -ceq 'p966 foreign entry at the side path'
+        if ($p966SideOwn) { [IO.File]::Delete($p966Side) }
         foreach ($p966Left in $p966Path, $p966Side, $p966Keep) {
             if ($p966Out.SocketId -and (Get-TestSocketId $p966Left) -ceq $p966Out.SocketId) {
                 [IO.File]::Delete($p966Left)
