@@ -41,8 +41,10 @@ CAPTURED = (
     '        return inspect.getsource(f)',
 )
 STAND_IN = 'import inspect\nclass shape:\n    pass\ninspect.getsource(shape)'
-NAMED = '`class shape: pass` at module level'
-ALREADY = 'were already read in that class body before P10-172'
+# Key phrases, not whole sentences, where a prose check only pins a fact (P10-175).
+NAMED = ('class shape', 'module level')
+ALREADY = ('already read', 'class body', 'before P10-172')
+RULES = (('lambda there', 'is left to'), ('comprehension there binds', 'the function'))
 
 
 def found(module):
@@ -70,6 +72,11 @@ def stopping(kinds):
 def folded(text):
     """`text` with its whitespace folded."""
     return ' '.join(text.split())
+
+
+def holds(text, phrases):
+    """Whether folded `text` holds each of the key `phrases`."""
+    return all(phrase in folded(text) for phrase in phrases)
 
 
 def comment_above(name, words):
@@ -116,17 +123,15 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_follow_ups_40_names_the_shape_of_the_follow_ups_39_stand_in(self):
         self.assertEqual(STAND_IN, followups39.DEFINED[2])
-        self.assertIn(NAMED, comment_above('test_ids_unit_followups40.py', 'followups39.DEFINED[2]'))
+        self.assertTrue(holds(comment_above('test_ids_unit_followups40.py', 'followups39.DEFINED[2]'), NAMED))
 
     def test_the_follow_ups_39_docstring_says_class_body_defaults_predate_p10_172(self):
-        self.assertIn(ALREADY, folded(followups39.__doc__))
+        self.assertTrue(holds(followups39.__doc__, ALREADY))
 
     def test_the_unevaluated_walruses_docstring_names_the_comprehension_rule(self):
-        doc = folded(followups33.unevaluated_walruses.__doc__)
-        for words in ('a walrus in a lambda there is left to the lambda',
-                      'a walrus in a comprehension there binds in the function'):
-            with self.subTest(words=words):
-                self.assertIn(words, doc)
+        for phrases in RULES:
+            with self.subTest(phrases=phrases):
+                self.assertTrue(holds(followups33.unevaluated_walruses.__doc__, phrases))
 
     def test_every_line_of_follow_ups_41_wraps_at_120_columns(self):
         for name in ('test_ids_unit_followups41.py', 'test_ids_unit_followups40.py', 'test_ids_unit_followups39.py',
