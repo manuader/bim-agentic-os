@@ -42,7 +42,7 @@ CAPTURED = (
 )
 STAND_IN = 'import inspect\nclass shape:\n    pass\ninspect.getsource(shape)'
 # Key phrases, not whole sentences, where a prose check only pins a fact (P10-175).
-NAMED = ('class shape', 'module level')
+NAMED = ('class shape', 'at module level')
 ALREADY = ('already read', 'that class body', 'before P10-172')
 RULES = (('lambda there', 'to the lambda'), ('comprehension there binds', 'in the function'))
 
@@ -75,8 +75,9 @@ def folded(text):
 
 
 def holds(text, phrases):
-    """Whether folded `text` holds each of the key `phrases`."""
-    return all(phrase in folded(text) for phrase in phrases)
+    """Whether folded `text` holds each of the key `phrases` at word boundaries, not right after a negation (P10-176:
+    follow-ups 39 holds)."""
+    return followups39.holds(text, phrases)
 
 
 def comment_above(name, words):

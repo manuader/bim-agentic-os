@@ -50,7 +50,13 @@ SHADOWED = (
 )
 OLD_WIDTH = 'test_every_line_of_follow_ups_39_wraps_at_120_columns'
 NEW_WIDTH = 'test_every_line_of_follow_ups_39_and_33_wraps_at_120_columns'
-ALREADY = 'were already read in that class body before P10-172'
+# Key phrases of the prose checks, each occurring once in its text (P10-176).
+ALREADY = ('already read', 'that class body', 'before P10-172')
+WALRUS = (
+    ('source_reads', ('walrus in the annotation', 'never runs', 'local name of', 'no value, as')),
+    ('unevaluated_walruses', ('walrus in the annotation', 'never runs', 'local name of', 'of no value')),
+    ('docs/ifc.md', ('walrus in the annotation', 'never runs', 'local name of', 'no value, as')),
+)
 GONE = ('Since P10-172 a function in a class body has its defaults and decorators read',
         'nor is a walrus in a function-body annotation')
 
@@ -109,19 +115,17 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         text = followups39.section()
         for where, words in (('source_reads', docstring()), ('docs/ifc.md', text)):
             with self.subTest(where=where):
-                self.assertIn(ALREADY, words)
+                self.assertTrue(followups39.holds(words, ALREADY))
                 for phrase in GONE:
                     self.assertNotIn(phrase, words)
 
     def test_the_docstrings_name_the_walrus_rule(self):
-        for where, words in (
-                ('source_reads', docstring()),
-                ('unevaluated_walruses', ' '.join(getattr(followups33, 'unevaluated_walruses', found).__doc__.split())),
-                ('docs/ifc.md', followups39.section())):
-            for phrase in ('a walrus in the annotation of a variable in a function body', 'local name',
-                           'of no value'):
+        texts = {'source_reads': docstring(), 'unevaluated_walruses': followups33.unevaluated_walruses.__doc__,
+                 'docs/ifc.md': followups39.section()}
+        for where, phrases in WALRUS:
+            for phrase in phrases:
                 with self.subTest(where=where, phrase=phrase):
-                    self.assertIn(phrase, words)
+                    self.assertTrue(followups39.holds(texts[where], (phrase,)))
 
     def test_the_width_test_is_named_for_follow_ups_33_too(self):
         self.assertFalse(hasattr(followups39.StandIns, OLD_WIDTH))
