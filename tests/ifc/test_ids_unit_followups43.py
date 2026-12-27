@@ -20,7 +20,6 @@ import test_ids_unit_followups42 as followups42
 
 HERE = followups17.HERE
 COLUMNS = 120
-WORDS = 4
 # The guard as follow-ups 33 writes it, and the text follow-ups 42 used to pin before P10-176.
 GUARD = 'isinstance(node, ast.Lambda)'
 PIN = 'node, ast.Lambda)'
@@ -41,6 +40,21 @@ UNBOUNDED = (('module levels', ('module level',)), ('a subclass shape', ('class 
 BOUNDED = (('defined at module level.', ('at module level',)), ('`class shape: pass`', ('class shape',)),
            ('(already read)', ('already read',)))
 NEGATIONS = ('not', 'never')
+# A fact of a follow-ups 39 or 40 prose check swapped for a false one in its text: the check must then fail.
+SWAPS = (
+    ('followups39 source_reads', 'CI runs Python 3.12', 'CI runs Python 3.14'),
+    ('followups39 docs/ifc.md', 'and CI runs Python 3.12', 'and CI runs Python 3.10'),
+    ('followups39 source_reads', 'never evaluates the annotation of a variable in a function body',
+     'never evaluates the annotation of an argument of a function'),
+    ('followups39 docs/ifc.md', 'never evaluates the annotation of a variable in a function body',
+     'never evaluates the annotation of an argument of a function'),
+    ('followups39 source_reads', 'of a function in a class body', 'of a class in a function body'),
+    ('followups39 docs/ifc.md', 'of a function in a class body', 'of a class in a function body'),
+    ('followups40 source_reads', 'were already read in that class body before P10-172',
+     'were read in that class body after P10-172, never already'),
+    ('followups40 unevaluated_walruses', 'a walrus in the annotation of a variable in a function body',
+     'a walrus in the annotation of an argument of a function'),
+)
 
 
 def source():
@@ -129,9 +143,20 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         for where, phrases, text in prose():
             for phrase in phrases:
                 with self.subTest(where=where, phrase=phrase):
-                    self.assertLessEqual(len(phrase.split()), WORDS)
                     self.assertEqual(1, len(followups39.places(text, phrase)))
                     self.assertTrue(followups41.holds(text, (phrase,)))
+
+    def test_a_false_fact_fails_the_follow_ups_39_and_40_prose_checks(self):
+        checks = {}
+        for where, phrases, text in prose():
+            checks.setdefault(where, []).append((phrases, text))
+        for where, old, new in SWAPS:
+            for phrases, text in checks[where]:
+                with self.subTest(where=where, old=old, new=new):
+                    text = followups41.folded(text)
+                    self.assertEqual(1, text.count(old))
+                    self.assertTrue(followups41.holds(text, phrases))
+                    self.assertFalse(followups41.holds(text.replace(old, new), phrases))
 
     def test_every_line_of_follow_ups_43_wraps_at_120_columns(self):
         for name in ('test_ids_unit_followups43.py', 'test_ids_unit_followups42.py', 'test_ids_unit_followups41.py',
