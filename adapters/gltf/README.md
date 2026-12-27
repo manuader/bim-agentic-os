@@ -122,10 +122,10 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tes
   with none quotes no source line, and nothing in it tells a source line from the error line. The older top-level
   controls (unguarded-throws, stdout-syntax-error, field-markers) are written with the same helpers as quote-percent and
   no-caret (`SelfTestLine`, `GuardGone`; their copies are unchanged).
-- **Comment width (P8-53, P8-55, P8-57, P8-59):** every line of the harness that holds a `//` comment, a whole-line
-  one or one trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A `//` inside
-  quoted or template text is not a comment. A `/` at the start of a line or after an operator, an opening bracket, a
-  comma, a semicolon or a keyword such as `return` starts a regex literal: its quotes open no string, so in
+- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61):** every line of the harness that holds a `//` comment, a
+  whole-line one or one trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A
+  `//` inside quoted or template text is not a comment. A `/` at the start of a line or after an operator, an opening
+  bracket, a comma, a semicolon or a keyword such as `return` starts a regex literal: its quotes open no string, so in
   `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as a comment (safe side: a long
   code line is flagged). A backslash in a regex literal skips the next character, so in `/\/'/` the escaped slash
   does not end it (P8-59). Known gap: a regex literal right after `)`, `]` or another identifier is read as a division,
@@ -135,9 +135,13 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tes
   123-column lines (the exact match pins the boundary: the 122-column line is not in it; its number is also checked
   absent, so a failure says the boundary moved); reading only whole-line comments, an off-by-one limit, a regex quote
   read as a string or a regex escape not skipped fails the run. The `copy proofs skipped:` line that copy prints must
-  not list comment-width; a second comment-width copy with no width plant, whose notice is built from a hard-coded
-  list holding comment-width, must pass and its printed line must be read as listing it, so the reading is not
-  vacuous.
+  not list comment-width. A second comment-width copy with one 123-column line must fail with the singular message
+  (`1 comment line of the harness is over 122 columns: line N (123)`) naming it alone (P8-61). A third comment-width
+  copy with no width plant, whose notice is built from a hard-coded list holding comment-width (so its printed line
+  differs from the `copyProofsSkipped` helper), must pass, print its `copy proofs skipped:` line once (a duplicate is
+  named with every printed line) and go through the same verdict as the first copy, read as listing it: a verdict
+  taken from the helper instead of the printed line fails the run (P8-61). That copy's edit point is one unique
+  anchor in the harness; found zero or several times, it fails as did-not-apply (P8-61).
 - **Annotations (P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-51):** the validation step emits at most 9 notices, one
   per kind of result, and a run that emits more fails, so GitHub's limit of 10 annotations of a kind per step never
   hides a failure. The run's last log line prints how many notices it emitted: it begins with `gltf-validator: PASS (0

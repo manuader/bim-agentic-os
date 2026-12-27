@@ -291,7 +291,8 @@ else if (!SelfTest) {
   //   comment-width  four code lines with a trailing // comment, 122 and three times 123 columns wide (two after a
   //               regex literal holding a quote, one of them escaping a slash): it runs the comment-width check, which
   //               must report the three 123-column lines alone (below), and leaves comment-width out of the proofs it
-  //               prints as not run.
+  //               prints as not run. Two more copies share the role: one 123-column line (the singular message) and
+  //               no plant with a hard-coded notice listing comment-width (it passes and is read as listing it).
   // The altered, multi-line, open-template, open-quote, open-brace, block-comment, nested-template, regex-quote,
   // regex-bracket, regex-quote-multi, regex-slashes, regex-slashes-cut, unguarded-throws, stdout-syntax-error,
   // long-source-line, typeerror-source-line, field-markers, quote-percent, no-caret, trailing-text, string-bracket and
@@ -741,69 +742,98 @@ else if (!SelfTest) {
   // wider lines (the exact match pins the boundary: the allowed line is not in it), and the allowed line's number must
   // not appear in it either: a check reading only lines that start with //, a limit off by one, a regex quote read as
   // a string or a regex escape not skipped fails. The `copy proofs skipped:` line the copy prints on stdout must not
-  // list comment-width (it runs that check); that reading is shown not to be vacuous by a second comment-width copy
-  // with no width plant (it passes) whose notice is built from a hard-coded list holding comment-width: its printed
-  // line must be read and list comment-width.
+  // list comment-width (it runs that check). A second comment-width copy with a single 123-column line must fail with
+  // the singular message naming that line alone. A third comment-width copy with no width plant (it passes) builds
+  // its notice from a hard-coded list holding comment-width, so its printed line differs from copyProofsSkipped: it
+  // must print that line once (several are named) and go through the same verdict as the first copy, read as listing
+  // comment-width, so a verdict read from copyProofsSkipped instead of the printed line fails. Its edit point is one
+  // unique anchor in the harness: found zero or several times, it fails as did-not-apply.
   const CommentWidth = 122;
   const CopyNoticeLead = 'copy proofs skipped: ';
-  // The proofs a copy's printed `copy proofs skipped:` line lists as not run, or null with no such single line.
-  const printedSkipped = (r) => {
+  // Every `copy proofs skipped:` line a copy printed on stdout, and the proofs the line lists as not run when there
+  // is exactly one (null otherwise: none, several or unreadable).
+  const printedNotice = (r) => {
     const printed = String(r.stdout).split('\n').filter((l) => l.startsWith(CopyNoticeLead));
     const m = printed.length === 1 ? /, so the (.*) proofs were not run$/.exec(printed[0]) : null;
-    return m ? m[1].split(', ') : null;
+    return { printed, skippedProofs: m ? m[1].split(', ') : null };
+  };
+  // The one comment-width verdict on a copy's notice, read from the line the copy printed and never from
+  // copyProofsSkipped: `listed` or `not listed` (comment-width among the proofs not run), or why no single line was
+  // read, naming every line when it was printed more than once.
+  const widthNoticeVerdict = (r) => {
+    const { printed, skippedProofs } = printedNotice(r);
+    if (printed.length > 1) {
+      return `copy proofs skipped line printed ${printed.length} times: ${printed.map((l) => JSON.stringify(l))
+        .join(' | ')}`;
+    }
+    if (!printed.length) return 'no copy proofs skipped line printed';
+    if (!skippedProofs) return `copy proofs skipped line unreadable: ${JSON.stringify(printed[0])}`;
+    return skippedProofs.includes(WidthCopyRole) ? 'listed' : 'not listed';
   };
   if (ok && !copyOf) {
     const trailing = (width, code = 'void 0;') => {
       const head = `${code} // planted trailing comment `;
       return head + 'x'.repeat(width - head.length);
     };
+    const plant = (planted) => text.replace(SelfTestLine, (m) => `${m}${planted.map((l) => `${l}\n`).join('')}`);
     const allowed = trailing(CommentWidth);
     const wider = trailing(CommentWidth + 1);
     const regexQuote = trailing(CommentWidth + 1, "const plantedRegexQuote = /'/;");
     const regexEscape = trailing(CommentWidth + 1, "const plantedRegexEscape = /\\/'/;");
-    const edited = text.replace(SelfTestLine, (m) => `${m}${allowed}\n${wider}\n${regexQuote}\n${regexEscape}\n`);
-    const HardCodedFrom = "${copyProofsSkipped(copyOf).join(', ')}";
-    const hardCoded = text.replace(HardCodedFrom, () => "${[...CopyRoles, ...LimitCopyRoles, WidthCopyRole, 'unguarded', "
-      + "'strict-limit', 'lenient-limit', 'marked-copy'].join(', ')}");
-    if (edited === text || hardCoded === text) {
+    const edited = plant([allowed, wider, regexQuote, regexEscape]);
+    const single = plant([wider]);
+    // Written in two pieces, so the anchor's text stands in the harness only where the copy notice is built.
+    const HardCodedFrom = '${copyProofsSkipped' + "(copyOf).join(', ')}";
+    const anchors = text.split(HardCodedFrom).length - 1;
+    const hardCoded = anchors !== 1 ? text : text.replace(HardCodedFrom, () => '${[...CopyRoles, ...LimitCopyRoles, '
+      + "WidthCopyRole, 'unguarded', 'strict-limit', 'lenient-limit', 'marked-copy'].join(', ')}");
+    if (edited === text || single === text || hardCoded === text) {
       ok = false;
-      fail('gltf-validator-comment-width', (edited === text ? 'the SelfTestLine was not found at the top level of '
-        + `the harness, so the ${WidthCopyRole} scratch copy` : `${HardCodedFrom} was not found in the harness, so `
-        + `the hard-coded-notice ${WidthCopyRole} scratch copy`) + ' did not apply and was not run');
+      fail('gltf-validator-comment-width', (hardCoded !== text ? 'the SelfTestLine was not found at the top level of '
+        + `the harness, so the ${WidthCopyRole} scratch copies` : `${HardCodedFrom} was found ${anchors} times in the `
+        + `harness (its edit point must be one unique anchor), so the hard-coded-notice ${WidthCopyRole} scratch copy`)
+        + ' did not apply and was not run');
     } else {
+      const widthTitle = '::error title=gltf-validator-comment-width::';
+      const widthErrors = (c) => String(c.stdout).split('\n').filter((l) => l.startsWith(widthTitle));
       const r = runCopy(WidthCopyRole, edited);
       const editedLines = edited.split(/\r?\n/);
       const [atAllowed, at, atRegex, atEscape] = [allowed, wider, regexQuote, regexEscape]
         .map((l) => editedLines.indexOf(l) + 1);
-      const widthTitle = '::error title=gltf-validator-comment-width::';
       const expected = `${widthTitle}3 comment lines of the harness are over ${CommentWidth} columns: `
-        + `line ${at} (${CommentWidth + 1}), line ${atRegex} (${CommentWidth + 1}), line ${atEscape} (${CommentWidth + 1})`;
-      const widthErrors = String(r.stdout).split('\n').filter((l) => l.startsWith(widthTitle));
-      const named = widthErrors.length === 1 && widthErrors[0] === expected;
+        + [at, atRegex, atEscape].map((n) => `line ${n} (${CommentWidth + 1})`).join(', ');
+      const rErrors = widthErrors(r);
+      const named = rErrors.length === 1 && rErrors[0] === expected;
       // Already excluded by the exact match; named on its own so a failure says the boundary moved.
-      const allowedNamed = widthErrors.some((l) => l.includes(` line ${atAllowed} (`));
-      const ownSkipped = printedSkipped(r);
-      const listsItself = ownSkipped?.includes(WidthCopyRole);
+      const allowedNamed = rErrors.some((l) => l.includes(` line ${atAllowed} (`));
+      const s = runCopy(WidthCopyRole, single);
+      const expectedSingle = `${widthTitle}1 comment line of the harness is over ${CommentWidth} columns: `
+        + `line ${single.split(/\r?\n/).indexOf(wider) + 1} (${CommentWidth + 1})`;
+      const sErrors = widthErrors(s);
+      const singleNamed = sErrors.length === 1 && sErrors[0] === expectedSingle;
       const h = runCopy(WidthCopyRole, hardCoded);
-      const hardSkipped = printedSkipped(h);
-      const hardCaught = h.status === 0 && skipped(h) && hardSkipped?.includes(WidthCopyRole);
+      // Both copies go through the same verdict: the planted copy must leave comment-width out of its printed line,
+      // the hard-coded-notice copy (whose printed line differs from copyProofsSkipped) must be read as listing it.
+      const [ownNotice, hardNotice] = [r, h].map(widthNoticeVerdict);
+      const noticesRead = ownNotice === 'not listed' && hardNotice === 'listed';
       const line = `scratch copy with trailing comments of ${CommentWidth} and ${CommentWidth + 1} columns and `
         + `${CommentWidth + 1}-column ones after a regex quote and a regex escape: ${shownCopy(r)}, `
         + (named ? `only the three ${CommentWidth + 1}-column lines reported`
-          : `width failures: ${widthErrors.join(' | ') || 'none'}`)
+          : `width failures: ${rErrors.join(' | ') || 'none'}`)
         + (allowedNamed ? `, the ${CommentWidth}-column line reported` : '')
-        + (!ownSkipped ? ', no single copy proofs skipped line printed'
-          : listsItself ? `, its printed notice lists ${WidthCopyRole} as not run` : `, ${WidthCopyRole} not listed`)
-        + `; its hard-coded-notice copy: ${shownCopy(h)}, `
-        + (!hardSkipped ? 'no single copy proofs skipped line printed'
-          : hardSkipped.includes(WidthCopyRole) ? `${WidthCopyRole} read as listed` : `${WidthCopyRole} not read`);
+        + `, ${WidthCopyRole} in its printed notice: ${ownNotice}`
+        + `; its single-line copy: ${shownCopy(s)}, `
+        + (singleNamed ? 'the one line reported in the singular' : `width failures: ${sErrors.join(' | ') || 'none'}`)
+        + `; its hard-coded-notice copy: ${shownCopy(h)}, ${WidthCopyRole} in its printed notice: ${hardNotice}`;
       lines.push(line);
-      if (r.status !== 1 || !selfExited(r) || !named || allowedNamed || !ownSkipped || listsItself || guarded(r)
-        || skipped(r) || !hardCaught) {
+      if (r.status !== 1 || !selfExited(r) || !named || allowedNamed || guarded(r) || skipped(r)
+        || s.status !== 1 || !selfExited(s) || !singleNamed || guarded(s) || skipped(s)
+        || h.status !== 0 || !skipped(h) || !noticesRead) {
         ok = false;
         fail('gltf-validator-comment-width', `trailing comments over ${CommentWidth} columns are not caught alone `
-          + `or the copy's printed notice is not read (expected ${JSON.stringify(expected)}): ${line}; last line `
-          + `${last(r)}; stderr ${String(r.stderr).slice(0, 400)}`);
+          + `or a copy's printed notice is not read (expected ${JSON.stringify(expected)} and `
+          + `${JSON.stringify(expectedSingle)}): ${line}; last line ${last(r)}; `
+          + `stderr ${String(r.stderr).slice(0, 400)}`);
       } else pass('comment width: ' + line);
     }
   }
@@ -852,7 +882,8 @@ else if (!SelfTest) {
   if (checksWidth && wide.length) {
     ok = false;
     fail('gltf-validator-comment-width', `${wide.length} comment ${wide.length === 1 ? 'line of the harness is'
-      : 'lines of the harness are'} over ${CommentWidth} columns: ` + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
+      : 'lines of the harness are'} over ${CommentWidth} columns: `
+      + wide.map(({ n, l }) => `line ${n} (${l.length})`).join(', '));
   } else if (checksWidth) lines.push(`comment lines of the harness: all at most ${CommentWidth} columns`);
   // A failed self-test ends the run here, by itself: it does not wait for skipOrFail, whose guard it tests.
   if (!ok) { console.log(`gltf-validator: FAIL (${failures} failures; ${SelfExit})`); process.exit(1); }
