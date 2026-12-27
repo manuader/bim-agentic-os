@@ -62,20 +62,39 @@ def function(body, name):
     return next(node for node in body if isinstance(node, ast.FunctionDef) and node.name == name)
 
 
-def builtin_isinstance(func):
-    """Whether `func` names the builtin isinstance, bare or as `builtins.isinstance` (P10-177); an alias such as
-    `from builtins import isinstance as i` or `getattr(builtins, 'isinstance')` is not followed."""
+def spellings(module):
+    """The names and the module names `module` spells the builtin isinstance with: `isinstance` and `builtins`, and
+    those bound by `from builtins import isinstance as i` or `import builtins as b` anywhere in it (P10-178)."""
+    names, modules = {'isinstance'}, {'builtins'}
+    for node in ast.walk(module):
+        if isinstance(node, ast.ImportFrom) and node.module == 'builtins' and not node.level:
+            names.update(alias.asname or alias.name for alias in node.names if alias.name == 'isinstance')
+        elif isinstance(node, ast.Import):
+            modules.update(alias.asname or alias.name for alias in node.names if alias.name == 'builtins')
+    return frozenset(names), frozenset(modules)
+
+
+BARE = spellings(ast.Module([], []))
+
+
+def builtin_isinstance(func, spelt=BARE):
+    """Whether `func` names the builtin isinstance, bare or as `builtins.isinstance` (P10-177), or by a name or module
+    of `spelt` (from spellings), so `from builtins import isinstance as i` is followed (P10-178); an alias bound by
+    assignment (`i = isinstance`) or by getattr and a shadowed isinstance are not followed."""
+    names, modules = spelt
     if isinstance(func, ast.Name):
-        return func.id == 'isinstance'
+        return func.id in names
     return isinstance(func, ast.Attribute) and func.attr == 'isinstance' and isinstance(func.value, ast.Name) \
-        and func.value.id == 'builtins'
+        and func.value.id in modules
 
 
 def guard(module):
     """The isinstance call of unevaluated_walruses in `module` whose kinds are ast.Lambda, found by ast however it is
-    written (P10-176), `builtins.isinstance` included (P10-177); a ValueError unless there is exactly one."""
+    written (P10-176), `builtins.isinstance` (P10-177) and its aliases (P10-178) included; a ValueError unless there
+    is exactly one."""
+    spelt = spellings(module)
     calls = [node for node in ast.walk(function(module.body, 'unevaluated_walruses')) if isinstance(node, ast.Call)
-             and builtin_isinstance(node.func) and len(node.args) == 2 and ast.dump(node.args[1]) == LAMBDA]
+             and builtin_isinstance(node.func, spelt) and len(node.args) == 2 and ast.dump(node.args[1]) == LAMBDA]
     if len(calls) != 1:
         raise ValueError(f'{len(calls)} Lambda guards in unevaluated_walruses')
     return calls[0]
@@ -89,15 +108,27 @@ def drifted(source):
     return module
 
 
-class Guarded(ast.NodeTransformer):
-    """The follow-ups 41 replica with `kinds` put back to ast.Lambda inside the guard's isinstance call only (P10-176)
-    and `followups33.own_nodes` to own_nodes."""
+class Normalised(ast.NodeTransformer):
+    """Every call of the builtin isinstance spelt `isinstance`, however `spelt` (from spellings) names it (P10-178)."""
+
+    def __init__(self, spelt=BARE):
+        self.spelt = spelt
 
     def visit_Call(self, node):
-        if isinstance(node.func, ast.Name) and node.func.id == 'isinstance' and len(node.args) == 2 \
-                and isinstance(node.args[1], ast.Name) and node.args[1].id == 'kinds':
-            node.args[1] = ast.parse('ast.Lambda', mode='eval').body
+        if builtin_isinstance(node.func, self.spelt):
+            node.func = ast.Name('isinstance', ast.Load())
         return self.generic_visit(node)
+
+
+class Guarded(Normalised):
+    """The follow-ups 41 replica with `kinds` put back to ast.Lambda inside the guard's isinstance call only (P10-176)
+    and `followups33.own_nodes` to own_nodes; every builtin isinstance is spelt `isinstance` first (P10-178)."""
+
+    def visit_Call(self, node):
+        if builtin_isinstance(node.func, self.spelt) and len(node.args) == 2 and isinstance(node.args[1], ast.Name) \
+                and node.args[1].id == 'kinds':
+            node.args[1] = ast.parse('ast.Lambda', mode='eval').body
+        return super().visit_Call(node)
 
     def visit_Attribute(self, node):
         if isinstance(node.value, ast.Name) and node.value.id == 'followups33' and node.attr == 'own_nodes':
@@ -107,18 +138,20 @@ class Guarded(ast.NodeTransformer):
 
 def real(module=None):
     """The ast dump of the real unevaluated_walruses in `module` (follow-ups 33 by default) without its docstring; any
-    other bare string is kept (P10-176)."""
+    other bare string is kept (P10-176); every builtin isinstance is spelt `isinstance` (P10-178)."""
     module = module or tree('test_ids_unit_followups33.py')
     node = function(module.body, 'unevaluated_walruses')
     if ast.get_docstring(node, clean=False) is not None:
         node.body = node.body[1:]
-    return ast.dump(node)
+    return ast.dump(Normalised(spellings(module)).visit(node))
 
 
-def replica():
-    """The ast dump of the follow-ups 41 stopping replica with its guard put back."""
-    stopping = function(tree('test_ids_unit_followups41.py').body, 'stopping')
-    return ast.dump(Guarded().visit(function(stopping.body, 'unevaluated_walruses')))
+def replica(module=None):
+    """The ast dump of the follow-ups 41 stopping replica in `module` (follow-ups 41 by default) with its guard put
+    back."""
+    module = module or tree('test_ids_unit_followups41.py')
+    stopping = function(module.body, 'stopping')
+    return ast.dump(Guarded(spellings(module)).visit(function(stopping.body, 'unevaluated_walruses')))
 
 
 class StandIns(followups4.TemperatureStandIns, partof.Reporting):

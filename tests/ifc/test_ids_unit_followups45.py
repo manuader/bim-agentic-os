@@ -25,12 +25,14 @@ HERE = followups17.HERE
 COLUMNS = 120
 # The words for the numbers a negation window can have.
 NUMBERS = {1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six'}
-# Quoted negations, and negations before an abbreviation that does not end the sentence: each denies the phrase.
+# Quoted negations, and negations before an abbreviation that does not end the sentence or before bare quotes (no
+# words): each denies the phrase.
 DENIED = ("it is 'not' at module level", 'it is ’not’ at module level', 'it is ‘not’ at module level',
           "it 'isn't' at module level", 'NOT, e.g. at module level', 'not, i.e. at module level',
-          'never (cf. at module level', 'no, vs. at module level', 'Not, E.g. at module level')
+          'never (cf. at module level', 'no, vs. at module level', 'Not, E.g. at module level',
+          "not '' '' '' at module level")
 # Abbreviations and quotes that deny nothing: the phrase is still held.
-PLAIN = ('defined, e.g. at module level', "it is 'here' at module level", 'Not that one. At module level',
+PLAIN = ('defined, e.g. at module level', "it is 'here' at module level", 'Not that one. Defined at module level',
          "it's at module level", 'it is ‘here’ at module level')
 
 
@@ -43,13 +45,14 @@ def window():
 
 def negations():
     """The words the P10-177 paragraph lists as negations, from followups39.NEGATIONS."""
-    return f"refuses a phrase with {', '.join(followups39.NEGATIONS)} or a word ending in n't"
+    return f"one of {', '.join(followups39.NEGATIONS)} or a word ending in n't"
 
 
 def paragraph():
     """Key phrases of the P10-177 paragraph of the IDS notes, each carrying its fact."""
-    return (negations(), 'a few words before it in its sentence', 'a phrase written once denied and once plainly',
-            'key phrases that occur once in the old text', 'a rewording of them still fails',
+    return ('a prose check also refuses a phrase with a negation', 'a few words before it in its sentence', negations(),
+            'a phrase written once denied and once plainly', 'key phrases that occur once in the old text',
+            'a rewording of them still fails',
             'also finds a guard written `builtins.isinstance(node, ast.Lambda)`',
             'an inverted text fails the follow-ups 39 and 40 prose checks',
             f'only the {NUMBERS[followups39.WINDOW]} words before a phrase in its sentence are read',
@@ -170,8 +173,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 self.assertNotEqual(followups42.replica(), followups42.real(followups42.drifted(text)))
         replica = (HERE / 'test_ids_unit_followups41.py').read_text(encoding='utf-8')
         self.assertEqual(1, replica.count('isinstance(node, kinds)'))
-        respelt = 'import builtins\n' + replica.replace('isinstance(node, kinds)', 'builtins.isinstance(node, kinds)')
-        self.assertEqual(followups42.real(), followups42.replica(ast.parse(respelt)))
+        for prefix, spelling in (*ALIASES, ('import builtins\n', 'builtins.isinstance')):
+            respelt = prefix + replica.replace('isinstance(node, kinds)', f'{spelling}(node, kinds)')
+            with self.subTest(replica=prefix, spelling=spelling):
+                self.assertEqual(followups42.real(), followups42.replica(ast.parse(respelt)))
 
     def test_guarded_normalises_a_builtins_isinstance(self):
         for written in ('builtins.isinstance(node, kinds)', 'isinstance(node, kinds)'):
