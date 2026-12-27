@@ -102,9 +102,9 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tes
   long-source-line, typeerror-source-line, field-markers, quote-percent, no-caret, trailing-text, string-bracket and
   string-bracket-escaped copies run only the unguarded proof (they need it); the annotate-reformatted copy runs only the
   strict-limit and lenient-limit proofs; the comment-width copy runs only the comment-width check; the duplicate-anchor,
-  missing-anchor and anchor-only-missing copies only resolve the comment-width edit points; the unguarded copy, the strict-limit and
-  lenient-limit copies and a copy marked with its own path (any other role) run none. Every copy
-  says in its skip-guard notice which copy proofs it skipped (every copy role and every proof but the one it runs;
+  missing-anchor and anchor-only-missing copies only resolve the comment-width edit points; the unguarded copy, the
+  strict-limit and lenient-limit copies and a copy marked with its own path (any other role) run none. Every copy says
+  in its skip-guard notice which copy proofs it skipped (every copy role and every proof but the one it runs;
   only the comment-width copy leaves its own role out) and prints that `copy proofs skipped:` line on stdout too, so it
   is read also when the copy fails; the plain run starts itself marked as a copy of its own
   file (`GLTF_VALIDATOR_COPY_OF` and `GLTF_VALIDATOR_COPY_PATH` both the real harness path) and requires that notice,
@@ -123,41 +123,41 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tes
   with none quotes no source line, and nothing in it tells a source line from the error line. The older top-level
   controls (unguarded-throws, stdout-syntax-error, field-markers) are written with the same helpers as quote-percent and
   no-caret (`SelfTestLine`, `GuardGone`; their copies are unchanged).
-- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65):** every line of the harness that holds a `//` comment, a
-  whole-line one or one trailing after code, is at most 122 columns (failure title `gltf-validator-comment-width`). A
-  `//` inside quoted or template text is not a comment. A `/` at the start of a line or after an operator, an opening
-  bracket, a comma, a semicolon or a keyword such as `return` starts a regex literal: its quotes open no string, so in
-  `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as a comment (safe side: a long
-  code line is flagged). A backslash in a regex literal skips the next character, so in `/\/'/` the escaped slash
-  does not end it (P8-59). Known gap: a regex literal right after `)`, `]` or another identifier is read as a division,
-  so a quote in it can still hide a comment. The check has a scratch copy of its own (comment-width) holding four code
-  lines with a trailing comment, 122 and three times 123 columns wide, two of them after `/'/` and `/\/'/`: that copy
-  runs the width check and must exit 1 through the self-exit line with one failure exactly naming the three
-  123-column lines (the exact match pins the boundary: the 122-column line is not in it; its number is also checked
-  absent, so a failure says the boundary moved); reading only whole-line comments, an off-by-one limit, a regex quote
-  read as a string or a regex escape not skipped fails the run. The `copy proofs skipped:` line that copy prints must
-  not list comment-width. A second comment-width copy with one 123-column line must fail with the singular message
-  (`1 comment line of the harness is over 122 columns: line N (123)`) naming it alone (P8-61). A third comment-width
-  copy with no width plant, whose notice is built from a hard-coded list holding comment-width (so its printed line
-  differs from the `copyProofsSkipped` helper), must pass, print its `copy proofs skipped:` line once (a duplicate is
-  named with every printed line) and go through the same verdict as the first copy, read as listing it: a verdict
-  taken from the helper instead of the printed line fails the run (P8-61). That copy's edit point is one unique
-  anchor in the harness; found zero or several times, it fails as did-not-apply (P8-61). Both verdicts come from the
-  one call `[r, h].map(widthNoticeVerdict)`, pinned in the source: that whole line must stand once and
-  `copyProofsSkipped` may be used in code only at its definition, the copy notice and the anchor, once on each of
-  those lines (counted per use, so `; const alias = copyProofsSkipped` added on the copy notice line is caught, P8-65),
-  so a verdict computed from the helper at the call site fails; four planted call-site bypasses (a verdict from the
-  helper, a helper read after the call, hard-coded verdicts, that alias) must each be caught with their own problems
-  (P8-63). Each plant is judged by the problems it adds over the harness's own (by kind and code, not line number), so
-  a helper use already in the harness cannot make a plant count as caught: hard-coded verdicts planted on a text that
-  already holds a helper use add only the one-call problem and are not read as a verdict from the helper (planted,
-  P8-65). Known gap: a bypass through a copy of the helper's list under another name, or a name built at run time, is
-  not seen. Three more copies, duplicate-anchor (the anchor written twice), missing-anchor (no anchor and a changed
-  `SelfTestLine`) and anchor-only-missing (no anchor, `SelfTestLine` intact, P8-65), only resolve the edit points and
-  must fail with the anchor's did-not-apply message alone, the missing-anchor one together with the
-  missing-`SelfTestLine` one; the plain run reports both problems too. The 122-column limit is pinned apart from
-  `CommentWidth` (`RepositoryCommentWidth`), so changing `CommentWidth` alone fails the run; the pin can be beaten by
-  editing both literals together (P8-65). A failure prints the expected text of the copies that failed only (P8-63).
+- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65):** every line of the harness that holds a `//`
+  comment, a whole-line one or one trailing after code, is at most 122 columns (failure title
+  `gltf-validator-comment-width`). A `//` inside quoted or template text is not a comment. A `/` at the start of a line
+  or after an operator, an opening bracket, a comma, a semicolon or a keyword such as `return` starts a regex literal:
+  its quotes open no string, so in `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as
+  a comment (safe side: a long code line is flagged). A backslash in a regex literal skips the next character, so in
+  `/\/'/` the escaped slash does not end it (P8-59). Known gap: a regex literal right after `)`, `]` or another
+  identifier is read as a division, so a quote in it can still hide a comment. The check has a scratch copy of its own
+  (comment-width) holding four code lines with a trailing comment, 122 and three times 123 columns wide, two of them
+  after `/'/` and `/\/'/`: that copy runs the width check and must exit 1 through the self-exit line with one failure
+  exactly naming the three 123-column lines (the exact match pins the boundary: the 122-column line is not in it; its
+  number is also checked absent, so a failure says the boundary moved); reading only whole-line comments, an off-by-one
+  limit, a regex quote read as a string or a regex escape not skipped fails the run. The `copy proofs skipped:` line
+  that copy prints must not list comment-width. A second comment-width copy with one 123-column line must fail with the
+  singular message (`1 comment line of the harness is over 122 columns: line N (123)`) naming it alone (P8-61). A third
+  comment-width copy with no width plant, whose notice is built from a hard-coded list holding comment-width (so its
+  printed line differs from the `copyProofsSkipped` helper), must pass, print its `copy proofs skipped:` line once (a
+  duplicate is named with every printed line) and go through the same verdict as the first copy, read as listing it: a
+  verdict taken from the helper instead of the printed line fails the run (P8-61). That copy's edit point is one unique
+  anchor in the harness; found zero or several times, it fails as did-not-apply (P8-61). Both verdicts come from the one
+  call `[r, h].map(widthNoticeVerdict)`, pinned in the source: that whole line must stand once and `copyProofsSkipped`
+  may be used in code only at its definition, the copy notice and the anchor, once on each of those lines (counted per
+  use, so `; const alias = copyProofsSkipped` added on the copy notice line is caught, P8-65), so a verdict computed
+  from the helper at the call site fails; four planted call-site bypasses (a verdict from the helper, a helper read
+  after the call, hard-coded verdicts, that alias) must each be caught with their own problems (P8-63). Each plant is
+  judged by the problems it adds over the harness's own (by kind and code, not line number), so a helper use already in
+  the harness cannot make a plant count as caught: hard-coded verdicts planted on a text that already holds a helper use
+  add only the one-call problem and are not read as a verdict from the helper (planted, P8-65). Known gap: a bypass
+  through a copy of the helper's list under another name, or a name built at run time, is not seen. Three more copies,
+  duplicate-anchor (the anchor written twice), missing-anchor (no anchor and a changed `SelfTestLine`) and
+  anchor-only-missing (no anchor, `SelfTestLine` intact, P8-65), only resolve the edit points and must fail with the
+  anchor's did-not-apply message alone, the missing-anchor one together with the missing-`SelfTestLine` one; the plain
+  run reports both problems too. The 122-column limit is pinned apart from `CommentWidth` (`RepositoryCommentWidth`), so
+  changing `CommentWidth` alone fails the run; the pin can be beaten by editing both literals together (P8-65). A
+  failure prints the expected text of the copies that failed only (P8-63).
 - **Annotations (P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-51):** the validation step emits at most 9 notices, one
   per kind of result, and a run that emits more fails, so GitHub's limit of 10 annotations of a kind per step never
   hides a failure. The run's last log line prints how many notices it emitted: it begins with `gltf-validator: PASS (0
