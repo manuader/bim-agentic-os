@@ -8,6 +8,7 @@ function body (`def a(): x: inspect.getsource(f) = 1`), so such an annotation is
 target (planted: binding it to no value fails). Python 3.14 (PEP 649) defers every annotation; the check models 3.11
 to 3.13 and CI runs Python 3.12."""
 import ast
+import re
 import unittest
 from unittest import mock
 
@@ -66,6 +67,34 @@ DEFINED = (
     'import inspect\ndef a():\n    def shape():\n        pass\n    return inspect.getsource(shape)',
     'import inspect\nclass C:\n    class shape:\n        pass\n    inspect.getsource(shape)',
 )
+
+# Phrases of the prose checks that carry their facts, each occurring once in its text (P10-176).
+DOCS = (
+    ('source_reads', ('a function in a class body', 'read in that class body',
+                      'never evaluates the annotation of a variable in a function body',
+                      "a def or class bearing a target's name", 'Python 3.14 (PEP 649) defers every annotation',
+                      'models Python 3.11 to 3.13', 'CI runs Python 3.12')),
+    ('local_annotations', ('function body', 'never evaluates')),
+    ('visible', ('any class body', 'that class body')),
+)
+NOTES = ('a function in a class body', 'read in that class body',
+         'never evaluates the annotation of a variable in a function body', "a def or class bearing a target's name",
+         'Python 3.14 (PEP 649) defers every annotation', 'models Python 3.11 to 3.13', 'and CI runs Python 3.12')
+# A key phrase right after one of these words is denied, not held.
+NEGATIONS = ('no', 'nor', 'not', 'never')
+
+
+def places(text, phrase):
+    """For each place of `phrase` at word boundaries in folded `text`, the word right before it in lower case ('' when
+    the phrase starts the text)."""
+    text = ' '.join(text.split())
+    return [(re.findall(r'\w+', text[:match.start()]) or [''])[-1].lower()
+            for match in re.finditer(r'(?<!\w)' + re.escape(phrase) + r'(?!\w)', text)]
+
+
+def holds(text, phrases):
+    """Whether `text` holds each of the key `phrases` at word boundaries, at least once not right after a negation."""
+    return all(any(word not in NEGATIONS for word in places(text, phrase)) for phrase in phrases)
 
 
 def found(module):
@@ -151,18 +180,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertEqual([], followups33.source_reads(tree))
 
     def test_the_docstrings_name_the_new_rules(self):
-        for function, phrases in (
-                (followups33.source_reads, ('a function in a class body', 'read in that class body',
-                                            'never evaluates the annotation of a variable in a function body',
-                                            'a def or class bearing a target\'s name',
-                                            'Python 3.14 (PEP 649) defers every annotation',
-                                            'models Python 3.11 to 3.13', 'CI runs Python 3.12')),
-                (followups33.local_annotations, ('function body', 'never evaluates')),
-                (followups33.visible, ('class body',))):
-            doc = ' '.join(function.__doc__.split())
+        for name, phrases in DOCS:
             for words in phrases:
-                with self.subTest(function=function.__name__, words=words):
-                    self.assertIn(words, doc)
+                with self.subTest(function=name, words=words):
+                    self.assertTrue(holds(getattr(followups33, name).__doc__, (words,)))
 
     def test_every_line_of_follow_ups_39_and_33_wraps_at_120_columns(self):
         for name in ('test_ids_unit_followups39.py', 'test_ids_unit_followups33.py'):
@@ -177,12 +198,12 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_the_ids_section_of_the_ifc_notes_names_the_new_checks(self):
         text = section()
-        for words in ('P10-172', 'a function in a class body', 'read in that class body',
-                      'never evaluates the annotation of a variable in a function body',
-                      'a def or class bearing a target\'s name', 'Python 3.14 (PEP 649) defers every annotation',
-                      'models Python 3.11 to 3.13', 'CI runs Python 3.12', 'tests/ifc/test_ids_unit_followups39.py'):
+        for words in ('P10-172', 'tests/ifc/test_ids_unit_followups39.py'):
             with self.subTest(words=words):
                 self.assertIn(words, text)
+        for words in NOTES:
+            with self.subTest(words=words):
+                self.assertTrue(holds(text, (words,)))
 
 
 if __name__ == '__main__':

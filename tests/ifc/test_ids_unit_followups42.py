@@ -39,6 +39,8 @@ LAMBDA_CLAUSES = (
 PROSE = ('NAMED', 'ALREADY', 'RULES')
 # The docstring rules inverted: a lambda's walrus left to the function, a comprehension's bound in the comprehension.
 INVERTED = (('left to the lambda', 'left to the function'), ('binds in the function', 'binds in the comprehension'))
+# The kinds of the unevaluated_walruses guard, as ast dumps it.
+LAMBDA = ast.dump(ast.parse('ast.Lambda', mode='eval').body)
 
 
 def targets():
@@ -58,11 +60,34 @@ def function(body, name):
     return next(node for node in body if isinstance(node, ast.FunctionDef) and node.name == name)
 
 
-class Guarded(ast.NodeTransformer):
-    """The follow-ups 41 replica with `kinds` put back to ast.Lambda and `followups33.own_nodes` to own_nodes."""
+def guard(module):
+    """The isinstance call of unevaluated_walruses in `module` whose kinds are ast.Lambda, found by ast however it is
+    written (P10-176); a ValueError unless there is exactly one."""
+    calls = [node for node in ast.walk(function(module.body, 'unevaluated_walruses')) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == 'isinstance' and len(node.args) == 2
+             and ast.dump(node.args[1]) == LAMBDA]
+    if len(calls) != 1:
+        raise ValueError(f'{len(calls)} Lambda guards in unevaluated_walruses')
+    return calls[0]
 
-    def visit_Name(self, node):
-        return ast.Attribute(ast.Name('ast', ast.Load()), 'Lambda', ast.Load()) if node.id == 'kinds' else node
+
+def drifted(source):
+    """The module of `source` with the kinds of its guard widened to (ast.Lambda, ast.Starred): a drift no fixture
+    shows."""
+    module = ast.parse(source)
+    guard(module).args[1] = ast.parse('(ast.Lambda, ast.Starred)', mode='eval').body
+    return module
+
+
+class Guarded(ast.NodeTransformer):
+    """The follow-ups 41 replica with `kinds` put back to ast.Lambda inside the guard's isinstance call only (P10-176)
+    and `followups33.own_nodes` to own_nodes."""
+
+    def visit_Call(self, node):
+        if isinstance(node.func, ast.Name) and node.func.id == 'isinstance' and len(node.args) == 2 \
+                and isinstance(node.args[1], ast.Name) and node.args[1].id == 'kinds':
+            node.args[1] = ast.parse('ast.Lambda', mode='eval').body
+        return self.generic_visit(node)
 
     def visit_Attribute(self, node):
         if isinstance(node.value, ast.Name) and node.value.id == 'followups33' and node.attr == 'own_nodes':
@@ -71,11 +96,12 @@ class Guarded(ast.NodeTransformer):
 
 
 def real(module=None):
-    """The ast dump of the real unevaluated_walruses in `module` (follow-ups 33 by default), without its docstring."""
+    """The ast dump of the real unevaluated_walruses in `module` (follow-ups 33 by default) without its docstring; any
+    other bare string is kept (P10-176)."""
     module = module or tree('test_ids_unit_followups33.py')
     node = function(module.body, 'unevaluated_walruses')
-    node.body = [part for part in node.body if not (isinstance(part, ast.Expr) and isinstance(part.value, ast.Constant)
-                                                    and isinstance(part.value.value, str))]
+    if ast.get_docstring(node, clean=False) is not None:
+        node.body = node.body[1:]
     return ast.dump(node)
 
 
@@ -108,10 +134,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertEqual(real(), replica())
 
     def test_a_drift_of_the_real_rule_outside_the_fixtures_is_seen_by_the_dump(self):
-        source, guard = (HERE / 'test_ids_unit_followups33.py').read_text(encoding='utf-8'), 'node, ast.Lambda)'
-        self.assertEqual(1, source.count(guard))
-        drifted = ast.parse(source.replace(guard, 'node, (ast.Lambda, ast.Starred))'))
-        self.assertNotEqual(real(drifted), replica())
+        # The guard is found by ast, not by its text (P10-176).
+        self.assertNotEqual(real(drifted((HERE / 'test_ids_unit_followups33.py').read_text(encoding='utf-8'))),
+                            replica())
         # The drift is not seen by behaviour on the follow-ups 41 and 42 fixtures, only by the dump.
         for module in (*followups41.LAMBDAS, *followups41.CAPTURED, *CLAUSES, *LAMBDA_CLAUSES):
             with self.subTest(module=module):
