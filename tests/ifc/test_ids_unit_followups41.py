@@ -73,9 +73,14 @@ def folded(text):
 
 
 def comment_above(name, words):
-    """The comment lines right above the first line of file `name` holding `words`, folded into one text."""
+    """The nearest comment above the first line of file `name` holding `words`, within its block of code (no blank
+    line nor def between them), folded into one text."""
     lines = (HERE / name).read_text(encoding='utf-8').splitlines()
     index = next(index for index, line in enumerate(lines) if words in line)
+    while index > 0 and not lines[index - 1].strip().startswith('#'):
+        index -= 1
+        if not lines[index].strip() or lines[index].strip().startswith('def '):
+            return ''
     above = []
     while index > 0 and lines[index - 1].strip().startswith('#'):
         index -= 1

@@ -100,7 +100,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 self.assertEqual([SHAPE], found(module))
                 with mock.patch.object(followups33, 'bindings', dropping(kind)):
                     self.assertEqual([], found(module))
-        # The follow-ups 39 stand-in alone misses it: an unbound `shape` resolves to the target anyway.
+        # The follow-ups 39 stand-in alone, `class shape: pass` at module level (DEFINED[2]), misses it: an unbound
+        # `shape` resolves to the target anyway.
         with mock.patch.object(followups33, 'bindings', dropping(ast.ClassDef)):
             self.assertEqual([SHAPE], found(followups39.DEFINED[2]))
 
