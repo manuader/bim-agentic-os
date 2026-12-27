@@ -326,6 +326,18 @@ in place of `fixed_source` that asks the patched inspect.getsource for another f
 budget pins test of followups19 (the fixed line). The named over-match is planted as counted: `followups99 = other`
 then `followups99.pin_problem(*PIN)` is a use, the name alone deciding. The geometry kernel is not used.
 
+`tests/ifc/test_import_spline_join_followups24.py` (P8-66) names and narrows what followups23 left open. `strays` of
+followups21 reads the form of a lookup, not what it reaches, so `self.getattr(x, 'outcome')` on an unrelated object and
+`f().__dict__['outcome']` count as lookups of `outcome` (planted as counted; a stray too many is reported, never let
+through; the `lookup` docstring names the rule). It also gives `locals()['outcome']` and
+`inspect.getattr_static(m, 'outcome')` (planted, each also added to spline_join_checks.py). `calls` of followups20 now
+needs a dotted name as the owner of `pin_problem`, so `f().followups19.pin_problem` is refused (planted), and it asks
+`module` of followups20 with `alias=True` instead of repeating the last-part rule; `helpers` keeps `module` without the
+alias. The scoped getsource patch is shown after the side_effect has returned too: the followups20 test the plant runs
+asks inspect.getsource again through a patched `calls`, and each call goes through `fixed_source` (real source for
+another function, the fixed line for the budget pins test of followups19). The not-seen dict of followups23 is renamed
+UNSEEN, so GAPS names only not-reported cases. The geometry kernel is not used.
+
 ## Schema validation of exported IFC (P8-08)
 
 `runtimes/ifc/ifc_validate.py` runs the approved `ifcopenshell.validate` (pinned 0.9.0.post1) on one file with `express_rules=True` and prints a deterministic JSON report (`bim.ifc-validate/1`). The input is read once (at most 256MiB + 1 byte) into a private temporary copy with an ASCII name; that copy is hashed and passed by path, so the reported SHA-256 is the validated content, a file changing underneath cannot mix versions, and non-ASCII directories do not reach the native parser. Passing a path makes the validator parse the file itself and log parser errors that an already opened model silently drops (unknown entity names, dangling `#` references, wrong attribute counts); the existing publication gates in `worker.validate` and `ifc_import._schema_check` validate the opened model and so would not see those defects in a foreign file (not changed in P8-08). The report is QA evidence, not publish-safe: messages quote model content (names, GlobalIds, STEP lines); local paths are scrubbed (input basename, `<tmp>`, `<dir>`) before messages are capped.

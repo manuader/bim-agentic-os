@@ -61,22 +61,29 @@ GAPS = {  # runs one case twice and is not reported (the docstring names it)
 def lookup(node):
     """True for a call `getattr(<x>, 'outcome')`, with or without a default (P8-62), also a getattr reached as an
     attribute (`builtins.getattr(<x>, 'outcome')`), and for `vars(<x>)['outcome']` and `<x>.__dict__['outcome']`
-    (P8-64). Not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')`, `operator.attrgetter('outcome')`."""
+    (P8-64), `locals()['outcome']` and `inspect.getattr_static(<x>, 'outcome')`, also a plain `getattr_static` (P8-66).
+    The rule reads the call or the subscript, not what they reach: any attribute named getattr and any `__dict__` count,
+    so `self.getattr(x, 'outcome')` on an unrelated object and `f().__dict__['outcome']` are lookups (P8-66; a stray
+    too many is reported, never let through). Not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')`,
+    `operator.attrgetter('outcome')`."""
+    getters = ('getattr', 'getattr_static')
     if isinstance(node, ast.Subscript):
         key, owner = node.slice, node.value
         return (isinstance(key, ast.Constant) and key.value == 'outcome'
-                and (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name) and owner.func.id == 'vars'
+                and (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name)
+                     and owner.func.id in ('vars', 'locals')
                      or isinstance(owner, ast.Attribute) and owner.attr == '__dict__'))
     return (isinstance(node, ast.Call)
-            and (isinstance(node.func, ast.Name) and node.func.id == 'getattr'
-                 or isinstance(node.func, ast.Attribute) and node.func.attr == 'getattr')
+            and (isinstance(node.func, ast.Name) and node.func.id in getters
+                 or isinstance(node.func, ast.Attribute) and node.func.attr in getters)
             and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'outcome')
 
 
 def strays(text):
     """(line, text) of each `<name>.outcome` in `text` that the run-once check of followups20 does not read, and of
     each lookup of `outcome` it never reads: `getattr(<x>, 'outcome')` (P8-62), `builtins.getattr(<x>, 'outcome')`,
-    `vars(<x>)['outcome']` and `<x>.__dict__['outcome']` (P8-64)."""
+    `vars(<x>)['outcome']` and `<x>.__dict__['outcome']` (P8-64), `locals()['outcome']` and
+    `inspect.getattr_static(<x>, 'outcome')` (P8-66); the rule is `lookup`."""
     tree = ast.parse(text)
     seen = followups20.helpers(tree)
     return [(node.lineno, ast.unparse(node)) for node in ast.walk(tree)
