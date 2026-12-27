@@ -4,8 +4,9 @@ the narrower one, the home of `outcome` pinned.
 - Use of pin_problem: test_import_spline_join_followups20.py checked that the budget pins test of followups19 uses
   `pin_problem` by looking for the text `pin_problem(` in its source, so a test that compared one fixed line again and
   kept `# pin_problem(` in a comment passed. `calls` of followups20 now parses the source and looks for a call whose
-  function is named `pin_problem` (a name or an attribute); a comment or a string is not a call. Planted: the fixed-line
-  test with the comment is not a use, and the followups20 test fails on it.
+  function is named `pin_problem` (a name or an attribute); a comment or a string is not a call. `calls` raises a
+  SyntaxError on unparsable source (P8-62; an attribute now counts only on a followups module). Planted: the
+  fixed-line test with the comment is not a use, and the followups20 test fails on it.
 - One message: the budget pins test of followups19 gave its message twice (`assertIsNone(problem, problem)` prints
   `'...' is not None : ...`); it now calls `self.fail(problem)`, so the message is printed once (planted: a message
   from a patched pin_problem appears once in the failure).
@@ -35,6 +36,7 @@ import test_import_spline_join_followups19 as followups19
 import test_import_spline_join_followups20 as followups20
 
 HERE = Path(__file__).resolve().parent
+GETSOURCE = inspect.getsource  # taken before any patch
 NAME = 'test_import_spline_join_followups21.py'
 FIXED = ('    def test_followups16_gives_the_budget_pins_line_number(self):\n'
          '        lines = (HERE / PIN[0]).read_text(encoding="utf-8").splitlines()\n'
@@ -56,22 +58,44 @@ GAPS = {  # runs one case twice and is not reported (the docstring names it)
 }
 
 
+def lookup(node):
+    """True for a call `getattr(<x>, 'outcome')`, with or without a default (P8-62)."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'getattr'
+            and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'outcome')
+
+
 def strays(text):
-    """(line, text) of each `<name>.outcome` in `text` that the run-once check of followups20 does not read."""
+    """(line, text) of each `<name>.outcome` in `text` that the run-once check of followups20 does not read, and of
+    each `getattr(<x>, 'outcome')`, which it never reads (P8-62)."""
     tree = ast.parse(text)
     seen = followups20.helpers(tree)
     return [(node.lineno, ast.unparse(node)) for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute) and node.attr == 'outcome' and ast.unparse(node) not in seen]
+            if isinstance(node, ast.Attribute) and node.attr == 'outcome' and ast.unparse(node) not in seen
+            or lookup(node)]
 
 
-def homes():
-    """The spline join test modules that define `outcome`."""
+def sources():
+    """Module name -> source of spline_join_checks.py and every test_import_spline_join*.py (P8-62)."""
+    paths = [HERE / 'spline_join_checks.py', *sorted(HERE.glob('test_import_spline_join*.py'))]
+    return {path.stem: path.read_text(encoding='utf-8') for path in paths}
+
+
+def homes(texts=None):
+    """The modules of `texts` (default: `sources()`) that define `outcome`."""
     found = []
-    for path in sorted(HERE.glob('test_import_spline_join*.py')):
-        tree = ast.parse(path.read_text(encoding='utf-8'))
+    for name, text in (sources() if texts is None else texts).items():
+        tree = ast.parse(text)
         if any(isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name == 'outcome' for n in ast.walk(tree)):
-            found.append(path.stem)
+            found.append(name)
     return found
+
+
+def fixed_source(obj):
+    """The side_effect of the fixed-line plant: FIXED for the budget pins test of followups19, the real source of any
+    other object (P8-62)."""
+    if obj is followups19.SplineJoinFollowUps19.test_followups16_gives_the_budget_pins_line_number:
+        return FIXED
+    return GETSOURCE(obj)
 
 
 class SplineJoinFollowUps21(unittest.TestCase):
@@ -87,7 +111,7 @@ class SplineJoinFollowUps21(unittest.TestCase):
 
     def test_followups20_fails_on_a_fixed_line_with_the_name_in_a_comment(self):
         fixed = followups20.SplineJoinFollowUps20('test_the_budget_pins_line_is_found_by_search')
-        with mock.patch('inspect.getsource', return_value=FIXED):
+        with mock.patch('inspect.getsource', side_effect=fixed_source):
             result = followups16.outcome(fixed)
         self.assertEqual(1, len(result.failures), result.errors)
 
@@ -109,12 +133,13 @@ class SplineJoinFollowUps21(unittest.TestCase):
             self.assertEqual([], followups20.runs_twice(text), f'{name}: the gap is pinned as not reported')
         self.assertEqual([(5, 'checks.outcome'), (6, 'checks.outcome')], strays(MOVED))
         self.assertEqual([], strays(followups20.DOTTED['dotted as']))
-        self.assertEqual([], [n for n in homes() if not followups20.module(n)])
-        self.assertIn('test_import_spline_join_followups16', homes())
+        texts = sources()
+        self.assertEqual([], [n for n in homes(texts) if not followups20.module(n)])
+        self.assertIn('test_import_spline_join_followups16', homes(texts))
         self.assertEqual('test_import_spline_join_followups16', followups17.outcome.__module__)
         found = []
-        for path in sorted(HERE.glob('test_import_spline_join*.py')):
-            found += [(path.name, *at) for at in strays(path.read_text(encoding='utf-8'))]
+        for name, text in texts.items():
+            found += [(name, *at) for at in strays(text)]
         self.assertEqual([], found)
         doc = ' '.join(__doc__.split())
         self.assertIn('if `outcome` moved to spline_join_checks.py', doc)
