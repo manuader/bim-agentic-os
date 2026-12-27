@@ -1301,10 +1301,20 @@ function Get-TestBaseError($Err) {
 # taken path), tested without the message, which .NET localizes ('already exists' is the English text): the exact
 # type IOException (not a subclass such as FileNotFoundException) and its HResult, the EEXIST errno 17 on Linux and
 # macOS, or on Windows ERROR_FILE_EXISTS (0x80070050) or ERROR_ALREADY_EXISTS (0x800700B7) as an HRESULT.
+# P9-68: the two Windows values are backed only by these literals: every plant that throws a real error into this
+# check runs off Windows (core-windows skips those blocks) and the contract test below feeds made-up exceptions, so
+# no Windows run has thrown either value here yet.
 function Test-TestExistsError($Err) {
     $e = Get-TestBaseError $Err
     if ($null -eq $e -or $e.GetType() -ne [IO.IOException]) { return $false }
     return @(17, -2147024816, -2147024713) -contains $e.HResult
+}
+# P9-68: names $Err for a notice by its innermost exception's type and HResult, without the message (which carries
+# the temp path).
+function Get-TestErrorKind($Err) {
+    $e = Get-TestBaseError $Err
+    if ($null -eq $e) { return 'no exception' }
+    return "$($e.GetType().FullName) HResult $($e.HResult)"
 }
 # P9-66 plant: Test-TestExistsError on a non-English message with the EEXIST HResult (bare and wrapped as PowerShell
 # wraps a .NET throw), on the English text with another HResult, and on a FileNotFoundException.
@@ -1312,10 +1322,15 @@ $p966Localized = [IO.IOException]::new("Le fichier '/tmp/x' existe deja.", 17)
 $p966Wrapped = [Management.Automation.MethodInvocationException]::new('Exception calling "Move"', $p966Localized)
 $p966Other = [IO.IOException]::new("The file '/tmp/x' already exists.", 5)
 $p966Missing = [IO.FileNotFoundException]::new("The file '/tmp/x' already exists.")
-$p966Matches = @($p966Localized, $p966Wrapped, $p966Other, $p966Missing | ForEach-Object { Test-TestExistsError $_ })
-Assert ($p966Matches -join ',' -ceq 'True,True,False,False') ("P9-66: Test-TestExistsError matches the 'already" +
-    " exists' IOException by type and HResult, not by its English message (localized EEXIST, wrapped, English" +
-    " text with HResult 5, FileNotFoundException): '$($p966Matches -join ',')', want 'True,True,False,False'")
+# P9-68: an IOException subclass carrying the EEXIST HResult 17 pins the exact-type check (HResult alone would match).
+$p968Subclass = [IO.DirectoryNotFoundException]::new("Le dossier '/tmp/x' existe deja.")
+$p968Subclass.HResult = 17
+$p966Matches = @($p966Localized, $p966Wrapped, $p966Other, $p966Missing, $p968Subclass |
+    ForEach-Object { Test-TestExistsError $_ })
+Assert ($p966Matches -join ',' -ceq 'True,True,False,False,False') ("P9-66: Test-TestExistsError matches the" +
+    " 'already exists' IOException by type and HResult, not by its English message (localized EEXIST, wrapped," +
+    " English text with HResult 5, FileNotFoundException, P9-68: DirectoryNotFoundException with HResult" +
+    " $($p968Subclass.HResult)): '$($p966Matches -join ',')', want 'True,True,False,False,False'")
 # P9-50: clears the entry at $Path and never throws; the status names what it found. Nothing there: 'free'. A socket
 # no listener accepts on (the connect is refused) or a plain file: removed ('removed a stale socket' or 'removed a stale
 # file'). Kept, with a status starting 'kept:', are a socket a listener still accepts on (another process, such as one
@@ -1727,8 +1742,7 @@ if (!$IsWindows) {
             } catch {
                 $p964MoveStatus = "threw: $($_.Exception.Message)"
                 $p964Exists = Test-TestExistsError $_
-                $p964Base = Get-TestBaseError $_
-                $p964Kind = "$($p964Base.GetType().FullName) HResult $($p964Base.HResult)"
+                $p964Kind = Get-TestErrorKind $_
             } finally {
                 $p964MoveAdded = @($failures | Select-Object -Skip $p964MoveMark)
                 if ($failures.Count -gt $p964MoveMark) {
@@ -1758,6 +1772,7 @@ if (!$IsWindows) {
     $p964RaceStatus = 'not planted: the target path was taken'
     $p964RaceMade = $p964RaceExists = $false
     $p964RaceText = ''
+    $p964RaceKind = 'none'
     if (Test-TestSidePathFree $p964Path) {
         $p964Foreign = $p964PathWritten = $false
         try {
@@ -1769,6 +1784,7 @@ if (!$IsWindows) {
             } catch {
                 $p964RaceStatus = "threw: $($_.Exception.Message)"
                 $p964RaceExists = Test-TestExistsError $_
+                $p964RaceKind = Get-TestErrorKind $_
             } finally { & $p964Clean }
             if ([IO.File]::Exists($p964Path) -and !(Test-TestSocketEntry $p964Path)) {
                 $p964RaceText = [IO.File]::ReadAllText($p964Path)
@@ -1785,9 +1801,15 @@ if (!$IsWindows) {
         " overwriting it, and the plant's cleanup leaves it: planted $p964RaceMade, status '$p964RaceStatus', exists" +
         " error $p964RaceExists, foreign $p964Foreign, written $p964PathWritten, entry text '$p964RaceText'")
     # P9-66: puts in the CI annotations that bim964s ran on this runner and how the 'exists' error was matched.
-    $p964Notice = "the target write $p964MoveStatus (exists error: $p964Exists, $p964Kind); target text" +
-        " '$p964PathText'; race: $p964RaceStatus (exists error: $p964RaceExists), entry text '$p964RaceText'"
+    # P9-68: a throw is shown by type and HResult only; the full messages stay in the assert texts.
+    $p964MoveShown = if ($p964MoveStatus -clike 'threw: *') { 'threw' } else { $p964MoveStatus }
+    $p964RaceShown = if ($p964RaceStatus -clike 'threw: *') { 'threw' } else { $p964RaceStatus }
+    $p964Notice = "the target write $p964MoveShown (exists error: $p964Exists, $p964Kind); target text" +
+        " '$p964PathText'; race: $p964RaceShown (exists error: $p964RaceExists, $p964RaceKind), entry text" +
+        " '$p964RaceText'"
     Write-Host "::notice title=P9-66 bim964s target write::$p964Notice"
+    # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
+    Assert (!$p964Notice.Contains('bim964p')) "P9-68: the bim964s notice names no temp path: '$p964Notice'"
     # P9-66 plant (bim966s): the foreign-entry label of Move-TestLinkBack, the bim962s $AfterDispose step. Same
     # hard link and failed move as bim962s, but the $AfterDispose hook first writes a foreign file at $Side (only when
     # the runtime unlinked $Side at Dispose, as Linux core does; elsewhere it stays named 'not planted'). The link
@@ -1819,6 +1841,21 @@ if (!$IsWindows) {
         }
         $script:p966Back = Move-TestLinkBack $p966Keep $p966Side $p966Out.SocketId $script:p966Linked
     }
+    # P9-68: the plant's own cleanup, also run by the bim968s plant below.
+    $p966Clean = {
+        if ($p966PathWritten -and [IO.File]::Exists($p966Path) -and !(Test-TestSocketEntry $p966Path)) {
+            [IO.File]::Delete($p966Path)
+        }
+        # P9-68: the side file goes only while its text is still the plant's own (another file put there is kept).
+        $p966SideOwn = $p966SideMade -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side) -and
+            [IO.File]::ReadAllText($p966Side) -ceq 'p966 foreign entry at the side path'
+        if ($p966SideOwn) { [IO.File]::Delete($p966Side) }
+        foreach ($p966Left in $p966Path, $p966Side, $p966Keep) {
+            if ($p966Out.SocketId -and (Get-TestSocketId $p966Left) -ceq $p966Out.SocketId) {
+                [IO.File]::Delete($p966Left)
+            }
+        }
+    }
     try {
         $p966Free = (Test-TestSidePathFree $p966Side) -and (Test-TestSidePathFree $p966Path)
         if ($p966Free -and (Test-TestSidePathFree $p966Keep)) {
@@ -1843,19 +1880,7 @@ if (!$IsWindows) {
                 $p966PathText = [IO.File]::ReadAllText($p966Path)
             }
         }
-    } finally {
-        if ($p966PathWritten -and [IO.File]::Exists($p966Path) -and !(Test-TestSocketEntry $p966Path)) {
-            [IO.File]::Delete($p966Path)
-        }
-        if ($p966SideMade -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side)) {
-            [IO.File]::Delete($p966Side)
-        }
-        foreach ($p966Left in $p966Path, $p966Side, $p966Keep) {
-            if ($p966Out.SocketId -and (Get-TestSocketId $p966Left) -ceq $p966Out.SocketId) {
-                [IO.File]::Delete($p966Left)
-            }
-        }
-    }
+    } finally { & $p966Clean }
     $p966Notice = "side path after Dispose: $p966Planted; link back: $p966Back; side delete returned" +
         " '$($p966Out.SideStatus)'"
     Write-Host "::notice title=P9-66 bim966s foreign label::$p966Notice"
@@ -1873,6 +1898,34 @@ if (!$IsWindows) {
         " exists error $p966Exists, socket id '$($p966Out.SocketId)', side path $p966Planted, after Dispose" +
         " '$p966Back', side status '$($p966Out.SideStatus)', side text '$p966SideText', keep there $p966KeepThere," +
         " target text '$p966PathText', recorded $($p966MoveAdded.Count) '$($p966MoveAdded -join ' | ')'")
+    # P9-68 plant (bim968s): after bim966s wrote its foreign file at $p966Side, another process replaces it with its
+    # own file before the finally. $p966Clean must keep that file (its text is not the plant's own) and its text.
+    # The replacement is this plant's own, deleted once checked.
+    $p968Status = 'not planted: the side path was taken'
+    $p968Made = $false
+    $p968Text = ''
+    if (Test-TestSidePathFree $p966Side) {
+        $p968Saved = $p966SideMade, $p966PathWritten
+        try {
+            Write-TestNewFile $p966Side 'p968 replacement at the side path'
+            $p968Made = $true
+            $p966SideMade = $true
+            $p966PathWritten = $false
+            & $p966Clean
+            $p968Status = 'cleaned'
+            if ([IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side)) {
+                $p968Text = [IO.File]::ReadAllText($p966Side)
+            }
+        } finally {
+            $p966SideMade, $p966PathWritten = $p968Saved
+            $p968Own = $p968Made -and [IO.File]::Exists($p966Side) -and !(Test-TestSocketEntry $p966Side) -and
+                [IO.File]::ReadAllText($p966Side) -ceq 'p968 replacement at the side path'
+            if ($p968Own) { [IO.File]::Delete($p966Side) }
+        }
+    }
+    Assert ($p968Made -and $p968Text -ceq 'p968 replacement at the side path') ("P9-68: the bim966s cleanup keeps" +
+        " a file another process put at $p966Side in place of the plant's own: made $p968Made, status" +
+        " '$p968Status', side text '$p968Text'")
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
