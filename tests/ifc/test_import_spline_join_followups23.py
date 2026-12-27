@@ -10,7 +10,7 @@ as strays, the scoped getsource patch shown by behaviour, the named over-match p
 - Other lookups: `strays` of followups21 gave `<name>.outcome` and `getattr(<x>, 'outcome')` only. It now also gives
   `builtins.getattr(<x>, 'outcome')` (any getattr reached as an attribute), `vars(<x>)['outcome']` and
   `<x>.__dict__['outcome']` (planted: each, and each fails the followups21 home test when added to
-  spline_join_checks.py). GAPS, pinned as not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')` and
+  spline_join_checks.py). UNSEEN, pinned as not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')` and
   `operator.attrgetter('outcome')`.
 - Behaviour of the scoped patch: P8-62 pinned by ast that the fixed-line plant of followups21 patches
   inspect.getsource with `side_effect=fixed_source`. Here the plant runs with a spy in place of `fixed_source` that,
@@ -50,7 +50,7 @@ LOOKUPS = {  # lookups of outcome that strays() gives
     'vars': ("def test(self):\n    result = vars(m)['outcome'](case)\n", [(2, "vars(m)['outcome']")]),
     '__dict__': ("def test(self):\n    result = m.__dict__['outcome'](case)\n", [(2, "m.__dict__['outcome']")]),
 }
-GAPS = {  # lookups of outcome that strays() does not give (the docstring names them)
+UNSEEN = {  # lookups of outcome that strays() does not give (the docstring names them)
     'globals': "result = globals()['outcome'](case)\n",
     '__getattribute__': "result = m.__getattribute__('outcome')(case)\n",
     'attrgetter': "result = operator.attrgetter('outcome')(m)(case)\n",
@@ -94,7 +94,7 @@ class SplineJoinFollowUps23(unittest.TestCase):
     def test_strays_see_other_lookups_of_outcome(self):
         for name, (text, found) in LOOKUPS.items():
             self.assertEqual(found, followups21.strays(text), name)
-        for name, text in {**GAPS, **FINE}.items():
+        for name, text in {**UNSEEN, **FINE}.items():
             self.assertEqual([], followups21.strays(text), name)
         check = followups21.SplineJoinFollowUps21('test_outcome_has_a_home_the_check_sees')
         for name, (text, found) in LOOKUPS.items():

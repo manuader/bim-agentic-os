@@ -56,9 +56,11 @@ GAPS = {  # runs one case twice and is not reported (the docstring names it)
 }
 
 
-def module(name):
-    """True for a module test_import_spline_join_followups<n>, also as the last part of a dotted name."""
-    return MODULE.fullmatch(name.rpartition('.')[2]) is not None
+def module(name, alias=False):
+    """True for a module test_import_spline_join_followups<n>, also as the last part of a dotted name; with `alias`,
+    also for `followups<n>`, the alias the spline join tests give one (the owner rule of `calls`, P8-66)."""
+    last = name.rpartition('.')[2]
+    return MODULE.fullmatch(last) is not None or alias and ALIAS.fullmatch(last) is not None
 
 
 def helpers(tree):
@@ -80,16 +82,20 @@ def calls(text, name):
     is not a call (P8-60). The function is a plain name or an attribute of a followups module (P8-62): a name
     test_import_spline_join_followups<n>, also as the last part of a dotted name, or `followups<n>`, the alias the
     spline join tests give one, also as the last part of a dotted name (P8-64: `pkg.followups19.pin_problem` counts
-    like `pkg.test_import_spline_join_followups19.pin_problem`); `other.pin_problem` is not counted. The over-match: any
-    name `followups<n>` is taken for a followups module by its name alone, not by what it is bound to. Raises a
-    SyntaxError on unparsable source."""
+    like `pkg.test_import_spline_join_followups19.pin_problem`); `other.pin_problem` is not counted. The owner must be
+    a dotted name, names joined by dots, so `f().followups19.pin_problem` and `x[0].followups19.pin_problem` are not
+    counted (P8-66); the rule is `module` with `alias=True`. The over-match: any name `followups<n>` is taken for a
+    followups module by its name alone, not by what it is bound to. Raises a SyntaxError on unparsable source."""
+    def dotted(node):
+        while isinstance(node, ast.Attribute):
+            node = node.value
+        return isinstance(node, ast.Name)
+
     def owned(func):
         if isinstance(func, ast.Name):
             return func.id == name
-        if not (isinstance(func, ast.Attribute) and func.attr == name):
-            return False
-        last = ast.unparse(func.value).rpartition('.')[2]
-        return MODULE.fullmatch(last) is not None or ALIAS.fullmatch(last) is not None
+        return (isinstance(func, ast.Attribute) and func.attr == name and dotted(func.value)
+                and module(ast.unparse(func.value), alias=True))
 
     tree = ast.parse(textwrap.dedent(text))
     return any(isinstance(node, ast.Call) and owned(node.func) for node in ast.walk(tree))
