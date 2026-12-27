@@ -1305,8 +1305,8 @@ function Get-TestBaseError($Err) {
 # check runs off Windows (core-windows skips those blocks) and the contract test below feeds made-up exceptions, so
 # no Windows run has thrown either value here yet.
 # P9-72: superseded on core-windows by the two probes below, which throw real errors on every runner and print the
-# HResult seen: the P9-70 CreateNew open (ERROR_FILE_EXISTS) and the P9-72 File.Move onto a taken path (expected
-# ERROR_ALREADY_EXISTS).
+# HResult seen: the P9-70 CreateNew open (ERROR_FILE_EXISTS, -2147024816 seen) and the P9-72 File.Move onto a taken
+# path (ERROR_ALREADY_EXISTS, -2147024713 seen in CI run 52099325019).
 function Test-TestExistsError($Err) {
     $e = Get-TestBaseError $Err
     if ($null -eq $e -or $e.GetType() -ne [IO.IOException]) { return $false }
