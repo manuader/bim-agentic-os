@@ -3953,3 +3953,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay476
 - 2026-12-27T07:53:06Z lock taken (session_014pxpsQzFrfHXBN1hCBtkpB relay476; was FREE, relay475 released 2026-12-27T07:46:54Z).
+- 2026-12-27T07:53:36Z picked P8-63 (phase 8, glTF validator follow-ups 20; oldest phase 8 row), P9-71 (phase 9, slab edge follow-ups 23; older phase 9 row) and P10-175 (phase 10, IDS unit follow-ups 42). Fully disjoint files. OWNER.md has no answer to the relay412 question. main 58a5ec6. Heartbeat loop started before spawning workers.
