@@ -934,17 +934,23 @@ else if (!SelfTest) {
     }
     return -1;
   };
-  // The call-site binding (P8-63, P8-65): both comment-width verdicts come from the one call
+  // The call-site binding (P8-63, P8-65, P8-67): both comment-width verdicts come from the one call
   // `[r, h].map(widthNoticeVerdict)` (its whole line found once), and copyProofsSkipped is used in code only where it
   // is defined, where the copy notice is built and in the hard-coded-notice anchor, each of those lines holding it once
   // (counted per use: a second use on an allowed line is a helper-use), so a verdict computed from it at the call site
-  // fails. Planted on this harness's text: a call computing a verdict from the helper, a helper read added after the
-  // call, a call with hard-coded verdicts and an alias of the helper added on the copy notice line must each be caught
-  // with their own problems (an edit that no longer matches fails as did-not-apply). A plant is judged by the problems
-  // it adds over the harness's own (compared by kind and code, not line number), so a helper-use already in the text
-  // cannot stand in for one the plant should add: a plant adding only one-call to a text that already holds a
-  // helper-use is not read as verdict-from-helper (planted). Known gap: a bypass through a copy of the helper's list
-  // under another name, or through a name built at run time, is not seen.
+  // fails. A copy of its list under another name (a CopyRoles spread outside its definition) and a name looked up at
+  // run time (globalThis[...] or eval(...)) are helper-uses too (P8-67). Planted on this harness's text: a call
+  // computing a verdict from the helper, a helper read added after the call, a call with hard-coded verdicts, an alias
+  // of the helper added on the copy notice line, a verdict from a copy of its list and verdicts from the name built
+  // at run time on globalThis and in eval must each be caught with their own problems (an edit that no longer matches
+  // fails as did-not-apply). A plant is judged by the problems it adds over the harness's own (compared by kind and
+  // code, not line number), so a helper-use already in the text cannot stand in for one the plant should add: a plant
+  // adding only one-call to a text that already holds a helper-use is not read as verdict-from-helper (planted). That
+  // key is pinned on the helper-use base (P8-67): another helper-use replacing the base's must be added (matching by
+  // kind alone fails) and a line added above it must add nothing (matching by the line-numbered text fails). Known
+  // gap: a list copy that spreads no CopyRoles (CopyRoles.concat, its roles written out), a CopyRoles spread after a
+  // quote that opens no string on its line (an apostrophe in template text) and a lookup through new Function,
+  // this[...] or Reflect.get are not seen.
   if (!copyOf) {
     const Helper = 'copyProofs' + 'Skipped';
     const HelperAt = new RegExp(`\\b${Helper}\\b`, 'g');
@@ -952,6 +958,8 @@ else if (!SelfTest) {
     const HelperSites = [['definition', (c) => c.startsWith(`const ${Helper} = `)],
       ['copy notice', (c) => c.includes('${' + Helper + '(copyOf)')],
       ['hard-coded-notice anchor', (c) => c.includes("'${" + Helper + "' + ")]];
+    const ListAt = /\.\.\.\s*CopyRoles\b/g;
+    const LookupAt = /\bglobalThis\s*\[|\beval\s*\(/g;
     const bindingProblems = (src) => {
       const code = src.split(/\r?\n/)
         .map((l, k) => ({ n: k + 1, c: (commentAt(l) < 0 ? l : l.slice(0, commentAt(l))).trim() }));
@@ -965,6 +973,22 @@ else if (!SelfTest) {
         for (let e = 0; e < extra; e++) {
           problems.push({ kind: 'helper-use', text: `${Helper} used at line ${n} outside its three sites`
             + `${k > 1 ? ` (${extra} of its ${k} uses)` : ''}: \`${c}\``, key: `${c} #${e}` });
+        }
+      }
+      // A copy of the helper's list under another name (CopyRoles spread outside the definition) and a name looked
+      // up at run time (globalThis[...] or eval(...)) are helper-uses too, read in code with its '...' and "..."
+      // strings blanked (one line at a time).
+      for (const { n, c } of code) {
+        const bare = c.replace(/'(?:\\.|[^'\\])*'?|"(?:\\.|[^"\\])*"?/g, '""');
+        const spreads = (bare.match(ListAt) ?? []).length - (HelperSites[0][1](c) ? 1 : 0);
+        const lookups = (bare.match(LookupAt) ?? []).length;
+        for (let e = 0; e < spreads; e++) {
+          problems.push({ kind: 'helper-use', text: `a copy of the list of ${Helper} (CopyRoles spread) at line ${n}`
+            + ` outside its definition: \`${c}\``, key: `list ${c} #${e}` });
+        }
+        for (let e = 0; e < lookups; e++) {
+          problems.push({ kind: 'helper-use', text: `a name looked up at run time (on the global object or through `
+            + `eval) at line ${n}: \`${c}\``, key: `lookup ${c} #${e}` });
         }
       }
       for (const [what, is] of HelperSites) {
