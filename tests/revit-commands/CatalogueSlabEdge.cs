@@ -1016,8 +1016,8 @@ static class CatalogueSlabEdgeChecks
         // name @var (TypeStandsAfter stopped at the escaped word) and f.Twice as the call's dotted name. P9-69: a name
         // after is, and, or, not or case is a pattern's type, so the name after it is its designation, never a type;
         // the four P9-67 plants flip to refused. The Foo control (x is Foo f ?) is no escaped word: there the walk
-        // stops at a type-like name (Foo, int, Outer.Foo) too, and asks what stands before it. Foo<int> and Foo[]
-        // (no name before f) were refused by main too: regression guards. Red: main took the others.
+        // stops at a type-like name (Foo, int, Outer.Foo) too, and asks what stands before it; so with Foo[] (its ]
+        // was an attribute's Boundary). Foo<int> (no name before f) was refused by main too: a regression guard.
         foreach (var statement in PatternCalls)
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
@@ -1824,12 +1824,13 @@ static class CatalogueSlabEdgeChecks
     // arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int> Twice(...)). P9-65: an escaped word is
     // a name wherever it stands: a return type (@var Twice(...), @new Twice(...)), and before a type a name, never a
     // statement word or a modifier (@new int? Twice(...) reads as Foo int? Twice(...) does; @public(a, b) x.Twice(...)
-    // is a call, as Use(a, b) x.Twice(...) is). Like Method(), these rules assume CodeOnly text: a comment before the
-    // name is not skipped. Rejection names the rule that rejects a call.
+    // is a call, as Use(a, b) x.Twice(...) is). P9-69: nor a name after a pattern's type, its designation (x is Foo
+    // f ? (f? read as a type before), x is @var f ?, x is int f ? f.Twice(...) are calls). Like Method(), these rules
+    // assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
-    // as a base list: a false acceptance of a call in it, as is x is @var f ? f.Twice() (and x is Foo f ?: f? read as
-    // a type); a block in a when clause (F(delegate (int a) { })) ends that scan, refusing what follows.
+    // as a base list: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
+    // that scan, refusing what follows.
     static bool IsDeclaration(string code, int start, int length) => Rejection(code, start, length) is null;
 
     // P9-43: the rules IsDeclaration applies, named so a planted call can say which one rejects it.
@@ -1953,14 +1954,18 @@ static class CatalogueSlabEdgeChecks
     // modifier new or ref when they in turn follow one of those (public new string?, public ref int?, new ref
     // List<int>), never when they follow = or return (x = ref c ? a, return ref c ? a are conditionals). P9-65: an
     // escaped word (@public, @new, @return) is a name, never a modifier or a statement word, so a type can follow it.
-    // P9-67: the walk stops at the escaped word (the word before it is not checked), so x is @var f ? f.Twice(...)
-    // reads f? as a type after the name @var, as x is Foo f ? does (a Known limit of IsDeclaration's).
+    // P9-67: the walk stops at the escaped word (the word before it is not checked as a modifier or a statement
+    // word). P9-69: a name after is, and, or, not or case, escaped or not, dotted or with type arguments, is a
+    // pattern's type (PatternType): the name after it is the pattern's designation, so no type follows it (x is Foo
+    // f ? and x is @var f ? f.Twice(...) are calls, f? no nullable type).
     static bool TypeStandsAfter(string code, int at)
     {
         while (true)
         {
+            if (at >= 0 && code[at] == ']' && PatternType(code, at)) return false;
             if (Boundary(code, at)) return true;
             if (!Word(code[at])) return false;
+            if (PatternType(code, at)) return false;
             var last = at + 1;
             while (at >= 0 && Word(code[at])) at--;
             var word = code[(at + 1)..last];
@@ -1968,6 +1973,21 @@ static class CatalogueSlabEdgeChecks
             if (word is not ("new" or "ref")) return !NotTypes.Contains(word);
             at = Back(code, at);
         }
+    }
+
+    // P9-69: the type ending at at is a declaration pattern's type: what stands before its dotted name (TypeNameStart,
+    // type arguments, :: and an escaped part's @ walked, rank specifiers stepped over first) is is, and, or, not or
+    // case (x is Outer<int>.Foo f, x is Foo[] f, whose ] Boundary would take for an attribute's).
+    static bool PatternType(string code, int at)
+    {
+        while (at >= 0 && code[at] == ']')
+        {
+            var open = code.LastIndexOf('[', at);
+            if (open < 0 || code[(open + 1)..at].Any(c => c != ',' && !char.IsWhiteSpace(c))) return false;
+            at = Back(code, open - 1);
+        }
+        var lead = TypeNameStart(code, at);
+        return lead >= 0 && Word(code[lead]) && PatternLead(code, lead);
     }
 
     // P9-49 review: what ends at at lets a member or a local function start after it: nothing (the start), ;, {, }
