@@ -83,9 +83,8 @@ Supported subset:
   (a false fact swapped in fails them); all planted in `tests/ifc/test_ids_unit_followups43.py`.
   Since P10-177 a prose check also refuses a phrase with a negation a few words before it in its sentence (one of no,
   nor, not, never, neither, cannot or a word ending in n't: `no longer at module level`, `isn't at module level`), and
-  a phrase written
-  once denied and once plainly; the follow-ups 40 checks of claims removed in P10-173 are key phrases that occur once
-  in the old text, so a rewording of them still fails; the drift test also finds a guard written
+  a phrase written once denied and once plainly; the follow-ups 40 checks of claims removed in P10-173 are key phrases
+  that occur once in the old text, so a rewording of them still fails; the drift test also finds a guard written
   `builtins.isinstance(node, ast.Lambda)`; the follow-ups 39 to 42 module docstrings name their P10-176 changes, and
   an inverted text fails the follow-ups 39 and 40 prose checks; all planted in
   `tests/ifc/test_ids_unit_followups44.py`. Known limits: only the three words before a phrase in its sentence are
