@@ -1065,17 +1065,47 @@ static class CatalogueSlabEdgeChecks
                 "planted: Method() takes the declaration '" + declared + "' after '" + lead + "' (P9-71)",
                 Got(why, planted));
         }
-        // P9-71: pinned as it stands under the documented rule (A ? after >, ] or ) is still taken as a type): in x
-        // is (Foo f) ? f.Twice(...) the ? after the parenthesised pattern's ) reads as a nullable type's, so the
-        // call is taken, as (int A, int B)? I.Twice(...) is a declaration; NullableName asks nothing of the ).
-        foreach (var statement in new[] { "y = x is (Foo f) ? f.Twice(int x) => 1;",
-            "return x is (Foo f) ? f.Twice(int x) => 1;" })
+        // P9-71 pinned x is (Foo f) ? f.Twice(...) as taken under the documented ? after ) rule. P9-73: a ? after a )
+        // closes a nullable type only when TupleType takes that ) (a comma directly within it, standing where a type
+        // can), so the parenthesised pattern's ) (no comma) and a positional pattern's (after is) make calls; and a ?
+        // after a } never closes a type (no type ends in a }), so x is { } ? a.Twice(...) is a call too.
+        foreach (var statement in BraceParenCalls)
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
             var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
-            Check(why is null && Method(planted, Sig) == "Twice(int x) => 1;",
-                "planted: '" + statement + "' is taken as a declaration under the documented ? after ) rule (P9-71)",
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the call after a ? that follows a pattern's } or ) in '" + statement
+                    + "', rejected by " + NoType + " (P9-73)",
                 Got(why, planted));
+        }
+        // P9-73: a nullable tuple type before the signature still closes at its ) (TupleType takes it). Regression
+        // guards: main accepted them (NullableName asked nothing of the ) there).
+        foreach (var declared in new[] { "(int A, int B)? Twice(int x)", "(int A, int B)? I.Twice(int x)",
+            "static (int, int)? Twice(int x)", "[Pure] (int, int)? Twice(int x)", "((int, int), int)? Twice(int x)",
+            "(int, int)?[] Twice(int x)", "public new (int, int)? Twice(int x)" })
+        {
+            var planted = "    static void Caller(int k)\n    {\n        var y = Twice(int x);\n        if (a) { }\n"
+                + "        " + declared + " {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the nullable tuple declaration '" + declared + "' (P9-73)", Got(why, planted));
+        }
+        // P9-73: known limit, pinned as it stands: a property named and, or or not whose accessors hold no ; reads
+        // its { as a property pattern's (PatternBrace: and, or and not are pattern leads), so its last } closes a
+        // pattern for TypeStandsAfter and a typed member after it (Foo?, List<int>) is refused; a bare Foo is taken.
+        foreach (var member in BracePatternMembers)
+        {
+            foreach (var declared in new[] { "Foo? Twice(int x)", "List<int> Twice(int x)" })
+            {
+                var planted = "class C\n{\n    " + member + "\n    " + declared + " {\n        return x * 2;\n    }\n";
+                Check(Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length) == NoType,
+                    "planted: the known limit '" + member + " " + declared + "' is refused by " + NoType
+                        + ", as documented (P9-73)");
+            }
+            var bare = "class C\n{\n    " + member + "\n    Foo Twice(int x) {\n        return x * 2;\n    }\n";
+            var bareWhy = Rejection(bare, bare.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(bareWhy is null && Method(bare, Sig) == Taken,
+                "planted: Method() takes 'Foo Twice(int x)' after '" + member + "' (P9-73)", Got(bareWhy, bare));
         }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
         // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
@@ -1294,11 +1324,43 @@ static class CatalogueSlabEdgeChecks
             && patternTypeDoc.Contains("list pattern", StringComparison.Ordinal),
             "the PatternType comment names RankOrAttribute for the declaration path and the list pattern (P9-71)",
             patternTypeDoc);
-        var parenPlantDoc = CommentAbove(self, "//", "foreach (var statement in new[] { \"y = x is (Foo f) ?");
-        Check(parenPlantDoc.Contains("(A ? after >, ] or ) is still taken as a type)", StringComparison.Ordinal)
-            && declarationDoc.Contains("A ? after >, ] or ) is still taken as a type", StringComparison.Ordinal),
-            "the x is (Foo f) ? plant names the documented ? after ) rule of the IsDeclaration comment (P9-71)",
-            parenPlantDoc);
+        // P9-73: the ? after ) rule P9-71 pinned is gone: the IsDeclaration comment takes a ? after a ) only when
+        // TupleType takes the ), never after a } (x is (Foo f) ? and x is { } ? make calls), and the plant says so.
+        var parenPlantDoc = CommentAbove(self, "//", "foreach (var statement in BraceParenCalls)");
+        Check(parenPlantDoc.Contains("only when TupleType takes that )", StringComparison.Ordinal)
+            && parenPlantDoc.Contains("a ? after a } never closes a type", StringComparison.Ordinal)
+            && !declarationDoc.Contains("A ? after >, ] or ) is still taken as a type", StringComparison.Ordinal)
+            && rulesText.Contains("A ? after > or ] is still taken as a type", StringComparison.Ordinal)
+            && rulesText.Contains("P9-73: a ? after a ) only when TupleType takes it", StringComparison.Ordinal)
+            && rulesText.Contains("x is (Foo f) ?", StringComparison.Ordinal)
+            && rulesText.Contains("never after a } (x is { } ?", StringComparison.Ordinal),
+            "the IsDeclaration rules take a ? after a ) only through TupleType and never after a } (x is (Foo f) ?,"
+                + " x is { } ?), and the plant says so (P9-73)", parenPlantDoc + " || " + rulesText);
+        // P9-73: the and, or or not property whose accessors hold no ; is named in the Known limits block, which
+        // keeps LimitsRoom of headroom; its plant names the limit.
+        Check(Names("event Action or { add { } remove { } }") && Names("refusing a typed member after it")
+            && headroom >= LimitsRoom,
+            "the Known limits block names the and, or or not property read as a pattern (event Action or { add { }"
+                + " remove { } }), " + limitsText.Length + " characters, " + headroom + " of headroom (P9-73)",
+            limitsText);
+        var braceLimitDoc = CommentAbove(self, "//", "foreach (var member in BracePatternMembers)");
+        Check(braceLimitDoc.Contains("known limit, pinned as it stands", StringComparison.Ordinal)
+            && braceLimitDoc.Contains("PatternBrace", StringComparison.Ordinal),
+            "the and, or or not property plant is a pinned known limit naming PatternBrace (P9-73)", braceLimitDoc);
+        // P9-73: PatternType's comment names its ;-bounded bracket scan.
+        Check(patternTypeDoc.Contains("P9-73: the bracket scan stops at the first ;", StringComparison.Ordinal),
+            "the PatternType comment names its ;-bounded bracket scan (P9-73)", patternTypeDoc);
+        // P9-73: the P9-71 fuzz comment's 'accepted by main too' is backed by the main-side count of its red run
+        // (main's rules with the P9-71 runs: d0e55755, run 52078239343), and the P9-73 comment records its own.
+        var shapedFuzzDoc = CommentAbove(self, "//", "var shaped = patterned with");
+        Check(shapedFuzzDoc.Contains("red run 52078239343 (d0e55755)", StringComparison.Ordinal)
+            && shapedFuzzDoc.Contains("3000 declarations below, 0 refused or misread", StringComparison.Ordinal),
+            "the P9-71 fuzz comment backs 'accepted by main too' with the main-side count of red run 52078239343"
+                + " (3000 declarations, 0 refused or misread) (P9-73)", shapedFuzzDoc);
+        var tupleFuzzDoc = CommentAbove(self, "//", "var tupleDeclarations = Declarations(");
+        Check(tupleFuzzDoc.Contains("accepted by main too: red run", StringComparison.Ordinal)
+            && tupleFuzzDoc.Contains("0 refused or misread", StringComparison.Ordinal),
+            "the P9-73 fuzz comment records the main-side count of its own red run (P9-73)", tupleFuzzDoc);
         var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
         Check(standsAfterDoc.Contains("P9-69: a name after is, and, or, not or case", StringComparison.Ordinal)
             && standsAfterDoc.Contains("is a pattern's type (PatternType)", StringComparison.Ordinal),
@@ -1617,6 +1679,30 @@ static class CatalogueSlabEdgeChecks
         "switch (k) { case [] f when f.A:", "if (a) { }", "try { } finally { }", "{ }", "if (x is { } f) { }",
         "y = k switch { 1 => 2, _ => 3 };", "Run(() => { });",
     };
+    // P9-73: calls after a conditional's ? that follows a property pattern's } (no designation) or a parenthesised
+    // or positional pattern's ) (no tuple type: no comma, or a comma after is); the type rule rejects each.
+    static readonly string[] BraceParenCalls =
+    {
+        "y = x is { } ? a.Twice(int x) => 1;", "return x is { } ? a.Twice(int x) => 1;",
+        "y = x is { } ? Twice(int x) => 1;", "y = x is Foo { A: 1 } ? a.Twice(int x) => 1;",
+        "y = x is not null and { } ? a.Twice(int x) => 1;", "y = x is Point(1, 2) { } ? a.Twice(int x) => 1;",
+        "y = x is { A: { B: 1 } } ? a.Twice(int x) => 1;", "y = x is (Foo f) ? f.Twice(int x) => 1;",
+        "return x is (Foo f) ? f.Twice(int x) => 1;", "y = x is (Foo) ? a.Twice(int x) => 1;",
+        "y = x is (A or B) ? a.Twice(int x) => 1;", "y = x is ((Foo f)) ? f.Twice(int x) => 1;",
+        "y = x is (1, 2) ? a.Twice(int x) => 1;", "y = x is (Foo f, Bar g) ? f.Twice(int x) => 1;",
+        "y = x is Point(1, 2) ? a.Twice(int x) => 1;", "y = x is not (Foo) ? Twice(int x) => 1;",
+    };
+    // P9-73: properties named and, or or not whose accessors hold no ;, so the look back from their last } reaches
+    // their { (the P9-73 known limit).
+    static readonly string[] BracePatternMembers =
+    {
+        "event Action or { add { } remove { } }", "event Action and { add { } remove { } }", "int not { set { } }",
+    };
+    // P9-73: nullable tuple return types (and a bare and a nullable name) for the P9-73 declaration run.
+    static readonly string[] NullableTupleTypes =
+    {
+        "(int, int)?", "(int A, int B)?", "((int, int), int)?", "(int, int)?[]", "List<(int, int)?>", "Foo?", "int?",
+    };
 
     static string FuzzPick(Random random, string[] pool) => pool[random.Next(pool.Length)];
 
@@ -1793,6 +1879,20 @@ static class CatalogueSlabEdgeChecks
         var shapedOthers = Calls(2000, FuzzCalls.Concat(PatternCalls).Concat(EscapedCalls).ToArray(), null, shaped);
         Check(shapedOthers.Missed.Count == 0, Named("P9-71", shapedOthers, "earlier calls after the shaped leads")
             + " taken as declarations", Shown(shapedOthers.Missed));
+        // P9-73: the stream continues. Return types add nullable tuples ((int, int)?, now asked of TupleType) after
+        // the shaped leads; calls after a ? that follows a pattern's } or ) (x is { } ?, x is (Foo f) ?) must be
+        // rejected by NoType; no earlier call may be taken.
+        var tupleDeclarations = Declarations(3000, ShapedLeads, shaped, null, NullableTupleTypes);
+        Check(tupleDeclarations.Missed.Count == 0, Named("P9-73", tupleDeclarations, "local declarations of nullable"
+            + " tuple and nullable name return types ((int, int)?, (int, int)?[]) after the shaped leads")
+            + " refused or misread", Shown(tupleDeclarations.Missed));
+        var braceCalls = Calls(2000, BraceParenCalls, NoType, shaped);
+        Check(braceCalls.Missed.Count == 0, Named("P9-73", braceCalls, "calls after a ? that follows a pattern's } or )"
+            + " (x is { } ?, x is (Foo f) ?)") + " not rejected by " + NoType, Shown(braceCalls.Missed));
+        var braceOthers = Calls(2000, FuzzCalls.Concat(PatternCalls).Concat(ShapedCalls).Concat(EscapedCalls)
+            .ToArray(), null, shaped);
+        Check(braceOthers.Missed.Count == 0, Named("P9-73", braceOthers, "earlier calls after the shaped leads, the"
+            + " shaped calls among them") + " taken as declarations", Shown(braceOthers.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
