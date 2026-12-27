@@ -132,7 +132,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertTrue(followups41.holds('Only `class shape: pass`, defined at module level here.',
                                           followups41.NAMED))
         self.assertFalse(followups41.holds('Only `class shape: pass`, in a function.', followups41.NAMED))
-        self.assertTrue(followups41.holds('These defaults were, in fact, already read in the class body, so before '
+        self.assertTrue(followups41.holds('These defaults were, in fact, already read in that class body, so before '
                                           'P10-172 too.', followups41.ALREADY))
 
     def test_the_rules_fail_on_an_inverted_docstring(self):

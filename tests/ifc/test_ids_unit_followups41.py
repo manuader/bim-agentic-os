@@ -43,8 +43,8 @@ CAPTURED = (
 STAND_IN = 'import inspect\nclass shape:\n    pass\ninspect.getsource(shape)'
 # Key phrases, not whole sentences, where a prose check only pins a fact (P10-175).
 NAMED = ('class shape', 'module level')
-ALREADY = ('already read', 'class body', 'before P10-172')
-RULES = (('lambda there', 'is left to'), ('comprehension there binds', 'the function'))
+ALREADY = ('already read', 'that class body', 'before P10-172')
+RULES = (('lambda there', 'to the lambda'), ('comprehension there binds', 'in the function'))
 
 
 def found(module):
