@@ -17,7 +17,7 @@ var work = Path.Combine(Path.GetTempPath(), "revit-commands-" + Guid.NewGuid().T
 
 void Check(bool condition, string name, string detail = "")
 {
-    if (condition) { Console.WriteLine("PASS " + name); if (name.StartsWith("fuzz (P9-75", StringComparison.Ordinal) || name.StartsWith("fuzz (P9-77", StringComparison.Ordinal)) Console.WriteLine("::warning::revit-commands PASS " + name); passed++; return; }
+    if (condition) { Console.WriteLine("PASS " + name); if (name.StartsWith("fuzz (P9-75", StringComparison.Ordinal) || name.StartsWith("fuzz (P9-77", StringComparison.Ordinal)) Console.WriteLine(":" + ":warn" + "ing::revit-commands PASS " + name); passed++; return; }
     Console.WriteLine((name.StartsWith("fuzz (", StringComparison.Ordinal) ? "::error::" : "") + "revit-commands FAIL " + name + (detail.Length > 0 ? " | " + (name.StartsWith("fuzz (", StringComparison.Ordinal) ? detail[..Math.Min(detail.Length, 300)] : detail) : ""));
     failed++;
 }
