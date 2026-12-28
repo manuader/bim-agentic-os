@@ -2,9 +2,9 @@
 
 The follow-ups 42 module docstring names its P10-178 changes, pinned by key phrases that fail on an inverted text
 (planted). The longest P10-178 key phrases of the follow-ups 45 checks are cut to the fact they carry, at most twelve
-words each, so a rewording that keeps the fact passes while the old phrase fails, and a swap still fails (planted).
-e.g., i.e., cf., vs. and bare quotes take no slot of the negation window, so `not quite yet, e.g. at module level` is
-refused (planted). A window that follow-ups 45 NUMBERS cannot spell fails with an AssertionError, not a KeyError
+words each, so a rewording that keeps the fact passes while the old phrase fails, and a swap still fails, another
+subject of a cut fact included (planted). e.g., i.e., cf., vs. and bare quotes are skipped by the negation window, so
+`not quite yet, e.g. at module level` is denied (planted). A window that follow-ups 45 NUMBERS cannot spell fails with an AssertionError, not a KeyError
 (planted)."""
 import sys
 import unittest
@@ -40,7 +40,7 @@ REWORDINGS = (
     ("the P10-177 paragraph and the follow-ups 39 docstring's rule fail on an inverted or changed-number text",
      ("docstring's rule fail on", "docstring's rule both fail on")),
     ('cf. and vs. end no sentence, so that `NOT, e.g. at module level` is refused',
-     ('end no sentence, so that `NOT', 'end no sentence: thus `NOT')),
+     ('end no sentence, so that `NOT', 'end no sentence, which means that `NOT')),
     ('`from builtins import isinstance as i` is followed, as is `import builtins as b`',
      ('as i` is followed, as is', 'as i` is followed too, as is')),
     ('an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
@@ -48,6 +48,18 @@ REWORDINGS = (
     ('an alias of isinstance (`from builtins import isinstance as i`) was not followed until P10-178',
      ('isinstance (`from builtins import isinstance as i`) was', 'isinstance, such as `from builtins import isinstance '
       'as i`, was')))
+# Each fact of the cut phrases given another subject or turned around: the cut phrases still fail on them.
+CUT_SWAPS = (("the P10-177 paragraph and the follow-ups 39 docstring's rule fail",
+              "the P10-176 paragraph and the follow-ups 39 docstring's rule fail"),
+             ("and the follow-ups 39 docstring's rule fail", "and the follow-ups 40 docstring's rule fail"),
+             ('changed-number text', 'changed-word text'),
+             ('cf. and vs. end no sentence, so', 'cf. and vs. end a sentence, so'),
+             ('at module level` is refused', 'at module level` is held'),
+             ('as i` is followed, as is', 'as i` is ignored, as is'), ('as is `import builtins as b`', 'as is `b`'),
+             ('bound by assignment (`i = isinstance', 'bound by import (`i = isinstance'),
+             ('or by getattr is not followed', 'is not followed'),
+             ('an alias of isinstance (`from', 'a shadowed isinstance (`from'),
+             ('was not followed until P10-178', 'was not followed until P10-177'))
 # A negation three words back with an abbreviation or bare quotes between: refused, as they take no window slot.
 REFUSED = ('Defined not quite yet e.g. at module level', 'Defined not quite yet, i.e. at module level',
            'never quite yet cf. at module level', 'no quite yet vs. at module level',
@@ -57,10 +69,10 @@ REFUSED = ('Defined not quite yet e.g. at module level', 'Defined not quite yet,
 # A negation four real words back, abbreviations or not: the phrase is held.
 HELD = ('Defined not quite yet again e.g. at module level', 'Defined not quite yet again at module level',
         "not quite yet again, i.e. '' at module level")
-# The follow-ups 45 tests that spell the window with NUMBERS, with a window they cannot spell.
-SPELLING = (('test_the_window_is_the_number_the_notes_and_the_docstring_give', 7),
-            ('test_the_p10_177_paragraph_holds_its_key_phrases_once', 7),
-            ('test_the_p10_178_paragraph_holds_its_key_phrases_once', 6))
+# The follow-ups 45 tests that spell the window with NUMBERS, a window they cannot spell and the number missing.
+SPELLING = (('test_the_window_is_the_number_the_notes_and_the_docstring_give', 7, 7),
+            ('test_the_p10_177_paragraph_holds_its_key_phrases_once', 7, 7),
+            ('test_the_p10_178_paragraph_holds_its_key_phrases_once', 6, 7))
 
 
 def cut():
@@ -76,9 +88,9 @@ def notes():
             'the longest P10-178 key phrases are cut to the fact they carry',
             f'at most {LENGTHS[LONGEST]} words each', 'a rewording that keeps the fact passes',
             'and a swap still fails',
-            'e.g., i.e., cf., vs. and bare quotes take no slot',
-            f'of the {followups45.spelt(followups39.WINDOW)}-word negation window',
-            '`not quite yet, e.g. at module level` is refused',
+            'e.g., i.e., cf., vs. and bare quotes are skipped',
+            f'by the {followups45.spelt(followups39.WINDOW)}-word negation window',
+            '`not quite yet, e.g. at module level` is denied',
             'a window NUMBERS cannot spell fails with an AssertionError, not a KeyError',
             'all planted in `tests/ifc/test_ids_unit_followups46.py`')
 
@@ -88,8 +100,8 @@ NOTES_SWAPS = (('names its P10-178 changes', 'names no P10-178 changes'),
                ('Since P10-179 the follow-ups 42', 'Since P10-179 the follow-ups 41'),
                ('are cut to the fact', 'are cut below the fact'), ('at most twelve words', 'at most fifteen words'),
                ('keeps the fact passes', 'keeps the fact fails'), ('and a swap still fails', 'and a swap now passes'),
-               ('take no slot', 'take a slot'), ('of the three-word', 'of the four-word'),
-               ('at module level` is refused', 'at module level` is accepted'),
+               ('quotes are skipped', 'quotes are counted'), ('by the three-word', 'by the four-word'),
+               ('at module level` is denied', 'at module level` is held'),
                ('with an AssertionError, not a KeyError', 'with a KeyError, not an AssertionError'),
                ('all planted in `tests/ifc/test_ids_unit_followups46.py`',
                 'none planted in `tests/ifc/test_ids_unit_followups46.py`'))
@@ -138,6 +150,14 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                     with self.subTest(rewording=after, old=old, new=new):
                         self.assertFalse(followups41.holds(reworded.replace(old, new), phrases))
 
+    def test_the_cut_phrases_still_carry_their_facts(self):
+        text = followups39.section()
+        for old, new in CUT_SWAPS:
+            with self.subTest(old=old, new=new):
+                self.assertEqual(1, text.count(old))
+                self.assertFalse(followups41.holds(text.replace(old, new),
+                                                   (*followups45.latest(), *followups45.paragraph())))
+
     def test_abbreviations_and_bare_quotes_take_no_window_slot(self):
         for text in REFUSED:
             with self.subTest(text=text):
@@ -147,10 +167,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 self.assertTrue(followups41.holds(text, ('at module level',)))
 
     def test_a_window_numbers_cannot_spell_is_a_clear_assertion(self):
-        for name, window in SPELLING:
+        for name, window, missing in SPELLING:
             with self.subTest(name=name, window=window):
                 with mock.patch.object(followups39, 'WINDOW', window):
-                    with self.assertRaisesRegex(AssertionError, f'NUMBERS spells no {window}'):
+                    with self.assertRaisesRegex(AssertionError, f'NUMBERS spells no {missing}:'):
                         getattr(followups45.StandIns(name), name)()
         self.assertEqual('three', followups45.spelt(3))
         with self.assertRaisesRegex(AssertionError, 'NUMBERS spells no 0'):

@@ -8,8 +8,8 @@ function body (`def a(): x: inspect.getsource(f) = 1`), so such an annotation is
 target (planted: binding it to no value fails). Python 3.14 (PEP 649) defers every annotation; the check models 3.11
 to 3.13 and CI runs Python 3.12. Since P10-176 holds() matches key phrases at word boundaries, refusing one after a
 negation (one of the three words before it in its sentence since P10-177), and the prose checks are phrases that carry
-their facts and occur once. Since P10-178 a quoted negation (`'not'`) counts, and e.g., i.e., cf. and vs. end no
-sentence."""
+their facts and occur once. Since P10-178 a quoted negation (`'not'`) counts as one, and e.g., i.e., cf. and vs.
+end no sentence."""
 import ast
 import re
 import unittest
@@ -87,7 +87,8 @@ NOTES = ('a function in a class body', 'read in that class body',
 # denied, not held (P10-177); quotes around a word are dropped (P10-178).
 NEGATIONS = ('no', 'nor', 'not', 'never', 'neither', 'cannot')
 WINDOW = 3
-# Abbreviations whose period ends no sentence (P10-178); any other period before a space does.
+# Abbreviations whose period ends no sentence (P10-178) and that take no window slot (P10-179); any other period
+# before a space ends a sentence.
 ABBREVIATIONS = ('e.g.', 'i.e.', 'cf.', 'vs.')
 QUOTES = "'\u2019"
 
@@ -99,16 +100,17 @@ def denies(word):
 
 def sentence(text):
     """The last sentence of `text`: what follows its last period, semicolon, exclamation or question mark before a
-    space, the periods of ABBREVIATIONS dropped first (P10-178: `NOT, e.g. at module level` is one sentence)."""
+    space, ABBREVIATIONS dropped first (P10-178: `NOT, e.g. at module level` is one sentence; P10-179: so they take
+    no window slot)."""
     for abbreviation in ABBREVIATIONS:
-        text = re.sub(r'(?<!\w)' + re.escape(abbreviation), abbreviation.replace('.', ''), text, flags=re.IGNORECASE)
+        text = re.sub(r'(?<!\w)' + re.escape(abbreviation), ' ', text, flags=re.IGNORECASE)
     return re.split(r'[.;!?](?=\s)', text)[-1]
 
 
 def places(text, phrase):
     """For each place of `phrase` at word boundaries in folded `text`, the WINDOW words before it in its sentence in
     lower case, fewer near the start of the sentence (P10-177: not only the word right before it), each without the
-    quotes around it (P10-178: `'not'` is not)."""
+    quotes around it (P10-178: `'not'` is not); bare quotes take no slot."""
     text = ' '.join(text.split())
     return [tuple([word for word in (word.lower().strip(QUOTES) for word in re.findall(r"[\w'\u2019]+",
                                                                                        sentence(text[:match.start()])))
