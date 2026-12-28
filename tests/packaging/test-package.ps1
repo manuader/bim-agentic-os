@@ -243,6 +243,11 @@
 # parenthesized receiver; $p474Dependence -Before gets a nested plant and -Empty an empty try body; the P4-74 try starts
 # with a guard and its dependence on the P4-56/P4-67/P4-70/P4-72 tries is pinned by planted throws ($p476DependenceOf,
 # a $p476Running marker so a planted copy never runs its own helper again).
+# P4-77: the header lists P4-76 and its paragraph (P4-77 red run 48392220288, green run 48397904222); the P4-75 sentence on
+# parenthesized receivers is history (the stale wording planted back is found); Where-Object, the .ForEach()/.Where()
+# methods and & 'ForEach-Object' blocks read shared, each reading agreeing with a run; $p474Dependence runs the P4-72 copy
+# only when the first call of its first statement is & $p470Plant; the P4-74 guard pairs and $p476Needs are pinned equal
+# (mismatches planted); the dependence message with all four entries failing is measured under 4096 characters.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -6715,6 +6720,11 @@ try {
                     $calls[0] -is [Management.Automation.Language.CommandAst] -and
                     $calls[0].CommandElements[0] -is [Management.Automation.Language.VariableExpressionAst] -and
                     $calls[0].CommandElements[0].VariablePath.UserPath -ceq 'p470Plant'
+                # P4-78: and no other call sits inside it (in its arguments): the arguments of & are evaluated before the
+                # null invocation fails (probed in the P4-78 self-tests), so such a call would run first.
+                $statementUses = $statementUses -and @($calls | Select-Object -Skip 1 | Where-Object {
+                    $_.Extent.StartOffset -lt $calls[0].Extent.EndOffset
+                }).Count -eq 0
                 $head += " first $first statement $statementUses"
                 if ($first -cne 'p470Plant' -or !$statementUses) { return "$head (not run)" }
                 $ranText = @($ranTries | ForEach-Object { $_.Extent.Text }) -join "`n"
