@@ -50,6 +50,39 @@ function Write-TestNoticesOrdered {
     $first = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
     Write-TestNotices (@($first) + @($testNotices | Where-Object { $_ -cnotlike '::notice title=P9-38 *' }))
 }
+# P9-76: runs $NoticeBody (dot-sourced: it runs in this function's scope, so its variables are not seen after it) and
+# then $NoticeWrite (by default Write-TestNoticesOrdered), so a throw in the body still writes the buffered notices.
+function Invoke-TestNoticesFinally([scriptblock]$NoticeBody, [scriptblock]$NoticeWrite = { Write-TestNoticesOrdered }) {
+    . $NoticeBody
+    & $NoticeWrite
+}
+# P9-76: the lines of $Text that write a ::notice line directly instead of through Add-TestNotice.
+function Find-TestRawNotices([string]$Text) { @() }
+# P9-76: scripts/verify.ps1 runs every gate in one CI step, and GitHub keeps only the first 10 notices of a step. This
+# script's notices are among them only while no gate before $Gate prints one: this scans the sources each earlier gate
+# runs (its .ps1 file, or the project folder of a 'dotnet run --project'; build lines run nothing) for '::notice'.
+# Scanned lists each source looked at, Printing the ones holding '::notice' ($Self, this script, is skipped).
+function Get-TestNoticeGatesBefore([string]$VerifyText, [string]$Gate, [string]$Root, [string]$Self) {
+    $out = @{ Found = $false; Scanned = [Collections.Generic.List[string]]::new(); Printing = [Collections.Generic.List[string]]::new() }
+    $marker = '::' + 'notice'
+    foreach ($line in $VerifyText -split '\r?\n') {
+        if ($line -cmatch "Invoke-EvidenceCommand $([regex]::Escape($Gate)) ") { $out.Found = $true; break }
+        if ($line -cnotmatch 'Invoke-EvidenceCommand ' -or $line -clike "*'build-'*") { continue }
+        foreach ($m in [regex]::Matches($line, '"\$(?<base>root|PSScriptRoot)/(?<rel>[^"]+)"')) {
+            $base = if ($m.Groups['base'].Value -ceq 'root') { $Root } else { [IO.Path]::Combine($Root, 'scripts') }
+            $path = [IO.Path]::GetFullPath([IO.Path]::Combine($base, $m.Groups['rel'].Value))
+            if ($path -ceq [IO.Path]::GetFullPath($Self)) { continue }
+            $files = if ([IO.Directory]::Exists($path)) {
+                @(Get-ChildItem -LiteralPath $path -Recurse -File -Include '*.cs', '*.ps1', '*.py' | Where-Object { $_.FullName -notmatch '[\\/](bin|obj)[\\/]' } | ForEach-Object { $_.FullName })
+            } elseif ([IO.File]::Exists($path) -and $path -match '\.(ps1|cs|py)$') { @($path) } else { @() }
+            foreach ($file in $files) {
+                $out.Scanned.Add($file)
+                if ([IO.File]::ReadAllText($file).Contains($marker)) { $out.Printing.Add($file) }
+            }
+        }
+    }
+    $out
+}
 
 $stamp = '20261030T120000Z'
 $documentUid = '0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9-0000abcd'
@@ -2747,6 +2780,46 @@ if ($failures.Count) { throw ("catalogue session unit checks failed:`n" + ($fail
 
 # --- Real CLI and a fake add-in pipe ---
 if (!$Dotnet -and !$CliDll) { 'NOTE real CLI pass skipped: run with -Dotnet and -CliDll'; return }
+# P9-76 plant: a throw in a body run by Invoke-TestNoticesFinally still runs its notice write, and the throw goes on.
+$p976Written = [Collections.Generic.List[string]]::new()
+$p976Threw = ''
+try {
+    Invoke-TestNoticesFinally { $p976Written.Add('body'); throw 'P9-76 planted throw' } { $p976Written.Add('written') }
+} catch { $p976Threw = $_.Exception.Message }
+Assert ($p976Threw -ceq 'P9-76 planted throw' -and ($p976Written -join ',') -ceq 'body,written') ("P9-76: a throw" +
+    " planted in an Invoke-TestNoticesFinally body still writes the notices, then is rethrown: threw '$p976Threw'," +
+    " ran '$($p976Written -join ',')'")
+# P9-76: the real-CLI run is that body: the line after the skip line opens it, and its close comes after the real-CLI
+# run's own finally (Exit-TestOwnerRoot); no bare notice-write line is left after it.
+$p976Self = [IO.File]::ReadAllLines($PSCommandPath)
+$p976Skip = -1; $p976Close = -1; $p976Exit = -1; $p976Bare = 0
+for ($i = 0; $i -lt $p976Self.Count; $i++) {
+    if ($p976Self[$i] -clike "if (!`$Dotnet -and !`$CliDll) { 'NOTE real CLI pass skipped*") { $p976Skip = $i }
+    if ($p976Self[$i] -clike '} # P9-76: end of the real-CLI Invoke-TestNoticesFinally body*') { $p976Close = $i }
+    if ($p976Self[$i] -clike ('*Exit-TestOwner' + 'Root $ownerFileCreated *')) { $p976Exit = $i }
+    if ($p976Self[$i].Trim() -ceq ('Write-TestNotices' + 'Ordered')) { $p976Bare++ }
+}
+$p976Open = $p976Skip -ge 0 -and $p976Self[$p976Skip + 1] -ceq 'Invoke-TestNoticesFinally {'
+Assert ($p976Open -and $p976Exit -gt $p976Skip -and $p976Close -gt $p976Exit -and $p976Bare -eq 0) ("P9-76: the" +
+    " real-CLI run is the Invoke-TestNoticesFinally body: opened after the skip line $p976Open, skip line" +
+    " $($p976Skip + 1), owner-file restore line $($p976Exit + 1), close line $($p976Close + 1), bare writes $p976Bare")
+# P9-76 plant: a raw ::notice write is found; one through Add-TestNotice or in a comment is not; this script has none.
+$p976Raw = 'notice title=P9-76 plant::raw'
+$p976RawText = "    Write-Host `"::$p976Raw`"`n    Add-TestNotice `"::$p976Raw`"`n    # Write-Host `"::$p976Raw`"`n" +
+    "    Write-Host '::$p976Raw'"
+$p976Found = @(Find-TestRawNotices $p976RawText)
+$p976Own = @(Find-TestRawNotices ($p976Self -join "`n"))
+Assert ($p976Found.Count -eq 2 -and $p976Found[0] -ceq "    Write-Host `"::$p976Raw`"" -and $p976Own.Count -eq 0) ("P9-76:" +
+    " a raw Write-Host ::notice outside Add-TestNotice is found (planted, 2 of 4 lines) and this script has none:" +
+    " planted '$($p976Found -join ' | ')', own '$($p976Own -join ' | ')'")
+# P9-76 plant: a notice-printing gate (tests/cli) moved ahead of catalogue-session-cli is found; one after it is not.
+$p976Plant = "Invoke-EvidenceCommand cli-inputs `$Dotnet @('run','--project',`"`$root/tests/cli`")`n" +
+    "Invoke-EvidenceCommand catalogue-session-cli `$pwsh @()`n" +
+    "Invoke-EvidenceCommand mcp-contract `$Dotnet @('run','--project',`"`$root/tests/mcp`")"
+$p976Ahead = Get-TestNoticeGatesBefore $p976Plant 'catalogue-session-cli' $root $PSCommandPath
+Assert ($p976Ahead.Found -and $p976Ahead.Printing.Count -ge 1 -and @($p976Ahead.Printing | Where-Object { $_ -notlike "*tests?cli?*" }).Count -eq 0) ("P9-76: a" +
+    " notice-printing gate planted ahead of catalogue-session-cli is found: found $($p976Ahead.Found), printing" +
+    " '$($p976Ahead.Printing -join ' | ')'")
 $runDirectory = Join-Path $root ('.bim/native-runs/catalogue-test-' + [guid]::NewGuid())
 $work = Join-Path $runDirectory 'work'
 New-Item -ItemType Directory -Force $work | Out-Null
@@ -3110,15 +3183,24 @@ try {
     $target = [IO.Path]::GetFullPath($runDirectory)
     if ($target.StartsWith($boundary, [StringComparison]::Ordinal) -and [IO.Path]::GetFileName($target).StartsWith('catalogue-test-', [StringComparison]::Ordinal)) { Remove-Item -LiteralPath $target -Recurse -Force }
 }
-# P9-74: the real-CLI run's notices fit GitHub's 10 per step beside the 3 other notices core-windows prints in it, the
-# P9-38 step-count notice (221 steps, the -Catalogue total) one of them and the first this script annotates.
+# P9-74: the P9-38 step-count notice (221 steps, the -Catalogue total) is one of the real-CLI run's notices and the
+# first this script annotates (P9-76: the budget below replaces the P9-74 'at most 7').
 $p974Steps = 221
 Write-TestNoticesOrdered
 $p974Railing = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
 $p974Want = "::notice title=P9-38 railing faults through the real CLI::$p974Steps steps (in-process $p974Steps);*"
-Assert ($testNotices.Count -le 7 -and $p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the" +
-    " real-CLI run has at most 7 notices, one the P9-38 '$p974Steps steps' notice: $($testNotices.Count):" +
-    " $($testNotices -join ' | ')")
+Assert ($p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the real-CLI run has one P9-38" +
+    " '$p974Steps steps' notice: $($testNotices -join ' | ')")
+# P9-76: the budget. No gate before catalogue-session-cli in scripts/verify.ps1 prints a notice (scanned), so this
+# script's notices are the step's first; it keeps to 3 (the socket paths, the merged bim958s-bim966s or the Windows
+# P9-72 notice, and P9-38), leaving 7 of GitHub's 10 for the later gates (core run 52186633316 showed 6 here and 4
+# after: the step was at 10 and later notices were dropped). This depends on the verify.ps1 step order.
+$p976Budget = 3
+$p976Gates = Get-TestNoticeGatesBefore ([IO.File]::ReadAllText([IO.Path]::Combine($root, 'scripts', 'verify.ps1'))) 'catalogue-session-cli' $root $PSCommandPath
+Assert ($p976Gates.Found -and $p976Gates.Scanned.Count -ge 10 -and $p976Gates.Printing.Count -eq 0 -and
+    $testNotices.Count -le $p976Budget) ("P9-76: the real-CLI run has at most $p976Budget notices and no earlier" +
+    " verify.ps1 gate prints one: $($testNotices.Count) notices '$($testNotices -join ' | ')'; gate found" +
+    " $($p976Gates.Found), $($p976Gates.Scanned.Count) sources scanned, printing '$($p976Gates.Printing -join ' | ')'")
 if ($env:GITHUB_ACTIONS) {
     Assert ($testAnnotated.Count -eq $testNotices.Count -and $testAnnotated.Count -ge 1 -and $testAnnotated[0] -clike $p974Want) ("P9-74:" +
         " the P9-38 step-count notice is the first annotation this script writes: $($testAnnotated -join ' | ')")
