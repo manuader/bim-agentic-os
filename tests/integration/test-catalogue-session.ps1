@@ -51,13 +51,17 @@ function Write-TestNoticesOrdered {
     Write-TestNotices (@($first) + @($testNotices | Where-Object { $_ -cnotlike '::notice title=P9-38 *' }))
 }
 # P9-76: runs $NoticeBody (dot-sourced: it runs in this function's scope, so its variables are not seen after it) and
-# then $NoticeWrite (by default Write-TestNoticesOrdered), so a throw in the body still writes the buffered notices.
+# then, in a finally, $NoticeWrite (by default Write-TestNoticesOrdered), so a throw in the body still writes the
+# buffered notices; the throw then goes on.
 function Invoke-TestNoticesFinally([scriptblock]$NoticeBody, [scriptblock]$NoticeWrite = { Write-TestNoticesOrdered }) {
-    . $NoticeBody
-    & $NoticeWrite
+    try { . $NoticeBody } finally { & $NoticeWrite }
 }
-# P9-76: the lines of $Text that write a ::notice line directly instead of through Add-TestNotice.
-function Find-TestRawNotices([string]$Text) { @() }
+# P9-76: the lines of $Text that write a ::notice line directly (Write-Host, Write-Output or [Console]::WriteLine of a
+# string starting with it) instead of through Add-TestNotice; comment lines are skipped.
+function Find-TestRawNotices([string]$Text) {
+    $pattern = '(Write-Host|Write-Output|\[Console\]::WriteLine\()\s*["'']::' + 'notice'
+    @($Text -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' -and $_ -cmatch $pattern })
+}
 # P9-76: scripts/verify.ps1 runs every gate in one CI step, and GitHub keeps only the first 10 notices of a step. This
 # script's notices are among them only while no gate before $Gate prints one: this scans the sources each earlier gate
 # runs (its .ps1 file, or the project folder of a 'dotnet run --project'; build lines run nothing) for '::notice'.
@@ -1457,8 +1461,8 @@ try {
 $p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq $p972SourceWant -and
     $p972TargetText -ceq $p972TargetWant
 if ($p972Ok) { Write-Host "PASS P9-72 move-onto-existing probe on ${p970Os}: Test-TestExistsError True on $p972Kind" }
-# The notice is Windows-only: GitHub keeps 10 notices per step, and on core (Linux) the bim958s-bim966s notices
-# already take four of them (P9-74: the P9-38 step-count notice is annotated first either way).
+# The notice is Windows-only: GitHub keeps 10 notices per step, and on core (Linux) the merged bim958s-bim966s notice
+# takes its place (P9-76 budget: 3 notices; the P9-38 step-count notice is annotated first either way).
 if ($IsWindows) {
     Add-TestNotice "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
 }
@@ -1554,6 +1558,9 @@ if (!$IsWindows) {
         }
     }
 }
+# P9-76: the bim958s-bim966s plants' notices go into one (four of them, with the other notices, filled the step's 10
+# on core); each plant adds its part here and the block's end adds the notice.
+$p976Plants = [Collections.Generic.List[string]]::new()
 if (!$IsWindows) {
     # P9-50 review: a foreign entry already at New-TestStaleSocket's side path (here a file this run makes first, standing
     # in for another process's) is left untouched: the plant throws a named error before binding and deletes nothing.
@@ -1756,7 +1763,7 @@ if (!$IsWindows) {
     # P9-62: the status is seeded 'not planted: ...', so the notice says 'not planted' when no status was recorded.
     $p958SideStatus = [string]$p958Out.SideStatus
     $p958Notice = "New-TestStaleSocket's side delete after the failed move returned '$p958SideStatus'"
-    Add-TestNotice "::notice title=P9-60 bim958s side delete::$p958Notice"
+    $p976Plants.Add("bim958s side delete (P9-60): $p958Notice")
     $p958SideOk = $p958SideStatus -ceq 'removed' -or $p958SideStatus -ceq 'kept: no socket is at the path'
     Assert $p958SideOk ("P9-60: New-TestStaleSocket records which status the delete of its own socket at" +
         " $p958Side returned after the failed move ('removed' or 'kept: no socket is at the path'): '$p958SideStatus'")
@@ -1824,7 +1831,7 @@ if (!$IsWindows) {
     }
     $p962Notice = "New-TestStaleSocket's side delete after the failed move returned '$($p962Out.SideStatus)'" +
         " (hard link: $p962Linked, after Dispose: $p962Back)"
-    Add-TestNotice "::notice title=P9-62 bim962s side delete::$p962Notice"
+    $p976Plants.Add("bim962s side delete (P9-62): $p962Notice")
     $p962Ok = $p962Linked -and $p962PathWritten -and $p962MoveStatus -clike 'threw: *' -and $p962Exists -and
         $p962Out.SocketId -and $p962Out.SideStatus -ceq 'removed' -and !$p962SideThere -and !$p962KeepThere -and
         $p962PathText -ceq 'p962 entry at the target' -and $p962MoveAdded.Count -eq 0
@@ -1941,9 +1948,8 @@ if (!$IsWindows) {
     $p964Notice = "the target write $p964MoveShown (exists error: $p964Exists, $p964Kind); target text" +
         " '$p964PathText'; race: $p964RaceShown (exists error: $p964RaceExists, $p964RaceKind), entry text" +
         " '$p964RaceText'"
-    $p964Title = 'P9-66 bim964s target write (P9-68 format by type and HResult)'
-    $p964NoticeLine = "::notice title=$p964Title::$p964Notice"
-    Add-TestNotice $p964NoticeLine
+    $p964Title = 'P9-76 side plants bim958s-bim966s (bim964s target write in the P9-68 format by type and HResult)'
+    $p976Plants.Add("bim964s target write (P9-66): $p964Notice")
     # P9-68: the notice names the error by type and HResult, not by its message (which carries the temp path).
     # P9-70: nor the temp directory or the side path's name; the title names the P9-68 format.
     $p964Temp = [IO.Path]::GetTempPath()
@@ -1951,10 +1957,6 @@ if (!$IsWindows) {
         !$p964Notice.Contains($p964Temp)
     Assert $p964NoPath "P9-68: the bim964s notice names no temp path ('$p964Temp', bim964p, bim964s): '$p964Notice'"
     Assert ($p964Title -clike '*P9-68*type and HResult*') "P9-70: the bim964s notice title names the P9-68 format: '$p964Title'"
-    # P9-72: the title is read back from the ::notice line actually written, not from the literal.
-    $p964ShownTitle = if ("$p964NoticeLine" -cmatch '^::notice title=(?<t>[^:]*)::') { $Matches.t } else { '' }
-    Assert ($p964ShownTitle -clike '*P9-68*type and HResult*') ("P9-72: the emitted bim964s ::notice line's" +
-        " title names the P9-68 format: '$p964ShownTitle' from '$p964NoticeLine'")
     # P9-66 plant (bim966s): the foreign-entry label of Move-TestLinkBack, the bim962s $AfterDispose step. Same
     # hard link and failed move as bim962s, but the $AfterDispose hook first writes a foreign file at $Side (only when
     # the runtime unlinked $Side at Dispose, as Linux core does; elsewhere it stays named 'not planted'). The link
@@ -2031,7 +2033,7 @@ if (!$IsWindows) {
     } finally { & $p966Clean }
     $p966Notice = "side path after Dispose: $p966Planted; link back: $p966Back; side delete returned" +
         " '$($p966Out.SideStatus)'"
-    Add-TestNotice "::notice title=P9-66 bim966s foreign label::$p966Notice"
+    $p976Plants.Add("bim966s foreign label (P9-66): $p966Notice")
     $p966Common = $p966Linked -and $p966PathWritten -and $p966MoveStatus -clike 'threw: *' -and $p966Exists -and
         $p966Out.SocketId -and !$p966KeepThere -and $p966PathText -ceq 'p966 entry at the target' -and
         $p966MoveAdded.Count -eq 0
@@ -2077,6 +2079,16 @@ if (!$IsWindows) {
     Assert ($p968Made -and $p968Text -ceq 'p968 replacement at the side path') ("P9-68: the bim966s cleanup keeps" +
         " a file another process put at $p966Side in place of the plant's own: made $p968Made, status" +
         " '$p968Status', side text '$p968Text'")
+    # P9-76: the merged notice of the four plants, in their order, named by the bim964s P9-68 title.
+    $p964NoticeLine = "::notice title=$p964Title::$($p976Plants -join ' | ')"
+    Add-TestNotice $p964NoticeLine
+    # P9-72: the title is read back from the ::notice line actually written, not from the literal.
+    $p964ShownTitle = if ("$p964NoticeLine" -cmatch '^::notice title=(?<t>[^:]*)::') { $Matches.t } else { '' }
+    Assert ($p964ShownTitle -clike '*P9-68*type and HResult*') ("P9-72: the emitted bim964s ::notice line's" +
+        " title names the P9-68 format: '$p964ShownTitle' from '$p964NoticeLine'")
+    $p976Order = @($p976Plants | ForEach-Object { ($_ -split ' ')[0] }) -join ','
+    Assert ($p976Order -ceq 'bim958s,bim962s,bim964s,bim966s' -and @($testNotices | Where-Object { $_ -clike '::notice title=P9-6*' }).Count -eq 0) ("P9-76: the" +
+        " bim958s-bim966s notices are one, in plant order: '$p976Order'; $($testNotices -join ' | ')")
 }
 if (!$IsWindows) {
     # P9-52 plant: another process's file appears at a side path after it was checked free and before Use-TestSideFile
@@ -2780,6 +2792,9 @@ if ($failures.Count) { throw ("catalogue session unit checks failed:`n" + ($fail
 
 # --- Real CLI and a fake add-in pipe ---
 if (!$Dotnet -and !$CliDll) { 'NOTE real CLI pass skipped: run with -Dotnet and -CliDll'; return }
+Invoke-TestNoticesFinally {
+# P9-76: the real-CLI run (not indented, to keep its lines as they were) runs inside this body, so the buffered
+# notices are written even when something in it throws.
 # P9-76 plant: a throw in a body run by Invoke-TestNoticesFinally still runs its notice write, and the throw goes on.
 $p976Written = [Collections.Generic.List[string]]::new()
 $p976Threw = ''
@@ -3183,10 +3198,10 @@ try {
     $target = [IO.Path]::GetFullPath($runDirectory)
     if ($target.StartsWith($boundary, [StringComparison]::Ordinal) -and [IO.Path]::GetFileName($target).StartsWith('catalogue-test-', [StringComparison]::Ordinal)) { Remove-Item -LiteralPath $target -Recurse -Force }
 }
+} # P9-76: end of the real-CLI Invoke-TestNoticesFinally body (its finally wrote the notices)
 # P9-74: the P9-38 step-count notice (221 steps, the -Catalogue total) is one of the real-CLI run's notices and the
 # first this script annotates (P9-76: the budget below replaces the P9-74 'at most 7').
 $p974Steps = 221
-Write-TestNoticesOrdered
 $p974Railing = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
 $p974Want = "::notice title=P9-38 railing faults through the real CLI::$p974Steps steps (in-process $p974Steps);*"
 Assert ($p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the real-CLI run has one P9-38" +
