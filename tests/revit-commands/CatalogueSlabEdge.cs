@@ -1093,6 +1093,8 @@ static class CatalogueSlabEdgeChecks
         // P9-73: known limit, pinned as it stands: a property named and, or or not whose accessors hold no ; reads
         // its { as a property pattern's (PatternBrace: and, or and not are pattern leads), so its last } closes a
         // pattern for TypeStandsAfter and a typed member after it (Foo?, List<int>) is refused; a bare Foo is taken.
+        // P9-75: kept as a limit: telling the property from a pattern (x is Action or { } is one) would drop this
+        // rejection, which needs the owner's approval; the plants pin it until then.
         foreach (var member in BracePatternMembers)
         {
             foreach (var declared in new[] { "Foo? Twice(int x)", "List<int> Twice(int x)" })
@@ -1741,7 +1743,8 @@ static class CatalogueSlabEdgeChecks
         "y = k switch { 1 => 2, _ => 3 };", "Run(() => { });",
     };
     // P9-73: calls after a conditional's ? that follows a property pattern's } (no designation) or a parenthesised
-    // or positional pattern's ) (no tuple type: no comma, or a comma after is); the type rule rejects each.
+    // or positional pattern's ) (no tuple type: no comma, or a comma tuple whose ( follows is or a name, P9-75: x is
+    // (1, 2) ?, x is Point(1, 2) ?, TupleType asking a modifier or a Boundary there); the type rule rejects each.
     static readonly string[] BraceParenCalls =
     {
         "y = x is { } ? a.Twice(int x) => 1;", "return x is { } ? a.Twice(int x) => 1;",
@@ -1988,8 +1991,10 @@ static class CatalogueSlabEdgeChecks
         var listed = shaped with { Leads = shaped.Leads.Concat(ListLeads).ToArray() };
         // P9-75: the stream continues. Leads add list and generic type patterns (y = x is [1, 2];, y = x is Foo<int>;)
         // before declarations whose nullable return type closes at a > or a ] (List<int>?, int[]?, now asked of the
-        // type rule); calls after a ? that follows a pattern's ] or > (x is [1, 2] ?, x is Foo<int> ?) must be rejected
-        // by NoType; no earlier call may be taken.
+        // type rule; accepted by main too: red run 52191682138 (9555ece4), on main's rules, replayed locally with the
+        // same seed, 3000 declarations, 0 refused or misread; the 2000 earlier calls, 0 taken); calls after a ? that
+        // follows a pattern's ] or > (x is [1, 2] ?, x is Foo<int> ?) must be rejected by NoType (main took all 2000);
+        // no earlier call may be taken.
         var listDeclarations = Declarations(3000, ListLeads, listed, null, ClosedNullableTypes);
         Check(listDeclarations.Missed.Count == 0, Named("P9-75", listDeclarations, "local declarations of nullable"
             + " return types closing at a > or a ] (List<int>?, int[]?) after list and generic type patterns")
@@ -2106,7 +2111,7 @@ static class CatalogueSlabEdgeChecks
     // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
     // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). P9-49 review: where a type can stand
     // includes after a preprocessor line and after a label's : (case 1:, default:, done:), never a conditional's :.
-    // A ? after > or ] is still taken as a type. P9-51: nor a property pattern's : (y = x is { A: List<int>
+    // P9-51: nor a property pattern's : (y = x is { A: List<int>
     // z.Twice(...) is a call); a tuple's ( after a name only when that name is a modifier, so Use(a, b), if (a, b),
     // switch (a, b) and base(a, b) before x.Twice(...) make calls; a rank specifier or a pointer's * only when the type
     // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
@@ -2125,8 +2130,10 @@ static class CatalogueSlabEdgeChecks
     // f ? (f? read as a type before), x is @var f ?, x is int f ? f.Twice(...) are calls). P9-71: so after a nullable
     // array type, a property pattern or a list pattern (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?). P9-73: a ?
     // after a ) only when TupleType takes it ((int, int)? Twice(...); x is (Foo f) ? f.Twice(...) is a call), and
-    // never after a } (x is { } ? a.Twice(...) is a call). Like Method(), these rules assume CodeOnly text: a comment
-    // before the name is not skipped. Rejection names the rule that rejects a call.
+    // never after a } (x is { } ? a.Twice(...) is a call). P9-75: a ? after a > or ] only when the type rule takes it
+    // (List<int>? Twice(...), int[]? Twice(...); x is [1, 2] ? and x is Foo<int> ? a.Twice(...) are calls). Like
+    // Method(), these rules assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule
+    // that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
     // as a base list: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
@@ -2214,11 +2221,14 @@ static class CatalogueSlabEdgeChecks
     // P9-47: the ? at mark closes a nullable type: what stands before it is not a name, or the name stands where a type
     // can (NameStandsAsType). The ? of var y = c ? a or return c ? a is a conditional. P9-73: a } before it closes no
     // type (x is { } ? a is a conditional), and a ) only a tuple type (TupleType: x is (Foo f) ? a is a conditional).
+    // P9-75: a > or ] only when the type rule takes it (TypeEnds: x is Foo<int> ? a and x is [1, 2] ? a are
+    // conditionals, the list pattern's ] read by RankOrAttribute, the type before the > or rank by NameStandsAsType).
     static bool NullableName(string code, int mark)
     {
         var at = Back(code, mark - 1);
         if (at >= 0 && code[at] == '}') return false;
         if (at >= 0 && code[at] == ')') return TupleType(code, at);
+        if (at >= 0 && code[at] is '>' or ']') return TypeEnds(code, at);
         return at < 0 || !Word(code[at]) || NameStandsAsType(code, at);
     }
 
