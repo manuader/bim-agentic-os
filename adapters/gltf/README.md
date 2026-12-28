@@ -5,7 +5,8 @@
 Regressions: `dotnet run --project tests/gltf --configuration Release` (registered in `scripts/verify.ps1`, so CI runs it on Linux and Windows); the CLI verb is covered by `tests/cli`.
 
 Khronos glTF-Validator (P8-20, P8-23, P8-30, P8-32, P8-35, P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-46, P8-47,
-P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tests/gltf/validator/validate.mjs`:
+P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67), CI job `gltf-validator`, harness
+`tests/gltf/validator/validate.mjs`:
 
 - **Fetch:** npm `gltf-validator` 2.0.0-dev.3.10 (Apache-2.0) on Node 22.12.0 via `npm pack`, in a step that runs with
   `set -euo pipefail`. The tarball is refused unless its sha512 equals the integrity pinned in
@@ -123,8 +124,8 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tes
   with none quotes no source line, and nothing in it tells a source line from the error line. The older top-level
   controls (unguarded-throws, stdout-syntax-error, field-markers) are written with the same helpers as quote-percent and
   no-caret (`SelfTestLine`, `GuardGone`; their copies are unchanged).
-- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65):** every line of the harness that holds a `//`
-  comment, a whole-line one or one trailing after code, is at most 122 columns (failure title
+- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67):** every line of the harness that holds
+  a `//` comment, a whole-line one or one trailing after code, is at most 122 columns (failure title
   `gltf-validator-comment-width`). A `//` inside quoted or template text is not a comment. A `/` at the start of a line
   or after an operator, an opening bracket, a comma, a semicolon or a keyword such as `return` starts a regex literal:
   its quotes open no string, so in `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as
@@ -150,8 +151,14 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59), CI job `gltf-validator`, harness `tes
   after the call, hard-coded verdicts, that alias) must each be caught with their own problems (P8-63). Each plant is
   judged by the problems it adds over the harness's own (by kind and code, not line number), so a helper use already in
   the harness cannot make a plant count as caught: hard-coded verdicts planted on a text that already holds a helper use
-  add only the one-call problem and are not read as a verdict from the helper (planted, P8-65). Known gap: a bypass
-  through a copy of the helper's list under another name, or a name built at run time, is not seen. Three more copies,
+  add only the one-call problem and are not read as a verdict from the helper (planted, P8-65). A copy of the
+  helper's list under another name (a `...CopyRoles` spread outside its definition) and a name built at run time
+  (`globalThis[...]`, `eval(...)`) are helper-uses too: a verdict from such a list copy and from the name built on
+  `globalThis` and in `eval` are planted and must be caught as one-call and helper-use (P8-67). The judge's key is
+  pinned on the helper-use base: another helper-use replacing the base's must be added (matching by kind alone fails)
+  and a line added above it must add nothing (matching by the line-numbered text fails, P8-67). Known gap: a list
+  copy with no `...CopyRoles` spread (`CopyRoles.concat`, the roles written out), a spread after an apostrophe in
+  template text, and a lookup through `new Function`, `this[...]` or `Reflect.get` are not seen. Three more copies,
   duplicate-anchor (the anchor written twice), missing-anchor (no anchor and a changed `SelfTestLine`) and
   anchor-only-missing (no anchor, `SelfTestLine` intact, P8-65), only resolve the edit points and must fail with the
   anchor's did-not-apply message alone, the missing-anchor one together with the missing-`SelfTestLine` one; the plain
