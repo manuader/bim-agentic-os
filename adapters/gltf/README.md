@@ -157,7 +157,7 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69), CI
   helper's list under another name (a `...CopyRoles` spread outside its definition, a `CopyRoles` member other than
   `includes`, also through `?.`, or a `CopyRoles[...]` read) and a name built at run time (any `globalThis`, `eval` or
   `Function` in code) are helper-uses too: a verdict from such a list copy (in order, reordered as `[...LimitCopyRoles,
-  ...CopyRoles, ...]`, through `CopyRoles.concat(...)`, `CopyRoles?.concat(...)` and `CopyRoles['concat'](...)`,
+  ...CopyRoles, ...]`, through `CopyRoles.concat(...)`, `CopyRoles?.concat(...)` and `CopyRoles['concat']`,
   P8-69) and from the name built on `globalThis` and `globalThis?.[...]`, in `eval`, `(0, eval)` and `window.eval?.()`,
   and in `new Function('return copyProofs' + 'Skipped')`, `new (Function)(...)` and `const F = Function; F(...)`
   (P8-69) are planted and must be caught as one-call and helper-use (P8-67). The harness's own `new Function` (its
