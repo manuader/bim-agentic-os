@@ -4,8 +4,8 @@ The follow-ups 42 module docstring names its P10-178 changes, pinned by key phra
 (planted). The longest P10-178 key phrases of the follow-ups 45 checks are cut to the fact they carry, at most twelve
 words each, so a rewording that keeps the fact passes while the old phrase fails, and a swap still fails, another
 subject of a cut fact included (planted). e.g., i.e., cf., vs. and bare quotes are skipped by the negation window, so
-`not quite yet, e.g. at module level` is denied (planted). A window that follow-ups 45 NUMBERS cannot spell fails with an AssertionError, not a KeyError
-(planted)."""
+`not quite yet, e.g. at module level` is denied (planted). A window that follow-ups 45 NUMBERS cannot spell fails
+with an AssertionError, not a KeyError (planted)."""
 import sys
 import unittest
 from unittest import mock
