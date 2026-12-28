@@ -1169,3 +1169,8 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Sin pasos nuevos de Revit: la corrida `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` sigue en 221 pasos (sobre la copia de prueba, clic en Load Once).
 - [ ] Borrar dos ramas de prueba más (la nube no pudo, HTTP 403): `git push origin --delete relay482-P9-77-probe-a relay482-P9-77-probe-b`.
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, la pregunta de relay478 (P9-75, `or`/`not` en bordes de losa), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar las ramas de prueba anteriores.
+
+## Relay483 (2026-12-28T20:35:42Z, cloud)
+- Sin pasos nuevos de Revit: la corrida `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` sigue en 221 pasos (sobre la copia de prueba, clic en Load Once).
+- Esta vez se tomaron las fases 1, 2 y 5 (las más viejas, sin tocar desde el 9/12) y no se abrieron tareas de seguimiento nuevas: si querés cerrar del todo las tareas que solo retocan tests (pregunta de relay412), contestá en OWNER.md "sí, cerrarlas" o "no, seguir".
+- Siguen abiertos: la pregunta de relay478 (P9-75, `or`/`not` en bordes de losa), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar las ramas de prueba anteriores.
