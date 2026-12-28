@@ -57,9 +57,10 @@ function Invoke-TestNoticesFinally([scriptblock]$NoticeBody, [scriptblock]$Notic
     try { . $NoticeBody } finally { & $NoticeWrite }
 }
 # P9-76: the lines of $Text that write a ::notice line directly (Write-Host, Write-Output or [Console]::WriteLine of a
-# string starting with it) instead of through Add-TestNotice; comment lines are skipped.
+# string starting with it, also with -Object/-InputObject or in parentheses) instead of through Add-TestNotice;
+# comment lines are skipped.
 function Find-TestRawNotices([string]$Text) {
-    $pattern = '(Write-Host|Write-Output|\[Console\]::WriteLine\()\s*["'']::' + 'notice'
+    $pattern = '(Write-Host|Write-Output|\[Console\]::WriteLine)(\s+-(Object|InputObject))?\s*\(?\s*["'']::' + 'notice'
     @($Text -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' -and $_ -cmatch $pattern })
 }
 # P9-76: scripts/verify.ps1 runs every gate in one CI step, and GitHub keeps only the first 10 notices of a step. This
@@ -1462,7 +1463,7 @@ $p972Ok = $p972Status -ceq 'threw' -and $p972Exists -and $p972SourceText -ceq $p
     $p972TargetText -ceq $p972TargetWant
 if ($p972Ok) { Write-Host "PASS P9-72 move-onto-existing probe on ${p970Os}: Test-TestExistsError True on $p972Kind" }
 # The notice is Windows-only: GitHub keeps 10 notices per step, and on core (Linux) the merged bim958s-bim966s notice
-# takes its place (P9-76 budget: 3 notices; the P9-38 step-count notice is annotated first either way).
+# takes its place (P9-76 budget: 2 notices; the P9-38 step-count notice is annotated first either way).
 if ($IsWindows) {
     Add-TestNotice "::notice title=P9-72 File.Move exists probe on ${p970Os}::status $p972Status, exists error $p972Exists, $p972Kind"
 }
@@ -2173,7 +2174,7 @@ if (!$IsWindows) { $p950Cases += @{ Name = 'P9-50 live'; Extra = $false; Live = 
 $p950LiveStarted = $null
 $p950LiveStill = $false
 $p950LiveMark = -1
-# P9-74: the set-scrape socket paths of all cases go into one notice (one per case pushed the P9-38 notice out on core).
+# P9-74: the set-scrape socket paths of all cases go into one list (P9-76 review: carried by the P9-38 notice).
 $p950Lengths = [Collections.Generic.List[string]]::new()
 foreach ($p942Case in $p950Cases) {
     $p950Holder = $null
@@ -2247,7 +2248,7 @@ foreach ($p942Case in $p950Cases) {
         if ($p942Socket) { $null = Clear-TestStaleSocket $p942Socket }
     }
 }
-Add-TestNotice "::notice title=catalogue railing socket paths::$($p950Lengths -join '; ')"
+# P9-76 review: no notice of its own; the real-CLI run's P9-38 notice carries these socket-path facts.
 if (!$IsWindows) {
     $p950LiveAdded = @(if ($p950LiveMark -ge 0) { $failures | Select-Object -Skip $p950LiveMark })
     if ($p950LiveMark -ge 0 -and $failures.Count -gt $p950LiveMark) { $failures.RemoveRange($p950LiveMark, $failures.Count - $p950LiveMark) }
@@ -3160,7 +3161,7 @@ try {
                 $railRunLine = [string](@($railLines | Where-Object { $_ -like '>>> Ejecución 1:*' }) | Select-Object -Last 1)
                 $railSteps = @(foreach ($key in 'm-on-stair', 'm-on-stair-stringer') { Get-Step $railReal $key })
                 $railUnread = @($railSteps | ForEach-Object { Get-CatalogueList (Get-CataloguePath $_.response 'readback') 'railings' | ForEach-Object { $_ } } | Where-Object { $null -eq $_.position -and $_.position_verified -eq $false })
-                Add-TestNotice "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines"
+                Add-TestNotice "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines; socket paths: $($p950Lengths -join '; ')"
                 Assert ($railReal.overall.total -eq $full.overall.total -and $railReal.overall.total -eq 221 -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
                 Assert ($railNotes.Count -ge 4 -and @($railNotes | Where-Object { $_ -like 'm-on-stair: *' }).Count -ge 2 -and @($railNotes | Where-Object { $_ -like 'm-on-stair-stringer: *' }).Count -ge 2 -and $railMissing.Count -eq 0 -and $railRunLine -like "*(con $($railNotes.Count) sin verificar en barandas*") "P9-38: through the real CLI the owner console prints each 'Sin verificar (barandas)' line once and the run line counts them: $($railLines -join ' / ')"
                 # P9-40: the console line count differs by OS (run 50972796476: 33 on core-windows, 38 on core/ubuntu) because
