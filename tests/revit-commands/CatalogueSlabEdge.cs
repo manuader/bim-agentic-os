@@ -1107,6 +1107,35 @@ static class CatalogueSlabEdgeChecks
             Check(bareWhy is null && Method(bare, Sig) == Taken,
                 "planted: Method() takes 'Foo Twice(int x)' after '" + member + "' (P9-73)", Got(bareWhy, bare));
         }
+        // P9-75: a ? after a ] or a > closes a nullable type only when the type rule takes that ] or > (TypeEnds): a
+        // list pattern's ] after is goes through RankOrAttribute (no rank specifier's [ follows is, no attribute's
+        // follows it either), and a type pattern's > or rank specifier through NameStandsAsType (the type after is is
+        // a pattern's), so x is [1, 2] ?, x is Foo<int> ? and x is int[] ? make calls, as does an index's a[0] ?.
+        foreach (var statement in ListCalls)
+        {
+            var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
+            var why = Rejection(planted, planted.IndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why == NoType && Method(planted, Sig) == Skipped,
+                "planted: Method() skips the call after a ? that follows a pattern's ] or > in '" + statement
+                    + "', rejected by " + NoType + " (P9-75)",
+                Got(why, planted));
+        }
+        // P9-75: a nullable type closing at a > or a ] before the signature still closes there (List<int>? Twice(,
+        // int[]? Twice(, as a member, after a label, a list pattern or a generic type pattern). Regression guards:
+        // main accepted them (NullableName asked nothing of the > or ] there).
+        foreach (var type in ClosedNullableTypes.Concat(new[] { "[Pure] List<int>?", "public new List<int>?",
+            "ref List<int>?", "static int[][]?", "global::Foo<int>?", "@Foo<int>?" }))
+        foreach (var lead in memberLeads.Concat(ListLeads.Select(listLead => "    static void Caller(int k)\n    {\n"
+            + "        var y = Twice(int x);\n        " + listLead + "\n            ")))
+        foreach (var qualifier in new[] { "", "I." })
+        {
+            var planted = lead + type + " " + qualifier + "Twice(int x) {\n        return x * 2;\n    }\n";
+            var why = Rejection(planted, planted.LastIndexOf(Sig, StringComparison.Ordinal), Sig.Length);
+            Check(why is null && Method(planted, Sig) == Taken,
+                "planted: Method() takes the declaration '" + type + " " + qualifier + "Twice(int x)' after '"
+                    + lead.Trim().Replace("\n", " ") + "' (P9-75)",
+                Got(why, planted));
+        }
         // P9-61: so a declaration after a case label holding such a pattern stays a declaration, and one in an
         // anonymous method's block after a ( or a conditional's : (k switch { 1 => c ? a : delegate {, a : inside a
         // pattern's braces) still follows a label: delegate is no accessor word. Red: main refused the first group.
@@ -1330,7 +1359,6 @@ static class CatalogueSlabEdgeChecks
         Check(parenPlantDoc.Contains("only when TupleType takes that )", StringComparison.Ordinal)
             && parenPlantDoc.Contains("a ? after a } never closes a type", StringComparison.Ordinal)
             && !declarationDoc.Contains("A ? after >, ] or ) is still taken as a type", StringComparison.Ordinal)
-            && rulesText.Contains("A ? after > or ] is still taken as a type", StringComparison.Ordinal)
             && rulesText.Contains("P9-73: a ? after a ) only when TupleType takes it", StringComparison.Ordinal)
             && rulesText.Contains("x is (Foo f) ?", StringComparison.Ordinal)
             && rulesText.Contains("never after a } (x is { } ?", StringComparison.Ordinal),
@@ -1361,6 +1389,39 @@ static class CatalogueSlabEdgeChecks
         Check(tupleFuzzDoc.Contains("accepted by main too: red run", StringComparison.Ordinal)
             && tupleFuzzDoc.Contains("0 refused or misread", StringComparison.Ordinal),
             "the P9-73 fuzz comment records the main-side count of its own red run (P9-73)", tupleFuzzDoc);
+        // P9-75: the ? after > or ] rule is gone too: the IsDeclaration comment takes a ? after a > or ] only when the
+        // type rule takes it (x is [1, 2] ? and x is Foo<int> ? make calls), NullableName says so, and the plant names
+        // RankOrAttribute for the list pattern's ].
+        var listPlantDoc = CommentAbove(self, "//", "foreach (var statement in ListCalls)");
+        var nullableDoc = CommentAbove(self, "//", "static bool NullableName(");
+        Check(!rulesText.Contains("A ? after > or ] is still taken as a type", StringComparison.Ordinal)
+            && rulesText.Contains("P9-75: a ? after a > or ] only when the type rule takes it", StringComparison.Ordinal)
+            && rulesText.Contains("x is [1, 2] ?", StringComparison.Ordinal)
+            && rulesText.Contains("x is Foo<int> ?", StringComparison.Ordinal)
+            && nullableDoc.Contains("P9-75: a > or ] only when the type rule takes it", StringComparison.Ordinal)
+            && listPlantDoc.Contains("RankOrAttribute", StringComparison.Ordinal)
+            && listPlantDoc.Contains("x is [1, 2] ?, x is Foo<int> ?", StringComparison.Ordinal),
+            "the IsDeclaration rules and NullableName take a ? after a > or ] only through the type rule (x is [1, 2] ?,"
+                + " x is Foo<int> ?), and the plant names RankOrAttribute (P9-75)",
+            listPlantDoc + " || " + nullableDoc + " || " + rulesText);
+        // P9-75: the BraceParenCalls comment says which positional pattern's ) is no tuple type: one with no comma, or
+        // a comma tuple whose ( follows is or a name (TupleType).
+        var braceParenDoc = CommentAbove(self, "//", "static readonly string[] BraceParenCalls");
+        Check(braceParenDoc.Contains("a comma tuple whose ( follows is or a name", StringComparison.Ordinal),
+            "the BraceParenCalls comment says a comma tuple whose ( follows is or a name is no tuple type (P9-75)",
+            braceParenDoc);
+        // P9-75: the and, or or not property read as a pattern stays a named known limit (P9-73): a fix would drop a
+        // rejection, which needs the owner's approval; the block still names it and the plant comment says why.
+        Check(Names("event Action or { add { } remove { } }") && headroom >= LimitsRoom
+            && braceLimitDoc.Contains("P9-75: kept as a limit", StringComparison.Ordinal)
+            && braceLimitDoc.Contains("the owner's approval", StringComparison.Ordinal),
+            "the and, or or not property read as a pattern stays named in Known limits (" + headroom + " of headroom)"
+                + " and its plant says a fix dropping the rejection needs the owner's approval (P9-75)",
+            braceLimitDoc);
+        var listFuzzDoc = CommentAbove(self, "//", "var listDeclarations = Declarations(");
+        Check(listFuzzDoc.Contains("accepted by main too: red run", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("3000 declarations, 0 refused or misread", StringComparison.Ordinal),
+            "the P9-75 fuzz comment records the main-side count of its own red run (P9-75)", listFuzzDoc);
         var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
         Check(standsAfterDoc.Contains("P9-69: a name after is, and, or, not or case", StringComparison.Ordinal)
             && standsAfterDoc.Contains("is a pattern's type (PatternType)", StringComparison.Ordinal),
@@ -1703,6 +1764,35 @@ static class CatalogueSlabEdgeChecks
     {
         "(int, int)?", "(int A, int B)?", "((int, int), int)?", "(int, int)?[]", "List<(int, int)?>", "Foo?", "int?",
     };
+    // P9-75: calls after a conditional's ? that follows a list pattern's ] or a type pattern's > or rank specifier
+    // (x is [1, 2] ?, x is Foo<int> ?, x is int[] ?), or an index's ] (a[0] ?): the type rule rejects each.
+    static readonly string[] ListCalls =
+    {
+        "y = x is [1, 2] ? a.Twice(int x) => 1;", "return x is [1, 2] ? a.Twice(int x) => 1;",
+        "y = x is [] ? a.Twice(int x) => 1;", "y = x is [_, .. var r] ? r.Twice(int x) => 1;",
+        "y = x is not [] ? Twice(int x) => 1;", "y = x is A or [1] ? a.Twice(int x) => 1;",
+        "y = x is [[1], [2]] ? a.Twice(int x) => 1;", "y = x is [1, { A: 1 }] ? a.Twice(int x) => 1;",
+        "y = x is not null and [1] ? a.Twice(int x) => 1;", "y = x is Foo<int> ? a.Twice(int x) => 1;",
+        "return x is List<int> ? a.Twice(int x) => 1;", "y = x is Dictionary<string, int> ? a.Twice(int x) => 1;",
+        "y = x is Outer<int>.Inner<T> ? a.Twice(int x) => 1;", "y = x is not Foo<int> ? Twice(int x) => 1;",
+        "y = x is A and List<int> ? a.Twice(int x) => 1;", "y = x is global::Foo<int> ? a.Twice(int x) => 1;",
+        "y = x is @Foo<int> ? a.Twice(int x) => 1;", "y = x is Foo<int> or Bar<int> ? a.Twice(int x) => 1;",
+        "y = x is Foo<int>[] ? a.Twice(int x) => 1;", "y = x is int[] ? a.Twice(int x) => 1;",
+        "y = x is int?[] ? a.Twice(int x) => 1;", "y = x is (int, int)[] ? a.Twice(int x) => 1;",
+        "y = a[0] ? b.Twice(int x) => 1;", "y = x is { A: [1] ? b.Twice(int x) => 1 };",
+    };
+    // P9-75: statements holding a list or a generic type pattern, ending where a statement starts.
+    static readonly string[] ListLeads =
+    {
+        "y = x is [1, 2];", "if (x is [] or [1]) {", "y = x is Foo<int>;", "switch (k) { case [1, ..]:",
+        "y = x is List<int> ? 1 : 2;", "y = x is [1] ? 1 : 2;", "if (x is int[] a) {", "y = a[0] ? b : c;",
+    };
+    // P9-75: nullable return types whose ? follows a > or a ] (asked of the type rule now) and a nullable name.
+    static readonly string[] ClosedNullableTypes =
+    {
+        "List<int>?", "int[]?", "Foo<int>[]?", "int?[]?", "Dictionary<string, int>?", "Outer<int>.Inner<T>?",
+        "int[,]?", "(int, int)[]?", "List<int>?[]", "delegate*<int, int>[]?", "Foo?",
+    };
 
     static string FuzzPick(Random random, string[] pool) => pool[random.Next(pool.Length)];
 
@@ -1895,6 +1985,22 @@ static class CatalogueSlabEdgeChecks
             .ToArray(), null, shaped);
         Check(braceOthers.Missed.Count == 0, Named("P9-73", braceOthers, "earlier calls after the shaped leads, the"
             + " shaped calls among them") + " taken as declarations", Shown(braceOthers.Missed));
+        var listed = shaped with { Leads = shaped.Leads.Concat(ListLeads).ToArray() };
+        // P9-75: the stream continues. Leads add list and generic type patterns (y = x is [1, 2];, y = x is Foo<int>;)
+        // before declarations whose nullable return type closes at a > or a ] (List<int>?, int[]?, now asked of the
+        // type rule); calls after a ? that follows a pattern's ] or > (x is [1, 2] ?, x is Foo<int> ?) must be rejected
+        // by NoType; no earlier call may be taken.
+        var listDeclarations = Declarations(3000, ListLeads, listed, null, ClosedNullableTypes);
+        Check(listDeclarations.Missed.Count == 0, Named("P9-75", listDeclarations, "local declarations of nullable"
+            + " return types closing at a > or a ] (List<int>?, int[]?) after list and generic type patterns")
+            + " refused or misread", Shown(listDeclarations.Missed));
+        var listCalls = Calls(2000, ListCalls, NoType, listed);
+        Check(listCalls.Missed.Count == 0, Named("P9-75", listCalls, "calls after a ? that follows a pattern's ] or >"
+            + " (x is [1, 2] ?, x is Foo<int> ?)") + " not rejected by " + NoType, Shown(listCalls.Missed));
+        var listOthers = Calls(2000, FuzzCalls.Concat(PatternCalls).Concat(ShapedCalls).Concat(BraceParenCalls)
+            .Concat(EscapedCalls).ToArray(), null, listed);
+        Check(listOthers.Missed.Count == 0, Named("P9-75", listOthers, "earlier calls after the list leads, the brace"
+            + " and paren calls among them") + " taken as declarations", Shown(listOthers.Missed));
     }
 
     // C# source without comments, with string and char literals emptied (P9-34): a check of the code is satisfied by
