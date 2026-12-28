@@ -1155,3 +1155,8 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay479 (2026-12-27T23:15:09Z, cloud)
 - Sin pasos nuevos de Revit: la corrida `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` sigue en 221 pasos (sobre la copia de prueba, clic en Load Once).
 - Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, la pregunta de relay478 (P9-75, `or`/`not` en bordes de losa), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
+
+## Relay480 (2026-12-28T03:34:38Z, cloud)
+- Sin pasos nuevos de Revit: la corrida `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` sigue en 221 pasos (sobre la copia de prueba, clic en Load Once).
+- P9-75 se hizo sin quitar ningún rechazo: la lectura de `or`/`not` con `{ }` sigue como límite conocido hasta que respondas la pregunta de relay478.
+- Siguen abiertos: la decisión de relay412 sobre las 15 tareas que retocan tests, la pregunta de relay478 (P9-75, `or`/`not` en bordes de losa), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar dos ramas de prueba.
