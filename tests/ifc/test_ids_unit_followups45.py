@@ -69,7 +69,7 @@ def paragraph():
             'the follow-ups 40 checks of claims removed in P10-173',
             'the follow-ups 39 to 42 module docstrings name their P10-176 changes',
             'all planted in `tests/ifc/test_ids_unit_followups44.py`',
-            'an alias of isinstance', 'was not followed until P10-178')
+            'an alias of isinstance (`from builtins import isinstance as i`)', 'was not followed until P10-178')
 
 
 # The facts of the P10-177 paragraph turned around or given another number.
@@ -88,7 +88,8 @@ SWAPS = (('a prose check also refuses a phrase', 'a prose check also accepts a p
          ('Since P10-177 a prose check', 'Since P10-175 a prose check'),
          ('all planted in `tests/ifc/test_ids_unit_followups44.py`',
           'none planted in `tests/ifc/test_ids_unit_followups44.py`'),
-         ('was not followed until P10-178', 'is not followed'))
+         ('was not followed until P10-178', 'is not followed'),
+         ('(`from builtins import isinstance as i`)', '(`import builtins as b`)'))
 
 
 def latest():
@@ -126,7 +127,7 @@ LATEST_SWAPS = (('Since P10-178 the window is pinned', 'Since P10-178 the window
                 ('cf. and vs. still end a sentence', 'cf. and vs. end no sentence'))
 # The follow-ups 39 docstring's negation rule and the facts of it turned around or given another number.
 DOCSTRING = ('refusing one after a negation', 'one of the three words before it in its sentence since P10-177',
-             "Since P10-178 a quoted negation (`'not'`) counts", 'cf. and vs. end no sentence')
+             "Since P10-178 a quoted negation (`'not'`) counts as one", 'cf. and vs. end no sentence')
 DOCSTRING_SWAPS = (('refusing one after a negation', 'keeping one after a negation'),
                    ('one after a negation', 'one before a negation'),
                    ('one of the three words before it', 'one of the four words before it'),
@@ -136,6 +137,12 @@ DOCSTRING_SWAPS = (('refusing one after a negation', 'keeping one after a negati
 # The Lambda guard of follow-ups 33 under other spellings of the builtin isinstance, with what makes them so.
 ALIASES = (('from builtins import isinstance as i\n', 'i'), ('import builtins as b\n', 'b.isinstance'),
            ('import builtins as b, ast\n', 'b.isinstance'), ('from builtins import len, isinstance as j\n', 'j'))
+# The known limits of builtin_isinstance, each cut to its fact (P10-180), and the facts of them turned around.
+LIMITS = ('`from builtins import isinstance as i` is followed',
+          'by assignment (`i = isinstance`) or by getattr is not followed',
+          'a shadowed isinstance is still taken for the builtin')
+LIMITS_SWAPS = (('as i` is followed', 'as i` is not followed'), ('or by getattr is not', 'or by getattr is'),
+                ('is still taken for', 'is no longer taken for'))
 # Spellings that are not the builtin, or not followed: no guard is found.
 OTHERS = (('from numpy import isinstance as i\n', 'i'), ('import numpy as b\n', 'b.isinstance'), ('', 'i'),
           ('i = isinstance\n', 'i'), ('import builtins\n', "getattr(builtins, 'isinstance')"),
@@ -247,15 +254,11 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_the_known_limits_are_named(self):
         doc = followups41.folded(followups42.builtin_isinstance.__doc__)
-        phrases = ('`from builtins import isinstance as i` is followed',
-                   'an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
-                   'a shadowed isinstance is still taken for the builtin')
-        self.assertTrue(followups41.holds(doc, phrases))
-        for old, new in (('as i` is followed', 'as i` is not followed'), ('or by getattr is not', 'or by getattr is'),
-                         ('is still taken for', 'is no longer taken for')):
+        self.assertTrue(followups41.holds(doc, LIMITS))
+        for old, new in LIMITS_SWAPS:
             with self.subTest(old=old, new=new):
                 self.assertEqual(1, doc.count(old))
-                self.assertFalse(followups41.holds(doc.replace(old, new), phrases))
+                self.assertFalse(followups41.holds(doc.replace(old, new), LIMITS))
 
     def test_the_p10_178_paragraph_holds_its_key_phrases_once(self):
         text = followups39.section()
