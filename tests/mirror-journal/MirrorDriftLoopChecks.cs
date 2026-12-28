@@ -3866,8 +3866,11 @@ static class MirrorDriftLoopChecks
     // apostrophe or a parenthesis in one leaves the list read as a plain one (planted, the P2-81 limit flipped), and
     // the P2-82 plants read as plain lists; a '//' inside a string literal is no comment (planted). MacHolder skips
     // them too, in Depth and in a multi-line list's join. The P2-82 runs: red 48247691175, green 48250123610.
-    const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|/\*(?:[^*]|\*(?!/))*\*/|/{2}.*$"
-        + @"|[^()""']|\([^()]*\))*";
+    // P2-84: each item of the list is read atomically, so a comment read as one is never read again as plain text
+    // (its ')' closing the list; planted under a plain-group mutant). Stated: a '/*' not closed on its line is no
+    // comment item, so it is read as plain text. The P2-83 runs: red 48367945881, green 48372653608.
+    const string MacHolderList = @"(?:(?>""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|/\*(?:[^*]|\*(?!/))*\*/|/{2}.*$"
+        + @"|[^()""']|\([^()]*\)))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
     // closes on (i, or, for a parameter list left open on its line, a later line: P2-77 took the next line holding a
@@ -3876,6 +3879,8 @@ static class MirrorDriftLoopChecks
     // P2-79: a multi-line list closes on the line where its parentheses balance (Depth: those in string and char
     // literals not counted), not on the next line holding a ')', so a nested default(int) keeps it open (planted).
     // P2-83: Depth skips comments too, and a multi-line list's lines are joined without them (planted).
+    // P2-84: a one-line holder is read without its comments too, as a multi-line list's join is, so a trailing
+    // '// comment' after its '=>' or '=' leaves the name on the next line held (planted).
     static (int Head, string Text) MacHolder(string[] lines, int i)
     {
         const string bound = @"^\s*(?:(?:public|private|internal|static|const)\b|[{}]\s*$)";
@@ -3899,7 +3904,7 @@ static class MirrorDriftLoopChecks
             }
         }
         if (head < 0 || head > i && System.Text.RegularExpressions.Regex.IsMatch(lines[head], bound)) return (-1, "");
-        var joined = lines[i..(head + 1)].Select(x => head > i ? Uncommented(x) : x);
+        var joined = lines[i..(head + 1)].Select(Uncommented);
         return (head, string.Join(" ", joined.Select((x, k) => k == 0 ? x : x.Trim())));
     }
 
@@ -6739,16 +6744,22 @@ static class MirrorDriftLoopChecks
         // P2-82: a line inside the sentence ending in '.' (a wrap after 'e.g.') ended the cut there then, the rest of
         // the sentence kept (a stated limit, planted: one line removed; P2-83 flipped it, planted: two removed).
         // P2-83: LegCut stops after the first line ending in '.' that is not a dotted abbreviation (e.g., i.e.).
+        // P2-84: a line ending in 'etc.' or a dotted abbreviation ends the sentence only when the next comment line
+        // opens with a capital letter, so a wrap after 'etc.' keeps no part of the sentence and a sentence really
+        // ending on 'U.S.' keeps a capital-led line after it (planted). Stated, planted: a lowercase-led line after a
+        // sentence really ending on an abbreviation is removed with it, and a wrap after 'e.g.' before a capital-led
+        // line ends the cut there.
         static int LegCut(List<string> lines)
         {
-            static bool SentenceEnd(string x) => x.TrimEnd().EndsWith('.')
-                && !System.Text.RegularExpressions.Regex.IsMatch(x.TrimEnd(), @"(?<![\w.])(?:\w\.){2,}$");
+            static bool SentenceEnd(string x, string next) => x.TrimEnd().EndsWith('.')
+                && (!System.Text.RegularExpressions.Regex.IsMatch(x.TrimEnd(), @"(?<![\w.])(?:(?:\w\.){2,}|etc\.)$")
+                    || System.Text.RegularExpressions.Regex.IsMatch(next, @"^\s*//\s*[A-Z]"));
             var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
                 StringComparison.Ordinal));
             var end = at + 1;
             while (at >= 0 && end < lines.Count && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal)
                 && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)
-                && !SentenceEnd(lines[end - 1])) end++;
+                && !SentenceEnd(lines[end - 1], lines[end])) end++;
             if (at >= 0) lines.RemoveRange(at, end - at);
             return at < 0 ? -1 : end - at;
         }
