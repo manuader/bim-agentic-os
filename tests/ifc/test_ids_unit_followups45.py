@@ -36,9 +36,16 @@ PLAIN = ('defined, e.g. at module level', "it is 'here' at module level", 'Not t
          "it's at module level", 'it is ‘here’ at module level', 'Not for devs. Defined at module level')
 
 
+def spelt(number):
+    """The word NUMBERS gives for `number`, or an AssertionError that names it rather than a KeyError (P10-179)."""
+    if number not in NUMBERS:
+        raise AssertionError(f'NUMBERS spells no {number}: add its word to name such a window')
+    return NUMBERS[number]
+
+
 def window():
     """The key phrases that name the negation window in the IDS notes and the follow-ups 39 docstring."""
-    word = NUMBERS[followups39.WINDOW]
+    word = spelt(followups39.WINDOW)
     return ((followups39.section(), (f'only the {word} words before a phrase in its sentence are read',)),
             (followups41.folded(followups39.__doc__), (f'one of the {word} words before it in its sentence',)))
 
@@ -56,13 +63,13 @@ def paragraph():
             'a rewording of them still fails',
             'also finds a guard written `builtins.isinstance(node, ast.Lambda)`',
             'an inverted text fails the follow-ups 39 and 40 prose checks',
-            f'only the {NUMBERS[followups39.WINDOW]} words before a phrase in its sentence are read',
+            f'only the {spelt(followups39.WINDOW)} words before a phrase in its sentence are read',
             'a negation further back or in an earlier sentence is missed',
             'a removed claim reworded without any of its key phrases passes',
             'the follow-ups 40 checks of claims removed in P10-173',
             'the follow-ups 39 to 42 module docstrings name their P10-176 changes',
             'all planted in `tests/ifc/test_ids_unit_followups44.py`',
-            'an alias of isinstance (`from builtins import isinstance as i`) was not followed until P10-178')
+            'an alias of isinstance', 'was not followed until P10-178')
 
 
 # The facts of the P10-177 paragraph turned around or given another number.
@@ -89,14 +96,15 @@ def latest():
     window = followups39.WINDOW
     return ('Since P10-178 the window is pinned to the number of words',
             'these notes and the follow-ups 39 docstring give',
-            f'so a window of {NUMBERS[window + 1]} fails while they say {NUMBERS[window]}',
-            "the P10-177 paragraph and the follow-ups 39 docstring's rule fail on an inverted or changed-number text",
+            f'so a window of {spelt(window + 1)} fails while they say {spelt(window)}',
+            "the P10-177 paragraph and the follow-ups 39 docstring's rule",
+            'fail on an inverted or changed-number text',
             "a quoted negation (`it is 'not' at module level`) denies a phrase",
-            'cf. and vs. end no sentence, so that `NOT, e.g. at module level` is refused',
-            '`from builtins import isinstance as i` is followed, as is `import builtins as b`',
+            'cf. and vs. end no sentence', '`NOT, e.g. at module level` is refused',
+            '`from builtins import isinstance as i` is followed', 'as is `import builtins as b`',
             'every builtin isinstance `isinstance`, so they agree on a `builtins.isinstance` guard',
             'all planted in `tests/ifc/test_ids_unit_followups45.py`',
-            'an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
+            'by assignment (`i = isinstance`) or by getattr is not followed',
             'a shadowed isinstance is still taken for the builtin',
             'abbreviations other than e.g., i.e., cf. and vs. still end a sentence')
 

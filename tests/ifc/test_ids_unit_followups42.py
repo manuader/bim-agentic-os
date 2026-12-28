@@ -6,7 +6,10 @@ unevaluated_walruses stopping at ast.comprehension over-reports). The follow-ups
 the real unevaluated_walruses by ast dump once its guard is put back, so a drift no fixture shows still fails. The
 follow-ups 41 prose checks match key phrases, not whole sentences, where they only pin a fact.
 Since P10-176 guard() finds the Lambda guard by ast however it is written, real() strips only the docstring and Guarded
-puts ast.Lambda back only inside the guard's isinstance call."""
+puts ast.Lambda back only inside the guard's isinstance call. Since P10-178 guard() follows
+`from builtins import isinstance as i` and `import builtins as b`, and real() and Guarded spell every builtin isinstance
+`isinstance` (Normalised), so a `builtins.isinstance` guard still matches; an alias bound by assignment is not
+followed."""
 import ast
 import unittest
 from unittest import mock
