@@ -1017,10 +1017,12 @@ else if (!SelfTest) {
       return ls.join('\n');
     };
     const atCall = (t, to) => atLine(t, (c) => c === VerdictCall, to);
+    // The verdict call rewritten to read both verdicts from the list the given expression returns.
+    const fromList = (f) => `const [ownNotice, hardNotice] = [r, h].map((c) => (${f}(c === h ? 'altered' : `
+      + "WidthCopyRole).includes(WidthCopyRole) ? 'listed' : 'not listed'));";
     const bindingPlants = [
       { name: 'verdict-from-helper', kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [
-        `const [ownNotice, hardNotice] = [r, h].map((c) => (${Helper}(c === h ? 'altered' : WidthCopyRole)`
-          + ".includes(WidthCopyRole) ? 'listed' : 'not listed'));"]) },
+        fromList(Helper)]) },
       { name: 'helper-read-after-call', kinds: ['helper-use'],
         edit: (t) => atCall(t, (call) => [call, `const hardFromHelper = ${Helper}(WidthCopyRole);`]) },
       { name: 'verdicts-hard-coded', kinds: ['one-call'],
@@ -1028,16 +1030,19 @@ else if (!SelfTest) {
       { name: 'alias-on-allowed-line', kinds: ['helper-use'],
         edit: (t) => atLine(t, (c) => c.includes('${' + Helper + '(copyOf)') && c.endsWith(';'),
           (c) => [`${c.slice(0, -1)}; const alias = ${Helper};`]) },
-      { name: 'list-copy', kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [
-        'const listed = (role) => [...CopyRoles, ...LimitCopyRoles, ...AnchorCopyRoles,',
-        '  ...(role === WidthCopyRole ? [] : [WidthCopyRole])];',
-        "const [ownNotice, hardNotice] = [r, h].map((c) => (listed(c === h ? 'altered' : WidthCopyRole)"
-          + ".includes(WidthCopyRole) ? 'listed' : 'not listed'));"]) },
+      // Copies of the helper's list: spread in its order, spread reordered, and through CopyRoles.concat.
+      ...[['list-copy', 'const listed = (role) => [...CopyRoles, ...LimitCopyRoles, ...AnchorCopyRoles,',
+        '  ...(role === WidthCopyRole ? [] : [WidthCopyRole])];'],
+      ['reordered-list-copy', 'const listed = (role) => [...LimitCopyRoles, ...CopyRoles, ...AnchorCopyRoles,',
+        '  ...(role === WidthCopyRole ? [] : [WidthCopyRole])];'],
+      ['list-concat', 'const listed = (role) => CopyRoles.concat(LimitCopyRoles, AnchorCopyRoles,',
+        '  role === WidthCopyRole ? [] : [WidthCopyRole]);']].map(([name, ...list]) => ({ name,
+        kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [...list, fromList('listed')]) })),
+      // The helper's name built at run time: on globalThis, in eval and in a new Function body.
       ...[['name-built-on-globalThis', "globalThis['copyProofs' + 'Skipped']"],
-        ['name-built-in-eval', "eval('copyProofs' + 'Skipped')"]].map(([name, f]) => ({ name,
-        kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [
-          `const [ownNotice, hardNotice] = [r, h].map((c) => (${f}(c === h ? 'altered' : WidthCopyRole)`
-            + ".includes(WidthCopyRole) ? 'listed' : 'not listed'));"]) })),
+        ['name-built-in-eval', "eval('copyProofs' + 'Skipped')"],
+        ['name-built-in-new-Function', "new Function('return copyProofs' + 'Skipped')()"]].map(([name, f]) => ({
+        name, kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [fromList(f)]) })),
       // On the helper-use base (below): its helper-use replaced by another one (the same kind on other code) adds
       // that helper-use, so matching by kind alone fails; a code line added above it (its line number shifted, its
       // code unchanged) adds nothing, so matching by the line-numbered text fails.
@@ -1045,20 +1050,29 @@ else if (!SelfTest) {
         edit: (t) => atLine(t, (c) => c === `void ${Helper};`,
           () => [`const hardFromHelper = ${Helper}(WidthCopyRole);`]) },
       { name: 'line-shift-on-base', kinds: [], base: true, edit: (t) => atCall(t, (call) => ['void 0;', call]) }];
-    // The helper-use base: this harness's text with one helper use added after the verdict call.
-    const base = atCall(text, (call) => [call, `void ${Helper};`]);
+    // The helper-use base: a text with one helper use added after the verdict call.
+    const baseOf = (src) => atCall(src, (call) => [call, `void ${Helper};`]);
+    const base = baseOf(text);
+    const editNotFound = (m) => `call-site plant ${m.name} did not apply (its edit point was not found), so it was `
+      + 'not tested';
+    const baseNotMade = (m) => `call-site plant ${m.name} did not apply (its helper-use base was not made: the verdict `
+      + 'call was not found), so it was not tested';
+    // A plant tried on a text: its did-not-apply message, or the problems it adds over its base text's own.
+    const tryPlant = (m, src) => {
+      const from = m.base ? baseOf(src) : src;
+      const planted = m.edit(from);
+      if (planted === from || (m.base && from === src)) return { message: editNotFound(m) };
+      return judge(from, planted);
+    };
     const own = bindingProblems(text);
     const caught = [];
     for (const m of bindingPlants) {
-      const from = m.base ? base : text;
-      const planted = m.edit(from);
-      if (planted === from || (m.base && base === text)) {
+      const { message, problems, kinds } = tryPlant(m, text);
+      if (message) {
         ok = false;
-        fail('gltf-validator-comment-width', `call-site plant ${m.name} did not apply (its edit point was not found), `
-          + 'so it was not tested');
+        fail('gltf-validator-comment-width', message);
         continue;
       }
-      const { problems, kinds } = judge(from, planted);
       if (kinds.join(', ') !== m.kinds.join(', ')) {
         ok = false;
         fail('gltf-validator-comment-width', `call-site plant ${m.name} was not caught as `
@@ -1088,12 +1102,37 @@ else if (!SelfTest) {
           || 'nothing'}, not read as ${fromHelper.name}`;
       }
     }
+    // The did-not-apply guard plant: on a text with the verdict call gone, a plant on the helper-use base must report
+    // that its base was not made (its own message), and a plant on the call that its edit point was not found.
+    const noCall = atCall(text, () => ['void 0;']);
+    const guardChecked = bindingPlants.filter((m) => m.base || m === fromHelper);
+    const guardWrong = noCall === text ? ['the verdict call was not found to remove']
+      : guardChecked.map((m) => ({ m, said: tryPlant(m, noCall).message, want: (m.base ? baseNotMade : editNotFound)(m) }))
+        .filter(({ said, want }) => said !== want)
+        .map(({ m, said, want }) => `${m.name} said ${JSON.stringify(said ?? 'nothing')}, not ${JSON.stringify(want)}`);
+    if (guardWrong.length) {
+      ok = false;
+      fail('gltf-validator-comment-width', `the did-not-apply guard plant (the verdict call gone) is not reported by `
+        + `each plant's own message: ${guardWrong.join('; ')}`);
+    }
+    const guardLine = `with the verdict call gone, ${guardChecked.filter((m) => m.base).map((m) => m.name).join(' and ')} `
+      + `report their base was not made and ${fromHelper.name} its edit point not found`;
+    // The README's validator list gives the number of call-site plants.
+    const Counts = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
+      'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+    const readme = fs.readFileSync(path.join(repo, 'adapters', 'gltf', 'README.md'), 'utf8').replace(/\s+/g, ' ');
+    const counted = `${Counts[bindingPlants.length] ?? bindingPlants.length} call-site plants`;
+    if (!readme.includes(counted)) {
+      ok = false;
+      fail('gltf-validator-comment-width', `adapters/gltf/README.md does not give the current number of call-site `
+        + `plants (\`${counted}\`)`);
+    }
     if (own.length) {
       ok = false;
       fail('gltf-validator-comment-width', `the comment-width verdicts are not bound to the one call: ${shown(own)}`);
-    } else if (caught.length === bindingPlants.length && baseline) {
+    } else if (caught.length === bindingPlants.length && baseline && !guardWrong.length && readme.includes(counted)) {
       const bound = `call-site binding: both verdicts through \`${VerdictCall}\`, ${Helper} only at its three sites `
-        + `(once each); plants caught: ${caught.join(', ')}; ${baseline}`;
+        + `(once each); plants caught: ${caught.join(', ')}; ${baseline}; ${guardLine}; README: ${counted}`;
       lines.push(bound);
       pass('comment width: ' + bound);
     }
