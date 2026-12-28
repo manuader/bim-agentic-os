@@ -2821,11 +2821,14 @@ Assert ($p976Open -and $p976Exit -gt $p976Skip -and $p976Close -gt $p976Exit -an
 # P9-76 plant: a raw ::notice write is found; one through Add-TestNotice or in a comment is not; this script has none.
 $p976Raw = 'notice title=P9-76 plant::raw'
 $p976RawText = "    Write-Host `"::$p976Raw`"`n    Add-TestNotice `"::$p976Raw`"`n    # Write-Host `"::$p976Raw`"`n" +
-    "    Write-Host '::$p976Raw'"
+    "    Write-Host '::$p976Raw'`n    Write-Host -Object `"::$p976Raw`"`n    Write-Host (`"::$p976Raw`")"
 $p976Found = @(Find-TestRawNotices $p976RawText)
 $p976Own = @(Find-TestRawNotices ($p976Self -join "`n"))
-Assert ($p976Found.Count -eq 2 -and $p976Found[0] -ceq "    Write-Host `"::$p976Raw`"" -and $p976Own.Count -eq 0) ("P9-76:" +
-    " a raw Write-Host ::notice outside Add-TestNotice is found (planted, 2 of 4 lines) and this script has none:" +
+# P9-76 review: the -Object and parenthesised forms are planted too.
+Assert ($p976Found.Count -eq 4 -and $p976Found[0] -ceq "    Write-Host `"::$p976Raw`"" -and
+    $p976Found[2] -ceq "    Write-Host -Object `"::$p976Raw`"" -and $p976Found[3] -ceq "    Write-Host (`"::$p976Raw`")" -and
+    $p976Own.Count -eq 0) ("P9-76:" +
+    " a raw Write-Host ::notice outside Add-TestNotice is found (planted, 4 of 6 lines) and this script has none:" +
     " planted '$($p976Found -join ' | ')', own '$($p976Own -join ' | ')'")
 # P9-76 plant: a notice-printing gate (tests/cli) moved ahead of catalogue-session-cli is found; one after it is not.
 $p976Plant = "Invoke-EvidenceCommand cli-inputs `$Dotnet @('run','--project',`"`$root/tests/cli`")`n" +
@@ -3207,10 +3210,16 @@ $p974Want = "::notice title=P9-38 railing faults through the real CLI::$p974Step
 Assert ($p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the real-CLI run has one P9-38" +
     " '$p974Steps steps' notice: $($testNotices -join ' | ')")
 # P9-76: the budget. No gate before catalogue-session-cli in scripts/verify.ps1 prints a notice (scanned), so this
-# script's notices are the step's first; it keeps to 3 (the socket paths, the merged bim958s-bim966s or the Windows
-# P9-72 notice, and P9-38), leaving 7 of GitHub's 10 for the later gates (core run 52186633316 showed 6 here and 4
-# after: the step was at 10 and later notices were dropped). This depends on the verify.ps1 step order.
-$p976Budget = 3
+# script's notices are the step's first; it keeps to 2 (P9-38 carrying the socket paths, and the merged
+# bim958s-bim966s or the Windows P9-72 notice). The later gates print 7 (green run 52222466137, core and
+# core-windows), so the step is at 9 of GitHub's 10 with one spare. This depends on the verify.ps1 step order.
+$p976Budget = 2
+# P9-76 review: the socket-paths facts ride in the P9-38 notice, after its '221 steps (in-process 221);' text.
+$p976Sockets = "socket paths: $($p950Lengths -join '; ')"
+Assert ($p950Lengths.Count -ge 2 -and $p974Railing.Count -eq 1 -and $p974Railing[0].EndsWith("; $p976Sockets", [StringComparison]::Ordinal) -and
+    @($testNotices | Where-Object { $_ -clike '::notice title=catalogue railing socket paths*' }).Count -eq 0) ("P9-76:" +
+    " the P9-38 notice carries the $($p950Lengths.Count) socket-path facts and no separate socket-paths notice is" +
+    " left: $($testNotices -join ' | ')")
 $p976Gates = Get-TestNoticeGatesBefore ([IO.File]::ReadAllText([IO.Path]::Combine($root, 'scripts', 'verify.ps1'))) 'catalogue-session-cli' $root $PSCommandPath
 Assert ($p976Gates.Found -and $p976Gates.Scanned.Count -ge 10 -and $p976Gates.Printing.Count -eq 0 -and
     $testNotices.Count -le $p976Budget) ("P9-76: the real-CLI run has at most $p976Budget notices and no earlier" +
