@@ -153,7 +153,10 @@ using Bim.Generative;
 //      HeaderList reports an overflowing entry (planted); one header-entry reader (HeaderEntryStart).
 //      P7-92: P7-90's runs are cited; the P7-88 call-site counts are stated as historical; HeaderEntryStart's widened
 //      reading is stated; the one-reader pin also counts non-verbatim and \s+ readers (planted); the planted-extra-loop
-//      check asserts the holder name alone.
+//      check asserts the holder name alone; its P788CallSites count (9 with its loop) is historical since P7-94.
+//      P7-94: P7-92's runs are cited (red 48232329130, green 48235795295); P7-90's count of 8 is marked historical and
+//      its planted-extra-loop wording restated (the check asserts the holder); the P7-82 call-site details list the
+//      callers by holder; AnyFormReaders' limits are stated and planted; P788CallSites is 10 with P7-94's loop.
 internal static class GeneratePrototypesTests
 {
     const string PackId = "ar.caba.codigo-edificacion";
@@ -4529,14 +4532,22 @@ internal static class GeneratePrototypesTests
     //   ax. P7-88's runs are cited (red 47967005563, green 47968730519); the P7-86 plural-name plant's search goes
     //       through PlantSeen (BlockReadPlant, shared with P7-84's) and both plant checks fail on the unplanted file;
     //       the SentenceRemovedCopy and StatementCount callers are listed by holder, as many as P788CallSites (8 each
-    //       with P7-90's loop; a planted extra loop fails naming it); HeaderList reports P7-99999999999: as not
-    //       numbered (planted); HeaderEntryStart is the one header-entry reader (a planted second reader fails).
+    //       with P7-90's loop, historical since P7-92; a planted extra loop fails, the check asserting its holder since
+    //       P7-92); HeaderList reports P7-99999999999: as not numbered (planted); HeaderEntryStart is the one
+    //       header-entry reader (a planted second reader fails).
     //   P7-92:
     //   ay. P7-90's runs are cited (red 48076251175, green 48078478337); the P7-88 note's, av.'s and aw.'s call-site
     //       counts are stated as historical; HeaderEntryStart's widened reading (P7-[^\s:]+:, so P7-8x: is an entry) is
     //       stated; the one-reader pin also counts a non-verbatim or \s+ header-entry regex (planted); the
     //       planted-extra-loop check asserts the holder name alone; P788CallSites is 9 with P7-92's loop (ax.'s 8 is
     //       historical).
+    //   P7-94:
+    //   az. P7-92's runs are cited (red 48232329130, green 48235795295); the BlockReadSection note's now 8 and ax.'s 8
+    //       each are marked historical since P7-92, and both say the planted-extra-loop check asserts its holder since
+    //       P7-92 instead of naming P788CallSites; the P7-82 call-site details list the callers by holder (P7-90's
+    //       lists); AnyFormReaders' limits (string concatenation, [ ]+, ' {6}', \x20) are stated above it and planted
+    //       (not seen); the P7-92 header entry says its count is historical since P7-94; P788CallSites is 10 with
+    //       P7-94's loop (ay.'s 9 is historical).
     static void WritePinScopeStage(string root, Action<bool, string, string> check)
     {
         void Check(bool condition, string name, string detail = "") => check(condition, "generate-prototypes: P7-40 " + name, detail);
@@ -6081,7 +6092,7 @@ internal static class GeneratePrototypesTests
         }
         // P7-88: one named constant holds the SentenceRemovedCopy and StatementCount call-site count; CallSites reads a
         // helper's call sites in BlockReadSection (definitions not counted) and its mentions outside it against it.
-        const int P788CallSites = 9;
+        const int P788CallSites = 10;
         static (bool Ok, string Detail) CallSites(string code, string helper)
         {
             var (section, _) = BlockReadSection(code);
@@ -6095,9 +6106,9 @@ internal static class GeneratePrototypesTests
         // P7-90: the callers of SentenceRemovedCopy and StatementCount in section 16, listed by holder (the prefix of the
         // first name a call's result is read into, in file order). CallerList checks the section's callers against the
         // list, every call site against a holder, and the list's length against P788CallSites, so each new caller adds
-        // its holder here and bumps P788CallSites (a planted extra loop fails naming it, below).
-        var p790lRemovals = new[] { "p776s", "p778s", "p780s", "p782s", "p784s", "p786s", "p788s", "p790s", "p792s" };
-        var p790lCounts = new[] { "p780c", "p780d", "p782s", "p782d", "p784s", "p786s", "p788s", "p790s", "p792s" };
+        // its holder here and bumps P788CallSites (a planted extra loop fails, its holder named, below).
+        var p790lRemovals = new[] { "p776s", "p778s", "p780s", "p782s", "p784s", "p786s", "p788s", "p790s", "p792s", "p794s" };
+        var p790lCounts = new[] { "p780c", "p780d", "p782s", "p782d", "p784s", "p786s", "p788s", "p790s", "p792s", "p794s" };
         static (bool Ok, string Detail) CallerList(string code, string helper, string[] listed)
         {
             var (section, _) = BlockReadSection(code);
@@ -6127,12 +6138,12 @@ internal static class GeneratePrototypesTests
             var p782pByHand = Count(tests, @"\bp7(?:76|78|80)sPlanted\s*=");
             Check(p782pRemovalsOk && p782pByHand == 0,
                 "P7-82 the P7-76, P7-78 and P7-80 sentence-removal loops (and P7-82's) plant through one helper (SentenceRemovedCopy)",
-                p782pRemovalsDetail + " (the P7-76, P7-78, P7-80, P7-82, P7-84, P7-86 and P7-88 loops), copies built by hand "
+                p782pRemovalsDetail + " (callers by holder: " + string.Join(", ", p790lRemovals) + "), copies built by hand "
                 + p782pByHand.ToString(CultureInfo.InvariantCulture));
             var (p782pCountsOk, p782pCountsDetail) = CallSites(tests, "StatementCount");
             Check(p782pCountsOk,
                 "P7-82 the once-checks (P7-80's, P7-82's and the planted copy's) count through one helper (StatementCount)",
-                p782pCountsDetail + " (P7-80's loop and planted copy, P7-82's loop and planted copy, P7-84's, P7-86's and P7-88's loops)");
+                p782pCountsDetail + " (callers by holder: " + string.Join(", ", p790lCounts) + ")");
         }
         // P7-82: the once-check over a planted file copy: a line doubling P776BlankLimit inside the note above CommentAbove
         // makes StatementCount count 2 there, so the once-check reds.
@@ -6267,13 +6278,16 @@ internal static class GeneratePrototypesTests
         // P7-90: P7-88 ran red 47967005563 and green 47968730519; the P7-86 plural-name plant's search goes through
         // PlantSeen as well (BlockReadPlant, shared with the P7-84 plant); both plant checks fail on a copy without the
         // plant (the file itself); the SentenceRemovedCopy and StatementCount callers in section 16 are listed by
-        // holder, as many as P788CallSites, now 8 with P7-90's loop (P7-88's 7 is historical); each new caller adds its
-        // holder to the list and bumps P788CallSites (a planted extra loop fails naming P788CallSites); HeaderList
-        // reports an overflowing entry (P7-99999999999:) as not numbered (planted above); HeaderEntryStart is the one
-        // header-entry reader (a planted second reader fails). P7-92: P7-90 ran red 48076251175 and green 48078478337;
-        // P788CallSites is 9 with P7-92's loop (P7-90's 8 is historical); the one-reader pin also counts a header-entry
-        // regex written non-verbatim or with \s+ (planted, a second such reader fails); the planted-extra-loop check
-        // asserts the holder name (p790x) alone.
+        // holder, as many as P788CallSites, now 8 with P7-90's loop, historical since P7-92 (P7-88's 7 is historical);
+        // each new caller adds its holder to the list and bumps P788CallSites (a planted extra loop fails, the check
+        // asserting its holder since P7-92); HeaderList reports an overflowing entry (P7-99999999999:) as not numbered
+        // (planted above); HeaderEntryStart is the one header-entry reader (a planted second reader fails). P7-92: P7-90
+        // ran red 48076251175 and green 48078478337; P788CallSites is 9 with P7-92's loop (P7-90's 8 is historical); the
+        // one-reader pin also counts a header-entry regex written non-verbatim or with \s+ (planted, a second such
+        // reader fails); the planted-extra-loop check asserts the holder name (p790x) alone. P7-94: P7-92 ran red
+        // 48232329130 and green 48235795295; P788CallSites is 10 with P7-94's loop (P7-92's 9 is historical); the P7-82
+        // call-site details list the callers by holder from P7-90's lists; AnyFormReaders' limits are stated in the
+        // comment above it (planted).
         static (string Section, int BlockReads) BlockReadSection(string code)
         {
             var section = System.Text.RegularExpressions.Regex.Match(code,
@@ -6541,7 +6555,7 @@ internal static class GeneratePrototypesTests
             (P784Note, P784Line, P790Overflow),
             (P784Note, P784Line, P790Reader),
             (P788List, P788ListLine, "P7-88's runs are cited (red 47967005563, green 47968730519)"),
-            (P788List, P788ListLine, "a planted extra loop fails naming it"),
+            (P788List, P788ListLine, "a planted extra loop fails"),
             (P788List, P788ListLine, "HeaderList reports P7-99999999999: as not numbered"),
         };
         var p790sAll = p788sAll.Concat(p790sStatements).Distinct().ToArray();
@@ -6700,6 +6714,9 @@ internal static class GeneratePrototypesTests
         // The file holds one (HeaderEntryStart's); copies giving HeaderEntry a non-verbatim or a \s+ regex hold two,
         // which the P7-90 text count (one exact literal form) does not see.
         {
+            // P7-94: stated limits: a header-entry regex built by string concatenation, or written with [ ]+,
+            // ' {6}' or \x20 for its spaces, is not counted; each such form is planted below as HeaderEntry's
+            // regex and the count stays 1 (not seen).
             static int AnyFormReaders(string[] lines) => System.Text.RegularExpressions.Regex.Matches(string.Join("\n", lines),
                 @"(?<!\\)""\^//(?: +|\\{1,2}s[+*])P7-").Count;
             static int ExactReaders(string[] lines) => lines.Count(l => l.Contains("@\"^//      P7-", StringComparison.Ordinal));
@@ -6724,6 +6741,29 @@ internal static class GeneratePrototypesTests
                     + "not seen by the P7-90 text count", "readers in the planted copy " + p792rPlanted.ToString(CultureInfo.InvariantCulture)
                     + ", P7-90 text count " + p792rExact.ToString(CultureInfo.InvariantCulture) + ", line [" + p792rCopy[Math.Max(p792rAt, 0)].Trim() + "]");
             }
+            // P7-94: each stated limit of AnyFormReaders planted as HeaderEntry's regex: the planted pattern reads a header
+            // entry (the file's first) and the any-form count stays 1 (not seen), as the comment above AnyFormReaders states.
+            var p794fEntry = Array.Find(testLines, HeaderEntry) ?? "";
+            foreach (var (p794fLabel, p794fRegex, p794fPattern) in new[]
+            {
+                ("string concatenation", "\"^/" + "/\" + \"      P7-\\\\d+:\"", "^/" + "/      P7-" + @"\d+:"),
+                ("[ ]+", "@\"^/" + "/[ ]+P7-\\d+:\"", "^/" + @"/[ ]+P7-\d+:"),
+                ("' {6}'", "@\"^/" + "/ {6}P7-\\d+:\"", "^/" + @"/ {6}P7-\d+:"),
+                (@"\x20", "@\"^/" + "/\\x20{6}P7-\\d+:\"", "^/" + @"/\x20{6}P7-\d+:"),
+            })
+            {
+                var p794fCopy = (string[])testLines.Clone();
+                if (p792rAt >= 0)
+                    p794fCopy[p792rAt] = "        " + P792rLine + " System.Text.RegularExpressions.Regex.IsMatch(line, " + p794fRegex + ");";
+                var p794fReads = p794fEntry.Length > 0 && System.Text.RegularExpressions.Regex.IsMatch(p794fEntry, p794fPattern);
+                var p794fCounted = AnyFormReaders(p794fCopy);
+                var p794fExact = ExactReaders(p794fCopy);
+                Check(p792rAt >= 0 && p794fCopy[p792rAt] != testLines[p792rAt] && p794fReads && p794fCounted == 1 && p794fExact == 1,
+                    "P7-94 AnyFormReaders limit self-test: a second reader written with " + p794fLabel
+                    + " reads a header entry and is not counted (stated limit, the any-form count stays 1)",
+                    "reads " + p794fReads + ", any-form readers " + p794fCounted.ToString(CultureInfo.InvariantCulture) + ", P7-90 text count "
+                    + p794fExact.ToString(CultureInfo.InvariantCulture) + ", line [" + p794fCopy[Math.Max(p792rAt, 0)].Trim() + "]");
+            }
         }
         // P7-92: both lists gain the P7-92 entry (and ay.) in order.
         var p792oLists = new (string Name, string[] Starts)[]
@@ -6736,6 +6776,88 @@ internal static class GeneratePrototypesTests
             var p792oProblem = EntryOrder(testLines, p792oStarts);
             Check(p792oProblem.Length == 0, "P7-92 " + p792oName + " names its entries in order ("
                 + string.Join(", ", p792oStarts.Select(s => s.Trim())) + ")", p792oProblem);
+        }
+        // P7-94: the follow-ups stated in the note above BlockReadSection, ax. and az., the header list and the comment
+        // above AnyFormReaders (each read from its block).
+        const string P794Header = "the header list";
+        const string P794HeaderLine = "internal static class GeneratePrototypesTests";
+        const string P794Readers = "the comment above AnyFormReaders";
+        const string P794ReadersLine = "static int AnyFormReaders(string[] lines) =>";
+        const string P794Runs = "P7-92 ran red 48232329130 and green 48235795295";
+        const string P794Cited = "P7-92's runs are cited (red 48232329130, green 48235795295)";
+        const string P794Eight = "now 8 with P7-90's loop, historical since P7-92";
+        const string P794Holder = "a planted extra loop fails, the check asserting its holder since P7-92";
+        const string P794Sites = "P788CallSites is 10 with P7-94's loop (P7-92's 9 is historical)";
+        const string P794Limits = @"a header-entry regex built by string concatenation, or written with [ ]+, ' {6}' or \x20 for its spaces, is not counted";
+        const string P794Planted = "each such form is planted below as HeaderEntry's regex and the count stays 1";
+        var p794sStatements = new (string, string, string)[]
+        {
+            (P784Note, P784Line, P794Runs),
+            (P784Note, P784Line, P794Eight),
+            (P784Note, P784Line, P794Holder),
+            (P784Note, P784Line, P794Sites),
+            (P788List, P788ListLine, P794Cited),
+            (P788List, P788ListLine, "(8 each with P7-90's loop, historical since P7-92"),
+            (P788List, P788ListLine, P794Holder),
+            (P794Header, P794HeaderLine, P794Cited),
+            (P794Header, P794HeaderLine, "its P788CallSites count (9 with its loop) is historical since P7-94"),
+            (P794Readers, P794ReadersLine, P794Limits),
+            (P794Readers, P794ReadersLine, P794Planted),
+        };
+        var p794sAll = p792sAll.Concat(p794sStatements).Distinct().ToArray();
+        // P7-94: each statement is read from its block, a copy removing only its sentence fails (the block's other
+        // statements still read), and each occurs once in its block.
+        foreach (var (p794sName, p794sLine, p794sStatement) in p794sStatements)
+        {
+            var (p794sProblem, p794sSentence, p794sRest, p794sCopy, p794sCopyBlock, p794sCopyProblem)
+                = SentenceRemovedCopy(testLines, p794sLine, p794sStatement, statementOnly: false);
+            Check(StatementRead(testLines, p794sLine, p794sStatement).Read, "P7-94 " + p794sName + " states: " + p794sStatement,
+                p794sProblem);
+            var (p794sOnce, _) = StatementCount(testLines, p794sLine, p794sStatement);
+            Check(p794sOnce == 1, "P7-94 " + p794sName + " holds (" + p794sStatement + ") once",
+                "count " + p794sOnce.ToString(CultureInfo.InvariantCulture));
+            if (p794sProblem.Length > 0) continue;
+            var p794sOthers = p794sAll
+                .Where(s => s.Item2 == p794sLine && !p794sSentence.Contains(s.Item3, StringComparison.Ordinal))
+                .Select(s => s.Item3).ToList();
+            var p794sKept = p794sOthers.Count > 0 && p794sOthers.All(o => StatementRead(p794sCopy, p794sLine, o).Read);
+            Check(p794sCopyProblem.Length == 0 && p794sCopyBlock == p794sRest
+                && !StatementRead(p794sCopy, p794sLine, p794sStatement).Read && p794sKept,
+                "P7-94 sentence-removal self-test: " + p794sName + " with only the sentence of (" + p794sStatement
+                + ") removed fails", "sentence [" + p794sSentence + "], block [" + p794sCopyBlock + "] "
+                + p794sCopyProblem + ", others kept " + p794sKept);
+        }
+        // P7-94: the note above BlockReadSection and the section 16 list no longer say a planted extra loop fails naming
+        // P788CallSites (or naming it): since P7-92 that check asserts the holder.
+        foreach (var (p794nName, p794nLine) in new[] { (P784Note, P784Line), (P788List, P788ListLine) })
+        {
+            var (p794nRead, p794nProblem) = StatementRead(testLines, p794nLine, "extra loop fails naming");
+            Check(p794nProblem.Length == 0 && !p794nRead,
+                "P7-94 " + p794nName + " no longer says a planted extra loop fails naming P788CallSites (or naming it)", p794nProblem);
+        }
+        // P7-94: the P7-82 call-site details name the callers by holder from P7-90's lists (so through P7-92's loop and
+        // every later one), not a hand-written loop list that stopped at P7-88's.
+        {
+            var p794dHand = testLines.Count(l => l.Contains("P7-86 and P7-88" + " loops)", StringComparison.Ordinal)
+                || l.Contains("P7-86's and P7-88's" + " loops)", StringComparison.Ordinal));
+            var p794dRemovals = testLines.Count(l => l.Contains("string.Join(\", \", p790lRemovals)", StringComparison.Ordinal));
+            var p794dCounts = testLines.Count(l => l.Contains("string.Join(\", \", p790lCounts)", StringComparison.Ordinal));
+            Check(p794dHand == 0 && p794dRemovals == 1 && p794dCounts == 1,
+                "P7-94 the P7-82 SentenceRemovedCopy and StatementCount call-site details list the callers by holder (P7-90's lists)",
+                "hand-written lists " + p794dHand.ToString(CultureInfo.InvariantCulture) + ", removal details by holder "
+                + p794dRemovals.ToString(CultureInfo.InvariantCulture) + ", count details by holder " + p794dCounts.ToString(CultureInfo.InvariantCulture));
+        }
+        // P7-94: both lists gain the P7-94 entry (and az.) in order.
+        var p794oLists = new (string Name, string[] Starts)[]
+        {
+            ("the header list", p792oLists[0].Starts.Append("//      P7-94:").ToArray()),
+            ("the section 16 list", p792oLists[1].Starts.Append("    //   P7-94:").Append("    //   az. ").ToArray()),
+        };
+        foreach (var (p794oName, p794oStarts) in p794oLists)
+        {
+            var p794oProblem = EntryOrder(testLines, p794oStarts);
+            Check(p794oProblem.Length == 0, "P7-94 " + p794oName + " names its entries in order ("
+                + string.Join(", ", p794oStarts.Select(s => s.Trim())) + ")", p794oProblem);
         }
         // P7-73: a - inside the text-match limit's own text cuts its span early: its marking after the - is not read, so the
         // limit fails loudly (does not say pinned by P7-66), never passes silently.
