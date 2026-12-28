@@ -33,7 +33,7 @@ ALIAS = '(`from builtins import isinstance as i`)'
 OTHER_ALIASES = ('(`import builtins as b`)', '(`from builtins import isinstance as j`)',
                  '(`from numpy import isinstance as i`)')
 # LONGEST values follow-ups 46 LENGTHS cannot spell.
-UNSPELT = (0,)
+UNSPELT = (0, 9, 16)
 # The old known-limits phrase of builtin_isinstance, a rewording that keeps its fact and the old phrase fails on.
 OLD_LIMIT = 'an alias bound by assignment (`i = isinstance`) or by getattr is not followed'
 LIMIT_REWORDING = ('an alias bound by assignment', 'a name bound by assignment')
@@ -165,7 +165,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         self.assertTrue(followups41.holds(reworded, followups45.LIMITS))
         self.assertFalse(followups41.holds(reworded, (OLD_LIMIT,)))
         for old, new in (*followups45.LIMITS_SWAPS, *LIMIT_SUBJECTS):
-            for text in (doc,):
+            for text in (doc, reworded):
                 with self.subTest(old=old, new=new, reworded=text is reworded):
                     self.assertEqual(1, text.count(old))
                     self.assertFalse(followups41.holds(text.replace(old, new), followups45.LIMITS))
