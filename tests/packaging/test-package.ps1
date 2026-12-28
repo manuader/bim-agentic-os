@@ -243,6 +243,11 @@
 # parenthesized receiver; $p474Dependence -Before gets a nested plant and -Empty an empty try body; the P4-74 try starts
 # with a guard and its dependence on the P4-56/P4-67/P4-70/P4-72 tries is pinned by planted throws ($p476DependenceOf,
 # a $p476Running marker so a planted copy never runs its own helper again).
+# P4-77: the header lists P4-76 and its paragraph (P4-77 red run 48392220288, green run 48397904222); the P4-75 sentence on
+# parenthesized receivers is history (the stale wording planted back is found); Where-Object, the .ForEach()/.Where()
+# methods and & 'ForEach-Object' blocks read shared, each reading agreeing with a run; $p474Dependence runs the P4-72 copy
+# only when the first call of its first statement is & $p470Plant; the P4-74 guard pairs and $p476Needs are pinned equal
+# (mismatches planted); the dependence message with all four entries failing is measured under 4096 characters.
 # Every failure is printed as a GitHub annotation, which stays the evidence; job logs also come through actions/jobs/<id>/logs.
 param([string]$Dotnet)
 $ErrorActionPreference = 'Stop'
@@ -4427,8 +4432,8 @@ try {
             # P4-41: the one own-header assert (P4-40 asserted the same list again; that copy is gone). P4-42: the header
             # lists P4-40..P4-42 too (Get-P436Header reads every '# P4-<n>: ' line with n >= 31); P4-43..P4-69 add their
             # lines. P4-70: the want is built from the id range, so the assert is no longer one wide line.
-            $p436OwnWant = @(31..76 | ForEach-Object { "P4-$_" }) -join ','
-            $p436OwnMsg = "P4-36..P4-77: this script's header lists P4-31..P4-76: $p436Own"
+            $p436OwnWant = @(31..77 | ForEach-Object { "P4-$_" }) -join ','
+            $p436OwnMsg = "P4-36..P4-78: this script's header lists P4-31..P4-77: $p436Own"
             Assert ($p436Own -ceq $p436OwnWant) "$p436OwnMsg (want $p436OwnWant)"
             $p436Late = Get-P436Header ("#Requires -Version 7.2`n# P4-34: a`n# P4-35: b`nparam()`n# P4-36: after the leading block")
             Assert ($p436Late -ceq 'P4-34,P4-35') "P4-36 self-test: a P4-36 comment after the leading block is not a header line: $p436Late (want P4-34,P4-35)"
@@ -6537,6 +6542,7 @@ try {
         # is a guard: it throws naming the first of those tries whose variable is missing, so no later statement runs
         # without them (pinned for each by a planted throw, $p476DependenceOf). The P4-76 self-tests sit here too.
         # P4-77: and the P4-77 ones (guard pairs, message length, the receiver sentence, calls first, block runs).
+        # P4-78: and the P4-78 ones (the pairs reason, argument calls, the derived bound, stored blocks, receivers).
         try {
             foreach ($p476Need in @(@('P4-56', 'p457Run', $p457Run), @('P4-67', 'p467Counts', $p467Counts),
                     @('P4-70', 'p473Count54Of', $p473Count54Of), @('P4-72', 'p473MutationsOf', $p473MutationsOf))) {
@@ -6714,6 +6720,11 @@ try {
                     $calls[0] -is [Management.Automation.Language.CommandAst] -and
                     $calls[0].CommandElements[0] -is [Management.Automation.Language.VariableExpressionAst] -and
                     $calls[0].CommandElements[0].VariablePath.UserPath -ceq 'p470Plant'
+                # P4-78: and no other call sits inside it (in its arguments): the arguments of & are evaluated before the
+                # null invocation fails (probed in the P4-78 self-tests), so such a call would run first.
+                $statementUses = $statementUses -and @($calls | Select-Object -Skip 1 | Where-Object {
+                    $_.Extent.StartOffset -lt $calls[0].Extent.EndOffset
+                }).Count -eq 0
                 $head += " first $first statement $statementUses"
                 if ($first -cne 'p470Plant' -or !$statementUses) { return "$head (not run)" }
                 $ranText = @($ranTries | ForEach-Object { $_.Extent.Text }) -join "`n"
@@ -6903,20 +6914,44 @@ try {
             })
             # P4-77: one helper builds the message from the failing entries' indexes, so its length can be measured.
             $p476NeedsBad = @(0..3 | Where-Object { $p476NeedsGot[$_] -cne $p476NeedsWant[$_] })
-            $p477NeedsMsgOf = { param([int[]]$Bad)
-                $parts = @($Bad | ForEach-Object { "$($p476Needs[$_][0]): '$($p476NeedsGot[$_])'" })
+            # P4-78: the texts are a parameter (Got), so the message of forced failure texts is built the same way.
+            $p477NeedsMsgOf = { param([int[]]$Bad, [string[]]$Got)
+                $parts = @($Bad | ForEach-Object { "$($p476Needs[$_][0]): '$($Got[$_])'" })
                 "P4-76 self-test: the P4-74 try dependence (want '...guard True'): $($parts -join '; ')"
             }
-            $p476NeedsMsg = & $p477NeedsMsgOf $p476NeedsBad
+            $p476NeedsMsg = & $p477NeedsMsgOf $p476NeedsBad $p476NeedsGot
             Assert ($p476NeedsBad.Count -eq 0) $p476NeedsMsg
-            # P4-77 self-test: with all four entries failing (their real results printed) the message stays under the
-            # 4096 characters an annotation carries; measured 512.
-            $p477MsgLength = (& $p477NeedsMsgOf @(0..3)).Length
-            $p477MsgMsg = "P4-77 self-test: the dependence message, all four entries failing: $p477MsgLength characters"
-            Assert ($p477MsgLength -eq 512 -and $p477MsgLength -lt 4096) "$p477MsgMsg (want 512, under 4096)"
+            # P4-77 self-test: with all four entries failing the message stays under the 4096 characters an annotation
+            # carries. P4-78: no fixed length (P4-77 pinned exactly 512): each entry is forced to fail for real (its try
+            # run with the next entry's variable name: the run goes through, the guard names the other variable, so it
+            # reads names False ... guard False) and the bound is derived from those failure texts: the message with no
+            # entry plus, per entry, the longest id, its ': ' and quotes, the longest failure text and a '; ' separator.
+            # The counts are those the forced runs print (a larger count adds its digits; far under 4096).
+            $p478Forced = @(0..3 | ForEach-Object {
+                & $p476DependenceOf $p476Needs[$_][0] $p476Needs[($_ + 1) % 4][1] 'P4-78 forced throw'
+            })
+            $p478ForcedWant = @(0..3 | ForEach-Object {
+                $id = $p476Needs[$_][0]
+                "names False throws 1 $id 1; ran 2 statement True; failures 2 $id 1 P4-74 1 own added 0; guard False"
+            })
+            $p478ForcedBad = @(0..3 | Where-Object { $p478Forced[$_] -cne $p476NeedsWant[$_] }).Count
+            $p478Longest = ($p478Forced | Measure-Object -Property Length -Maximum).Maximum
+            $p478IdLongest = ($p476Needs | ForEach-Object { $_[0] } | Measure-Object -Property Length -Maximum).Maximum
+            $p478Bound = (& $p477NeedsMsgOf @() @()).Length + 4 * ($p478IdLongest + 4 + $p478Longest + 2)
+            $p477MsgLength = (& $p477NeedsMsgOf @(0..3) $p478Forced).Length
+            $p478BoundGot = "forced $(($p478Forced -join ' | ') -ceq ($p478ForcedWant -join ' | ')) failing $p478ForcedBad"
+            $p478BoundGot += " within $($p477MsgLength -le $p478Bound) under $($p478Bound -lt 4096)"
+            $p478BoundWant = 'forced True failing 4 within True under True'
+            $p477MsgMsg = "P4-77/P4-78 self-test: the dependence message, all four entries forced to fail: $p477MsgLength"
+            $p477MsgMsg += " characters, bound ${p478Bound}: '$p478BoundGot' (want '$p478BoundWant'; forced"
+            $p477MsgMsg += " '$($p478Forced -join ' | ')')"
+            Assert ($p478BoundGot -ceq $p478BoundWant) $p477MsgMsg
             # P4-77 self-test: the P4-74 guard (the first statement of its try) and $p476Needs name the same id/variable
             # pairs in the same order, each guard variable the one its name says (pinned equal; a guard variable that
             # differs from its name and a guard id that differs from $p476Needs, each planted in a copy of this text).
+            # P4-78: why the pairs are spelled twice, not one source: the guard must be the first statement of this try
+            # and name each variable as a variable expression ($p476DependenceOf reads the use, $p477PairsOf the name),
+            # and $p476Needs assigned before it would be that first statement; so both spellings are pinned equal here.
             $p477PairsOf = { param($Ast)
                 $tries = @(& $p457TriesOf $Ast 'P4-74')
                 if ($tries.Count -ne 1) { return "P4-74 tries $($tries.Count)" }
@@ -6955,6 +6990,10 @@ try {
             $p477PairsAll = "1 $p477PairsWant | $($p477PairsPlanted -join ' | ')"
             $p477PairsOk = $p477PairsGot -ceq $p477PairsAll -and $p477PairsPlanted[0] -cne $p477PairsWant
             Assert $p477PairsOk "P4-77 self-test: the P4-74 guard pairs: '$p477PairsGot' (want '$p477PairsAll')"
+            # P4-78 self-test: the reason sentence sits in the comment above $p477PairsOf (read from the parsed text).
+            $p478Reason = 'why the pairs are spelled twice, not one source'
+            $p478ReasonOk = "$(& $p467CommentAbove (Get-P451Parse $p451Script.Text) 'p477PairsOf')".Contains($p478Reason)
+            Assert $p478ReasonOk "P4-78 self-test: the comment above `$p477PairsOf states '$p478Reason'"
             # P4-77 self-test: the P4-75 sentence on parenthesized receivers above $p473MutationsOf is history (P4-76
             # lifted that limit): the comment holds the history wording and not the stale one; the stale wording planted back
             # into a copy of this text in its place is found.
@@ -6978,6 +7017,24 @@ try {
             $p477CallsWant = "$p475EarlyWant | $p475EarlyWant"
             $p477CallsOk = $p477CallsGot -ceq $p477CallsWant
             Assert $p477CallsOk "P4-77 self-test: calls planted first: '$p477CallsGot' (want '$p477CallsWant')"
+            # P4-78 self-test: a call inside the & $p470Plant arguments is a call before the use: PowerShell evaluates the
+            # arguments of & before the null invocation fails (probed by a real run: an assignment in the argument of & on a
+            # $null variable has happened when the error is caught), so such a plant reads statement False (not run).
+            $p478ArgRun = & {
+                $p478Hit = 0
+                Set-Variable -Name p478None -Value $null
+                try { & $p478None ($p478Hit = 1) } catch { }
+                $p478Hit
+            }
+            $p478Args = @(
+                "`n            `$p478Planted = & `$p470Plant (Get-Date)",
+                "`n            `$p478Planted = (& `$p470Plant ([Math]::Abs(1)))"
+            )
+            $p478ArgsGot = "run $p478ArgRun | "
+            $p478ArgsGot += @($p478Args | ForEach-Object { & $p474Dependence 'P4-78 planted throw' $_ }) -join ' | '
+            $p478ArgsWant = "run 1 | $p475EarlyWant | $p475EarlyWant"
+            $p478ArgsOk = $p478ArgsGot -ceq $p478ArgsWant
+            Assert $p478ArgsOk "P4-78 self-test: calls planted in the plant arguments: '$p478ArgsGot' (want '$p478ArgsWant')"
             # P4-77 self-test: each block reading agrees with a run: a form whose $p457Label assignment reads shared sets
             # a probe variable (0 before) in the block that runs it (the caller's scope); any other reading leaves it 0.
             # Where-Object (and its ? and where aliases), the .ForEach() and .Where() methods (with and without
@@ -6998,6 +7055,37 @@ try {
             $p477ScopesWant = (@(1..8 | ForEach-Object { 'shared 1' }) + @('child 0', 'shared 1')) -join ' | '
             $p477ScopesOk = $p477ScopesGot -ceq $p477ScopesWant
             Assert $p477ScopesOk "P4-77 self-test: block readings and runs: '$p477ScopesGot' (want '$p477ScopesWant')"
+            # P4-78 self-test: one reading and run helper (the P4-77 probe: 0 before, 1 when the block assigns in the
+            # caller's scope).
+            $p478ReadRun = { param([string]$Form, [switch]$NoRun)
+                $reading = "$(& $p474AssignsOf (Get-P451Parse $Form).Ast)".Replace('$p473Copy ', '')
+                if ($NoRun) { return $reading }
+                $probe = $Form.Replace('$p457Label = $p473Copy', '$p477Probe = 1')
+                $ran = @(& ([scriptblock]::Create("`$p477Probe = 0; $probe; `$p477Probe")))[-1]
+                "$reading $ran"
+            }
+            # P4-78 self-test: a block stored in a variable and run later reads stored (a stated limit: the reading does
+            # not follow the variable to where it runs); a real run shows where it assigns: run with & in a child scope
+            # (the probe stays 0), dot-sourced in the caller's (1).
+            $p478Stored = @(
+                '$p478Block = { $p457Label = $p473Copy }; & $p478Block', '$p478Block = { $p457Label = $p473Copy }; . $p478Block'
+            )
+            $p478StoredGot = @($p478Stored | ForEach-Object { & $p478ReadRun $_ }) -join ' | '
+            $p478StoredOk = $p478StoredGot -ceq 'stored 0 | stored 1'
+            Assert $p478StoredOk "P4-78 self-test: stored blocks run later: '$p478StoredGot' (want 'stored 0 | stored 1')"
+            # P4-78 self-test: the .ForEach()/.Where() reading takes the member name only, never the receiver: a List[int]
+            # (its own .NET ForEach method takes the block as a delegate), a variable other than $p457Label and a hashtable
+            # read shared like @(1).ForEach (planted); the List[int] run assigns elsewhere (the probe stays 0), so that
+            # reading is a stated limit (the others are read only).
+            $p478List = '$p478Items = [Collections.Generic.List[int]]::new(); $p478Items.Add(1); '
+            $p478ReceiversGot = @(
+                (& $p478ReadRun ($p478List + '$p478Items.ForEach({ $p457Label = $p473Copy })')),
+                (& $p478ReadRun '$p478Other.ForEach({ $p457Label = $p473Copy })' -NoRun),
+                (& $p478ReadRun '@{ a = 1 }.Where({ $p457Label = $p473Copy })' -NoRun)
+            ) -join ' | '
+            $p478ReceiversOk = $p478ReceiversGot -ceq 'shared 0 | shared | shared'
+            $p478ReceiversMsg = "P4-78 self-test: other .ForEach/.Where receivers: '$p478ReceiversGot'"
+            Assert $p478ReceiversOk "$p478ReceiversMsg (want 'shared 0 | shared | shared')"
         } catch { $failures.Add("P4-74 self-test threw: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)") }
         try {
             Copy-P431Layout $outA $p431Copy
