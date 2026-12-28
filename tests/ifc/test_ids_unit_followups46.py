@@ -5,7 +5,9 @@ The follow-ups 42 module docstring names its P10-178 changes, pinned by key phra
 words each, so a rewording that keeps the fact passes while the old phrase fails, and a swap still fails, another
 subject of a cut fact included (planted). e.g., i.e., cf., vs. and bare quotes are skipped by the negation window, so
 `not quite yet, e.g. at module level` is denied (planted). A window that follow-ups 45 NUMBERS cannot spell fails
-with an AssertionError, not a KeyError (planted)."""
+with an AssertionError, not a KeyError (planted). Since P10-180 DOCSTRING42 pins `isinstance` (Normalised), the alias
+rewording keeps `as i`) whole, and length() raises an AssertionError for a LONGEST that LENGTHS cannot spell; since
+P10-181 each rewording leaves at least 28 swaps checked, and LENGTHS spells every LONGEST from 10 to 15."""
 import sys
 import unittest
 from unittest import mock
@@ -23,7 +25,8 @@ HERE = followups17.HERE
 COLUMNS = 120
 # The most words a P10-178 key phrase may have once cut to its fact.
 LONGEST = 12
-LENGTHS = {11: 'eleven', 12: 'twelve', 13: 'thirteen', 15: 'fifteen'}
+# The words for every LONGEST from 10 to 15 (P10-181).
+LENGTHS = {10: 'ten', 11: 'eleven', 12: 'twelve', 13: 'thirteen', 14: 'fourteen', 15: 'fifteen'}
 # The P10-178 sentence of the follow-ups 42 module docstring and the facts of it turned around or given another number.
 DOCSTRING42 = ('Since P10-178 guard() follows', '`from builtins import isinstance as i`', 'and `import builtins as b`',
                'real() and Guarded spell every builtin isinstance', '`isinstance` (Normalised)',
@@ -48,6 +51,8 @@ REWORDINGS = (
      ('an alias bound by assignment', 'a name bound by assignment')),
     ('an alias of isinstance (`from builtins import isinstance as i`) was not followed until P10-178',
      ('as i`) was not followed', 'as i`) in the drift test was not followed')))
+# The fewest swaps of follow-ups 45 each rewording must leave checked: one may occur other than once (P10-181).
+CHECKED = 28
 # Each fact of the cut phrases given another subject or turned around: the cut phrases still fail on them.
 CUT_SWAPS = (("the P10-177 paragraph and the follow-ups 39 docstring's rule fail",
               "the P10-176 paragraph and the follow-ups 39 docstring's rule fail"),
@@ -149,13 +154,18 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         text = followups39.section()
         for _, (before, after) in REWORDINGS:
             reworded = text.replace(before, after)
+            checked = 0
             for swaps, phrases in ((followups45.LATEST_SWAPS, followups45.latest()),
                                    (followups45.SWAPS, followups45.paragraph())):
                 for old, new in swaps:
                     if reworded.count(old) != 1:
                         continue
+                    checked += 1
                     with self.subTest(rewording=after, old=old, new=new):
                         self.assertFalse(followups41.holds(reworded.replace(old, new), phrases))
+            # Counted (P10-181): a rewording that leaves an old text twice or not at all skips its swap.
+            with self.subTest(rewording=after):
+                self.assertGreaterEqual(checked, CHECKED, f'{checked} swaps checked after the rewording {after!r}')
 
     def test_the_cut_phrases_still_carry_their_facts(self):
         text = followups39.section()

@@ -7,7 +7,10 @@ negation (`it is 'not' at module level`) and one before an abbreviation (`NOT, e
 guard() follows `from builtins import isinstance as i` and `import builtins as b`; real() and replica() spell every
 builtin isinstance as `isinstance`, so they agree on a `builtins.isinstance` guard (Guarded normalises it). Known
 limits: an alias bound by assignment (`i = isinstance`) or by getattr is not followed, nor is a shadowed isinstance
-seen; abbreviations other than e.g., i.e., cf. and vs. still end a sentence."""
+seen; abbreviations other than e.g., i.e., cf. and vs. still end a sentence.
+Since P10-180 the alias phrase of the P10-177 paragraph names `from builtins import isinstance as i`, the follow-ups 39
+docstring's quoted negation counts as one, and LIMITS holds the known limits of builtin_isinstance cut to their fact;
+since P10-181 test_the_known_limits_are_named leaves their swaps to follow-ups 47."""
 import ast
 import unittest
 from unittest import mock
@@ -253,12 +256,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                          ast.dump(followups42.Guarded().visit(ast.parse('numpy.isinstance(node, kinds)'))))
 
     def test_the_known_limits_are_named(self):
+        """The known limits of builtin_isinstance hold LIMITS; its swaps are checked in follow-ups 47, before and
+        after a rewording (P10-181)."""
         doc = followups41.folded(followups42.builtin_isinstance.__doc__)
         self.assertTrue(followups41.holds(doc, LIMITS))
-        for old, new in LIMITS_SWAPS:
-            with self.subTest(old=old, new=new):
-                self.assertEqual(1, doc.count(old))
-                self.assertFalse(followups41.holds(doc.replace(old, new), LIMITS))
 
     def test_the_p10_178_paragraph_holds_its_key_phrases_once(self):
         text = followups39.section()

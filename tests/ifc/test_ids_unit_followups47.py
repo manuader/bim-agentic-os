@@ -33,7 +33,7 @@ ALIAS = '(`from builtins import isinstance as i`)'
 OTHER_ALIASES = ('(`import builtins as b`)', '(`from builtins import isinstance as j`)',
                  '(`from numpy import isinstance as i`)')
 # LONGEST values follow-ups 46 LENGTHS cannot spell.
-UNSPELT = (0, 10, 14)
+UNSPELT = (0, 9, 16)
 # The old known-limits phrase of builtin_isinstance, a rewording that keeps its fact and the old phrase fails on.
 OLD_LIMIT = 'an alias bound by assignment (`i = isinstance`) or by getattr is not followed'
 LIMIT_REWORDING = ('an alias bound by assignment', 'a name bound by assignment')
@@ -87,14 +87,16 @@ NOTES_SWAPS = (('Since P10-180 the follow-ups 39', 'Since P10-180 the follow-ups
 
 def normalises(doc):
     """Whether the class folded `doc` names in parentheses after `isinstance` spells a `builtins.isinstance` call
-    `isinstance` and changes nothing else."""
+    `isinstance` and changes nothing else, an `i(...)` call the default spelling does not name included (P10-181)."""
     named = re.search(r'`isinstance` \((\w+)\)', doc)
     kind = named and getattr(followups42, named.group(1), None)
     if not (isinstance(kind, type) and issubclass(kind, ast.NodeTransformer)):
         return False
     written = 'builtins.isinstance(node, kinds) and numpy.isinstance(node, kinds)'
+    unchanged = 'i(node, kinds)'
     return ast.dump(ast.parse('isinstance(node, kinds) and numpy.isinstance(node, kinds)')) \
-        == ast.dump(kind().visit(ast.parse(written)))
+        == ast.dump(kind().visit(ast.parse(written))) \
+        and ast.dump(ast.parse(unchanged)) == ast.dump(kind().visit(ast.parse(unchanged)))
 
 
 class StandIns(followups4.TemperatureStandIns, partof.Reporting):
