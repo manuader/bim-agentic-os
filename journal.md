@@ -4039,3 +4039,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay485
 - 2026-12-28T23:52:50Z lock taken (session_014pxpsSbatWVHRm9fBTYWwz relay485; was FREE, relay484 released 2026-12-28T23:12:45Z).
+- 2026-12-28T23:53:16Z picked P6-94 (phase 6, cad pin follow-ups; phase 6 oldest touched, relay440), P8-71 (phase 8, glTF validator follow-ups 24) and P9-79 (phase 9, slab edge follow-ups 27): phases 8/9/10 last picked relay482, older than 1/2/5 (relay483) and 3/4/7 (relay484). Fully disjoint files (tests/cad/PdfType3GlyphListTests.cs, tests/gltf/validator + adapters/gltf/README.md, tests/revit-commands/CatalogueSlabEdge.cs). No new cosmetic rows (relay412). OWNER.md has no answer to the relay412 or relay478 questions. main b2eb6981. Heartbeat loop started before spawning workers.
