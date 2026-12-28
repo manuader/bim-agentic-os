@@ -32,6 +32,10 @@ AFTER_REWORDING = 'test_a_swap_still_fails_after_a_rewording'
 # The follow-ups 45 test that names the known limits, and the follow-ups 47 test that checks their swaps.
 NAMED = 'test_the_known_limits_are_named'
 CUT = 'test_the_known_limits_are_cut_to_their_fact'
+# A limit swap that keeps the fact (its old text found once): the follow-ups 47 cut test must fail on it.
+KEPT = (('as i` is followed', 'as i` is followed'),)
+# A true limit swap whose old text the follow-ups 47 LIMIT_REWORDING removes: it fails only on the reworded text.
+REWORDED_AWAY = (('an alias bound by assignment (`i', 'an alias bound by import (`i'),)
 # The follow-ups 45 limit-swap loop as it was before P10-181.
 OLD_LOOP = '''
         for old, new in LIMITS_SWAPS:
@@ -60,7 +64,7 @@ DOCSTRING45_SWAPS = (('Since P10-180 the alias', 'Since P10-179 the alias'),
 def docstring46():
     """The P10-180 and P10-181 sentence of the follow-ups 46 module docstring, by key phrases."""
     return ('Since P10-180 DOCSTRING42 pins `isinstance` (Normalised)', 'the alias rewording keeps `as i`) whole',
-            'length() raises an AssertionError for a LONGEST', 'since P10-181 each rewording',
+            'length() raises an AssertionError for a LONGEST that LENGTHS cannot spell', 'since P10-181 each rewording',
             f'leaves at least {followups46.CHECKED} swaps checked',
             f'LENGTHS spells every LONGEST from {SPELT[0]} to {SPELT[-1]}')
 
@@ -70,6 +74,7 @@ DOCSTRING46_SWAPS = (('Since P10-180 DOCSTRING42', 'Since P10-179 DOCSTRING42'),
                      ('DOCSTRING42 pins', 'DOCSTRING42 drops'), ('(Normalised)', '(Guarded)'),
                      ('keeps `as i`) whole', 'splits `as i`) up'),
                      ('raises an AssertionError for', 'raises a KeyError for'),
+                     ('that LENGTHS cannot spell', 'that LENGTHS can spell'),
                      ('since P10-181 each', 'since P10-180 each'), ('at least 28 swaps', 'at least 27 swaps'),
                      ('swaps checked', 'swaps skipped'), ('from 10 to 15', 'from 11 to 15'),
                      ('from 10 to 15', 'from 10 to 14'))
@@ -170,6 +175,19 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         doc = followups41.folded(getattr(followups45.StandIns, NAMED).__doc__ or '')
         self.assertTrue(followups41.holds(doc, ('its swaps are checked in follow-ups 47',)))
 
+    def test_the_follow_ups_47_cut_test_checks_the_limit_swaps_before_and_after_a_rewording(self):
+        getattr(followups47.StandIns(CUT), CUT)()
+        doc = followups41.folded(followups42.builtin_isinstance.__doc__)
+        reworded = doc.replace(*followups47.LIMIT_REWORDING)
+        (old, new), = REWORDED_AWAY
+        self.assertEqual((1, 0), (doc.count(old), reworded.count(old)))
+        self.assertFalse(followups41.holds(doc.replace(old, new), followups45.LIMITS))
+        for swaps, failure in ((KEPT, 'True is not false'), (REWORDED_AWAY, '1 != 0')):
+            with self.subTest(swaps=swaps):
+                with mock.patch.object(followups45, 'LIMITS_SWAPS', swaps):
+                    with self.assertRaisesRegex(AssertionError, failure):
+                        getattr(followups47.StandIns(CUT), CUT)()
+
     def test_normalises_leaves_an_unimported_alias_call_unchanged(self):
         doc = followups41.folded(followups42.__doc__)
         self.assertTrue(followups47.normalises(doc))
@@ -219,6 +237,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         for longest in followups47.UNSPELT:
             with self.subTest(unspelt=longest):
                 self.assertNotIn(longest, SPELT)
+        # UNSPELT probes on both sides of SPELT.
+        self.assertTrue(any(longest < SPELT[0] for longest in followups47.UNSPELT))
+        self.assertTrue(any(longest > SPELT[-1] for longest in followups47.UNSPELT))
 
     def test_the_follow_ups_48_docstring_holds_its_key_phrases(self):
         doc = followups41.folded(__doc__)
