@@ -6933,7 +6933,7 @@ try {
             $p478BoundGot += " within $($p477MsgLength -le $p478Bound) under $($p478Bound -lt 4096)"
             $p478BoundWant = 'forced True failing 4 within True under True'
             $p477MsgMsg = "P4-77/P4-78 self-test: the dependence message, all four entries forced to fail: $p477MsgLength"
-            $p477MsgMsg += " characters, bound $p478Bound: '$p478BoundGot' (want '$p478BoundWant'; forced"
+            $p477MsgMsg += " characters, bound ${p478Bound}: '$p478BoundGot' (want '$p478BoundWant'; forced"
             $p477MsgMsg += " '$($p478Forced -join ' | ')')"
             Assert ($p478BoundGot -ceq $p478BoundWant) $p477MsgMsg
             # P4-77 self-test: the P4-74 guard (the first statement of its try) and $p476Needs name the same id/variable
