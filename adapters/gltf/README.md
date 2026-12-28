@@ -147,10 +147,10 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69), CI
   call `[r, h].map(widthNoticeVerdict)`, pinned in the source: that whole line must stand once and `copyProofsSkipped`
   may be used in code only at its definition, the copy notice and the anchor, once on each of those lines (counted per
   use, so `; const alias = copyProofsSkipped` added on the copy notice line is caught, P8-65), so a verdict computed
-  from the helper at the call site fails; twenty-one call-site plants (a verdict from the helper, a helper read after
-  the call, hard-coded verdicts, that alias, P8-63; five list copies, eight run-time names, two own-`Function` fakes
+  from the helper at the call site fails; twenty-eight call-site plants (a verdict from the helper, a helper read after
+  the call, hard-coded verdicts, that alias, P8-63; eight list copies, twelve run-time names, two own-`Function` fakes
   and two on the helper-use base, below) must each be caught with their own problems, a count the harness checks in
-  this sentence (P8-69). Each plant is
+  this sentence (P8-69, P8-71). Each plant is
   judged by the problems it adds over the harness's own (by kind and code, not line number), so a helper use already in
   the harness cannot make a plant count as caught: hard-coded verdicts planted on a text that already holds a helper use
   add only the one-call problem and are not read as a verdict from the helper (planted, P8-65). A copy of the
