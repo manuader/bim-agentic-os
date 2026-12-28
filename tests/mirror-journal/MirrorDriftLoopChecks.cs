@@ -3527,7 +3527,7 @@ static class MirrorDriftLoopChecks
     // P2-69: wrapped at 125 columns (pinned).
     static readonly string[] MacCommentTags = { "P2-60", "P2-61", "P2-62", "P2-63", "P2-64", "P2-65", "P2-66", "P2-67",
         "P2-68", "P2-69", "P2-70", "P2-71", "P2-72", "P2-73", "P2-74", "P2-75",
-        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81", "P2-82", "P2-83" };
+        "P2-76", "P2-77", "P2-78", "P2-79", "P2-80", "P2-81", "P2-82", "P2-83", "P2-84" };
 
     // P2-62: every line (1-based number, text) of each comment block (consecutive lines whose text starts with '//')
     // that names one of MacCommentTags anywhere in it. P2-67: the lines of a multi-line raw string (MacStringLines)
@@ -3866,8 +3866,11 @@ static class MirrorDriftLoopChecks
     // apostrophe or a parenthesis in one leaves the list read as a plain one (planted, the P2-81 limit flipped), and
     // the P2-82 plants read as plain lists; a '//' inside a string literal is no comment (planted). MacHolder skips
     // them too, in Depth and in a multi-line list's join. The P2-82 runs: red 48247691175, green 48250123610.
-    const string MacHolderList = @"(?:""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|/\*(?:[^*]|\*(?!/))*\*/|/{2}.*$"
-        + @"|[^()""']|\([^()]*\))*";
+    // P2-84: each item of the list is read atomically, so a comment read as one is never read again as plain text
+    // (its ')' closing the list; planted under a plain-group mutant). Stated: a '/*' not closed on its line is no
+    // comment item, so it is read as plain text. The P2-83 runs: red 48367945881, green 48372653608.
+    const string MacHolderList = @"(?:(?>""(?:[^""\\]|\\.)*""|'(?:[^'\\]|\\.)+'|/\*(?:[^*]|\*(?!/))*\*/|/{2}.*$"
+        + @"|[^()""']|\([^()]*\)))*";
 
     // P2-77: the holder signature opening at lines[i] (read by MacWideHeldNames and MacWideNames): Head is the line it
     // closes on (i, or, for a parameter list left open on its line, a later line: P2-77 took the next line holding a
@@ -3876,6 +3879,8 @@ static class MirrorDriftLoopChecks
     // P2-79: a multi-line list closes on the line where its parentheses balance (Depth: those in string and char
     // literals not counted), not on the next line holding a ')', so a nested default(int) keeps it open (planted).
     // P2-83: Depth skips comments too, and a multi-line list's lines are joined without them (planted).
+    // P2-84: a one-line holder is read without its comments too, as a multi-line list's join is, so a trailing
+    // '// comment' after its '=>' or '=' leaves the name on the next line held (planted).
     static (int Head, string Text) MacHolder(string[] lines, int i)
     {
         const string bound = @"^\s*(?:(?:public|private|internal|static|const)\b|[{}]\s*$)";
@@ -3899,7 +3904,7 @@ static class MirrorDriftLoopChecks
             }
         }
         if (head < 0 || head > i && System.Text.RegularExpressions.Regex.IsMatch(lines[head], bound)) return (-1, "");
-        var joined = lines[i..(head + 1)].Select(x => head > i ? Uncommented(x) : x);
+        var joined = lines[i..(head + 1)].Select(Uncommented);
         return (head, string.Join(" ", joined.Select((x, k) => k == 0 ? x : x.Trim())));
     }
 
@@ -6654,21 +6659,107 @@ static class MirrorDriftLoopChecks
             + " planted, another wording above legLive is read as apart",
             "unified=" + MacBool(dotUnified) + " planted=" + MacBool(dotApart));
 
+        // P2-84: the comment above MacHolderList cites the P2-83 runs (red 48367945881, green 48372653608).
+        var runs83Cited = listAbove.Contains("red 48367945881", StringComparison.Ordinal)
+            && listAbove.Contains("green 48372653608", StringComparison.Ordinal);
+        check(runs83Cited,
+            "static pin (P2-84): the comment above MacHolderList cites the P2-83 runs, red 48367945881 and green"
+            + " 48372653608",
+            "cited=" + MacBool(runs83Cited));
+
+        // P2-84: LegCut reads a wrapped line ending in 'etc.' or a dotted abbreviation as a sentence end only when the
+        // next comment line opens with a capital letter (stated above LegCut). Planted, each copy's cut and whether
+        // the live sentence is gone above the char-helper count, and whether the line after it is kept there:
+        // a wrap after 'etc.' (two lines removed, the whole sentence); a sentence really ending on 'U.S.' with a
+        // capital-led line after it (two removed, that line kept); stated limits: a lowercase-led line after 'U.S.'
+        // is removed with it (three), and a wrap after 'e.g.' before a capital-led line ends the cut there (one).
+        var legAbbreviated = new[]
+        {
+            ("also run on core and core-windows, scripts etc.\n        // under scripts/verify.ps1, not on the macOS"
+                + " leg alone, so a bump is read on all three.\n", "so a bump is read on all three."),
+            (legLive.Replace("on all three.", "on all three in the U.S.", StringComparison.Ordinal)
+                + "        // An untagged line after it, kept.\n", "An untagged line after it, kept."),
+            (legLive.Replace("on all three.", "on all three in the U.S.", StringComparison.Ordinal)
+                + "        // an untagged line after it, removed.\n", "an untagged line after it, removed."),
+            ("also run on core and core-windows, e.g.\n        // Scripts/verify.ps1 runs it, not on the macOS leg"
+                + " alone, so a bump is read on all three.\n", "Scripts/verify.ps1 runs it"),
+        }.Select(plant =>
+        {
+            var abbrCopy = legThreeText.Replace(legLive, plant.Item1, StringComparison.Ordinal).Split('\n').ToList();
+            var abbrCut = LegCut(abbrCopy);
+            var abbrAbove = MacCommentText(MacCommentAbove(string.Join("\n", abbrCopy),
+                "var (char" + "Helper, charCopies) = "));
+            return MacNumber(abbrCut) + "/" + MacBool(!abbrAbove.Contains("also run on core", StringComparison.Ordinal))
+                + "/" + MacBool(abbrAbove.Contains(plant.Item2, StringComparison.Ordinal));
+        }).ToArray();
+        var legCutAbove = MacCommentText(MacCommentAbove(raw, "static int Leg" + "Cut("));
+        var abbrStated = legCutAbove.Contains("P2-84: a line ending in 'etc.' or a dotted abbreviation ends the sentence"
+                + " only when the next comment line opens with a capital letter", StringComparison.Ordinal)
+            && legCutAbove.Contains("Stated, planted: a lowercase-led line after a sentence really ending on an"
+                + " abbreviation is removed with it", StringComparison.Ordinal);
+        check(abbrStated && legAbbreviated.SequenceEqual(new[] { "2/True/False", "2/True/True", "3/True/False",
+                "1/True/True" }, StringComparer.Ordinal),
+            "static pin self-test (P2-84): the run-leg plant reads an abbreviation at a line's end by the next line;"
+            + " planted, a wrap after 'etc.' keeps no part of the sentence and a real end on 'U.S.' keeps the next line",
+            "stated=" + MacBool(abbrStated) + " read=[" + string.Join(",", legAbbreviated) + "]");
+
+        // P2-84: MacHolder reads a one-line holder without its comments, as it reads a multi-line list's join (stated
+        // above MacHolder). Planted, a member and a const whose '=>' or '=' is followed by a trailing '// comment',
+        // the name on the next line, are held as the multi-line list with that comment is (each 0/1/1).
+        var trailingPlants = new[]
+        {
+            new[] { "    static string N(int a) => // a note", boundName },
+            new[] { "    const string N = // a note", boundName },
+            new[] { "    static string N(int a,", "        int b = 0) => // a note", boundName },
+        };
+        var trailingRead = trailingPlants.Select(x => MacNumber(MacWideNames(x)) + "/" + MacNumber(MacWideHeldNames(x,
+            MacLaterNameTags).Wide) + "/" + MacNumber(MacWideHeldNames(x, MacLaterNameTags).Read)).ToArray();
+        var trailingStated = holderAbove.Contains("P2-84: a one-line holder is read without its comments too",
+            StringComparison.Ordinal);
+        check(trailingStated && trailingRead.SequenceEqual(new[] { "0/1/1", "0/1/1", "0/1/1" }, StringComparer.Ordinal),
+            "static pin self-test (P2-84): a one-line holder with a trailing comment after its '=>' or '=' is read as"
+            + " the multi-line join is; planted, the name on the next line is held, read once",
+            "stated=" + MacBool(trailingStated) + " read=[" + string.Join(",", trailingRead) + "]");
+
+        // P2-84: each item of MacHolderList is read atomically, so a comment read as one is never read again as plain
+        // text (stated above MacHolderList). Planted, signature lines whose comment holds '(x))' and '=>' are no
+        // closed declaration; under a mutant with the atomic group made plain, the comment's ')' closes the list.
+        var atomicPlants = new[]
+        {
+            "    static string N(int a /* (x)) => */", "    static string N(int a, // (x)) =>",
+            "    static string N(int a /* ) => */",
+        };
+        var atomicMutant = MacHolderDeclaration.Replace("(?>", "(?:", StringComparison.Ordinal);
+        var atomicRead = atomicPlants.Select(x => MacBool(System.Text.RegularExpressions.Regex.IsMatch(x,
+            MacHolderDeclaration)) + "/" + MacBool(System.Text.RegularExpressions.Regex.IsMatch(x, atomicMutant)))
+            .ToArray();
+        var atomicStated = listAbove.Contains("P2-84: each item of the list is read atomically", StringComparison.Ordinal);
+        check(atomicStated && atomicRead.All(x => x == "False/True"),
+            "static pin self-test (P2-84): MacHolderList's comment items cannot be read again as plain text; planted, a"
+            + " comment holding '(' and ')' closes no list, as it does under a plain-group mutant",
+            "stated=" + MacBool(atomicStated) + " read=[" + string.Join(",", atomicRead) + "]");
+
         // P2-80: the P2-78 run-leg sentence's comment lines in lines, removed; the count removed (-1 when not found).
         // P2-81: the cut ends at the sentence's last line, a tagged line or the code (planted).
         // P2-82: a line inside the sentence ending in '.' (a wrap after 'e.g.') ended the cut there then, the rest of
         // the sentence kept (a stated limit, planted: one line removed; P2-83 flipped it, planted: two removed).
         // P2-83: LegCut stops after the first line ending in '.' that is not a dotted abbreviation (e.g., i.e.).
+        // P2-84: a line ending in 'etc.' or a dotted abbreviation ends the sentence only when the next comment line
+        // opens with a capital letter, so a wrap after 'etc.' keeps no part of the sentence and a sentence really
+        // ending on 'U.S.' keeps a capital-led line after it (planted). Stated, planted: a lowercase-led line after a
+        // sentence really ending on an abbreviation is removed with it, and a wrap after 'e.g.' before a capital-led
+        // line ends the cut there.
         static int LegCut(List<string> lines)
         {
-            static bool SentenceEnd(string x) => x.TrimEnd().EndsWith('.')
-                && !System.Text.RegularExpressions.Regex.IsMatch(x.TrimEnd(), @"(?<![\w.])(?:\w\.){2,}$");
+            static bool SentenceEnd(string x, string next) => x.TrimEnd().EndsWith('.')
+                && (!System.Text.RegularExpressions.Regex.IsMatch(x.TrimEnd(), @"(?<![\w.])(?:(?:\w\.){2,}|etc\.)$")
+                    || System.Text.RegularExpressions.Regex.IsMatch(next, @"^\s*//\s*[A-Z]"));
             var at = lines.FindIndex(x => x.TrimStart().StartsWith("// P2-78: these checks also run on core",
                 StringComparison.Ordinal));
             var end = at + 1;
             while (at >= 0 && end < lines.Count && lines[end].TrimStart().StartsWith("//", StringComparison.Ordinal)
                 && !lines[end].TrimStart().StartsWith("// P2-", StringComparison.Ordinal)
-                && !SentenceEnd(lines[end - 1])) end++;
+                && !SentenceEnd(lines[end - 1], lines[end])) end++;
             if (at >= 0) lines.RemoveRange(at, end - at);
             return at < 0 ? -1 : end - at;
         }
