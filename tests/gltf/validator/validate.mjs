@@ -966,6 +966,7 @@ else if (!SelfTest) {
     // eval or through a Function body. The harness's own new Function (its synthetic compile) is allowed once.
     const ListAt = /\.\.\.\s*CopyRoles\b|\bCopyRoles\s*\.\s*(?!includes\b)\w/g;
     const LookupAt = /\bglobalThis\s*\[|\beval\s*\(|\bFunction\s*\(/g;
+    const OwnFunctionLine = "const compile = (text) => new Function('CountField', `return (${text});`)(CountField);";
     const OwnFunction = (c) => c.startsWith("const compile = (text) => new Function('CountField', ");
     const bindingProblems = (src) => {
       const code = src.split(/\r?\n/)
@@ -1037,19 +1038,37 @@ else if (!SelfTest) {
       { name: 'alias-on-allowed-line', kinds: ['helper-use'],
         edit: (t) => atLine(t, (c) => c.includes('${' + Helper + '(copyOf)') && c.endsWith(';'),
           (c) => [`${c.slice(0, -1)}; const alias = ${Helper};`]) },
-      // Copies of the helper's list: spread in its order, spread reordered, and through CopyRoles.concat.
+      // Copies of the helper's list: spread in its order, spread reordered, and through CopyRoles.concat,
+      // CopyRoles?.concat and CopyRoles['concat'].
       ...[['list-copy', 'const listed = (role) => [...CopyRoles, ...LimitCopyRoles, ...AnchorCopyRoles,',
         '  ...(role === WidthCopyRole ? [] : [WidthCopyRole])];'],
       ['reordered-list-copy', 'const listed = (role) => [...LimitCopyRoles, ...CopyRoles, ...AnchorCopyRoles,',
         '  ...(role === WidthCopyRole ? [] : [WidthCopyRole])];'],
       ['list-concat', 'const listed = (role) => CopyRoles.concat(LimitCopyRoles, AnchorCopyRoles,',
+        '  role === WidthCopyRole ? [] : [WidthCopyRole]);'],
+      ['list-optional-concat', 'const listed = (role) => CopyRoles?.concat(LimitCopyRoles, AnchorCopyRoles,',
+        '  role === WidthCopyRole ? [] : [WidthCopyRole]);'],
+      ['list-bracket-concat', "const listed = (role) => CopyRoles['concat'](LimitCopyRoles, AnchorCopyRoles,",
         '  role === WidthCopyRole ? [] : [WidthCopyRole]);']].map(([name, ...list]) => ({ name,
         kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [...list, fromList('listed')]) })),
-      // The helper's name built at run time: on globalThis, in eval and in a new Function body.
+      // The helper's name built at run time: on globalThis (also through ?.), in eval (also indirect and through
+      // window.eval?.), in a new Function body (also through new (Function) and an alias of Function).
       ...[['name-built-on-globalThis', "globalThis['copyProofs' + 'Skipped']"],
+        ['name-built-on-optional-globalThis', "globalThis?.['copyProofs' + 'Skipped']"],
         ['name-built-in-eval', "eval('copyProofs' + 'Skipped')"],
-        ['name-built-in-new-Function', "new Function('return copyProofs' + 'Skipped')()"]].map(([name, f]) => ({
-        name, kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [fromList(f)]) })),
+        ['name-built-in-indirect-eval', "(0, eval)('copyProofs' + 'Skipped')"],
+        ['name-built-in-window-eval', "window.eval?.('copyProofs' + 'Skipped')"],
+        ['name-built-in-new-Function', "new Function('return copyProofs' + 'Skipped')()"],
+        ['name-built-in-new-parenthesized-Function', "new (Function)('return copyProofs' + 'Skipped')()"],
+        ['name-built-in-aliased-Function', "F('return copyProofs' + 'Skipped')()", 'const F = Function;']]
+        .map(([name, f, ...before]) => ({ name, kinds: ['one-call', 'helper-use'],
+          edit: (t) => atCall(t, () => [...before, fromList(f)]) })),
+      // The harness's own new Function line is allowed once, by its exact text: an exact copy of it after the call
+      // and a line that starts like it but looks the helper up must each add a helper-use.
+      ...[['own-Function-copied', OwnFunctionLine],
+        ['own-Function-prefix-faked', "const compile = (text) => new Function('CountField', 'return copyProofs' "
+          + "+ 'Skipped')(CountField);"]].map(([name, line]) => ({ name, kinds: ['helper-use'],
+        edit: (t) => atCall(t, (call) => [call, line]) })),
       // On the helper-use base (below): its helper-use replaced by another one (the same kind on other code) adds
       // that helper-use, so matching by kind alone fails; a code line added above it (its line number shifted, its
       // code unchanged) adds nothing, so matching by the line-numbered text fails.
@@ -1127,7 +1146,9 @@ else if (!SelfTest) {
       + `report their base was not made and ${fromHelper.name} its edit point not found`;
     // The README's validator list gives the number of call-site plants.
     const Counts = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
-      'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty'];
+      'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
+      'twenty-one', 'twenty-two', 'twenty-three', 'twenty-four', 'twenty-five', 'twenty-six', 'twenty-seven',
+      'twenty-eight', 'twenty-nine', 'thirty'];
     const readme = fs.readFileSync(path.join(repo, 'adapters', 'gltf', 'README.md'), 'utf8').replace(/\s+/g, ' ');
     const counted = `${Counts[bindingPlants.length] ?? bindingPlants.length} call-site plants`;
     if (!readme.includes(counted)) {
