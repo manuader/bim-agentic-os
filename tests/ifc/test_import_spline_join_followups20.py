@@ -84,20 +84,53 @@ def calls(text, name):
     spline join tests give one, also as the last part of a dotted name (P8-64: `pkg.followups19.pin_problem` counts
     like `pkg.test_import_spline_join_followups19.pin_problem`); `other.pin_problem` is not counted. The owner must be
     a dotted name, names joined by dots, so `f().followups19.pin_problem` and `x[0].followups19.pin_problem` are not
-    counted (P8-66); the rule is `module` with `alias=True`. The over-match: any name `followups<n>` is taken for a
-    followups module by its name alone, not by what it is bound to. Raises a SyntaxError on unparsable source."""
+    counted (P8-66); the rule is `module` with `alias=True`. The binding of the first name of the owner is read
+    (P8-68): bound anywhere in the text by anything but an import (an assignment, a for or with target, an argument, a
+    walrus, a def), the owner is not a followups module, so `followups99 = other` then `followups99.pin_problem` is
+    not counted; bound by an import, the imported name stands in for it (`import other as followups99` is not
+    counted). The over-match left: a name the text does not bind (a method read alone) is taken for a followups module
+    by its name alone. Raises a SyntaxError on unparsable source."""
+    tree = ast.parse(textwrap.dedent(text))
+    bound = {}  # name -> what each binding makes it: the imported dotted name, or None for any other binding
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            for alias in node.names:
+                if alias.asname is None and isinstance(node, ast.Import):
+                    first = alias.name.partition('.')[0]
+                    bound.setdefault(first, []).append(first)
+                else:
+                    real = alias.name if isinstance(node, ast.Import) else '.'.join(filter(None, (node.module,
+                                                                                               alias.name)))
+                    bound.setdefault(alias.asname or alias.name, []).append(real)
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            bound.setdefault(node.id, []).append(None)
+        elif isinstance(node, ast.arg):
+            bound.setdefault(node.arg, []).append(None)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            bound.setdefault(node.name, []).append(None)
+        elif isinstance(node, ast.ExceptHandler) and node.name:
+            bound.setdefault(node.name, []).append(None)
+        elif isinstance(node, (ast.MatchAs, ast.MatchStar)) and node.name:
+            bound.setdefault(node.name, []).append(None)
+        elif isinstance(node, ast.MatchMapping) and node.rest:
+            bound.setdefault(node.rest, []).append(None)
+
     def dotted(node):
         while isinstance(node, ast.Attribute):
             node = node.value
         return isinstance(node, ast.Name)
 
+    def owner(value):
+        first, dot, rest = ast.unparse(value).partition('.')
+        if first not in bound:
+            return module(first + dot + rest, alias=True)
+        return all(real is not None and module(real + dot + rest, alias=True) for real in bound[first])
+
     def owned(func):
         if isinstance(func, ast.Name):
             return func.id == name
-        return (isinstance(func, ast.Attribute) and func.attr == name and dotted(func.value)
-                and module(ast.unparse(func.value), alias=True))
+        return isinstance(func, ast.Attribute) and func.attr == name and dotted(func.value) and owner(func.value)
 
-    tree = ast.parse(textwrap.dedent(text))
     return any(isinstance(node, ast.Call) and owned(node.func) for node in ast.walk(tree))
 
 
