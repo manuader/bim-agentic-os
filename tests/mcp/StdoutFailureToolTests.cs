@@ -473,6 +473,16 @@ internal static class StdoutFailureToolTests
     //      markerMask (planted: a copy of this header with that sentence replaced by a stray markerMask mention is
     //      flagged; the bare read, the mutant, passes it). CI evidence of P5-75: P5-75 red 48112262644 and green
     //      48117096664.
+    //      P5-79: the P5-75 c and P5-77 a marker pin reads the whole header sentence, MarkerSentence, through its
+    //      'reads back as itself' (planted: a copy of this header with that tail changed is flagged; the P5-77 first-clause
+    //      read, the mutant, passes it), and the P5-77 a stray plant replaces the sentence's raw span across its lines. The
+    //      P5-77 a check runs the bare markerMask read, the mutant, on the stray plant and pins that it passes. The
+    //      P5-77 b and P5-79 header-citation messages show the header's tail (Tail, its last 300 characters), not Short's
+    //      first 300. The marker literals of this header's read are written in three places (the p541 and wide541 reads,
+    //      HeaderFirst and HeaderLast): the copies are pinned equal (planted: a wide541 read with another end marker is
+    //      flagged), not shared, since sharing would shorten the 127-column p541 line, one of the 151 pinned. The P5-75
+    //      Collapsed comment words the marker mask as this header does (pinned; the P5-75 'also masks' wording planted
+    //      back is flagged). CI evidence of P5-77: P5-77 red 48247668463 and green 48250487618.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -1413,8 +1423,8 @@ internal static class StdoutFailureToolTests
             // P5-73: the mask is escaped (escapedMask): '/' becomes U+0004 's' and a U+0004 already in the text
             // U+0004 'e', both undone after the call, so every text reads back as itself (no sentinel collision;
             // planted in P5-71 a). escapedMask false, the mutant, is the P5-71 sentinel read.
-            // P5-75: markerMask also masks the CommentWords sentinels: U+0001 as U+0004 'a', U+0002 as U+0004 'b'
-            // (escaped mask only), undone after the call, so a text holding them reads back as itself (planted in
+            // P5-75: Collapsed's markerMask masks the CommentWords sentinels too (U+0001 as U+0004 'a', U+0002 as U+0004
+            // 'b', undone after the call), so a text holding them reads back as itself (escaped mask only; planted in
             // P5-75 b). markerMask false, the mutant, is the P5-73 read (a U+0002 line ends the read).
             static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true,
                 bool escapedMask = true, bool markerMask = true)
@@ -1697,9 +1707,11 @@ internal static class StdoutFailureToolTests
 
             // P5-75 c: the P5-41 header cites the P5-73 CI runs, states these rules and drops the redundant P5-69
             // lead-in (its CI evidence kept as a sentence, as P5-73 did for P5-71). P5-77: the marker mask is pinned by
-            // its whole P5-75 header sentence (MarkerSentence), not a bare "markerMask" (planted in P5-77 a). The
-            // header words it ("Collapsed's markerMask ... too"), not as the Collapsed comment does ("also masks").
-            const string MarkerSentence = "Collapsed's markerMask masks the CommentWords sentinels too";
+            // its whole P5-75 header sentence (MarkerSentence), not a bare "markerMask" (planted in P5-77 a). P5-79:
+            // MarkerSentence runs through "reads back as itself" (the P5-77 clause is the mutant, planted in P5-79 a),
+            // and the Collapsed comment words it as the header does (pinned in P5-79 c).
+            const string MarkerSentence = "Collapsed's markerMask masks the CommentWords sentinels too (U+0001 as U+0004"
+                + " 'a', U+0002 as U+0004 'b', undone after the call), so a text holding them reads back as itself";
             Check(p541.Contains("P5-73 red 47982836061 and green 47984439060", StringComparison.Ordinal)
                 && p541.Contains("P5-75: the next five widest section-d lines outside the ranges are wrapped",
                     StringComparison.Ordinal)
@@ -1719,14 +1731,26 @@ internal static class StdoutFailureToolTests
             var headerStart = here.IndexOf(HeaderFirst, StringComparison.Ordinal);
             var headerEnd = headerStart < 0 ? -1 : here.IndexOf(HeaderLast, headerStart, StringComparison.Ordinal);
             var headerRaw = headerEnd < 0 ? "" : here[headerStart..(headerEnd + HeaderLast.Length)];
-            var strayHeader = Plant(headerRaw, MarkerSentence, "markerMask (a stray mention)");
+            // P5-79 a: the sentence spans header lines, so the plant replaces its raw span (from its first words to
+            // "reads back as itself", line breaks and comment markers included).
+            var sentenceAt = headerRaw.IndexOf("Collapsed's markerMask masks", StringComparison.Ordinal);
+            var sentenceEnd = sentenceAt < 0 ? -1
+                : headerRaw.IndexOf("reads back as itself", sentenceAt, StringComparison.Ordinal);
+            var sentenceRaw = sentenceEnd < 0 ? "" : headerRaw[sentenceAt..(sentenceEnd + "reads back as itself".Length)];
+            var strayHeader = Plant(headerRaw, sentenceRaw, "markerMask (a stray mention)");
             var strayWords = CommentWords(strayHeader, HeaderFirst, HeaderLast);
-            Check(headerRaw.Length > 0 && strayHeader.Length > 0 && p541.Contains(MarkerSentence, StringComparison.Ordinal)
-                && !strayWords.Contains(MarkerSentence, StringComparison.Ordinal)
-                && strayWords.Contains("markerMask", StringComparison.Ordinal),
+            // P5-79 a: the marker read; bare (the P5-77 mutant) reads "markerMask" alone, clause (the P5-79 mutant) the
+            // P5-77 MarkerSentence, the first clause only.
+            const string MarkerClause = "Collapsed's markerMask masks the CommentWords sentinels too";
+            static bool PinsMarker(string words, bool bare = false, bool clause = false) =>
+                words.Contains(bare ? "markerMask" : clause ? MarkerClause : MarkerSentence, StringComparison.Ordinal);
+            Check(headerRaw.Length > 0 && strayHeader.Length > 0 && PinsMarker(p541)
+                && !PinsMarker(strayWords) && PinsMarker(strayWords, bare: true),
                 "P5-77: the P5-75 c pin reads the whole markerMask sentence; a planted header with a stray markerMask"
                 + " mention and that sentence removed is flagged (the bare read, the mutant, passes it) | "
-                + PlantLabel("stray markerMask header", strayHeader) + ": " + Short(strayWords));
+                + PlantLabel("stray markerMask header", strayHeader) + ": whole "
+                + (PinsMarker(strayWords) ? "passes" : "flags") + ", bare "
+                + (PinsMarker(strayWords, bare: true) ? "passes" : "flags") + ": " + Short(strayWords));
 
             // P5-77 b: the P5-41 header cites the P5-75 CI runs and states the whole-sentence pin.
             Check(p541.Contains("CI evidence of P5-75: P5-75 red 48112262644 and green 48117096664.",
@@ -1734,7 +1758,64 @@ internal static class StdoutFailureToolTests
                 && p541.Contains("P5-77: the P5-75 c header check pins the whole markerMask sentence",
                     StringComparison.Ordinal),
                 "P5-77: the P5-41 header cites the P5-75 runs and states the whole markerMask sentence pin | "
-                + Short(p541));
+                + Tail(p541));
+
+            // P5-79 a: MarkerSentence is the whole header sentence: a copy of the header with its tail changed ("reads
+            // back changed") is flagged; the P5-77 clause read, the mutant, passes it.
+            var tailHeader = Plant(headerRaw, "holding them reads back as itself", "holding them reads back changed");
+            var tailWords = CommentWords(tailHeader, HeaderFirst, HeaderLast);
+            Check(MarkerSentence.StartsWith(MarkerClause, StringComparison.Ordinal)
+                && MarkerSentence.EndsWith("reads back as itself", StringComparison.Ordinal) && PinsMarker(p541)
+                && tailHeader.Length > 0 && !PinsMarker(tailWords) && PinsMarker(tailWords, clause: true),
+                "P5-79: MarkerSentence is the whole P5-75 header sentence (through 'reads back as itself'); a planted"
+                + " header with that tail changed is flagged (the P5-77 clause read, the mutant, passes it) | "
+                + PlantLabel("changed-tail header", tailHeader) + ": whole "
+                + (PinsMarker(tailWords) ? "passes" : "flags") + ", clause "
+                + (PinsMarker(tailWords, clause: true) ? "passes" : "flags"));
+
+            // P5-79 b: a header-citation message shows the header's tail (Tail: its last 300 characters, where the
+            // newest paragraph is), not Short's first 300; Short, the mutant, misses the tail.
+            static string Tail(string text) => text.Length > 300 ? "..." + text[^300..] : text;
+            var headerTail = p541.Length < 40 ? "" : p541[^40..];
+            Check(headerTail.Length > 0 && Tail(p541).EndsWith(headerTail, StringComparison.Ordinal)
+                && !Short(p541).Contains(headerTail, StringComparison.Ordinal),
+                "P5-79: the header-citation messages show the P5-41 header's tail (Tail), not its first 300 characters"
+                + " (Short, the mutant) | tail " + JsonSerializer.Serialize(headerTail));
+
+            // P5-79 c: the P5-41 header's marker-literal copies (p541, wide541) are pinned equal to HeaderFirst and
+            // HeaderLast (not shared: the p541 line is 127 columns, one of the 151 pinned in P5-61 c); a planted
+            // wide541 line with another end marker is flagged.
+            static bool CopiesEqual(string source) =>
+                Count(source, "            var p541 = CommentWords(here, \"" + HeaderFirst + "\", \"" + HeaderLast
+                    + "\");\n") == 1
+                && Count(source, "            var wide541 = Wide(here, \"" + HeaderFirst + "\", \"" + HeaderLast
+                    + "\");\n") == 1;
+            var otherEnd = Plant(here, "\"" + HeaderLast + "\");\n            Check(wide539",
+                "\"static void RunP5_39(\");\n            Check(wide539");
+            Check(CopiesEqual(here) && otherEnd.Length > 0 && !CopiesEqual(otherEnd),
+                "P5-79: the p541 and wide541 header reads use HeaderFirst and HeaderLast, copied equal (pinned) | "
+                + PlantLabel("other end marker", otherEnd) + ": " + (CopiesEqual(otherEnd) ? "equal" : "flagged"));
+
+            // P5-79 c: the Collapsed comment words the marker mask as the P5-41 header does (MarkerSentence); a
+            // planted copy with the P5-75 comment wording ("also masks") is flagged.
+            static string CollapsedComment(string source) =>
+                CommentWords(source, "// P5-75: " + "Collapsed's markerMask", "static string Collap" + "sed(");
+            var alsoMasks = Plant(here, "// P5-75: " + MarkerClause, "// P5-75: Collapsed's markerMask also masks the"
+                + " CommentWords sentinels");
+            Check(CollapsedComment(here).Contains(MarkerSentence, StringComparison.Ordinal) && alsoMasks.Length > 0
+                && !CollapsedComment(alsoMasks).Contains(MarkerSentence, StringComparison.Ordinal),
+                "P5-79: the Collapsed comment words the marker mask as the P5-41 header does (MarkerSentence) | "
+                + PlantLabel("also-masks comment", alsoMasks) + ": " + Short(CollapsedComment(here)));
+
+            // P5-79 d: the P5-41 header cites the P5-77 CI runs and states these rules.
+            Check(p541.Contains("CI evidence of P5-77: P5-77 red 48247668463 and green 48250487618.",
+                    StringComparison.Ordinal)
+                && p541.Contains("P5-79: the P5-75 c and P5-77 a marker pin reads the whole header sentence",
+                    StringComparison.Ordinal)
+                && p541.Contains("the copies are pinned equal", StringComparison.Ordinal)
+                && p541.Contains("not Short's first 300", StringComparison.Ordinal),
+                "P5-79: the P5-41 header cites the P5-77 runs and states the whole-sentence, bare-read, Tail, copy and"
+                + " Collapsed-comment pins | " + Tail(p541));
 
             // P5-55 e: the P5-41 header states these rules.
             Check(p541.Contains("P5-55: NonCommentLines is a named helper outside Reach", StringComparison.Ordinal)
