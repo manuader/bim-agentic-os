@@ -1111,8 +1111,10 @@ static class CatalogueSlabEdgeChecks
         }
         // P9-75: a ? after a ] or a > closes a nullable type only when the type rule takes that ] or > (TypeEnds): a
         // list pattern's ] after is goes through RankOrAttribute (no rank specifier's [ follows is, no attribute's
-        // follows it either), and a type pattern's > or rank specifier through NameStandsAsType (the type after is is
-        // a pattern's), so x is [1, 2] ?, x is Foo<int> ? and x is int[] ? make calls, as does an index's a[0] ?.
+        // follows it either), and a type pattern's > or rank specifier through the type rule too (P9-77: the type
+        // before a rank by TypeBefore, the type rule again when it is no name, as in x is int?[] ?; the name before a
+        // < by TypeEnds' > branch; after is, either is a pattern's type), so x is [1, 2] ?, x is Foo<int> ?, x is
+        // int[] ? and x is int?[] ? make calls, as does an index's a[0] ?.
         foreach (var statement in ListCalls)
         {
             var planted = "    static void Caller(int k) { " + statement + " }\n" + TwiceDeclared;
@@ -2083,10 +2085,12 @@ static class CatalogueSlabEdgeChecks
         var listed = shaped with { Leads = shaped.Leads.Concat(ListLeads).ToArray() };
         // P9-75: the stream continues. Leads add list and generic type patterns (y = x is [1, 2];, y = x is Foo<int>;)
         // before declarations whose nullable return type closes at a > or a ] (List<int>?, int[]?, now asked of the
-        // type rule; accepted by main too: red run 52191682138 (9555ece4), on main's rules, replayed locally with the
-        // same seed, 3000 declarations, 0 refused or misread; the 2000 earlier calls, 0 taken); calls after a ? that
-        // follows a pattern's ] or > (x is [1, 2] ?, x is Foo<int> ?) must be rejected by NoType (main took all 2000);
-        // no earlier call may be taken.
+        // type rule); calls after a ? that follows a pattern's ] or > (x is [1, 2] ?, x is Foo<int> ?) must be rejected
+        // by NoType; no earlier call may be taken. The declarations are accepted by main too: red run 52191682138
+        // (9555ece4, main's rules) showed on core and core-windows only its first 10 FAIL lines (ListCalls plants,
+        // rejected by nothing: GitHub's cap of 10 error annotations a step), so P9-77 probe run 52266086080 (core) ran
+        // 9555ece4 with these runs' lines annotated and read: PASS 3000 declarations, 0 refused or misread; FAIL 2000
+        // calls, 2000 not rejected by NoType; PASS 2000 earlier calls, 0 taken as declarations.
         var listDeclarations = Declarations(3000, ListLeads, listed, null, ClosedNullableTypes);
         Check(listDeclarations.Missed.Count == 0, Named("P9-75", listDeclarations, "local declarations of nullable"
             + " return types closing at a > or a ] (List<int>?, int[]?) after list and generic type patterns")
@@ -2098,6 +2102,12 @@ static class CatalogueSlabEdgeChecks
             .Concat(EscapedCalls).ToArray(), null, listed);
         Check(listOthers.Missed.Count == 0, Named("P9-75", listOthers, "earlier calls after the list leads, the brace"
             + " and paren calls among them") + " taken as declarations", Shown(listOthers.Missed));
+        // P9-77: the stream continues. Modifier leads (ref readonly, scoped ref, required, file, from ModifierLeads in
+        // place of FuzzModifiers) stand before the nullable return types of the P9-75 run; calls after a ? that follows
+        // a ? (a ?? b, x is int? ?) must be rejected by NoType; no earlier call, the list calls among them, may be
+        // taken. The red commit 2ab8b336, on main's rules, read in P9-77 probe run 52266090479 (core, the fuzz lines
+        // annotated): PASS 3000 declarations, 0 refused or misread; FAIL 2000 calls, 2000 not rejected by NoType; PASS
+        // 2000 earlier calls, 0 taken as declarations; no other fuzz run failed there.
         var modifierDeclarations = Declarations(3000, ListLeads, listed, null, ClosedNullableTypes, ModifierLeads);
         Check(modifierDeclarations.Missed.Count == 0, Named("P9-77", modifierDeclarations, "local declarations of"
             + " nullable return types after ref readonly and contextual modifier leads (ref readonly List<int>?,"
@@ -2191,52 +2201,52 @@ static class CatalogueSlabEdgeChecks
     static readonly HashSet<string> Modifiers = new(StringComparer.Ordinal) { "public", "private", "protected", "internal", "static", "readonly", "unsafe", "async", "extern", "override", "virtual", "abstract", "sealed", "partial", "volatile", "required", "file", "new", "ref", "scoped" };
 
     // P9-39: the signature's text at start is a declaration, not a call: no longer name runs into it, a body follows it
-    // ({, => or a where clause, P9-41: set off by any space, tab or newline), and a type or modifier stands before it (a
-    // name other than a statement word, or a type's closing >, ], ? or ), but not the => of a lambda). P9-41: an
+    // ({, => or a where clause, P9-41: set off by any space, tab or newline), and a type or modifier stands before it
+    // (a name other than a statement word, or a type's closing >, ], ? or ), but not the => of a lambda). P9-41: an
     // explicit interface implementation (int IFoo.Twice(int x)) is one too: the dotted-name walk steps back over the
-    // interface's dotted name, each part a name (P9-43: with its type arguments, int IFoo<T>.Twice(int x)), and the type
-    // or modifier must stand before that name. P9-45: the walk needs a name part before each dot, so a non-word
+    // interface's dotted name, each part a name (P9-43: with its type arguments, int IFoo<T>.Twice(int x)), and the
+    // type or modifier must stand before that name. P9-45: the walk needs a name part before each dot, so a non-word
     // character other than a type-closing > where a name part should stand before a dot makes it a call (the ) of
     // Use(a).Twice(...), the ] of a[0].Twice(...), the ? of x?.Twice(...)); before the whole dotted name a type-closing
     // >, ], ? or ) is a type (int[] IFoo.Twice(...), int? IFoo.Twice(...), (int A, int B) IFoo.Twice(...)), and there
     // the type rule decides. A > is type-closing only when it closes type arguments opened by a < after a name (or
-    // after delegate*, a function pointer), with no ;, {, } or = between them (List<List<int>> is a type): the > of
-    // x >> y.Twice(...) or of Foo(a) > x.Twice(...) closes none, so either is a call by the type rule, as a.Twice(...)
+    // after delegate*, a function pointer), with no ;, {, } or = between them (List<List<int>> is a type): the > of x
+    // >> y.Twice(...) or of Foo(a) > x.Twice(...) closes none, so either is a call by the type rule, as a.Twice(...)
     // after =, { or ( is. P9-47: nor does a > with a ) whose ( is not between it and the <, or a ( not after <, , or (
     // there (a call; a tuple's ( follows <, , or (): if (a < b) return c > x.Twice(...) and Use(a < b, Foo(c) >
     // x.Twice(...)) are calls. A ? after a name is type-closing only when that name, with its dots and its qualifiers'
     // type arguments, stands where a type can (at the start, after ;, {, }, ] or a name other than a statement word, or
     // after the modifier new or ref): var y = c ? a.Twice(...) is a call. P9-49: new or ref counts only where a
     // modifier can stand, so x = ref c ? a.Twice(...) and return ref c ? a.Twice(...) are calls; a > counts only when
-    // the type it closes stands where a type can too, so Use(a < b, c > x.Twice(...)), with (c) or (c, d) for c, and
-    // if (a < b && c > x.Twice(...)) are calls; a ) only when it closes a tuple (a comma directly within it) standing
+    // the type it closes stands where a type can too, so Use(a < b, c > x.Twice(...)), with (c) or (c, d) for c, and if
+    // (a < b && c > x.Twice(...)) are calls; a ) only when it closes a tuple (a comma directly within it) standing
     // where a type can, so the ) of the cast (T) x.Twice(...) makes a call; a ] only when it closes a rank specifier
     // ([] or [,]) or an attribute, so the ] of a[0] x.Twice(...) makes a call; a function pointer's type arguments may
     // follow its calling convention (delegate* unmanaged[Cdecl]<int, int>). P9-49 review: where a type can stand
     // includes after a preprocessor line and after a label's : (case 1:, default:, done:), never a conditional's :.
-    // P9-51: nor a property pattern's : (y = x is { A: List<int>
-    // z.Twice(...) is a call); a tuple's ( after a name only when that name is a modifier, so Use(a, b), if (a, b),
-    // switch (a, b) and base(a, b) before x.Twice(...) make calls; a rank specifier or a pointer's * only when the type
-    // before it stands where a type can, so var y = new int[] x.Twice(...) is a call and unsafe int* Twice(...) a
-    // declaration. P9-53: nor a typed property pattern's : (x is Point { A: List<int> z.Twice(...) is a call) or a
-    // nested one's (x is { A: { B: ...). P9-57: nor one whose dotted type name ends in a keyword (x is Outer.set { A:
-    // List<int> z.Twice(...) is a call). P9-59: nor one whose type name is escaped (x is @get {) or a bare keyword
-    // after is, and, or, not or case (case not set {). P9-61: nor one whose type name is an accessor word (get, set,
-    // init, add, remove) after a ( or a pattern's : (x is (get {, { A: get {), where no accessor's block can open; an
-    // escaped label (@done:) is a label; the dotted-name walk steps over an escaped part's @ and over :: (int
-    // @I.Twice(...), int global::I.Twice(...) are declarations). P9-63: nor one whose type name is any other keyword
-    // but delegate, checked, unchecked or new there (x is (async {, { A: await {); an escaped name before a ?, type
-    // arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int> Twice(...)). P9-65: an escaped word is
-    // a name wherever it stands: a return type (@var Twice(...), @new Twice(...)), and before a type a name, never a
-    // statement word or a modifier (@new int? Twice(...) reads as Foo int? Twice(...) does; @public(a, b) x.Twice(...)
-    // is a call, as Use(a, b) x.Twice(...) is). P9-69: nor a name after a pattern's type, its designation (x is Foo
-    // f ? (f? read as a type before), x is @var f ?, x is int f ? f.Twice(...) are calls). P9-71: so after a nullable
-    // array type, a property pattern or a list pattern (x is int?[] f ?, x is { } f ?, x is [1, 2] f ?). P9-73: a ?
-    // after a ) only when TupleType takes it ((int, int)? Twice(...); x is (Foo f) ? f.Twice(...) is a call), and
-    // never after a } (x is { } ? a.Twice(...) is a call). P9-75: a ? after a > or ] only when the type rule takes it
-    // (List<int>? Twice(...), int[]? Twice(...); x is [1, 2] ? and x is Foo<int> ? a.Twice(...) are calls). Like
-    // Method(), these rules assume CodeOnly text: a comment before the name is not skipped. Rejection names the rule
-    // that rejects a call.
+    // P9-51: nor a property pattern's : (y = x is { A: List<int> z.Twice(...) is a call); a tuple's ( after a name only
+    // when that name is a modifier, so Use(a, b), if (a, b), switch (a, b) and base(a, b) before x.Twice(...) make
+    // calls; a rank specifier or a pointer's * only when the type before it stands where a type can, so var y = new
+    // int[] x.Twice(...) is a call and unsafe int* Twice(...) a declaration. P9-53: nor a typed property pattern's : (x
+    // is Point { A: List<int> z.Twice(...) is a call) or a nested one's (x is { A: { B: ...). P9-57: nor one whose
+    // dotted type name ends in a keyword (x is Outer.set { A: List<int> z.Twice(...) is a call). P9-59: nor one whose
+    // type name is escaped (x is @get {) or a bare keyword after is, and, or, not or case (case not set {). P9-61: nor
+    // one whose type name is an accessor word (get, set, init, add, remove) after a ( or a pattern's : (x is (get {, {
+    // A: get {), where no accessor's block can open; an escaped label (@done:) is a label; the dotted-name walk steps
+    // over an escaped part's @ and over :: (int @I.Twice(...), int global::I.Twice(...) are declarations). P9-63: nor
+    // one whose type name is any other keyword but delegate, checked, unchecked or new there (x is (async {, { A: await
+    // {); an escaped name before a ?, type arguments, a rank specifier or a * is a type (@Foo? Twice(...), @Foo<int>
+    // Twice(...)). P9-65: an escaped word is a name wherever it stands: a return type (@var Twice(...), @new
+    // Twice(...)), and before a type a name, never a statement word or a modifier (@new int? Twice(...) reads as Foo
+    // int? Twice(...) does; @public(a, b) x.Twice(...) is a call, as Use(a, b) x.Twice(...) is). P9-69: nor a name
+    // after a pattern's type, its designation (x is Foo f ? (f? read as a type before), x is @var f ?, x is int f ?
+    // f.Twice(...) are calls). P9-71: so after a nullable array type, a property pattern or a list pattern (x is int?[]
+    // f ?, x is { } f ?, x is [1, 2] f ?). P9-73: a ? after a ) only when TupleType takes it ((int, int)? Twice(...); x
+    // is (Foo f) ? f.Twice(...) is a call), and never after a } (x is { } ? a.Twice(...) is a call). P9-75: a ? after a
+    // > or ] only when the type rule takes it (List<int>? Twice(...), int[]? Twice(...); x is [1, 2] ? and x is
+    // Foo<int> ? a.Twice(...) are calls). P9-77: never after a ? or a * (int?? and int*? are not C#; a ?? b.Twice(...)
+    // and x is int? ? a.Twice(...) are calls). Like Method(), these rules assume CodeOnly text: a comment before the
+    // name is not skipped. Rejection names the rule that rejects a call.
     // Known limits: a conditional's lone : ends the label scan (case c ? a : b: is the label b; when (c ? a : b):
     // refuses what follows); any lone name is a label (return:); a typed pattern after a comma ((1, Point { A:) reads
     // as a base list: a false acceptance of a call in it; a block in a when clause (F(delegate (int a) { })) ends
@@ -2325,10 +2335,14 @@ static class CatalogueSlabEdgeChecks
     // can (NameStandsAsType). The ? of var y = c ? a or return c ? a is a conditional. P9-73: a } before it closes no
     // type (x is { } ? a is a conditional), and a ) only a tuple type (TupleType: x is (Foo f) ? a is a conditional).
     // P9-75: a > or ] only when the type rule takes it (TypeEnds: x is Foo<int> ? a and x is [1, 2] ? a are
-    // conditionals, the list pattern's ] read by RankOrAttribute, the type before the > or rank by NameStandsAsType).
+    // conditionals, the list pattern's ] read by RankOrAttribute; P9-77: the type before a rank by TypeBefore, so by
+    // the type rule again when it is no name (x is int?[] ? asks TypeEnds of its ?), and the name before a <, or a
+    // function pointer, by the > branch of TypeEnds). P9-77: a ? or a * before it closes no type (int?? and int*?
+    // are not C#: a ?? b and x is int? ? a are an operator and a conditional).
     static bool NullableName(string code, int mark)
     {
         var at = Back(code, mark - 1);
+        if (at >= 0 && code[at] is '?' or '*') return false;
         if (at >= 0 && code[at] == '}') return false;
         if (at >= 0 && code[at] == ')') return TupleType(code, at);
         if (at >= 0 && code[at] is '>' or ']') return TypeEnds(code, at);
