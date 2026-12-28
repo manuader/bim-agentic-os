@@ -147,26 +147,31 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69), CI
   call `[r, h].map(widthNoticeVerdict)`, pinned in the source: that whole line must stand once and `copyProofsSkipped`
   may be used in code only at its definition, the copy notice and the anchor, once on each of those lines (counted per
   use, so `; const alias = copyProofsSkipped` added on the copy notice line is caught, P8-65), so a verdict computed
-  from the helper at the call site fails; twelve call-site plants (a verdict from the helper, a helper read after the
-  call, hard-coded verdicts, that alias, P8-63; three list copies, three run-time names and two on the helper-use base,
-  below) must each be caught with their own problems, a count the harness checks in this sentence (P8-69). Each plant is
+  from the helper at the call site fails; twenty-one call-site plants (a verdict from the helper, a helper read after
+  the call, hard-coded verdicts, that alias, P8-63; five list copies, eight run-time names, two own-`Function` fakes
+  and two on the helper-use base, below) must each be caught with their own problems, a count the harness checks in
+  this sentence (P8-69). Each plant is
   judged by the problems it adds over the harness's own (by kind and code, not line number), so a helper use already in
   the harness cannot make a plant count as caught: hard-coded verdicts planted on a text that already holds a helper use
   add only the one-call problem and are not read as a verdict from the helper (planted, P8-65). A copy of the
-  helper's list under another name (a `...CopyRoles` spread outside its definition, or a `CopyRoles` member other than
-  `includes`) and a name built at run time (`globalThis[...]`, `eval(...)`, a `Function` body; the harness's own `new
-  Function` is allowed once on its line) are helper-uses too: a verdict from such a list copy (in order, reordered as
-  `[...LimitCopyRoles, ...CopyRoles, ...]` and through `CopyRoles.concat(...)`, P8-69) and from the name built on
-  `globalThis`, in `eval` and in `new Function('return copyProofs' + 'Skipped')` (P8-69) are planted and must be caught
-  as one-call and helper-use (P8-67). On the safe side, any `globalThis[`, `eval(` or `Function(` in code, whatever it
-  looks up, and a `...CopyRoles` (or `CopyRoles.` member) inside backtick text are flagged too: template text is not
-  blanked. A plant whose helper-use base was not made reports that in its own message, not as an edit point not found
-  (planted on a text with the verdict call gone, P8-69). The judge's key is
+  helper's list under another name (a `...CopyRoles` spread outside its definition, a `CopyRoles` member other than
+  `includes`, also through `?.`, or a `CopyRoles[...]` read) and a name built at run time (any `globalThis`, `eval` or
+  `Function` in code) are helper-uses too: a verdict from such a list copy (in order, reordered as `[...LimitCopyRoles,
+  ...CopyRoles, ...]`, through `CopyRoles.concat(...)`, `CopyRoles?.concat(...)` and `CopyRoles['concat'](...)`,
+  P8-69) and from the name built on `globalThis` and `globalThis?.[...]`, in `eval`, `(0, eval)` and `window.eval?.()`,
+  and in `new Function('return copyProofs' + 'Skipped')`, `new (Function)(...)` and `const F = Function; F(...)`
+  (P8-69) are planted and must be caught as one-call and helper-use (P8-67). The harness's own `new Function` (its
+  synthetic compile) is allowed only on the first line whose code is exactly that line: an exact copy of it after the
+  verdict call and a line that starts like it but looks the helper up are planted and must each add a helper-use
+  (P8-69). On the safe side, any `globalThis`, `eval` or `Function` in code, whatever it does, and those words or a
+  `...CopyRoles` (or `CopyRoles.` member) inside backtick text are flagged too: template text is not blanked. A plant
+  whose helper-use base was not made reports that in its own message, not as an edit point not found (planted on a
+  text with the verdict call gone, P8-69). The judge's key is
   pinned on the helper-use base: another helper-use replacing the base's must be added (matching by kind alone fails)
   and a line added above it must add nothing (matching by the line-numbered text fails, P8-67). Known gap: a list
-  copy that names no `CopyRoles` spread or member (the roles written out, `Array.from(CopyRoles)`,
-  `[].concat(CopyRoles)`), a spread after an apostrophe in template text, and a lookup through `this[...]` or
-  `Reflect.get` are not seen. Three more copies,
+  copy that names no `CopyRoles` spread, member or bracket read (the roles written out, `Array.from(CopyRoles)`,
+  `[].concat(CopyRoles)`, a destructuring rest such as `const {includes: inc, ...rest} = CopyRoles`), a spread after
+  an apostrophe in template text, and a lookup through `this[...]` or `Reflect.get` are not seen. Three more copies,
   duplicate-anchor (the anchor written twice), missing-anchor (no anchor and a changed `SelfTestLine`) and
   anchor-only-missing (no anchor, `SelfTestLine` intact, P8-65), only resolve the edit points and must fail with the
   anchor's did-not-apply message alone, the missing-anchor one together with the missing-`SelfTestLine` one; the plain

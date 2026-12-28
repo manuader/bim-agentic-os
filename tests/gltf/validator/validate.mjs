@@ -938,23 +938,27 @@ else if (!SelfTest) {
   // `[r, h].map(widthNoticeVerdict)` (its whole line found once), and copyProofsSkipped is used in code only where it
   // is defined, where the copy notice is built and in the hard-coded-notice anchor, each of those lines holding it once
   // (counted per use: a second use on an allowed line is a helper-use), so a verdict computed from it at the call site
-  // fails. A copy of its list under another name (a CopyRoles spread outside its definition, or a CopyRoles member
-  // other than includes, such as concat) and a name looked up at run time (globalThis[...], eval(...) or a Function
-  // body; the harness's own new Function is allowed once on its line) are helper-uses too (P8-67, P8-69). Planted on
-  // this harness's text (twelve call-site plants): a call computing a verdict from the helper, a helper read added
-  // after the call, a call with hard-coded verdicts, an alias of the helper added on the copy notice line, verdicts
-  // from a copy of its list (in order, reordered and through CopyRoles.concat) and verdicts from the name built at
-  // run time on globalThis, in eval and in a new Function body must each be caught with their own problems (an edit
-  // that no longer matches fails as did-not-apply; a plant whose helper-use base was not made says so in its own
-  // message, planted on a text with the verdict call gone, P8-69). A plant is judged by the problems it adds over the
-  // harness's own (compared by kind and code, not line number), so a helper-use already in the text cannot stand in
-  // for one the plant should add: a plant adding only one-call to a text that already holds a helper-use is not read
-  // as verdict-from-helper (planted). That key is pinned on the helper-use base (P8-67): another helper-use replacing
-  // the base's must be added (matching by kind alone fails) and a line added above it must add nothing (matching by
-  // the line-numbered text fails). Safe side: any globalThis[, eval( or Function( and a CopyRoles spread or member in
-  // backtick text are flagged too (backtick text is not blanked). Known gap: the roles written out, CopyRoles passed
-  // whole (Array.from(CopyRoles), [].concat(CopyRoles)), a CopyRoles spread after a quote that opens no string on its
-  // line (an apostrophe in template text) and a lookup through this[...] or Reflect.get are not seen.
+  // fails. A copy of its list under another name (a CopyRoles spread outside its definition, a CopyRoles member
+  // other than includes, such as concat, also through ?., or a CopyRoles[...] read) and a name looked up at run time
+  // (any globalThis, eval or Function in code) are helper-uses too (P8-67, P8-69); the harness's own new Function is
+  // allowed only on the first line whose code is exactly its line. Planted on this harness's text (twenty-one
+  // call-site plants): a call computing a verdict from the helper, a helper read added after the call, a call with
+  // hard-coded verdicts, an alias of the helper added on the copy notice line, verdicts from a copy of its list (in
+  // order, reordered, through CopyRoles.concat, CopyRoles?.concat and CopyRoles['concat']), verdicts from the name
+  // built at run time (on globalThis and globalThis?., in eval, (0, eval) and window.eval?., in a new Function, a new
+  // (Function) and an alias of Function), and an exact copy of the own new Function line and a line faking its start
+  // must each be caught with their own problems (an edit that no longer matches fails as did-not-apply; a plant whose
+  // helper-use base was not made says so in its own message, planted on a text with the verdict call gone, P8-69). A
+  // plant is judged by the problems it adds over the harness's own (compared by kind and code, not line number), so a
+  // helper-use already in the text cannot stand in for one the plant should add: a plant adding only one-call to a
+  // text that already holds a helper-use is not read as verdict-from-helper (planted). That key is pinned on the
+  // helper-use base (P8-67): another helper-use replacing the base's must be added (matching by kind alone fails) and
+  // a line added above it must add nothing (matching by the line-numbered text fails). Safe side: any globalThis,
+  // eval or Function in code, whatever it does, and those words or a CopyRoles spread or member in backtick text are
+  // flagged too (backtick text is not blanked). Known gap: the roles written out, CopyRoles passed whole
+  // (Array.from(CopyRoles), [].concat(CopyRoles), a destructuring rest of it), a CopyRoles spread after a quote that
+  // opens no string on its line (an apostrophe in template text) and a lookup through this[...] or Reflect.get are
+  // not seen.
   if (!copyOf) {
     const Helper = 'copyProofs' + 'Skipped';
     const HelperAt = new RegExp(`\\b${Helper}\\b`, 'g');
@@ -962,12 +966,13 @@ else if (!SelfTest) {
     const HelperSites = [['definition', (c) => c.startsWith(`const ${Helper} = `)],
       ['copy notice', (c) => c.includes('${' + Helper + '(copyOf)')],
       ['hard-coded-notice anchor', (c) => c.includes("'${" + Helper + "' + ")]];
-    // A CopyRoles spread or a CopyRoles member other than includes (concat, slice, ...); a lookup on globalThis, in
-    // eval or through a Function body. The harness's own new Function (its synthetic compile) is allowed once.
-    const ListAt = /\.\.\.\s*CopyRoles\b|\bCopyRoles\s*\.\s*(?!includes\b)\w/g;
-    const LookupAt = /\bglobalThis\s*\[|\beval\s*\(|\bFunction\s*\(/g;
+    // A CopyRoles spread, a CopyRoles member other than includes (concat, slice, ..., also through ?.) or a
+    // CopyRoles[...] read; any globalThis, eval or Function in code (a lookup on the global object, in eval or through
+    // a Function body, however reached). The harness's own new Function (its synthetic compile) is allowed on the
+    // first line whose code is exactly that line, and on no other.
+    const ListAt = /\.\.\.\s*CopyRoles\b|\bCopyRoles\s*(?:\?\.|\.)\s*(?!includes\b)\w|\bCopyRoles\s*(?:\?\.\s*)?\[/g;
+    const LookupAt = /\bglobalThis\b|\beval\b|\bFunction\b/g;
     const OwnFunctionLine = "const compile = (text) => new Function('CountField', `return (${text});`)(CountField);";
-    const OwnFunction = (c) => c.startsWith("const compile = (text) => new Function('CountField', ");
     const bindingProblems = (src) => {
       const code = src.split(/\r?\n/)
         .map((l, k) => ({ n: k + 1, c: (commentAt(l) < 0 ? l : l.slice(0, commentAt(l))).trim() }));
@@ -986,17 +991,20 @@ else if (!SelfTest) {
       // A copy of the helper's list under another name (CopyRoles spread or member outside the definition) and a
       // name looked up at run time (globalThis[...], eval(...) or Function(...)) are helper-uses too, read in code
       // with its '...' and "..." strings blanked (one line at a time).
+      let ownFunctionSeen = false;
       for (const { n, c } of code) {
+        const own = !ownFunctionSeen && c === OwnFunctionLine;
+        if (own) ownFunctionSeen = true;
         const bare = c.replace(/'(?:\\.|[^'\\])*'?|"(?:\\.|[^"\\])*"?/g, '""');
         const spreads = (bare.match(ListAt) ?? []).length - (HelperSites[0][1](c) ? 1 : 0);
-        const lookups = (bare.match(LookupAt) ?? []).length - (OwnFunction(c) ? 1 : 0);
+        const lookups = (bare.match(LookupAt) ?? []).length - (own ? 1 : 0);
         for (let e = 0; e < spreads; e++) {
           problems.push({ kind: 'helper-use', text: `a copy of the list of ${Helper} (CopyRoles spread or member) at `
             + `line ${n} outside its definition: \`${c}\``, key: `list ${c} #${e}` });
         }
         for (let e = 0; e < lookups; e++) {
           problems.push({ kind: 'helper-use', text: `a name looked up at run time (on the global object, through `
-            + `eval or a Function body) at line ${n}: \`${c}\``, key: `lookup ${c} #${e}` });
+            + `an evaluated string or a function body) at line ${n}: \`${c}\``, key: `lookup ${c} #${e}` });
         }
       }
       for (const [what, is] of HelperSites) {
