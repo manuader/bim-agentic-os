@@ -1472,13 +1472,29 @@ static class CatalogueSlabEdgeChecks
         // P9-77: the IsDeclaration comment is hand-wrapped: every line but a paragraph's last (the rules, then Known
         // limits) is 100 to 120 columns, so no line is left ragged by an edit.
         var declarationLines = CommentLines(self, "static bool IsDeclaration(");
-        var ragged = declarationLines.Where((line, i) => i + 1 < declarationLines.Length
-            && !declarationLines[i + 1].TrimStart().StartsWith("// Known limits:", StringComparison.Ordinal)
-            && (line.Length < 100 || line.Length > 120)).ToArray();
+        var ragged = RaggedLines(declarationLines);
         Check(declarationLines.Length > 40 && ragged.Length == 0,
             "the IsDeclaration comment's " + declarationLines.Length + " lines are hand-wrapped: every line but a"
                 + " paragraph's last is 100 to 120 columns, " + ragged.Length + " ragged (P9-77)",
             string.Join(" || ", ragged.Select(line => line.Length + ": " + line.Trim())));
+        // P9-79: a paragraph's last line is also the one before a blank // line or a line that starts a P9- paragraph,
+        // so either break may run short; a short line mid-paragraph is still ragged. Plants on the comment's own lines.
+        var shortEnd = "    // a paragraph's short last line.";
+        var wide = "    // P9-99: " + new string('x', 100);
+        var breaks = new[]
+        {
+            ("blank // line", declarationLines[..3].Append(shortEnd).Append("    //").Concat(declarationLines[3..8])),
+            ("P9- paragraph start", declarationLines[..3].Append(shortEnd).Append(wide).Concat(declarationLines[3..8])),
+        };
+        foreach (var (name, planted) in breaks)
+        {
+            var plantRagged = RaggedLines(planted.ToArray());
+            Check(plantRagged.Length == 0, "planted: a short line before a " + name + " ends a paragraph, not ragged"
+                + " (P9-79)", string.Join(" || ", plantRagged.Select(line => line.Length + ": " + line.Trim())));
+        }
+        var midRagged = RaggedLines(declarationLines[..3].Append(shortEnd).Concat(declarationLines[3..8]).ToArray());
+        Check(midRagged.SequenceEqual(new[] { shortEnd }), "planted: a short line mid-paragraph is ragged (P9-79)",
+            string.Join(" || ", midRagged.Select(line => line.Length + ": " + line.Trim())));
         // P9-77: NullableName and the list plant say the type before a > or a rank goes through the type rule
         // (TypeBefore, TypeEnds: int?[] asks its ? too), not NameStandsAsType alone; the rules and NullableName take
         // no ? after a ? or a * (a ?? b, x is int? ?), and the plants say so.
@@ -1504,6 +1520,31 @@ static class CatalogueSlabEdgeChecks
             && markFuzzDoc.Contains("on main's rules", StringComparison.Ordinal)
             && markFuzzDoc.Contains("0 refused or misread", StringComparison.Ordinal),
             "the P9-77 fuzz comment records the main-side counts from a probe run's CI lines (P9-77)", markFuzzDoc);
+        // P9-79: the fuzz comments name the probe runs' commits exactly: each ran a red commit plus annotation-only
+        // Program.cs probe commits, its core job's lines read, and 52266086080 ended cancelled (macOS).
+        Check(listFuzzDoc.Contains("probe run 52266086080", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("ran 9555ece4 plus annotation-only Program.cs probe commits",
+                StringComparison.Ordinal)
+            && listFuzzDoc.Contains("2852e011", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("core job's lines read", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("ended cancelled", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("macOS", StringComparison.Ordinal),
+            "the P9-75 fuzz comment says probe run 52266086080 ran 9555ece4 plus annotation-only Program.cs probe"
+                + " commits (2852e011), its core job's lines read, and that the run ended cancelled on macOS (P9-79)",
+            listFuzzDoc);
+        Check(markFuzzDoc.Contains("probe run 52266090479", StringComparison.Ordinal)
+            && markFuzzDoc.Contains("ran 2ab8b336 plus annotation-only Program.cs probe commits",
+                StringComparison.Ordinal)
+            && markFuzzDoc.Contains("0f71f2e7", StringComparison.Ordinal)
+            && markFuzzDoc.Contains("core job's lines read", StringComparison.Ordinal),
+            "the P9-77 fuzz comment says probe run 52266090479 ran 2ab8b336 plus annotation-only Program.cs probe"
+                + " commits (0f71f2e7), its core job's lines read (P9-79)", markFuzzDoc);
+        // P9-79: the modifier plant says why its method-body leads hold leads C# refuses there.
+        Check(modifierPlantDoc.Contains("the file and required leads inside a method body", StringComparison.Ordinal)
+            && modifierPlantDoc.Contains("guard the detector's heuristic", StringComparison.Ordinal)
+            && modifierPlantDoc.Contains("not valid C# local functions", StringComparison.Ordinal),
+            "the modifier plant says the file and required leads inside a method body guard the detector's heuristic"
+                + " and are not valid C# local functions (P9-79)", modifierPlantDoc);
         var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
         Check(standsAfterDoc.Contains("P9-69: a name after is, and, or, not or case", StringComparison.Ordinal)
             && standsAfterDoc.Contains("is a pattern's type (PatternType)", StringComparison.Ordinal),
@@ -2764,6 +2805,12 @@ static class CatalogueSlabEdgeChecks
             comment.Insert(0, lines[i].TrimStart()[marker.Length..].Trim());
         return string.Join(" ", comment);
     }
+
+    // P9-79: a hand-wrapped comment's ragged lines: any but the last outside 100 to 120 columns, save a paragraph's
+    // last line (the one before a line starting Known limits:).
+    static string[] RaggedLines(string[] lines) => lines.Where((line, i) => i + 1 < lines.Length
+        && !lines[i + 1].TrimStart().StartsWith("// Known limits:", StringComparison.Ordinal)
+        && (line.Length < 100 || line.Length > 120)).ToArray();
 
     // P9-77: the raw comment lines directly above the first line that starts (indent aside) with start, indent and
     // marker kept, so a check can measure each line's width. Line-ending agnostic (a Windows checkout's \r is dropped).
