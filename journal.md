@@ -4030,3 +4030,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay484
 - 2026-12-28T20:52:45Z lock taken (session_014pxpsPtWYzyvuygsmYaQRj relay484; was FREE, relay483 released 2026-12-28T20:35:42Z).
+- 2026-12-28T20:53:12Z picked P3-92 (phase 3, seam step follow-ups), P4-78 (phase 4, package header follow-ups 2) and P7-94 (phase 7, write-pin follow-ups): phases 3, 4 and 7 were last picked relay411 (2026-12-09), the oldest touched. Disjoint files (tests/cli/InternalErrorDelegationTests.cs, tests/packaging/test-package.ps1, tests/cli/GeneratePrototypesTests.cs). No new cosmetic rows (relay412). OWNER.md has no answer to the relay412 or relay478 questions. main 4de60e9f. Heartbeat loop started before spawning workers.
