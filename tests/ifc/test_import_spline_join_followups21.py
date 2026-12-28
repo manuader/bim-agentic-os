@@ -64,26 +64,40 @@ def lookup(node):
     (P8-64), `locals()['outcome']` and `inspect.getattr_static(<x>, 'outcome')`, also a plain `getattr_static` (P8-66).
     The rule reads the call or the subscript, not what they reach: any attribute named getattr and any `__dict__` count,
     so `self.getattr(x, 'outcome')` on an unrelated object and `f().__dict__['outcome']` are lookups (P8-66; a stray
-    too many is reported, never let through). Not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')`,
-    `operator.attrgetter('outcome')`."""
+    too many is reported, never let through). Also `globals()['outcome']`, `<x>.__getattribute__('outcome')` (also
+    `object.__getattribute__(<x>, 'outcome')`) and `operator.attrgetter('outcome')`, also a plain `attrgetter`, a later
+    argument and a dotted path ending in `.outcome` (P8-68)."""
     getters = ('getattr', 'getattr_static')
+
+    def named(func, names):
+        return (isinstance(func, ast.Name) and func.id in names
+                or isinstance(func, ast.Attribute) and func.attr in names)
+
+    def key(arg, dotted=False):
+        return (isinstance(arg, ast.Constant) and isinstance(arg.value, str)
+                and (arg.value == 'outcome' or dotted and arg.value.endswith('.outcome')))
+
     if isinstance(node, ast.Subscript):
-        key, owner = node.slice, node.value
-        return (isinstance(key, ast.Constant) and key.value == 'outcome'
+        owner = node.value
+        return (key(node.slice)
                 and (isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name)
-                     and owner.func.id in ('vars', 'locals')
+                     and owner.func.id in ('vars', 'locals', 'globals')
                      or isinstance(owner, ast.Attribute) and owner.attr == '__dict__'))
-    return (isinstance(node, ast.Call)
-            and (isinstance(node.func, ast.Name) and node.func.id in getters
-                 or isinstance(node.func, ast.Attribute) and node.func.attr in getters)
-            and len(node.args) > 1 and isinstance(node.args[1], ast.Constant) and node.args[1].value == 'outcome')
+    if not isinstance(node, ast.Call):
+        return False
+    if named(node.func, getters):
+        return len(node.args) > 1 and key(node.args[1])
+    if named(node.func, ('__getattribute__',)):
+        return any(key(arg) for arg in node.args[:2])
+    return named(node.func, ('attrgetter',)) and any(key(arg, dotted=True) for arg in node.args)
 
 
 def strays(text):
     """(line, text) of each `<name>.outcome` in `text` that the run-once check of followups20 does not read, and of
     each lookup of `outcome` it never reads: `getattr(<x>, 'outcome')` (P8-62), `builtins.getattr(<x>, 'outcome')`,
     `vars(<x>)['outcome']` and `<x>.__dict__['outcome']` (P8-64), `locals()['outcome']` and
-    `inspect.getattr_static(<x>, 'outcome')` (P8-66); the rule is `lookup`."""
+    `inspect.getattr_static(<x>, 'outcome')` (P8-66), `globals()['outcome']`, `<x>.__getattribute__('outcome')` and
+    `operator.attrgetter('outcome')` (P8-68); the rule is `lookup`."""
     tree = ast.parse(text)
     seen = followups20.helpers(tree)
     return [(node.lineno, ast.unparse(node)) for node in ast.walk(tree)

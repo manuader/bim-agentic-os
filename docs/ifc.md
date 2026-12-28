@@ -335,10 +335,11 @@ the last part of a dotted owner for `followups<n>` too, so `pkg.followups19.pin_
 `pkg.test_import_spline_join_followups19.pin_problem` (planted; `pkg.other.pin_problem` does not). `strays` of
 followups21 also gives `builtins.getattr(m, 'outcome')`, `vars(m)['outcome']` and `m.__dict__['outcome']` (planted, each
 also added to spline_join_checks.py); not seen, pinned: `globals()['outcome']`, `m.__getattribute__('outcome')` and
-`operator.attrgetter('outcome')`. The scoped getsource patch is shown by behaviour: the fixed-line plant runs with a spy
+`operator.attrgetter('outcome')` (seen since P8-68). The scoped getsource patch is shown by behaviour: the fixed-line plant runs with a spy
 in place of `fixed_source` that asks the patched inspect.getsource for another function (its real source) and for the
-budget pins test of followups19 (the fixed line). The named over-match is planted as counted: `followups99 = other`
-then `followups99.pin_problem(*PIN)` is a use, the name alone deciding. The geometry kernel is not used.
+budget pins test of followups19 (the fixed line). The named over-match was planted as counted: `followups99 = other`
+then `followups99.pin_problem(*PIN)` was a use, the name alone deciding (refused since P8-68, which reads the binding).
+The geometry kernel is not used.
 
 `tests/ifc/test_import_spline_join_followups24.py` (P8-66) names and narrows what followups23 left open. `strays` of
 followups21 reads the form of a lookup, not what it reaches, so `self.getattr(x, 'outcome')` on an unrelated object and
@@ -347,10 +348,24 @@ through; the `lookup` docstring names the rule). It also gives `locals()['outcom
 `inspect.getattr_static(m, 'outcome')` (planted, each also added to spline_join_checks.py). `calls` of followups20 now
 needs a dotted name as the owner of `pin_problem`, so `f().followups19.pin_problem` is refused (planted), and it asks
 `module` of followups20 with `alias=True` instead of repeating the last-part rule; `helpers` keeps `module` without the
-alias. The scoped getsource patch is shown after the side_effect has returned too: the followups20 test the plant runs
-asks inspect.getsource again through a patched `calls`, and each call goes through `fixed_source` (real source for
-another function, the fixed line for the budget pins test of followups19). The not-seen dict of followups23 is renamed
-UNSEEN, so GAPS names only not-reported cases. The geometry kernel is not used.
+alias. The scoped getsource patch is shown after the side_effect has returned too: the test's wrapper around `calls`
+(`calls_then_ask`) asks inspect.getsource again while the plant runs (the plant alone asks once, P8-68), and each call
+goes through `fixed_source` (real source for another function, the fixed line for the budget pins test of
+followups19). The not-seen dict of followups23 is renamed UNSEEN, so GAPS names only not-reported cases. The geometry
+kernel is not used.
+
+`tests/ifc/test_import_spline_join_followups25.py` (P8-68) aligns the wording, docstrings and plants that followups24
+left apart. The after-side_effect getsource calls of followups24 come from the test's wrapper around `calls`
+(`calls_then_ask`), as its docstring and paragraph now say; the plant run with the spy and no wrapper asks once, for
+the budget pins test of followups19 (planted). Every owner the `calls` docstring names as refused is planted as
+refused, `x[0].followups19.pin_problem` among them. `strays` of followups21 now also gives `globals()['outcome']`,
+`m.__getattribute__('outcome')` (and `object.__getattribute__(m, 'outcome')`) and `operator.attrgetter('outcome')`
+(also a plain `attrgetter`, a later argument or a dotted path ending in `.outcome`), planted, each also added to
+spline_join_checks.py. `calls` of followups20 reads the binding of the first name of the owner: bound in the text by
+an assignment, a for or with target, an argument or a walrus, it is no followups module, so `followups99 = other` then
+`followups99.pin_problem(*PIN)` is refused; bound by an import, the imported name decides (`import other as
+followups99` is refused, an import of a followups module is a use). A name the text does not bind is still taken by
+its name alone, the over-match left. The geometry kernel is not used.
 
 ## Schema validation of exported IFC (P8-08)
 
