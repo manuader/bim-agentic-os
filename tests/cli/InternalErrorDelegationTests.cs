@@ -1239,6 +1239,7 @@ internal static class InternalErrorDelegationTests
             // P3-86: P3-84 ran red 47888168398 and green 47891781953 (the CI runs of its red and green commits).
             // P3-88: P3-86 ran red 47998079516 and green 48000788713 (the CI runs of its red and green commits).
             // P3-90: P3-88 ran red 48148000362 and green 48151941291 (the CI runs of its red and green commits).
+            // P3-92: P3-90 ran red 48276151783 and green 48281646583 (the CI runs of its red and green commits).
             static string CountNoteSegment(string note, string tag)
             {
                 var at = note.IndexOf(tag + ": ", StringComparison.Ordinal);
@@ -1475,15 +1476,18 @@ internal static class InternalErrorDelegationTests
             // after code on its line is not read (self-test here).
             // P3-88: a line of code or a blank line between two comment lines splits them (each becomes a stop that no
             // whitespace in the phrase matches), so a phrase broken by either is not read, and so is one whose second
-            // line opens with a note tag (P3-901: ...) (self-tests here). NamedLimits reports a missing section marker
-            // itself, as UnlistedLimits does (self-tests here). Named limit AdjacentCommentJoin: the join reaches any
-            // two adjacent full-line comments, so a comment whose last word is 'named' and the untagged comment line
-            // right below it, opening with 'limit X', are read as one phrase naming X even when they were written as
-            // separate comments (self-test here); one wrap self-test sits at the section's end, not at its start.
+            // line opens with a note tag (P3-901: ...) (self-tests here). In P3-88 NamedLimits and UnlistedLimits each
+            // reported a missing section marker themselves (self-tests here); since P3-90 UnlistedLimits takes that report
+            // from NamedLimits. Named limit AdjacentCommentJoin: the join reaches any two adjacent full-line comments, so
+            // a comment whose last word is 'named' and the untagged comment line right below it, opening with 'limit X',
+            // are read as one phrase naming X even when they were written as separate comments (self-test here); one wrap
+            // self-test sits at the section's end, not at its start.
             // P3-90: in that join each code or blank line is read as a '\0' stop, and a note-tagged comment line is joined
             // like any other: only its tag (P3-901: ...) keeps the words apart. NamedLimits returns the names and a
             // missing marker apart, UnlistedLimits defers to it, and the code and blank splits each have a control
             // (self-tests here).
+            // P3-92: the missing-marker sentence of P3-88 above is told as history (MarkerDirectionComment, below), and
+            // ExactJoinWording, BodyEndLine and ExactDeclarationText are stated where their self-tests sit.
             var statedLimits = new[] { "AnnotationCap", "SplitCallText", "CliInvocationKeys", "WholeNoteSplitCallText",
                 "RunsLineStart", "ExactStalePhrase", "BracketedBraces", "PlainLiteralPieces", "LeadingInnerCommute",
                 "StarOperand", "FullLineComments", "AdjacentCommentJoin", "ExactJoinWording", "BodyEndLine",
@@ -1680,6 +1684,11 @@ internal static class InternalErrorDelegationTests
                     + "[var missing = SectionBounds(lines, ...)] line planted in its body",
                 UnlistedDefers(unlistedOwnBounds).Body);
             selfTests++;
+            // P3-92: named limit BodyEndLine: UnlistedDefers reads the body up to the first line after the declaration
+            // equal to its indent plus '}', so a body closed on a line holding more than '}' (a trailing comment) is read on
+            // into NamedLimits, whose SectionBounds call fails the check loudly, and a line equal to the indent plus '}'
+            // planted inside the body ends it early, so the old SectionBounds line planted below that is not read (the
+            // quiet direction). Self-tests here, both readings pinned.
             var unlistedIndent = unlistedAt < 0 ? ""
                 : fileLines[unlistedAt][..(fileLines[unlistedAt].Length - fileLines[unlistedAt].TrimStart().Length)];
             var unlistedClose = unlistedAt < 0 ? -1 : Array.FindIndex(fileLines, unlistedAt, l => l == unlistedIndent + "}");
@@ -1712,6 +1721,9 @@ internal static class InternalErrorDelegationTests
             Check(DeclaredAs(fileLines, LinesPlantedAtDeclaration),
                 "P3-29 seam hygiene: LinesPlantedAt is declared [" + LinesPlantedAtDeclaration + "]",
                 AnchorInSection(fileLines, LinesPlantedAtDeclaration).ToString(CultureInfo.InvariantCulture));
+            // P3-92: named limit ExactDeclarationText: DeclaredAs (both declaration checks above) reads the declaration's
+            // exact text at a line start, so it is whitespace-sensitive: either declaration respaced, its shape unchanged,
+            // fails its check (self-tests here, one per declaration).
             foreach (var declared in new[] { NamedLimitsDeclaration, LinesPlantedAtDeclaration })
             {
                 var declaredAt = AnchorInSection(fileLines, declared);
@@ -1755,6 +1767,10 @@ internal static class InternalErrorDelegationTests
                     + StaleJoinWording + "] planted above [" + StatedLimitsAnchor + "]",
                 JoinRuleComment(staleJoin).Text);
             selfTests++;
+            // P3-92: each JoinRulePhrases phrase is required: JoinRuleReplanted cuts the comment above the statedLimits
+            // anchor off with a planted code line and replants a text as one comment line, so a copy replanted without one
+            // phrase fails the join-rule check (self-tests here, one per phrase) and the whole text replanted passes it
+            // (the control, self-test here).
             static string[] JoinRuleReplanted(string[] lines, string text) =>
                 AboveAnchor(AboveAnchor(lines, StatedLimitsAnchor, "var cut = 0;"), StatedLimitsAnchor, "// " + text);
             Check(JoinRulePhrases().Length == 4 && JoinRuleComment(JoinRuleReplanted(fileLines, joinRule.Text)).Ok
@@ -1774,6 +1790,8 @@ internal static class InternalErrorDelegationTests
                     JoinRuleComment(removed).Text);
                 selfTests++;
             }
+            // P3-92: named limit ExactJoinWording: the join-rule check refuses StaleJoinWording word for word, so the same
+            // stale claim reworded and planted above the statedLimits anchor is not caught (self-test here, read Ok).
             const string RewordedStaleJoin = "// P3-86: a blank line between two comment lines leaves them joined.";
             var rewordedJoin = AboveAnchor(fileLines, StatedLimitsAnchor, RewordedStaleJoin);
             Check(joinRule.Ok && rewordedJoin.Length == fileLines.Length + 1 && JoinRuleComment(rewordedJoin).Ok,
@@ -1782,6 +1800,9 @@ internal static class InternalErrorDelegationTests
                     + "limit)",
                 JoinRuleComment(rewordedJoin).Text);
             selfTests++;
+            // P3-92: MarkerDirectionComment checks that the comment above the statedLimits anchor tells the P3-88
+            // missing-marker sentence as history in the P3-90 direction and refuses each old-direction phrase of
+            // StaleMarkerDirections (checked here; one plant per phrase, each failing it, self-tests here).
             const string MarkerDirectionNote = "since P3-90 UnlistedLimits takes that report from NamedLimits";
             static string[] StaleMarkerDirections() =>
                 new[] { "NamedLimits reports a missing section marker itself", "as UnlistedLimits does" };
