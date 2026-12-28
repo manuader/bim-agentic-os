@@ -473,6 +473,16 @@ internal static class StdoutFailureToolTests
     //      markerMask (planted: a copy of this header with that sentence replaced by a stray markerMask mention is
     //      flagged; the bare read, the mutant, passes it). CI evidence of P5-75: P5-75 red 48112262644 and green
     //      48117096664.
+    //      P5-79: the P5-75 c and P5-77 a marker pin reads the whole header sentence, MarkerSentence, through its
+    //      'reads back as itself' (planted: a copy of this header with that tail changed is flagged; the P5-77 first-clause
+    //      read, the mutant, passes it), and the P5-77 a stray plant replaces the sentence's raw span across its lines. The
+    //      P5-77 a check runs the bare markerMask read, the mutant, on the stray plant and pins that it passes. The
+    //      P5-77 b and P5-79 header-citation messages show the header's tail (Tail, its last 300 characters), not Short's
+    //      first 300. The marker literals of this header's read are written in three places (the p541 and wide541 reads,
+    //      HeaderFirst and HeaderLast): the copies are pinned equal (planted: a wide541 read with another end marker is
+    //      flagged), not shared, since sharing would shorten the 127-column p541 line, one of the 151 pinned. The P5-75
+    //      Collapsed comment words the marker mask as this header does (pinned; the P5-75 'also masks' wording planted
+    //      back is flagged). CI evidence of P5-77: P5-77 red 48247668463 and green 48250487618.
     static void RunP5_41(string root, string dotnet, string mcpDll, Action<bool, string> check)
     {
         var failures = new List<string>();
@@ -1413,8 +1423,8 @@ internal static class StdoutFailureToolTests
             // P5-73: the mask is escaped (escapedMask): '/' becomes U+0004 's' and a U+0004 already in the text
             // U+0004 'e', both undone after the call, so every text reads back as itself (no sentinel collision;
             // planted in P5-71 a). escapedMask false, the mutant, is the P5-71 sentinel read.
-            // P5-75: markerMask also masks the CommentWords sentinels: U+0001 as U+0004 'a', U+0002 as U+0004 'b'
-            // (escaped mask only), undone after the call, so a text holding them reads back as itself (planted in
+            // P5-75: Collapsed's markerMask masks the CommentWords sentinels too (U+0001 as U+0004 'a', U+0002 as U+0004
+            // 'b', undone after the call), so a text holding them reads back as itself (escaped mask only; planted in
             // P5-75 b). markerMask false, the mutant, is the P5-73 read (a U+0002 line ends the read).
             static string Collapsed(string text, bool anyWhitespace = true, bool maskSlash = true,
                 bool escapedMask = true, bool markerMask = true)
