@@ -26,7 +26,8 @@ LONGEST = 12
 LENGTHS = {11: 'eleven', 12: 'twelve', 13: 'thirteen', 15: 'fifteen'}
 # The P10-178 sentence of the follow-ups 42 module docstring and the facts of it turned around or given another number.
 DOCSTRING42 = ('Since P10-178 guard() follows', '`from builtins import isinstance as i`', 'and `import builtins as b`',
-               'real() and Guarded spell every builtin isinstance', 'so a `builtins.isinstance` guard still matches',
+               'real() and Guarded spell every builtin isinstance', '`isinstance` (Normalised)',
+               'so a `builtins.isinstance` guard still matches',
                'an alias bound by assignment is not followed')
 DOCSTRING42_SWAPS = (('Since P10-178 guard() follows', 'Since P10-178 guard() ignores'),
                      ('Since P10-178 guard()', 'Since P10-177 guard()'),
@@ -46,8 +47,7 @@ REWORDINGS = (
     ('an alias bound by assignment (`i = isinstance`) or by getattr is not followed',
      ('an alias bound by assignment', 'a name bound by assignment')),
     ('an alias of isinstance (`from builtins import isinstance as i`) was not followed until P10-178',
-     ('isinstance (`from builtins import isinstance as i`) was', 'isinstance, such as `from builtins import isinstance '
-      'as i`, was')))
+     ('as i`) was not followed', 'as i`) in the drift test was not followed')))
 # Each fact of the cut phrases given another subject or turned around: the cut phrases still fail on them.
 CUT_SWAPS = (("the P10-177 paragraph and the follow-ups 39 docstring's rule fail",
               "the P10-176 paragraph and the follow-ups 39 docstring's rule fail"),
@@ -75,6 +75,13 @@ SPELLING = (('test_the_window_is_the_number_the_notes_and_the_docstring_give', 7
             ('test_the_p10_178_paragraph_holds_its_key_phrases_once', 6, 7))
 
 
+def length(longest):
+    """The word LENGTHS gives for `longest`, or an AssertionError that names it rather than a KeyError (P10-180)."""
+    if longest not in LENGTHS:
+        raise AssertionError(f'LENGTHS spells no {longest}: add its word to name such a LONGEST')
+    return LENGTHS[longest]
+
+
 def cut():
     """The P10-178 key phrases of follow-ups 45: the P10-178 paragraph, the follow-ups 39 docstring rule and those of
     the P10-177 paragraph but the NEGATIONS list, which grows with it."""
@@ -86,7 +93,7 @@ def notes():
     """Key phrases of the P10-179 paragraph of the IDS notes, each carrying its fact."""
     return ('Since P10-179 the follow-ups 42 module docstring names its P10-178 changes',
             'the longest P10-178 key phrases are cut to the fact they carry',
-            f'at most {LENGTHS[LONGEST]} words each', 'a rewording that keeps the fact passes',
+            f'at most {length(LONGEST)} words each', 'a rewording that keeps the fact passes',
             'and a swap still fails',
             'e.g., i.e., cf., vs. and bare quotes are skipped',
             f'by the {followups45.spelt(followups39.WINDOW)}-word negation window',
