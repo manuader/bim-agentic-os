@@ -136,8 +136,9 @@ using Bim.Core;
 //      counts alignment ',' (P178Alignments: none here, a planted one adds one pass); the header lists P1-74 in order.
 //   P1-79: the P1-73 and P1-76 lines (header entries, alias helpers, parts) are pinned at 120 columns (a planted
 //      121-column line is flagged with its line, controls not); ThreeHopNames' one-line declaration reading is kept
-//      (a declaration wrapped over two lines reads 0 names, fail closed, planted); the P1-76 header order check
-//      reads P1-74 (moved after P1-75, planted); the header lists P1-79 in order.
+//      (a declaration wrapped over two lines reads 0 names, fail closed, planted; historical:
+//      the one-line declaration reading is superseded by P1-82); the P1-76 header order check reads P1-74 (moved
+//      after P1-75, planted); the header lists P1-79 in order.
 //   P1-80: each stated wording of FormatClauseCaller is read at its line in the comment block over its anchor
 //      (WordingAbove; a wording moved to another line of that block is flagged, planted); FormatClauseSelfTests'
 //      lines are wrapped at 120 columns, layout only (pinned, a planted 121-column line flagged); OwnText reads the
@@ -167,6 +168,15 @@ using Bim.Core;
 //      historical (pinned, planted) and the P1-72 entry is left as is: its cost wording holds no such claim (pinned,
 //      planted); the P1-72 line of the AlignmentComma comment names the alignment ',' as counted (pinned, planted);
 //      the header lists P1-84 after P1-81 and P1-83 (pinned, the P1-84 entry moved after P1-80 planted).
+//   P1-85: the P1-82 runs are red 48181885594 and green 48184850008; P180HeaderOrder, P180MoveEntry and
+//      P179MoveEntry are folded: the P1-79, P1-80 and P1-83 parts read P179HeaderOrder and the class-level
+//      P175MoveEntry, the one LF-returning move helper (the P1-83 part's call renamed; a CRLF copy with a missing
+//      anchor planted for the P1-80 path); P179WidthProblems reads every '// ---- <id>: ' marker, the P1-82 and
+//      P1-85 entries and parts and the AliasCycle and UnrelatedCycle declarations, now wrapped (a 121-column line
+//      planted in the second P1-82 part and in each declaration); the P1-79 entry and the P1-76 comment over
+//      ThreeHopNames mark the one-line reading superseded by P1-82, and the P1-79 width comment names the P1-70
+//      note (pinned, planted); P1-82 also edited the P1-81 part's two order calls (its old reader was deleted; the
+//      labels unchanged); the header lists P1-85 after P1-84 (pinned, moved after P1-80 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2220,20 +2230,7 @@ internal static class RevitCommandDeadlineTests
         // entry (its line and the '//      ' lines under it) after the P1-72 entry is flagged.
         // P1-82: read by the shared P179HeaderOrder (the P1-75 reader folded in, its header-only reading kept).
         // P1-82: the LF text is returned when an anchor is missing (a CRLF copy then reads as not planted).
-        static string P175MoveEntry(string text, string id, string after)
-        {
-            var lfText = text.ReplaceLineEndings("\n");
-            var lines = lfText.Split('\n').ToList();
-            int End(int at) { var end = at + 1; while (end < lines.Count && lines[end].StartsWith("//      ", StringComparison.Ordinal)) end++; return end; }
-            var from = lines.FindIndex(line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-            if (from < 0) return lfText;
-            var entry = lines.GetRange(from, End(from) - from);
-            lines.RemoveRange(from, entry.Count);
-            var target = lines.FindIndex(line => line.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
-            if (target < 0) return lfText;
-            lines.InsertRange(End(target), entry);
-            return string.Join("\n", lines);
-        }
+        // P1-85: P175MoveEntry is declared at class level (with P179HeaderOrder), the one move entry helper.
         var p175Order = new[] { "P1-70", "P1-71", "P1-72", "P1-73", "P1-75" };
         var p175Header = self.Length == 0 ? "not read"
             : string.Join("; ", new[] { HeaderLineProblems(self, "P1-71", "P1-75"), P179HeaderOrder(self, p175Order) }
@@ -2570,6 +2567,7 @@ internal static class RevitCommandDeadlineTests
         // The P1-75, P1-76, P1-78, P1-79 and P1-81 header order checks read through one reader, P179HeaderOrder,
         // declared once at class level (StripCode of this file: one declaration, no P175HeaderOrderProblems, and each
         // check's call reads its own order). The P1-80 check keeps its own P180HeaderOrder (stated, not merged here).
+        // P1-85: P180HeaderOrder is folded into P179HeaderOrder too (P185HelperProblems, pinned in the P1-85 part).
         var p182Code = StripCode(p178Lf);
         var p182Readers = System.Text.RegularExpressions.Regex.Matches(p182Code,
             @"\bstatic\s+string\s+(P17\d\w*Header\w*Order\w*)\s*\(").Select(match => match.Groups[1].Value).ToArray();
@@ -3526,8 +3524,11 @@ internal static class RevitCommandDeadlineTests
     const string ThreeHopAliases = "\nstatic class G { static readonly Type T = typeof(CliInputsSummary);"
         + " static readonly Type U = T; static readonly Type V = U; static readonly Type W = V;"
         + " static object? M() => W.GetMethod(\"Escape\"); }\n";
-    const string AliasCycle = "\nstatic class G { static Type T => U ?? typeof(CliInputsSummary); static Type U => T; static object? M() => U.GetMethod(\"Escape\"); }\n";
-    const string UnrelatedCycle = "\nstatic class G { static Type A => B; static Type B => A; static object? M() => A.GetMethod(\"Trim\"); }\n";
+    // P1-85: AliasCycle and UnrelatedCycle are wrapped as "..." + "..." at 120 columns (layout only).
+    const string AliasCycle = "\nstatic class G { static Type T => U ?? typeof(CliInputsSummary); static Type U => T;"
+        + " static object? M() => U.GetMethod(\"Escape\"); }\n";
+    const string UnrelatedCycle = "\nstatic class G { static Type A => B; static Type B => A;"
+        + " static object? M() => A.GetMethod(\"Trim\"); }\n";
     static string StaleAliasWordingProblems(string self)
     {
         var comment = CommentOver(self, ReflectionCommentAnchor);
@@ -3594,6 +3595,7 @@ internal static class RevitCommandDeadlineTests
     // P1-76: counted from the source text: the literal of its one-line 'const string ThreeHopAliases = "...";'
     // declaration in source (0 when there is none), so a planted change to that declaration is seen; P1-76 pins that
     // the live source reads as the running constant does.
+    // The one-line declaration reading is superseded by P1-82 (below).
     // P1-82: the declaration may be wrapped as "..." + "..." (regular literals joined by '+', whitespace and line
     // breaks between them): the literals' text is joined (an escape such as \" read as text) before the names are
     // counted; any other part (a name, a verbatim, raw or interpolated literal) reads 0 names, fail closed (planted).
@@ -3656,6 +3658,29 @@ internal static class RevitCommandDeadlineTests
             .Where(k => at[k - 1] < 0 || at[k] <= at[k - 1])
             .Select(k => "header line " + N(k + 1) + " of " + string.Join(", ", ids) + " is not after line "
                 + N(k)));
+    }
+    // P1-85: the one move entry helper (the P1-75 one, declared here, once; P179MoveEntry and P180MoveEntry folded
+    // in): text's LF copy with the '//   <id>: ' entry (its line and the '//      ' lines under it) moved after the
+    // '//   <after>: ' entry, or the LF text unchanged when an anchor is missing (so a CRLF copy then reads as
+    // not planted).
+    static string P175MoveEntry(string text, string id, string after)
+    {
+        var lfText = text.ReplaceLineEndings("\n");
+        var lines = lfText.Split('\n').ToList();
+        int End(int at)
+        {
+            var end = at + 1;
+            while (end < lines.Count && lines[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
+            return end;
+        }
+        var from = lines.FindIndex(line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+        if (from < 0) return lfText;
+        var entry = lines.GetRange(from, End(from) - from);
+        lines.RemoveRange(from, entry.Count);
+        var target = lines.FindIndex(line => line.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
+        if (target < 0) return lfText;
+        lines.InsertRange(End(target), entry);
+        return string.Join("\n", lines);
     }
 
     // P1-50: the cli-inputs step's worst-case warning position in a failing run. This file writes its three lines first
@@ -4626,46 +4651,21 @@ internal static class RevitCommandDeadlineTests
                 "P1-80 OwnText planted self-test: " + rootLabel + " (planted copy) is flagged", "no problem flagged");
 
         // P1-80: the file header lists P1-77 (after P1-76, before P1-78) and P1-80 (after P1-79, before oracle 3), in
-        // order (P180HeaderOrder: each '//   <start>' header line present and after the one before it); a copy moving
-        // the P1-77 entry (its line and the '//      ' lines under it) after the P1-78 entry is flagged.
-        static string P180HeaderOrder(string source, params string[] starts)
-        {
-            var header = source.Split('\n').TakeWhile(row => row.Length == 0
-                || row.StartsWith("using ", StringComparison.Ordinal) || row.StartsWith("//", StringComparison.Ordinal))
-                .ToArray();
-            var at = starts.Select(start => Array.FindIndex(header,
-                row => row.StartsWith("//   " + start, StringComparison.Ordinal))).ToArray();
-            return string.Join("; ", Enumerable.Range(0, starts.Length)
-                .Where(k => at[k] < 0 || (k > 0 && at[k] <= at[k - 1]))
-                .Select(k => at[k] < 0 ? "no '//   " + starts[k] + "' header line"
-                    : "the header's '" + starts[k] + "' line is not after its '" + starts[k - 1] + "' line"));
-        }
-        static string P180MoveEntry(string source, string id, string after)
-        {
-            var rows = source.Split('\n').ToList();
-            int End(int at)
+        // order (each '//   <id>: ' header line present and after the one before it); a copy moving the P1-77 entry
+        // (its line and the '//      ' lines under it) after the P1-78 entry is flagged.
+        // P1-85: read by the class-level P179HeaderOrder and moved by P175MoveEntry (P180HeaderOrder and P180MoveEntry
+        // folded in); the plant is flagged for the P1-78 line alone (line 3 of the order, pinned text).
+        var p180Ids = new[] { "P1-76", "P1-77", "P1-78", "P1-79", "P1-80", "3. A stalled" };
+        var p180Header = own.Length == 0 ? "own file not read" : string.Join("; ", new[]
             {
-                var end = at + 1;
-                while (end < rows.Count && rows[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
-                return end;
-            }
-            var from = rows.FindIndex(row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-            if (from < 0) return source;
-            var entry = rows.GetRange(from, End(from) - from);
-            rows.RemoveRange(from, entry.Count);
-            var target = rows.FindIndex(row => row.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
-            if (target < 0) return source;
-            rows.InsertRange(End(target), entry);
-            return string.Join("\n", rows);
-        }
-        var p180Starts = new[] { "P1-76: ", "P1-77: ", "P1-78: ", "P1-79: ", "P1-80: ", "3. A stalled" };
-        var p180Header = own.Length == 0 ? "own file not read" : P180HeaderOrder(own, p180Starts);
+                HeaderLineProblems(own, "P1-76", "P1-77", "P1-78", "P1-79", "P1-80"), P179HeaderOrder(own, p180Ids),
+            }.Where(problem => problem.Length > 0));
         check(p180Header.Length == 0, "P1-80 stated pins: the file header has the P1-77 and P1-80 lines, in order"
             + " (P1-76, P1-77, P1-78, P1-79, P1-80, oracle 3)", p180Header);
-        var p180Moved = P180MoveEntry(own, "P1-77", "P1-78");
-        var p180MovedProblems = P180HeaderOrder(p180Moved, p180Starts);
-        check(p180Moved != own && p180MovedProblems.Contains("'P1-78: ' line is not after its 'P1-77: '",
-                StringComparison.Ordinal),
+        var p180Moved = P175MoveEntry(own, "P1-77", "P1-78");
+        var p180MovedProblems = P179HeaderOrder(p180Moved, p180Ids);
+        check(p180Moved != own && p180MovedProblems == "header line 3 of " + string.Join(", ", p180Ids)
+                + " is not after line 2",
             "P1-80 header planted self-test: the P1-77 entry moved after the P1-78 entry is flagged",
             p180Moved == own ? "copy not planted" : "problems '" + p180MovedProblems + "'");
         // P1-85: the P1-80 path's move helper returns the LF text when an anchor is missing: a CRLF copy of own with
@@ -4677,7 +4677,7 @@ internal static class RevitCommandDeadlineTests
             ("a missing target id", "P1-77", "P1-" + "99"),
         })
         {
-            var p185Missing = P180MoveEntry(p185Crlf, p185Id, p185After);
+            var p185Missing = P175MoveEntry(p185Crlf, p185Id, p185After);
             check(own.Length > 0 && p185Missing == own, "P1-85 move entry planted self-test (P1-80 path): a CRLF copy"
                 + " with " + p185Label + " returns the LF text", p185Missing == p185Crlf ? "the CRLF copy returned"
                     : "another text returned");
@@ -4845,7 +4845,7 @@ internal static class RevitCommandDeadlineTests
             }.Where(problem => problem.Length > 0));
         check(p183Header.Length == 0, "P1-83 stated pins: the file header has the P1-83 line after P1-82, in order,"
             + " citing the P1-80 runs", p183Header);
-        var p183Moved = P180MoveEntry(own, "P1-83", "P1-80");
+        var p183Moved = P175MoveEntry(own, "P1-83", "P1-80");
         check(p183Moved != own && P179HeaderOrder(p183Moved, p183Order).Length > 0,
             "P1-83 header planted self-test: the P1-83 entry moved after the P1-80 entry is flagged",
             p183Moved == own ? "copy not planted" : "no problem flagged");
@@ -5272,38 +5272,22 @@ internal static class RevitCommandDeadlineTests
             p179Order);
         // The P1-76 order check reads P1-74: a copy moving the P1-74 entry (its line and the '//      ' lines under
         // it) after the P1-75 entry is flagged there, for the P1-75 line only (pinned text).
-        static string P179MoveEntry(string text, string id, string after)
-        {
-            var lfText = text.ReplaceLineEndings("\n");
-            var rows = lfText.Split('\n').ToList();
-            int End(int at)
-            {
-                var end = at + 1;
-                while (end < rows.Count && rows[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
-                return end;
-            }
-            var from = rows.FindIndex(row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-            if (from < 0) return lfText;
-            var entry = rows.GetRange(from, End(from) - from);
-            rows.RemoveRange(from, entry.Count);
-            var target = rows.FindIndex(row => row.StartsWith("//   " + after + ": ", StringComparison.Ordinal));
-            if (target < 0) return lfText;
-            rows.InsertRange(End(target), entry);
-            return string.Join("\n", rows);
-        }
-        var p179Moved = P179MoveEntry(self, "P1-74", "P1-75");
+        // P1-85: moved by the class-level P175MoveEntry (P179MoveEntry folded in).
+        var p179Moved = P175MoveEntry(self, "P1-74", "P1-75");
         var p179MovedProblems = P176Expected(P179HeaderOrder(p179Moved, p176Ids),
             "header line 3 of P1-73, P1-74, P1-75, P1-76, 3. A stalled is not after line 2");
         check(p179Moved != lf && p179MovedProblems.Length == 0,
             "P1-79 header planted self-test: the P1-74 entry moved after the P1-75 entry fails the P1-76 order check",
             p179Moved == lf ? "copy not planted" : p179MovedProblems);
         // The P1-73 and P1-76 lines are at most 120 columns (P179WidthProblems): their header entries (the
-        // '//   <id>: ' line and the '//      ' lines under it), the alias helpers (from the P1-73 note over
-        // AliasBoundCommentProblems to the next blank line) and their parts here (from the '// ---- ' line to the
+        // '//   <id>: ' line and the '//      ' lines under it), the alias helpers (since P1-82 from the P1-70 note
+        // over DeclaredAliasWalkPasses to the next blank line) and their parts here (from the '// ---- ' line to the
         // next blank line), P1-79's too. Planted: a 121-column line in each kind is flagged with its line; a
         // 120-column one, and a 121-column one right over the P1-73 part's '// ---- ' line, are not (controls).
         // P1-82: the alias helpers start at the P1-70 note over DeclaredAliasWalkPasses, and the ThreeHopAliases
         // declaration (its const line through the line ending in ';') is read too (planted in the P1-82 part).
+        // P1-85: every '// ---- <id>: ' marker of an id is read (P1-82 has two parts), the P1-82 and P1-85 entries
+        // and parts too, and the AliasCycle and UnrelatedCycle declarations as the ThreeHopAliases one (planted).
         static string P179WidthProblems(string text)
         {
             var rows = text.ReplaceLineEndings("\n").Split('\n');
@@ -5314,7 +5298,7 @@ internal static class RevitCommandDeadlineTests
                 return end;
             }
             var parts = new List<(string Part, int First, int End)>();
-            foreach (var id in new[] { "P1-73", "P1-76", "P1-79" })
+            foreach (var id in new[] { "P1-73", "P1-76", "P1-79", "P1-82", "P1-85" })
             {
                 var entry = Array.FindIndex(rows, row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
                 var entryEnd = entry + 1;
@@ -5322,18 +5306,21 @@ internal static class RevitCommandDeadlineTests
                     && rows[entryEnd].StartsWith("//      ", StringComparison.Ordinal))
                     entryEnd++;
                 parts.Add(("the " + id + " header entry", entry, entryEnd));
-                var marker = Array.FindIndex(rows,
-                    row => row.TrimStart().StartsWith("// ---- " + id + ": ", StringComparison.Ordinal));
-                parts.Add(("the " + id + " part", marker, Blank(marker)));
+                var markers = Enumerable.Range(0, rows.Length).Where(k => rows[k].TrimStart()
+                    .StartsWith("// ---- " + id + ": ", StringComparison.Ordinal)).DefaultIfEmpty(-1);
+                foreach (var marker in markers) parts.Add(("the " + id + " part", marker, Blank(marker)));
             }
             var helper = Array.FindIndex(rows, row => row.TrimStart()
                 .StartsWith("// P1-70: the AliasWalkPasses literal as source", StringComparison.Ordinal));
             parts.Add(("the alias helpers", helper, Blank(helper)));
-            var hops = Array.FindIndex(rows, row => row.TrimStart()
-                .StartsWith("const string ThreeHopAliases = ", StringComparison.Ordinal));
-            var hopsEnd = hops + 1;
-            while (hops >= 0 && hopsEnd <= rows.Length && !rows[hopsEnd - 1].TrimEnd().EndsWith(';')) hopsEnd++;
-            parts.Add(("the ThreeHopAliases declaration", hops, Math.Min(hopsEnd, rows.Length)));
+            foreach (var name in new[] { "ThreeHopAliases", "AliasCycle", "UnrelatedCycle" })
+            {
+                var hops = Array.FindIndex(rows, row => row.TrimStart()
+                    .StartsWith("const string " + name + " = ", StringComparison.Ordinal));
+                var hopsEnd = hops + 1;
+                while (hops >= 0 && hopsEnd <= rows.Length && !rows[hopsEnd - 1].TrimEnd().EndsWith(';')) hopsEnd++;
+                parts.Add(("the " + name + " declaration", hops, Math.Min(hopsEnd, rows.Length)));
+            }
             return string.Join("; ", parts.Select(part => part.First < 0 ? part.Part + " not found"
                     : string.Join("; ", Enumerable.Range(part.First, part.End - part.First)
                         .Where(k => rows[k].Length > 120)
