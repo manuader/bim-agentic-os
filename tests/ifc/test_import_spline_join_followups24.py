@@ -16,9 +16,9 @@ the not-seen dict of followups23 renamed.
   also takes `followups<n>`. `helpers` keeps `module` without the alias, so a followups module re-exported under the
   name `followups16` stays pinned as not reported.
 - After the side_effect: the spy of followups23 asked the patched inspect.getsource only from inside `fixed_source`.
-  Here the followups20 test run by the plant calls inspect.getsource again after the side_effect has returned (through
-  a patched `calls`), and every call is logged: the real source for another function, the fixed line for the budget
-  pins test of followups19, each through `fixed_source`.
+  Here the test's wrapper around `calls` (`calls_then_ask`) asks inspect.getsource again while the plant runs, after
+  the side_effect has returned (P8-68: the plant alone asks once), and every call is logged: the real source for
+  another function, the fixed line for the budget pins test of followups19, each through `fixed_source`.
 - Naming: the not-seen dict of followups23 is UNSEEN, so GAPS names only the not-reported cases of followups19,
   followups20 and followups21.
 
@@ -86,7 +86,7 @@ class SplineJoinFollowUps24(unittest.TestCase):
     def test_locals_and_getattr_static_are_seen(self):
         for name, (text, found) in SEEN.items():
             self.assertEqual(found, followups21.strays(text), name)
-        for name, text in {**FINE, **followups23.UNSEEN}.items():
+        for name, text in FINE.items():
             self.assertEqual([], followups21.strays(text), name)
         check = followups21.SplineJoinFollowUps21('test_outcome_has_a_home_the_check_sees')
         for name, (text, found) in SEEN.items():

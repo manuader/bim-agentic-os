@@ -11,14 +11,15 @@ as strays, the scoped getsource patch shown by behaviour, the named over-match p
   `builtins.getattr(<x>, 'outcome')` (any getattr reached as an attribute), `vars(<x>)['outcome']` and
   `<x>.__dict__['outcome']` (planted: each, and each fails the followups21 home test when added to
   spline_join_checks.py). UNSEEN, pinned as not seen: `globals()['outcome']`, `<x>.__getattribute__('outcome')` and
-  `operator.attrgetter('outcome')`.
+  `operator.attrgetter('outcome')` (seen since P8-68, test_import_spline_join_followups25.py).
 - Behaviour of the scoped patch: P8-62 pinned by ast that the fixed-line plant of followups21 patches
   inspect.getsource with `side_effect=fixed_source`. Here the plant runs with a spy in place of `fixed_source` that,
   on its first call, asks the patched inspect.getsource for the source of another function and of the budget pins test
   of followups19: the first is the real source, the second the fixed line (a patch that gives the fixed line for every
   object fails it).
 - Over-match: the owner rule of `calls` takes any name `followups<n>` for a followups module by its name alone, so
-  `followups99 = other` then `followups99.pin_problem(*PIN)` is counted (planted as counted).
+  `followups99 = other` then `followups99.pin_problem(*PIN)` is counted (planted as counted; refused since P8-68, which
+  reads the binding of the name).
 
 Pure Python but for the modules test_import_spline_join_followups11.py imports; the geometry kernel is not used.
 """
@@ -43,14 +44,14 @@ NOT_OWNED = {  # a dotted owner whose last part is another name, not counted
     'alias first': 'problem = followups19.other.pin_problem(*PIN)\n',
     'alias in a name': 'problem = pkg.my_followups19.pin_problem(*PIN)\n',
 }
-OVER_MATCH = 'followups99 = other\nproblem = followups99.pin_problem(*PIN)\n'  # counted by its name alone
+OVER_MATCH = 'followups99 = other\nproblem = followups99.pin_problem(*PIN)\n'  # refused by its binding (P8-68)
 LOOKUPS = {  # lookups of outcome that strays() gives
     'builtins.getattr': ("import builtins\n\n\ndef test(self):\n    result = builtins.getattr(m, 'outcome')(case)\n",
                          [(5, "builtins.getattr(m, 'outcome')")]),
     'vars': ("def test(self):\n    result = vars(m)['outcome'](case)\n", [(2, "vars(m)['outcome']")]),
     '__dict__': ("def test(self):\n    result = m.__dict__['outcome'](case)\n", [(2, "m.__dict__['outcome']")]),
 }
-UNSEEN = {  # lookups of outcome that strays() does not give (the docstring names them)
+UNSEEN = {  # lookups of outcome that strays() did not give before P8-68 (the docstring names them)
     'globals': "result = globals()['outcome'](case)\n",
     '__getattribute__': "result = m.__getattribute__('outcome')(case)\n",
     'attrgetter': "result = operator.attrgetter('outcome')(m)(case)\n",
@@ -94,7 +95,7 @@ class SplineJoinFollowUps23(unittest.TestCase):
     def test_strays_see_other_lookups_of_outcome(self):
         for name, (text, found) in LOOKUPS.items():
             self.assertEqual(found, followups21.strays(text), name)
-        for name, text in {**UNSEEN, **FINE}.items():
+        for name, text in FINE.items():
             self.assertEqual([], followups21.strays(text), name)
         check = followups21.SplineJoinFollowUps21('test_outcome_has_a_home_the_check_sees')
         for name, (text, found) in LOOKUPS.items():
@@ -126,8 +127,8 @@ class SplineJoinFollowUps23(unittest.TestCase):
         self.assertEqual(followups21.FIXED, seen['check'])
         self.assertIs(followups21.GETSOURCE, inspect.getsource)
 
-    def test_the_named_over_match_is_counted(self):
-        self.assertTrue(followups20.calls(OVER_MATCH, 'pin_problem'))
+    def test_the_named_over_match_is_refused_by_its_binding(self):
+        self.assertFalse(followups20.calls(OVER_MATCH, 'pin_problem'))
         doc = ' '.join(followups20.calls.__doc__.split())
         self.assertIn('over-match', doc)
         self.assertIn('by its name alone', doc)
