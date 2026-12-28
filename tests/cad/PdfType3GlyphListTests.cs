@@ -1566,12 +1566,13 @@ internal static class PdfType3GlyphListTests
             const string wantHeads = "p6-51 wording (P6-53 pin); p6-33 wording (P6-53 pin); p6-68 wording;"
                 + " p6-70 wording (P6-72 pin); p6-72 wording; p6-74 wording (P6-76 pin); p6-72 ReplaceFirst wording;"
                 + " p6-80 wording (P6-82 pin); p6-84 wording (P6-86 pin); p6-86 wording; p6-88 wording; p6-90 wording;"
-                + " p6-92 wording; p6-39 contract wording (P6-43 pin)";
+                + " p6-92 wording; p6-94 wording; p6-39 contract wording (P6-43 pin)";
             const string wantLabelHeads = "p6-78 label pin; p6-80 label audit; p6-82 label audit reach;"
                 + " p6-84 label audit run-time heads; p6-84 label class rule; p6-86 label class check;"
                 + " p6-84 label audit verbatim join; p6-84 label audit escaped quote; p6-88 label audit run-time reach;"
                 + " p6-88 label audit run-time limits; p6-90 label audit spaced head; p6-90 label audit task prefix;"
-                + " p6-92 label audit spaced heads; p6-92 label audit nested prefix";
+                + " p6-92 label audit spaced heads; p6-92 label audit nested prefix; p6-94 label audit tab escape;"
+                + " p6-94 label audit deep prefix; p6-94 label audit label argument";
             C(string.Join("; ", wordingHeads) == wantHeads && string.Join("; ", labelPinHeads) == wantLabelHeads
                 && badHeads.Length == 0,
                 "p6-80 label audit: every wording-pin head and every label-pin head in this file is listed by class and"
@@ -1980,6 +1981,9 @@ internal static class PdfType3GlyphListTests
             // not the first C(!selfSource.Contains( line (planted: such a line above the plantTwin line does not end the
             // segment, and a 126-column line below it is caught). P6-92: the end label is the last row starting with it,
             // so a decoy row starting with the p6-53 layout label planted earlier does not end the segment (planted).
+            // P6-94: the start is the last bracePlants row above the end, so a decoy bracePlants row planted earlier
+            // does not move it (planted); a p6-53 layout row planted after the real one, under a C(!selfSource.Contains(
+            // line, extends the segment to it (the last-match trade, planted and pinned).
             static string WideLines(string text)
             {
                 var rows = text.Split('\n');
@@ -2066,6 +2070,84 @@ internal static class PdfType3GlyphListTests
                 + " heuristic, stale plant and segment anchor readings",
                 "comments found " + string.Join(",", p692Notes.Select(note => I(note.Length))) + " chars; missing '"
                 + p692Missing + "'");
+            // P6-94: pins the P6-92 runs, P6-92 red 48276040121 and green 48281618697. LabelHeads and RunTimeHeads take
+            // a \t escape (a backslash and a t in the source) in the leading run like a tab, so a head literal written
+            // with one is read by the literal-head reader only (planted after a task prefix and, between spaces, after a
+            // join). A task prefix group may hold parentheses nested to any depth (a balancing group; two and three
+            // levels planted). Stated limit, planted and pinned: the task-prefix read is not tied to the C( label
+            // argument, the naming heuristic decides, so a named prefix is read in a C( label and in a C( message
+            // argument alike, and an unnamed prefix in a C( label argument is missed. The WideLines start and the
+            // last-match trade at its end are planted below (see the WideLines comment).
+            var (escapedTask, escapedJoin) = ("_ = p694Task + \"\\tp6-94 wording: a tab escape after the quote\";",
+                "_ = got + \" \\t p6-94 label pin: spaces around a tab escape\";");
+            C(Added(LabelHeads, escapedTask) == "p6-94 wording" && Added(RunTimeHeads, escapedTask) == ""
+                && Added(LabelHeads, escapedJoin) == "p6-94 label pin" && Added(RunTimeHeads, escapedJoin) == "",
+                "p6-94 label audit tab escape: a planted p6- head after a \\t escape (after a task prefix, and between"
+                + " spaces after a join) is read by the literal-head reader only",
+                "after a task '" + Added(LabelHeads, escapedTask) + "' and '" + Added(RunTimeHeads, escapedTask)
+                + "'; after a join '" + Added(LabelHeads, escapedJoin) + "' and '" + Added(RunTimeHeads, escapedJoin) + "'");
+            var threeLevels = "_ = (h(g(f(x))) ? \"p6-94\" : \"p6-95\") + \" label pin: three nesting levels\";";
+            C(Added(RunTimeHeads, deepPrefix) == "label pin" && Added(RunTimeHeads, threeLevels) == "label pin"
+                && Added(LabelHeads, deepPrefix) + Added(LabelHeads, threeLevels) == "",
+                "p6-94 label audit deep prefix: a planted label whose prefix group holds parentheses nested two and"
+                + " three levels deep is read (a balancing group)",
+                "two levels '" + Added(RunTimeHeads, deepPrefix) + "'; three levels '" + Added(RunTimeHeads, threeLevels)
+                + "'; literal-head reader '" + Added(LabelHeads, deepPrefix) + Added(LabelHeads, threeLevels) + "'");
+            var argPlants = new[]
+            {
+                "C(ok, p694Task + \" label pin: a named C( label argument\", \"x\");",
+                "C(ok, \"x\", gotTask + \" the wording differs: got \" + got);",
+                "C(ok, sentence + \" label pin: an unnamed C( label argument\", \"x\");",
+            };
+            var argReads = string.Join(",", argPlants.Select(plant => Added(RunTimeHeads, plant)));
+            var argLiteralReads = string.Concat(argPlants.Select(plant => Added(LabelHeads, plant)));
+            C(argReads == "label pin,the wording differs," && argLiteralReads == "",
+                "p6-94 label audit label argument: (stated limit) the task-prefix read is not tied to the C( label"
+                + " argument: a planted named prefix is read as a C( label and as a C( message argument alike, and an"
+                + " unnamed prefix in a C( label argument is missed",
+                "read '" + argReads + "'; literal-head reader '" + argLiteralReads + "'");
+            var startDecoy = PlantAbove(selfSource, "var twinType = typeof(",
+                "var brace" + "Plants = new[] { \"a decoy start\" };");
+            var startWide = startDecoy is null ? null
+                : PlantAbove(startDecoy, "var notInTwin = TwinMisses(", "// " + new string('w', 111));
+            var startRow = startWide is null ? "plant not applied" : WideLines(startWide);
+            C(startDecoy is not null && WideLines(startDecoy) == "" && startRow.EndsWith(":126", StringComparison.Ordinal)
+                && !startRow.Contains(','),
+                "p6-94 width segment start: the segment starts at the last bracePlants row above its end, so a planted"
+                + " earlier decoy bracePlants row does not move it and a 126-column line below the real one is caught",
+                "decoy copy '" + (startDecoy is null ? "plant not applied" : WideLines(startDecoy)) + "'; wide line below '"
+                + startRow + "'");
+            var selfLines = selfSource.Split('\n');
+            var layoutAt = Array.FindLastIndex(selfLines, row => row.TrimStart().StartsWith("\"p6-53 lay" + "out: ",
+                StringComparison.Ordinal));
+            var lateAt = Array.FindIndex(selfLines, row => row.TrimStart().StartsWith("const string other" + "Call = ",
+                StringComparison.Ordinal));
+            var lateDecoy = PlantAbove(selfSource, "const string other" + "Call = ", "// " + new string('w', 111)
+                + "\nC(!selfSource" + ".Contains(\"p6-94 late\", StringComparison.Ordinal),"
+                + "\n\"p6-53 lay" + "out: a late row\");");
+            var lateWant = layoutAt < 0 || lateAt < layoutAt ? "rows not found"
+                : (selfLines[layoutAt].Length > 125 ? I(layoutAt + 1) + ":" + I(selfLines[layoutAt].Length) + "," : "")
+                + I(lateAt + 1) + ":126";
+            var lateRow = lateDecoy is null ? "plant not applied" : WideLines(lateDecoy);
+            C(lateRow == lateWant,
+                "p6-94 width segment last match: (the last-match trade) a p6-53 layout row planted after the real one,"
+                + " under a C(!selfSource.Contains( line, extends the segment to it, so the wide lines from the real end"
+                + " row to the planted one are caught", "planted '" + lateRow + "', want '" + lateWant + "'");
+            var p694Notes = NotesAbove(selfSource,
+                new[] { "var (escapedTask, escapedJoin) = ", "static string WideLines(" });
+            var p694Missing = Unpinned(p694Notes, new[]
+            {
+                (0, "P6-92 red 48276040121 and green 48281618697"), (0, "a \\t escape (a backslash and a t in the source)"),
+                (0, "nested to any depth (a balancing group"), (0, "the task-prefix read is not tied to the C( label"),
+                (0, "an unnamed prefix in a C( label argument is missed"),
+                (1, "P6-94: the start is the last bracePlants row above the end"),
+                (1, "extends the segment to it (the last-match trade, planted and pinned)"),
+            });
+            C(p694Notes.All(note => note.Length > 0) && p694Missing.Length == 0,
+                "p6-94 wording: the P6-94 comments cite the P6-92 runs and state the tab escape, deep prefix, label"
+                + " argument, segment start and last-match readings",
+                "comments found " + string.Join(",", p694Notes.Select(note => I(note.Length))) + " chars; missing '"
+                + p694Missing + "'");
             // P6-63 run-time linear pin: CommentAbove on a large synthetic source (400 blocks, each with a line comment, a
             // two-line block comment, a string literal holding the signature text, an attribute and a method, then the
             // guard comment and the definition) finds the comment, and the characters it strips (tallied by Strip) are at
