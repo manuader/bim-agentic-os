@@ -2591,6 +2591,101 @@ internal static class RevitCommandDeadlineTests
             "P1-82 header planted self-test: the P1-82 entry moved after the P1-80 entry is flagged",
             p182Moved == p178Lf ? "copy not planted" : "no problem flagged");
 
+        // ---- P1-85: order and wording follow-ups ----
+        // The header order and move entry reads (the P1-75..P1-84 parts, P1-79's, P1-80's and P1-83's included) go
+        // through one reader and one LF-returning move helper, P179HeaderOrder and P175MoveEntry, each declared once
+        // at class level (StripCode of this file: no other 'static string' named *HeaderOrder* or *MoveEntry*).
+        // Planted: a copy declaring P180HeaderOrder, or P179MoveEntry, again is flagged with its name.
+        static string P185HelperProblems(string text)
+        {
+            var code = StripCode(text.ReplaceLineEndings("\n"));
+            string Named(string part) => string.Join(", ", System.Text.RegularExpressions.Regex.Matches(code,
+                @"\bstatic\s+string\s+(\w*" + part + @"\w*)\s*\(").Select(match => match.Groups[1].Value));
+            var readers = Named("HeaderOrder");
+            var movers = Named("MoveEntry");
+            return string.Join("; ", new[]
+            {
+                readers == "P179HeaderOrder" ? "" : "header order readers: " + readers,
+                movers == "P175MoveEntry" ? "" : "move entry helpers: " + movers,
+            }.Where(problem => problem.Length > 0));
+        }
+        var p185Helpers = self.Length == 0 ? "not read" : P185HelperProblems(self);
+        check(p185Helpers.Length == 0, "P1-85 stated pins: one header order reader (P179HeaderOrder) and one move"
+            + " entry helper (P175MoveEntry), each declared once", p185Helpers);
+        foreach (var (p185Label, p185Extra, p185Expected) in new[]
+        {
+            ("P180HeaderOrder declared again", "static string P180" + "HeaderOrder(string source) => source;",
+                "header order readers: P179HeaderOrder, P180" + "HeaderOrder"),
+            ("P179MoveEntry declared again", "static string P179" + "MoveEntry(string text) => text;",
+                "move entry helpers: P175MoveEntry, P179" + "MoveEntry"),
+        })
+        {
+            var p185Problems = P185HelperProblems(p178Lf + "\nstatic class P185 { " + p185Extra + " }\n");
+            check(p185Problems == p185Expected, "P1-85 helper planted self-test: " + p185Label + " is flagged",
+                "problems '" + p185Problems + "'");
+        }
+        // The P1-79 header entry and the P1-76 comment over ThreeHopNames mark the one-line declaration reading as
+        // superseded by P1-82 (P185Superseded), and the P1-79 width comment over P179WidthProblems says the alias
+        // helpers run from the P1-70 note, no longer from the P1-73 note. Planted: each restored is flagged alone.
+        const string P185Superseded = "one-line declaration reading is " + "superseded by P1-82";
+        const string P185NewNote = "helpers (since P1-82 from the " + "P1-70 note";
+        const string P185OldNote = "from the " + "P1-73 note";
+        string P185WordingProblems(string text)
+        {
+            var p185Width = CommentOver(text, "static string P179WidthProblems(");
+            return string.Join("; ", new[]
+            {
+                P172HeaderEntry(text, "P1-79").Contains(P185Superseded, StringComparison.Ordinal)
+                    ? "" : "the P1-79 header entry does not mark the one-line reading superseded",
+                CommentOver(text, "static int ThreeHopNames(").Contains(P185Superseded, StringComparison.Ordinal)
+                    ? "" : "the comment over ThreeHopNames does not mark the one-line reading superseded",
+                p185Width.Contains(P185NewNote, StringComparison.Ordinal)
+                    && !p185Width.Contains(P185OldNote, StringComparison.Ordinal)
+                    ? "" : "the P1-79 width comment does not say the alias helpers run from the P1-70 note",
+            }.Where(problem => problem.Length > 0));
+        }
+        var p185Wording = self.Length == 0 ? "not read" : P185WordingProblems(self);
+        check(p185Wording.Length == 0, "P1-85 stated pins: the one-line declaration reading is marked superseded by"
+            + " P1-82 and the P1-79 width comment names the P1-70 note", p185Wording);
+        foreach (var (p185Label, p185From, p185To, p185Expected) in new[]
+        {
+            ("the P1-79 entry's mark dropped", "the " + P185Superseded + ")", "the reading kept)",
+                "the P1-79 header entry does not mark the one-line reading superseded"),
+            ("the ThreeHopNames comment's mark dropped", "The " + P185Superseded + " (below).", "Kept.",
+                "the comment over ThreeHopNames does not mark the one-line reading superseded"),
+            ("the P1-73 note restored", P185NewNote, "helpers (" + P185OldNote,
+                "the P1-79 width comment does not say the alias helpers run from the P1-70 note"),
+        })
+        {
+            var p185Copy = p178Lf.Replace(p185From, p185To, StringComparison.Ordinal);
+            var p185Problems = P185WordingProblems(p185Copy);
+            check(CountOf(p178Lf, p185From) == 1 && p185Problems == p185Expected,
+                "P1-85 wording planted self-test: " + p185Label + " is flagged alone",
+                N(CountOf(p178Lf, p185From)) + " anchors; problems '" + p185Problems + "'");
+        }
+        // The file header lists P1-85 after P1-84 and before oracle 3, citing the P1-82 runs (red 48181885594, green
+        // 48184850008) and stating the P1-82 edit to the P1-81 part's order calls (P185Scope); a copy moving the
+        // P1-85 entry after the P1-80 entry is flagged.
+        const string P185Scope = "P1-82 also edited the " + "P1-81 part's";
+        var p185Entry = P172HeaderEntry(self, "P1-85");
+        var p185Order = new[] { "P1-82", "P1-83", "P1-84", "P1-85", "3. A stalled" };
+        var p185Header = self.Length == 0 ? "not read"
+            : string.Join("; ", new[]
+            {
+                HeaderLineProblems(self, "P1-85"), P179HeaderOrder(self, p185Order),
+                p185Entry.Contains("red 48181885594", StringComparison.Ordinal)
+                    && p185Entry.Contains("green 48184850008", StringComparison.Ordinal)
+                    ? "" : "the P1-85 entry does not cite the P1-82 runs (red 48181885594, green 48184850008)",
+                p185Entry.Contains(P185Scope, StringComparison.Ordinal)
+                    ? "" : "the P1-85 entry does not state the P1-82 edit to the P1-81 part's order calls",
+            }.Where(problem => problem.Length > 0));
+        check(p185Header.Length == 0, "P1-85 stated pins: the file header has the P1-85 line after P1-84, in order,"
+            + " citing the P1-82 runs", p185Header);
+        var p185Moved = P175MoveEntry(self, "P1-85", "P1-80");
+        check(p185Moved != p178Lf && P179HeaderOrder(p185Moved, p185Order).Length > 0,
+            "P1-85 header planted self-test: the P1-85 entry moved after the P1-80 entry is flagged",
+            p185Moved == p178Lf ? "copy not planted" : "no problem flagged");
+
         // ---- P1-45 (b): the runtime annotation's level and place ----
         // The step that runs cli-inputs (scripts/verify.ps1) also runs the gates that print ::notice:: lines (tests/mcp,
         // tests/generative, tests/mirror-journal, tests/packaging, and tests/cli itself: section 16 of SkillListTests.cs
@@ -4573,6 +4668,20 @@ internal static class RevitCommandDeadlineTests
                 StringComparison.Ordinal),
             "P1-80 header planted self-test: the P1-77 entry moved after the P1-78 entry is flagged",
             p180Moved == own ? "copy not planted" : "problems '" + p180MovedProblems + "'");
+        // P1-85: the P1-80 path's move helper returns the LF text when an anchor is missing: a CRLF copy of own with
+        // a missing entry id, and with a missing target id, returns own (planted).
+        var p185Crlf = own.Replace("\n", "\r\n", StringComparison.Ordinal);
+        foreach (var (p185Label, p185Id, p185After) in new[]
+        {
+            ("a missing entry id", "P1-" + "99", "P1-78"),
+            ("a missing target id", "P1-77", "P1-" + "99"),
+        })
+        {
+            var p185Missing = P180MoveEntry(p185Crlf, p185Id, p185After);
+            check(own.Length > 0 && p185Missing == own, "P1-85 move entry planted self-test (P1-80 path): a CRLF copy"
+                + " with " + p185Label + " returns the LF text", p185Missing == p185Crlf ? "the CRLF copy returned"
+                    : "another text returned");
+        }
 
         var formatTests = DeadlineSourceScan.FormatClauseSelfTests();
         check(formatTests.Count == 11, "P1-58 static: DeadlineSourceScan.FormatClauseSelfTests has its 11 entries"
@@ -5312,6 +5421,31 @@ internal static class RevitCommandDeadlineTests
             "P1-82 ThreeHopAliases joined planted self-test: literals joined through a name read 0 names and red",
             p182Joined == lf ? "copy not planted"
                 : N(ThreeHopNames(p182Joined)) + " names read; " + p182JoinedProblems);
+
+        // ---- P1-85: width follow-ups ----
+        // P179WidthProblems reads every '// ---- <id>: ' marker of each id (P1-82 has two parts), the P1-82 and P1-85
+        // header entries and parts too, and the AliasCycle and UnrelatedCycle declarations (wrapped as "..." + "...",
+        // layout only; each read from its const line through the line ending in ';'): a 121-column line planted in
+        // the second P1-82 part, in this part, or in either declaration is flagged with its line.
+        foreach (var (p185Label, p185Anchor, p185Line, p185Part) in new[]
+        {
+            ("a 121-column line in the second P1-82 part", "// ---- P1-82: width and ThreeHopNames",
+                "        //" + new string('x', 111), "the P1-82 part"),
+            ("a 121-column line in the P1-85 width part", "// ---- P1-85: width follow-ups",
+                "        //" + new string('x', 111), "the P1-85 part"),
+            ("a 121-column line in the AliasCycle declaration", "const string AliasCycle = ",
+                "        //" + new string('x', 111), "the AliasCycle declaration"),
+            ("a 121-column line in the UnrelatedCycle declaration", "const string UnrelatedCycle = ",
+                "        //" + new string('x', 111), "the UnrelatedCycle declaration"),
+        })
+        {
+            var p185At = Array.FindIndex(p179Rows,
+                row => row.TrimStart().StartsWith(p185Anchor, StringComparison.Ordinal));
+            var p185Mismatch = P176Expected(P179WidthProblems(P179Insert(lf, p185Anchor, 1, p185Line)),
+                p185Part + " line " + N(p185At + 2) + " (121 columns)");
+            check(p185At >= 0 && p185Mismatch.Length == 0, "P1-85 width planted self-test: " + p185Label
+                + " is flagged", p185At < 0 ? "no anchor" : p185Mismatch);
+        }
 
         const string CasesTail = "Windows cannot delete a directory that is a process's current directory\");\n            return;";
         const string ModesTail = "foreach (var c in cases) skip(\"deleted cwd path: \" + Label(c), \"Unix permission bits (chmod 000) only\");\n            return;";
