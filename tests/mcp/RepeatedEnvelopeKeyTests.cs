@@ -3925,7 +3925,11 @@ internal static class RepeatedEnvelopeKeyTests
                 + " (a planted 131-column line)"
                 + "; P10-122: the P10-120 CI runs cited, the P10-118/P10-120 comments and the P10-46 block at most 120"
                 + " columns (planted), the derived start pinned to failStart, p10120Ok's repeated terms dropped, the"
-                + " verify.ps1 tail wording read from the script | ";
+                + " verify.ps1 tail wording read from the script"
+                + "; P10-124: the P10-122 CI runs cited, the FailingFirst wording pinned (the old one gone), KeyedWide's"
+                + " colon-key and comment-only reading stated (a colon-less key planted), the P10-46 and P10-116"
+                + " comments at most 120 columns (a P10-118-run and a 120-column plant), derivedNow re-read on the"
+                + " moved copy, the P10-46 tail's to-end-of-file scope named | ";
             // P10-118: FailingFirst builds the Check message below: the FAIL self-test lines first ("failing first: ",
             // then those lines), then parityHead (what the statement checks), then the ok lines; with no FAIL line the
             // message is parityHead and the lines in their order, as before. Planted: the self-test lines read ok,
@@ -4003,13 +4007,13 @@ internal static class RepeatedEnvelopeKeyTests
             };
             var headKeys = System.Text.RegularExpressions.Regex.Matches(parityHead, @"; P10-(\d+): ")
                 .Select(headKey => int.Parse(headKey.Groups[1].Value, CultureInfo.InvariantCulture)).ToArray();
-            var keysExpected = Enumerable.Range(27, 35).Select(keyHalf => keyHalf * 2)
+            var keysExpected = Enumerable.Range(27, 36).Select(keyHalf => keyHalf * 2)
                 .Where(keyNumber => keyNumber != 66).ToArray();
             var headWords = parityHead.StartsWith("P10-48/P10-50/P10-52/P10-54/P10-56/P10-58 parity/Cli self-tests: a"
                     + " missing Release Bim.Cli.dll fails the precondition once", StringComparison.Ordinal)
                 && parityHead.Contains("; P10-118: the P10-116 CI runs cited", StringComparison.Ordinal)
                 && parityHead.Contains("; P10-120: the P10-118 CI runs cited", StringComparison.Ordinal)
-                && parityHead.EndsWith(" verify.ps1 tail wording read from the script | ", StringComparison.Ordinal);
+                && parityHead.EndsWith(" the P10-46 tail's to-end-of-file scope named | ", StringComparison.Ordinal);
             var sinceLines = new[]
             {
                 Phrase("// wrapped since: by P10-110 the P10-72 floor " + "and pieces and the P10-78 unterminated, body"),
@@ -4077,10 +4081,13 @@ internal static class RepeatedEnvelopeKeyTests
             var comments118Planted = KeyedWide(AfterFirstLine(ownSource, comments118Anchor, plant121Comment),
                 comments118Keys, 120);
             var derivedFigure = "(derived" + ", " + failStart.ToString(CultureInfo.InvariantCulture) + " now)";
-            var derivedNow = Occurrences(ownSource, derivedFigure) == 1 && Phrase("(derived" + ", ") == 1;
+            bool DerivedNowIn(string nowSource) => Occurrences(nowSource, derivedFigure) == 1
+                && Occurrences(nowSource, "(derived" + ", ") == 1;
+            var derivedNow = DerivedNowIn(ownSource);
             var movedFigure = "(derived" + ", " + (failStart + 1).ToString(CultureInfo.InvariantCulture) + " now)";
-            var derivedMoved = Occurrences(ownSource.Replace(derivedFigure, movedFigure, StringComparison.Ordinal),
-                derivedFigure);
+            var figureMovedSource = ownSource.Replace(derivedFigure, movedFigure, StringComparison.Ordinal);
+            var derivedMoved = DerivedNowIn(figureMovedSource);
+            var figureMoved = Occurrences(figureMovedSource, movedFigure) == 1;
             var from46 = "\n            // P10-46: the RunCases " + "listing";
             string FromKey(string keySource)
             {
@@ -4102,20 +4109,55 @@ internal static class RepeatedEnvelopeKeyTests
             var tailWords = Phrase("the last 15 lines of the failing gate's evidence log " + "joined with ' | '");
             var tailOld = Phrase("the failing gate's last 15 " + "log lines");
             var p10122Ok = runs120 == 1 && comments118Wide == 0 && comments118Planted == 1 && derivedNow
-                && derivedMoved == 0 && found46 && wide46 == 0 && planted46 == 1 && termsDropped && verifyTail
-                && tailWords == 1 && tailOld == 0;
+                && !derivedMoved && figureMoved && found46 && wide46 == 0 && planted46 == 1 && termsDropped
+                && verifyTail && tailWords == 1 && tailOld == 0;
             selfTest.Add((p10122Ok ? "ok" : "FAIL") + " P10-122 the P10-120 runs cited (red and green): "
                 + runs120.ToString(CultureInfo.InvariantCulture) + " (expected 1); P10-118/P10-120 comment lines over"
                 + " 120 columns: " + comments118Wide.ToString(CultureInfo.InvariantCulture) + " (expected 0), planted: "
                 + comments118Planted.ToString(CultureInfo.InvariantCulture) + " (expected 1); the derived start "
-                + derivedFigure + " once: " + derivedNow + " (expected True), a moved figure read: "
-                + derivedMoved.ToString(CultureInfo.InvariantCulture) + " (expected 0); P10-46 block lines over 120"
+                + derivedFigure + " once: " + derivedNow + " (expected True), re-read on a moved-figure copy: "
+                + derivedMoved + " (expected False, moved: " + figureMoved + "); P10-46 block lines over 120"
                 + " columns (found: " + found46 + "): " + wide46.ToString(CultureInfo.InvariantCulture)
                 + " (expected 0), planted: " + planted46.ToString(CultureInfo.InvariantCulture) + " (expected 1);"
                 + " p10120Ok free of the P10-118 terms: " + termsDropped + " (expected True); verify.ps1's 15-line"
                 + " tail, join and 3500 cut: " + verifyTail + " (expected True), worded (new/old): "
                 + tailWords.ToString(CultureInfo.InvariantCulture) + "/"
                 + tailOld.ToString(CultureInfo.InvariantCulture) + " (expected 1/0)");
+            var runs122 = Phrase("red 48318018959 " + "and green 48321418146");
+            var failingWords = Phrase("read all ok, the lines leave the message " + "as before");
+            var failingOld = Phrase("give parityHead and the lines " + "unchanged");
+            var keyedStated = Phrase("opens a run only at a comment line " + "keyed") == 1
+                && Phrase("the pin rests on ColonlessKeys " + "finding none") == 1;
+            var keys124 = new[] { 46, 116, 118, 120, 122, 124 };
+            var keyedWide124 = KeyedWide(ownSource, keys124, 120);
+            var anchor118Run = "// P10-118: ColonlessKeys' " + "reach";
+            var plant120Comment = new string(' ', 12) + "// " + new string('w', 105);
+            var run118Planted = KeyedWide(AfterFirstLine(ownSource, anchor118Run, plant121Comment), keys124, 120);
+            var run118Boundary = KeyedWide(AfterFirstLine(ownSource, anchor118Run, plant120Comment), keys124, 120);
+            var colonlessKey = "// P10-119 the " + "planted key";
+            var colonlessSource = AfterFirstLine(ownSource, anchor118Run,
+                new string(' ', 12) + colonlessKey + "\n" + plant121Comment);
+            var colonlessCounted = KeyedWide(colonlessSource, keys124, 120);
+            var colonlessFound = ColonlessKeys(colonlessSource).SequenceEqual(new[] { colonlessKey });
+            var plant120Code = new string(' ', 16) + "+ " + new string('w', 102);
+            var boundary46 = Over120(FromKey(AfterFirstLine(ownSource, anchor46, plant120Code)));
+            var scopeNamed = Phrase("reads from the RunCases listing comment to the end of this " + "file");
+            var p10124Ok = runs122 == 1 && failingWords == 1 && failingOld == 0 && keyedStated && keyedWide124 == 0
+                && Occurrences(ownSource, anchor118Run) == 1 && run118Planted == 1 && run118Boundary == 0
+                && colonlessCounted == 1 && colonlessFound && boundary46 == 0 && scopeNamed == 1;
+            selfTest.Add((p10124Ok ? "ok" : "FAIL") + " P10-124 the P10-122 runs cited (red and green): "
+                + runs122.ToString(CultureInfo.InvariantCulture) + " (expected 1); the FailingFirst wording (new/old): "
+                + failingWords.ToString(CultureInfo.InvariantCulture) + "/"
+                + failingOld.ToString(CultureInfo.InvariantCulture) + " (expected 1/0); KeyedWide's reading stated: "
+                + keyedStated + " (expected True); comment lines keyed " + Figures(keys124) + " over 120 columns: "
+                + keyedWide124.ToString(CultureInfo.InvariantCulture) + " (expected 0), a 121-column line planted in"
+                + " a P10-118 run: " + run118Planted.ToString(CultureInfo.InvariantCulture) + " (expected 1), a"
+                + " 120-column one: " + run118Boundary.ToString(CultureInfo.InvariantCulture) + " (expected 0), a"
+                + " 121-column one after a colon-less key: " + colonlessCounted.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1, the key found by ColonlessKeys: " + colonlessFound + "); a 120-column line planted"
+                + " in the P10-46 tail: " + boundary46.ToString(CultureInfo.InvariantCulture) + " (expected 0); the"
+                + " tail's to-end-of-file scope named: " + scopeNamed.ToString(CultureInfo.InvariantCulture)
+                + " (expected 1)");
             Check(missingOk && plantedOk && absentTimeoutOk && timeoutRun.Ok && oneLauncher && formsOk && l4Named && boundOk
                     && failedOk && normalOk && malformedOk && noCapturedEnvironment && keepOk
                     && lifetimeOk && cutOk && markerOk && boundPairOk && keptHeadOk && usingPinOk && spansOk && realStartsOk
@@ -4124,7 +4166,8 @@ internal static class RepeatedEnvelopeKeyTests
                     && independentOk && bodyOk && loopsOk && unterminatedOk && p1080Ok && p1082Ok && p1084Ok && p1086Ok && p1088Ok
                     && p1090Ok && p1092Ok
                     && p1094Ok && p1096Ok && p1098Ok && p10100Ok && p10102Ok && p10104Ok && p10106Ok
-                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok && p10116Ok && p10118Ok && p10120Ok && p10122Ok,
+                    && p10108Ok && p10110Ok && p10112Ok && p10114Ok && p10116Ok && p10118Ok && p10120Ok && p10122Ok
+                    && p10124Ok,
                 FailingFirst(parityHead, selfTest));
             // P10-48: the repository root comes from Program.cs FindRoot (root), not a second walk in this file.
             Check(!ownSource.Contains("AppContext." + "BaseDirectory", StringComparison.Ordinal),
