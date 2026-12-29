@@ -185,6 +185,15 @@ using Bim.Core;
 //      exception list (P186WideEntries; a 121-column line planted in the P1-64 entry fails it, 120 columns not);
 //      the comment over P183LabelHash states its manual re-hash step and its 6ee21d54^ source (pinned, planted);
 //      the header lists P1-86 after P1-85 (pinned, moved after P1-83 planted).
+//   P1-87: the P1-84 runs are red 48318096280 and green 48327127863; the prose stating no alignment ',' in this
+//      file's check( calls (the AlignmentComma comment's P184Counted, the P1-72 note and cost comment, the P1-75 and
+//      P1-78 comments, the P1-78 pin label) is checked against selfAlignments == 0 (P187NoneToday; the P1-78 {x,3}
+//      plant fails naming each, a dropped phrase is named); the P1-84 entry is held to 120 columns (a 121-column
+//      line planted); P172HeaderEntry, P184EntryProblems and the P1-83 entry read one class-level reader,
+//      HeaderEntryText, on the P1-86 HeaderEntryRows (old loops planted; the P1-86 part's own join over
+//      HeaderEntryRows is left, overlap stated); the P1-84 trimming phrase sits on one line (P187TrimLines, a split
+//      planted); the P1-84 comment over P178Alignments is reflowed (pinned, planted); the header lists P1-87 after
+//      P1-86 (pinned, moved after P1-84 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2079,15 +2088,8 @@ internal static class RevitCommandDeadlineTests
         // ---- P1-72: details pin follow-ups ----
         // The header's P1-66 entry (its '//   P1-66: ' line and the '//      ' lines under it) marks its nested-quote
         // limit as lifted by P1-69; a planted copy restoring the old limit sentence without the note reds.
-        string P172HeaderEntry(string text, string id)
-        {
-            var lines = text.ReplaceLineEndings("\n").Split('\n');
-            var at = Array.FindIndex(lines, line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-            if (at < 0) return "";
-            var end = at + 1;
-            while (end < lines.Length && lines[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
-            return string.Join(" ", lines[at..end].Select(line => line.TrimStart('/').Trim()));
-        }
+        // P1-87: read through the class-level HeaderEntryText, the one header-entry text reader (its loop folded in).
+        string P172HeaderEntry(string text, string id) => HeaderEntryText(text, id);
         string P166LimitProblem(string text) => P172HeaderEntry(text, "P1-66").Contains("lifted by " + "P1-69", StringComparison.Ordinal)
             ? "" : "the header's P1-66 entry does not mark its nested-quote limit as lifted by P1-69";
         const string P166LiftedLine = "//      nested literal holding a quote of its own was still reported (a stated limit then; " + "lifted by P1-69, it splits).";
@@ -2294,9 +2296,9 @@ internal static class RevitCommandDeadlineTests
         // now counted); a copy with one alignment ',' planted in a check( call's detail costs one pass more, counted.
         // P1-81: its own mask passes (one CodeMask per argument, one probe per ',' it reads at depth 0) stay outside the
         // measured window: selfAlignments is read after P172Passes returns, so the cost pin counts CheckCalls only.
-        // P1-84: it masks each trimmed argument text again (one CodeMask per argument) and
-        // does not reuse CheckCalls' Mask spans: CheckCalls trims its Text and Mask spans apart (a literal's blanked
-        // text trims away), so the two need not align (measured in the P1-84 part).
+        // P1-84: it masks each trimmed argument again (one CodeMask each) and does not reuse CheckCalls' Mask spans:
+        // CheckCalls trims its Text and Mask spans apart (a literal's blanked text trims away), so the two need not
+        // align (measured in the P1-84 part).
         static int P178Alignments(List<(string[] Text, string[] Mask, int Line)> calls) => calls.Sum(p178Call =>
             p178Call.Text.Sum(p178Arg =>
             {
@@ -2512,9 +2514,9 @@ internal static class RevitCommandDeadlineTests
         const string P184Historical = "historical: named as " + "counted since P1-81";
         string P184EntryProblems(string text) => string.Join("; ", new[]
         {
-            P172HeaderEntry(text, "P1-75").Contains(P184Historical, StringComparison.Ordinal)
+            HeaderEntryText(text, "P1-75").Contains(P184Historical, StringComparison.Ordinal)
                 ? "" : "the P1-75 header entry does not mark its no-alignment wording historical",
-            System.Text.RegularExpressions.Regex.IsMatch(P172HeaderEntry(text, "P1-72"), @"\bno[- ]alignment\b")
+            System.Text.RegularExpressions.Regex.IsMatch(HeaderEntryText(text, "P1-72"), @"\bno[- ]alignment\b")
                 ? "the P1-72 header entry holds a no-alignment claim" : "",
         }.Where(problem => problem.Length > 0));
         var p184Entries = self.Length == 0 ? "not read" : P184EntryProblems(self);
@@ -2552,6 +2554,168 @@ internal static class RevitCommandDeadlineTests
         check(p184Moved != p178Lf && P179HeaderOrder(p184Moved, p184Order).Length > 0,
             "P1-84 header planted self-test: the P1-84 entry moved after the P1-80 entry is flagged",
             p184Moved == p178Lf ? "copy not planted" : "no problem flagged");
+
+        // ---- P1-87: alignment follow-ups 2 ----
+        // The prose stating that this file's check( calls hold no alignment ',' (the AlignmentComma comment's
+        // P184Counted, the P1-72 'pinned there' note and cost comment, the P1-75 and P1-78 comments, the P1-78 pin
+        // label) is checked against the count (P187NoneToday): each phrase is read (a dropped one is named) and holds
+        // only while the count is 0; the P1-78 {x,3} plant (one alignment) fails naming each of them.
+        static string P187NoneToday(string source, int alignments)
+        {
+            var p187Lf = source.ReplaceLineEndings("\n");
+            var p187Phrases = new[]
+            {
+                ("the AlignmentComma comment (P184Counted)", P184Counted),
+                ("the P1-72 'pinned there' note", "(P178Alignments, below; none" + " today, pinned there)"),
+                ("the P1-72 cost comment", "No check( call of this file " + "holds an alignment ','"),
+                ("the P1-75 comment", "(each adds one pass; none" + " today)"),
+                ("the P1-78 comment", "reads as an alignment), none" + " today (the stated"),
+                ("the P1-78 pin label", "counts this file's alignment ',' (none" + " today)\","),
+            };
+            return string.Join("; ", p187Phrases.Select(phrase =>
+                    !p187Lf.Contains(phrase.Item2, StringComparison.Ordinal) ? phrase.Item1 + " not found"
+                    : alignments == 0 ? "" : phrase.Item1 + " states none, " + N(alignments) + " counted")
+                .Where(problem => problem.Length > 0));
+        }
+        var p187None = self.Length == 0 ? "not read" : P187NoneToday(self, selfAlignments);
+        check(p187None.Length == 0 && selfAlignments == 0, "P1-87 stated pins: the 'none today' prose of the"
+            + " P1-72..P1-84 parts holds while selfAlignments is 0", N(selfAlignments) + " alignments | " + p187None);
+        var p187NonePlanted = P187NoneToday(p178Planted, p178PlantedAlignments);
+        check(p178PlantedAlignments == 1 && p187NonePlanted == "the AlignmentComma comment (P184Counted) states"
+                + " none, 1 counted; the P1-72 'pinned there' note states none, 1 counted; the P1-72 cost comment"
+                + " states none, 1 counted; the P1-75 comment states none, 1 counted; the P1-78 comment states none,"
+                + " 1 counted; the P1-78 pin label states none, 1 counted",
+            "P1-87 none today planted self-test: one alignment planted (the P1-78 plant) fails naming each phrase",
+            N(p178PlantedAlignments) + " alignments | " + p187NonePlanted);
+        var p187Dropped = self.Replace("(each adds one pass; none" + " today)", "(each adds one pass)",
+            StringComparison.Ordinal);
+        check(p187Dropped != self && P187NoneToday(p187Dropped, 0) == "the P1-75 comment not found",
+            "P1-87 none today planted self-test: a dropped phrase is named", p187Dropped == self ? "copy not planted"
+                : P187NoneToday(p187Dropped, 0));
+
+        // The P1-84 header entry is at most 120 columns (HeaderEntryWidth); a 121-column line planted in it is flagged,
+        // a 120-column one is not (control).
+        var p187Width = self.Length == 0 ? "not read" : HeaderEntryWidth(self, "P1-84");
+        check(p187Width.Length == 0, "P1-87 width: the P1-84 header entry is at most 120 columns", p187Width);
+        var p187Rows = p178Lf.Split('\n');
+        var p187At = Array.FindIndex(p187Rows, row => row.StartsWith("//   P1-84: ", StringComparison.Ordinal));
+        foreach (var (p187WideLabel, p187WideLine, p187WideFlagged) in new[]
+        {
+            ("a 121-column line in the P1-84 entry is flagged", "//      " + new string('x', 113), true),
+            ("a 120-column line there is not flagged (control)", "//      " + new string('x', 112), false),
+        })
+        {
+            var p187WideRows = p187Rows.ToList();
+            if (p187At >= 0) p187WideRows.Insert(p187At + 1, p187WideLine);
+            var p187WideProblems = HeaderEntryWidth(string.Join("\n", p187WideRows), "P1-84");
+            check(p187At >= 0 && p187WideProblems == (p187WideFlagged
+                    ? "the P1-84 header entry line " + N(p187At + 2) + " (121 columns)" : ""),
+                "P1-87 width planted self-test: " + p187WideLabel, "problems '" + p187WideProblems + "'");
+        }
+
+        // P184EntryProblems, P172HeaderEntry and the P1-83 entry read the one class-level header-entry text reader,
+        // HeaderEntryText (on HeaderEntryRows, the P1-86 rows reader): P172HeaderEntry is one call to it,
+        // P184EntryProblems calls it twice, the P1-83 entry once (its own SkipWhile reader folded in). Planted: the old
+        // P172HeaderEntry loop, and a P1-83 reader of its own, are each flagged. The P1-86 part joins its entry rows
+        // itself over HeaderEntryRows (outside the P1-72..P1-84 parts; the overlap is stated, not folded).
+        static string P187ReaderProblems(string source)
+        {
+            var p187Code = StripCode(source.ReplaceLineEndings("\n"));
+            var p187Entries = MemberText(p187Code, "string P184EntryProblems(");
+            return string.Join("; ", new[]
+            {
+                System.Text.RegularExpressions.Regex.IsMatch(p187Code,
+                    @"\bstring P172HeaderEntry\(string text, string id\)\s*=>\s*HeaderEntryText\(text, id\);")
+                    ? "" : "P172HeaderEntry is not one HeaderEntryText call",
+                System.Text.RegularExpressions.Regex.Matches(p187Entries, @"\bHeaderEntryText\s*\(").Count == 2
+                    && !p187Entries.Contains("P172HeaderEntry(", StringComparison.Ordinal)
+                    ? "" : "P184EntryProblems does not read HeaderEntryText twice",
+                System.Text.RegularExpressions.Regex.IsMatch(p187Code, @"\bvar p183Entry\s*=\s*HeaderEntryText\(own,")
+                    && !p187Code.Contains("p183EntryRows", StringComparison.Ordinal)
+                    ? "" : "the P1-83 entry is not read by HeaderEntryText",
+                MemberText(p187Code, "static string HeaderEntryText(").Contains("HeaderEntryRows(",
+                    StringComparison.Ordinal) ? "" : "HeaderEntryText does not read HeaderEntryRows",
+            }.Where(problem => problem.Length > 0));
+        }
+        var p187Readers = self.Length == 0 ? "not read" : P187ReaderProblems(self);
+        check(p187Readers.Length == 0, "P1-87 stated pins: P184EntryProblems, P172HeaderEntry and the P1-83 entry read"
+            + " the one header-entry text reader, HeaderEntryText", p187Readers);
+        foreach (var (p187ReaderLabel, p187From, p187To, p187Expected) in new[]
+        {
+            ("the old P172HeaderEntry loop restored",
+                "string P172HeaderEntry(string text, string id) => " + "HeaderEntryText(text, id);",
+                "string P172HeaderEntry(string text, string id)\n        {\n"
+                    + "            var lines = text.Split('\\n');\n"
+                    + "            return string.Join(\" \", lines);\n        }",
+                "P172HeaderEntry is not one HeaderEntryText call"),
+            ("a P1-83 entry reader of its own", "var p183Entry = " + "HeaderEntryText(own, \"P1-83\");",
+                "var p183EntryRows = own.Split('\\n');\n        var p183Entry = string.Join(\" \", p183EntryRows);",
+                "the P1-83 entry is not read by HeaderEntryText"),
+        })
+        {
+            var p187ReaderCopy = p178Lf.Replace(p187From, p187To, StringComparison.Ordinal);
+            check(p187ReaderCopy != p178Lf && P187ReaderProblems(p187ReaderCopy) == p187Expected,
+                "P1-87 reader planted self-test: " + p187ReaderLabel + " is flagged",
+                p187ReaderCopy == p178Lf ? "copy not planted"
+                    : "problems '" + P187ReaderProblems(p187ReaderCopy) + "'");
+        }
+
+        // The P1-84 trimming plant (p184NoTrim) replaces P184Trimming in the text, so its phrase sits on one line
+        // (P187TrimLines: the LF lines holding it, 1): CommentOver joins the comment's lines, so a phrase split over
+        // two lines still passes the P1-84 pin while its plant replaces nothing. Planted: the split is flagged.
+        static int P187TrimLines(string source) => source.ReplaceLineEndings("\n").Split('\n')
+            .Count(line => line.Contains(P184Trimming, StringComparison.Ordinal));
+        check(P187TrimLines(self) == 1, "P1-87 stated pins: the P1-84 trimming phrase sits on one line",
+            N(P187TrimLines(self)) + " lines");
+        var p187Split = p178Lf.Replace(P184Trimming, "does not reuse\n        // CheckCalls' Mask spans",
+            StringComparison.Ordinal);
+        check(p187Split != p178Lf && P187TrimLines(p187Split) == 0
+                && CommentOver(p187Split, "static int P178Alignments(").Contains(P184Trimming, StringComparison.Ordinal)
+                && p187Split.Replace(P184Trimming, "reads its own " + "masks", StringComparison.Ordinal) == p187Split,
+            "P1-87 trimming planted self-test: the phrase split over two lines is flagged (the P1-84 pin still reads"
+                + " it, its plant replaces nothing)", p187Split == p178Lf ? "copy not planted"
+                : N(P187TrimLines(p187Split)) + " lines");
+
+        // The first line of the P1-84 comment over P178Alignments is reflowed (P187ShortLine: a line is short when
+        // the next line's first word would fit within 120 columns); the old short line restored is flagged.
+        static string P187ShortLine(string source)
+        {
+            var p187Lines = source.ReplaceLineEndings("\n").Split('\n');
+            var p187First = Array.FindIndex(p187Lines, line => line.TrimStart()
+                .StartsWith("// P1-84: it masks each trimmed " + "argument", StringComparison.Ordinal));
+            if (p187First < 0 || p187First + 1 >= p187Lines.Length) return "the P1-84 comment not found";
+            var p187Next = p187Lines[p187First + 1].TrimStart().TrimStart('/').TrimStart().Split(' ')[0];
+            return p187Lines[p187First].Length + 1 + p187Next.Length > 120 ? ""
+                : "line " + N(p187First + 1) + " is short (" + N(p187Lines[p187First].Length) + " columns, next word '"
+                    + p187Next + "')";
+        }
+        var p187Short = P187ShortLine(self);
+        check(p187Short.Length == 0, "P1-87 layout: the first line of the P1-84 comment over P178Alignments is"
+            + " reflowed", p187Short);
+        var p187Unflowed = p178Lf.Replace(" and " + P184Trimming, " and\n        // " + P184Trimming,
+            StringComparison.Ordinal);
+        check(p187Unflowed != p178Lf && P187ShortLine(p187Unflowed).Length > 0,
+            "P1-87 layout planted self-test: the short first line restored is flagged",
+            p187Unflowed == p178Lf ? "copy not planted" : "no problem flagged");
+
+        // The file header lists P1-87 after P1-86 and before oracle 3, citing the P1-84 runs (red 48318096280, green
+        // 48327127863), its entry at most 120 columns; a copy moving the P1-87 entry after the P1-84 entry is flagged.
+        var p187Entry = HeaderEntryText(self, "P1-87");
+        var p187Order = new[] { "P1-84", "P1-85", "P1-86", "P1-87", "3. A stalled" };
+        var p187Header = self.Length == 0 ? "not read"
+            : string.Join("; ", new[]
+            {
+                HeaderLineProblems(self, "P1-87"), P179HeaderOrder(self, p187Order), HeaderEntryWidth(self, "P1-87"),
+                p187Entry.Contains("red 48318096280", StringComparison.Ordinal)
+                    && p187Entry.Contains("green 48327127863", StringComparison.Ordinal)
+                    ? "" : "the P1-87 entry does not cite the P1-84 runs (red 48318096280, green 48327127863)",
+            }.Where(problem => problem.Length > 0));
+        check(p187Header.Length == 0, "P1-87 stated pins: the file header has the P1-87 line after P1-86, in order,"
+            + " citing the P1-84 runs, at most 120 columns", p187Header);
+        var p187Moved = P175MoveEntry(self, "P1-87", "P1-84");
+        check(p187Moved != p178Lf && P179HeaderOrder(p187Moved, p187Order).Length > 0,
+            "P1-87 header planted self-test: the P1-87 entry moved after the P1-84 entry is flagged",
+            p187Moved == p178Lf ? "copy not planted" : "no problem flagged");
 
         // ---- P1-82: header order and move entry follow-ups ----
         // P175MoveEntry returns the LF text when an anchor is missing, so its 'copy not planted' check (a copy equal to
@@ -3675,6 +3839,15 @@ internal static class RevitCommandDeadlineTests
         var end = first + 1;
         while (first >= 0 && end < rows.Length && rows[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
         return (first, end);
+    }
+    // P1-87: the one header-entry text reader (P172HeaderEntry, P184EntryProblems and the P1-83 entry read it): the
+    // rows of the '//   <id>: ' entry (HeaderEntryRows, on text's LF lines), each with its '//' and outer spaces
+    // dropped, joined with single spaces; "" when there is no such line.
+    static string HeaderEntryText(string text, string id)
+    {
+        var rows = text.ReplaceLineEndings("\n").Split('\n');
+        var (first, end) = HeaderEntryRows(rows, id);
+        return first < 0 ? "" : string.Join(" ", rows[first..end].Select(row => row.TrimStart('/').Trim()));
     }
     // P1-86: the one header-entry width reader (P183HeaderWidth and the header-entry part of P179WidthProblems read
     // it): each line of each id's entry (HeaderEntryRows, on text's LF lines) over 120 columns, as 'the <id> header
@@ -4851,10 +5024,8 @@ internal static class RevitCommandDeadlineTests
                 "P1-83 width planted self-test: " + p183WideLabel, "problems '" + p183WideProblems + "'");
         }
         var p183Order = new[] { "P1-80", "P1-81", "P1-82", "P1-83", "3. A stalled" };
-        var p183EntryRows = p183OwnRows.SkipWhile(row => !row.StartsWith("//   P1-83: ", StringComparison.Ordinal))
-            .Take(1).Concat(p183OwnRows.SkipWhile(row => !row.StartsWith("//   P1-83: ", StringComparison.Ordinal))
-                .Skip(1).TakeWhile(row => row.StartsWith("//      ", StringComparison.Ordinal)));
-        var p183Entry = string.Join(" ", p183EntryRows.Select(row => row.TrimStart('/').Trim()));
+        // P1-87: read by the class-level HeaderEntryText, the one header-entry text reader (its own reader folded in).
+        var p183Entry = HeaderEntryText(own, "P1-83");
         var p183Header = own.Length == 0 ? "own file not read"
             : string.Join("; ", new[]
             {
