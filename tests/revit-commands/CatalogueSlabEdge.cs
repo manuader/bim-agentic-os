@@ -1142,7 +1142,9 @@ static class CatalogueSlabEdgeChecks
         }
         // P9-77: modifier leads before a nullable generic: ref readonly and the contextual modifiers (scoped, required,
         // file), alone or after another modifier, are names to TypeStandsAfter (ref is stepped over), so the type
-        // after them still closes at its > or ]. Regression guards: main accepted them too.
+        // after them still closes at its > or ]. Regression guards: main accepted them too. P9-79: the file and
+        // required leads inside a method body (the Caller lead), like scoped, new and public there, are not valid C#
+        // local functions: they guard the detector's heuristic, which reads a modifier word as a name, not C# itself.
         foreach (var modifier in ModifierLeads.Where(modifier => modifier.Length > 0))
         foreach (var type in new[] { "List<int>?", "Foo<int>[]?" })
         foreach (var lead in memberLeads.Append("    static void Caller(int k)\n    {\n        var y = Twice(int x);\n"
@@ -1472,13 +1474,29 @@ static class CatalogueSlabEdgeChecks
         // P9-77: the IsDeclaration comment is hand-wrapped: every line but a paragraph's last (the rules, then Known
         // limits) is 100 to 120 columns, so no line is left ragged by an edit.
         var declarationLines = CommentLines(self, "static bool IsDeclaration(");
-        var ragged = declarationLines.Where((line, i) => i + 1 < declarationLines.Length
-            && !declarationLines[i + 1].TrimStart().StartsWith("// Known limits:", StringComparison.Ordinal)
-            && (line.Length < 100 || line.Length > 120)).ToArray();
+        var ragged = RaggedLines(declarationLines);
         Check(declarationLines.Length > 40 && ragged.Length == 0,
             "the IsDeclaration comment's " + declarationLines.Length + " lines are hand-wrapped: every line but a"
                 + " paragraph's last is 100 to 120 columns, " + ragged.Length + " ragged (P9-77)",
             string.Join(" || ", ragged.Select(line => line.Length + ": " + line.Trim())));
+        // P9-79: a paragraph's last line is also the one before a blank // line or a line that starts a P9- paragraph,
+        // so either break may run short; a short line mid-paragraph is still ragged. Plants on the comment's own lines.
+        var shortEnd = "    // a paragraph's short last line.";
+        var wide = "    // P9-99: " + new string('x', 100);
+        var breaks = new[]
+        {
+            ("blank // line", declarationLines[..3].Append(shortEnd).Append("    //").Concat(declarationLines[3..8])),
+            ("P9- paragraph start", declarationLines[..3].Append(shortEnd).Append(wide).Concat(declarationLines[3..8])),
+        };
+        foreach (var (name, planted) in breaks)
+        {
+            var plantRagged = RaggedLines(planted.ToArray());
+            Check(plantRagged.Length == 0, "planted: a short line before a " + name + " ends a paragraph, not ragged"
+                + " (P9-79)", string.Join(" || ", plantRagged.Select(line => line.Length + ": " + line.Trim())));
+        }
+        var midRagged = RaggedLines(declarationLines[..3].Append(shortEnd).Concat(declarationLines[3..8]).ToArray());
+        Check(midRagged.SequenceEqual(new[] { shortEnd }), "planted: a short line mid-paragraph is ragged (P9-79)",
+            string.Join(" || ", midRagged.Select(line => line.Length + ": " + line.Trim())));
         // P9-77: NullableName and the list plant say the type before a > or a rank goes through the type rule
         // (TypeBefore, TypeEnds: int?[] asks its ? too), not NameStandsAsType alone; the rules and NullableName take
         // no ? after a ? or a * (a ?? b, x is int? ?), and the plants say so.
@@ -1504,6 +1522,31 @@ static class CatalogueSlabEdgeChecks
             && markFuzzDoc.Contains("on main's rules", StringComparison.Ordinal)
             && markFuzzDoc.Contains("0 refused or misread", StringComparison.Ordinal),
             "the P9-77 fuzz comment records the main-side counts from a probe run's CI lines (P9-77)", markFuzzDoc);
+        // P9-79: the fuzz comments name the probe runs' commits exactly: each ran a red commit plus annotation-only
+        // Program.cs probe commits, its core job's lines read, and 52266086080 ended cancelled (macOS).
+        Check(listFuzzDoc.Contains("probe run 52266086080", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("ran 9555ece4 plus annotation-only Program.cs probe commits",
+                StringComparison.Ordinal)
+            && listFuzzDoc.Contains("2852e011", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("core job's lines read", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("ended cancelled", StringComparison.Ordinal)
+            && listFuzzDoc.Contains("macOS", StringComparison.Ordinal),
+            "the P9-75 fuzz comment says probe run 52266086080 ran 9555ece4 plus annotation-only Program.cs probe"
+                + " commits (2852e011), its core job's lines read, and that the run ended cancelled on macOS (P9-79)",
+            listFuzzDoc);
+        Check(markFuzzDoc.Contains("probe run 52266090479", StringComparison.Ordinal)
+            && markFuzzDoc.Contains("ran 2ab8b336 plus annotation-only Program.cs probe commits",
+                StringComparison.Ordinal)
+            && markFuzzDoc.Contains("0f71f2e7", StringComparison.Ordinal)
+            && markFuzzDoc.Contains("core job's lines read", StringComparison.Ordinal),
+            "the P9-77 fuzz comment says probe run 52266090479 ran 2ab8b336 plus annotation-only Program.cs probe"
+                + " commits (0f71f2e7), its core job's lines read (P9-79)", markFuzzDoc);
+        // P9-79: the modifier plant says why its method-body leads hold leads C# refuses there.
+        Check(modifierPlantDoc.Contains("the file and required leads inside a method body", StringComparison.Ordinal)
+            && modifierPlantDoc.Contains("guard the detector's heuristic", StringComparison.Ordinal)
+            && modifierPlantDoc.Contains("not valid C# local functions", StringComparison.Ordinal),
+            "the modifier plant says the file and required leads inside a method body guard the detector's heuristic"
+                + " and are not valid C# local functions (P9-79)", modifierPlantDoc);
         var standsAfterDoc = CommentAbove(self, "//", "static bool TypeStandsAfter(");
         Check(standsAfterDoc.Contains("P9-69: a name after is, and, or, not or case", StringComparison.Ordinal)
             && standsAfterDoc.Contains("is a pattern's type (PatternType)", StringComparison.Ordinal),
@@ -2088,9 +2131,11 @@ static class CatalogueSlabEdgeChecks
         // type rule); calls after a ? that follows a pattern's ] or > (x is [1, 2] ?, x is Foo<int> ?) must be rejected
         // by NoType; no earlier call may be taken. The declarations are accepted by main too: red run 52191682138
         // (9555ece4, main's rules) showed on core and core-windows only its first 10 FAIL lines (ListCalls plants,
-        // rejected by nothing: GitHub's cap of 10 error annotations a step), so P9-77 probe run 52266086080 (core) ran
-        // 9555ece4 with these runs' lines annotated and read: PASS 3000 declarations, 0 refused or misread; FAIL 2000
-        // calls, 2000 not rejected by NoType; PASS 2000 earlier calls, 0 taken as declarations.
+        // rejected by nothing: GitHub's cap of 10 error annotations a step), so P9-77 probe run 52266086080 ran
+        // 9555ece4 plus annotation-only Program.cs probe commits (cf6ceca3, then 2852e011, the run's head) with these
+        // runs' lines annotated, its core job's lines read (the run ended cancelled: its macOS ifc-portable job was
+        // cancelled): PASS 3000 declarations, 0 refused or misread; FAIL 2000 calls, 2000 not rejected by NoType; PASS
+        // 2000 earlier calls, 0 taken as declarations.
         var listDeclarations = Declarations(3000, ListLeads, listed, null, ClosedNullableTypes);
         Check(listDeclarations.Missed.Count == 0, Named("P9-75", listDeclarations, "local declarations of nullable"
             + " return types closing at a > or a ] (List<int>?, int[]?) after list and generic type patterns")
@@ -2105,9 +2150,10 @@ static class CatalogueSlabEdgeChecks
         // P9-77: the stream continues. Modifier leads (ref readonly, scoped ref, required, file, from ModifierLeads in
         // place of FuzzModifiers) stand before the nullable return types of the P9-75 run; calls after a ? that follows
         // a ? (a ?? b, x is int? ?) must be rejected by NoType; no earlier call, the list calls among them, may be
-        // taken. The red commit 2ab8b336, on main's rules, read in P9-77 probe run 52266090479 (core, the fuzz lines
-        // annotated): PASS 3000 declarations, 0 refused or misread; FAIL 2000 calls, 2000 not rejected by NoType; PASS
-        // 2000 earlier calls, 0 taken as declarations; no other fuzz run failed there.
+        // taken. The red commit 2ab8b336, on main's rules: P9-77 probe run 52266090479 ran 2ab8b336 plus
+        // annotation-only Program.cs probe commits (4ab54473, then 0f71f2e7, the run's head) with the fuzz lines
+        // annotated, its core job's lines read: PASS 3000 declarations, 0 refused or misread; FAIL 2000 calls, 2000 not
+        // rejected by NoType; PASS 2000 earlier calls, 0 taken as declarations; no other fuzz run failed there.
         var modifierDeclarations = Declarations(3000, ListLeads, listed, null, ClosedNullableTypes, ModifierLeads);
         Check(modifierDeclarations.Missed.Count == 0, Named("P9-77", modifierDeclarations, "local declarations of"
             + " nullable return types after ref readonly and contextual modifier leads (ref readonly List<int>?,"
@@ -2764,6 +2810,17 @@ static class CatalogueSlabEdgeChecks
             comment.Insert(0, lines[i].TrimStart()[marker.Length..].Trim());
         return string.Join(" ", comment);
     }
+
+    // P9-79: a hand-wrapped comment's ragged lines: any but the last outside 100 to 120 columns, save a blank // line
+    // and a paragraph's last line, which may run short: the one before a blank // line or before a line that starts a
+    // P9- paragraph or Known limits:. A line over 120 columns is ragged wherever it stands.
+    static string[] RaggedLines(string[] lines) => lines.Where((line, i) => i + 1 < lines.Length
+        && line.Trim() != "//" && (line.Length > 120 || (line.Length < 100 && !ParagraphStarts(lines[i + 1]))))
+        .ToArray();
+
+    static bool ParagraphStarts(string line) => line.Trim() == "//"
+        || line.TrimStart().StartsWith("// Known limits:", StringComparison.Ordinal)
+        || line.TrimStart().StartsWith("// P9-", StringComparison.Ordinal);
 
     // P9-77: the raw comment lines directly above the first line that starts (indent aside) with start, indent and
     // marker kept, so a check can measure each line's width. Line-ending agnostic (a Windows checkout's \r is dropped).
