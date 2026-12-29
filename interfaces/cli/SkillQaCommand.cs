@@ -21,13 +21,15 @@ namespace Bim.Cli;
 // "severity","property","reason","detail"} (reason the ElementReasons code, room_not_evaluable for a room check), never a
 // pass. checked counts the evaluated (passing or failing) checks; errors and warnings count findings by severity.
 // Success prints one line {"status":"succeeded","skills_path","packs":[{"id","version"}],"checked","findings",
-// "not_evaluable","errors","warnings","passed"}; passed is errors == 0; exit 0 when passed, exit 1 otherwise (as the
-// validate verb exits 1 on issues). Numbers are JSON numbers (culture-invariant), the bytes are identical across runs.
+// "not_evaluable","errors","warnings","passed"}; passed is no error-severity finding and no error-severity not_evaluable
+// entry (a not-evaluable warning or info rule alone keeps passed true; rooms no rule targets do not count); exit 0 when
+// passed, exit 1 otherwise (as the validate verb exits 1 on issues). Numbers are JSON numbers (culture-invariant), the bytes are identical across runs.
 // Refusals print one line, exit 1:
 //   {"status":"failed","code":"skill_qa_usage","detail":<usage>}  no or two project paths, a blank, NUL-holding or
 //       "--"-prefixed value, an unknown option, --skills twice, the same --pack twice, a missing value;
 //   {"status":"failed","code":"input_*"}  the project read through BoundedInput, its code unchanged;
-//   {"status":"failed","code":"skill_qa_project_invalid"}  not a Project, null members or duplicate element ids;
+//   {"status":"failed","code":"skill_qa_project_invalid"}  not a Project, null elements, kinds, geometry or dependencies,
+//       or duplicate element ids;
 //   {"status":"failed","code":"skill_qa_repository_not_found"}  no --skills and neither a package nor a repository root;
 //   {"status":"failed","code","field","detail","file"}  the loader's SkillException unchanged (root_missing, ...);
 //   {"status":"failed","code":"skill_qa_pack_unknown","pack"}  a --pack id the directory does not hold;
@@ -130,11 +132,12 @@ internal static class SkillQaCommand
 
         var findings = new JsonArray();
         var open = new JsonArray();
-        int errors = 0, warnings = 0, evaluated = 0;
+        int errors = 0, warnings = 0, evaluated = 0, openErrors = 0;
         foreach (var check in checks)
         {
             if (check.Outcome == Outcome.Open)
             {
+                if (check.Severity == SkillSeverity.Error) openErrors++;
                 open.Add(new JsonObject
                 {
                     ["element"] = check.Element, ["kind"] = check.Kind, ["rule"] = check.Rule, ["severity"] = SkillParser.SeverityName(check.Severity),
@@ -155,7 +158,8 @@ internal static class SkillQaCommand
         var packs = new JsonArray();
         foreach (var pack in resolution.Skills.OrderBy(pack => pack.Id, StringComparer.Ordinal))
             packs.Add(new JsonObject { ["id"] = pack.Id, ["version"] = pack.Version.ToString() });
-        var passed = errors == 0;
+        // An error-severity check that cannot be evaluated is never a pass: it fails the run like an error finding.
+        var passed = errors == 0 && openErrors == 0;
         var envelope = new JsonObject
         {
             ["status"] = "succeeded", ["skills_path"] = skills, ["packs"] = packs, ["checked"] = evaluated, ["findings"] = findings,
@@ -169,13 +173,13 @@ internal static class SkillQaCommand
     sealed record Check(string Element, string Kind, string Rule, SkillSeverity Severity, Outcome Outcome, string Property, double? Value, double? Bound,
         string Reason, string Message, string Detail);
 
-    // A Project with non-null elements, geometry and dependencies and unique element ids, else null.
+    // A Project with non-null elements, kinds, geometry and dependencies and unique element ids, else null.
     static Project? ReadProject(string text)
     {
         Project? project;
         try { project = JsonSerializer.Deserialize<Project>(text); }
         catch (JsonException) { return null; }
-        if (project?.Elements is null || project.Elements.Any(e => e is null || e.GeometryMetres is null || e.Dependencies is null)) return null;
+        if (project?.Elements is null || project.Elements.Any(e => e is null || e.Kind is null || e.GeometryMetres is null || e.Dependencies is null)) return null;
         var ids = new HashSet<Guid>();
         return project.Elements.All(element => ids.Add(element.Id)) ? project : null;
     }
