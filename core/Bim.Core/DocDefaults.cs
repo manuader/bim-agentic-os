@@ -41,9 +41,13 @@ public static class DocDefaults
     // "plan" element whose first level dependency is its level; a level sheet, levels taken by id, to a BIM-IR "sheet"
     // element depending on that plan element and not bound to an earlier level; the room (door) schedule to a BIM-IR
     // "schedule" element whose dependencies are all spaces (doors), at least one.
-    public static DocumentationSet From(Project project)
+    public static DocumentationSet From(Project project) => From(project, new DocDefaultsOptions());
+
+    // P4-79: options add opt-in items (DocDefaultsSections); the default options give exactly From(project).
+    public static DocumentationSet From(Project project, DocDefaultsOptions options)
     {
         ArgumentNullException.ThrowIfNull(project);
+        ArgumentNullException.ThrowIfNull(options);
         if (project.Elements is null || project.Elements.Any(element => element is null || element.GeometryMetres is null || element.Dependencies is null || element.Kind is null))
             throw new InvalidOperationException(DocDefaultsCodes.InvalidIr);
         if (Compiler.Validate(project).Length > 0) throw new InvalidOperationException(DocDefaultsCodes.InvalidIr);
@@ -119,6 +123,8 @@ public static class DocDefaults
             var walls = byId.Where(element => element.Kind == "wall" && DirectLevel(element) == level.Id).ToArray();
             dimensions.AddRange(DocDefaultsDimensions.Chains("plan-" + K(level.Id), walls));
         }
+
+        if (options.Sections) DocDefaultsSections.Add(byId.Where(element => element.Kind == "wall").ToArray(), views, sheets, placements);
 
         var doorBound = byId.FirstOrDefault(element => element.Kind == "schedule" && Schedules(element, "door"))?.Id;
         var roomBound = byId.FirstOrDefault(element => element.Kind == "schedule" && Schedules(element, "space"))?.Id;
