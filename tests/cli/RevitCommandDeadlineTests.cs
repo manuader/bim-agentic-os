@@ -185,6 +185,15 @@ using Bim.Core;
 //      exception list (P186WideEntries; a 121-column line planted in the P1-64 entry fails it, 120 columns not);
 //      the comment over P183LabelHash states its manual re-hash step and its 6ee21d54^ source (pinned, planted);
 //      the header lists P1-86 after P1-85 (pinned, moved after P1-83 planted).
+//   P1-87: the P1-84 runs are red 48318096280 and green 48327127863; the prose stating no alignment ',' in this
+//      file's check( calls (the AlignmentComma comment's P184Counted, the P1-72 note and cost comment, the P1-75 and
+//      P1-78 comments, the P1-78 pin label) is checked against selfAlignments == 0 (P187NoneToday; the P1-78 {x,3}
+//      plant fails naming each, a dropped phrase is named); the P1-84 entry is held to 120 columns (a 121-column
+//      line planted); P172HeaderEntry, P184EntryProblems and the P1-83 entry read one class-level reader,
+//      HeaderEntryText, on the P1-86 HeaderEntryRows (old loops planted; the P1-86 part's own join over
+//      HeaderEntryRows is left, overlap stated); the P1-84 trimming phrase sits on one line (P187TrimLines, a split
+//      planted); the P1-84 comment over P178Alignments is reflowed (pinned, planted); the header lists P1-87 after
+//      P1-86 (pinned, moved after P1-84 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -2079,15 +2088,8 @@ internal static class RevitCommandDeadlineTests
         // ---- P1-72: details pin follow-ups ----
         // The header's P1-66 entry (its '//   P1-66: ' line and the '//      ' lines under it) marks its nested-quote
         // limit as lifted by P1-69; a planted copy restoring the old limit sentence without the note reds.
-        string P172HeaderEntry(string text, string id)
-        {
-            var lines = text.ReplaceLineEndings("\n").Split('\n');
-            var at = Array.FindIndex(lines, line => line.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-            if (at < 0) return "";
-            var end = at + 1;
-            while (end < lines.Length && lines[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
-            return string.Join(" ", lines[at..end].Select(line => line.TrimStart('/').Trim()));
-        }
+        // P1-87: read through the class-level HeaderEntryText, the one header-entry text reader (its loop folded in).
+        string P172HeaderEntry(string text, string id) => HeaderEntryText(text, id);
         string P166LimitProblem(string text) => P172HeaderEntry(text, "P1-66").Contains("lifted by " + "P1-69", StringComparison.Ordinal)
             ? "" : "the header's P1-66 entry does not mark its nested-quote limit as lifted by P1-69";
         const string P166LiftedLine = "//      nested literal holding a quote of its own was still reported (a stated limit then; " + "lifted by P1-69, it splits).";
@@ -2294,9 +2296,9 @@ internal static class RevitCommandDeadlineTests
         // now counted); a copy with one alignment ',' planted in a check( call's detail costs one pass more, counted.
         // P1-81: its own mask passes (one CodeMask per argument, one probe per ',' it reads at depth 0) stay outside the
         // measured window: selfAlignments is read after P172Passes returns, so the cost pin counts CheckCalls only.
-        // P1-84: it masks each trimmed argument text again (one CodeMask per argument) and
-        // does not reuse CheckCalls' Mask spans: CheckCalls trims its Text and Mask spans apart (a literal's blanked
-        // text trims away), so the two need not align (measured in the P1-84 part).
+        // P1-84: it masks each trimmed argument again (one CodeMask each) and does not reuse CheckCalls' Mask spans:
+        // CheckCalls trims its Text and Mask spans apart (a literal's blanked text trims away), so the two need not
+        // align (measured in the P1-84 part).
         static int P178Alignments(List<(string[] Text, string[] Mask, int Line)> calls) => calls.Sum(p178Call =>
             p178Call.Text.Sum(p178Arg =>
             {
@@ -2512,9 +2514,9 @@ internal static class RevitCommandDeadlineTests
         const string P184Historical = "historical: named as " + "counted since P1-81";
         string P184EntryProblems(string text) => string.Join("; ", new[]
         {
-            P172HeaderEntry(text, "P1-75").Contains(P184Historical, StringComparison.Ordinal)
+            HeaderEntryText(text, "P1-75").Contains(P184Historical, StringComparison.Ordinal)
                 ? "" : "the P1-75 header entry does not mark its no-alignment wording historical",
-            System.Text.RegularExpressions.Regex.IsMatch(P172HeaderEntry(text, "P1-72"), @"\bno[- ]alignment\b")
+            System.Text.RegularExpressions.Regex.IsMatch(HeaderEntryText(text, "P1-72"), @"\bno[- ]alignment\b")
                 ? "the P1-72 header entry holds a no-alignment claim" : "",
         }.Where(problem => problem.Length > 0));
         var p184Entries = self.Length == 0 ? "not read" : P184EntryProblems(self);
@@ -5022,10 +5024,8 @@ internal static class RevitCommandDeadlineTests
                 "P1-83 width planted self-test: " + p183WideLabel, "problems '" + p183WideProblems + "'");
         }
         var p183Order = new[] { "P1-80", "P1-81", "P1-82", "P1-83", "3. A stalled" };
-        var p183EntryRows = p183OwnRows.SkipWhile(row => !row.StartsWith("//   P1-83: ", StringComparison.Ordinal))
-            .Take(1).Concat(p183OwnRows.SkipWhile(row => !row.StartsWith("//   P1-83: ", StringComparison.Ordinal))
-                .Skip(1).TakeWhile(row => row.StartsWith("//      ", StringComparison.Ordinal)));
-        var p183Entry = string.Join(" ", p183EntryRows.Select(row => row.TrimStart('/').Trim()));
+        // P1-87: read by the class-level HeaderEntryText, the one header-entry text reader (its own reader folded in).
+        var p183Entry = HeaderEntryText(own, "P1-83");
         var p183Header = own.Length == 0 ? "own file not read"
             : string.Join("; ", new[]
             {
