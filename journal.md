@@ -4057,3 +4057,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay487
 - 2026-12-29T06:52:54Z lock taken (session_014pxpsPoZeK6t5eczFaGPyG relay487; was FREE, relay486 released 2026-12-29T06:26:57Z).
+- 2026-12-29T06:53:34Z picked P3-93 (phase 3, count-pin follow-ups 2), P7-95 (phase 7, package cleanup pin follow-ups) — phases 3 and 7 oldest touched (relay484) — and P8-70 (phase 8, IFC spline join follow-ups 26; phases 6/8/9 tied at relay485, P8-70 the oldest deferred row). Files disjoint (tests/mcp/GenerateTypologyToolTests.cs + module-contracts P3-34 paragraph; tests/packaging/test-package.ps1 + module-contracts P7-39..P7-91 paragraph, about 12 lines apart; tests/ifc spline join tests + docs/ifc.md import section). No new cosmetic rows (relay412). OWNER.md has no answer to the relay412 or relay478 questions. main dc2aefce. Heartbeat loop started before spawning workers.
