@@ -3060,7 +3060,7 @@ internal static class MinsertEzdxfTests
             // start (an at-sign quote or three quotes), and a planted one is seen.
             // P6-85: name-use reading: NameUses reads the name inside a string literal and in a trailing // comment on a
             // code line (CodeLines keeps both), so either use fails the P6-81 removal pin (planted, fail-closed).
-            static int LiteralStarts(IEnumerable<string> lines)
+            static int LiteralStarts(IEnumerable<string> lines, bool lookBack = true)
             {
                 var t = CodeLines(string.Join("\n", lines));
                 var n = 0;
@@ -3104,7 +3104,7 @@ internal static class MinsertEzdxfTests
                 void ReadQuoted()
                 {
                     var at = i;
-                    while (at > 0 && t[at - 1] is '@' or '$') at--;
+                    while (lookBack && at > 0 && t[at - 1] is '@' or '$') at--;
                     var verbatim = t[at..i].Contains('@', StringComparison.Ordinal);
                     var holes = t[at..i].Contains('$', StringComparison.Ordinal);
                     var rawDollars = t[at..i].Count(ch => ch == '$');
@@ -3478,12 +3478,14 @@ internal static class MinsertEzdxfTests
                     {
                         var next = b[m].Trim();
                         width++;
-                        for (var p = 0; p < next.Length && depth > 0; p++)
+                        var q = 0;
+                        for (; q < next.Length && depth > 0; q++)
                         {
-                            if (next[p] is '(' or '[' or '{') depth++;
-                            else if (next[p] is ')' or ']' or '}') depth--;
+                            if (next[q] is '(' or '[' or '{') depth++;
+                            else if (next[q] is ')' or ']' or '}') depth--;
                             width++;
                         }
+                        if (depth == 0) width += next.Length - q;
                     }
                     if (depth == 0 && width <= 125) found.Add(k);
                 }
@@ -3532,12 +3534,12 @@ internal static class MinsertEzdxfTests
             // quote is always a prefix, so no stray-prefix form is read otherwise (a stated limit).
             // P6-93: first-argument limits: FirstArgBreaks reads a call whose open parenthesis is on the line that ends
             // after its first argument, so a call opened at the end of the line above (Foo( then a, then b)) is not
-            // read, and it stops at the call's closing parenthesis, so text after it on that line is not counted in the
-            // width (both stated, planted: none and one). Blanked reads a quote as verbatim only right after an at-sign,
-            // so an @$ string is read as a regular one (a backslash before its closing quote read as an escape and the
-            // rest of the line blanked) while a $@ string is read as verbatim, and three quotes are read as an empty
-            // string and the start of another, so a raw literal holding a quote leaves its text after that quote
-            // unblanked (stated, planted).
+            // read (stated, planted: none), and it stopped at the call's closing parenthesis, so text after it on that
+            // line was not counted in the width until P6-95, which counts it. Blanked reads a quote as verbatim only
+            // right after an at-sign, so an @$ string is read as a regular one (a backslash before its closing quote
+            // read as an escape and the rest of the line blanked) while a $@ string is read as verbatim, and three
+            // quotes are read as an empty string and the start of another, so a raw literal holding a quote leaves its
+            // text after that quote unblanked (stated, planted).
             // P6-93: code-lines dependence: LiteralStarts reads CodeLines, which drops a line starting with // even
             // inside a multi-line verbatim or raw literal, so a quote on such a line is not read (a stated limit,
             // planted: a verbatim literal closed on a dropped // line with a verbatim string after the close is counted
@@ -3551,8 +3553,6 @@ internal static class MinsertEzdxfTests
                 && StartsIn(Planted(sourceLines, segStart, "            var d = \"a$\" + \"$\" + \"@\";"), segStart) == 0;
             var argOpen = BreaksIn(sourceLines, headAt, "                var f = Math.Max(", "                    a,",
                 "                    b);");
-            var argTrail = BreaksIn(sourceLines, headAt, "                var f = Math.Max(a,",
-                "                    b) + " + new string('z', 110) + ";");
             var blankedRead = !Blanked("x = @$\"a\\\", f(b,").Contains("f(b,", StringComparison.Ordinal)
                 && Blanked("x = $@\"a\\\", f(b,").Contains("f(b,", StringComparison.Ordinal)
                 && Blanked("\"\"\"a\"b(\"\"\"").Contains("b(", StringComparison.Ordinal);
@@ -3566,15 +3566,67 @@ internal static class MinsertEzdxfTests
                 "P6-93: code-lines " + "dependence: ", "P6-93: duplicate " + "list: ",
             };
             var p693ProseAbsent = p693Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
-            c(holeRawThree == 4 && lookBackRead && argOpen == 0 && argTrail == 1 && blankedRead && codeLinesDrop == 1
+            c(holeRawThree == 4 && lookBackRead && argOpen == 0 && blankedRead && codeLinesDrop == 1
                 && plantDupsUsed && p693ProseAbsent.Count == 0,
                 "justified: generator: P6-93 raw interpolated holes are read, the look-back, first-argument, Blanked and"
                 + " code-lines limits are planted, and the P6-91 message prints the planted duplicate keys",
                 "P6-93 raw hole starts " + holeRawThree.ToString(CultureInfo.InvariantCulture) + "; look-back read "
                 + lookBackRead + "; first-argument breaks open " + argOpen.ToString(CultureInfo.InvariantCulture)
-                + " trail " + argTrail.ToString(CultureInfo.InvariantCulture) + "; Blanked read " + blankedRead
+                + "; Blanked read " + blankedRead
                 + "; code-lines starts " + codeLinesDrop.ToString(CultureInfo.InvariantCulture) + "; planted list used "
                 + plantDupsUsed + "; comments missing " + string.Join(" | ", p693ProseAbsent));
+            // P6-95 (P6-46..P6-93 pins only): P6-93 runs: the P6-93 check was proven by P6-93 red 48367930851 and green
+            // 48372289897 (red on core and core-windows on the new P6-93 check only, green on all nine jobs).
+            // P6-95: brace run reading: a run of open braces longer than the dollars of an interpolated raw literal is
+            // read whole and its hole is read after it; C# reads the extra braces (fewer than the dollars) as literal
+            // text in front of the hole, so the hole starts where the whole-run reading starts it and the count is the
+            // same (the whole-run reading is stated, planted in a copy: a $$ literal opened by three braces with a
+            // verbatim string ending in three quotes in its hole and a verbatim string after it, four; a run shorter
+            // than the dollars is raw text, so a one-quote string after it is text, three).
+            // P6-95: hole close reading: a hole closes at its first close brace at depth zero, so a $$ hole closing on
+            // two braces leaves the second one to the raw text, which holds no quote there, so the count is the same
+            // (the first-brace close is stated, planted: four).
+            // P6-95: tail width: FirstArgBreaks counts the text after the call's closing parenthesis on its last line
+            // in the width, so a break whose call fits but whose joined line does not is not counted, while one with a
+            // short tail is (planted: none and one); a call opened at the end of the line above is still not read (the
+            // P6-93 limit, stated).
+            // P6-95: look-back mutant: LiteralStarts takes a lookBack flag, on by default, that the look-back clause of
+            // ReadQuoted rests on; with it off, a verbatim string ending in a doubled quote and a verbatim string after
+            // it are read as regular strings and counted none instead of two (planted in a copy, read both ways), so
+            // the plant fails without the look-back.
+            var braceLong = StartsIn(Planted(sourceLines, segStart,
+                "            var d = $$\"\"\"{{{@\"a\"\"\"}}}\"\"\" + @\"y\";"), segStart);
+            var braceShort = StartsIn(Planted(sourceLines, segStart,
+                "            var d = $$\"\"\"{\"a\"}\"\"\" + @\"y\";"), segStart);
+            var holeClose = StartsIn(Planted(sourceLines, segStart,
+                "            var d = $$\"\"\"{{@\"a\"\"\"}}\"\"\" + @\"y\";"), segStart);
+            var argTrail = BreaksIn(sourceLines, headAt, "                var f = Math.Max(a,",
+                "                    b) + " + new string('z', 110) + ";");
+            var argShortTail = BreaksIn(sourceLines, headAt, "                var f = Math.Max(a,",
+                "                    b) + z;");
+            var mutantPlant = Planted(sourceLines, segStart, "            var d = @\"a\"\"\" + @\"y\";");
+            var lookBackOn = StartsIn(mutantPlant, segStart);
+            var lookBackOff = segStart < 0 ? -1
+                : LiteralStarts(mutantPlant[segStart..SegEnd(mutantPlant, segStart)], false);
+            string[] p695Prose =
+            {
+                "P6-95 (P6-46..P6-93 pins only): P6-93 " + "runs: ", "P6-93 red 48367930851 and green " + "48372289897",
+                "P6-95: brace run " + "reading: ", "P6-95: hole close " + "reading: ", "P6-95: tail " + "width: ",
+                "P6-95: look-back " + "mutant: ",
+            };
+            var p695ProseAbsent = p695Prose.Where(p => Occurs(sourceComments, p) != 1).ToList();
+            c(braceLong == 4 && braceShort == 3 && holeClose == 4 && argTrail == 0 && argShortTail == 1
+                && lookBackOn == 2 && lookBackOff == 0 && p695ProseAbsent.Count == 0,
+                "justified: generator: P6-95 long brace runs and $$ hole closes are read as stated, the tail after a"
+                + " call counts in its width, and the look-back plant fails without the look-back",
+                "P6-95 brace run starts " + braceLong.ToString(CultureInfo.InvariantCulture) + " short "
+                + braceShort.ToString(CultureInfo.InvariantCulture) + "; hole close starts "
+                + holeClose.ToString(CultureInfo.InvariantCulture) + "; first-argument breaks long tail "
+                + argTrail.ToString(CultureInfo.InvariantCulture) + " short tail "
+                + argShortTail.ToString(CultureInfo.InvariantCulture) + "; look-back plant on "
+                + lookBackOn.ToString(CultureInfo.InvariantCulture) + " off "
+                + lookBackOff.ToString(CultureInfo.InvariantCulture) + "; comments missing "
+                + string.Join(" | ", p695ProseAbsent));
         }
         catch (Exception error)
         {
