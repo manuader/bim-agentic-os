@@ -1454,8 +1454,8 @@ internal static class TwiceReadToolTests
                     var labelled = new System.Text.RegularExpressions.Regex(@"^[ ]*// [A-Z][A-Z0-9 ]* \(");
                     var attempts = Enumerable.Range(0, lines.Length)
                         .Where(index => lines[index].Contains("UNREACHABLE AGAIN (", StringComparison.Ordinal)).ToArray();
-                    var split = attempts
-                        .Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
+                    var split = attempts // P5-80: the 1 on the Length side, as in DatedLinesOf
+                        .Where(index => !dated.IsMatch(lines[index]) || index == lines.Length - 1 || !labelled.IsMatch(lines[index + 1]))
                         .Select(index => lines[index].Trim()).ToArray();
                     if (split.Length > 0)
                         problems.Add("UNREACHABLE AGAIN attempts that are not one dated line followed by the next label: "
@@ -2418,10 +2418,16 @@ internal static class TwiceReadToolTests
                 // on a code mask: the literal right after the operator, on the left, or on either side across an operand.
                 static bool HandKeptMinimum(string mask)
                 {
-                    var counted = @"(?:\.Length|\.Count\b(?:\s*\((?:[^()]|\([^()]*\))*\))?)";
-                    return System.Text.RegularExpressions.Regex.IsMatch(mask, counted + @"\s*(?:<=?|>=?|==|!=)\s*(?!0\b)\d")
-                        || System.Text.RegularExpressions.Regex.IsMatch(mask,
-                            @"(?<![\w.])(?!0\b)\d+\s*(?:<=?|>=?|==|!=)\s*[\w.\[\]]*" + counted);
+                    var counted = @"(?:\.Length|\.Count\b(?:\s*\((?>[^()]+|\((?<depth>)|\)(?<-depth>))*(?(depth)(?!))\))?)";
+                    var compared = @"\s*(?:<=?|>=?|==|!=)\s*";
+                    var operands = @"(?:[\w.\[\]]+\s*[+\-*/%]\s*)";
+                    return new[]
+                    {
+                        counted + compared + @"(?!0\b)\d",
+                        @"(?<![\w.])(?!0\b)\d+" + compared + @"[\w.\[\]]*" + counted,
+                        counted + compared + operands + @"+(?!0\b)\d+\b",
+                        @"(?<![\w.])(?!0\b)\d+\s*[+\-*/%]\s*" + operands + @"*[\w.\[\]]+" + compared + @"[\w.\[\]]*" + counted,
+                    }.Any(pattern => System.Text.RegularExpressions.Regex.IsMatch(mask, pattern));
                 }
                 static string HereP580Problems(string here)
                 {
