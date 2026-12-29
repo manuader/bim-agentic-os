@@ -1522,25 +1522,30 @@ try {
     # of the paragraph without one id).
     # P7-93: a missing opening and a missing end anchor each fail naming that anchor, and a list holding exactly the
     # header ids in another order fails naming the first id out of order and its position (each planted below).
+    # P7-95: every result also carries the opening words as Open and the end anchor as Close, so the plants read them
+    # from here (one source) instead of spelling them again; its lines are width-pinned with the P7-93 ones.
     function Get-P791ListedIds([string]$Paragraph, [string]$Ids) {
         $open = "this script's header lists exactly "; $close = ' (since P7-51'
         $start = $Paragraph.IndexOf($open, [StringComparison]::Ordinal)
         if ($start -lt 0) {
-            return [pscustomobject]@{ Listed = ''; Failure = "P7-91: the contract paragraph has no header list opening '$open'" }
+            $noOpen = "P7-91: the contract paragraph has no header list opening '$open'"
+            return [pscustomobject]@{ Listed = ''; Failure = $noOpen; Open = $open; Close = $close }
         }
         $end = $Paragraph.IndexOf($close, $start, [StringComparison]::Ordinal)
         if ($end -lt 0) {
             $noEnd = "P7-91: the contract paragraph's header list has no end anchor '$close' after '$open'"
-            return [pscustomobject]@{ Listed = ''; Failure = $noEnd }
+            return [pscustomobject]@{ Listed = ''; Failure = $noEnd; Open = $open; Close = $close }
         }
-        $listed = @([regex]::Matches($Paragraph.Substring($start, $end - $start), '`(P7-[0-9]+)`') | ForEach-Object { $_.Groups[1].Value })
+        $span = $Paragraph.Substring($start, $end - $start)
+        $listed = @([regex]::Matches($span, '`(P7-[0-9]+)`') | ForEach-Object { $_.Groups[1].Value })
         $want = @($Ids -split ',' | Where-Object { $_ })
         $missing = @($want | Where-Object { $listed -cnotcontains $_ }) -join ','
         $extra = @($listed | Where-Object { $want -cnotcontains $_ }) -join ','
         $failure = $null
         if (($listed -join ',') -cne ($want -join ',')) {
-            $failure = "P7-91: the contract paragraph's header list misses '$missing' and adds '$extra' against the header ids"
-            $failure += " ($($listed.Count) spelled, $($want.Count) in the header, same order wanted)"
+            $failure = "P7-91: the contract paragraph's header list misses '$missing' and adds '$extra'"
+            $failure += " against the header ids ($($listed.Count) spelled, $($want.Count) in the header,"
+            $failure += ' same order wanted)'
             if ($missing -ceq '' -and $extra -ceq '' -and $listed.Count -eq $want.Count) {
                 $at = 0
                 while ($listed[$at] -ceq $want[$at]) { $at++ }
@@ -1548,7 +1553,7 @@ try {
                     "'$($listed[$at])' at position $($at + 1) where '$($want[$at])' is wanted"
             }
         }
-        [pscustomobject]@{ Listed = $listed -join ','; Failure = $failure }
+        [pscustomobject]@{ Listed = $listed -join ','; Failure = $failure; Open = $open; Close = $close }
     }
     # P7-77: the limit-run child-scope check as one function on an AST. Writes = assignments to $variable:p768Drive (the
     # run's one drive write); child = those that are a direct statement of a scriptblock invoked with & (a fixed parent
@@ -2666,7 +2671,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = 'A15DBD5160892CB4E8FF0C82DCFABE401938D913A87B8237AAD34A937932EDCF'; $p751ParagraphLength = 21901
+                    $p751ParagraphSha = '94921AAEAEE45A277CA519BC4BA6DA4CD5B51EFF2374C399747C1696A585C60D'; $p751ParagraphLength = 22753
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2737,42 +2742,33 @@ try {
                     # P7-93: the old sentence is built from $p791Old, and every plant goes through $p793PlantOf, which
                     # returns the planted copy, or $null when the replace leaves the text unchanged (a no-op plant), so
                     # a plant whose target is gone fails closed instead of reading the original text as its copy.
+                    # P7-95: it also counts the target's occurrences and returns $null unless there is exactly one, so a
+                    # target found twice fails closed instead of being replaced everywhere (self-tested below).
                     $p793PlantOf = {
                         param([string]$Text, [string]$From, [string]$To)
+                        if ($From.Length -eq 0) { return $null }
+                        $p795Found = [regex]::Matches($Text, [regex]::Escape($From)).Count
                         $p793Out = $Text.Replace($From, $To)
-                        if ($p793Out -ceq $Text) { $null } else { $p793Out }
+                        if ($p795Found -ne 1 -or $p793Out -ceq $Text) { $null } else { $p793Out }
                     }
                     $p793OldSentence = "(the first line of its body, $p791Old)"
                     $p793RevertedText = & $p793PlantOf $p743Own "($p791New)" $p793OldSentence
-                    $p791Reverted = if ($null -ne $p793RevertedText) { & $p791WordingOf $p793RevertedText } else { 'no-op plant' }
-                    $p793RevertedSay = "P7-91 self-test: a planted copy with the old P7-89 plant wording reads '$p791Reverted'"
-                    Assert ($p791Reverted -ceq '0|1|False') "$p793RevertedSay (want '0|1|False'; P7-93: 'no-op plant' when unchanged)"
+                    $p791Reverted = 'no-op plant'
+                    if ($null -ne $p793RevertedText) { $p791Reverted = & $p791WordingOf $p793RevertedText }
+                    $p793RevertedSay = "P7-91 self-test: a planted copy with the old P7-89 plant wording reads"
+                    $p793RevertedSay += " '$p791Reverted' (want '0|1|False'; P7-93: 'no-op plant' when unchanged)"
+                    Assert ($p791Reverted -ceq '0|1|False') $p793RevertedSay
                     # P7-93 self-test: a no-op plant (its target, the two wording strings joined, is in no text here)
                     # reads $null, and a real one returns a copy that differs from its text.
                     $p793NoOp = & $p793PlantOf $p743Own "$p791Old$p791New" $p793OldSentence
-                    $p793PlantGot = "$($null -eq $p793NoOp)|$($null -ne $p793RevertedText -and $p793RevertedText -cne $p743Own)"
-                    Assert ($p793PlantGot -ceq 'True|True') "P7-93 self-test: a no-op and the real wording plant read '$p793PlantGot' (want 'True|True')"
-                    # P7-93 self-test: each of the list reader's two anchors reworded in a planted copy of the paragraph
-                    # fails closed naming that anchor; an order-only plant (two ids swapped) fails naming the order.
-                    $p793Open = "this script's header lists exactly "
-                    $p793Cases = @(
-                        @('opening phrase', $p793Open, "this script's header names exactly ",
-                            "P7-91: the contract paragraph has no header list opening '$p793Open'"),
-                        @('end anchor', ' (since P7-51', ' (from P7-51',
-                            "P7-91: the contract paragraph's header list has no end anchor ' (since P7-51' after '$p793Open'"),
-                        @('order of P7-43 and P7-45', '`P7-43`, `P7-45`', '`P7-45`, `P7-43`',
-                            ("P7-91: the contract paragraph's header list holds the header ids out of order: " +
-                            "'P7-45' at position 3 where 'P7-43' is wanted"))
-                    )
-                    foreach ($p793Case in $p793Cases) {
-                        $p793Copy = & $p793PlantOf $p791Paragraph $p793Case[1] $p793Case[2]
-                        $p793Got = if ($null -eq $p793Copy) { 'no-op plant' } else { "$((Get-P791ListedIds $p793Copy $p751HeaderIds).Failure)" }
-                        $p793Say = "P7-93 self-test: the paragraph planted with its $($p793Case[0]) changed reads '$p793Got'"
-                        Assert ($p793Got -ceq $p793Case[3]) "$p793Say (want '$($p793Case[3])')"
-                    }
+                    $p793Changed = $null -ne $p793RevertedText -and $p793RevertedText -cne $p743Own
+                    $p793PlantGot = "$($null -eq $p793NoOp)|$p793Changed"
+                    $p793PlantSay = "P7-93 self-test: a no-op and the real wording plant read '$p793PlantGot'"
+                    Assert ($p793PlantGot -ceq 'True|True') "$p793PlantSay (want 'True|True')"
                     # P7-95: the swap plants are built from $p751HeaderIds: $p795SwapOf swaps the ids at a 0-based index
-                    # and the next one in the paragraph's spelling, and its expected failure names the id put at that index,
-                    # the id wanted there and its 1-based position, so no id or position of an order case is hard-coded.
+                    # and the next one in the paragraph's spelling, and its expected failure names the id put at that
+                    # index, the id wanted there and its 1-based position, so no id or position of an order case is
+                    # hard-coded. $p795ReadOf reads a planted copy ('no-op plant' when the plant gave none).
                     $p795Ids = @($p751HeaderIds -split ',')
                     $p795SwapOf = {
                         param([int]$At)
@@ -2784,6 +2780,26 @@ try {
                     $p795ReadOf = {
                         param([string]$Copy)
                         if ($null -eq $Copy) { 'no-op plant' } else { "$((Get-P791ListedIds $Copy $p751HeaderIds).Failure)" }
+                    }
+                    # P7-93 self-test: each of the list reader's two anchors reworded in a planted copy of the paragraph
+                    # fails closed naming that anchor; an order-only plant (two ids swapped) fails naming the order.
+                    # P7-95: the anchors come from the reader itself (its Open and Close), the swap from $p795SwapOf.
+                    $p795Anchors = Get-P791ListedIds '' ''
+                    $p793Open = $p795Anchors.Open; $p795Close = $p795Anchors.Close
+                    $p795Order = & $p795SwapOf 2
+                    $p793Cases = @(
+                        @('opening phrase', $p793Open, $p793Open.Replace(' lists ', ' names '),
+                            "P7-91: the contract paragraph has no header list opening '$p793Open'"),
+                        @('end anchor', $p795Close, $p795Close.Replace('since', 'from'),
+                            ("P7-91: the contract paragraph's header list has no end anchor '$p795Close'" +
+                            " after '$p793Open'")),
+                        @("order of $($p795Ids[2]) and $($p795Ids[3])", $p795Order[0], $p795Order[1], $p795Order[2])
+                    )
+                    foreach ($p793Case in $p793Cases) {
+                        $p793Got = & $p795ReadOf (& $p793PlantOf $p791Paragraph $p793Case[1] $p793Case[2])
+                        $p793Say = "P7-93 self-test: the paragraph planted with its $($p793Case[0]) changed"
+                        $p793Say += " reads '$p793Got'"
+                        Assert ($p793Got -ceq $p793Case[3]) "$p793Say (want '$($p793Case[3])')"
                     }
                     # P7-95 self-test: two swaps planted in one copy (at indexes 2 and 6) name the first swap only: the
                     # reader stops at the first id out of order, so the second swap is not named (a stated reading).
@@ -2809,7 +2825,6 @@ try {
                     Assert ($p795Twice -ceq 'True|c') "$p795TwiceSay (want 'True|c')"
                     # P7-95: the reader's opening words have one source: every Get-P791ListedIds result carries them as
                     # Open (and its end anchor as Close), and the plants above read them from there.
-                    $p795Anchors = Get-P791ListedIds '' ''
                     $p795OpenGot = "$($p795Anchors.Open)|$($p795Anchors.Close)"
                     $p795OpenWant = "$p793Open| (since P7-51"
                     $p795OpenSay = "P7-95: the reader's opening and end anchor read '$p795OpenGot'"
