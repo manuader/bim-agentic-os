@@ -1182,3 +1182,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay485 (2026-12-29, cloud)
 - No new Revit steps. Still open: 🔒 `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (221 steps, Load Once), N21 run 3, ADR0010/ADR0011, the relay482 probe branches to delete, and the relay412 / relay478 questions.
+
+## Relay486 (2026-12-29, cloud)
+- No new Revit steps. Still open: 🔒 `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (221 steps, Load Once), N21 run 3, ADR0010/ADR0011, the relay482 probe branches to delete, and the relay412 / relay478 questions. Phase 5 now has no open board rows.
