@@ -3659,6 +3659,30 @@ internal static class RevitCommandDeadlineTests
             .Select(k => "header line " + N(k + 1) + " of " + string.Join(", ", ids) + " is not after line "
                 + N(k)));
     }
+    // P1-86: the rows of the file header's '//   <id>: ' entry (its line and the '//      ' lines under it): First
+    // is its line, End the row after its last line; First is -1 when there is no such line.
+    static (int First, int End) HeaderEntryRows(string[] rows, string id)
+    {
+        var first = Array.FindIndex(rows, row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
+        var end = first + 1;
+        while (first >= 0 && end < rows.Length && rows[end].StartsWith("//      ", StringComparison.Ordinal)) end++;
+        return (first, end);
+    }
+    // P1-86: the one header-entry width reader (P183HeaderWidth and the header-entry part of P179WidthProblems read
+    // it): each line of each id's entry (HeaderEntryRows, on text's LF lines) over 120 columns, as 'the <id> header
+    // entry line n (w columns)', and 'no '//   <id>: ' header line' for an entry not found.
+    static string HeaderEntryWidth(string text, params string[] ids)
+    {
+        var rows = text.ReplaceLineEndings("\n").Split('\n');
+        return string.Join("; ", ids.SelectMany(id =>
+        {
+            var (first, end) = HeaderEntryRows(rows, id);
+            return first < 0 ? new[] { "no '//   " + id + ": ' header line" }
+                : Enumerable.Range(first, end - first).Where(k => rows[k].Length > 120)
+                    .Select(k => "the " + id + " header entry line " + N(k + 1) + " (" + N(rows[k].Length)
+                        + " columns)").ToArray();
+        }));
+    }
     // P1-85: the one move entry helper (the P1-75 one, declared here, once; P179MoveEntry and P180MoveEntry folded
     // in): text's LF copy with the '//   <id>: ' entry (its line and the '//      ' lines under it) moved after the
     // '//   <after>: ' entry, or the LF text unchanged when an anchor is missing (so a CRLF copy then reads as
@@ -4849,6 +4873,115 @@ internal static class RevitCommandDeadlineTests
         check(p183Moved != own && P179HeaderOrder(p183Moved, p183Order).Length > 0,
             "P1-83 header planted self-test: the P1-83 entry moved after the P1-80 entry is flagged",
             p183Moved == own ? "copy not planted" : "no problem flagged");
+
+        // ---- P1-86: format clause follow-ups ----
+        // P183HeaderWidth and the header-entry part of P179WidthProblems read the one class-level header-entry width
+        // reader, HeaderEntryWidth: each calls it once (StripCode of this file) and its entry phrase is spelled once
+        // in this file. A 121-column line planted in the P1-80 entry is flagged by HeaderEntryWidth and by
+        // P183HeaderWidth with the same text; the P1-79 entry plant for P179WidthProblems sits in the P1-79 part.
+        var p186Code = StripCode(own);
+        var p186Readers = new[] { "static string P183HeaderWidth(", "static string P179WidthProblems(" }
+            .Where(name => System.Text.RegularExpressions.Regex.Matches(MemberText(p186Code, name),
+                @"\bHeaderEntryWidth\s*\(").Count != 1)
+            .Select(name => name + ".. does not call HeaderEntryWidth once").ToList();
+        if (CountOf(own, "\" header entry" + " line \"") != 1)
+            p186Readers.Add("the header entry phrase is not spelled once");
+        var p186ReaderProblems = own.Length == 0 ? "own file not read" : string.Join("; ", p186Readers);
+        check(p186ReaderProblems.Length == 0, "P1-86 stated pins: P183HeaderWidth and P179WidthProblems read the one"
+            + " header-entry width reader, HeaderEntryWidth", p186ReaderProblems);
+        var p186Rows = own.Split('\n').ToList();
+        var p186At = p186Rows.FindIndex(row => row.StartsWith("//   P1-80: ", StringComparison.Ordinal));
+        if (p186At >= 0) p186Rows.Insert(p186At + 1, "//      " + new string('x', 113));
+        var p186Planted = string.Join("\n", p186Rows);
+        var p186Expected = "the P1-80 header entry line " + N(p186At + 2) + " (121 columns)";
+        var p186Shared = HeaderEntryWidth(p186Planted, "P1-80");
+        var p186Local = P183HeaderWidth(p186Planted);
+        check(p186At >= 0 && p186Shared == p186Expected && p186Local == p186Expected, "P1-86 width planted"
+            + " self-test: a 121-column line in the P1-80 entry is flagged by HeaderEntryWidth and P183HeaderWidth",
+            "HeaderEntryWidth '" + p186Shared + "'; P183HeaderWidth '" + p186Local + "'");
+
+        // P1-86: the P1-21..P1-69 header entries (the '//   P1-<n>: ' lines; the first is P1-39, oracle entries are
+        // not read) keep their lines over 120 columns, layout unchanged, as a pinned exception list (P186WideEntries:
+        // the entry of each such line, in file order, 13 lines). A 121-column line planted in the P1-64 entry is
+        // one more and is flagged; a 120-column one there is not (control).
+        const string P186WideEntries = "P1-39, P1-43, P1-47, P1-47, P1-54, P1-55, P1-56, P1-59, P1-63, P1-63, P1-65,"
+            + " P1-67, P1-68";
+        static string P186WideProblems(string source)
+        {
+            var ids = System.Text.RegularExpressions.Regex.Matches(source, @"(?m)^//   (P1-(\d+)): ")
+                .Where(match => int.Parse(match.Groups[2].Value, CultureInfo.InvariantCulture) is >= 21 and <= 69)
+                .Select(match => match.Groups[1].Value).Distinct().ToArray();
+            var wide = HeaderEntryWidth(source, ids);
+            var entries = string.Join(", ", wide.Split("; ", StringSplitOptions.RemoveEmptyEntries)
+                .Select(problem => problem.Split(' ')[1]));
+            return entries == P186WideEntries ? "" : "wide entry lines in " + entries + " (" + wide + ")";
+        }
+        var p186Wide = own.Length == 0 ? "own file not read" : P186WideProblems(own);
+        check(p186Wide.Length == 0 && P186WideEntries.Split(", ").Length == 13, "P1-86 width: the P1-21..P1-69"
+            + " header entries have their 13 pinned lines over 120 columns (P186WideEntries)", p186Wide);
+        var p186EntryAt = Array.FindIndex(p183OwnRows,
+            row => row.StartsWith("//   P1-64: ", StringComparison.Ordinal));
+        foreach (var (p186Label, p186Line, p186Flagged) in new[]
+        {
+            ("a 121-column line in the P1-64 entry is flagged", "//      " + new string('x', 113), true),
+            ("a 120-column line there is not flagged (control)", "//      " + new string('x', 112), false),
+        })
+        {
+            var p186WideRows = p183OwnRows.ToList();
+            if (p186EntryAt >= 0) p186WideRows.Insert(p186EntryAt + 1, p186Line);
+            var p186WideProblems = P186WideProblems(string.Join("\n", p186WideRows));
+            check(p186EntryAt >= 0 && (p186Flagged
+                    ? p186WideProblems.StartsWith("wide entry lines in P1-39, P1-43, P1-47, P1-47, P1-54, P1-55,"
+                        + " P1-56, P1-59, P1-63, P1-63, P1-64, P1-65, P1-67, P1-68 (", StringComparison.Ordinal)
+                    : p186WideProblems.Length == 0),
+                "P1-86 width planted self-test: " + p186Label, "problems '" + p186WideProblems + "'");
+        }
+
+        // P1-86: the comment over P183LabelHash states the manual re-hash step and the hash's source (6ee21d54^),
+        // read at its line of that block (WordingProblems); a copy without the source, or without the step, fails.
+        var p186Note = new[]
+        {
+            ("const string P183LabelHash = ", 5, "P1-86: re-hash by hand, after" + " checking that a label change is"
+                + " intended: the failing P1-83 check prints the new hash (SHA-256 of the 11 labels' UTF-8 text joined"
+                + " by '\\n', lowercase hex) and the labels; write it here. Source of this hash: the labels at"
+                + " 6ee21d54^"),
+        };
+        var p186NoteProblems = own.Length == 0 ? "own file not read" : WordingProblems(own, p186Note);
+        check(p186NoteProblems.Length == 0, "P1-86 stated: the comment over P183LabelHash states its manual re-hash"
+            + " step and its 6ee21d54^ source", p186NoteProblems);
+        foreach (var (p186NoteLabel, p186From, p186To) in new[]
+        {
+            ("the source dropped", "Source of this hash: the labels at " + "6ee21d54^", "Source: the labels"),
+            ("the re-hash step dropped", "re-hash by hand, after " + "checking", "after checking"),
+        })
+        {
+            var p186NoteCopy = own.Replace(p186From, p186To, StringComparison.Ordinal);
+            check(CountOf(own, p186From) == 1 && WordingProblems(p186NoteCopy, p186Note).Length > 0,
+                "P1-86 re-hash note planted self-test: " + p186NoteLabel + " is flagged",
+                N(CountOf(own, p186From)) + " anchors");
+        }
+
+        // P1-86: the file header lists P1-86 after P1-85 and before oracle 3, citing the P1-83 runs (red
+        // 48232318088, green 48234870116), its entry at most 120 columns (HeaderEntryWidth); a copy moving the P1-86
+        // entry after the P1-83 entry is flagged. The P1-80 order plant (P1-80 part) still fails, unchanged.
+        var (p186First, p186End) = HeaderEntryRows(p183OwnRows, "P1-86");
+        var p186Entry = p186First < 0 ? ""
+            : string.Join(" ", p183OwnRows[p186First..p186End].Select(row => row.TrimStart('/').Trim()));
+        var p186Order = new[] { "P1-83", "P1-84", "P1-85", "P1-86", "3. A stalled" };
+        var p186Header = own.Length == 0 ? "own file not read"
+            : string.Join("; ", new[]
+            {
+                HeaderLineProblems(own, "P1-86"), P179HeaderOrder(own, p186Order), HeaderEntryWidth(own, "P1-86"),
+                p186Entry.Contains("red 48232318088", StringComparison.Ordinal)
+                    && p186Entry.Contains("green 48234870116", StringComparison.Ordinal)
+                    ? "" : "the P1-86 entry does not cite the P1-83 runs (red 48232318088, green 48234870116)",
+            }.Where(problem => problem.Length > 0));
+        check(p186Header.Length == 0, "P1-86 stated pins: the file header has the P1-86 line after P1-85, in order,"
+            + " citing the P1-83 runs, at most 120 columns", p186Header);
+        var p186Moved = P175MoveEntry(own, "P1-86", "P1-83");
+        check(p186Moved != own && P179HeaderOrder(p186Moved, p186Order).Length > 0,
+            "P1-86 header planted self-test: the P1-86 entry moved after the P1-83 entry is flagged",
+            p186Moved == own ? "copy not planted" : "no problem flagged");
     }
 
     // P1-54: the P1-52 follow-ups: the call-chain reader's own self-tests (DeadlineSourceScan.CallChainSelfTests), the
