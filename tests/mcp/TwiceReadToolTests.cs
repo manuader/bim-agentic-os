@@ -1181,7 +1181,8 @@ internal static class TwiceReadToolTests
                 // HereP564Problems (P5-66: moved there from HereP562Problems) reads every 'var <name> = new (' declaration
                 // from the P5-58 comment to the P5-46 block: a name other than pins, pinAnchors, p560Plants, p562Plants,
                 // p564Plants, p566Plants, p568Plants, p570Plants, p572Plants and p574Plants (P5-76: and p576Plants;
-                // P5-78: and p578Plants) is a second plant list (P5-74: this list names every plantLists entry, pinned).
+                // P5-78: and p578Plants; P5-80: and p580Plants) is a second plant list (P5-74: this list names every
+                // plantLists entry, pinned).
                 // LIMIT (stated): both are declaration-text reads; a list built with new[] { }, kept in a field or returned
                 // by a helper is not read. P5-68: a Check call is read at the line that starts it, whatever lines its
                 // condition spans; one that does not start its line (after other code there) is not read. Every comment
@@ -1223,7 +1224,7 @@ internal static class TwiceReadToolTests
                         problems.Add("Check calls from the P5-58 comment to the P5-46 block report under the inherited "
                             + "P5-34 prefix: " + string.Join(" / ", inherited));
                     var plantLists = new[] { "pins", "pinAnchors", "p560Plants", "p562Plants", "p564Plants", "p566Plants", "p568Plants",
-                        "p570Plants", "p572Plants", "p574Plants", "p576Plants", "p578Plants" };
+                        "p570Plants", "p572Plants", "p574Plants", "p576Plants", "p578Plants", "p580Plants" };
                     var otherLists = System.Text.RegularExpressions.Regex
                         .Matches(region, @"var (\w+) =\s*new \(")
                         .Select(match => match.Groups[1].Value).Where(name => !plantLists.Contains(name)).ToArray();
@@ -1453,8 +1454,8 @@ internal static class TwiceReadToolTests
                     var labelled = new System.Text.RegularExpressions.Regex(@"^[ ]*// [A-Z][A-Z0-9 ]* \(");
                     var attempts = Enumerable.Range(0, lines.Length)
                         .Where(index => lines[index].Contains("UNREACHABLE AGAIN (", StringComparison.Ordinal)).ToArray();
-                    var split = attempts
-                        .Where(index => !dated.IsMatch(lines[index]) || index + 1 >= lines.Length || !labelled.IsMatch(lines[index + 1]))
+                    var split = attempts // P5-80: the 1 on the Length side, as in DatedLinesOf
+                        .Where(index => !dated.IsMatch(lines[index]) || index == lines.Length - 1 || !labelled.IsMatch(lines[index + 1]))
                         .Select(index => lines[index].Trim()).ToArray();
                     if (split.Length > 0)
                         problems.Add("UNREACHABLE AGAIN attempts that are not one dated line followed by the next label: "
@@ -1869,12 +1870,10 @@ internal static class TwiceReadToolTests
                     // P5-76: a Count or Count() too, and the literal on the left (3 > x.Length).
                     // P5-78: a Count(predicate) too, and a left literal after an operand or an arithmetic operator
                     // (x + 3 > y.Length); a digit inside a name (p570Body) is no literal.
-                    var counted = @"(?:\.Length|\.Count\b(?:\s*\((?:[^()]|\([^()]*\))*\))?)";
+                    // P5-80: read by HandKeptMinimum, which HereP580Problems also runs on RealProbeP568Problems.
                     if (p570Body.Length == 0 || datedBody.Length == 0
                         || (p570Body + datedBody).Contains("relay3" + "62", StringComparison.Ordinal)
-                        || System.Text.RegularExpressions.Regex.IsMatch(p570Mask, counted + @"\s*(?:<=?|>=?|==|!=)\s*(?!0\b)\d")
-                        || System.Text.RegularExpressions.Regex.IsMatch(p570Mask,
-                            @"(?<![\w.])(?!0\b)\d+\s*(?:<=?|>=?|==|!=)\s*[\w.\[\]]*" + counted))
+                        || HandKeptMinimum(p570Mask))
                         problems.Add("RealProbeP570Problems still keeps a hand-kept minimum or reads relay362 by name");
                     var words = Words(here);
                     if (!words.Contains("NAME LIST (stated, " + "P5-72): the CheckP548 and CheckP550 name list is hand-kept",
@@ -2398,6 +2397,135 @@ internal static class TwiceReadToolTests
                         && problemsOf(cliSource, hereText).Length == 0
                         && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
                     CheckP578(changed && flagged,
+                        "self-test: a planted copy with " + label + " is flagged by its own problem (" + expect + "), passing on "
+                        + "the real sources | " + problemsOf(plantedCli, plantedHere)
+                        + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
+                }
+                // P5-80: section 16's probe follow-ups after P5-78. The P5-78 runs are cited: red 48368200185 (core and
+                // core-windows failed on the new P5-78 pins) and green 48370441162 (9/9 jobs). The hand-kept-minimum pin is
+                // read by one helper, HandKeptMinimum, which also reads the mirror forms, a literal on the right after an
+                // operand (y.Length < x + 3; planted) and a literal on the left before one (3 + x > y.Length; self-test),
+                // and a Count(predicate) at any depth of nested parentheses (a balancing group; two levels planted).
+                // HereP580Problems runs it on RealProbeP568Problems too, whose line-end check now keeps its 1 on the Length
+                // side, as DatedLinesOf does, with == (its old index + 1 form is flagged, planted). The p578Collided copy is
+                // run against HardCodedSameGateProblems, the old hard-coded relay375 plant kept as a mutant: the real source
+                // passes that mutant, the collided copy fails it (the planted relay375 does not ascend past the real one)
+                // and passes the derived SameGateProblems, so the collision plant reaches behaviour, not text only (shown).
+                // Oracle 16 carries a P5-80 sentence with the two runs. Planted copies: each is flagged by the P5-80 problem
+                // it names (which pass on the real sources), the P5-58 and P5-60 problems still passing.
+                void CheckP580(bool condition, string name) => check(condition, "P5-80 probe follow-ups: " + name);
+                // P5-80: a comparison of a Length, a Count, a Count() or a Count(predicate) with a literal other than 0,
+                // on a code mask: the literal right after the operator, on the left, or on either side across an operand.
+                static bool HandKeptMinimum(string mask)
+                {
+                    var counted = @"(?:\.Length|\.Count\b(?:\s*\((?>[^()]+|\((?<depth>)|\)(?<-depth>))*(?(depth)(?!))\))?)";
+                    var compared = @"\s*(?:<=?|>=?|==|!=)\s*";
+                    var operands = @"(?:[\w.\[\]]+\s*[+\-*/%]\s*)";
+                    return new[]
+                    {
+                        counted + compared + @"(?!0\b)\d",
+                        @"(?<![\w.])(?!0\b)\d+" + compared + @"[\w.\[\]]*" + counted,
+                        counted + compared + operands + @"+(?!0\b)\d+\b",
+                        @"(?<![\w.])(?!0\b)\d+\s*[+\-*/%]\s*" + operands + @"*[\w.\[\]]+" + compared + @"[\w.\[\]]*" + counted,
+                    }.Any(pattern => System.Text.RegularExpressions.Regex.IsMatch(mask, pattern));
+                }
+                static string HereP580Problems(string here)
+                {
+                    var problems = new List<string>();
+                    var words = Words(here);
+                    if (!words.Contains("The P5-78 runs are cited: red " + "48368200185 (", StringComparison.Ordinal)
+                        || !words.Contains("green " + "48370441162 (9/9 jobs)", StringComparison.Ordinal))
+                        problems.Add("the P5-78 runs (red 48368200185, green 48370441162) are not cited in the P5-80 comment");
+                    var p568Body = DeadlineSourceScan.CommentsBlanked(
+                        LocalBodyOf(here, "static string RealProbeP568" + "Problems(string cliText)"));
+                    if (p568Body.Length == 0 || HandKeptMinimum(DeadlineSourceScan.CodeMask(p568Body)))
+                        problems.Add("RealProbeP568Problems keeps a hand-kept minimum in its line-end check (or is not found)");
+                    return string.Join("; ", problems);
+                }
+                static string RealProbeP580Problems(string cliText)
+                {
+                    var problems = new List<string>();
+                    var oracle = OracleOf(cliText);
+                    if (!oracle.Contains("P5-80: ", StringComparison.Ordinal))
+                        problems.Add("oracle 16 has no P5-80 sentence");
+                    else if (!oracle.Contains("(red 48368200185, green 48370441162)", StringComparison.Ordinal))
+                        problems.Add("oracle 16's P5-80 sentence does not cite the P5-78 runs (red 48368200185, green 48370441162)");
+                    return string.Join("; ", problems);
+                }
+                // P5-80: the old hard-coded same-gate plant (P5-66 relay375 on 2026-12-06), kept as a mutant only: the
+                // planted attempt is read, and the planted copy passes RealProbeP570Problems.
+                static string HardCodedSameGateProblems(string cliText)
+                {
+                    var problems = new List<string>();
+                    var (planted, anchors) = WithAttempt(cliText,
+                        "        // UNREACHABLE AGAIN (P5-66): relay" + "375 on 2026-12-06: a planted second attempt; tag unread.\n");
+                    var before = DatedLinesOf(cliText).Attempts;
+                    var after = DatedLinesOf(planted).Attempts;
+                    if (anchors != 1 || after.Length != before.Length + 1 || !after.Contains(("66", 375, "2026-12-06")))
+                        problems.Add("the hard-coded P5-66 relay375 attempt is not read");
+                    if (RealProbeP570Problems(planted).Length > 0)
+                        problems.Add("the hard-coded plant fails RealProbeP570Problems: " + RealProbeP570Problems(planted));
+                    return string.Join("; ", problems);
+                }
+                CheckP580(HereP580Problems(hereText).Length == 0,
+                    "the P5-80 comment cites the P5-78 runs and RealProbeP568Problems keeps no hand-kept minimum | "
+                    + HereP580Problems(hereText));
+                CheckP580(RealProbeP580Problems(cliSource).Length == 0,
+                    "SkillListTests.cs oracle 16 has a P5-80 sentence citing the P5-78 runs | " + RealProbeP580Problems(cliSource));
+                var p580Forms = new[]
+                {
+                    (Text: "y.Length < x + 3", Minimum: true), (Text: "3 + x > y.Length", Minimum: true),
+                    (Text: "x.Count(a => f(g(a))) < 3", Minimum: true), (Text: "x.Count(a => f(g(h(a)))) >= 2", Minimum: true),
+                    (Text: "index + 1 >= lines.Length", Minimum: true), (Text: "index == lines.Length" + " - 1", Minimum: false),
+                    (Text: "index >= lines.Length" + " - 1", Minimum: false), (Text: "x.Count(a => f(g(a))) == 0", Minimum: false),
+                    (Text: "y.Length < x + 0", Minimum: false), (Text: "y.Length < x || z.Skip(1)", Minimum: false),
+                };
+                var p580Misread = p580Forms.Where(form => HandKeptMinimum(form.Text) != form.Minimum)
+                    .Select(form => form.Text + (form.Minimum ? " (a minimum)" : " (no minimum)")).ToArray();
+                CheckP580(p580Misread.Length == 0,
+                    "self-test: HandKeptMinimum reads the mirror form and a Count(predicate) nested two and three levels deep "
+                    + "as minimums, and the line-end forms with the 1 on the Length side as none | misread: "
+                    + string.Join(", ", p580Misread));
+                CheckP580(HardCodedSameGateProblems(cliSource).Length == 0
+                    && HardCodedSameGateProblems(p578Collided).Contains("fails RealProbeP570Problems", StringComparison.Ordinal)
+                    && SameGateProblems(p578Collided, text => DatedLinesOf(text).Attempts).Length == 0,
+                    "self-test: the p578Collided copy fails the old hard-coded relay375 plant (a mutant that passes on the real "
+                    + "source) and passes the derived SameGateProblems | real: " + HardCodedSameGateProblems(cliSource)
+                    + " | collided: " + HardCodedSameGateProblems(p578Collided));
+                var p580Plants =
+                    new (string Label, bool InHere, string From, string To, Func<string, string, string> Problems, string Expect)[]
+                {
+                    ("the P5-78 red run uncited", true, "red " + "48368200185 (", "red 4836820018x (",
+                        (c, h) => HereP580Problems(h), "P5-78 runs"),
+                    ("the P5-78 green run uncited", true, "green " + "48370441162 (9/9", "green 4837044116x (9/9",
+                        (c, h) => HereP580Problems(h), "P5-78 runs"),
+                    ("a hand-kept minimum in the mirror form", true, "if (attempts.Length == 0 " + "||",
+                        "if (attempts.Length < labels + 3 ||", (c, h) => HereP572Problems(h), "hand-kept minimum"),
+                    ("a hand-kept minimum Count(predicate) two levels deep", true, "if (attempts.Length == 0 " + "||",
+                        "if (attempts.Count(attempt => attempt.Gate.Equals(attempt.Date.Substring(0, 2))) < 3 ||",
+                        (c, h) => HereP572Problems(h), "hand-kept minimum"),
+                    ("the RealProbeP568Problems line-end check as index + 1", true, "index == lines.Length " + "- 1",
+                        "index + 1 >= lines.Length", (c, h) => HereP580Problems(h), "RealProbeP568Problems keeps"),
+                    ("oracle 16 without a P5-80 sentence", false, "//      P5-80: ", "//      P5-8z: ",
+                        (c, h) => RealProbeP580Problems(c), "no P5-80 sentence"),
+                    ("oracle 16 with another green run", false, "green " + "48370441162)", "green 48370441160)",
+                        (c, h) => RealProbeP580Problems(c), "P5-78 runs"),
+                };
+                var p580Counts = p580Plants
+                    .Where(plant => AnchorCount(plant.InHere ? hereText : cliSource, plant.From) != 1)
+                    .Select(plant => plant.Label).ToArray();
+                CheckP580(p580Counts.Length == 0,
+                    "every P5-80 plant anchor occurs exactly once in the source it plants | not once: "
+                    + string.Join(", ", p580Counts));
+                foreach (var (label, inHere, plantFrom, plantTo, problemsOf, expect) in p580Plants)
+                {
+                    var plantedCli = inHere ? cliSource : cliSource.Replace(plantFrom, plantTo, StringComparison.Ordinal);
+                    var plantedHere = inHere ? hereText.Replace(plantFrom, plantTo, StringComparison.Ordinal) : hereText;
+                    var changed = plantedCli != cliSource || plantedHere != hereText;
+                    var flagged = problemsOf(plantedCli, plantedHere).Contains(expect, StringComparison.Ordinal)
+                        && problemsOf(cliSource, hereText).Length == 0
+                        && RealProbeProblems(plantedCli).Length == 0 && RealProbeP560Problems(plantedCli).Length == 0;
+                    CheckP580(changed && flagged,
                         "self-test: a planted copy with " + label + " is flagged by its own problem (" + expect + "), passing on "
                         + "the real sources | " + problemsOf(plantedCli, plantedHere)
                         + " | P5-58: " + RealProbeProblems(plantedCli) + " | P5-60: " + RealProbeP560Problems(plantedCli));
