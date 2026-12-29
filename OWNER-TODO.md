@@ -1179,3 +1179,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Sin pasos nuevos de Revit: la corrida `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` sigue en 221 pasos (sobre la copia de prueba, clic en Load Once).
 - Se tomaron las fases 3, 4 y 7 (las más viejas); la fase 4 quedó sin tareas abiertas en el tablero. No se abrieron tareas de seguimiento nuevas. La pregunta de relay412 (cerrar las tareas que solo retocan tests: "sí, cerrarlas" o "no, seguir" en OWNER.md) sigue esperando.
 - Siguen abiertos: la pregunta de relay478 (P9-75, `or`/`not` en bordes de losa), ADR0010, ADR0011, 🔒 N21 `-Runs 1`, Blender (fase 8), borrar las ramas de prueba anteriores.
+
+## Relay485 (2026-12-29, cloud)
+- No new Revit steps. Still open: 🔒 `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (221 steps, Load Once), N21 run 3, ADR0010/ADR0011, the relay482 probe branches to delete, and the relay412 / relay478 questions.
