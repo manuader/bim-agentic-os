@@ -555,6 +555,13 @@ catch (Exception error)
     failed++;
 }
 
+// P9-78: one merged notice for the whole gate (scripts/verify.ps1 gives generative-tests a share of 1 of the step's 10).
+var noticeLine = GenerativeNotices.Line();
+Check(noticeLine is not null && GenerativeNotices.Count == 7 && GenerativeNotices.Line(new[] { "a 50%", "b\nc" }) == "::notice title=generative P9-78 2 merged::a 50%25%0Ab c"
+    && GenerativeNotices.Line(Array.Empty<string>()) is null,
+    "P9-78: the gate's 7 notices are merged into one line (parts joined by %0A, % escaped, line breaks flattened; none printed when empty)",
+    GenerativeNotices.Count.ToString(CultureInfo.InvariantCulture) + " parts");
+if (noticeLine is not null) Console.WriteLine(noticeLine);
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, generative_contract = failed == 0 }));
 Environment.ExitCode = failed == 0 && passed > 0 ? 0 : 1;
 
@@ -572,3 +579,16 @@ static bool Wildcard(string pattern, string text) =>
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Singleline, TimeSpan.FromSeconds(1));
 
 static bool Overlaps(PlanRect a, PlanRect b) => Math.Min(a.Right, b.Right) - Math.Max(a.X, b.X) > 1e-6 && Math.Min(a.Top, b.Top) - Math.Max(a.Y, b.Y) > 1e-6;
+
+// P9-78: the tests add their summary notices here instead of printing them; Program prints one merged ::notice line at
+// the end, so this gate spends one of the CI step's 10 notices (GitHub drops the rest) whatever its tests add.
+static class GenerativeNotices
+{
+    static readonly List<string> Parts = new();
+    public static int Count => Parts.Count;
+    public static void Add(string text) => Parts.Add(text);
+    public static string? Line() => Line(Parts);
+    public static string? Line(IReadOnlyList<string> parts) => parts.Count == 0 ? null
+        : "::notice title=generative P9-78 " + parts.Count.ToString(CultureInfo.InvariantCulture) + " merged::"
+            + string.Join("%0A", parts.Select(part => part.Replace("%", "%25", StringComparison.Ordinal).Replace("\r", "", StringComparison.Ordinal).Replace("\n", " ", StringComparison.Ordinal)));
+}

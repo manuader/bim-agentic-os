@@ -131,7 +131,7 @@ static class TypologyRulesTests
         var baseBedrooms = p511.Alternatives?.Ranked.SelectMany(alternative => alternative.Plan.Rooms.Where(room => room.RoomId == "bedroom")).ToArray() ?? Array.Empty<PlannedRoom>();
         Check(baseBedrooms.Any(room => ShortSide(room.Rect) < 3.2 - Tolerance), "under the default rules some P5-11 bedroom is narrower than 3.2 m",
             string.Join(" ", baseBedrooms.Select(room => F(ShortSide(room.Rect)))));
-        Console.WriteLine("::notice::typology-rules P5-11 bedroom short side/area: " + string.Join(" ", baseBedrooms.Select(room => F(ShortSide(room.Rect)) + "/" + F(room.Rect.Area))));
+        GenerativeNotices.Add("typology-rules P5-11 bedroom short side/area: " + string.Join(" ", baseBedrooms.Select(room => F(ShortSide(room.Rect)) + "/" + F(room.Rect.Area))));
         var strictBedrooms = fromStrict.Result.Alternatives?.Ranked.SelectMany(alternative => alternative.Plan.Rooms.Where(room => room.RoomId == "bedroom")).ToArray() ?? Array.Empty<PlannedRoom>();
         Check(fromStrict.Result.Status == PrototypeStatus.Ranked && strictBedrooms.Length > 0
             && strictBedrooms.All(room => ShortSide(room.Rect) >= 3.2 - Tolerance && room.Rect.Area >= 10.24 - Tolerance),

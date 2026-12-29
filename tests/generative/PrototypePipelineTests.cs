@@ -297,7 +297,7 @@ static class PrototypePipelineTests
         int Gate(PrototypePipelineGate gate) => gates.TryGetValue(gate, out var value) ? value : 0;
         var counts = "accepted " + Text(accepted) + " of " + Text(total) + "; rejected at " + string.Join(", ", gates.OrderBy(g => g.Key).Select(g => g.Key + " " + Text(g.Value)))
             + "; codes " + string.Join(", ", histogram.OrderBy(h => h.Key, StringComparer.Ordinal).Select(h => h.Key + " x" + Text(h.Value)));
-        Console.WriteLine("::notice::generative pipeline on real prototypes: " + counts);
+        GenerativeNotices.Add("generative pipeline on real prototypes: " + counts);
         Check(problem is null && total == 16, "real 1/2/3-bedroom prototypes: accepted set, rejection gates and typed reasons, ranking and BIM-IR agree with an independent recomputation",
             (problem ?? "") + " | " + counts);
         // Regression pin of the seed-0 prototypes (4 alternatives each on the four lots above).
@@ -532,7 +532,7 @@ static class PrototypePipelineTests
             if (PrototypePipelineSerializer.Serialize(scored) != PrototypePipelineSerializer.Serialize(PrototypePipeline.Run(request, options with { FacadeWeight = 0.5 })))
                 realProblem ??= label + "not deterministic";
         }
-        Console.WriteLine("::notice::generative pipeline facade criterion on real prototypes: " + Text(reordered) + " of 4 requests re-ranked with facade weight 0.5");
+        GenerativeNotices.Add("generative pipeline facade criterion on real prototypes: " + Text(reordered) + " of 4 requests re-ranked with facade weight 0.5");
         Check(realProblem is null, "real prototypes with facade weight 0.5: same accepted set and rejections, facade criterion and totals recomputed, ranked by total then index", realProblem ?? "");
     }
 
