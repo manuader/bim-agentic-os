@@ -4048,3 +4048,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay486
 - 2026-12-29T03:52:57Z lock taken (session_014pxpsSBoRHaD6UKZgUe9Ai relay486; was FREE, relay485 released 2026-12-29T03:27:10Z).
+- 2026-12-29T03:53:16Z picked P10-182 (phase 10, IDS unit follow-ups 49; oldest touched, relay482), P1-86 (phase 1, format clause follow-ups; relay483) and P5-80 (phase 5, probe follow-ups 2; relay483). Phase 2 has no ⏳ (P2-11 ⛔ on ADR0010). Fully disjoint files (tests/ifc/test_ids*.py + docs/ifc.md IDS section, tests/cli/RevitCommandDeadlineTests.cs, tests/cli/SkillListTests.cs + tests/mcp/TwiceReadToolTests.cs). No new cosmetic rows (relay412). OWNER.md has no answer to the relay412 or relay478 questions. main 8ce70d66. Heartbeat loop started before spawning workers.
