@@ -934,31 +934,34 @@ else if (!SelfTest) {
     }
     return -1;
   };
-  // The call-site binding (P8-63, P8-65, P8-67): both comment-width verdicts come from the one call
+  // The call-site binding (P8-63, P8-65, P8-67, P8-69, P8-71): both comment-width verdicts come from the one call
   // `[r, h].map(widthNoticeVerdict)` (its whole line found once), and copyProofsSkipped is used in code only where it
   // is defined, where the copy notice is built and in the hard-coded-notice anchor, each of those lines holding it once
   // (counted per use: a second use on an allowed line is a helper-use), so a verdict computed from it at the call site
-  // fails. A copy of its list under another name (a CopyRoles spread outside its definition, a CopyRoles member
-  // other than includes, such as concat, also through ?., or a CopyRoles[...] read) and a name looked up at run time
-  // (any globalThis, eval or Function in code) are helper-uses too (P8-67, P8-69); the harness's own new Function is
-  // allowed only on the first line whose code is exactly its line. Planted on this harness's text (twenty-one
-  // call-site plants): a call computing a verdict from the helper, a helper read added after the call, a call with
-  // hard-coded verdicts, an alias of the helper added on the copy notice line, verdicts from a copy of its list (in
-  // order, reordered, through CopyRoles.concat, CopyRoles?.concat and CopyRoles['concat']), verdicts from the name
-  // built at run time (on globalThis and globalThis?., in eval, (0, eval) and window.eval?., in a new Function, a new
-  // (Function) and an alias of Function), and an exact copy of the own new Function line and a line faking its start
-  // must each be caught with their own problems (an edit that no longer matches fails as did-not-apply; a plant whose
-  // helper-use base was not made says so in its own message, planted on a text with the verdict call gone, P8-69). A
-  // plant is judged by the problems it adds over the harness's own (compared by kind and code, not line number), so a
+  // fails. A copy of its list under another name (any CopyRoles in code but a CopyRoles.includes read, outside its
+  // definition and the helper's: a spread, another member, also through ?., a CopyRoles[...] read, or the list passed
+  // whole), a name looked up at run time (any globalThis, eval, Function or Reflect word and any this[...] read in
+  // code) and a unicode escape left in code (it can spell any name, P8-71) are helper-uses too; the harness's own new
+  // Function is allowed only on the first line whose code is exactly its line. Planted on this harness's text
+  // (twenty-eight call-site plants): a call computing a verdict from the helper, a helper read added after the call,
+  // a call with hard-coded verdicts, an alias of the helper added on the copy notice line, verdicts from a copy of its
+  // list (in order, reordered, through CopyRoles.concat, CopyRoles?.concat and CopyRoles['concat'], and, P8-71, a
+  // destructuring rest, Array.from and [].concat), verdicts from the name built at run time (on globalThis and
+  // globalThis?., in eval, (0, eval) and window.eval?., in a new Function, a new (Function) and an alias of Function,
+  // and, P8-71, escaped as copyProofs\u0053kipped and \u0065val, through Reflect.get and on this[...]), and an exact
+  // copy of the own new Function line and a line faking its start must each be caught with their own problems (an
+  // edit that no longer matches fails as did-not-apply; a plant whose helper-use base was not made says so in its own
+  // message, planted on a text with the verdict call gone, P8-69). A problem of the text itself is printed before any
+  // did-not-apply it causes (planted on the helper-use base: the not-bound failure comes first, P8-71). A plant is
+  // judged by the problems it adds over the harness's own (compared by kind and code, not line number), so a
   // helper-use already in the text cannot stand in for one the plant should add: a plant adding only one-call to a
   // text that already holds a helper-use is not read as verdict-from-helper (planted). That key is pinned on the
   // helper-use base (P8-67): another helper-use replacing the base's must be added (matching by kind alone fails) and
-  // a line added above it must add nothing (matching by the line-numbered text fails). Safe side: any globalThis,
-  // eval or Function in code, whatever it does, and those words or a CopyRoles spread or member in backtick text are
-  // flagged too (backtick text is not blanked). Known gap: the roles written out, CopyRoles passed whole
-  // (Array.from(CopyRoles), [].concat(CopyRoles), a destructuring rest of it), a CopyRoles spread after a quote that
-  // opens no string on its line (an apostrophe in template text) and a lookup through this[...] or Reflect.get are
-  // not seen.
+  // a line added above it must add nothing (matching by the line-numbered text fails). Safe side: any of those words
+  // or escapes in code, whatever it does, and those words, a CopyRoles or an escape in backtick text are flagged too
+  // (backtick text is not blanked). Known gap: the roles written out, a CopyRoles after a quote that opens no string
+  // on its line (an apostrophe in template text) and a lookup through another global name (global, self, window
+  // without eval) are not seen.
   if (!copyOf) {
     const Helper = 'copyProofs' + 'Skipped';
     const HelperAt = new RegExp(`\\b${Helper}\\b`, 'g');
@@ -966,12 +969,17 @@ else if (!SelfTest) {
     const HelperSites = [['definition', (c) => c.startsWith(`const ${Helper} = `)],
       ['copy notice', (c) => c.includes('${' + Helper + '(copyOf)')],
       ['hard-coded-notice anchor', (c) => c.includes("'${" + Helper + "' + ")]];
-    // A CopyRoles spread, a CopyRoles member other than includes (concat, slice, ..., also through ?.) or a
-    // CopyRoles[...] read; any globalThis, eval or Function in code (a lookup on the global object, in eval or through
-    // a Function body, however reached). The harness's own new Function (its synthetic compile) is allowed on the
-    // first line whose code is exactly that line, and on no other.
-    const ListAt = /\.\.\.\s*CopyRoles\b|\bCopyRoles\s*(?:\?\.|\.)\s*(?!includes\b)\w|\bCopyRoles\s*(?:\?\.\s*)?\[/g;
-    const LookupAt = /\bglobalThis\b|\beval\b|\bFunction\b/g;
+    // Any CopyRoles in code but a CopyRoles.includes (or ?.includes) read: a spread, another member (also through
+    // ?.), a CopyRoles[...] read or the list passed whole (Array.from, [].concat, a destructuring rest, an alias);
+    // any globalThis, eval, Function or Reflect word and any this[...] (or this?.[...]) read in code (a lookup on the
+    // global object, in eval, through a Function body or Reflect, however reached); any unicode escape left in code
+    // (it can spell any name). CopyRoles's own definition is allowed on the first line whose code starts with it,
+    // the helper's spread of it on the helper's definition, and the harness's own new Function (its synthetic
+    // compile) on the first line whose code is exactly that line, and on no other.
+    const ListAt = /\bCopyRoles\b(?!\s*(?:\?\.|\.)\s*includes\b)/g;
+    const LookupAt = /\bglobalThis\b|\beval\b|\bFunction\b|\bReflect\b|\bthis\s*(?:\?\.\s*)?\[/g;
+    const Escape = '\\u';
+    const ListDefinition = 'const CopyRoles = [';
     const OwnFunctionLine = "const compile = (text) => new Function('CountField', `return (${text});`)(CountField);";
     const bindingProblems = (src) => {
       const code = src.split(/\r?\n/)
@@ -988,19 +996,29 @@ else if (!SelfTest) {
             + `${k > 1 ? ` (${extra} of its ${k} uses)` : ''}: \`${c}\``, key: `${c} #${e}` });
         }
       }
-      // A copy of the helper's list under another name (CopyRoles spread or member outside the definition) and a
-      // name looked up at run time (globalThis[...], eval(...) or Function(...)) are helper-uses too, read in code
-      // with its '...' and "..." strings blanked (one line at a time).
+      // Helper-uses too, read in code with its '...' and "..." strings blanked (one line at a time): a copy of the
+      // helper's list under another name (any CopyRoles but a CopyRoles.includes read, outside the list's and the
+      // helper's definitions: a spread, a CopyRoles?. or other member, a CopyRoles[...] read, the list passed whole
+      // or a destructuring rest of it); a name looked up at run time (any globalThis, eval, Function or Reflect
+      // word, whatever it does, and any this[...] read); and a unicode escape left in code, which can spell any name.
       let ownFunctionSeen = false;
+      let listDefinitionSeen = false;
       for (const { n, c } of code) {
         const own = !ownFunctionSeen && c === OwnFunctionLine;
         if (own) ownFunctionSeen = true;
+        const listDefinition = !listDefinitionSeen && c.startsWith(ListDefinition);
+        if (listDefinition) listDefinitionSeen = true;
         const bare = c.replace(/'(?:\\.|[^'\\])*'?|"(?:\\.|[^"\\])*"?/g, '""');
-        const spreads = (bare.match(ListAt) ?? []).length - (HelperSites[0][1](c) ? 1 : 0);
+        const spreads = (bare.match(ListAt) ?? []).length - (HelperSites[0][1](c) ? 1 : 0) - (listDefinition ? 1 : 0);
         const lookups = (bare.match(LookupAt) ?? []).length - (own ? 1 : 0);
+        const escapes = bare.split(Escape).length - 1;
         for (let e = 0; e < spreads; e++) {
-          problems.push({ kind: 'helper-use', text: `a copy of the list of ${Helper} (CopyRoles spread or member) at `
-            + `line ${n} outside its definition: \`${c}\``, key: `list ${c} #${e}` });
+          problems.push({ kind: 'helper-use', text: `a copy of the list of ${Helper} (the list spread, read or passed `
+            + `whole) at line ${n} outside its definition: \`${c}\``, key: `list ${c} #${e}` });
+        }
+        for (let e = 0; e < escapes; e++) {
+          problems.push({ kind: 'helper-use', text: `a unicode escape in code (it can spell any name) at line ${n}: `
+            + `\`${c}\``, key: `escape ${c} #${e}` });
         }
         for (let e = 0; e < lookups; e++) {
           problems.push({ kind: 'helper-use', text: `a name looked up at run time (on the global object, through `
@@ -1077,6 +1095,21 @@ else if (!SelfTest) {
         ['own-Function-prefix-faked', "const compile = (text) => new Function('CountField', 'return copyProofs' "
           + "+ 'Skipped')(CountField);"]].map(([name, line]) => ({ name, kinds: ['helper-use'],
         edit: (t) => atCall(t, (call) => [call, line]) })),
+      // P8-71: the helper's name spelled with a unicode escape (copyProofs\u0053kipped, \u0065val), looked up
+      // through Reflect.get and this[...], and its list passed whole (a destructuring rest, Array.from, [].concat).
+      ...[['name-unicode-escaped', 'copyProofs\\u0053kipped'],
+        ['eval-unicode-escaped', "\\u0065val('copyProofs' + 'Skipped')"],
+        ['name-looked-up-through-Reflect', "Reflect.get(scope, 'copyProofs' + 'Skipped')"],
+        ['name-looked-up-on-this', "this['copyProofs' + 'Skipped']"]]
+        .map(([name, f]) => ({ name, kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [fromList(f)]) })),
+      ...[['list-destructuring-rest', 'const {includes: inc, ...rest} = CopyRoles;',
+        'const listed = (role) => Object.values(rest).concat(LimitCopyRoles, AnchorCopyRoles,',
+        '  role === WidthCopyRole ? [] : [WidthCopyRole]);'],
+      ['list-array-from', 'const listed = (role) => Array.from(CopyRoles).concat(LimitCopyRoles, AnchorCopyRoles,',
+        '  role === WidthCopyRole ? [] : [WidthCopyRole]);'],
+      ['list-empty-concat', 'const listed = (role) => [].concat(CopyRoles, LimitCopyRoles, AnchorCopyRoles,',
+        '  role === WidthCopyRole ? [] : [WidthCopyRole]);']].map(([name, ...list]) => ({ name,
+        kinds: ['one-call', 'helper-use'], edit: (t) => atCall(t, () => [...list, fromList('listed')]) })),
       // On the helper-use base (below): its helper-use replaced by another one (the same kind on other code) adds
       // that helper-use, so matching by kind alone fails; a code line added above it (its line number shifted, its
       // code unchanged) adds nothing, so matching by the line-numbered text fails.
@@ -1086,11 +1119,12 @@ else if (!SelfTest) {
       { name: 'line-shift-on-base', kinds: [], base: true, edit: (t) => atCall(t, (call) => ['void 0;', call]) }];
     // The helper-use base: a text with one helper use added after the verdict call.
     const baseOf = (src) => atCall(src, (call) => [call, `void ${Helper};`]);
-    const base = baseOf(text);
     const editNotFound = (m) => `call-site plant ${m.name} did not apply (its edit point was not found), so it was `
       + 'not tested';
     const baseNotMade = (m) => `call-site plant ${m.name} did not apply (its helper-use base was not made: the verdict `
       + 'call was not found), so it was not tested';
+    const NotBound = 'the comment-width verdicts are not bound to the one call: ';
+    const BaselineNotApplied = 'the baseline call-site plant did not apply';
     // A plant tried on a text: its did-not-apply message, or the problems it adds over its base text's own.
     const tryPlant = (m, src) => {
       const from = m.base ? baseOf(src) : src;
@@ -1099,59 +1133,6 @@ else if (!SelfTest) {
       if (planted === from) return { message: editNotFound(m) };
       return judge(from, planted);
     };
-    const own = bindingProblems(text);
-    const caught = [];
-    for (const m of bindingPlants) {
-      const { message, problems, kinds } = tryPlant(m, text);
-      if (message) {
-        ok = false;
-        fail('gltf-validator-comment-width', message);
-        continue;
-      }
-      if (kinds.join(', ') !== m.kinds.join(', ')) {
-        ok = false;
-        fail('gltf-validator-comment-width', `call-site plant ${m.name} was not caught as `
-          + `${m.kinds.join(' and ') || 'adding no problem'}: ${shown(problems)}`);
-      } else caught.push(`${m.name} (${kinds.join(' and ') || 'nothing added'})`);
-    }
-    // The baseline plant: a text already holding a helper-use (after the call), then given only hard-coded verdicts
-    // (one-call), must not be judged as verdict-from-helper (one-call and helper-use).
-    const [fromHelper, hardCodedPlant] = [bindingPlants[0], bindingPlants[2]];
-    const baseKinds = bindingProblems(base).map((p) => p.kind);
-    const onBase = hardCodedPlant.edit(base);
-    let baseline = '';
-    if (base === text || onBase === base || baseKinds.join(', ') !== 'helper-use') {
-      ok = false;
-      fail('gltf-validator-comment-width', 'the baseline call-site plant did not apply (its base must hold one '
-        + `helper-use and take the ${hardCodedPlant.name} edit), so it was not tested: base `
-        + shown(bindingProblems(base)));
-    } else {
-      const { problems, kinds } = judge(base, onBase);
-      if (kinds.join(', ') === fromHelper.kinds.join(', ')) {
-        ok = false;
-        fail('gltf-validator-comment-width', `a pre-existing helper-use makes a plant adding only one-call count as `
-          + `${fromHelper.name}: the plant is judged by every problem of its text, not the ones it adds: `
-          + shown(problems));
-      } else {
-        baseline = `a ${hardCodedPlant.name} plant on a text already holding a helper-use adds ${kinds.join(' and ')
-          || 'nothing'}, not read as ${fromHelper.name}`;
-      }
-    }
-    // The did-not-apply guard plant: on a text with the verdict call gone, a plant on the helper-use base must report
-    // that its base was not made (its own message), and a plant on the call that its edit point was not found.
-    const noCall = atCall(text, () => ['void 0;']);
-    const guardChecked = bindingPlants.filter((m) => m.base || m === fromHelper);
-    const guardWrong = noCall === text ? ['the verdict call was not found to remove']
-      : guardChecked.map((m) => ({ m, said: tryPlant(m, noCall).message, want: (m.base ? baseNotMade : editNotFound)(m) }))
-        .filter(({ said, want }) => said !== want)
-        .map(({ m, said, want }) => `${m.name} said ${JSON.stringify(said ?? 'nothing')}, not ${JSON.stringify(want)}`);
-    if (guardWrong.length) {
-      ok = false;
-      fail('gltf-validator-comment-width', `the did-not-apply guard plant (the verdict call gone) is not reported by `
-        + `each plant's own message: ${guardWrong.join('; ')}`);
-    }
-    const guardLine = `with the verdict call gone, ${guardChecked.filter((m) => m.base).map((m) => m.name).join(' and ')} `
-      + `report their base was not made and ${fromHelper.name} its edit point not found`;
     // The README's validator list gives the number of call-site plants.
     const Counts = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven',
       'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen', 'twenty',
@@ -1159,19 +1140,98 @@ else if (!SelfTest) {
       'twenty-eight', 'twenty-nine', 'thirty'];
     const readme = fs.readFileSync(path.join(repo, 'adapters', 'gltf', 'README.md'), 'utf8').replace(/\s+/g, ' ');
     const counted = `${Counts[bindingPlants.length] ?? bindingPlants.length} call-site plants`;
-    if (!readme.includes(counted)) {
+    // Every call-site binding check run on a text: its failures in the order they are printed, and its pass line
+    // when there is none.
+    const bindingChecks = (src) => {
+      const failures = [];
+      const base = baseOf(src);
+      const own = bindingProblems(src);
+      // The real problem first (P8-71): a problem of the text itself is printed before any plant's or the
+      // baseline's did-not-apply that it may cause.
+      if (own.length) failures.push(NotBound + shown(own));
+      const caught = [];
+      for (const m of bindingPlants) {
+        const { message, problems, kinds } = tryPlant(m, src);
+        if (message) { failures.push(message); continue; }
+        if (kinds.join(', ') !== m.kinds.join(', ')) {
+          failures.push(`call-site plant ${m.name} was not caught as `
+            + `${m.kinds.join(' and ') || 'adding no problem'}: ${shown(problems)}`);
+        } else caught.push(`${m.name} (${kinds.join(' and ') || 'nothing added'})`);
+      }
+      // The baseline plant: a text already holding a helper-use (after the call), then given only hard-coded
+      // verdicts (one-call), must not be judged as verdict-from-helper (one-call and helper-use).
+      const [fromHelper, hardCodedPlant] = [bindingPlants[0], bindingPlants[2]];
+      const baseKinds = bindingProblems(base).map((p) => p.kind);
+      const onBase = hardCodedPlant.edit(base);
+      let baseline = '';
+      if (base === src || onBase === base || baseKinds.join(', ') !== 'helper-use') {
+        failures.push(`${BaselineNotApplied} (its base must hold one helper-use and take the `
+          + `${hardCodedPlant.name} edit), so it was not tested: base ${shown(bindingProblems(base))}`);
+      } else {
+        const { problems, kinds } = judge(base, onBase);
+        if (kinds.join(', ') === fromHelper.kinds.join(', ')) {
+          failures.push(`a pre-existing helper-use makes a plant adding only one-call count as `
+            + `${fromHelper.name}: the plant is judged by every problem of its text, not the ones it adds: `
+            + shown(problems));
+        } else {
+          baseline = `a ${hardCodedPlant.name} plant on a text already holding a helper-use adds ${kinds.join(' and ')
+            || 'nothing'}, not read as ${fromHelper.name}`;
+        }
+      }
+      // The did-not-apply guard plant: on a text with the verdict call gone, a plant on the helper-use base must
+      // report that its base was not made (its own message), and a plant on the call that its edit point was not
+      // found.
+      const noCall = atCall(src, () => ['void 0;']);
+      const guardChecked = bindingPlants.filter((m) => m.base || m === fromHelper);
+      const guardWrong = noCall === src ? ['the verdict call was not found to remove']
+        : guardChecked.map((m) => ({ m, said: tryPlant(m, noCall).message, want: (m.base ? baseNotMade : editNotFound)(m) }))
+          .filter(({ said, want }) => said !== want)
+          .map(({ m, said, want }) => `${m.name} said ${JSON.stringify(said ?? 'nothing')}, not ${JSON.stringify(want)}`);
+      if (guardWrong.length) {
+        failures.push(`the did-not-apply guard plant (the verdict call gone) is not reported by each plant's own `
+          + `message: ${guardWrong.join('; ')}`);
+      }
+      const guardLine = `with the verdict call gone, ${guardChecked.filter((m) => m.base).map((m) => m.name)
+        .join(' and ')} report their base was not made and ${fromHelper.name} its edit point not found`;
+      if (!readme.includes(counted)) {
+        failures.push(`adapters/gltf/README.md does not give the current number of call-site plants (\`${counted}\`)`);
+      }
+      const bound = failures.length ? '' : `call-site binding: both verdicts through \`${VerdictCall}\`, ${Helper} `
+        + `only at its three sites (once each); plants caught: ${caught.join(', ')}; ${baseline}; ${guardLine}; `
+        + `README: ${counted}`;
+      return { failures, bound };
+    };
+    const { failures: bindingFailures, bound } = bindingChecks(text);
+    for (const f of bindingFailures) { ok = false; fail('gltf-validator-comment-width', f); }
+    // The real problem first (P8-71): on a text holding a helper-use (the helper-use base), the not-bound failure
+    // naming that helper-use is printed first, before the baseline's did-not-apply that it also causes.
+    const onBase = bindingChecks(baseOf(text)).failures;
+    const notBoundFirst = onBase.length > 1 && onBase[0].startsWith(NotBound) && onBase[0].includes(`void ${Helper};`)
+      && onBase.slice(1).some((f) => f.startsWith(BaselineNotApplied));
+    if (!notBoundFirst) {
       ok = false;
-      fail('gltf-validator-comment-width', `adapters/gltf/README.md does not give the current number of call-site `
-        + `plants (\`${counted}\`)`);
+      fail('gltf-validator-comment-width', 'on a text holding a helper-use the real problem is not printed first, '
+        + `before the baseline's did-not-apply: ${onBase.map((f) => JSON.stringify(f)).join(', ') || 'no failure'}`);
     }
-    if (own.length) {
+    // The comment above the ownFunctionSeen loop names what the loop flags (P8-71).
+    const LoopNames = ['any globalThis, eval, Function or Reflect', 'this[...]', 'a unicode escape', 'CopyRoles?.',
+      'CopyRoles[...]', 'a destructuring rest'];
+    const srcLines = text.split(/\r?\n/);
+    const loopAt = srcLines.findIndex((l) => l.trim() === 'let ownFunctionSeen = false;');
+    let top = loopAt;
+    while (top > 0 && srcLines[top - 1].trim().startsWith('//')) top--;
+    const loopComment = srcLines.slice(top, Math.max(loopAt, 0)).map((l) => l.trim().slice(2).trim()).join(' ');
+    const unnamed = LoopNames.filter((w) => !loopComment.includes(w));
+    if (loopAt < 0 || unnamed.length) {
       ok = false;
-      fail('gltf-validator-comment-width', `the comment-width verdicts are not bound to the one call: ${shown(own)}`);
-    } else if (caught.length === bindingPlants.length && baseline && !guardWrong.length && readme.includes(counted)) {
-      const bound = `call-site binding: both verdicts through \`${VerdictCall}\`, ${Helper} only at its three sites `
-        + `(once each); plants caught: ${caught.join(', ')}; ${baseline}; ${guardLine}; README: ${counted}`;
-      lines.push(bound);
-      pass('comment width: ' + bound);
+      fail('gltf-validator-comment-width', loopAt < 0 ? 'the ownFunctionSeen loop was not found'
+        : `the comment above the ownFunctionSeen loop does not name ${unnamed.map((w) => `\`${w}\``).join(', ')}`);
+    }
+    if (bound && notBoundFirst && loopAt >= 0 && !unnamed.length) {
+      const done = `${bound}; on a text holding a helper-use the not-bound failure is printed first; the loop `
+        + 'comment names what it flags';
+      lines.push(done);
+      pass('comment width: ' + done);
     }
   }
   const wide = text.split(/\r?\n/).map((l, n) => ({ n: n + 1, l }))
