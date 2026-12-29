@@ -56,7 +56,13 @@ internal static class SkillQaCommand
         IntentEnvelope envelope;
         try { envelope = Execute(args); }
         catch (Exception error) { envelope = IntentPlan.Internal(Verb, error); }
-        SkillListCommand.WriteDiagnostic(envelope);
+        // The internal-error detail once on stderr (a Console.Error that throws is ignored), then the line: a Console.Out
+        // that throws drops only the line, exit 1 (the skill-list P5-31/P5-33 pattern, kept local to this verb).
+        if (envelope.Diagnostic is { } detail)
+        {
+            try { Console.Error.WriteLine(detail); }
+            catch (Exception) { }
+        }
         try { (envelope with { Diagnostic = null }).Print(); }
         catch (Exception) { Environment.ExitCode = 1; }
     }
