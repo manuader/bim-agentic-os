@@ -1503,8 +1503,8 @@ internal static class RepeatedEnvelopeKeyTests
             // ---- notification: never answered ----
             ("N1 notification with a nested repeat", """{"jsonrpc":"2.0","method":"notifications/initialized","params":{"_meta":{"a":1,"a":2}}}""", "none"),
         };
-        // P10-46: each case counts its own transport sends (the counter before and after its Handle), so a stray send fails
-        // the case that made it and nothing earlier counts; every case's response and send count is listed.
+        // P10-46: each case counts its own transport sends (the counter before and after its Handle), so a stray send
+        // fails the case that made it and nothing earlier counts; every case's response and send count is listed.
         List<string> RunNested(IEnumerable<(string Label, string Line, string Expected)> list, List<string> measured)
         {
             var failing = new List<string>();
@@ -1654,8 +1654,9 @@ internal static class RepeatedEnvelopeKeyTests
                 // ---- a lone-surrogate member name nested in an arguments value (P10-44), pinned as measured: the deserializer
                 // cannot read the name, so its JsonException message becomes the failed code (McpServer generic catch);
                 // the Revit command envelope cannot be built or read with it, so RevitCall answers envelope_invalid with the reader message.
-                // P10-46: these expected bytes carry .NET 8 / System.Text.Json 8 runtime message text (wording and byte position),
-                // so each label names that dependence; L1-L3 are also compared with the CLI's answer below ----
+                // P10-46: these expected bytes carry .NET 8 / System.Text.Json 8 runtime message text (wording and
+                // byte position), so each label names that dependence; L1-L3 are also compared with the CLI's answer
+                // below ----
                 ("L1 validate project lone-surrogate name (System.Text.Json 8 runtime message as code)", Validate("70", head + "\"Elements\":[],\"\\ud800\":1}"), ToolText("70", NotConverted("Project", "$", 81), true), 0),
                 ("L2 validate element lone-surrogate name (System.Text.Json 8 runtime message as code)", Validate("71", head + "\"Elements\":[" + plain[..^1] + ",\"\\udc00\":1}]}"), ToolText("71", NotConverted("Element", "$.Elements[0]", 227), true), 0),
                 ("L3 diff after lone-surrogate name (System.Text.Json 8 runtime message as code)", Diff("72", empty, head + "\"Elements\":[],\"\\ud800\":1}"), ToolText("72", NotConverted("Project", "$", 81), true), 0),
@@ -1668,19 +1669,21 @@ internal static class RepeatedEnvelopeKeyTests
             Check(argumentBad.Count == 0,
                 "members repeated inside a validate/diff arguments value answer last-wins as System.Text.Json 8 on .NET 8 reads them, revit_query_elements refuses a repeated args/document member typed, a nested lone-surrogate name answers the measured System.Text.Json 8 runtime message (L1-L4) (literal bytes, own per-case send count) | failing "
                 + argumentBad.Count.ToString(CultureInfo.InvariantCulture) + ": " + string.Join(", ", argumentBad) + " | measured: " + string.Join(" ; ", argumentMeasured));
-            // P10-46: R0 forwarded exactly one line, compared in full: the add-in request shape (DocumentPath, Operation,
-            // UniqueId, Metres) and the canonical command (sorted members, default escaping) with the raw args value; the
-            // temp document path (machine-dependent) is substituted as its JSON string (default escaping, as the writer).
+            // P10-46: R0 forwarded exactly one line, compared in full: the add-in request shape (DocumentPath,
+            // Operation, UniqueId, Metres) and the canonical command (sorted members, default escaping) with the raw
+            // args value; the temp document path (machine-dependent) is substituted as its JSON string (default
+            // escaping, as the writer).
             var forwardLine = """{"DocumentPath":<path>,"Operation":"revit.command","UniqueId":"00000000-0000-0000-0000-000000000000-00000001","Metres":[],"Command":{"args":{"category":"OST_Walls"},"command":"query.elements","document":{"path":<path>,"unique_id":"00000000-0000-0000-0000-000000000000-00000001"},"operation_id":"p10-44","protocol_version":1}}"""
                 .Replace("<path>", absent, StringComparison.Ordinal);
             Check(forwarded.Count == 1 && forwarded[0] == forwardLine,
                 "revit_query_elements R0 forwards exactly the full wire line (temp DocumentPath substituted) | forwarded " + forwarded.Count.ToString(CultureInfo.InvariantCulture)
                 + ": " + string.Join(" ; ", forwarded) + " | expected: " + forwardLine);
 
-            // P10-46: the nested lone-surrogate answers on validate/diff (a System.Text.Json message through the McpServer
-            // generic catch) compared with the real Release CLI on the same project text in files: the MCP tool text equals
-            // the CLI stdout line and isError equals a non-zero exit. Equal, so the code is shared CLI parity (a P10-43-class
-            // runtime message as code on both surfaces), recorded in the contract, not changed here.
+            // P10-46: the nested lone-surrogate answers on validate/diff (a System.Text.Json message through the
+            // McpServer generic catch) compared with the real Release CLI on the same project text in files: the MCP
+            // tool text equals the CLI stdout line and isError equals a non-zero exit. Equal, so the code is shared CLI
+            // parity (a P10-43-class runtime message as code on both surfaces), recorded in the contract, not changed
+            // here.
             // P10-48: L4 (revit_query_elements) is compared too, with the CLI revit-command path on the same command envelope
             // in a file (MCP text == CLI stdout, isError == non-zero exit, envelope_invalid). The repository root is the one
             // tests/mcp/Program.cs FindRoot walk, passed in as root (no second walk in this file).
@@ -3717,12 +3720,14 @@ internal static class RepeatedEnvelopeKeyTests
                 + ", as expected: " + plusFound + "); a stale name in the P10-110 comment after its P10-48 prose line: "
                 + string.Join(", ", proseRead110) + " (expected " + multiName + "), with a colon after that key: "
                 + string.Join(", ", proseKeyed110) + " (expected none)");
-            // P10-116: the P10-76 floor-and-walker statement is wrapped and pinned with the P10-110 wrapped statements (no
-            // line over 130 columns, a planted wide line counted there only, its label one literal and a split label
-            // planted with the other labels unaffected); the P10-108 exception list keeps the guard-scope one alone.
-            // P10-116: PieceSum reads a '+' digit of WidePieces as 10 in the legacyWide sum (a floor for a wider piece):
-            // planted, ten wide lines added to the region's first piece (it holds none) read their real width (the planted
-            // region count), and the P10-114 plant (ten added to a piece holding one) reads one short of its region count.
+            // P10-116: the P10-76 floor-and-walker statement is wrapped and pinned with the P10-110 wrapped statements
+            // (no line over 130 columns, a planted wide line counted there only, its label one literal and a split
+            // label planted with the other labels unaffected); the P10-108 exception list keeps the guard-scope one
+            // alone.
+            // P10-116: PieceSum reads a '+' digit of WidePieces as 10 in the legacyWide sum (a floor for a wider
+            // piece): planted, ten wide lines added to the region's first piece (it holds none) read their real width
+            // (the planted region count), and the P10-114 plant (ten added to a piece holding one) reads one short of
+            // its region count.
             // P10-116: a comment line opening a key numbered P10-88 or later carries a colon right after the number:
             // ColonlessKeys finds none on this file (planted: a colon-less P10-116 key and a P10-88 key ending in a
             // period are found, a colon-less P10-87 key is not). The P10-112 comment names the current exception list
@@ -4052,6 +4057,11 @@ internal static class RepeatedEnvelopeKeyTests
             // holds no line over 120 columns (a planted 121-column line counted); p10120Ok no longer repeats the
             // realStale/colonlessReal terms p10118Ok holds; the annotation-tail wording is read against
             // scripts/verify.ps1 itself (its -Tail 15, ' | ' join and 3500 cut).
+            // P10-124: stated: KeyedWide opens a run only at a comment line keyed "// P10-", a number and a colon, and
+            // reads comment lines only (a code or blank line ends the run). A comment line keyed with no colon is read
+            // as part of the run before it, so the pin rests on ColonlessKeys finding none (keys P10-88 or later; a key
+            // below that, the P10-46 one included, is outside its reach). Planted: a 121-column line after a colon-less
+            // key in a P10-118 run is counted there, and ColonlessKeys finds that key.
             static int KeyedWide(string kwSource, int[] kwKeys, int kwLimit)
             {
                 var kwCount = 0;
@@ -4089,6 +4099,8 @@ internal static class RepeatedEnvelopeKeyTests
             var derivedMoved = DerivedNowIn(figureMovedSource);
             var figureMoved = Occurrences(figureMovedSource, movedFigure) == 1;
             var from46 = "\n            // P10-46: the RunCases " + "listing";
+            // P10-124: the P10-46 tail pin (FromKey) reads from the RunCases listing comment to the end of this file,
+            // not to the end of the P10-46 block: a line added anywhere after that comment is held to 120 columns.
             string FromKey(string keySource)
             {
                 var keyFrom = keySource.IndexOf(from46, StringComparison.Ordinal);
@@ -4123,6 +4135,12 @@ internal static class RepeatedEnvelopeKeyTests
                 + " tail, join and 3500 cut: " + verifyTail + " (expected True), worded (new/old): "
                 + tailWords.ToString(CultureInfo.InvariantCulture) + "/"
                 + tailOld.ToString(CultureInfo.InvariantCulture) + " (expected 1/0)");
+            // P10-124: the P10-122 CI runs: red 48318018959 and green 48321418146 (pinned).
+            // P10-124: pinned: the P10-118 FailingFirst wording ("read all ok" as written there; the older wording
+            // gone); KeyedWide's reading (stated above it); the comment runs keyed P10-46, P10-116 and each even key
+            // from P10-118 to P10-124 hold no line over 120 columns (a 121-column line planted in a P10-118 run
+            // counted, a 120-column one there not, and the same for the P10-46 tail); the moved-figure copy is read
+            // with the derivedNow test itself (DerivedNowIn), which it fails.
             var runs122 = Phrase("red 48318018959 " + "and green 48321418146");
             var failingWords = Phrase("read all ok, the lines leave the message " + "as before");
             var failingOld = Phrase("give parityHead and the lines " + "unchanged");
