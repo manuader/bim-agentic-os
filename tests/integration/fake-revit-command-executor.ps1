@@ -77,6 +77,11 @@
 # the treads whatever was asked (still claiming it verified), RailingRailHostOff reads every rail hosted by the stair;
 # P9-33: RailingPositionUnread gives no placement position to read (position null, unverified, with Revit's note) and
 # RailingRailHostUnread no host railing for any rail (host_railing_unique_id null, host_verified false), as Revit may;
+# P9-80: wall_opening.create (a rectangular opening in a straight wall of the element table, its box read back as asked, in
+# the wall's frame; a non-wall or curtain host is host_not_wall, an arc wall host_wall_curved, a box past the wall's length
+# or above its height opening_outside_wall); WallOpeningShifted reads every box 5 mm further along the wall,
+# WallOpeningTopIgnored reads every top at the wall's height, WallOpeningHostOff reads no host, WallOpeningUnchecked cuts
+# any box in any element;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -487,6 +492,11 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                     if ($same) { return New-FakeFailure 'args_invalid' "args.edges[$j]" "the same floor edge as args.edges[$i]; name each edge once" }
                 }
             }
+        }
+        'wall_opening.create' {
+            # RevitCommandCatalogue.BindWallOpening, as the CLI checks the cases the owner sequence sends.
+            if ([double]$Arguments.width_mm -lt 1.2) { return New-FakeFailure 'length_invalid' 'args.width_mm' 'width under 1.2 mm' }
+            if ([double]$Arguments.top_mm - [double]$Arguments.bottom_mm -lt 1.2) { return New-FakeFailure 'length_invalid' 'args.top_mm' "top_mm $($Arguments.top_mm) is not at least 1.2 mm above bottom_mm $($Arguments.bottom_mm): the opening's height is under 1.2 mm" }
         }
         'railing.create' {
             # RevitCommandCatalogue.BindRailing for line paths, as the CLI checks the cases the owner sequence sends: every line at
@@ -1066,6 +1076,33 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             $uid = New-FakeUniqueId $State; $created = @($uid)
             Add-FakeElement $State $uid 'slab_edge' @{ Type = $typeUid }
             [ordered]@{ slab_edge = [ordered]@{ unique_id = $uid; type_unique_id = $typeUid; host_floor_unique_ids = $hosts; vertical_offset_mm = $vertical; horizontal_offset_mm = $horizontal; edges = @($read); box_min = $null; box_max = $null } }
+        }
+        # --- P9-80 wall openings: the host must be a straight, non-curtain wall of the element table; the box (u along the
+        # wall from its start, z above its base) must lie within its length and height; read back as asked. ---
+        'wall_opening.create' {
+            $wallUid = [string]$a.wall_uid
+            if (!$State.Elements.Contains($wallUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.wall_uid' $wallUid) }
+            $hostWall = $State.Elements[$wallUid]
+            $unchecked = $State.Faults.ContainsKey('WallOpeningUnchecked')
+            if (!$unchecked) {
+                if ($hostWall.Category -ne 'wall') { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_not_wall' 'args.wall_uid' "the element is a $(if ($hostWall.Category -eq 'floor') { 'Floor (Floors)' } else { [string]$hostWall.Category }), not a wall; wall_opening.create cuts openings in straight walls only") }
+                if ([string]$hostWall['Kind'] -eq 'Curtain') { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_not_wall' 'args.wall_uid' 'the wall is a curtain wall, which takes no wall opening (change a panel to an empty panel or a door panel instead)') }
+                if ([string]$hostWall['Curve'] -ne 'line') { return ConvertTo-FakeResponseJson (New-FakeFailure 'host_wall_curved' 'args.wall_uid' 'the wall is curved (its location line is not a straight line); wall_opening.create cuts openings in straight walls only') }
+            }
+            $wallLength = 0.0
+            if ($hostWall.Category -eq 'wall' -and [string]$hostWall['Curve'] -eq 'line') { $wallFrom = @($hostWall['Start']); $wallTo = @($hostWall['End']); $wallLength = [Math]::Sqrt([Math]::Pow([double]$wallTo[0] - [double]$wallFrom[0], 2) + [Math]::Pow([double]$wallTo[1] - [double]$wallFrom[1], 2)) }
+            $wallHeight = if ($hostWall.Category -eq 'wall') { [double]$hostWall['HeightMm'] } else { 0.0 }
+            $u0 = [double]$a.offset_mm; $u1 = $u0 + [double]$a.width_mm; $z0 = [double]$a.bottom_mm; $z1 = [double]$a.top_mm
+            if (!$unchecked) {
+                if ($u1 -gt $wallLength + 1e-6) { return ConvertTo-FakeResponseJson (New-FakeFailure 'opening_outside_wall' $(if ($u0 -ge $wallLength) { 'args.offset_mm' } else { 'args.width_mm' }) "the opening runs along the wall from $u0 to $u1 mm, past the wall's length $wallLength mm (its location line); move it or make it narrower") }
+                if ($z1 -gt $wallHeight + 1e-6) { return ConvertTo-FakeResponseJson (New-FakeFailure 'opening_outside_wall' 'args.top_mm' "the opening's top $z1 mm is above the wall's height $wallHeight mm (above its base: base level plus Base Offset); lower it or make it shorter") }
+            }
+            if ($State.Faults.ContainsKey('WallOpeningShifted')) { $u0 += 5; $u1 += 5 }
+            if ($State.Faults.ContainsKey('WallOpeningTopIgnored')) { $z1 = $wallHeight }
+            $uid = New-FakeUniqueId $State; $created = @($uid); $modified = @($wallUid)
+            Add-FakeElement $State $uid 'wall_opening' @{ Host = $wallUid }
+            $hostRead = if ($State.Faults.ContainsKey('WallOpeningHostOff')) { $null } else { $wallUid }
+            [ordered]@{ wall_opening = [ordered]@{ unique_id = $uid; host_wall_unique_id = $hostRead; rect_boundary = $true; box_source = 'boundary_rect'; offset_mm = $u0; width_mm = $u1 - $u0; bottom_mm = $z0; top_mm = $z1; wall_length_mm = $wallLength; wall_height_mm = $wallHeight } }
         }
         # --- P9-20 railings: a listed railing type by UniqueId or Family: Type; a floor type by UniqueId is refused as such; a
         # host must be a floor. The path is read back as asked (lines, centre arcs with their midpoint). ---

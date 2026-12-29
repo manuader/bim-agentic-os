@@ -150,6 +150,16 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   P9-33). The `-Catalogue` record lists anything left unverified as `sin verificar` rows and under `railing_unverified`.
   Railings made by `stair.create` are not touched. The owner `-Catalogue` session tries it in its group `barandas`
   (Place on Host on the treads, then on the stringer, at the end of `modificar`).
+- **Wall openings**: `wall_opening.create {wall_uid, offset_mm, width_mm, bottom_mm, top_mm}` (P9-80, unit-tested,
+  executor compiled only, not yet run in Revit) is Wall Opening: one rectangular hole through a straight wall, without a
+  family. Measure the box in the wall's own frame: `offset_mm` along its location line from its start (the first end
+  `wall.create` was given), `width_mm` along it, `bottom_mm` and `top_mm` above the wall's base (base level plus
+  Base Offset, not the level). A 1200 x 1200 hole 1000 mm in, sill at 900, is `{offset_mm: 1000, width_mm: 1200,
+  bottom_mm: 900, top_mm: 2100}`. Width and height under 1.2 mm are refused before Revit; a floor, a door or a curtain
+  wall is `host_not_wall`, an arc wall `host_wall_curved`, and a box past the wall's end or above its top
+  `opening_outside_wall`, all before anything is written. The reply reads the box back from Revit's own rectangle
+  (`box_source`) within 1 mm. For a door or a window with a frame use `opening.place`; this is the bare hole. The owner
+  `-Catalogue` session tries it in its group `aberturas`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

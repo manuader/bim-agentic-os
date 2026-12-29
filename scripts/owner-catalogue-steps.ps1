@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), slab edges (P9-19), arrays (P9-21), railings (P9-20), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), slab edges (P9-19), arrays (P9-21), railings (P9-20), wall openings (P9-80), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -2752,6 +2752,70 @@ function Get-CatalogueRailingSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-80: rectangular wall openings in a wall of this group at x = 160000, clear of every other group:
+# (160000,0)-(164000,0), 3000 mm high on the level of v1. An opening 1000 mm from its start, 1200 wide, from 900 to 2100
+# above its base (u 1000 to 2200), its replay, and a second one 2500 mm in, 600 wide, from 1500 to 2400 (u 2500 to 3100):
+# two boxes, so a readback that repeats the request or a fixed box cannot pass both. Refused by the add-in before any
+# write: the curved v1 wall (host_wall_curved), the v1 floor (host_not_wall), a box from 3500 to 4500 past the wall's
+# 4000 mm (opening_outside_wall at args.width_mm) and one up to 3200 above its 3000 mm (at args.top_mm); by the CLI: a
+# width of 1 mm and a height of 1 mm (length_invalid). Each box is read back within 1 mm on every side. ---
+$script:CatalogueWallOpeningX = 160000
+$script:CatalogueWallOpeningToleranceMm = 1.0
+
+function New-CatalogueWallOpening([string]$Wall, [double]$Offset, [double]$Width, [double]$Bottom, [double]$Top) {
+    [ordered]@{ wall_uid = $Wall; offset_mm = $Offset; width_mm = $Width; bottom_mm = $Bottom; top_mm = $Top }
+}
+
+# The opening read back on the wall of the group, its box within 1 mm on each side, the wall among the modified elements.
+function Test-CatalogueWallOpening($Response, [double]$Offset, [double]$Width, [double]$Bottom, [double]$Top) {
+    $opening = Get-CataloguePath $Response 'readback.wall_opening'
+    $wall = Created 'o-wall'
+    $t = $script:CatalogueWallOpeningToleranceMm
+    return Join-CatalogueReasons @(
+        (Test-CatalogueSame 'hueco = elemento creado' (Get-CatalogueFirstCreated $Response) (Get-CatalogueMember $opening 'unique_id')),
+        (Test-CatalogueSame 'muro anfitrión' $wall (Get-CatalogueMember $opening 'host_wall_unique_id')),
+        (Test-CatalogueNumber 'desde el inicio del muro (mm)' $Offset (Get-CatalogueMember $opening 'offset_mm') $t),
+        (Test-CatalogueNumber 'ancho del hueco (mm)' $Width (Get-CatalogueMember $opening 'width_mm') $t),
+        (Test-CatalogueNumber 'base del hueco sobre la base del muro (mm)' $Bottom (Get-CatalogueMember $opening 'bottom_mm') $t),
+        (Test-CatalogueNumber 'cabeza del hueco sobre la base del muro (mm)' $Top (Get-CatalogueMember $opening 'top_mm') $t),
+        (Test-CatalogueContains 'modified incluye el muro' $wall (Get-CatalogueList $Response 'modified')))
+}
+
+function Get-CatalogueWallOpeningSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'o-wall'; Es = 'Muro propio para los huecos, de (160000,0) a (164000,0), 3000 mm de alto'; Command = 'wall.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'wall_type'; $x = $script:CatalogueWallOpeningX; New-CatalogueLineWall $picked['level'] $picked['wall_type'] @($x, 0) @(($x + 4000), 0) }
+        Check = { param($r) Test-CatalogueSame 'muro = primer elemento creado' (Get-CatalogueFirstCreated $r) (Get-CataloguePath $r 'readback.wall.unique_id') } })
+    $first = { New-CatalogueWallOpening (Created 'o-wall') 1000 1200 900 2100 }
+    $firstCheck = { param($r) Test-CatalogueWallOpening $r 1000 1200 900 2100 }
+    $steps.Add(@{ Key = 'o-opening'; Es = 'Hueco de 1200 x 1200 a 1000 mm del inicio del muro, de 900 a 2100 sobre su base'; Command = 'wall_opening.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = $first; Check = $firstCheck })
+    $steps.Add(@{ Key = 'o-opening-retry'; Es = 'Repetir el hueco con el mismo identificador (no debe hacer otro)'; Command = 'wall_opening.create'; ReuseOf = 'o-opening'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 1 }
+        Build = $first; Check = $firstCheck })
+    $steps.Add(@{ Key = 'o-second'; Es = 'Segundo hueco de 600 de ancho a 2500 mm del inicio, de 1500 a 2400 sobre la base'; Command = 'wall_opening.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { New-CatalogueWallOpening (Created 'o-wall') 2500 600 1500 2400 }
+        Check = { param($r) Test-CatalogueWallOpening $r 2500 600 1500 2400 } })
+    $steps.Add(@{ Key = 'o-curved'; Es = 'Hueco en el muro curvo de v1: debe rechazarse sin crear nada'; Command = 'wall_opening.create'; Expect = @{ Status = 'failed'; Code = 'host_wall_curved' }
+        Build = { New-CatalogueWallOpening (Created 'wall-arc') 100 500 900 2100 }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.wall_uid' '*curved*' } })
+    $steps.Add(@{ Key = 'o-not-wall'; Es = 'Hueco en el suelo de v1: no es un muro; debe rechazarse sin crear nada'; Command = 'wall_opening.create'; Expect = @{ Status = 'failed'; Code = 'host_not_wall' }
+        Build = { New-CatalogueWallOpening (Created 'floor') 1000 1200 900 2100 }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.wall_uid' '*not a wall*' } })
+    $steps.Add(@{ Key = 'o-past-end'; Es = 'Hueco de 3500 a 4500 en el muro de 4000: se sale por el extremo; debe rechazarse sin crear nada'; Command = 'wall_opening.create'; Expect = @{ Status = 'failed'; Code = 'opening_outside_wall' }
+        Build = { New-CatalogueWallOpening (Created 'o-wall') 3500 1000 900 2100 }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.width_mm' "*past the wall's length*" } })
+    $steps.Add(@{ Key = 'o-too-tall'; Es = 'Hueco hasta 3200 en el muro de 3000 de alto: se sale por arriba; debe rechazarse sin crear nada'; Command = 'wall_opening.create'; Expect = @{ Status = 'failed'; Code = 'opening_outside_wall' }
+        Build = { New-CatalogueWallOpening (Created 'o-wall') 1000 1200 900 3200 }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.top_mm' "*above the wall's height*" } })
+    $steps.Add(@{ Key = 'o-narrow'; Es = 'Pedido inválido: hueco de 1 mm de ancho; debe rechazarse sin tocar Revit'; Command = 'wall_opening.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'length_invalid' }
+        Build = { New-CatalogueWallOpening (Created 'o-wall') 1000 1 900 2100 }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.width_mm' '*under 1.2 mm*' } })
+    $steps.Add(@{ Key = 'o-flat'; Es = 'Pedido inválido: hueco de 1 mm de alto; debe rechazarse sin tocar Revit'; Command = 'wall_opening.create'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'length_invalid' }
+        Build = { New-CatalogueWallOpening (Created 'o-wall') 1000 1200 900 901 }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.top_mm' '*under 1.2 mm*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -3192,6 +3256,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'bordes'; Es = 'Bordes de losa (P9-19): arista por índice con desfase vertical y dos aristas elegidas por sus extremos con desfase horizontal; diagonal, muro, tipo de suelo y arista repetida rechazados'; Steps = (Get-CatalogueSlabEdgeSteps) })
         $groups.Add(@{ Key = 'matrices'; Es = 'Matrices (P9-21): lineal y radial de un muro propio, su repetición y una lineal agrupada; muro ya agrupado, puerta sin su muro, un solo miembro y ángulo cero rechazados'; Steps = (Get-CatalogueArraySteps) })
         $groups.Add(@{ Key = 'barandas'; Es = 'Barandas por recorrido (P9-20, P9-24): abierta con arco y desfase, su repetición, cerrada alojada en un suelo propio y girada; una escalera propia (sus barandas se reemplazan en modificar); tipo de suelo, muro como anfitrión, suelo de otro nivel, suelo como escalera, salto, cruce y tramo corto rechazados'; Steps = (Get-CatalogueRailingSteps) })
+        $groups.Add(@{ Key = 'aberturas'; Es = 'Huecos en muros (P9-80): dos huecos rectangulares en un muro propio y la repetición del primero; muro curvo, suelo, hueco que se sale por el extremo y por arriba, ancho y alto de 1 mm rechazados'; Steps = (Get-CatalogueWallOpeningSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final); barandas de la escalera propia borradas y Colocar en anfitrión (P9-24)'; Steps = (Get-CatalogueModifySteps) })
