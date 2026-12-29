@@ -3104,7 +3104,7 @@ internal static class MinsertEzdxfTests
                 void ReadQuoted()
                 {
                     var at = i;
-                    while (at > 0 && t[at - 1] is '@' or '$') at--;
+                    while (lookBack && at > 0 && t[at - 1] is '@' or '$') at--;
                     var verbatim = t[at..i].Contains('@', StringComparison.Ordinal);
                     var holes = t[at..i].Contains('$', StringComparison.Ordinal);
                     var rawDollars = t[at..i].Count(ch => ch == '$');
@@ -3478,12 +3478,14 @@ internal static class MinsertEzdxfTests
                     {
                         var next = b[m].Trim();
                         width++;
-                        for (var p = 0; p < next.Length && depth > 0; p++)
+                        var q = 0;
+                        for (; q < next.Length && depth > 0; q++)
                         {
-                            if (next[p] is '(' or '[' or '{') depth++;
-                            else if (next[p] is ')' or ']' or '}') depth--;
+                            if (next[q] is '(' or '[' or '{') depth++;
+                            else if (next[q] is ')' or ']' or '}') depth--;
                             width++;
                         }
+                        if (depth == 0) width += next.Length - q;
                     }
                     if (depth == 0 && width <= 125) found.Add(k);
                 }
