@@ -34,6 +34,7 @@ try {
         case "bcf-export": BcfExportCommand.Run(args); break;
         case "jurisdiction-resolve": JurisdictionResolveCommand.Run(args); break;
         case "skill-list": SkillListCommand.Run(args); break;
+        case "skill-qa": SkillQaCommand.Run(args); break;
         case "evaluate":
             EvaluationReport evaluation;
             try {
