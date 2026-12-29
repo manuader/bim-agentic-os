@@ -382,6 +382,22 @@ an assignment, a for or with target, an argument or a walrus, it is no followups
 followups99` is refused, an import of a followups module is a use). A name the text does not bind is still taken by
 its name alone, the over-match left. The geometry kernel is not used.
 
+`tests/ifc/test_import_spline_join_followups26.py` (P8-70) plants what followups25 left without a plant. The binding
+kinds `calls` of followups20 reads but no plant covered (a def, an async def, a class, `except E as followups99`, a
+match capture, `as`, star and mapping rest) are each planted as refused, and a copy of `calls` with that branch
+dropped counts its plant, so dropping one fails. `attrgetter('checks.myoutcome')` is not a lookup of `outcome`, and a
+copy of `lookup` that takes any path ending in `outcome` gives it, which pins the '.' of the dotted-path rule.
+Bindings are read over the whole text, not by scope: a followups module imported at the top is refused in one
+function when another function binds the same name (planted and named in the `calls` docstring; the safe side, the
+check fails). A plain `pin_problem` bound in the text is a use only when every binding imports it from a followups
+module, so `pin_problem = other` then `pin_problem(*PIN)` is refused (planted with a def, an argument and an import
+from another module); unbound, as in the budget pins test of followups19, it is still a use. `strays` of followups21
+now also gives `operator.methodcaller('outcome', case)` (also a plain `methodcaller`) and `['outcome']` of `dict(...)`
+of a namespace, `dict(vars(m))['outcome']`, `dict(m.__dict__)['outcome']` and
+`dict(inspect.getmembers(m))['outcome']` (planted, each also added to spline_join_checks.py). UNSEEN, pinned as not
+given: a bare `inspect.getmembers(m)` whose pairs a loop searches, the names compared there not being read. The
+geometry kernel is not used.
+
 ## Schema validation of exported IFC (P8-08)
 
 `runtimes/ifc/ifc_validate.py` runs the approved `ifcopenshell.validate` (pinned 0.9.0.post1) on one file with `express_rules=True` and prints a deterministic JSON report (`bim.ifc-validate/1`). The input is read once (at most 256MiB + 1 byte) into a private temporary copy with an ASCII name; that copy is hashed and passed by path, so the reported SHA-256 is the validated content, a file changing underneath cannot mix versions, and non-ASCII directories do not reach the native parser. Passing a path makes the validator parse the file itself and log parser errors that an already opened model silently drops (unknown entity names, dangling `#` references, wrong attribute counts); the existing publication gates in `worker.validate` and `ifc_import._schema_check` validate the opened model and so would not see those defects in a foreign file (not changed in P8-08). The report is QA evidence, not publish-safe: messages quote model content (names, GlobalIds, STEP lines); local paths are scrubbed (input basename, `<tmp>`, `<dir>`) before messages are capped.
