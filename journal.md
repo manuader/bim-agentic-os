@@ -4094,3 +4094,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay491
 - 2026-12-29T23:52:49Z lock taken (session_014pxpsRWWmSff2HpnCRLrMc relay491; was FREE, relay490 released 2026-12-29T23:40:03Z).
+- 2026-12-29T23:54:24Z board dry (no ⏳); per rule 3 and relay412 loaded three real capability rows for the oldest-touched phases (8, 3, 7 — relay487): P8-72 export-obj (Wavefront OBJ from the glTF mesh path), P3-94 plan-commands (CLI verb over PlanToCommands.Translate), P7-96 analyze-circulation (CLI verb over CirculationAnalyzer). One dispatch line each in interfaces/cli/Program.cs and tests/cli/Program.cs at separate spots; usage text (incl. graph-query, skill-qa) added by the controller at integration. OWNER.md: no answer to relay412/relay478. main 4fd8342a. Heartbeat loop pid 9797.
