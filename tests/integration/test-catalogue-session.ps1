@@ -56,9 +56,22 @@ function Write-TestNoticesOrdered {
 function Invoke-TestNoticesFinally([scriptblock]$NoticeBody, [scriptblock]$NoticeWrite = { Write-TestNoticesOrdered }) {
     try { . $NoticeBody } finally { & $NoticeWrite }
 }
+# P9-78: the ::error annotation line naming the first 12 failures (one line each, joined by %0A).
+function Get-TestFailureSummary([string]$SummaryTitle, [string[]]$SummaryLines) {
+    '::error title=' + $SummaryTitle + '::' + ((@($SummaryLines | Select-Object -First 12) | ForEach-Object { $_ -replace '[\r\n]+', ' ' }) -join '%0A')
+}
+# P9-78: runs the real-CLI body through Invoke-TestNoticesFinally (the notices are written first). A throw in it
+# would end the script before its closing ::error summary, so it is added to $RealCliFailures (first), the summary
+# is written by $RealCliSummaryWrite (in CI: Write-Host), and the throw goes on. (Parameter names are kept apart
+# from the body's variables: the body is dot-sourced below this function's scope and sees them.)
+function Invoke-TestRealCliBody([Collections.Generic.List[string]]$RealCliFailures, [string]$RealCliTitle, [scriptblock]$RealCliBody,
+    [scriptblock]$RealCliNoticeWrite = { Write-TestNoticesOrdered }, [scriptblock]$RealCliSummaryWrite = { param($line) if ($env:GITHUB_ACTIONS) { Write-Host $line } }) {
+    Invoke-TestNoticesFinally $RealCliBody $RealCliNoticeWrite
+}
 # P9-76: the lines of $Text that write a ::notice line directly (Write-Host, Write-Output or [Console]::WriteLine of a
 # string starting with it, also with -Object/-InputObject or in parentheses) instead of through Add-TestNotice;
-# comment lines are skipped.
+# comment lines are skipped. P9-78: a bare string statement starting with it (pipeline output: at the line's start,
+# after ; or {, or after return) is found too; an assignment or a comparison with such a string is not.
 function Find-TestRawNotices([string]$Text) {
     $pattern = '(Write-Host|Write-Output|\[Console\]::WriteLine)(\s+-(Object|InputObject))?\s*\(?\s*["'']::' + 'notice'
     @($Text -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' -and $_ -cmatch $pattern })
@@ -2793,7 +2806,7 @@ if ($failures.Count) { throw ("catalogue session unit checks failed:`n" + ($fail
 
 # --- Real CLI and a fake add-in pipe ---
 if (!$Dotnet -and !$CliDll) { 'NOTE real CLI pass skipped: run with -Dotnet and -CliDll'; return }
-Invoke-TestNoticesFinally {
+Invoke-TestRealCliBody $failures 'catalogue session CLI' {
 # P9-76: the real-CLI run (not indented, to keep its lines as they were) runs inside this body, so the buffered
 # notices are written even when something in it throws.
 # P9-76 plant: a throw in a body run by Invoke-TestNoticesFinally still runs its notice write, and the throw goes on.
@@ -2815,7 +2828,8 @@ for ($i = 0; $i -lt $p976Self.Count; $i++) {
     if ($p976Self[$i] -clike ('*Exit-TestOwner' + 'Root $ownerFileCreated *')) { $p976Exit = $i }
     if ($p976Self[$i].Trim() -ceq ('Write-TestNotices' + 'Ordered')) { $p976Bare++ }
 }
-$p976Open = $p976Skip -ge 0 -and $p976Self[$p976Skip + 1] -ceq 'Invoke-TestNoticesFinally {'
+# P9-78: the body is opened by Invoke-TestRealCliBody (which runs it through Invoke-TestNoticesFinally).
+$p976Open = $p976Skip -ge 0 -and $p976Self[$p976Skip + 1] -ceq "Invoke-TestRealCliBody `$failures 'catalogue session CLI' {"
 Assert ($p976Open -and $p976Exit -gt $p976Skip -and $p976Close -gt $p976Exit -and $p976Bare -eq 0) ("P9-76: the" +
     " real-CLI run is the Invoke-TestNoticesFinally body: opened after the skip line $p976Open, skip line" +
     " $($p976Skip + 1), owner-file restore line $($p976Exit + 1), close line $($p976Close + 1), bare writes $p976Bare")
@@ -2831,6 +2845,31 @@ Assert ($p976Found.Count -eq 4 -and $p976Found[0] -ceq "    Write-Host `"::$p976
     $p976Own.Count -eq 0) ("P9-76:" +
     " a raw Write-Host ::notice outside Add-TestNotice is found (planted, 4 of 6 lines) and this script has none:" +
     " planted '$($p976Found -join ' | ')', own '$($p976Own -join ' | ')'")
+# P9-78 plant: a bare '::notice' string statement (pipeline output) is found: at the line's start, after { and after
+# return; an assignment, a comparison and a comment are not.
+$p978Raw = 'notice title=P9-78 plant::bare'
+$p978RawText = "    '::$p978Raw'`n    `"::$p978Raw`"`n    if (`$x) { '::$p978Raw' }`n    `$v = '::$p978Raw'`n" +
+    "    Assert (`$v -clike '::$p978Raw')`n    # '::$p978Raw'`n    return `"::$p978Raw`""
+$p978Found = @(Find-TestRawNotices $p978RawText)
+$p978Own = @(Find-TestRawNotices ($p976Self -join "`n"))
+Assert ($p978Found.Count -eq 4 -and $p978Found[0] -ceq "    '::$p978Raw'" -and $p978Found[1] -ceq "    `"::$p978Raw`"" -and
+    $p978Found[2] -ceq "    if (`$x) { '::$p978Raw' }" -and $p978Found[3] -ceq "    return `"::$p978Raw`"" -and $p978Own.Count -eq 0) ("P9-78:" +
+    " a bare '::notice' string statement is found (planted, 4 of 7 lines) and this script has none: planted" +
+    " '$($p978Found -join ' | ')', own '$($p978Own -join ' | ')'")
+# P9-78 plant: a throw in a body run by Invoke-TestRealCliBody still writes the notices, then the ::error summary
+# with the throw first and the earlier failures after it, then goes on.
+$p978Failures = [Collections.Generic.List[string]]::new()
+$p978Failures.Add('P9-78 earlier failure')
+$p978Lines = [Collections.Generic.List[string]]::new()
+$p978Threw = ''
+try {
+    Invoke-TestRealCliBody $p978Failures 'catalogue session CLI' { throw 'P9-78 planted throw' } { $p978Lines.Add('notices') } { param($line) $p978Lines.Add($line) }
+} catch { $p978Threw = $_.Exception.Message }
+$p978Want = '::error title=catalogue session CLI::P9-78: the real-CLI run threw: P9-78 planted throw%0AP9-78 earlier failure'
+Assert ($p978Threw -ceq 'P9-78 planted throw' -and $p978Lines.Count -eq 2 -and $p978Lines[0] -ceq 'notices' -and
+    $p978Lines[1] -ceq $p978Want -and (Get-TestFailureSummary 'catalogue session CLI' @('a', "b`nc")) -ceq '::error title=catalogue session CLI::a%0Ab c') ("P9-78:" +
+    " a throw planted in an Invoke-TestRealCliBody body writes the notices, then the ::error summary, then is rethrown:" +
+    " threw '$p978Threw', wrote '$($p978Lines -join ' || ')'")
 # P9-76 plant: a notice-printing gate (tests/cli) moved ahead of catalogue-session-cli is found; one after it is not.
 $p976Plant = "Invoke-EvidenceCommand cli-inputs `$Dotnet @('run','--project',`"`$root/tests/cli`")`n" +
     "Invoke-EvidenceCommand catalogue-session-cli `$pwsh @()`n" +
@@ -3231,6 +3270,6 @@ if ($env:GITHUB_ACTIONS) {
     Assert ($testAnnotated.Count -eq $testNotices.Count -and $testAnnotated.Count -ge 1 -and $testAnnotated[0] -clike $p974Want) ("P9-74:" +
         " the P9-38 step-count notice is the first annotation this script writes: $($testAnnotated -join ' | ')")
 }
-if ($failures.Count -and $env:GITHUB_ACTIONS) { '::error title=catalogue session CLI::' + ((@($failures | Select-Object -First 12) | ForEach-Object { $_ -replace '[\r\n]+', ' ' }) -join '%0A') }
+if ($failures.Count -and $env:GITHUB_ACTIONS) { Get-TestFailureSummary 'catalogue session CLI' $failures }
 if ($failures.Count) { throw ("catalogue session CLI checks failed:`n" + ($failures -join "`n")) }
 'PASS catalogue session through the real CLI revit-command verb and a fake add-in pipe: v1 17/17 and every one-run group passed (P1-11 included), client-side refusals not forwarded, dead pipe stops the run'

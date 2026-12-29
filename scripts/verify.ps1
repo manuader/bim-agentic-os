@@ -5,6 +5,37 @@ $root = Split-Path $PSScriptRoot
 $evidence = Join-Path $root ('.bim/verification/' + [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ'))
 $pwsh = (Get-Process -Id $PID).Path
 $env:BIM_PWSH = $pwsh  # tests/mirror-journal drift loop: the fake add-in runs on this pwsh; missing pwsh fails
+# P9-78: this script is one CI step (core, core-windows) and GitHub keeps only the first 10 notices of a step. Each
+# gate's ::notice lines (counted in its evidence log, as the runner reads them: leading blanks trimmed) must stay
+# within its share; a gate not listed has none. The shares add up to at most 9, so one slot stays spare.
+$noticeShares = [ordered]@{ 'catalogue-session-cli' = 2; 'mcp-contract' = 1; 'cli-inputs' = 1; 'generative-tests' = 1; 'packaging-reproducible' = 1 }
+$noticeCap = 9
+function Get-VerifyNoticeCounts([string]$Directory) {
+    $counts = [ordered]@{}
+    foreach ($file in @(Get-ChildItem -LiteralPath $Directory -Filter '*.log' -File | Sort-Object Name)) {
+        $counts[$file.BaseName] = @(Get-Content -LiteralPath $file.FullName | Where-Object { $_ -cmatch '^\s*::notice[\s:]' }).Count
+    }
+    $counts
+}
+function Get-VerifyNoticeProblems($Counts, $Shares, [int]$Cap) {
+    $shareSum = 0; foreach ($share in $Shares.Values) { $shareSum += $share }
+    if ($shareSum -gt $Cap) { "the shares add up to $shareSum, over $Cap" }
+    $total = 0
+    foreach ($gate in $Counts.Keys) {
+        $count = [int]$Counts[$gate]; $total += $count
+        $share = if ($Shares.Contains($gate)) { [int]$Shares[$gate] } else { 0 }
+        if ($count -gt $share) { "$gate printed $count notices, over its share of $share" }
+    }
+    if ($total -gt $Cap) { "the step printed $total notices, over $Cap" }
+}
+# P9-78 plants: a gate past its share, an unlisted gate printing one and shares over the cap are each refused.
+$plantProblems = @(Get-VerifyNoticeProblems ([ordered]@{ 'generative-tests' = 2; 'cli-inputs' = 1 }) $noticeShares $noticeCap) +
+    @(Get-VerifyNoticeProblems ([ordered]@{ 'planted-gate' = 1 }) $noticeShares $noticeCap) +
+    @(Get-VerifyNoticeProblems ([ordered]@{}) ([ordered]@{ a = 5; b = 5 }) $noticeCap)
+$plantWant = 'generative-tests printed 2 notices, over its share of 1|planted-gate printed 1 notices, over its share of 0|the shares add up to 10, over 9'
+if (($plantProblems -join '|') -cne $plantWant -or @(Get-VerifyNoticeProblems ([ordered]@{ 'generative-tests' = 1 }) $noticeShares $noticeCap).Count -ne 0) {
+    throw "P9-78 notice-share self-test failed: '$($plantProblems -join '|')'"
+}
 try {
     Invoke-EvidenceCommand harness $pwsh @('-NoProfile','-File',"$root/tests/harness/Program.ps1") $evidence
     Invoke-EvidenceCommand static $pwsh @('-NoProfile','-File',"$PSScriptRoot/harness-check.ps1") $evidence
@@ -65,6 +96,14 @@ try {
         Invoke-EvidenceCommand doc-regeneration-tests $Dotnet @('run','--project',"$root/tests/doc-regeneration",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand parity-census-tests $Dotnet @('run','--project',"$root/tests/parity-census",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand packaging-reproducible $pwsh @('-NoProfile','-File',"$root/tests/packaging/test-package.ps1",'-Dotnet',$Dotnet) $evidence
+    }
+    $noticeCounts = Get-VerifyNoticeCounts $evidence
+    $noticeProblems = @(Get-VerifyNoticeProblems $noticeCounts $noticeShares $noticeCap)
+    $noticeText = (@(foreach ($gate in $noticeCounts.Keys) { if ($noticeCounts[$gate] -or $noticeShares.Contains($gate)) { "$gate $($noticeCounts[$gate])/$(if ($noticeShares.Contains($gate)) { $noticeShares[$gate] } else { 0 })" } }) -join ', ')
+    "notice shares (P9-78): $noticeText"
+    if ($noticeProblems.Count) {
+        if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host ('::error title=verify notice shares::' + (($noticeProblems -join '; ') + '; counts ' + $noticeText) -replace '%', '%25') }
+        throw "P9-78 notice shares exceeded: $($noticeProblems -join '; ')"
     }
     'Native acceptance is not executed by this engineering gate. Run tests/integration/native-room-ab.ps1 against a newly opted-in isolated licensed Revit fixture; require its actual report for any native acceptance claim.' | Tee-Object -FilePath "$evidence/native-status.log"
     "PASS available gates; evidence: $evidence"
