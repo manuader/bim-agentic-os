@@ -483,6 +483,17 @@ catch (Exception error)
     failed++;
 }
 
+// ---- P4-79 opt-in default building sections (tests/doc-regeneration/DefaultsSections.cs) ----
+try
+{
+    DefaultsSectionsTests.Run(Check);
+}
+catch (Exception error)
+{
+    Console.WriteLine("::error::doc-regeneration FAIL unexpected " + error.GetType().Name + " | " + error.Message);
+    failed++;
+}
+
 // ---- P4-05 stale documentation replacement plan (tests/doc-regeneration/Replace.cs) ----
 try
 {
