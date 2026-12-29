@@ -8,6 +8,7 @@ follow-ups 45 and 46 module docstrings name their P10-180 changes, and a swap of
 every LONGEST from 10 to 15, so a gap fails (planted)."""
 import ast
 import inspect
+import re
 import textwrap
 import unittest
 from unittest import mock
@@ -32,10 +33,13 @@ AFTER_REWORDING = 'test_a_swap_still_fails_after_a_rewording'
 # The follow-ups 45 test that names the known limits, and the follow-ups 47 test that checks their swaps.
 NAMED = 'test_the_known_limits_are_named'
 CUT = 'test_the_known_limits_are_cut_to_their_fact'
-# A limit swap that keeps the fact (its old text found once): the follow-ups 47 cut test must fail on it.
-KEPT = (('as i` is followed', 'as i` is followed'),)
+# A real limit swap that keeps the fact (its old text found once before and after the rewording): the follow-ups 47
+# cut test must fail on it as held (P10-182).
+KEPT = (('is followed (P10-178)', 'is followed (since P10-178)'),)
 # A true limit swap whose old text the follow-ups 47 LIMIT_REWORDING removes: it fails only on the reworded text.
 REWORDED_AWAY = (('an alias bound by assignment (`i', 'an alias bound by import (`i'),)
+# Each plant and the explicit follow-ups 47 message it must fail with (P10-182).
+FAILURES = ((KEPT, followups47.LIMIT_HELD), (REWORDED_AWAY, followups47.LIMIT_NOT_ONCE))
 # The follow-ups 45 limit-swap loop as it was before P10-181.
 OLD_LOOP = '''
         for old, new in LIMITS_SWAPS:
@@ -105,8 +109,8 @@ def notes():
     return ('Since P10-181 the follow-ups 46 swap-after-rewording test',
             'counts the swaps each rewording leaves checked', f'at least {followups46.CHECKED} of {swaps}',
             'so a rewording that drops every swap fails',
-            'the follow-ups 45 known-limits test leaves the limit swaps to follow-ups 47', 'normalises() also asks',
-            'an `i(...)` call stays unchanged under the default spelling',
+            'the follow-ups 45 known-limits test leaves the limit swaps to follow-ups 47',
+            'normalises() also asks that an `i(...)` call stays unchanged under the default spelling',
             'the follow-ups 45 and 46 module docstrings name their P10-180 changes',
             f'LENGTHS spells every LONGEST from {SPELT[0]} to {SPELT[-1]}',
             'all planted in `tests/ifc/test_ids_unit_followups48.py`')
@@ -119,6 +123,7 @@ NOTES_SWAPS = (('Since P10-181 the follow-ups 46', 'Since P10-181 the follow-ups
                ('drops every swap fails', 'drops every swap passes'),
                ('swaps to follow-ups 47', 'swaps to follow-ups 46'),
                ('test leaves the limit', 'test repeats the limit'),
+               ('normalises() also asks', 'normalises() no longer asks'),
                ('call stays unchanged', 'call is respelt'), ('under the default spelling', 'under a wide spelling'),
                ('45 and 46 module docstrings', '45 and 47 module docstrings'),
                ('name their P10-180 changes', 'name their P10-179 changes'),
@@ -132,6 +137,14 @@ class Wide(followups42.Normalised):
 
     def __init__(self, spelt=({'isinstance', 'i'}, {'builtins'})):
         super().__init__(spelt)
+
+
+def short(text):
+    """The rewording of `text` that leaves one swap fewer than follow-ups 46 CHECKED: as many old texts found once
+    doubled as the baseline (the swaps checked on `text`) exceeds CHECKED by, plus one (P10-182)."""
+    olds = [old for old, _ in (*followups45.LATEST_SWAPS, *followups45.SWAPS) if text.count(old) == 1]
+    doubled = ' '.join(olds[:len(olds) - followups46.CHECKED + 1])
+    return olds[0], f'{olds[0]} {doubled}'
 
 
 def test_source(module, name):
@@ -157,11 +170,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         text = followups39.section()
         # A rewording that doubles the section leaves every old text twice: no swap is checked.
         dropping = (('every swap', (text, f'{text} {text}')),)
-        # A rewording that leaves one swap fewer than CHECKED.
-        olds = [old for old, _ in (*followups45.LATEST_SWAPS, *followups45.SWAPS) if text.count(old) == 1]
-        doubled = ' '.join(olds[:swaps - followups46.CHECKED + 1])
-        short = (('one swap short', (olds[0], f'{olds[0]} {doubled}')),)
-        for planted in (dropping, short):
+        # A rewording that leaves one swap fewer than CHECKED, computed from the baseline.
+        for planted in (dropping, (('one swap short', short(text)),)):
             with self.subTest(planted=planted[0][0]):
                 with mock.patch.object(followups46, 'REWORDINGS', planted):
                     with self.assertRaisesRegex(AssertionError, 'swaps checked after the rewording'):
@@ -182,10 +192,10 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         (old, new), = REWORDED_AWAY
         self.assertEqual((1, 0), (doc.count(old), reworded.count(old)))
         self.assertFalse(followups41.holds(doc.replace(old, new), followups45.LIMITS))
-        for swaps, failure in ((KEPT, 'True is not false'), (REWORDED_AWAY, '1 != 0')):
+        for swaps, message in FAILURES:
             with self.subTest(swaps=swaps):
                 with mock.patch.object(followups45, 'LIMITS_SWAPS', swaps):
-                    with self.assertRaisesRegex(AssertionError, failure):
+                    with self.assertRaisesRegex(AssertionError, re.escape(message)):
                         getattr(followups47.StandIns(CUT), CUT)()
 
     def test_normalises_leaves_an_unimported_alias_call_unchanged(self):
