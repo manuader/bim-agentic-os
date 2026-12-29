@@ -14,8 +14,9 @@ namespace Bim.Core;
 // elements (RoomCompiler emits them) are read only by items that name one in Bound. Vendor-free and BCL only; no BIM-IR or
 // persisted format change. Contract: docs/contracts/module-contracts.md, "Affected-only documentation regeneration".
 
-// Kind: floor_plan or ceiling_plan (Elements: exactly the BIM-IR level), section (Elements: exactly the BIM-IR wall
-// it cuts along; DepthMetres: far clip depth) or three_d (Elements: walls framed by its section box; none for an
+// Kind: floor_plan or ceiling_plan (Elements: exactly the BIM-IR level), section (Elements: the BIM-IR wall it cuts
+// along, DepthMetres: far clip depth; or, P4-79, two or more walls: the cut runs through the middle of their plan box
+// along its longer side, x on a tie, from the lowest wall base to the highest wall top, DepthMetres beyond the box) or three_d (Elements: walls framed by its section box; none for an
 // unbounded view). Name and Scale pass through to the view command. Bound: optionally the BIM-IR "plan" element this
 // view realizes; the view is unsupported while that element is missing or another kind.
 public sealed record DocView(string Key, string Kind, IReadOnlyList<Guid> Elements, string? Name = null, int? Scale = null, double DepthMetres = 0, Guid? Bound = null);
@@ -262,7 +263,7 @@ public static class DocRegeneration
             ArgumentNullException.ThrowIfNull(view);
             ArgumentNullException.ThrowIfNull(view.Elements);
             if (view.Kind is not ("floor_plan" or "ceiling_plan" or "section" or "three_d")) throw new ArgumentException("doc_view_kind_invalid");
-            if ((view.Kind != "three_d" && view.Elements.Count != 1) || view.Elements.Distinct().Count() != view.Elements.Count) throw new ArgumentException("doc_view_elements_invalid");
+            if ((view.Kind is "floor_plan" or "ceiling_plan" && view.Elements.Count != 1) || (view.Kind == "section" && view.Elements.Count == 0) || view.Elements.Distinct().Count() != view.Elements.Count) throw new ArgumentException("doc_view_elements_invalid");
             Finite(view.DepthMetres);
             Text(view.Name, false);
             Add(view.Key, View, view);
@@ -457,6 +458,52 @@ public static class DocRegeneration
                             Options(writer);
                         }), Array.Empty<DocStepInput>());
                     }
+                    // Plan box of walls (axes +- half thickness) and their vertical extent (base level to top).
+                    (double MinX, double MinY, double MinZ, double MaxX, double MaxY, double MaxZ) Box()
+                    {
+                        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
+                        double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
+                        foreach (var id in view.Elements)
+                        {
+                            var g = Wall(id);
+                            var z = Elevation(id);
+                            var half = g[5] / 2;
+                            minX = Math.Min(minX, Math.Min(g[0], g[2]) - half);
+                            maxX = Math.Max(maxX, Math.Max(g[0], g[2]) + half);
+                            minY = Math.Min(minY, Math.Min(g[1], g[3]) - half);
+                            maxY = Math.Max(maxY, Math.Max(g[1], g[3]) + half);
+                            minZ = Math.Min(minZ, z);
+                            maxZ = Math.Max(maxZ, z + g[4]);
+                        }
+                        return (minX, minY, minZ, maxX, maxY, maxZ);
+                    }
+                    if (view.Kind == "section" && view.Elements.Count > 1)
+                    {
+                        // P4-79: along x (looking +y) or along y (looking -x), cut at the box middle, depth to its edge.
+                        var b = Box();
+                        var alongX = b.MaxX - b.MinX >= b.MaxY - b.MinY;
+                        double midX = (b.MinX + b.MaxX) / 2, midY = (b.MinY + b.MaxY) / 2;
+                        var depth = (alongX ? b.MaxY - b.MinY : b.MaxX - b.MinX) / 2 + view.DepthMetres;
+                        return ("view.create_section", Json(writer =>
+                        {
+                            writer.WriteStartObject("line");
+                            if (alongX)
+                            {
+                                Point(writer, "start", b.MinX, midY);
+                                Point(writer, "end", b.MaxX, midY);
+                            }
+                            else
+                            {
+                                Point(writer, "start", midX, b.MinY);
+                                Point(writer, "end", midX, b.MaxY);
+                            }
+                            writer.WriteEndObject();
+                            writer.WriteNumber("depth_mm", Mm(depth));
+                            writer.WriteNumber("bottom_elevation_mm", Mm(b.MinZ));
+                            writer.WriteNumber("top_elevation_mm", Mm(b.MaxZ));
+                            Options(writer);
+                        }), Array.Empty<DocStepInput>());
+                    }
                     if (view.Kind == "section")
                     {
                         var g = Wall(view.Elements[0]);
@@ -473,20 +520,7 @@ public static class DocRegeneration
                             Options(writer);
                         }), Array.Empty<DocStepInput>());
                     }
-                    double minX = double.PositiveInfinity, minY = double.PositiveInfinity, minZ = double.PositiveInfinity;
-                    double maxX = double.NegativeInfinity, maxY = double.NegativeInfinity, maxZ = double.NegativeInfinity;
-                    foreach (var id in view.Elements)
-                    {
-                        var g = Wall(id);
-                        var z = Elevation(id);
-                        var half = g[5] / 2;
-                        minX = Math.Min(minX, Math.Min(g[0], g[2]) - half);
-                        maxX = Math.Max(maxX, Math.Max(g[0], g[2]) + half);
-                        minY = Math.Min(minY, Math.Min(g[1], g[3]) - half);
-                        maxY = Math.Max(maxY, Math.Max(g[1], g[3]) + half);
-                        minZ = Math.Min(minZ, z);
-                        maxZ = Math.Max(maxZ, z + g[4]);
-                    }
+                    var (minX, minY, minZ, maxX, maxY, maxZ) = Box();
                     return ("view.create_3d", Json(writer =>
                     {
                         if (view.Elements.Count > 0)
