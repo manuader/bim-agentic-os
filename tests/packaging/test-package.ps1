@@ -2671,7 +2671,7 @@ try {
                     Assert ($p749StandIns -eq 1) "P7-49: this script defines the stand-in Remove-Item once (found $p749StandIns definitions)"
                     # P7-51: the contract paragraph for these pins exists once and is pinned whole (sha256 and UTF-8 length of
                     # its one line, so every word is checked, not chosen substrings); a wording change updates this pin.
-                    $p751ParagraphSha = '94921AAEAEE45A277CA519BC4BA6DA4CD5B51EFF2374C399747C1696A585C60D'; $p751ParagraphLength = 22753
+                    $p751ParagraphSha = '83C76A6AA503829BF5561B2689ABF17950DEAF207DF8147CE1EE9F29EDC21081'; $p751ParagraphLength = 23295
                     # P7-65: the paragraph name is one value, read by the check and by its message, so the two cannot drift.
                     # P7-68: the line filter and the name share one prefix ($p768ParagraphPrefix): the filter reads it and
                     # the name is built from it, so the StartsWith check below reads the same prefix.
@@ -2779,7 +2779,8 @@ try {
                     }
                     $p795ReadOf = {
                         param([string]$Copy)
-                        if ($null -eq $Copy) { 'no-op plant' } else { "$((Get-P791ListedIds $Copy $p751HeaderIds).Failure)" }
+                        if ($null -eq $Copy) { return 'no-op plant' }
+                        "$((Get-P791ListedIds $Copy $p751HeaderIds).Failure)"
                     }
                     # P7-93 self-test: each of the list reader's two anchors reworded in a planted copy of the paragraph
                     # fails closed naming that anchor; an order-only plant (two ids swapped) fails naming the order.
@@ -2828,12 +2829,18 @@ try {
                     $p795OpenGot = "$($p795Anchors.Open)|$($p795Anchors.Close)"
                     $p795OpenWant = "$p793Open| (since P7-51"
                     $p795OpenSay = "P7-95: the reader's opening and end anchor read '$p795OpenGot'"
+                    # P7-95: $p793Open is the reader's Open itself, so the Open half only asserts it is not empty;
+                    # the Close half pins the end anchor's spelling.
                     $p795OpenOk = $p795OpenGot -ceq $p795OpenWant -and $p793Open.Length -gt 0
                     Assert $p795OpenOk "$p795OpenSay (want '$p795OpenWant')"
-                    # P7-95: the P7-93 and P7-95 lines of this script (every line holding the name p793 or p795, and
-                    # the lines of Get-P791ListedIds) are at most $p795Width columns wide; the other P7 lines are not
-                    # width-pinned (a stated limit). One scriptblock reads them, also on planted copies with one line
-                    # one column wider than that (caught by its line number) and one exactly that wide (not caught).
+                    # P7-95: the P7-93 and P7-95 lines of this script are at most $p795Width columns wide. A line is
+                    # one of them when it holds p793, p795, P7-93 or P7-95 (any case, with or without the dash), when
+                    # it is a comment line under a comment opening with the id P7-93 or P7-95 (until a comment line
+                    # opening with another id or a code line), when it lies in the extent of an assignment to a $p793*
+                    # or $p795* variable (scriptblock bodies included), or in Get-P791ListedIds. Stated limits: the
+                    # one $p751HeaderIds assignment line is exempt (that list must stay one string for the P7-51
+                    # spelled-once check), and the other P7 lines are not width-pinned. One scriptblock reads them,
+                    # also on planted copies (each line planted on line 2 or 3 is caught by its line number).
                     $p795Width = 120
                     $p795WideOf = {
                         param([string]$Text)
@@ -2841,30 +2848,62 @@ try {
                         $p795Ast = [Management.Automation.Language.Parser]::ParseInput($Text, [ref]$null, [ref]$null)
                         $p795IsReader = {
                             param($n)
-                            $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -ceq 'Get-P791ListedIds'
+                            $n -is [Management.Automation.Language.FunctionDefinitionAst] -and
+                                $n.Name -ceq 'Get-P791ListedIds'
+                        }
+                        $p795IsOwn = {
+                            param($n)
+                            $n -is [Management.Automation.Language.AssignmentStatementAst] -and
+                                $n.Left -is [Management.Automation.Language.VariableExpressionAst] -and
+                                $n.Left.VariablePath.UserPath -match '^p79[35]'
                         }
                         $p795Fn = @($p795Ast.FindAll($p795IsReader, $true))
+                        $p795In = [Collections.Generic.HashSet[int]]::new()
+                        foreach ($p795Node in @($p795Fn) + @($p795Ast.FindAll($p795IsOwn, $true))) {
+                            $p795From = $p795Node.Extent.StartLineNumber; $p795To = $p795Node.Extent.EndLineNumber
+                            for ($j = $p795From; $j -le $p795To; $j++) { [void]$p795In.Add($j) }
+                        }
+                        $p795Exempt = "^\s*\`$p751HeaderIds = '"
+                        $p795Id = $null
                         $p795Wide = @(for ($i = 0; $i -lt $p795Lines.Count; $i++) {
-                            $p795In = $p795Fn.Count -eq 1 -and $i + 1 -ge $p795Fn[0].Extent.StartLineNumber -and
-                                $i + 1 -le $p795Fn[0].Extent.EndLineNumber
-                            $p795Named = $p795Lines[$i].Contains('p793') -or $p795Lines[$i].Contains('p795')
-                            if (($p795In -or $p795Named) -and $p795Lines[$i].Length -gt $p795Width) { $i + 1 }
+                            $p795Line = $p795Lines[$i]
+                            if ($p795Line -cmatch '^\s*#') {
+                                if ($p795Line -cmatch '^\s*# (P[0-9]+-[0-9]+)') { $p795Id = $Matches[1] }
+                            } else { $p795Id = $null }
+                            $p795Under = @('P7-93', 'P7-95') -ccontains $p795Id
+                            $p795Named = $p795Line -match 'p7-?9[35]' -and $p795Line -cnotmatch $p795Exempt
+                            $p795Pinned = $p795Named -or $p795Under -or $p795In.Contains($i + 1)
+                            if ($p795Pinned -and $p795Line.Length -gt $p795Width) { $i + 1 }
                         })
                         "$($p795Fn.Count)|$($p795Wide -join ',')"
                     }
                     $p795WideGot = & $p795WideOf $p743Own
                     $p795WideSay = "P7-95: the P7-93/P7-95 lines wider than $p795Width columns read '$p795WideGot'"
                     Assert ($p795WideGot -ceq '1|') "$p795WideSay (want '1|': one reader, no line)"
-                    # P7-95 self-test: a planted line on line 2, one column wider than the width, is caught; the same line
-                    # exactly as wide as the width is not.
-                    $p795Pad = '# p795 planted '
+                    # P7-95 self-test: planted on line 2, a lowercase-name line one column wider than the width is
+                    # caught and the same line exactly as wide is not; an uppercase '# P7-93: ' comment line one
+                    # column wider is caught; a scriptblock assigned to a $p795* variable whose body line (line 3)
+                    # names no id is caught through the assignment's extent; an id-less comment line (line 3) under
+                    # a '# P7-95: ' comment line is caught as a continuation.
                     $p795Line2 = $p743Own.IndexOf("`n") + 1
-                    $p795Over = $p795Pad + ('x' * ($p795Width + 1 - $p795Pad.Length))
-                    $p795OverGot = & $p795WideOf $p743Own.Insert($p795Line2, "$p795Over`n")
-                    $p795AtGot = & $p795WideOf $p743Own.Insert($p795Line2, "$($p795Over.Substring(0, $p795Width))`n")
-                    $p795PlantSay = "P7-95 self-test: planted lines of $($p795Over.Length) and $p795Width columns read"
-                    $p795PlantOk = $p795Over.Length -eq $p795Width + 1 -and "$p795OverGot/$p795AtGot" -ceq '1|2/1|'
-                    Assert $p795PlantOk "$p795PlantSay '$p795OverGot/$p795AtGot' (want '1|2/1|')"
+                    $p795PlantOf = {
+                        param([string]$Pad, [int]$Width)
+                        $Pad + ('x' * ($Width - $Pad.Length))
+                    }
+                    $p795Over = & $p795PlantOf '# p795 planted ' ($p795Width + 1)
+                    $p795At = & $p795PlantOf '# p795 planted ' $p795Width
+                    $p795Upper = & $p795PlantOf ('# P7-' + '93: planted ') ($p795Width + 1)
+                    $p795Body = & $p795PlantOf '    # planted body ' ($p795Width + 1)
+                    $p795Plants = @("$p795Over`n", "$p795At`n", "$p795Upper`n", "`$p795Planted = {`n$p795Body`n}`n")
+                    $p795Cont = & $p795PlantOf '# planted continuation ' ($p795Width + 1)
+                    $p795Plants += "# P7-$('95'): planted`n$p795Cont`n"
+                    $p795PlantGot = @($p795Plants | ForEach-Object { & $p795WideOf $p743Own.Insert($p795Line2, $_) })
+                    $p795PlantGot = $p795PlantGot -join '/'
+                    $p795PlantWant = '1|2/1|/1|2/1|3/1|3'
+                    $p795PlantSay = "P7-95 self-test: the planted lines ($($p795Over.Length), $($p795At.Length),"
+                    $p795PlantSay += " $($p795Upper.Length), $($p795Body.Length) and $($p795Cont.Length) columns)"
+                    $p795PlantSay += " read '$p795PlantGot'"
+                    Assert ($p795PlantGot -ceq $p795PlantWant) "$p795PlantSay (want '$p795PlantWant')"
                     # P7-51 self-test: the failure summary names mutants by name and other failures by their first 60
                     # characters, in order, in one line; no failure gives no line.
                     $p751Synthetic = Get-P751FailureSummary ([string[]]@("$($p757MutantPrefix)P7-51 one': header x (want y)", '', "P7-49: docs/contracts/module-contracts.md has one P7-39..P7-49 cleanup pin paragraph`nciting"))
@@ -3380,8 +3419,9 @@ try {
                         $p785GuardWant = '1|P7-77: the paragraph-name guard of the contract paragraph fails: '
                         $p785GuardGot = & $p783FixedOf $p743Ast '($null -eq $p777Paragraph.Failure)'
                         Assert ($p785GuardGot -ceq $p785GuardWant) "P7-85: the P7-77 guard assert on this script reads '$p785GuardGot' (want '$p785GuardWant')"
-                        # P7-93: the P7-91 header-list assert carries its own fixed text before the reader's failure text,
-                        # read by $p783FixedOf with that assert's condition and pinned like the P7-77 guard assert.
+                        # P7-93: the P7-91 header-list assert carries its own fixed text before the reader's failure
+                        # text, read by $p783FixedOf with that assert's condition and pinned like the P7-77 guard
+                        # assert.
                         $p793FixedWant = '1|P7-91: the header list spelled out in the contract paragraph fails: '
                         $p793FixedGot = & $p783FixedOf $p743Ast '($null -eq $p791Listed.Failure)'
                         $p793FixedSay = "P7-93: the P7-91 header-list assert on this script reads '$p793FixedGot'"
