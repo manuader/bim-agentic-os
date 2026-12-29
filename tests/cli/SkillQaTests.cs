@@ -18,10 +18,11 @@ using Bim.Core;
 //      bound 700), severity error, with element, rule, severity, property, value, bound, message and detail.
 //   3. --pack bim.qa.element-basics limits packs to that one: no bim.qa.room-basics rule in findings or not_evaluable.
 //   4. A door whose only dependency is its level is not evaluable on its host rules (host_missing in not_evaluable, never
-//      in findings, never a silent pass).
+//      in findings): those rules are error severity, so the run fails (passed false, exit 1) with errors 0; the clean
+//      run's not-evaluable checks are warning/info only and it still passes.
 //   5. Refusals (exit 1, one line): skill_qa_pack_unknown, skill_qa_pack_not_qa (bim.style.compact-modern),
 //      skill_qa_usage (bad option, no project, two projects, a repeated --pack, a valueless --skills), the BoundedInput
-//      input_not_found unchanged, skill_qa_project_invalid, the loader's root_missing unchanged.
+//      input_not_found unchanged, skill_qa_project_invalid (not JSON; an element with a null Kind), the loader's root_missing unchanged.
 //   6. Two runs print identical bytes; the scratch tree and the repository skills/ are unchanged (nothing written).
 //   7. Program.cs registers the verb.
 static class SkillQaTests
@@ -124,6 +125,10 @@ static class SkillQaTests
             Check(Seen(cleanTop, "findings", false).SequenceEqual(expected.Failing) && Seen(cleanTop, "not_evaluable", true).SequenceEqual(expected.NotEvaluable),
                 "findings and not_evaluable equal the in-process validators, in (element id, rule id) order", D(cleanRun) + " | expected " + string.Join(";", expected.NotEvaluable));
             Check(cleanTop["checked"]!.GetValue<int>() > 0, "the clean run evaluated checks", D(cleanRun));
+            var cleanOpen = cleanTop["not_evaluable"]!.AsArray();
+            Check(cleanOpen.Count > 0 && cleanOpen.All(n => n!["severity"]!.GetValue<string>() != "error")
+                && cleanOpen.Any(n => n!["rule"]!.GetValue<string>() == RoomPack + "/wall-bounded" && n["severity"]!.GetValue<string>() == "warning"),
+                "the clean run's not-evaluable checks (room-basics wall-bounded warning, door-operation-known info) are not errors, so it still passes", D(cleanRun));
         }
         else Check(false, "the clean run prints a JSON envelope with packs", D(cleanRun));
 
@@ -167,6 +172,8 @@ static class SkillQaTests
                 && n["reason"]!.GetValue<string>() == ElementReasons.HostMissing && n["detail"]!.GetValue<string>().Length > 0)
             && openTop["findings"]!.AsArray().All(n => n!["rule"]!.GetValue<string>() != ElementPack + "/door-inside-host-start"),
             "a door without a host wall lands in not_evaluable (host_missing), never in findings", D(openRun));
+        Check(openRun.Exit == 1 && openTop?["passed"]?.GetValue<bool>() == false && openTop["errors"]?.GetValue<int>() == 0,
+            "an error-severity rule that is not evaluable fails the run (passed false, exit 1) although no finding is an error", D(openRun));
 
         // ---- 5. refusals ----
         void Refused(string name, string code, params string[] arguments)
@@ -187,6 +194,9 @@ static class SkillQaTests
         var invalid = Path.Combine(scratch, "invalid.json");
         File.WriteAllText(invalid, "{oops");
         Refused("a project that is not JSON", "skill_qa_project_invalid", invalid);
+        var nullKind = Write("null-kind.json", Model(Level(), new Element(WallId, null!, new[] { 0.0, 0, 4, 0, 2.7, 0.2 }, new[] { LevelId }, Origin)));
+        Refused("an element with a null Kind", "skill_qa_project_invalid", nullKind);
+        File.Delete(nullKind);
         var noRoot = Path.Combine(scratch, "no-skills");
         var rootRun = Cli(clean, "--skills", noRoot);
         Check(rootRun.Exit == 1 && Parse(rootRun.Out) is { } rootTop && rootTop["code"]?.GetValue<string>() == "root_missing" && rootTop["file"]?.GetValue<string>() == "."
