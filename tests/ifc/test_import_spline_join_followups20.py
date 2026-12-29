@@ -89,7 +89,11 @@ def calls(text, name):
     walrus, a def), the owner is not a followups module, so `followups99 = other` then `followups99.pin_problem` is
     not counted; bound by an import, the imported name stands in for it (`import other as followups99` is not
     counted). The over-match left: a name the text does not bind (a method read alone) is taken for a followups module
-    by its name alone. Raises a SyntaxError on unparsable source."""
+    by its name alone. A plain `name` bound in the text is a use only when every binding imports it from a followups
+    module, so `pin_problem = other` then `pin_problem(*PIN)` is not counted (P8-70). The bindings are read over the
+    whole text, not by scope (P8-70): a followups module imported at the top and used in one function is not counted
+    when another function binds the same name, the safe side (a use not counted fails the check, never passes it).
+    Raises a SyntaxError on unparsable source."""
     tree = ast.parse(textwrap.dedent(text))
     bound = {}  # name -> what each binding makes it: the imported dotted name, or None for any other binding
     for node in ast.walk(tree):
@@ -126,9 +130,15 @@ def calls(text, name):
             return module(first + dot + rest, alias=True)
         return all(real is not None and module(real + dot + rest, alias=True) for real in bound[first])
 
+    def plain(func):
+        if func.id != name:
+            return False
+        return all(real is not None and real.endswith('.' + name) and module(real[:-len(name) - 1], alias=True)
+                   for real in bound.get(name, ()))
+
     def owned(func):
         if isinstance(func, ast.Name):
-            return func.id == name
+            return plain(func)
         return isinstance(func, ast.Attribute) and func.attr == name and dotted(func.value) and owner(func.value)
 
     return any(isinstance(node, ast.Call) and owned(node.func) for node in ast.walk(tree))
