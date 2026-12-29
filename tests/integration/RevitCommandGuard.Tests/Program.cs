@@ -329,6 +329,12 @@ try
     Check(boundOnHost is { Args: RailingOnHostArgs { Host: WallUid, Type: "Railing: 1100mm", Position: "stringer" }, Spec.Writes: true } && boundOnTreads is { Args: RailingOnHostArgs { Position: "treads" } } && Admit(boundOnHost, Facts()) is null
         && Parsed(Envelope("railing.create_on_host", onHostArgs.DeepClone(), RealPath)) is { } realOnHost && Admit(realOnHost, Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled },
         "executor re-binds railing.create_on_host with its position (an omitted one as treads) as a write and refuses it on a production document");
+    // P9-80: the executor re-binds a wall opening as a write under the same copies-only admission.
+    var wallOpeningArgs = new JsonObject { ["wall_uid"] = WallUid, ["offset_mm"] = 1000, ["width_mm"] = 1200, ["bottom_mm"] = 0, ["top_mm"] = 2100 };
+    var boundWallOpening = Rebound(Envelope("wall_opening.create", wallOpeningArgs.DeepClone()));
+    Check(boundWallOpening is { Args: WallOpeningCreateArgs { WallUid: WallUid } wallOpening, Spec.Writes: true } && wallOpening.Offset.Millimetres == 1000 && wallOpening.Bottom.Millimetres == 0 && wallOpening.Top.Millimetres == 2100 && Admit(boundWallOpening, Facts()) is null
+        && Parsed(Envelope("wall_opening.create", wallOpeningArgs.DeepClone(), RealPath)) is { } realWallOpening && Admit(realWallOpening, Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled },
+        "executor re-binds wall_opening.create on an enabled copy and refuses it on a production document");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 

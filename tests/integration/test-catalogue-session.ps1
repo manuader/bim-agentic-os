@@ -37,7 +37,7 @@ function Assert([bool]$Condition, [string]$Message) { if (!$Condition) { $failur
 # P9-74: this script's ::notice lines go through Add-TestNotice, which only buffers them; $testAnnotated records each
 # line actually written as a CI annotation. GitHub keeps 10 notices per step (the first ones): the in-process run
 # prints its notices as plain log lines (the real-CLI run repeats the same checks), and the real-CLI run annotates its
-# notices once, at its end, with the P9-38 '221 steps' notice first (Write-TestNoticesOrdered), so it is never dropped.
+# notices once, at its end, with the P9-38 '231 steps' notice first (Write-TestNoticesOrdered), so it is never dropped.
 $testNotices = [Collections.Generic.List[string]]::new()
 $testAnnotated = [Collections.Generic.List[string]]::new()
 function Write-TestNotices([string[]]$Lines) {
@@ -245,7 +245,7 @@ Assert (($evidence | ConvertFrom-Json).steps.Count -eq 17) 'evidence JSON round 
 Assert ($clean.Result.groups.Count -eq 1 -and (Format-CatalogueSummary $clean.Result) -eq 'Catálogo: 17/17 pasos OK') "v1-only summary line: $(Format-CatalogueSummary $clean.Result)"
 
 # --- P1-06 one-run sequence: v1 first and unchanged, then every later group ---
-$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'barandas', 'transformar', 'copia', 'modificar')
+$groupKeys = @('v1', 'v2', 'vistas', 'snapshot', 'consultas', 'estructura', 'documentacion', 'diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'barandas', 'aberturas', 'transformar', 'copia', 'modificar')
 # P4-14: the documentation update at the end of the documentation group; its deletes run inside the doc-update verb
 # (no element.delete step of the session), its four doc-update calls are steps of their own.
 # P4-16: doc-up-elements runs doc-realized on the run's own record before the first doc-update.
@@ -423,7 +423,7 @@ foreach ($m in [regex]::Matches($coreSource, 'new RevitCommandSpec\(\s*(?:"(?<na
 }
 Assert ($catalogue.Count -ge 60 -and $catalogue.Contains('wall.create') -and $catalogue.Contains('element.mirror') -and $catalogue.Contains('document.save_copy') -and $catalogue.Contains('roof.create_extrusion')) "catalogue command names parsed from core/Bim.Core: $($catalogue.Count)"
 $codes = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
-foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes', 'RevitCalloutCodes', 'RevitSlabEdgeCodes', 'RevitArrayCodes', 'RevitRailingCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
+foreach ($class in 'RevitCommandCodes', 'RevitTransformCodes', 'RevitRotateMirrorCodes', 'RevitViewDuplicateCodes', 'RevitDetailItemCodes', 'RevitFamilyCodes', 'RevitCalloutCodes', 'RevitSlabEdgeCodes', 'RevitArrayCodes', 'RevitRailingCodes', 'RevitWallOpeningCodes') { foreach ($value in (Get-CoreConstants $class).Values) { $null = $codes.Add($value) } }
 $clientSide = Get-CoreList 'RevitCommandCodes' 'ClientSide'
 $copyReasons = Get-CoreList 'RevitSaveCopyGuard' 'Reasons'
 $saveAsReasons = Get-CoreList 'RevitSaveAsGuard' 'Reasons'
@@ -464,7 +464,7 @@ foreach ($group in (Get-CatalogueGroups)) {
         $seen[$key] = $spec.Command
     }
 }
-Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,col-no-top,l-callout-flat,b-edge-twice,m-count-one,m-angle-zero,h-gap,h-crossed,h-short,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
+Assert (($clientKeys -join ',') -eq 'invalid-arc,f-bowtie,x-closed,r-separator-crossed,r-shaft-one-level,e-pdf-repeated,a-side-repeated,n-region-crossed,col-no-top,l-callout-flat,b-edge-twice,m-count-one,m-angle-zero,h-gap,h-crossed,h-short,o-narrow,o-flat,t-move-zero,t-rotate-full,c-outside,c-save-again,c-as-outside,c-as-save-again') "client-side refusal steps: $($clientKeys -join ',')"
 
 # The new groups: steps in order with their exact outcome (ok or the typed refusal code), each passing in the clean run.
 $p111Groups = [ordered]@{
@@ -1158,7 +1158,7 @@ $p938Steps = [IO.File]::ReadAllText((Join-Path $root 'scripts/owner-catalogue-st
 $p938Comment = [regex]::Match($p938Steps, '(?m)((?:^#[^\r\n]*\r?\n)+)function Test-CatalogueRailingOnHost\b').Groups[1].Value -replace '\r?\n# ?', ' '
 Assert ($p938Comment -match 'fails before its check \(wrong status, no reply\)[^.]*no readback[^.]*no notes') "P9-38: the Test-CatalogueRailingOnHost comment says a step failing before its check (wrong status, no reply) has no readback and so no notes: $p938Comment"
 # P9-40: the in-process -Catalogue total is pinned, not only reported (the real-CLI railing run is checked against it).
-Assert ($full.overall.total -eq 221 -and @($full.steps).Count -eq 221) "P9-40: the in-process -Catalogue runs exactly 221 steps: $($full.overall.total)"
+Assert ($full.overall.total -eq 231 -and @($full.steps).Count -eq 231) "P9-40: the in-process -Catalogue runs exactly 231 steps (P9-80: 221 and the ten of aberturas): $($full.overall.total)"
 # P9-40: -RailingFaults refuses a well-formed railing fault the fake executor does not know, before the pipe is ready. The
 # typo RailingPositonUnread (for RailingPositionUnread) is planted: the fake pipe exits failing, names it, and never
 # writes its ready file (a misspelt fault would otherwise turn nothing on and the faulted run would pass unfaulted).
@@ -2459,6 +2459,27 @@ Assert ($p924Reversed.all_passed -and $p924Reversed.overall.failed -eq 0) "P9-24
 $p920None = (Invoke-FakeSequence @{ NoRailingTypes = $true } -All).Result
 Assert ($p920None.overall.failed -eq 0 -and (@($p920None.steps | Where-Object { $_.blocked } | ForEach-Object { $_.key }) -join ',') -eq 'h-types,h-open,h-open-retry,h-hosted,h-flipped,h-host-wall,h-host-level,h-on-floor,m-on-stair,m-on-stair-again,m-placed-railings-dry,m-placed-railings-delete,m-on-stair-stringer') "P9-20: a template without a railing type blocks thirteen steps (P9-30: the stringer steps too): $(Get-FailedSteps $p920None)"
 
+# --- P9-80: rectangular wall openings (aberturas, after barandas) in a wall of their own ---
+$p980Outcomes = [ordered]@{ 'o-wall' = 'ok'; 'o-opening' = 'ok'; 'o-opening-retry' = 'ok'; 'o-second' = 'ok'; 'o-curved' = 'host_wall_curved'; 'o-not-wall' = 'host_not_wall'; 'o-past-end' = 'opening_outside_wall'; 'o-too-tall' = 'opening_outside_wall'; 'o-narrow' = 'length_invalid'; 'o-flat' = 'length_invalid' }
+$p980Order = (@($full.steps | Where-Object { $_.group -eq 'aberturas' } | ForEach-Object { $_.key }) -join ',')
+Assert ($p980Order -eq (@($p980Outcomes.Keys) -join ',')) "P9-80: group aberturas steps in order: got '$p980Order'"
+foreach ($entry in $p980Outcomes.GetEnumerator()) { Assert ((Get-StepField $full $entry.Key 'passed') -eq $true -and [string](Get-CataloguePath (Get-StepField $full $entry.Key 'response') 'code') -eq $entry.Value) "P9-80 step $($entry.Key) must end $($entry.Value): $(Get-StepField $full $entry.Key 'reason')" }
+# Two openings of different boxes in the same wall, a curved wall (wall-arc of v1) and a floor (floor of v1) as hosts, a box
+# past the wall's end and one above its top: a readback that repeats the request or a fixed box cannot pass both openings.
+$p980Wall = [string](Get-CatalogueFirstCreated (Get-StepField $full 'o-wall' 'response'))
+Assert ([string](Get-RequestValue $full 'o-opening' 'args.wall_uid') -eq $p980Wall -and [double](Get-RequestValue $full 'o-opening' 'args.offset_mm') -eq 1000 -and [double](Get-RequestValue $full 'o-second' 'args.offset_mm') -eq 2500 -and [double](Get-RequestValue $full 'o-second' 'args.bottom_mm') -eq 1500) 'P9-80: two openings of different boxes in the wall of the group'
+Assert ([string](Get-RequestValue $full 'o-curved' 'args.wall_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'wall-arc' 'response')) -and [string](Get-RequestValue $full 'o-not-wall' 'args.wall_uid') -eq [string](Get-CatalogueFirstCreated (Get-StepField $full 'floor' 'response'))) 'P9-80: the curved wall and the floor of v1 are the refused hosts'
+# One wrong effect per check.
+foreach ($case in @(
+        @{ Fault = 'WallOpeningShifted'; Steps = 'o-opening,o-opening-retry,o-second'; First = 'o-opening'; Reason = '*desde el inicio del muro (mm): se pidió 1000.0, se observó 1005*' },
+        @{ Fault = 'WallOpeningTopIgnored'; Steps = 'o-opening,o-opening-retry,o-second'; First = 'o-second'; Reason = '*cabeza del hueco sobre la base del muro (mm): se pidió 2400.0, se observó 3000*' },
+        @{ Fault = 'WallOpeningHostOff'; Steps = 'o-opening,o-opening-retry,o-second'; First = 'o-opening'; Reason = '*muro anfitrión*' },
+        @{ Fault = 'WallOpeningUnchecked'; Steps = 'o-curved,o-not-wall,o-past-end,o-too-tall'; First = 'o-not-wall'; Reason = '*succeeded*' })) {
+    $p980Off = (Invoke-FakeSequence @{ ($case.Fault) = $true } -All).Result
+    $p980Failed = (@($p980Off.steps | Where-Object { !$_.passed } | ForEach-Object { $_.key }) -join ',')
+    Assert ($p980Failed -eq $case.Steps -and [string](Get-StepField $p980Off $case.First 'reason') -like $case.Reason) "P9-80 $($case.Fault) fails exactly $($case.Steps) naming what was read: $(Get-FailedSteps $p980Off)"
+}
+
 # --- P4-14: the documentation update through doc-update --execute (end of documentacion) ---
 # Its own wall and door, the default documentation of the BIM-IR fixture realized by a doc-update dry run then
 # --execute of that plan's sha256, the wall moved (0, 1000, 0), the door tag regenerated the same way; the stale tag
@@ -2675,7 +2696,7 @@ function Invoke-TestNameRun([hashtable]$Rows, [switch]$Truncated) {
     $script:testNameTruncated = [bool]$Truncated
     return Invoke-FakeSequence -All -Wrap { param($index, $key, $json, $inner) $reply = & $inner $index $key $json; if ($script:testNameRows.ContainsKey($key)) { $reply.output = Set-TestNameRows $reply.output $script:testNameRows[$key] -Truncated:$script:testNameTruncated }; $reply }
 }
-$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'barandas', 'transformar', 'copia', 'modificar')
+$later = @('diario', 'formas', 'extrusion', 'suelos', 'recintos', 'pdf', 'alzados', 'duplicados', 'detalle', 'columnas', 'llamadas', 'bordes', 'matrices', 'barandas', 'aberturas', 'transformar', 'copia', 'modificar')
 foreach ($case in @(
         @{ What = 'a colliding sheet (A900)'; Rows = @{ 'doc-up-names-sheets' = @((New-TestNameRow 1 'Sheet Number' 'A900'), (New-TestNameRow 2 'Sheet Number' 'A1010')) }; Named = @("'A900'"); NotNamed = @('A101', 'A1010', 'Level 1 Plan'); Typed = "sheets|A900|$(Get-TestNameUid 1)" },
         @{ What = 'a view, a sheet and a schedule named like the plan (ignoring case)'; Rows = @{ 'doc-up-names-views' = @((New-TestNameRow 3 'View Name' 'level 1 plan'), (New-TestNameRow 4 'View Name' 'Level 1')); 'doc-up-names-sheets' = @((New-TestNameRow 5 'Sheet Number' 'A101')); 'doc-up-names-schedules' = @((New-TestNameRow 6 'View Name' 'Room Schedule'), (New-TestNameRow 7 'View Name' $null)) }; Named = @("'Level 1 Plan'", "'A101'", "'Room Schedule'"); NotNamed = @('A900', 'Door Schedule'); Typed = "schedules|Room Schedule|$(Get-TestNameUid 6),sheets|A101|$(Get-TestNameUid 5),views|Level 1 Plan|$(Get-TestNameUid 3)" },
@@ -3205,7 +3226,7 @@ try {
                 $railSteps = @(foreach ($key in 'm-on-stair', 'm-on-stair-stringer') { Get-Step $railReal $key })
                 $railUnread = @($railSteps | ForEach-Object { Get-CatalogueList (Get-CataloguePath $_.response 'readback') 'railings' | ForEach-Object { $_ } } | Where-Object { $null -eq $_.position -and $_.position_verified -eq $false })
                 Add-TestNotice "::notice title=P9-38 railing faults through the real CLI::$($railReal.overall.total) steps (in-process $($full.overall.total)); $($railNotes.Count) notes; $($railLines.Count) console lines; socket paths: $($p950Lengths -join '; ')"
-                Assert ($railReal.overall.total -eq $full.overall.total -and $railReal.overall.total -eq 221 -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
+                Assert ($railReal.overall.total -eq $full.overall.total -and $railReal.overall.total -eq 231 -and @($railSteps | Where-Object { $_.passed -and $railReceived -contains $_.operation_id }).Count -eq 2 -and $railUnread.Count -ge 2) "P9-38: through the real CLI both Place on Host steps pass on the faulted pipe with unread railing positions: $(@($railSteps | ForEach-Object { "$($_.key) $($_.passed) $($_.reason)" }) -join ' | ')"
                 Assert ($railNotes.Count -ge 4 -and @($railNotes | Where-Object { $_ -like 'm-on-stair: *' }).Count -ge 2 -and @($railNotes | Where-Object { $_ -like 'm-on-stair-stringer: *' }).Count -ge 2 -and $railMissing.Count -eq 0 -and $railRunLine -like "*(con $($railNotes.Count) sin verificar en barandas*") "P9-38: through the real CLI the owner console prints each 'Sin verificar (barandas)' line once and the run line counts them: $($railLines -join ' / ')"
                 # P9-40: the console line count differs by OS (run 50972796476: 33 on core-windows, 38 on core/ubuntu) because
                 # the owner console prints one line per step that did not pass, then one per group, one per railing note and
@@ -3214,10 +3235,11 @@ try {
                 # An owner file listing no usable owner folder blocks c-as-outside. On Windows that adds one line (the only
                 # step not passing). Off Windows it adds none: c-as-outside is one of the five save_as steps above, so it is
                 # already one of those 5 lines, blocked instead of refused. P9-42: the group count is the real-CLI run's own.
+                # P9-80: the group aberturas adds one group line on every OS (34 on Windows, 39 elsewhere).
                 $railNotPassing = @($railReal.steps | Where-Object { !$_.passed } | ForEach-Object { [string]$_.key })
                 $railExpectedNotPassing = @(if ($IsWindows) { if ($ownerBlocked) { 'c-as-outside' } } else { $asKeys })
                 $railExpectedLines = @($railReal.groups).Count + $railNotes.Count + 1 + $railExpectedNotPassing.Count
-                $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 33 } else { 38 }
+                $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 34 } else { 39 }
                 Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($railReal.groups).Count) groups (in-process $(@($full.groups).Count)) + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
             } { Get-TestReplyExportFolders $railRun.Result }
             # P9-44: the replies name exactly the three PDF export folders (e-pdf, e-pdf-one, c-pdf-clean), each its own.
@@ -3246,9 +3268,9 @@ try {
     if ($target.StartsWith($boundary, [StringComparison]::Ordinal) -and [IO.Path]::GetFileName($target).StartsWith('catalogue-test-', [StringComparison]::Ordinal)) { Remove-Item -LiteralPath $target -Recurse -Force }
 }
 } # P9-76: end of the real-CLI Invoke-TestNoticesFinally body (its finally wrote the notices)
-# P9-74: the P9-38 step-count notice (221 steps, the -Catalogue total) is one of the real-CLI run's notices and the
+# P9-74: the P9-38 step-count notice (231 steps since P9-80, the -Catalogue total) is one of the real-CLI run's notices and the
 # first this script annotates (P9-76: the budget below replaces the P9-74 'at most 7').
-$p974Steps = 221
+$p974Steps = 231
 $p974Railing = @($testNotices | Where-Object { $_ -clike '::notice title=P9-38 *' })
 $p974Want = "::notice title=P9-38 railing faults through the real CLI::$p974Steps steps (in-process $p974Steps);*"
 Assert ($p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74: the real-CLI run has one P9-38" +
@@ -3259,7 +3281,7 @@ Assert ($p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74:
 # printed 11 (red run 52519001107: 2 here + 11 = 13, 3 dropped); generative-tests now prints one merged notice, and
 # scripts/verify.ps1 fails when a gate prints past its share ($noticeShares there: this script's share is 2).
 $p976Budget = 2
-# P9-76 review: the socket-paths facts ride in the P9-38 notice, after its '221 steps (in-process 221);' text.
+# P9-76 review: the socket-paths facts ride in the P9-38 notice, after its '231 steps (in-process 231);' text.
 $p976Sockets = "socket paths: $($p950Lengths -join '; ')"
 Assert ($p950Lengths.Count -ge 2 -and $p974Railing.Count -eq 1 -and $p974Railing[0].EndsWith("; $p976Sockets", [StringComparison]::Ordinal) -and
     @($testNotices | Where-Object { $_ -clike '::notice title=catalogue railing socket paths*' }).Count -eq 0) ("P9-76:" +

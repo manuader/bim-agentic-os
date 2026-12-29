@@ -455,6 +455,8 @@ try
     CatalogueArrayChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- railing.create and the railing types of query.family_symbols (P9-20) ----
     CatalogueRailingChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- wall_opening.create (P9-80) ----
+    CatalogueWallOpeningChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();
