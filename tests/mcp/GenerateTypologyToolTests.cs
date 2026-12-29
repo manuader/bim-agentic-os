@@ -2144,8 +2144,11 @@ internal static class GenerateTypologyToolTests
                 // P3-91: the pin tuple type read with any spacing; foreach variables and lambda parameters of any call on a
                 // pin-typed receiver are receivers too.
                 var pinTyped = Regex.Matches(code, @"\(\s*string\s+Name\s*,\s*int\s+Entries\s*,\s*int\s+Pinned\s*\)(?:\s*\[\s*\])?\s+(\w+)").Select(m => m.Groups[1].Value).ToList();
-                var looped = Regex.Matches(code, @"\bforeach\s*\(\s*var\s+(\w+)\s+in\s+(\w+)\s*\)").Where(m => pinTyped.Contains(m.Groups[2].Value)).Select(m => m.Groups[1].Value);
-                var lambdas = Regex.Matches(code, @"\b(\w+)\.\w+\(\s*\(?\s*(\w+)\s*\)?\s*=>").Where(m => pinTyped.Contains(m.Groups[1].Value)).Select(m => m.Groups[2].Value);
+                // P3-93: a foreach loop variable typed with an explicit tuple, and the first (element) parameter of a
+                // multi-parameter lambda, are receivers too.
+                var looped = Regex.Matches(code, @"\bforeach\s*\(\s*(?:var|\([^()]*\))\s+(\w+)\s+in\s+(\w+)\s*\)").Where(m => pinTyped.Contains(m.Groups[2].Value)).Select(m => m.Groups[1].Value);
+                var lambdas = Regex.Matches(code, @"\b(\w+)\.\w+\(\s*(?:\(\s*(\w+)\s*(?:,\s*\w+\s*)*\)|(\w+))\s*=>").Where(m => pinTyped.Contains(m.Groups[1].Value))
+                    .Select(m => m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value);
                 var receivers = PinDeclarations(code).Select(p => p.Pin).Concat(pinTyped).Concat(looped).Concat(lambdas).Distinct().ToList();
                 var literals = Regex.Matches(code, @"\([^()\n]*\bEntries\s*:[^()\n]*\bPinned\s*:[^()\n]*\)").Where(m => Regex.IsMatch(m.Value, @"\bArray\s*:"));
                 var types = Regex.Matches(code, @"\(\s*string\s+Array\s*,\s*int\s+Entries\b");
@@ -2338,22 +2341,31 @@ internal static class GenerateTypologyToolTests
             // for each planted copy (the P3-69 phrase planted split over two comment lines, read on the joined text).
             static List<string> UnparsedPins(string code)
             {
-                var lines = code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-                var parsed = PinDeclarations(code).Select(p => p.Line).ToHashSet();
+                // P3-93: the name after Pinned: may sit on the next line, and any declared const int counts, not only a
+                // SelfTestCount one; the line reported is the one holding Pinned:.
+                var text = code.Replace("\r\n", "\n", StringComparison.Ordinal);
+                var lines = text.Split('\n');
+                var parsed = PinDeclarations(text).Select(p => p.Line).ToHashSet();
+                var constants = Regex.Matches(text, @"(?m)^[ \t]*const int (\w+) = \d+;").Select(m => m.Groups[1].Value).ToHashSet();
                 var found = new List<string>();
-                for (var k = 0; k < lines.Length; k++)
+                foreach (Match mention in Regex.Matches(text, @"\bPinned:\s*(\w+)\b"))
                 {
+                    var name = mention.Groups[1].Value;
+                    if (!name.EndsWith("SelfTestCount", StringComparison.Ordinal) && !constants.Contains(name)) continue;
+                    var k = text[..mention.Index].Count(c => c == '\n');
+                    var lineStart = mention.Index == 0 ? 0 : text.LastIndexOf('\n', mention.Index - 1) + 1;
                     if (parsed.Contains(k) || lines[k].TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
-                    foreach (Match mention in Regex.Matches(lines[k], @"\bPinned:\s*(\w+SelfTestCount)\b"))
-                        if (Regex.Matches(lines[k][..mention.Index], @"(?<!\\)""").Count % 2 == 0)
-                            found.Add(mention.Groups[1].Value + " named after Pinned: at line " + N(k + 1) + ", not a pin declaration");
+                    if (Regex.Matches(text[lineStart..mention.Index], @"(?<!\\)""").Count % 2 == 0)
+                        found.Add(name + " named after Pinned: at line " + N(k + 1) + ", not a pin declaration");
                 }
                 return found;
             }
             static List<string> ArrayDeclarations(string code)
             {
                 var lines = code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-                return PinDeclarations(code).Select(p => (p.Entries, Count: lines.Count(l => Regex.IsMatch(l, @"^\s*var\s+" + Regex.Escape(p.Entries) + @"\s*=\s*new\b"))))
+                // P3-93: a typed declaration and a reassignment count as declarations.
+                return PinDeclarations(code).Select(p => (p.Entries, Count: lines.Count(l => Regex.IsMatch(l,
+                        @"^\s*(?:(?:var|\([^()\n]*\)(?:\s*\[\s*\])?|[\w.]+(?:<[^\n=]*>)?(?:\s*\[\s*\])?)\s+)?" + Regex.Escape(p.Entries) + @"\s*=\s*new\b"))))
                     .Where(x => x.Count != 1).Select(x => x.Entries + " declared " + N(x.Count) + " times").ToList();
             }
             // P3-93: the declaration self-tests compare as sets (an order change in the report is no failure).
@@ -2425,7 +2437,7 @@ internal static class GenerateTypologyToolTests
             var variableNamePin = source + "\n            var variableNameCountPin = (Name: \"followUpSelfTests\", Entries: followUpSelfTests.Length,\n                Pinned: count);\n";
             var typedDeclaration = source + "\n            (string Name, bool Passed)[] followUpSelfTests = new (string Name, bool Passed)[0];\n";
             var reassignment = source + "\n            followUpSelfTests = new (string Name, bool Passed)[0];\n";
-            var lambdaPlant = source + "\n            static int H((string Name, int Entries, int Pinned)[] ps) => ps.Select((p, i) => p." + "Array + i).Sum();\n";
+            var lambdaPlant = source + "\n            static int H((string Name, int Entries, int Pinned)[] ps) => ps.Select((lp, li) => lp." + "Array + li).Sum();\n";
             var foreachPlant = source + "\n            static void E((string Name, int Entries, int Pinned)[] ps) { foreach ((string N, int E, int P) e in ps) _ = e." + "Array; }\n";
             var belowLines = sourceLines.ToList();
             var belowConstAt = belowLines.FindIndex(l => l.Trim() == "const int FollowUpSelfTestCount = " + N(FollowUpSelfTestCount) + ";");
