@@ -119,7 +119,7 @@ static class TypologyPipelineTests
             Gates(big, "family " + Text(size) + " on 16 x 16 m", caba);
             counts.Add("f" + Text(size) + " " + Summary(big));
         }
-        Console.WriteLine("::notice::generative typology pipeline on 16 x 16 m: " + string.Join(" / ", counts));
+        GenerativeNotices.Add("generative typology pipeline on 16 x 16 m: " + string.Join(" / ", counts));
 
         // ---- a ranked case: family 3 on 16 x 16 m, pinned ----
         var request3 = new TypologyBriefRequest(3, bigLot, 4);

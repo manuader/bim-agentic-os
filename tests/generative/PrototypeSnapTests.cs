@@ -261,7 +261,7 @@ static class PrototypeSnapTests
         }
         var counts = "accepted " + Text(accepted) + " of " + Text(total) + "; snapped " + Text(snappedCount) + " plans, " + Text(moves) + " edge moves, largest " + Num(largest) + " m; rejected at "
             + string.Join(", ", gates.OrderBy(g => g.Key).Select(g => g.Key + " " + Text(g.Value))) + "; codes " + string.Join(", ", codes.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => c.Key + " x" + Text(c.Value)));
-        Console.WriteLine("::notice::generative pipeline with stagger snap on real prototypes: " + counts);
+        GenerativeNotices.Add("generative pipeline with stagger snap on real prototypes: " + counts);
         Check(problem is null && total == 16, "real prototypes with the snap: only staggered plans change, each edge kept or moved less than the wall onto an existing line, lot lines kept, no stagger left, moves thinner than the wall, CABA minimums kept, accepted BIM-IR clean",
             (problem ?? "") + " | " + counts);
         Check(total == 16 && !codes.Keys.Any(k => k.EndsWith(":" + IntentCodes.WallClash, StringComparison.Ordinal)) && snappedCount >= 4 && accepted >= 6 + 4,

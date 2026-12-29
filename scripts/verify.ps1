@@ -7,8 +7,11 @@ $pwsh = (Get-Process -Id $PID).Path
 $env:BIM_PWSH = $pwsh  # tests/mirror-journal drift loop: the fake add-in runs on this pwsh; missing pwsh fails
 # P9-78: this script is one CI step (core, core-windows) and GitHub keeps only the first 10 notices of a step. Each
 # gate's ::notice lines (counted in its evidence log, as the runner reads them: leading blanks trimmed) must stay
-# within its share; a gate not listed has none. The shares add up to at most 9, so one slot stays spare.
-$noticeShares = [ordered]@{ 'catalogue-session-cli' = 2; 'mcp-contract' = 1; 'cli-inputs' = 1; 'generative-tests' = 1; 'packaging-reproducible' = 1 }
+# within its share; a gate not listed has none. The shares add up to at most 9, so one slot stays spare. Measured
+# before P9-78 (red run 52519001107, core and core-windows alike): 13 notices, 3 of them dropped: catalogue-session-cli
+# 2, mcp-contract 1, cli-inputs 1 (skill-list), generative-tests 7 (now merged into one line), packaging-reproducible 2
+# (P4-33 hidden-file control and the P4-38 tokenizer cost, a warning when under its threshold).
+$noticeShares = [ordered]@{ 'catalogue-session-cli' = 2; 'mcp-contract' = 1; 'cli-inputs' = 1; 'generative-tests' = 1; 'packaging-reproducible' = 2 }
 $noticeCap = 9
 function Get-VerifyNoticeCounts([string]$Directory) {
     $counts = [ordered]@{}

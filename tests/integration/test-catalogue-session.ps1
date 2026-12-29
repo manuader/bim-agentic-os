@@ -3255,9 +3255,9 @@ Assert ($p974Railing.Count -eq 1 -and $p974Railing[0] -clike $p974Want) ("P9-74:
     " '$p974Steps steps' notice: $($testNotices -join ' | ')")
 # P9-76: the budget. No gate before catalogue-session-cli in scripts/verify.ps1 prints a notice (scanned), so this
 # script's notices are the step's first; it keeps to 2 (P9-38 carrying the socket paths, and the merged
-# bim958s-bim966s or the Windows P9-72 notice). This depends on the verify.ps1 step order. The later gates print at
-# least 8 (run 52232678269, core and core-windows: 2 here + 8 = the step's 10), so the step stays at GitHub's cap;
-# freeing a slot there needs a change in those gates (generative, skill-list, mcp), not in this script.
+# bim958s-bim966s or the Windows P9-72 notice). This depends on the verify.ps1 step order. P9-78: the later gates
+# printed 11 (red run 52519001107: 2 here + 11 = 13, 3 dropped); generative-tests now prints one merged notice, and
+# scripts/verify.ps1 fails when a gate prints past its share ($noticeShares there: this script's share is 2).
 $p976Budget = 2
 # P9-76 review: the socket-paths facts ride in the P9-38 notice, after its '221 steps (in-process 221);' text.
 $p976Sockets = "socket paths: $($p950Lengths -join '; ')"

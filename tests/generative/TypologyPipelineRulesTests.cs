@@ -129,7 +129,7 @@ static class TypologyPipelineRulesTests
             "the gates and ranking are PrototypePipeline.Rank of the composed-rule plans (whole_lot strategy), bit for bit", Summary(run));
         Check(run.Accepted.All(a => a.Plan.Rooms.Where(room => room.RoomId == "dining").All(room => ShortSide(room.Rect) >= 2.8 - Tolerance)),
             "every accepted composed-rule prototype has its dining room at least 2.8 m wide", Summary(run));
-        Console.WriteLine("::notice::generative typology pipeline with composed CABA rules, family 3 on 16 x 16 m: " + Summary(run));
+        GenerativeNotices.Add("generative typology pipeline with composed CABA rules, family 3 on 16 x 16 m: " + Summary(run));
 
         // ---- the rules are recorded in the result JSON ----
         var canonical = TypologyPipelineSerializer.Serialize(run);
@@ -240,7 +240,7 @@ static class TypologyPipelineRulesTests
                 && echoed.GetArrayLength() == snapRules.Rules.Rules.Count
                 && echoed.EnumerateArray().Zip(snapRules.Rules.Rules).All(pair => Num(pair.First, "min_side_m") == pair.Second.MinSideMetres && Str(pair.First, "name_pattern") == pair.Second.NamePattern);
         }
-        Console.WriteLine("::notice::generative typology pipeline, stricter 3.2 m bedroom pack with snap on 16 x 16 m: " + string.Join(" / ", snapNotes));
+        GenerativeNotices.Add("generative typology pipeline, stricter 3.2 m bedroom pack with snap on 16 x 16 m: " + string.Join(" / ", snapNotes));
         Check(strictAccepted.Count > 0 && strictAccepted.All(a => a.Plan.Rooms.Where(room => room.RoomId == "bedroom").All(room => ShortSide(room.Rect) >= 3.2 - Tolerance)),
             "the stricter composed resolution accepts prototypes on 16 x 16 m and every accepted bedroom is at least 3.2 m wide",
             string.Join(" ", strictAccepted.SelectMany(a => a.Plan.Rooms.Where(room => room.RoomId == "bedroom")).Select(room => F(ShortSide(room.Rect)))));
