@@ -18,6 +18,7 @@ try {
         case "mirror-drift": MirrorDriftCommand.Run(args); break;
         case "mirror-drift-select": MirrorDriftSelectCommand.Run(args); break;
         case "mirror-drift-adopt": MirrorDriftAdoptCommand.Run(args); break;
+        case "graph-query": GraphQueryCommand.Run(args); break;
         case "skills-lock": SkillLockCommand.Run(args); break;
         case "diff-edits": DiffEditsCommand.Run(args); break;
         case "apply-edits": ApplyEditsCommand.Run(args); break;
