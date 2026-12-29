@@ -4067,3 +4067,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay488
 - 2026-12-29T11:52:52Z lock taken (session_014pxpsUS9RqYQyPFKtpEgyz relay488; was FREE, relay487 released 2026-12-29T10:59:12Z).
+- 2026-12-29T11:53:23Z picked P6-95 (phase 6, ezdxf guard follow-ups 2) and P9-78 (phase 9, railing follow-ups 26) — phases 6 and 9 oldest touched (relay485) — and P1-87 (phase 1, alignment follow-ups 2; phases 1/10 tied at relay486, P1-87 suggested by relay487). Files disjoint (tests/cad/MinsertEzdxfTests.cs; tests/integration/test-catalogue-session.ps1 + verify.ps1 notice lines; tests/cli/RevitCommandDeadlineTests.cs). No new cosmetic rows (relay412). OWNER.md has no answer to the relay412 or relay478 questions. main 651a3c86. Heartbeat loop started before spawning workers.
