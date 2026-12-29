@@ -4085,3 +4085,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay490
 - 2026-12-29T19:52:54Z lock taken (session_014pxpsPmWc1WKDcGVvEPKi7 relay490; was FREE, relay489 released 2026-12-29T19:03:51Z).
+- 2026-12-29T19:55:17Z picked P2-85 (phase 2, new real row: graph-query read-only CLI verb over SemanticGraph; phase 2 oldest touched, relay483), P5-81 (phase 5, new real row: skill-qa CLI verb running qa packs over a BIM-IR project; relay486) and P10-125 (phase 10, the only ⏳). Phase 8 next relay (no real row without an ADR found quickly). Files disjoint except one dispatch line each in interfaces/cli/Program.cs and tests/cli/Program.cs at separate spots. OWNER.md: no answer to relay412/relay478. main ccdfe27d (main CI 52592168959: only macOS cancelled, capacity). Heartbeat loop pid 23489.
