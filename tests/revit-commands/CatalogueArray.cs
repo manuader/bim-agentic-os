@@ -120,7 +120,7 @@ static class CatalogueArrayChecks
             "element.array says what count counts, what grouped means, that one layout is given and how close each copy is read back");
         var all = RevitCommandCatalogue.All.ToList();
         var slabEdgeAt = all.FindIndex(candidate => candidate.Name == "slab_edge.create");
-        Check(slabEdgeAt >= 0 && all.Skip(slabEdgeAt + 1).SequenceEqual(RevitCommandCatalogue.Arrays.Concat(RevitCommandCatalogue.Railings).Concat(RevitCommandCatalogue.Batch)), "All lists element.array after slab_edge.create (P9-19), then railing.create (P9-20), before command.batch");
+        Check(slabEdgeAt >= 0 && all.Skip(slabEdgeAt + 1).SequenceEqual(RevitCommandCatalogue.Arrays.Concat(RevitCommandCatalogue.Railings).Concat(RevitCommandCatalogue.WallOpenings).Concat(RevitCommandCatalogue.Batch)), "All lists element.array after slab_edge.create (P9-19), then railing.create (P9-20), before command.batch");
         // P9-23 adds view_cannot_hold_array: an active view that cannot hold the array is not the elements' fault.
         Check(RevitArrayCodes.ElementNotArrayable == "element_not_arrayable" && RevitArrayCodes.ArrayTooLarge == "array_too_large" && RevitArrayCodes.ViewCannotHoldArray == "view_cannot_hold_array"
             && RevitArrayCodes.All.SequenceEqual(new[] { "element_not_arrayable", "array_too_large", "view_cannot_hold_array" })
