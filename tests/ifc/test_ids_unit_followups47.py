@@ -41,6 +41,10 @@ LIMIT_REWORDING = ('an alias bound by assignment', 'a name bound by assignment')
 LIMIT_SUBJECTS = (('bound by assignment (`i', 'bound by import (`i'), ('or by getattr is', 'or by setattr is'),
                   ('`from builtins import isinstance as i` is', '`from numpy import isinstance as i` is'),
                   ('a shadowed isinstance is', 'a shadowed len is'))
+# The messages of the cut test for an old text not found once and a swap still held, so a plant can expect them rather
+# than unittest's own texts (P10-182).
+LIMIT_NOT_ONCE = 'the old text of a limit swap is not found once'
+LIMIT_HELD = 'a limit swap is still held'
 # The P10-180 module docstring of follow-ups 47 and the facts of it turned around or given another number.
 DOCSTRING47 = ("The follow-ups 39 docstring's quoted negation counts as one", 'fails on counts as none or two',
                'The follow-ups 42 docstring names Normalised', 'so a rename to another class fails',
@@ -87,16 +91,17 @@ NOTES_SWAPS = (('Since P10-180 the follow-ups 39', 'Since P10-180 the follow-ups
 
 def normalises(doc):
     """Whether the class folded `doc` names in parentheses after `isinstance` spells a `builtins.isinstance` call
-    `isinstance` and changes nothing else, an `i(...)` call the default spelling does not name included (P10-181)."""
+    `isinstance` and changes nothing else, an `i(...)` call the default spelling does not name included (P10-181), and
+    a `j(...)` call too (P10-182)."""
     named = re.search(r'`isinstance` \((\w+)\)', doc)
     kind = named and getattr(followups42, named.group(1), None)
     if not (isinstance(kind, type) and issubclass(kind, ast.NodeTransformer)):
         return False
     written = 'builtins.isinstance(node, kinds) and numpy.isinstance(node, kinds)'
-    unchanged = 'i(node, kinds)'
     return ast.dump(ast.parse('isinstance(node, kinds) and numpy.isinstance(node, kinds)')) \
         == ast.dump(kind().visit(ast.parse(written))) \
-        and ast.dump(ast.parse(unchanged)) == ast.dump(kind().visit(ast.parse(unchanged)))
+        and all(ast.dump(ast.parse(unchanged)) == ast.dump(kind().visit(ast.parse(unchanged)))
+                for unchanged in ('i(node, kinds)', 'j(node, kinds)'))
 
 
 class StandIns(followups4.TemperatureStandIns, partof.Reporting):
@@ -167,8 +172,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         for old, new in (*followups45.LIMITS_SWAPS, *LIMIT_SUBJECTS):
             for text in (doc, reworded):
                 with self.subTest(old=old, new=new, reworded=text is reworded):
-                    self.assertEqual(1, text.count(old))
-                    self.assertFalse(followups41.holds(text.replace(old, new), followups45.LIMITS))
+                    self.assertEqual(1, text.count(old), f'{LIMIT_NOT_ONCE}: {old!r}')
+                    self.assertFalse(followups41.holds(text.replace(old, new), followups45.LIMITS),
+                                     f'{LIMIT_HELD}: {old!r} to {new!r}')
 
     def test_the_follow_ups_47_docstring_holds_its_key_phrases(self):
         doc = followups41.folded(__doc__)

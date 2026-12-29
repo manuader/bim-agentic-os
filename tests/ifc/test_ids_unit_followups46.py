@@ -51,8 +51,9 @@ REWORDINGS = (
      ('an alias bound by assignment', 'a name bound by assignment')),
     ('an alias of isinstance (`from builtins import isinstance as i`) was not followed until P10-178',
      ('as i`) was not followed', 'as i`) in the drift test was not followed')))
-# The fewest swaps of follow-ups 45 each rewording must leave checked: one may occur other than once (P10-181).
-CHECKED = 28
+# The fewest swaps of follow-ups 45 each rewording must leave checked: one may occur other than once (P10-181), so
+# the swap total less one (P10-182).
+CHECKED = len(followups45.LATEST_SWAPS) + len(followups45.SWAPS) - 1
 # Each fact of the cut phrases given another subject or turned around: the cut phrases still fail on them.
 CUT_SWAPS = (("the P10-177 paragraph and the follow-ups 39 docstring's rule fail",
               "the P10-176 paragraph and the follow-ups 39 docstring's rule fail"),
