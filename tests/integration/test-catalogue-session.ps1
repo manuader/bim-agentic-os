@@ -3235,10 +3235,11 @@ try {
                 # An owner file listing no usable owner folder blocks c-as-outside. On Windows that adds one line (the only
                 # step not passing). Off Windows it adds none: c-as-outside is one of the five save_as steps above, so it is
                 # already one of those 5 lines, blocked instead of refused. P9-42: the group count is the real-CLI run's own.
+                # P9-80: the group aberturas adds one group line on every OS (34 on Windows, 39 elsewhere).
                 $railNotPassing = @($railReal.steps | Where-Object { !$_.passed } | ForEach-Object { [string]$_.key })
                 $railExpectedNotPassing = @(if ($IsWindows) { if ($ownerBlocked) { 'c-as-outside' } } else { $asKeys })
                 $railExpectedLines = @($railReal.groups).Count + $railNotes.Count + 1 + $railExpectedNotPassing.Count
-                $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 33 } else { 38 }
+                $railPinnedLines = if ($ownerBlocked) { $railExpectedLines } elseif ($IsWindows) { 34 } else { 39 }
                 Assert (($railNotPassing -join ',') -ceq ($railExpectedNotPassing -join ',') -and $railLines.Count -eq $railExpectedLines -and $railLines.Count -eq $railPinnedLines -and @($railLines | Where-Object { $_ -like '  Falló el paso *' -or $_ -like '  Bloqueado el paso *' }).Count -eq $railExpectedNotPassing.Count) "P9-40: the railing console has $railExpectedLines lines on $(if ($IsWindows) { 'Windows' } else { 'this OS' }) ($(@($railReal.groups).Count) groups (in-process $(@($full.groups).Count)) + $($railNotes.Count) notes + 1 run line + not passed '$($railExpectedNotPassing -join ',')'; pinned $railPinnedLines): got $($railLines.Count), not passed '$($railNotPassing -join ',')'"
             } { Get-TestReplyExportFolders $railRun.Result }
             # P9-44: the replies name exactly the three PDF export folders (e-pdf, e-pdf-one, c-pdf-clean), each its own.
