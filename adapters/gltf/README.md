@@ -5,7 +5,7 @@
 Regressions: `dotnet run --project tests/gltf --configuration Release` (registered in `scripts/verify.ps1`, so CI runs it on Linux and Windows); the CLI verb is covered by `tests/cli`.
 
 Khronos glTF-Validator (P8-20, P8-23, P8-30, P8-32, P8-35, P8-37, P8-38, P8-39, P8-40, P8-42, P8-44, P8-46, P8-47,
-P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69), CI job `gltf-validator`, harness
+P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69, P8-71), CI job `gltf-validator`, harness
 `tests/gltf/validator/validate.mjs`:
 
 - **Fetch:** npm `gltf-validator` 2.0.0-dev.3.10 (Apache-2.0) on Node 22.12.0 via `npm pack`, in a step that runs with
@@ -124,8 +124,8 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69), CI
   with none quotes no source line, and nothing in it tells a source line from the error line. The older top-level
   controls (unguarded-throws, stdout-syntax-error, field-markers) are written with the same helpers as quote-percent and
   no-caret (`SelfTestLine`, `GuardGone`; their copies are unchanged).
-- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69):** every line of the harness that
-  holds a `//` comment, a whole-line one or one trailing after code, is at most 122 columns (failure title
+- **Comment width (P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69, P8-71):** every line of
+  the harness that holds a `//` comment, a whole-line one or one trailing after code, is at most 122 columns (failure title
   `gltf-validator-comment-width`). A `//` inside quoted or template text is not a comment. A `/` at the start of a line
   or after an operator, an opening bracket, a comma, a semicolon or a keyword such as `return` starts a regex literal:
   its quotes open no string, so in `const r = /'/; // ...` the comment is found (P8-57), and a `//` inside it is read as
@@ -154,24 +154,31 @@ P8-49, P8-51, P8-53, P8-55, P8-57, P8-59, P8-61, P8-63, P8-65, P8-67, P8-69), CI
   judged by the problems it adds over the harness's own (by kind and code, not line number), so a helper use already in
   the harness cannot make a plant count as caught: hard-coded verdicts planted on a text that already holds a helper use
   add only the one-call problem and are not read as a verdict from the helper (planted, P8-65). A copy of the
-  helper's list under another name (a `...CopyRoles` spread outside its definition, a `CopyRoles` member other than
-  `includes`, also through `?.`, or a `CopyRoles[...]` read) and a name built at run time (any `globalThis`, `eval` or
-  `Function` in code) are helper-uses too: a verdict from such a list copy (in order, reordered as `[...LimitCopyRoles,
-  ...CopyRoles, ...]`, through `CopyRoles.concat(...)`, `CopyRoles?.concat(...)` and `CopyRoles['concat']`,
-  P8-69) and from the name built on `globalThis` and `globalThis?.[...]`, in `eval`, `(0, eval)` and `window.eval?.()`,
-  and in `new Function('return copyProofs' + 'Skipped')`, `new (Function)(...)` and `const F = Function; F(...)`
-  (P8-69) are planted and must be caught as one-call and helper-use (P8-67). The harness's own `new Function` (its
-  synthetic compile) is allowed only on the first line whose code is exactly that line: an exact copy of it after the
-  verdict call and a line that starts like it but looks the helper up are planted and must each add a helper-use
-  (P8-69). On the safe side, any `globalThis`, `eval` or `Function` in code, whatever it does, and those words or a
-  `...CopyRoles` (or `CopyRoles.` member) inside backtick text are flagged too: template text is not blanked. A plant
-  whose helper-use base was not made reports that in its own message, not as an edit point not found (planted on a
-  text with the verdict call gone, P8-69). The judge's key is
-  pinned on the helper-use base: another helper-use replacing the base's must be added (matching by kind alone fails)
-  and a line added above it must add nothing (matching by the line-numbered text fails, P8-67). Known gap: a list
-  copy that names no `CopyRoles` spread, member or bracket read (the roles written out, `Array.from(CopyRoles)`,
-  `[].concat(CopyRoles)`, a destructuring rest such as `const {includes: inc, ...rest} = CopyRoles`), a spread after
-  an apostrophe in template text, and a lookup through `this[...]` or `Reflect.get` are not seen. Three more copies,
+  helper's list under another name (any `CopyRoles` in code but a `CopyRoles.includes` read, outside its definition
+  and the helper's: a spread, another member, also through `?.`, a `CopyRoles[...]` read or the list passed whole,
+  P8-71), a name built at run time (any `globalThis`, `eval`, `Function` or `Reflect` in code and any `this[...]` read,
+  P8-71) and a unicode escape left in code once strings are blanked (it can spell any name, P8-71) are helper-uses
+  too: a verdict from such a list copy (in order, reordered as `[...LimitCopyRoles, ...CopyRoles, ...]`, through
+  `CopyRoles.concat(...)`, `CopyRoles?.concat(...)` and `CopyRoles['concat']`, P8-69; through a destructuring rest
+  `const {includes: inc, ...rest} = CopyRoles`, `Array.from(CopyRoles)` and `[].concat(CopyRoles, ...)`, P8-71) and
+  from the name built on `globalThis` and `globalThis?.[...]`, in `eval`, `(0, eval)` and `window.eval?.()`, and in
+  `new Function('return copyProofs' + 'Skipped')`, `new (Function)(...)` and `const F = Function; F(...)` (P8-69),
+  spelled `copyProofs\u0053kipped` or looked up through `\u0065val(...)`, `Reflect.get(scope, ...)` and
+  `this['copyProofs' + 'Skipped']` (P8-71) are planted and must be caught as one-call and helper-use (P8-67). The
+  harness's own `new Function` (its synthetic compile) is allowed only on the first line whose code is exactly that
+  line: an exact copy of it after the verdict call and a line that starts like it but looks the helper up are planted
+  and must each add a helper-use (P8-69). On the safe side, any of those words or escapes in code, whatever it does,
+  and those words, a `CopyRoles` or an escape inside backtick text are flagged too: template text is not blanked. A
+  plant whose helper-use base was not made reports that in its own message, not as an edit point not found (planted on
+  a text with the verdict call gone, P8-69). A problem of the harness's own text is printed first, before any
+  did-not-apply it causes: on the helper-use base the not-bound failure naming its helper-use must come before the
+  baseline's did-not-apply (planted, P8-71). The comment above the loop that reads these list copies and lookups must
+  name each form it flags (any `globalThis`, `eval`, `Function` or `Reflect`, `this[...]`, a unicode escape,
+  `CopyRoles?.`, `CopyRoles[...]` and a destructuring rest), so a stale comment fails the run (P8-71). The judge's key
+  is pinned on the helper-use base: another helper-use replacing the base's must be added (matching by kind alone
+  fails) and a line added above it must add nothing (matching by the line-numbered text fails, P8-67). Known gap: the
+  roles written out, a `CopyRoles` after an apostrophe in template text, and a lookup through another global name
+  (`global`, `self`, or `window` without `eval`) are not seen. Three more copies,
   duplicate-anchor (the anchor written twice), missing-anchor (no anchor and a changed `SelfTestLine`) and
   anchor-only-missing (no anchor, `SelfTestLine` intact, P8-65), only resolve the edit points and must fail with the
   anchor's did-not-apply message alone, the missing-anchor one together with the missing-`SelfTestLine` one; the plain
