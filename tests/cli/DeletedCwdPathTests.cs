@@ -4038,8 +4038,9 @@ internal static class DeletedCwdPathTests
                 + (TaggedCross111(inside, TaggedMembers107) ?? "accepted") + "; header: " + level);
         // The class span is computed once per source: Cuts107 and TaggedCross111 over one fresh copy compute it once,
         // not once per member start, with the same readings; MemberLevel117 states the per-start cost left.
-        // P10-125: the copy holds a planted BlockEnd45(source, open) read of an IndexOf('{') open, so Cuts107 really
-        // computes the span (it reads none on this file: no such read is left) and TaggedCross111 then reads it cached.
+        // P10-125: the copy holds a planted BlockEnd45 read of a name assigned an IndexOf('{') open (Span125), so
+        // Cuts107 really computes the span (it reads none on this file: no such read is left) and TaggedCross111 then
+        // reads it from the cache.
         var fresh = source + "\n    static int Span125(string source)\n    {\n        var open = source.IndexOf('{');\n"
             + "        return " + cut + "open);\n    }\n";
         var before = classSpan119.Computed;
@@ -4061,7 +4062,8 @@ internal static class DeletedCwdPathTests
     // P10-121: source pins over this file's placeholder wiring (read through SelfSource57, SelfBody57 and SelfBody99): the
     // refusal list covers the P10-119 paragraph, Header55's occurrence scan reads through MemberLevel117 and its P10-113
     // class-level sentence reads as history, classSpan119 states its single-threaded use and the source it retains, and
-    // the P10-119 history pins state their comment-wrap sensitivity; each with a plant.
+    // the P10-119 history pins stated their comment-wrap sensitivity until P10-123, which reads them unwrapped; each with
+    // a plant (P10-125: that last sentence reworded as history, pinned in PlaceholderWiring125).
     static void PlaceholderWiring121(string root, Action<bool, string, string> Check)
     {
         string Label(string what) => "P10-121 placeholder wiring: " + what;
@@ -4122,15 +4124,14 @@ internal static class DeletedCwdPathTests
         // The P10-119 history pins held the comment wrap in their Now texts until P10-123; PlaceholderWiring119 states
         // it as history (a rewrap left the pair unplanted, reported as not found: it failed closed). Planted: a
         // rewrapped Cuts107 sentence reads the same through Header55, while the wrapped text is no longer in the source.
-        const string Wrapped = "(until P10-117, two closing braces appended closed the\n    // class), so such a line "
-            + "inside";
-        var rewrapped = source.Replace(Wrapped, "(until P10-117, two closing braces appended closed\n    // the class), so "
-            + "such a line inside", StringComparison.Ordinal);
+        var rewrapped = source.Replace(Wrapped125,
+            "(until P10-117, two closing braces appended closed\n    // the class), so such a line inside",
+            StringComparison.Ordinal);
         const string Reader107 = "static (string Assignment, string Read)[] Cuts107(";
         var w119 = SelfBody57(source, "PlaceholderWiring119");
         Check(w119.Contains("P10-121: until P10-123 each Now text held the comment wrap", StringComparison.Ordinal)
             && w119.Contains("failed closed", StringComparison.Ordinal) && rewrapped != source
-            && !rewrapped.Contains(Wrapped, StringComparison.Ordinal)
+            && !rewrapped.Contains(Wrapped125, StringComparison.Ordinal)
             && Header55(rewrapped, Reader107) == Header55(source, Reader107),
             Label("the P10-119 history pins state their comment-wrap sensitivity as history (a rewrap is planted)"),
             "stated: " + w119.Contains("comment wrap", StringComparison.Ordinal).ToString(CultureInfo.InvariantCulture)
@@ -4164,12 +4165,21 @@ internal static class DeletedCwdPathTests
     // type in it (a using alias, planted in PlaceholderWiring123); the P10-121 Sequential pin of P10_41 reads through
     // it. Stated reach: body is read as text (a literal or comment holding one of these words counts), and only body:
     // a method it calls that starts a thread or awaits is not read, nor a global using alias in another file.
+    // P10-125: a using static import of System.Threading or a type in it (planted: using static
+    // System.Threading.Tasks.Task;, whose Run is then called unqualified) reads every body as not sequential: it fails
+    // closed. An alias to one of these names unqualified counts too (planted: using T = Task; behind using
+    // System.Threading.Tasks;). A comment holding await still counts (planted, read as pinned in PlaceholderWiring125).
     static bool Sequential123(string source, string body)
     {
+        const string Names = "Parallel|Task|ValueTask|Thread|ThreadPool";
+        if (System.Text.RegularExpressions.Regex.IsMatch(source,
+                @"(?m)^[ \t]*(?:global[ \t]+)?using[ \t]+static[ \t]+(?:global::)?System\.Threading\b"))
+            return false;
         var aliases = System.Text.RegularExpressions.Regex.Matches(source,
-                @"(?m)^[ \t]*(?:global[ \t]+)?using[ \t]+(\w+)[ \t]*=[ \t]*(?:global::)?System\.Threading\b")
+                @"(?m)^[ \t]*(?:global[ \t]+)?using[ \t]+(\w+)[ \t]*=[ \t]*(?:global::)?(?:System\.Threading\b|(?:"
+                    + Names + @")\b)")
             .Select(alias => alias.Groups[1].Value);
-        var names = string.Join("|", new[] { "Parallel", "Task", "ValueTask", "Thread", "ThreadPool" }.Concat(aliases));
+        var names = string.Join("|", new[] { Names }.Concat(aliases));
         return !System.Text.RegularExpressions.Regex.IsMatch(body,
             @"\b(?:" + names + @")\s*[.<]|\bnew\s+(?:" + names + @")\b|\b(?:async|await)\b");
     }
@@ -4226,14 +4236,14 @@ internal static class DeletedCwdPathTests
         // The P10-119 history pins read unwrapped text: PlaceholderWiring119 reads them through History123, which passes
         // on this file and on a copy with a Cuts107 sentence rewrapped (the wrapped text gone), while a copy with that
         // sentence reworded is still reported as not found (it fails closed).
-        const string Wrapped = "(until P10-117, two closing braces appended closed the\n    // class), so such a line "
-            + "inside";
-        var rewrapped = source.Replace(Wrapped, "(until P10-117, two closing braces appended closed\n    // the class), so "
-            + "such a line inside", StringComparison.Ordinal);
-        var reworded = source.Replace(Wrapped, Wrapped.Replace("closed the", "shut the", StringComparison.Ordinal),
+        var rewrapped = source.Replace(Wrapped125,
+            "(until P10-117, two closing braces appended closed\n    // the class), so such a line inside",
+            StringComparison.Ordinal);
+        var reworded = source.Replace(Wrapped125, Wrapped125.Replace("closed the", "shut the", StringComparison.Ordinal),
             StringComparison.Ordinal);
         var w119 = SelfBody57(source, "PlaceholderWiring119");
-        Check(History123(source).Length == 0 && rewrapped != source && !rewrapped.Contains(Wrapped, StringComparison.Ordinal)
+        Check(History123(source).Length == 0 && rewrapped != source
+            && !rewrapped.Contains(Wrapped125, StringComparison.Ordinal)
             && History123(rewrapped).Length == 0 && reworded != source && History123(reworded).Length == 1
             && w119.Contains("History123(source)", StringComparison.Ordinal),
             Label("the P10-119 history pins read unwrapped text (a rewrapped copy passes, a reworded one fails closed)"),
@@ -4984,10 +4994,11 @@ internal static class DeletedCwdPathTests
             && p125.Contains("`Wrapped125`", StringComparison.Ordinal)
             && p125.Contains("`using static System.Threading.Tasks.Task;`", StringComparison.Ordinal)
             && p125.Contains("`using T = Task;`", StringComparison.Ordinal)
-            && p125.Contains("comment", StringComparison.Ordinal),
+            && p125.Contains("comment", StringComparison.Ordinal)
+            && p125.Contains("red 52602481706", StringComparison.Ordinal),
             "P10-125 contract: the P10-125 paragraph states the P10-123 green pin, the planted Cuts107 span read, the "
                 + "PlaceholderWiring121 header history, the shared Wrapped125 and the Sequential123 comment, using static "
-                + "and short alias readings",
+                + "and short alias readings, and cites its red",
             section.Length == 0 ? "section not found" : p125.Length == 0 ? "P10-125 paragraph not found" : p125);
     }
 
