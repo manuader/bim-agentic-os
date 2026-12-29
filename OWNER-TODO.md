@@ -1191,3 +1191,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay488 (2026-12-29, cloud)
 - No new Revit steps. Still open: 🔒 `pwsh -NoProfile -File scripts/owner-native-session.ps1 -Catalogue` (221 steps, Load Once), N21 run 3, ADR0010/ADR0011, the relay482 probe branches to delete, and the relay412 / relay478 questions. Phases 1 and 6 now have no open board rows; only P10-124 and P10-125 remain. Once they are done, relays will load new roadmap rows that add real capability instead of more test follow-ups, unless you answer relay412 in OWNER.md ("sí, cerrarlas" / "no, seguir").
+
+## Relay489 (2026-12-29, cloud)
+- [ ] 🔒 Nuevo en Revit: aberturas rectangulares en muros (`wall_opening.create`). La corrida de prueba ahora tiene 231 pasos (antes 221); el grupo nuevo se llama `aberturas`. Solo sobre la copia de prueba: `git pull` y después `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (clic en Load Once). Tiene que decir `aberturas 10/10` (4 aberturas o repeticiones bien hechas y 6 rechazos esperados). En el modelo: un muro de 4 m en x = 160 m con dos huecos (1000 de ancho de 900 a 2100, y 600 de ancho de 1500 a 2400).
+- Hecho en la nube: secciones de edificio opcionales en la documentación por defecto (P4-79) y retoques de tests del MCP (P10-124). Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478. Desde ahora los relays cargan tareas de funciones nuevas reales (una por relay en el catálogo de Revit), no más retoques de tests.
