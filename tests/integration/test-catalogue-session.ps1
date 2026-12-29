@@ -66,14 +66,18 @@ function Get-TestFailureSummary([string]$SummaryTitle, [string[]]$SummaryLines) 
 # from the body's variables: the body is dot-sourced below this function's scope and sees them.)
 function Invoke-TestRealCliBody([Collections.Generic.List[string]]$RealCliFailures, [string]$RealCliTitle, [scriptblock]$RealCliBody,
     [scriptblock]$RealCliNoticeWrite = { Write-TestNoticesOrdered }, [scriptblock]$RealCliSummaryWrite = { param($line) if ($env:GITHUB_ACTIONS) { Write-Host $line } }) {
-    Invoke-TestNoticesFinally $RealCliBody $RealCliNoticeWrite
+    try { Invoke-TestNoticesFinally $RealCliBody $RealCliNoticeWrite } catch {
+        $RealCliFailures.Insert(0, "P9-78: the real-CLI run threw: $($_.Exception.Message -replace '[\r\n]+', ' ')")
+        & $RealCliSummaryWrite (Get-TestFailureSummary $RealCliTitle $RealCliFailures)
+        throw
+    }
 }
 # P9-76: the lines of $Text that write a ::notice line directly (Write-Host, Write-Output or [Console]::WriteLine of a
 # string starting with it, also with -Object/-InputObject or in parentheses) instead of through Add-TestNotice;
 # comment lines are skipped. P9-78: a bare string statement starting with it (pipeline output: at the line's start,
 # after ; or {, or after return) is found too; an assignment or a comparison with such a string is not.
 function Find-TestRawNotices([string]$Text) {
-    $pattern = '(Write-Host|Write-Output|\[Console\]::WriteLine)(\s+-(Object|InputObject))?\s*\(?\s*["'']::' + 'notice'
+    $pattern = '((Write-Host|Write-Output|\[Console\]::WriteLine)(\s+-(Object|InputObject))?|^|[;{]|\breturn)\s*\(?\s*["'']::' + 'notice'
     @($Text -split '\r?\n' | Where-Object { $_ -notmatch '^\s*#' -and $_ -cmatch $pattern })
 }
 # P9-76: scripts/verify.ps1 runs every gate in one CI step, and GitHub keeps only the first 10 notices of a step. This
