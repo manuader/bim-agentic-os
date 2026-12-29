@@ -5,8 +5,8 @@ namespace Bim.Core;
 // wall_opening.create (P9-80): one rectangular opening cut through an existing straight wall (Revit's Wall Opening,
 // Document.Create.NewOpening(wall, p1, p2)). Same envelope (protocol_version 1), schema subset, unit rules, copies-only
 // guard and operation_id receipts as the earlier catalogue parts. Vendor-free like every RevitCommands*.cs file; the
-// add-in executor (CommandsExecutorWallOpening.cs) consumes these types, and the Autodesk-free host and box rules and the
-// readback are in runtimes/revit-native/CommandsWallOpening.cs.
+// add-in executor (CommandsExecutorWallOpening.cs) consumes these types, and the vendor-free host and box rules and the
+// readback are in the add-in's CommandsWallOpening.cs.
 
 // The opening in the wall's own frame, in millimetres: Offset along the wall's location line from its start (its first
 // end), Width along it from there; Bottom and Top above the wall's base (its base level plus its Base Offset).
