@@ -34,8 +34,9 @@ internal static class AnalyzeCirculationTests
     static byte[] Utf8(string text) => new UTF8Encoding(false).GetBytes(text);
     static string Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
 
-    static void Checks(string root, string scratch, string dotnet, string cliDll, Action<bool, string, string> Check)
+    static void Checks(string root, string scratch, string dotnet, string cliDll, Action<bool, string, string> report)
     {
+        void Check(bool condition, string name, string detail = "") => report(condition, name, detail);
         (int Exit, string Out, string Err) Cli(params string[] arguments)
         {
             var start = new ProcessStartInfo(dotnet) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = new UTF8Encoding(false) };
