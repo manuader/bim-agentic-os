@@ -177,6 +177,14 @@ using Bim.Core;
 //      ThreeHopNames mark the one-line reading superseded by P1-82, and the P1-79 width comment names the P1-70
 //      note (pinned, planted); P1-82 also edited the P1-81 part's two order calls (its old reader was deleted; the
 //      labels unchanged); the header lists P1-85 after P1-84 (pinned, moved after P1-80 planted).
+//   P1-86: the P1-83 runs are red 48232318088 and green 48234870116; P180HeaderOrder stays folded into
+//      P179HeaderOrder (P1-85; the P1-80 order plant still fails, unchanged); P183HeaderWidth and the header-entry
+//      part of P179WidthProblems read one class-level header-entry width reader, HeaderEntryWidth (each calls it
+//      once; a 121-column line planted in the P1-80 entry, and in the P1-79 entry, is flagged through it); the
+//      P1-21..P1-69 entries (P1-39 the first) keep their 13 lines over 120 columns, layout unchanged, as a pinned
+//      exception list (P186WideEntries; a 121-column line planted in the P1-64 entry fails it, 120 columns not);
+//      the comment over P183LabelHash states its manual re-hash step and its 6ee21d54^ source (pinned, planted);
+//      the header lists P1-86 after P1-85 (pinned, moved after P1-83 planted).
 //   3. A stalled add-in pipe under --all --deadline-seconds 2 ends with query_all_deadline_exceeded in the listing shape
 //      (pages 0, no elements) after about 2 s, also under --read-timeout-seconds 120, sent once; a read timeout below
 //      the deadline stays pipe_read_timeout. A paging add-in that answers each page after 250 ms ends a 2 s deadline
@@ -4021,6 +4029,8 @@ internal static class RevitCommandDeadlineTests
     // checks here, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
     // P1-83: the label hash, the wording offset plants, the one-word line pin and the header width, order and run pins
     // are checks here, not entries: the pin stays 11 (CallChainSelfTests 12), and no CommentOver call is added.
+    // P1-86: the header-entry width reader, the older entries' exception list, the re-hash note and the header run
+    // and order pins are checks here, not entries: the pin stays 11 (CallChainSelfTests 12), no CommentOver call.
     static void FormatClauseCaller(string scan, string self, Action<bool, string, string> check)
     {
         const string FormatDeclaration = "internal static List<(string Label, string Problem)> FormatClauseSelfTests()";
@@ -4733,6 +4743,10 @@ internal static class RevitCommandDeadlineTests
         // (P183LabelProblems, lowercase hex). The hash was taken from the labels as they stood before the P1-80 wrap
         // (6ee21d54^), so its holding checks the P1-80 claim that the wrap is layout only; a copy of the labels with
         // one label changed is flagged (planted).
+        // P1-86: re-hash by hand, after checking that a label change is intended: the failing P1-83 check prints the
+        // new hash (SHA-256 of the 11 labels' UTF-8 text joined by '\n', lowercase hex) and the labels; write it
+        // here. Source of this hash: the labels at 6ee21d54^ (tests/cli/DeadlineSourceScan.cs), re-hashed from that
+        // source by P1-86 to this same value.
         const string P183LabelHash = "f59ee6fab8fb08e39b99fada762fb11d2c46eaafc786ba61431c27c31c8eedb9";
         static string P183LabelProblems(IEnumerable<string> labels)
         {
@@ -4814,26 +4828,8 @@ internal static class RevitCommandDeadlineTests
         // 121-column line planted in the P1-80 entry is flagged, a 120-column one is not (control). The P1-83 entry
         // cites the P1-80 runs (red 48015669309, green 48018380753), and the header lists P1-83 after P1-82 and
         // before oracle 3 (P179HeaderOrder; the P1-83 entry moved after the P1-80 entry is flagged).
-        static string P183HeaderWidth(string source)
-        {
-            var rows = source.Split('\n');
-            var problems = new List<string>();
-            foreach (var id in new[] { "P1-77", "P1-80", "P1-83" })
-            {
-                var entry = Array.FindIndex(rows, row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-                if (entry < 0)
-                {
-                    problems.Add("no '//   " + id + ": ' header line");
-                    continue;
-                }
-                for (var k = entry; k == entry || (k < rows.Length
-                    && rows[k].StartsWith("//      ", StringComparison.Ordinal)); k++)
-                    if (rows[k].Length > 120)
-                        problems.Add("the " + id + " header entry line " + N(k + 1) + " (" + N(rows[k].Length)
-                            + " columns)");
-            }
-            return string.Join("; ", problems);
-        }
+        // P1-86: read by the class-level HeaderEntryWidth, the one header-entry width reader (its loop folded in).
+        static string P183HeaderWidth(string source) => HeaderEntryWidth(source, "P1-77", "P1-80", "P1-83");
         var p183Width = own.Length == 0 ? "own file not read" : P183HeaderWidth(own);
         check(p183Width.Length == 0, "P1-83 width: the P1-77, P1-80 and P1-83 header entries are at most 120"
             + " columns", p183Width);
@@ -5421,6 +5417,8 @@ internal static class RevitCommandDeadlineTests
         // declaration (its const line through the line ending in ';') is read too (planted in the P1-82 part).
         // P1-85: every '// ---- <id>: ' marker of an id is read (P1-82 has two parts), the P1-82 and P1-85 entries
         // and parts too, and the AliasCycle and UnrelatedCycle declarations as the ThreeHopAliases one (planted).
+        // P1-86: the header entries are read by the class-level HeaderEntryWidth (the one header-entry width reader,
+        // P183HeaderWidth's too), named first; an entry not found reads 'no '//   <id>: ' header line'.
         static string P179WidthProblems(string text)
         {
             var rows = text.ReplaceLineEndings("\n").Split('\n');
@@ -5430,15 +5428,10 @@ internal static class RevitCommandDeadlineTests
                 while (at >= 0 && end < rows.Length && rows[end].Length > 0) end++;
                 return end;
             }
+            var ids = new[] { "P1-73", "P1-76", "P1-79", "P1-82", "P1-85" };
             var parts = new List<(string Part, int First, int End)>();
-            foreach (var id in new[] { "P1-73", "P1-76", "P1-79", "P1-82", "P1-85" })
+            foreach (var id in ids)
             {
-                var entry = Array.FindIndex(rows, row => row.StartsWith("//   " + id + ": ", StringComparison.Ordinal));
-                var entryEnd = entry + 1;
-                while (entry >= 0 && entryEnd < rows.Length
-                    && rows[entryEnd].StartsWith("//      ", StringComparison.Ordinal))
-                    entryEnd++;
-                parts.Add(("the " + id + " header entry", entry, entryEnd));
                 var markers = Enumerable.Range(0, rows.Length).Where(k => rows[k].TrimStart()
                     .StartsWith("// ---- " + id + ": ", StringComparison.Ordinal)).DefaultIfEmpty(-1);
                 foreach (var marker in markers) parts.Add(("the " + id + " part", marker, Blank(marker)));
@@ -5458,7 +5451,7 @@ internal static class RevitCommandDeadlineTests
                     : string.Join("; ", Enumerable.Range(part.First, part.End - part.First)
                         .Where(k => rows[k].Length > 120)
                         .Select(k => part.Part + " line " + N(k + 1) + " (" + N(rows[k].Length) + " columns)")))
-                .Where(problem => problem.Length > 0));
+                .Prepend(HeaderEntryWidth(text, ids)).Where(problem => problem.Length > 0));
         }
         var p179Width = self.Length == 0 ? "not read" : P179WidthProblems(self);
         check(p179Width.Length == 0, "P1-79 stated pins: the P1-73, P1-76 and P1-79 lines are at most 120 columns",
@@ -5493,6 +5486,15 @@ internal static class RevitCommandDeadlineTests
             check(p179At >= 0 && p179Mismatch.Length == 0, "P1-79 width planted self-test: " + p179Label
                 + (p179Part.Length == 0 ? " is not flagged" : " is flagged"), p179At < 0 ? "no anchor" : p179Mismatch);
         }
+        // P1-86: a 121-column line planted in the P1-79 entry is flagged by P179WidthProblems with HeaderEntryWidth's
+        // own text for that entry (the shared reader; the P1-80 entry plant for P183HeaderWidth sits in P1-86's part).
+        var p186Planted = P179Insert(lf, "//   P1-79: ", 1, "//      " + new string('x', 113));
+        var p186Entry = HeaderEntryWidth(p186Planted, "P1-79");
+        var p186Problems = P179WidthProblems(p186Planted);
+        check(p186Entry.EndsWith(" (121 columns)", StringComparison.Ordinal) && p186Problems == p186Entry,
+            "P1-86 width planted self-test: a 121-column line in the P1-79 entry is flagged by P179WidthProblems"
+            + " through HeaderEntryWidth", "HeaderEntryWidth '" + p186Entry + "'; P179WidthProblems '" + p186Problems
+            + "'");
         // P1-82: ThreeHopNames reads a declaration wrapped as "..." + "..." (this P1-79 plant is now a control): a copy
         // with the ThreeHopAliases literal split after its V name, joined by '+' on the next line, reads the same names
         // and the comment over AliasWalkPasses is not flagged.
