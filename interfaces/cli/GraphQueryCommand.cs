@@ -44,20 +44,34 @@ internal static class GraphQueryCommand
     static readonly (string Name, GraphEdgeKind Value)[] Kinds =
         [("bounds", GraphEdgeKind.Bounds), ("depends_on", GraphEdgeKind.DependsOn), ("hosted_by", GraphEdgeKind.HostedBy), ("on_level", GraphEdgeKind.OnLevel)];
 
-    sealed record Query(string Project, Guid Id, string Direction, GraphDirection DirectionValue, string[] KindNames, HashSet<GraphEdgeKind> KindValues, bool Closure);
+    sealed record ParsedQuery(string Project, Guid Id, string Direction, GraphDirection DirectionValue, string[] KindNames, HashSet<GraphEdgeKind> KindValues, bool Closure);
 
+    // Prints Query's envelope: a defect as IntentPlan.Internal's (stderr detail, line, exit 1), else exit 1 on a refusal,
+    // then the line (P2-86: the bytes of the pre-P2-86 Run, now through the shared handler).
     public static void Run(string[] args)
     {
-        string line;
-        try { line = Execute(args, out var failed); if (failed) Environment.ExitCode = 1; }
-        catch (Exception error) { IntentPlan.Internal(Verb, error).Print(); return; }
-        Console.WriteLine(line);
+        var envelope = Query(args, out _);
+        if (envelope.Diagnostic is not null) { envelope.Print(); return; }
+        if (!envelope.Succeeded) Environment.ExitCode = 1;
+        Console.WriteLine(envelope.Line);
     }
 
-    static string Execute(string[] args, out bool failed)
+    // P2-86: the shared handler (the MCP graph_query tool, interfaces/mcp/GraphQueryTool.cs). args[0] is the verb. The
+    // envelope of the verb's whole path (success exit 0, a typed refusal exit 1, a defect IntentPlan.Internal's with its
+    // stderr detail in Diagnostic); it never prints. usage is the graph_query_usage detail when the parser refused, else
+    // null.
+    public static IntentEnvelope Query(string[] args, out string? usage)
+    {
+        usage = null;
+        try { var line = Execute(args, out var failed, out usage); return new IntentEnvelope(line, failed ? 1 : 0); }
+        catch (Exception error) { usage = null; return IntentPlan.Internal(Verb, error); }
+    }
+
+    static string Execute(string[] args, out bool failed, out string? usage)
     {
         failed = true;
-        if (Parse(args, out var problem) is not { } query) return Refusal(UsageCode, problem);
+        usage = null;
+        if (Parse(args, out var problem) is not { } query) { usage = problem; return Refusal(UsageCode, problem); }
         if (query.Project.IndexOf('\0') >= 0) return Refusal(InputPathInvalid, null);
         string text;
         try { text = BoundedInput.ReadText(query.Project); }
@@ -71,7 +85,7 @@ internal static class GraphQueryCommand
         return Describe(graph, query);
     }
 
-    static string Describe(SemanticGraph graph, Query query)
+    static string Describe(SemanticGraph graph, ParsedQuery query)
     {
         var id = query.Id;
         object Node(Guid node) => new { id = Text(node), kind = graph.KindOf(node) };
@@ -113,7 +127,7 @@ internal static class GraphQueryCommand
     static string KindName(GraphEdgeKind kind) => Kinds.First(entry => entry.Value == kind).Name;
 
     // The project path first, then options in any order; every value is the next argument.
-    static Query? Parse(string[] args, out string problem)
+    static ParsedQuery? Parse(string[] args, out string problem)
     {
         problem = "";
         if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal)) { problem = "missing project.json"; return null; }
@@ -156,7 +170,7 @@ internal static class GraphQueryCommand
         direction ??= "both";
         var names = (kinds.Count == 0 ? Kinds.Select(entry => entry.Name) : kinds).Order(StringComparer.Ordinal).ToArray();
         var values = new HashSet<GraphEdgeKind>(names.Select(name => Kinds.First(entry => entry.Name == name).Value));
-        return new Query(args[1], id.Value, direction, Directions.First(entry => entry.Name == direction).Value, names, values, closure);
+        return new ParsedQuery(args[1], id.Value, direction, Directions.First(entry => entry.Name == direction).Value, names, values, closure);
     }
 
     static Project? ParseProject(string text)
@@ -170,7 +184,8 @@ internal static class GraphQueryCommand
         return project;
     }
 
+    // P2-86: the detail-less refusal is IntentPlan.Failed's line (the one copy of that envelope, same bytes).
     static string Refusal(string code, string? detail) => detail is null
-        ? JsonSerializer.Serialize(new { status = "failed", code })
+        ? IntentPlan.Failed(code).Line
         : JsonSerializer.Serialize(new { status = "failed", code, detail });
 }
