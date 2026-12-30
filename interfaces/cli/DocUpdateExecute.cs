@@ -10,7 +10,8 @@ namespace Bim.Cli;
 // hash to --expected-document (the "sha256" a dry run printed for the plan a human reviewed; hex, any case), writes the
 // plan file exactly as a dry run does (--output is always a new file), and only then calls Run here, on the same channel
 // the dry runs used (the enabled-roots policy is read once for both, every request goes through RevitCommandService.Run
-// with its guards).
+// with its guards). P4-81: with --sections the plan run here is the probed sections plan and --expected-document is that
+// plan's SHA-256; Run is the same for either plan.
 // Run sends the plan once with DocUpdate.Run: PlanRunner sends DocReplace's steps in order (every element.delete with
 // exactly the confirm_dependents the confirmed dry runs reported, children before parents, then every create, parents
 // before children, created[0] of earlier steps filled in) and stops at the first failure. This verb never retries a

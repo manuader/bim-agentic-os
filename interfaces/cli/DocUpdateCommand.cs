@@ -72,11 +72,18 @@ namespace Bim.Cli;
 // probe and run hand-off); interfaces/cli/DocUpdateDryPlan.cs holds the input reading and parsing, the library-code filter,
 // the refusal envelope and DryPlan, which the read-only MCP server compiles without this file, DocUpdateProbe.cs or
 // DocUpdateExecute.cs.
-// P4-80 --sections (no value, at most once, any position; not with --probe-dependents; anything else is doc_update_usage):
-// both states' default documentation adds the P4-79 building sections, and the file holds exactly
-// JsonSerializer.Serialize(DocUpdate.Plan(before, after, bindings, realized, dependents, new DocDefaultsOptions
-// { Sections = true })), the library options call, byte for byte; inputs, bounds, refusals, precedence and summary are
-// those above. Without --sections nothing changes: the existing DocUpdate.Plan overload, its bytes and its summary.
+// P4-80 --sections (no value, at most once, any position; anything else is doc_update_usage): both states' default
+// documentation adds the P4-79 building sections, and the file holds exactly JsonSerializer.Serialize(DocUpdate.Plan(before,
+// after, bindings, realized, dependents, new DocDefaultsOptions { Sections = true })), the library options call, byte for
+// byte; inputs, bounds, refusals, precedence and summary are those above. Without --sections nothing changes: the
+// existing DocUpdate.Plan overload, its bytes and its summary.
+// P4-81 --sections with --probe-dependents (and --execute --expected-document): DocUpdateProbe plans both passes under the
+// same sections options (DocUpdateDependents.Plan's options overload), so the dry runs are those of the deletes of the dry
+// --sections plan, the probed dependents are applied exactly as without --sections, and the file holds
+// JsonSerializer.Serialize(DocUpdate.Plan(before, after, bindings, realized, probed dependents, sections options)).
+// --expected-document is checked against the SHA-256 of that sections plan (the sha of the plan without --sections is
+// refused doc_update_plan_changed like any other); envelopes, precedence and summary are the probe ones above. Without
+// --sections the probe and its run are unchanged byte for byte.
 internal static partial class DocUpdateCommand
 {
     public const string Usage = "usage: doc-update --before before.json --after after.json --realized realized.json --bindings bindings.json --output plan.json [--sections] [--dependents dependents.json | --probe-dependents process-pipe-name [--accept uid]... [--execute --expected-document plan-sha256]] (--output: a new file, never overwritten; plan-sha256: the sha256 a dry run printed)";
@@ -133,7 +140,7 @@ internal static partial class DocUpdateCommand
                     : Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents));
             else
             {
-                probed = Library(() => DocUpdateProbe.Plan(before, after, bindings, realized, accepted, probeChannel));
+                probed = Library(() => DocUpdateProbe.Plan(before, after, bindings, realized, accepted, probeChannel, sections));
                 if (probed.Failed is { } failed) return Fail(failed.Code, failed.Field, failed.Detail, failed.Key, failed.OperationId);
                 if (probed.Plan is null) return Fail(InternalError, null, null);
                 plan = probed.Plan;
@@ -184,8 +191,8 @@ internal static partial class DocUpdateCommand
     // The five required flags and either the optional --dependents or the optional --probe-dependents (never both), each
     // once, plus any number of --accept only with --probe-dependents, and --execute (no value) with --expected-document
     // (64 hex digits) once each, both or neither, only with --probe-dependents; every other flag with a non-empty value
-    // that is not flag-shaped ("--..."), in any order; --sections (P4-80, no value) at most once, never with
-    // --probe-dependents; nothing else.
+    // that is not flag-shaped ("--..."), in any order; --sections (P4-80, no value) at most once, with or without
+    // --probe-dependents (P4-81); nothing else.
     static bool TryParse(string[] args, out Dictionary<string, string> paths, out List<string> accepted, out bool execute, out bool sections)
     {
         paths = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -218,7 +225,6 @@ internal static partial class DocUpdateCommand
             i += 2;
         }
         if (paths.ContainsKey("--dependents") && paths.ContainsKey("--probe-dependents")) return false;
-        if (sections && paths.ContainsKey("--probe-dependents")) return false;
         if (accepted.Count > 0 && !paths.ContainsKey("--probe-dependents")) return false;
         if (execute != paths.TryGetValue("--expected-document", out var expected)) return false;
         if (execute && (!paths.ContainsKey("--probe-dependents") || expected is null || expected.Length != 64 || !expected.All(char.IsAsciiHexDigit))) return false;

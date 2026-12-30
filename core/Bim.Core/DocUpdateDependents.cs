@@ -78,8 +78,18 @@ public static class DocUpdateDependents
     };
 
     public static DocUpdateDependentsResult Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
-        IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted = null)
+        IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted = null) =>
+        Plan(before, after, bindings, realized, transport, accepted, new DocDefaultsOptions());
+
+    // P4-81: the same two passes with both plans made by DocUpdate.Plan under options (the P4-80 overload: both states'
+    // default documentation derived with them, e.g. Sections = true adds the P4-79 building sections), so the dry runs are
+    // those of that plan's deletes and the replanned update is DocUpdate.Plan(before, after, bindings, realized, collected
+    // dependents, options). The default options give exactly the overload above. Null options are refused with
+    // ArgumentNullException before anything is sent; every other refusal is unchanged.
+    public static DocUpdateDependentsResult Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
+        IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted, DocDefaultsOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(bindings);
@@ -93,7 +103,7 @@ public static class DocUpdateDependents
                 allowed.Add(uid);
             }
 
-        var first = DocUpdate.Plan(before, after, bindings, realized);
+        var first = DocUpdate.Plan(before, after, bindings, realized, null, options);
         var document = first.Replacement.Commands.Document;
         var stale = new HashSet<string>(first.Replacement.Replacements.Where(item => item.StaleUniqueId is not null).Select(item => item.StaleUniqueId!), StringComparer.OrdinalIgnoreCase);
         var kept = new HashSet<string>(first.Realized.Values.Where(uid => !stale.Contains(uid)), StringComparer.OrdinalIgnoreCase);
@@ -138,7 +148,7 @@ public static class DocUpdateDependents
         }
 
         DocUpdatePlan second;
-        try { second = DocUpdate.Plan(before, after, bindings, realized, Copy(dependents)); }
+        try { second = DocUpdate.Plan(before, after, bindings, realized, Copy(dependents), options); }
         catch (ArgumentException error)
         {
             return ReplanCodes.Contains(error.Message, StringComparer.Ordinal) ? Fail(error.Message, null, null, null, null)
