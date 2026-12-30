@@ -115,8 +115,8 @@ internal static class AnalyzeCirculationTests
             "stdout is one succeeded line with output, source, model status, door/route/reachable/violation counts, bytes and SHA-256", D(run1));
         var out2 = Output();
         var run2 = Cli("analyze-circulation", briefPath, setPath, out2);
-        Check(run2.Exit == 0 && Written(out2).SequenceEqual(written1) && run2.Out == run1.Out.Replace(out1, out2, StringComparison.Ordinal),
-            "a second run writes byte-identical output and the same stdout (but the path)", D(run2));
+        Check(run2.Exit == 0 && Written(out2).SequenceEqual(written1) && run2.Out == run1.Out.Replace(JsonSerializer.Serialize(out1)[1..^1], JsonSerializer.Serialize(out2)[1..^1], StringComparison.Ordinal),
+            "a second run writes byte-identical output and the same stdout (but the JSON-escaped path)", D(run2));
 
         var barePath = Input("plan.json", SpacePlanSerializer.Serialize(plan));
         var out3 = Output();
