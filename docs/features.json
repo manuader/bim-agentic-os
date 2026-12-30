@@ -2552,7 +2552,7 @@
         "interfaces/cli/StlExportCommand.cs",
         "tests/cli/StlExportTests.cs"
       ],
-      "blocker": "No slicer, Blender or Rhino import run; Y-up frame (no --z-up); no MCP tool.",
+      "blocker": "No slicer, Blender or Rhino import run; no MCP tool (--z-up added by P8-74).",
       "scope": "P8-73: export-stl project.json output.stl writes binary STL (80-byte header, unit normals, float32 metres) from the glTF triangles, bit-equal to glTF positions and matching export-obj faces on examples/after.json and the walls/openings fixtures; deterministic bytes; typed refusals as export-obj write nothing. relay493, CI red 52698917063, green 52702344452."
     },
     {
@@ -2608,6 +2608,40 @@
       ],
       "blocker": "Never checked against a real AutoCAD file or ezdxf; elliptic-edge angles tested only at multiples of 90 degrees; spline-edge loops dropped; disjoint loops outside the outer loop add no area; an island can become the outer loop when the true outer loop is dropped; reader warnings do not reach cad-brief/cad-draft output; source boundaries not used to merge a hatch with its outline.",
       "scope": "P6-114: HATCH polyline paths (bulges) and line, circular-arc and elliptic-arc edge paths read with provenance in ENTITIES and BLOCKS, placed exactly through INSERT/MINSERT (non-uniform, mirrored); the outer loop of a hatch on a region layer becomes a cad-brief room region with exact Green's-theorem area and style-based islands; typed hatch-* warnings never swallow later entities; kept out of cad-draft wall pairs; drawings without HATCH unchanged. relay492, CI red 52668393243, green 52676133573."
+    },
+    {
+      "id": "validate-change-cli",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/ValidateChangeCommand.cs",
+        "tests/cli/ValidateChangeTests.cs"
+      ],
+      "blocker": "No MCP tool; not in the top-level CLI usage string; tests change one element at a time.",
+      "scope": "P3-95: validate-change before.json after.json output.json writes the P3-04 localized validation of a change (affected, revalidated, merged findings equal to ValidateAll(after), local_findings) to a new file; exit 0 clean / 1 findings; typed refusals write nothing; deterministic. relay495, CI red 52764836646, green 52769447081."
+    },
+    {
+      "id": "plan-facade-cli",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/PlanFacadeCommand.cs",
+        "tests/cli/PlanFacadeTests.cs"
+      ],
+      "blocker": "No MCP tool; not in the top-level CLI usage string; pack_repository_not_found and pack_invalid untested; never run in Revit.",
+      "scope": "P7-97: plan-facade brief.json plan.json output.json --pack id [--plan-index i] writes FacadeSerializer bytes of FacadePlanner.Place on a plan-layouts alternative (rank 1 by default) or a bare plan, with the pack from the release package first; typed refusals (incl. plan_facade_plan_none for an alternative without a plan) write nothing; deterministic. relay495, CI red 52764986905, green 52775238408."
+    },
+    {
+      "id": "export-mesh-z-up",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/gltf/Bim.Gltf/StlExporter.cs",
+        "adapters/gltf/Bim.Gltf/ObjExporter.cs",
+        "interfaces/cli/StlExportCommand.cs",
+        "interfaces/cli/ObjExportCommand.cs",
+        "tests/cli/StlExportTests.cs",
+        "tests/cli/ObjExportTests.cs"
+      ],
+      "blocker": "No slicer, Rhino or Blender import run; no MCP tool (P1-89 owner decision).",
+      "scope": "P8-74: export-stl and export-obj --z-up write BIM-native Z-up vertices (x', -z', y') of the glTF frame, STL normals rotated with winding kept, counts equal; default bytes and summary line unchanged; success line adds \"up\":\"z\". relay495, CI red 52764613040, green 52768095125."
     }
   ]
 }
