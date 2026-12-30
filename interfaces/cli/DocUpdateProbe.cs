@@ -38,13 +38,17 @@ internal static class DocUpdateProbe
 
     // DocUpdateDependents.Plan with every request sent through channel. The accepted UniqueIds are checked first;
     // DocUpdate.Plan's refusals of the first plan propagate unchanged (before the policy is read). The policy is read by
-    // the first Send only (LazyPolicy), so a plan without deletes never reads it here.
+    // the first Send only (LazyPolicy), so a plan without deletes never reads it here. sections (P4-81, --sections): both
+    // passes plan under new DocDefaultsOptions { Sections = true } (the P4-80 sections plan); false is exactly the
+    // default-options call of P4-10.
     public static DocUpdateDependentsResult Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
-        IReadOnlyCollection<string> accepted, IRevitCommandTransport channel)
+        IReadOnlyCollection<string> accepted, IRevitCommandTransport channel, bool sections = false)
     {
         // The library's accepted_invalid, checked before the policy is read.
         if (accepted.Any(uid => !RevitCommandProtocol.IsUniqueId(uid))) throw new ArgumentException(DocUpdateDependentsCodes.AcceptedInvalid);
-        return DocUpdateDependents.Plan(before, after, bindings, realized, channel, accepted);
+        return sections
+            ? DocUpdateDependents.Plan(before, after, bindings, realized, channel, accepted, new DocDefaultsOptions { Sections = true })
+            : DocUpdateDependents.Plan(before, after, bindings, realized, channel, accepted);
     }
 
     // Reads the policy once, at the first request, then sends every request through RevitServiceTransport. A
