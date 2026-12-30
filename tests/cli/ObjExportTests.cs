@@ -20,7 +20,7 @@ using Bim.Gltf;
 //   3. Refusals, exit 1, one {"status":"failed","code"[,"detail"]} line and no file written: wrong argument count (usage),
 //      .glb/.OBJX/no extension (output_extension_unsupported), an existing file (left untouched) or directory
 //      (output_exists), a missing parent (output_directory_not_found), malformed JSON (bim_ir_json_invalid), JSON null
-//      (bim_ir_invalid), an over-cap input (input_too_large), a missing input (input_not_found) and an exporter refusal
+//      (bim_ir_invalid, detail "project is null", the exporter's), an over-cap input (input_too_large), a missing input (input_not_found) and an exporter refusal
 //      (the in-process GltfExportException code and detail).
 //   4. Static: Program.cs dispatches the verb on the line right after export-gltf; the command reads through BoundedInput.
 internal static class ObjExportTests
@@ -204,7 +204,7 @@ internal static class ObjExportTests
         ExpectFailure("refuses an output in a missing directory", "output_directory_not_found", null, "export-obj", input, Path.Combine(scratch, "no-such-dir", "model.obj"));
         ExpectFailure("refuses an empty output path", "output_path_invalid", null, "export-obj", input, "");
         ExpectFailure("refuses malformed JSON", "bim_ir_json_invalid", null, "export-obj", Input("bad.json", "{\"Id\":"), fresh);
-        ExpectFailure("refuses a null project", "bim_ir_invalid", null, "export-obj", Input("null.json", "null"), fresh);
+        ExpectFailure("refuses a null project", "bim_ir_invalid", "project is null", "export-obj", Input("null.json", "null"), fresh);
         var big = Next("over-cap.json");
         File.WriteAllBytes(big, overCap);
         ExpectFailure("refuses an over-cap input", "input_too_large", null, "export-obj", big, fresh);
