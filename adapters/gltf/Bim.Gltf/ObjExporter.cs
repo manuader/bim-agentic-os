@@ -11,19 +11,26 @@ namespace Bim.Gltf;
 // element in element order one `o` and one `g` line named "<kind>_<id>", its `v x y z` lines and its `f a b c` lines
 // (1-based indices into the file's whole vertex list). Deterministic: invariant culture, fixed number text, "\n" only,
 // UTF-8 without BOM, no timestamps.
+// P8-74: Export(project, zUp: true) writes BIM-native Z-up instead (Rhino convention): each vertex is the glTF-frame
+// (x', y', z') as (x', -z', y') = BIM (x, y, z), and the second comment line ends "; units m; up Z (BIM x, y, z)"; every
+// other line (o, g, f, counts) is the default's. A proper rotation, so face winding is kept. Export(project) is
+// byte-identical to before.
 public static class ObjExporter
 {
     public const string Schema = "bim-agentic-os.obj/1";
 
     public sealed record Result(byte[] Bytes, int Groups, int Vertices, int Faces);
 
-    public static Result Export(Project project)
+    public static Result Export(Project project) => Export(project, zUp: false);
+
+    public static Result Export(Project project, bool zUp)
     {
         var meshes = GltfExporter.Triangles(project);
+        if (zUp) meshes = meshes.Select(m => (m.Element, StlExporter.ZUp(m.Positions), m.Indices)).ToList();
         var text = new StringBuilder();
         text.Append("# ").Append(Schema).Append(' ').Append(GltfExporter.Generator).Append('\n');
         text.Append("# project ").Append(project.Id.ToString("D")).Append(" revision ").Append(project.Revision.ToString(CultureInfo.InvariantCulture))
-            .Append("; units m; up Y (BIM x, y, z -> x, z, -y)\n");
+            .Append(zUp ? "; units m; up Z (BIM x, y, z)\n" : "; units m; up Y (BIM x, y, z -> x, z, -y)\n");
         int vertices = 0, faces = 0;
         foreach (var (element, positions, indices) in meshes)
         {

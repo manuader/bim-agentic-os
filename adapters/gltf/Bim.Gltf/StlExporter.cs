@@ -16,6 +16,10 @@ namespace Bim.Gltf;
 //     (FacetNormal of the three vertices, right-hand rule on the winding a -> b -> c), three float32 vertices x y z, uint16
 //     attribute byte count 0.
 // Deterministic: no timestamps, no culture, no floating-point state beyond IEEE double arithmetic.
+// P8-74: Export(project, zUp: true) writes BIM-native Z-up instead (Rhino and 3D-printing convention): each glTF-frame
+// float32 vertex (x', y', z') becomes (x', -z', y') = BIM (x, y, z), exact in float32, with -0 written as +0; the normal is
+// FacetNormal of those vertices. The rotation is proper, so winding and outward orientation are kept. Header, count and
+// layout are unchanged; Export(project) is byte-identical to before.
 public static class StlExporter
 {
     public const string Schema = "bim-agentic-os.stl/1";
@@ -28,9 +32,12 @@ public static class StlExporter
     public static string Header(Project project) =>
         Schema + " " + project.Id.ToString("D") + " r" + project.Revision.ToString(CultureInfo.InvariantCulture);
 
-    public static Result Export(Project project)
+    public static Result Export(Project project) => Export(project, zUp: false);
+
+    public static Result Export(Project project, bool zUp)
     {
         var meshes = GltfExporter.Triangles(project);
+        if (zUp) meshes = meshes.Select(m => (m.Element, ZUp(m.Positions), m.Indices)).ToList();
         var triangles = meshes.Sum(m => m.Indices.Length / 3);
         var bytes = new byte[HeaderBytes + 4 + (long)triangles * TriangleBytes];
         var header = Encoding.ASCII.GetBytes(Header(project));
@@ -71,6 +78,19 @@ public static class StlExporter
     }
 
     static float Clean(float value) => value == 0f ? 0f : value;
+
+    // glTF Y-up float32 positions (x', y', z') -> BIM Z-up (x', -z', y'), with -0 written as +0.
+    internal static float[] ZUp(float[] positions)
+    {
+        var result = new float[positions.Length];
+        for (var v = 0; v + 2 < positions.Length; v += 3)
+        {
+            result[v] = Clean(positions[v]);
+            result[v + 1] = Clean(-positions[v + 2]);
+            result[v + 2] = Clean(positions[v + 1]);
+        }
+        return result;
+    }
 
     static int Put(byte[] bytes, int at, float value)
     {
