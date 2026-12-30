@@ -23,9 +23,14 @@ using Bim.Gltf;
 //      (bim_ir_invalid, detail "project is null", the exporter's), an over-cap input (input_too_large), a missing input (input_not_found) and an exporter refusal
 //      (the in-process GltfExportException code and detail).
 //   4. Static: Program.cs dispatches the verb on the line right after export-gltf; the command reads through BoundedInput.
+//   5. P8-74 `--z-up` (last argument only): for the same three projects the file has the default's lines except the
+//      second comment line ("...; units m; up Z (BIM x, y, z)") and the `v` lines; vertex and face counts, o/g and f lines
+//      are equal, and every `v x y z` equals the default's `v x' y' z'` as BIM-native x = x', y = -z', z = y' (never
+//      "-0"); the default bytes equal ObjExporter.Export in process; stdout is the default line plus a final "up":"z".
+//      Refused with the usage: a repeated --z-up, an unknown option, --z-up before or between the paths, a case variant.
 internal static class ObjExportTests
 {
-    const string Usage = "usage: export-obj project.json output.obj";
+    const string Usage = "usage: export-obj project.json output.obj [--z-up]";
 
     public static void Run(string root, string work, string dotnet, string cliDll, byte[] overCap, Action<bool, string, string> check)
     {
@@ -118,6 +123,37 @@ internal static class ObjExportTests
         return "";
     }
 
+    // P8-74: compares a --z-up OBJ text with the default OBJ text of the same project; "" when they agree, else the first
+    // difference.
+    static string CompareZUp(string zUp, string baseline)
+    {
+        var z = zUp.Split('\n');
+        var b = baseline.Split('\n');
+        if (z.Length != b.Length) return "line count " + z.Length + " != default " + b.Length;
+        if (b.Length < 2 || !b[1].EndsWith("; units m; up Y (BIM x, y, z -> x, z, -y)", StringComparison.Ordinal)) return "default second line unexpected: " + (b.Length > 1 ? b[1] : "");
+        var second = b[1][..^"; units m; up Y (BIM x, y, z -> x, z, -y)".Length] + "; units m; up Z (BIM x, y, z)";
+        if (z[1] != second) return "second line '" + z[1] + "' != '" + second + "'";
+        int vertices = 0, faces = 0;
+        for (var n = 0; n < b.Length; n++)
+        {
+            if (n == 1) continue;
+            if (!b[n].StartsWith("v ", StringComparison.Ordinal))
+            {
+                if (z[n] != b[n]) return "line " + (n + 1) + " '" + z[n] + "' != default '" + b[n] + "'";
+                if (b[n].StartsWith("f ", StringComparison.Ordinal)) faces++;
+                continue;
+            }
+            var zp = z[n].Split(' ');
+            var bp = b[n].Split(' ');
+            if (zp.Length != 4 || zp[0] != "v" || bp.Length != 4) return "line " + (n + 1) + " '" + z[n] + "' is not a vertex like the default";
+            if (zp.Skip(1).Any(p => p == "-0")) return "line " + (n + 1) + " has -0";
+            double P(string text) => double.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture);
+            if (!(P(zp[1]) == P(bp[1]) && P(zp[2]) == -P(bp[3]) && P(zp[3]) == P(bp[2]))) return "line " + (n + 1) + " '" + z[n] + "' is not default '" + b[n] + "' in BIM Z-up";
+            vertices++;
+        }
+        return vertices > 0 && faces > 0 ? "" : "no vertices or faces compared";
+    }
+
     static void Checks(string root, string scratch, string dotnet, string cliDll, byte[] overCap, Action<bool, string, string> report)
     {
         void Check(bool condition, string name, string detail = "") => report(condition, name, detail);
@@ -180,6 +216,19 @@ internal static class ObjExportTests
             var second = Next(Path.ChangeExtension(label, ".obj"));
             var rerun = Cli("export-obj", fixture, second);
             Check(rerun.Exit == 0 && File.Exists(second) && bytes.Length > 0 && File.ReadAllBytes(second).SequenceEqual(bytes), label + ": a second run writes identical bytes", D(rerun));
+            // 5. P8-74 --z-up.
+            Check(bytes.Length > 0 && ObjExporter.Export(project).Bytes.SequenceEqual(bytes), label + ": the default file equals ObjExporter.Export in process (default unchanged by --z-up)");
+            var zPath = Next(Path.ChangeExtension(label, ".zup.obj"));
+            var zRun = Cli("export-obj", fixture, zPath, "--z-up");
+            var zBytes = File.Exists(zPath) ? File.ReadAllBytes(zPath) : [];
+            var zExpected = JsonSerializer.Serialize(new
+            {
+                status = "succeeded", format = "obj", output = zPath, bytes = (long)zBytes.Length, sha256 = Convert.ToHexString(SHA256.HashData(zBytes)),
+                elements = project.Elements.Length, groups = meshes.Count, vertices, faces, up = "z",
+            });
+            Check(zRun.Exit == 0 && zRun.Out == zExpected, label + ": --z-up prints the default line plus \"up\":\"z\"", D(zRun) + " expected " + zExpected);
+            var zProblem = zBytes.Length > 0 && bytes.Length > 0 ? CompareZUp(new UTF8Encoding(false, true).GetString(zBytes), new UTF8Encoding(false, true).GetString(bytes)) : "no output file";
+            Check(zProblem == "", label + ": --z-up vertices are the default's in BIM Z-up (x, -z', y'), other lines equal but the up comment", zProblem);
         }
         var upper = Next("upper.OBJ");
         var upperRun = Cli("export-obj", fixtures[0], upper);
@@ -191,6 +240,12 @@ internal static class ObjExportTests
         ExpectFailure("two arguments print the usage", Usage, null, "export-obj", input);
         ExpectFailure("one argument prints the usage", Usage, null, "export-obj");
         ExpectFailure("four arguments print the usage", Usage, null, "export-obj", input, fresh, "extra");
+        ExpectFailure("a repeated --z-up prints the usage", Usage, null, "export-obj", input, fresh, "--z-up", "--z-up");
+        ExpectFailure("an unknown option prints the usage", Usage, null, "export-obj", input, fresh, "--y-up");
+        ExpectFailure("an upper-case --Z-UP prints the usage", Usage, null, "export-obj", input, fresh, "--Z-UP");
+        ExpectFailure("--z-up before the paths prints the usage", Usage, null, "export-obj", "--z-up", input, fresh);
+        ExpectFailure("--z-up between the paths prints the usage", Usage, null, "export-obj", input, "--z-up", fresh);
+        ExpectFailure("--z-up alone after the input prints the usage", Usage, null, "export-obj", input, "--z-up");
         ExpectFailure("refuses a .glb output", "output_extension_unsupported", null, "export-obj", input, Path.Combine(scratch, "model.glb"));
         ExpectFailure("refuses an .objx output", "output_extension_unsupported", null, "export-obj", input, Path.Combine(scratch, "model.objx"));
         ExpectFailure("refuses an output without extension", "output_extension_unsupported", null, "export-obj", input, Path.Combine(scratch, "model"));
