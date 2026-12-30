@@ -21,7 +21,7 @@ namespace Bim.Cad;
 //    units, at most MaxLabelLength characters and MaxLabelWords words). Areas outside (0, MaxAreaSquareMetres] are
 //    area-invalid.
 // 2. Regions. Closed LWPOLYLINEs and POLYLINEs, full ELLIPSEs and (P6-114) HATCHes (their outer loop, the area of the
-//    filled part; see HatchRegion; a hatch without loops is reported hatch-no-loop) (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
+//    filled part; see HatchRegion; a hatch without loops is not a region) (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
 //    and, unless IncludeBlockRegions, not drawn through a block insert or Form XObject; bulges tessellated for
 //    containment and integrated exactly for area (gross: holes are not subtracted); an ellipse is tessellated into 64
 //    points for containment and has the area pi a b (P6-97); an open elliptical arc that would otherwise be read is
@@ -422,11 +422,9 @@ public static class BriefExtract
             if (entity is DxfHatch hatch)
             {
                 if (!budget.Spend()) break;
-                if (hatch.Loops.Count == 0)
-                {
-                    report.Add("hatch-no-loop", "a hatch has no closed boundary loop (its open, degenerate, truncated or spline-edged loops were skipped by the reader), so it is not a region", null, null, Source(provenance, default, null));
-                    continue;
-                }
+                // A hatch without loops (its open, degenerate, truncated or spline-edged paths are reader warnings) is
+                // not a region.
+                if (hatch.Loops.Count == 0) continue;
                 hatchOutline = HatchRegion(hatch, budget);
                 if (budget.Exhausted) break;
                 if (hatchOutline is not { } outlined) continue;

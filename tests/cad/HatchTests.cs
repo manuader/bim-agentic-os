@@ -334,9 +334,9 @@ internal static class HatchTests
             C(layered.Rooms.Count == 1 && layered.Rooms[0].Region is null, "a hatch on another layer is not a region", string.Join(";", layered.Rooms.Select(r => r.Region)));
             var empty = BriefExtract.FromDxf(Read(Hatch("R8", "ROOMS", new[] { Edges(0, LineEdge(0, 0, 1000, 0), LineEdge(1000, 0, 1000, 1000), LineEdge(1000, 1000, 0, 1000)) }) + Text("T1", 500, 500, "Dormitorio")),
                 new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
-            var noLoop = empty.Uncertainties.Where(u => u.Code == "hatch-no-loop").ToList();
-            C(empty.Rooms.Count == 1 && empty.Rooms[0].Region is null && noLoop.Count == 1 && noLoop[0].Sources[0] is { Handle: "R8", EntityType: "HATCH" },
-                "a hatch on a region layer with no usable loop is reported hatch-no-loop and is not a region", string.Join(",", empty.Uncertainties.Select(u => u.Code)));
+            var plainBrief = BriefExtract.FromDxf(Read(Text("T1", 500, 500, "Dormitorio")), new BriefExtractOptions { RegionLayers = new[] { "ROOMS" } });
+            C(empty.Rooms.Count == 1 && empty.Rooms[0].Region is null && string.Join(",", empty.Uncertainties.Select(u => u.Code)) == string.Join(",", plainBrief.Uncertainties.Select(u => u.Code)),
+                "a hatch on a region layer with no usable loop (a reader warning) is not a region and adds no cad-brief entry", string.Join(",", empty.Uncertainties.Select(u => u.Code)));
         }
         catch (Exception error) { C(false, "brief unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
