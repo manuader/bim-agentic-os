@@ -2085,10 +2085,10 @@ Check(server.Handle(silentCall.ToJsonString())==null && !Directory.Exists(silent
 GenerateTypologyToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P4-22 the doc_update server links the dry plan only, never the doc-update probe or run (tests/mcp/DocUpdateLinkTests.cs).
 DocUpdateLinkTests.Run(root,Check);
-// P4-20 doc_update (tests/mcp/DocUpdateToolTests.cs).
-DocUpdateToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P4-82 doc_update sections (tests/mcp/DocUpdateSectionsToolTests.cs).
 DocUpdateSectionsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P4-20 doc_update (tests/mcp/DocUpdateToolTests.cs).
+DocUpdateToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P7-20 plan_layouts (tests/mcp/PlanLayoutsToolTests.cs).
 PlanLayoutsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P4-21 doc_realized (tests/mcp/DocRealizedToolTests.cs).
