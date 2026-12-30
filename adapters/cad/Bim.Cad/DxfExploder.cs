@@ -25,7 +25,10 @@ namespace Bim.Cad;
 // one); a placed copy counts one unit plus its edges, and one that is not finite is dropped with hatch-non-finite.
 // P6-115: a POINT is placed by its location and a SOLID or TRACE corner by corner (exact under every affine map; corner
 // and loop order are kept, so a mirror reverses the loop's turning sense); each counts one unit, and a placed copy that
-// is not finite is dropped with point-non-finite, solid-non-finite or trace-non-finite.
+// is not finite is dropped with point-non-finite, solid-non-finite or trace-non-finite. P6-116: a DIMENSION is placed
+// point by point (exact under every affine map) with its rotation turned through the map's linear part; it counts one
+// unit, a placed copy that is not finite is dropped with dimension-non-finite, and the *D block it names is never
+// placed (only INSERTs place blocks), so a dimension's drawn lines and text never become plan entities.
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -167,6 +170,7 @@ public static class DxfExploder
             DxfHatch hatch => hatch.Elevation,
             DxfPoint point => point.Elevation,
             DxfSolid solid => solid.Elevation,
+            DxfDimension dimension => dimension.Elevation,
             DxfText text => text.Elevation,
             DxfAttribute attribute => attribute.Elevation,
             _ => 0,
@@ -235,6 +239,7 @@ public static class DxfExploder
             DxfHatch hatch => hatch with { Provenance = provenance, Elevation = 0 },
             DxfPoint point => point with { Provenance = provenance, Elevation = 0 },
             DxfSolid solid => solid with { Provenance = provenance, Elevation = 0 },
+            DxfDimension dimension => dimension with { Provenance = provenance, Elevation = 0 },
             DxfPolyline polyline => polyline with { Provenance = provenance, Elevation = 0 },
             DxfText text => text with { Provenance = provenance, Elevation = 0 },
             DxfAttribute attribute => attribute with { Provenance = provenance, Elevation = 0 },
@@ -315,6 +320,15 @@ public static class DxfExploder
                         var placed = solid with { Provenance = p, Corners = solid.Corners.Select(m.Apply).ToArray(), Elevation = 0 };
                         if (placed.Corners.All(c => double.IsFinite(c.X) && double.IsFinite(c.Y))) return placed;
                         Warn(solid.IsTrace ? "trace-non-finite" : "solid-non-finite", p.Line, p.EntityType + " placed by an insert has corners that are not finite; entity skipped");
+                        return null;
+                    }
+                case DxfDimension dimension:
+                    {
+                        var radians = dimension.RotationDegrees * Math.PI / 180;
+                        var direction = m.ApplyVector(new Point2(Math.Cos(radians), Math.Sin(radians)));
+                        var placed = dimension.Map(m.Apply) with { Provenance = p, RotationDegrees = DxfGeometry.Degrees(direction), Elevation = 0 };
+                        if (placed.Points().All(c => double.IsFinite(c.X) && double.IsFinite(c.Y)) && double.IsFinite(direction.X) && double.IsFinite(direction.Y)) return placed;
+                        Warn("dimension-non-finite", p.Line, "DIMENSION placed by an insert has points that are not finite; entity skipped");
                         return null;
                     }
                 case DxfPolyline polyline:

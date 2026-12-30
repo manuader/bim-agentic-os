@@ -507,5 +507,8 @@ HatchTests.Run(Check, fixtures);
 // P6-115 POINT, SOLID and TRACE entities (tests/cad/PointSolidTests.cs).
 PointSolidTests.Run(Check, fixtures);
 
+// P6-116 DIMENSION entities as typed annotations (tests/cad/DimensionTests.cs).
+DimensionTests.Run(Check, fixtures);
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, cad_dxf = failed == 0 }));
 Environment.ExitCode = failed == 0 && passed > 0 ? 0 : 1;

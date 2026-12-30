@@ -13,7 +13,10 @@ namespace Bim.Cad;
 // source_boundaries, edges: type line/bulge/arc, source edge type, start, end, and bulge or center, axis_u, axis_v,
 // start_param, end_param). P6-115: a point is kind "point" with location, elevation, thickness and extrusion; a SOLID or
 // TRACE is kind "solid" or "trace" with corners (four, file order), loop (drawing order 1-2-4-3, or three points for a
-// triangle), closed (always true), elevation, thickness and extrusion.
+// triangle), closed (always true), elevation, thickness and extrusion. P6-116: a DIMENSION is kind "dimension" with block,
+// style (null when absent), dimension_type (group 70 as read), dimension_kind (linear, aligned, angular, diameter,
+// radius, angular3p, ordinate or unknown), defpoint, text_midpoint (null when absent), defpoint2/defpoint3/defpoint4
+// (13, 14, 15) and defpoint5 (16), measurement and text_override only when present, rotation_deg, elevation and extrusion.
 public static class DxfJson
 {
     public const int ModelVersion = 1;
@@ -237,6 +240,24 @@ public static class DxfJson
                 Number(writer, "thickness", solid.Thickness);
                 Extrusion(writer, solid.ExtrusionX, solid.ExtrusionY, solid.ExtrusionZ);
                 break;
+            case DxfDimension dimension:
+                writer.WriteString("kind", "dimension");
+                writer.WriteString("block", dimension.BlockName);
+                writer.WriteString("style", dimension.Style);
+                writer.WriteNumber("dimension_type", dimension.DimensionType);
+                writer.WriteString("dimension_kind", DimensionKind(dimension.Kind));
+                Point(writer, "defpoint", dimension.DefinitionPoint);
+                if (dimension.TextMidpoint is { } midpoint) Point(writer, "text_midpoint", midpoint); else writer.WriteNull("text_midpoint");
+                if (dimension.DefinitionPoint2 is { } p2) Point(writer, "defpoint2", p2);
+                if (dimension.DefinitionPoint3 is { } p3) Point(writer, "defpoint3", p3);
+                if (dimension.DefinitionPoint4 is { } p4) Point(writer, "defpoint4", p4);
+                if (dimension.ArcPoint is { } p5) Point(writer, "defpoint5", p5);
+                if (dimension.Measurement is { } measurement) Number(writer, "measurement", measurement);
+                if (dimension.TextOverride is { } textOverride) writer.WriteString("text_override", textOverride);
+                Number(writer, "rotation_deg", dimension.RotationDegrees);
+                Number(writer, "elevation", dimension.Elevation);
+                Extrusion(writer, dimension.ExtrusionX, dimension.ExtrusionY, dimension.ExtrusionZ);
+                break;
             case DxfPolyline polyline:
                 writer.WriteString("kind", "polyline");
                 writer.WriteBoolean("closed", polyline.Closed);
@@ -295,6 +316,18 @@ public static class DxfJson
         }
         writer.WriteEndObject();
     }
+
+    private static string DimensionKind(DxfDimensionKind kind) => kind switch
+    {
+        DxfDimensionKind.Linear => "linear",
+        DxfDimensionKind.Aligned => "aligned",
+        DxfDimensionKind.Angular => "angular",
+        DxfDimensionKind.Diameter => "diameter",
+        DxfDimensionKind.Radius => "radius",
+        DxfDimensionKind.Angular3Point => "angular3p",
+        DxfDimensionKind.Ordinate => "ordinate",
+        _ => "unknown",
+    };
 
     private static void Point(Utf8JsonWriter writer, string name, Point2 point)
     {
