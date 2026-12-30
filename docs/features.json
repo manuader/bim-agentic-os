@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-29",
+  "updated": "2026-12-30",
   "features": [
     {
       "id": "semantic-ir-and-diff",
@@ -2500,7 +2500,7 @@
         "interfaces/cli/GraphQueryCommand.cs",
         "tests/cli/GraphQueryTests.cs"
       ],
-      "blocker": "No MCP graph_query tool; the CLI usage text does not list graph-query; --closure returns nodes only, no depth limit; duplicate_id, null-member and refusal-precedence paths untested.",
+      "blocker": "No MCP graph_query tool; --closure returns nodes only, no depth limit; duplicate_id, null-member and refusal-precedence paths untested.",
       "scope": "P2-85: read-only graph-query project.json --id guid [--direction prerequisites/dependents/both] [--kind depends_on/on_level/hosted_by/bounds]... [--closure] over SemanticGraph.Build: neighbours (with edges) or closure of one element, nodes ordinal by id; typed refusals graph_query_usage, input_*, graph_query_project_invalid, duplicate_id, missing_dependency, graph_query_id_unknown, graph_query_internal_error; byte-identical runs, nothing written. relay490, CI red 52602036849, green 52606813682."
     },
     {
@@ -2512,6 +2512,37 @@
       ],
       "blocker": "No MCP skill_qa tool; no parameter overrides; BIM-IR has no room names, so only room rules targeting any name apply; skill_qa_no_packs, skill_qa_unresolved and skill_qa_repository_not_found untested.",
       "scope": "P5-81: read-only skill-qa project.json [--skills dir] [--pack id]... runs every qa pack (or the named ones) through SkillElementValidator and SkillRoomValidator: findings and not_evaluable entries in validator order, errors, warnings, passed (false on any error-severity finding or error-severity not_evaluable entry; exit 1); typed refusals skill_qa_usage, skill_qa_pack_unknown, skill_qa_pack_not_qa, skill_qa_project_invalid (null members, null kind), loader SkillException, input_*; byte-identical runs, nothing written. relay490, CI red 52602083886, green 52607176944; review fix red 52626300554, green 52626343324."
+    },
+    {
+      "id": "obj-export-cli",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/gltf/Bim.Gltf/ObjExporter.cs",
+        "interfaces/cli/ObjExportCommand.cs",
+        "tests/cli/ObjExportTests.cs"
+      ],
+      "blocker": "No Blender or Rhino import run; vertices in the glTF Y-up frame; no normals, UVs or materials; vertices not shared; no MCP tool; a lone-surrogate JSON escape surfaces as an untyped code.",
+      "scope": "P8-72: export-obj project.json output.obj writes the glTF exporter's triangles as Wavefront OBJ (one o/g group per meshed element, 1-based faces, fixed-point numbers, deterministic bytes); equal to the glTF accessors on examples/after.json and the walls/openings fixtures; glTF bytes unchanged; typed refusals write nothing. relay491, CI red 52643219870, green 52653376352."
+    },
+    {
+      "id": "plan-commands-cli",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/PlanCommandsCommand.cs",
+        "tests/cli/PlanCommandsTests.cs"
+      ],
+      "blocker": "Not executed against Revit (dry translation only); bindings parser duplicated from DocUpdateDryPlan; no MCP tool; input_too_large untested.",
+      "scope": "P3-94: plan-commands --project compiled.json --bindings bindings.json --output plan.json writes PlanToCommands.Translate as a new file, byte-equal to the in-process plan, deterministic; unsupported elements recorded as plan entries; typed refusals write nothing; no pipe or store. relay491, CI red 52641267942, green 52644523180."
+    },
+    {
+      "id": "analyze-circulation-cli",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/AnalyzeCirculationCommand.cs",
+        "tests/cli/AnalyzeCirculationTests.cs"
+      ],
+      "blocker": "Only the rank-1 alternative; default circulation options only; plan reader needs canonical member order; no MCP tool; input_too_large untested.",
+      "scope": "P7-96: analyze-circulation brief.json plan.json output.json writes CirculationSerializer of CirculationAnalyzer.Analyze for a plan-layouts set (rank-1) or a bare space plan, byte-equal to the in-process result on the real plan-layouts output, deterministic; plan/brief mismatch and analyzer refusals typed; nothing written on refusal. relay491, CI red 52641529534, green 52649132953."
     }
   ]
 }
