@@ -1542,6 +1542,7 @@ try {
     RevitCommandDeadlineTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail));
 
     ObjExportTests.Run(root,work,dotnet,cliDll,overCap,(condition,name,detail)=>Check(condition,name,detail)); // P8-72 export-obj project.json output.obj (tests/cli/ObjExportTests.cs)
+    StlExportTests.Run(root,work,dotnet,cliDll,overCap,(condition,name,detail)=>Check(condition,name,detail)); // P8-73 export-stl project.json output.stl (tests/cli/StlExportTests.cs)
     // ---- P10-11 audit-verify log.jsonl [--anchor head.json] [--actors a,b] [--summary] [--write-anchor head.json] (tests/cli/AuditVerifyTests.cs) ----
     AuditVerifyTests.Run(root,work,dotnet,cliDll,overCap,(condition,name,detail)=>Check(condition,name,detail));
 

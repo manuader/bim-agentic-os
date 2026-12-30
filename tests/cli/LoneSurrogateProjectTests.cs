@@ -10,7 +10,7 @@ using Bim.Core;
 // Deserialize<Project> rethrows it as JsonException (the red run of this file passed every process check before any
 // verb caught InvalidOperationException), but an InvalidOperationException reaching Program's outer catch would print
 // its raw message as the code, so every project read catches both with one refusal (oracle 4) and the envelopes are
-// pinned whichever is thrown. Oracles, all against real Release CLI processes, for every typed verb that reads a BIM-IR project (export-obj,
+// pinned whichever is thrown. Oracles, all against real Release CLI processes, for every typed verb that reads a BIM-IR project (export-obj, export-stl,
 // export-gltf, plan-commands, graph-query, skill-qa, diff-edits, diff-intent, doc-realized, and the store head read by
 // apply-edits and apply-intent):
 //   1. The verb's malformed-JSON envelope (project text "{") is pinned exactly: one {"status":"failed","code":<the verb's
@@ -83,6 +83,7 @@ internal static class LoneSurrogateProjectTests
         var verbs = new Verb[]
         {
             new("export-obj", false, ".obj", (p, o) => ["export-obj", p, o], Envelope("bim_ir_json_invalid")),
+            new("export-stl", false, ".stl", (p, o) => ["export-stl", p, o], Envelope("bim_ir_json_invalid")),
             new("export-gltf", false, ".gltf", (p, o) => ["export-gltf", p, o], Envelope("bim_ir_json_invalid")),
             new("plan-commands", false, ".json", (p, o) => ["plan-commands", "--project", p, "--bindings", junk, "--output", o], Envelope("plan_commands_project_invalid")),
             new("graph-query", false, null, (p, _) => ["graph-query", p, "--id", ElementId], Envelope("graph_query_project_invalid")),
@@ -202,7 +203,7 @@ internal static class LoneSurrogateProjectTests
         }
         var siteFiles = sites.Select(s => s[..s.IndexOf(':')]).Distinct().Order(StringComparer.Ordinal).ToArray();
         string[] expectedFiles = ["ApplyEditsCommand.cs", "DiffEditsCommand.cs", "DiffIntentCommand.cs", "DocRealizedCommand.cs", "GltfExportCommand.cs", "GraphQueryCommand.cs",
-            "ObjExportCommand.cs", "PlanCommandsCommand.cs", "SkillQaCommand.cs"];
+            "ObjExportCommand.cs", "PlanCommandsCommand.cs", "SkillQaCommand.cs", "StlExportCommand.cs"];
         Check(siteFiles.SequenceEqual(expectedFiles) && sites.Count == expectedFiles.Length,
             "static: the project reads in interfaces/cli (outside Program.cs and DocUpdateDryPlan.cs) are exactly the covered verbs' (one each)", string.Join(", ", sites));
         Check(problems.Count == 0, "static: every project read catches InvalidOperationException with its JsonException refusal", string.Join("; ", problems));
