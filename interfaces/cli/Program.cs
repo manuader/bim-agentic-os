@@ -34,6 +34,7 @@ try {
         case "generate-typology": GenerateTypologyCommand.Run(args); break;
         case "plan-layouts": PlanLayoutsCommand.Run(args); break;
         case "analyze-circulation": AnalyzeCirculationCommand.Run(args); break;
+        case "plan-facade": PlanFacadeCommand.Run(args); break;
         case "audit-verify": AuditVerifyCommand.Run(args); break;
         case "bcf-export": BcfExportCommand.Run(args); break;
         case "jurisdiction-resolve": JurisdictionResolveCommand.Run(args); break;
