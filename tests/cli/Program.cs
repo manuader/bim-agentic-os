@@ -1538,6 +1538,7 @@ try {
     // ---- P1-21 revit-command envelope.json process-pipe-name --all [--read-timeout-seconds n] --deadline-seconds n (tests/cli/RevitCommandDeadlineTests.cs) ----
     RevitCommandDeadlineTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail));
 
+    ObjExportTests.Run(root,work,dotnet,cliDll,overCap,(condition,name,detail)=>Check(condition,name,detail)); // P8-72 export-obj project.json output.obj (tests/cli/ObjExportTests.cs)
     // ---- P10-11 audit-verify log.jsonl [--anchor head.json] [--actors a,b] [--summary] [--write-anchor head.json] (tests/cli/AuditVerifyTests.cs) ----
     AuditVerifyTests.Run(root,work,dotnet,cliDll,overCap,(condition,name,detail)=>Check(condition,name,detail));
 

@@ -319,7 +319,16 @@ public static class GltfExporter
         return new(index, GeometryCodec.Space, positions.ToArray(), normals.ToArray(), indices.ToArray());
     }
 
-    static (string Json, byte[] Bin) Build(Project? input, bool embedUri)
+    // P8-72: the triangles of every meshed element, exactly as Build writes them (same validation, same refusals, same
+    // float32 positions in the glTF Y-up frame), in element order: walls (with their openings cut) and spaces; levels,
+    // doors, windows and other kinds carry no mesh. Used by ObjExporter so both formats share one geometry.
+    internal static IReadOnlyList<(Element Element, float[] Positions, uint[] Indices)> Triangles(Project? input)
+    {
+        var (project, _, _, meshes) = Meshes(input);
+        return meshes.Select(m => (project.Elements[m.ElementIndex], m.Positions, m.Indices)).ToArray();
+    }
+
+    static (Project Project, Dictionary<Guid, Guid?> Level, Dictionary<Guid, Guid> HostOf, List<MeshData> Meshes) Meshes(Project? input)
     {
         Validate(input);
         var project = input!;
@@ -371,6 +380,12 @@ public static class GltfExporter
             var e = project.Elements[meshes[m].ElementIndex];
             if (e.Kind == GeometryCodec.Wall && cuts.TryGetValue(e.Id, out var wallParts)) meshes[m] = Wall(meshes[m].ElementIndex, e, Elevation(e.Id), wallParts);
         }
+        return (project, level, hostOf, meshes);
+    }
+
+    static (string Json, byte[] Bin) Build(Project? input, bool embedUri)
+    {
+        var (project, level, hostOf, meshes) = Meshes(input);
 
         var kinds = MaterialKinds.Where(k => meshes.Any(m => m.Kind == k)).ToList();
         var meshOf = new Dictionary<int, int>();
