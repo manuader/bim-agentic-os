@@ -1,7 +1,10 @@
 #nullable enable
+using System.Globalization;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bim.Core;
+using Bim.Gltf;
 
 namespace Bim.Cli;
 
@@ -38,10 +41,25 @@ namespace Bim.Cli;
 //   {"status":"failed","code":"skill_qa_unresolved","issues":[{"code","subject","detail"}]}  the resolver's issues;
 //   {"status":"failed","code":"skill_qa_internal_error"}  a defect (IntentPlan.Internal, detail on stderr).
 // Precedence: usage, project read, project shape, skills directory, loader, packs (argument order), resolution.
+// P5-82 `--bcf out.bcfzip|out.bcf --bcf-timestamp yyyy-MM-ddTHH:mm:ssZ` (both or neither, each at most once; the timestamp
+// exactly that UTC shape, a real date, year 1980..2107; anything else is skill_qa_usage) also writes the report's checks as
+// a NEW BCF 3.0 archive: BcfZip.Write(BcfExport.Entries(issues, options), timestamp), as bcf-export does. One issue per
+// finding and per not_evaluable entry: id BcfExport.DeriveGuid("skill-qa-finding", rule + "|" + element) (so the topic
+// GUID is BcfExport.TopicGuid of it), title "<rule> failed on <kind> <element>" or "<rule> not evaluable on <kind>
+// <element>" (no "<kind> " when the kind is empty; cut to BcfLimits.MaxTitleLength), severity BcfExport.FromSkill of the
+// rule severity, rule_id the qualified rule id, element_ids [element], description the message, detail and
+// property/value/bound (finding) or reason and detail (not evaluable). Options: project id the Project id ("D"), name
+// "skill-qa <id>", author "bim-agentic-os-skill-qa", no originating system. No check gives a valid zero-topic archive.
+// The path follows bcf-export (GltfExportCommand.OutputProblem with .bcfzip/.bcf), is checked right after usage and before
+// the project is read: skill_qa_bcf_exists (existing file or directory, never overwritten), skill_qa_bcf_invalid (detail
+// the output_* code). After the report: skill_qa_bcf_refused {"code","bcf_code","detail"} when the library refuses (e.g.
+// more than BcfLimits.MaxIssues checks), skill_qa_bcf_io_error (detail) when the exclusive write fails; no file then.
+// On success the report line gains ,"bcf":<path as given>,"bcf_topics":<issues>,"bcf_sha256":<upper hex> at its end and the
+// exit code keeps its P5-81 meaning (the archive is written when findings fail). Without --bcf nothing changes.
 internal static class SkillQaCommand
 {
     public const string Verb = "skill-qa";
-    public const string Usage = "usage: skill-qa project.json [--skills skills-directory] [--pack id]...";
+    public const string Usage = "usage: skill-qa project.json [--skills skills-directory] [--pack id]... [--bcf out.bcfzip|out.bcf --bcf-timestamp yyyy-MM-ddTHH:mm:ssZ]";
     public const string UsageCode = "skill_qa_usage";
     public const string ProjectInvalid = "skill_qa_project_invalid";
     public const string RepositoryNotFound = "skill_qa_repository_not_found";
@@ -50,8 +68,18 @@ internal static class SkillQaCommand
     public const string NoPacks = "skill_qa_no_packs";
     public const string Unresolved = "skill_qa_unresolved";
     public const string RoomNotEvaluable = "room_not_evaluable";
+    public const string BcfExists = "skill_qa_bcf_exists";
+    public const string BcfInvalid = "skill_qa_bcf_invalid";
+    public const string BcfRefused = "skill_qa_bcf_refused";
+    public const string BcfIoError = "skill_qa_bcf_io_error";
+    public const string BcfIssueKind = "skill-qa-finding";
+    public const string BcfAuthor = "bim-agentic-os-skill-qa";
 
-    sealed record Options(string Project, string? Skills, IReadOnlyList<string> Packs);
+    static readonly string[] BcfExtensions = [".bcfzip", ".bcf"];
+    static readonly System.Text.RegularExpressions.Regex StampShape = new("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+
+    sealed record Options(string Project, string? Skills, IReadOnlyList<string> Packs, string? Bcf, DateTimeOffset Stamp);
 
     public static void Run(string[] args)
     {
@@ -73,6 +101,9 @@ internal static class SkillQaCommand
     {
         if (Parse(args) is not { } options)
             return new IntentEnvelope(JsonSerializer.Serialize(new { status = "failed", code = UsageCode, detail = Usage }), 1);
+        if (options.Bcf is { } bcfPath && GltfExportCommand.OutputProblem(bcfPath, BcfExtensions, out _) is string badOutput)
+            return badOutput == "output_exists" ? IntentPlan.Failed(BcfExists)
+                : new IntentEnvelope(JsonSerializer.Serialize(new { status = "failed", code = BcfInvalid, detail = badOutput }), 1);
         string text;
         try { text = BoundedInput.ReadText(options.Project); }
         catch (InputRejectedException error) { return IntentPlan.Failed(error.Message); }
@@ -113,10 +144,10 @@ internal static class SkillQaCommand
             var issues = resolution.Issues.Select(issue => new { code = issue.Code, subject = issue.Subject, detail = issue.Detail }).ToArray();
             return new IntentEnvelope(JsonSerializer.Serialize(new { status = "failed", code = Unresolved, issues }), 1);
         }
-        return Report(skills, resolution, project);
+        return Report(skills, resolution, project, options);
     }
 
-    static IntentEnvelope Report(string skills, SkillResolution resolution, Project project)
+    static IntentEnvelope Report(string skills, SkillResolution resolution, Project project, Options options)
     {
         var kinds = project.Elements.GroupBy(element => element.Id.ToString("D"), StringComparer.Ordinal)
             .ToDictionary(group => group.Key, group => group.First().Kind ?? "", StringComparer.Ordinal);
@@ -130,6 +161,7 @@ internal static class SkillQaCommand
                 finding.Property, finding.Measured, finding.Required, RoomNotEvaluable, finding.Message, finding.Detail)))
             .OrderBy(check => check.Element, StringComparer.Ordinal).ThenBy(check => check.Rule, StringComparer.Ordinal).ToArray();
 
+        var issues = new List<BcfIssue>();
         var findings = new JsonArray();
         var open = new JsonArray();
         int errors = 0, warnings = 0, evaluated = 0, openErrors = 0;
@@ -143,6 +175,7 @@ internal static class SkillQaCommand
                     ["element"] = check.Element, ["kind"] = check.Kind, ["rule"] = check.Rule, ["severity"] = SkillParser.SeverityName(check.Severity),
                     ["property"] = check.Property, ["reason"] = check.Reason, ["detail"] = check.Detail,
                 });
+                issues.Add(Issue(check, "not evaluable", "reason " + check.Reason + "\n" + check.Detail));
                 continue;
             }
             evaluated++;
@@ -154,6 +187,7 @@ internal static class SkillQaCommand
                 ["element"] = check.Element, ["kind"] = check.Kind, ["rule"] = check.Rule, ["severity"] = SkillParser.SeverityName(check.Severity),
                 ["property"] = check.Property, ["value"] = check.Value, ["bound"] = check.Bound, ["message"] = check.Message, ["detail"] = check.Detail,
             });
+            issues.Add(Issue(check, "failed", check.Message + "\n" + check.Detail + "\nproperty " + check.Property + ": value " + Number(check.Value) + ", bound " + Number(check.Bound)));
         }
         var packs = new JsonArray();
         foreach (var pack in resolution.Skills.OrderBy(pack => pack.Id, StringComparer.Ordinal))
@@ -165,8 +199,48 @@ internal static class SkillQaCommand
             ["status"] = "succeeded", ["skills_path"] = skills, ["packs"] = packs, ["checked"] = evaluated, ["findings"] = findings,
             ["not_evaluable"] = open, ["errors"] = errors, ["warnings"] = warnings, ["passed"] = passed,
         };
+        if (options.Bcf is { } output)
+        {
+            byte[] bytes;
+            try { bytes = BcfZip.Write(BcfExport.Entries(issues, new BcfExportOptions(project.Id.ToString("D"), "skill-qa " + project.Id.ToString("D"), BcfAuthor, options.Stamp)), options.Stamp); }
+            catch (BcfExportException error)
+            {
+                return new IntentEnvelope(JsonSerializer.Serialize(new { status = "failed", code = BcfRefused, bcf_code = error.Code, detail = error.Detail }), 1);
+            }
+            try { GltfExporter.WriteNew(bytes, output); }
+            catch (GltfExportException error) when (error.Code == "output_exists") { return IntentPlan.Failed(BcfExists); }
+            catch (GltfExportException error) { return new IntentEnvelope(JsonSerializer.Serialize(new { status = "failed", code = BcfIoError, detail = error.Code }), 1); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                return new IntentEnvelope(JsonSerializer.Serialize(new { status = "failed", code = BcfIoError, detail = error.GetType().Name }), 1);
+            }
+            envelope["bcf"] = output;
+            envelope["bcf_topics"] = issues.Count;
+            envelope["bcf_sha256"] = Convert.ToHexString(SHA256.HashData(bytes));
+        }
         return new IntentEnvelope(envelope.ToJsonString(), passed ? 0 : 1);
     }
+
+    // One BCF issue per failing or not-evaluable check (P5-82); the id is name-based on (rule, element).
+    static BcfIssue Issue(Check check, string verdict, string description)
+    {
+        var title = check.Rule + " " + verdict + " on " + (check.Kind.Length > 0 ? check.Kind + " " : "") + check.Element;
+        if (title.Length > BcfLimits.MaxTitleLength)
+        {
+            var cut = BcfLimits.MaxTitleLength;
+            if (char.IsHighSurrogate(title[cut - 1])) cut--;
+            title = title[..cut];
+        }
+        if (description.Length > BcfLimits.MaxDescriptionLength)
+        {
+            var cut = BcfLimits.MaxDescriptionLength;
+            if (char.IsHighSurrogate(description[cut - 1])) cut--;
+            description = description[..cut];
+        }
+        return new BcfIssue(BcfExport.DeriveGuid(BcfIssueKind, check.Rule + "|" + check.Element), title, description, BcfExport.FromSkill(check.Severity), check.Rule, [check.Element]);
+    }
+
+    static string Number(double? value) => value is { } number ? number.ToString("R", CultureInfo.InvariantCulture) : "none";
 
     enum Outcome { Pass, Fail, Open }
 
@@ -189,17 +263,27 @@ internal static class SkillQaCommand
     // args[0] is the verb. Null on any usage problem.
     static Options? Parse(string[] args)
     {
-        string? project = null, skills = null;
+        string? project = null, skills = null, bcf = null, stampText = null;
         var packs = new List<string>();
         static bool Bad(string value) => string.IsNullOrWhiteSpace(value) || value.StartsWith("--", StringComparison.Ordinal) || value.Contains('\0');
         for (var index = 1; index < args.Length; index++)
         {
             var argument = args[index];
-            if (argument is "--skills" or "--pack")
+            if (argument is "--skills" or "--pack" or "--bcf" or "--bcf-timestamp")
             {
                 if (index + 1 >= args.Length || Bad(args[index + 1])) return null;
                 var value = args[++index];
-                if (argument == "--skills")
+                if (argument == "--bcf")
+                {
+                    if (bcf is not null) return null;
+                    bcf = value;
+                }
+                else if (argument == "--bcf-timestamp")
+                {
+                    if (stampText is not null) return null;
+                    stampText = value;
+                }
+                else if (argument == "--skills")
                 {
                     if (skills is not null) return null;
                     skills = value;
@@ -214,6 +298,12 @@ internal static class SkillQaCommand
             if (project is not null || Bad(argument)) return null;
             project = argument;
         }
-        return project is null ? null : new Options(project, skills, packs);
+        if (project is null || (bcf is null) != (stampText is null)) return null;
+        var stamp = default(DateTimeOffset);
+        if (stampText is not null && (!StampShape.IsMatch(stampText)
+                || !DateTimeOffset.TryParseExact(stampText, "yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out stamp)
+                || stamp.Year < 1980 || stamp.Year > 2107))
+            return null;
+        return new Options(project, skills, packs, bcf, stamp);
     }
 }
