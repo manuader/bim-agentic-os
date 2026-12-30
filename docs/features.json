@@ -2500,8 +2500,18 @@
         "interfaces/cli/GraphQueryCommand.cs",
         "tests/cli/GraphQueryTests.cs"
       ],
-      "blocker": "No MCP graph_query tool; --closure returns nodes only, no depth limit; duplicate_id, null-member and refusal-precedence paths untested.",
+      "blocker": "MCP graph_query tool added by P2-86; --closure returns nodes only, no depth limit; duplicate_id, null-member and refusal-precedence paths untested.",
       "scope": "P2-85: read-only graph-query project.json --id guid [--direction prerequisites/dependents/both] [--kind depends_on/on_level/hosted_by/bounds]... [--closure] over SemanticGraph.Build: neighbours (with edges) or closure of one element, nodes ordinal by id; typed refusals graph_query_usage, input_*, graph_query_project_invalid, duplicate_id, missing_dependency, graph_query_id_unknown, graph_query_internal_error; byte-identical runs, nothing written. relay490, CI red 52602036849, green 52606813682."
+    },
+    {
+      "id": "graph-query-mcp",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/mcp/GraphQueryTool.cs",
+        "tests/mcp/GraphQueryToolTests.cs"
+      ],
+      "blocker": "No test seam for graph_query_internal_error through the tool; usage problems come back as -32602 (MCP convention), not the CLI line.",
+      "scope": "P2-86: read-only MCP tool graph_query (project_path, id, direction, kind[], closure) calling GraphQueryCommand.Query; text byte-equal to the CLI graph-query stdout, typed refusals equal to the CLI line; listed read-only; writes nothing. relay493, CI red 52699281800, green 52705723880."
     },
     {
       "id": "skill-qa-cli",
@@ -2514,6 +2524,16 @@
       "scope": "P5-81: read-only skill-qa project.json [--skills dir] [--pack id]... runs every qa pack (or the named ones) through SkillElementValidator and SkillRoomValidator: findings and not_evaluable entries in validator order, errors, warnings, passed (false on any error-severity finding or error-severity not_evaluable entry; exit 1); typed refusals skill_qa_usage, skill_qa_pack_unknown, skill_qa_pack_not_qa, skill_qa_project_invalid (null members, null kind), loader SkillException, input_*; byte-identical runs, nothing written. relay490, CI red 52602083886, green 52607176944; review fix red 52626300554, green 52626343324."
     },
     {
+      "id": "skill-qa-bcf",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/SkillQaCommand.cs",
+        "tests/cli/SkillQaBcfTests.cs"
+      ],
+      "blocker": "skill_qa_bcf_refused/io_error and title cuts untested; duplicate element ids refuse only under --bcf; not opened in a BCF viewer; no MCP tool.",
+      "scope": "P5-82: skill-qa ... --bcf out.bcfzip|out.bcf --bcf-timestamp yyyy-MM-ddTHH:mm:ssZ writes QA findings and not_evaluable entries as BCF 3.0 topics through BcfExport/BcfZip (name-based GUIDs, deterministic bytes per timestamp); path checked before the project read; stdout adds bcf, bcf_topics, bcf_sha256; exit code unchanged. relay493, CI red 52698865448, green 52698980071."
+    },
+    {
       "id": "obj-export-cli",
       "status": "unit-tested",
       "evidence": [
@@ -2523,6 +2543,17 @@
       ],
       "blocker": "No Blender or Rhino import run; vertices in the glTF Y-up frame; no normals, UVs or materials; vertices not shared; no MCP tool.",
       "scope": "P8-72: export-obj project.json output.obj writes the glTF exporter's triangles as Wavefront OBJ (one o/g group per meshed element, 1-based faces, fixed-point numbers, deterministic bytes); equal to the glTF accessors on examples/after.json and the walls/openings fixtures; glTF bytes unchanged; typed refusals write nothing. relay491, CI red 52643219870, green 52653376352."
+    },
+    {
+      "id": "stl-export-cli",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/gltf/Bim.Gltf/StlExporter.cs",
+        "interfaces/cli/StlExportCommand.cs",
+        "tests/cli/StlExportTests.cs"
+      ],
+      "blocker": "No slicer, Blender or Rhino import run; Y-up frame (no --z-up); no MCP tool.",
+      "scope": "P8-73: export-stl project.json output.stl writes binary STL (80-byte header, unit normals, float32 metres) from the glTF triangles, bit-equal to glTF positions and matching export-obj faces on examples/after.json and the walls/openings fixtures; deterministic bytes; typed refusals as export-obj write nothing. relay493, CI red 52698917063, green 52702344452."
     },
     {
       "id": "plan-commands-cli",
