@@ -153,9 +153,9 @@ internal static class DocUpdateToolTests
             && tool["annotations"]!.AsObject().Count == 1, "lists _meta permission_level read and annotations readOnlyHint true only");
         var properties = tool["inputSchema"]!["properties"]!.AsObject();
         Check(string.Join(",", tool["inputSchema"]!["required"]!.AsArray().Select(x => x!.GetValue<string>())) == "before,after,realized,bindings"
-            && string.Join(",", properties.Select(p => p.Key)) == "before,after,realized,bindings,dependents"
-            && properties.All(p => p.Value!["type"]!.GetValue<string>() == "string")
-            && tool["inputSchema"]!["additionalProperties"]!.GetValue<bool>() == false, "schema: string paths before, after, realized, bindings required, dependents optional, nothing else");
+            && string.Join(",", properties.Select(p => p.Key)) == "before,after,realized,bindings,dependents,sections"
+            && properties.Where(p => p.Key != "sections").All(p => p.Value!["type"]!.GetValue<string>() == "string") && properties["sections"]!["type"]!.GetValue<string>() == "boolean"
+            && tool["inputSchema"]!["additionalProperties"]!.GetValue<bool>() == false, "schema: string paths before, after, realized, bindings required, dependents optional, the P4-82 boolean sections optional, nothing else");
 
         // ---- 1. plans: CLI output file == tool text == in-process DocUpdate.Plan ----
         var before = Rooms(0, 3);
