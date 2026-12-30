@@ -12,7 +12,9 @@ using System.Text.Json;
 // names is never exploded into plan entities. These tests read dimensions through the model JSON (kind "dimension"),
 // so they compile against the model before P6-116. Also: groups that are not finite numbers skip the dimension with
 // dimension-non-finite; the output is deterministic; wall detection, cad-draft and cad-brief of every fixture are
-// unchanged by added dimensions. Unit-tested evidence only.
+// unchanged by added dimensions. P6-117 adds the clone point 12/22/32 (OCS), leader length 40, line spacing factor 41,
+// horizontal direction 51 (a direction like 50), text rotation 53 (relative to 50), attachment point 71 and line spacing
+// style 72 (kept as read), each emitted only when present. Unit-tested evidence only.
 internal static class DimensionTests
 {
     private static string F(double value) => value.ToString("R", CultureInfo.InvariantCulture);
@@ -329,7 +331,8 @@ internal static class DimensionTests
             var briefPlain = BriefExtract.FromDxf(Read("", withBlocks));
             C(JsonSerializer.Serialize(brief) == JsonSerializer.Serialize(briefPlain) && brief.Rooms.Count == 0, "cad-brief reads no room, label or uncertainty from dimensions or their text overrides", JsonSerializer.Serialize(brief));
 
-            var added = Read(dims.Replace("WALLS", "0", StringComparison.Ordinal) + Dim("G1", "ROOMS", "10 100|20 100|11 200|21 200|70 2|1 Living 30 m2"));
+            var added = Read(dims.Replace("WALLS", "0", StringComparison.Ordinal) + Dim("G1", "ROOMS", "10 100|20 100|11 200|21 200|70 2|1 Living 30 m2")
+                + Dim("G2", "WALLS", "2 *D4|10 0|20 0|11 50|21 50|12 10|22 20|32 0|70 3|15 300|25 300|40 80|41 1.2|51 15|53 30|71 5|72 2|1 Hall 9 m2"));
             var changed = new List<string>();
             foreach (var name in new[] { "blocks.dxf", "brief-plan.dxf", "draft-plan.dxf", "minsert-ocs.dxf", "room-tags.dxf", "simple-plan.dxf", "walls.dxf" })
             {
@@ -346,7 +349,179 @@ internal static class DimensionTests
                 if (d.Unsupported.Any(u => u.EntityType == "DIMENSION") || d.Entities.Any(e => e.Provenance.EntityType == "DIMENSION")) changed.Add(name + " has a DIMENSION");
             }
             C(changed.Count == 0, "dimensions added to every fixture leave cad-draft, cad-brief and wall-pair bytes unchanged; no fixture has a DIMENSION", string.Join(",", changed));
+            C(Objs(added.Entities).Count(e => e.TryGetProperty("clone_point", out _) && e.TryGetProperty("attachment_point", out _)) == 1,
+                "P6-117: the dimension added to every fixture carries the groups 12, 40, 41, 51, 53, 71 and 72", Json(added.Entities));
         }
         catch (Exception error) { C(false, "draft unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        RunP6117(C);
+    }
+
+    // ---------- P6-117: groups 12, 40, 41, 51, 53, 71, 72 ----------
+    private static readonly string[] NewMembers = { "clone_point", "horizontal_direction_deg", "text_rotation_deg", "leader_length", "line_spacing_factor", "attachment_point", "line_spacing_style" };
+
+    private static List<JsonElement> Objs(IReadOnlyList<DxfEntity> entities)
+    {
+        using var document = JsonDocument.Parse(Json(entities));
+        return document.RootElement.GetProperty("entities").EnumerateArray().Where(e => e.GetProperty("kind").GetString() == "dimension").Select(e => e.Clone()).ToList();
+    }
+
+    private static string Members(JsonElement e) => string.Join(",", e.EnumerateObject().Select(p => p.Name));
+
+    // The P6-117 members present, "name:raw JSON", in output order.
+    private static string Extra(JsonElement e) => string.Join(" ", e.EnumerateObject().Where(p => NewMembers.Contains(p.Name)).Select(p => p.Name + ":" + p.Value.GetRawText()));
+
+    private static double Num(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : double.NaN;
+
+    private static double Norm(double degrees) { var v = degrees % 360; if (v < 0) v += 360; return v >= 360 ? 0 : v; }
+
+    private static void RunP6117(Action<bool, string, string> C)
+    {
+        // Every group read, in ENTITIES, with the members in fixed order.
+        try
+        {
+            var d = Read(Dim("N1", "0", "2 *D1|10 4000|20 1500|30 0|11 2000|21 1700|31 0|12 100|22 200|32 0|70 4|15 3000|25 1000|35 0|40 25|41 1.5|42 400|50 10|51 -30|53 15|71 5|72 2") + Line("L"));
+            var o = Objs(d.Entities);
+            var e = o.Count == 1 ? o[0] : default;
+            C(o.Count == 1 && d.Warnings.Count == 0 && Handles(d.Entities) == "N1,L"
+                && Extra(e) == "clone_point:[100,200] horizontal_direction_deg:330 text_rotation_deg:15 leader_length:25 line_spacing_factor:1.5 attachment_point:5 line_spacing_style:2"
+                && Members(e) == "type,handle,layer,line,paper_space,invisible,insert_path,kind,block,style,dimension_type,dimension_kind,defpoint,text_midpoint,defpoint4,clone_point,measurement,rotation_deg,horizontal_direction_deg,text_rotation_deg,leader_length,line_spacing_factor,attachment_point,line_spacing_style,elevation,extrusion",
+                "P6-117 reads the clone insertion point 12, leader length 40, line spacing factor 41, horizontal direction 51 (normalised to [0, 360)), text rotation 53, attachment point 71 and line spacing style 72 in fixed member order",
+                State(d) + " " + (o.Count == 1 ? Members(e) + " | " + Extra(e) : "count " + I(o.Count)));
+
+            // Each group alone adds only its own member.
+            var singles = new (string Groups, string Expected)[]
+            {
+                ("12 -5|22 7", "clone_point:[-5,7]"), ("40 12.5", "leader_length:12.5"), ("41 0.75", "line_spacing_factor:0.75"), ("51 400", "horizontal_direction_deg:40"),
+                ("53 -90", "text_rotation_deg:270"), ("71 9", "attachment_point:9"), ("72 1", "line_spacing_style:1"),
+            };
+            var misses = new List<string>();
+            foreach (var (groups, expected) in singles)
+            {
+                var s = Read(Dim("S", "0", "10 1|20 2|" + groups));
+                var so = Objs(s.Entities);
+                var got = so.Count == 1 ? Extra(so[0]) : "count " + I(so.Count);
+                if (got != expected || s.Warnings.Count != 0) misses.Add(groups + " gave " + got + " " + State(s));
+            }
+            C(misses.Count == 0, "P6-117: each new group alone emits only its own member", string.Join("; ", misses));
+
+            // A 12 without 22 is absent (like the other optional points); 32 alone emits nothing.
+            var half = Read(Dim("H", "0", "10 1|20 2|12 5|32 9"));
+            var ho = Objs(half.Entities);
+            C(half.Warnings.Count == 0 && ho.Count == 1 && Extra(ho[0]) == "", "P6-117: a clone point without both 12 and 22 is absent", State(half) + " " + (ho.Count == 1 ? Extra(ho[0]) : ""));
+
+            // 71 outside 1..9 and 72 outside 1..2 are kept as read (no warning).
+            var range = Read(Dim("R", "0", "10 1|20 2|71 0|72 3") + Dim("R2", "0", "10 1|20 2|71 12|72 -1"));
+            var ro = Objs(range.Entities);
+            C(range.Warnings.Count == 0 && ro.Count == 2 && Extra(ro[0]) == "attachment_point:0 line_spacing_style:3" && Extra(ro[1]) == "attachment_point:12 line_spacing_style:-1",
+                "P6-117: an attachment point outside 1..9 or a line spacing style outside 1..2 is kept as read", State(range) + " " + string.Join(";", ro.Select(Extra)));
+        }
+        catch (Exception error) { C(false, "p6-117 groups unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // Absent groups: the P6-116 bytes are unchanged.
+        try
+        {
+            var json = Json(Read(G("0 DIMENSION|8 0|10 1|20 2")).Entities);
+            const string expected = "{\"type\":\"DIMENSION\",\"handle\":null,\"layer\":\"0\",\"line\":15,\"paper_space\":false,\"invisible\":false,\"insert_path\":[],\"kind\":\"dimension\",\"block\":null,\"style\":null,\"dimension_type\":0,\"dimension_kind\":\"linear\",\"defpoint\":[1,2],\"text_midpoint\":null,\"rotation_deg\":0,\"elevation\":0,\"extrusion\":[0,0,1]}";
+            var full = Json(Read(Dim("D1", "DIMS", Linear)).Entities);
+            const string fullExpected = "\"kind\":\"dimension\",\"block\":\"*D1\",\"style\":\"STANDARD\",\"dimension_type\":32,\"dimension_kind\":\"linear\",\"defpoint\":[4000,1500],\"text_midpoint\":[2000,1700],\"defpoint2\":[0,0],\"defpoint3\":[4000,0],\"measurement\":4000,\"text_override\":\"\\u003C\\u003E mm\",\"rotation_deg\":0,\"elevation\":0,\"extrusion\":[0,0,1]}";
+            C(json.Contains(expected, StringComparison.Ordinal) && full.Contains(fullExpected, StringComparison.Ordinal),
+                "P6-117: a DIMENSION without the groups 12, 40, 41, 51, 53, 71 and 72 serialises to the P6-116 bytes", json + " | " + full);
+        }
+        catch (Exception error) { C(false, "p6-117 absent unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // OCS: 12 is an OCS point (with its z 32); 51 is a direction like 50 (180 - r under exact -Z), 53 is relative to 50 (-r under exact -Z).
+        try
+        {
+            const string groups = "10 4000|20 1500|30 7|11 2000|21 1700|31 7|12 300|22 900|32 7|50 30|51 40|53 20|40 5|41 2|71 7|72 1";
+            var mirrored = Read(Dim("Z1", "0", groups + "|210 0|220 0|230 -1"));
+            var z = Objs(mirrored.Entities);
+            C(mirrored.Warnings.Count == 0 && z.Count == 1 && Extra(z[0]) == "clone_point:[-300,900] horizontal_direction_deg:140 text_rotation_deg:340 leader_length:5 line_spacing_factor:2 attachment_point:7 line_spacing_style:1"
+                && NearAngle(Num(z[0], "rotation_deg"), 150),
+                "P6-117: under an exact -Z extrusion the clone point 12 is mirrored in x, the horizontal direction 40 becomes 140 and the text rotation 20 becomes 340", State(mirrored) + " " + (z.Count == 1 ? Extra(z[0]) : ""));
+            var near = Read(Dim("Z2", "0", groups + "|210 1e-7|220 2e-7|230 1"));
+            var n = Objs(near.Entities);
+            var clone = Ocs(1e-7, 2e-7, 1, 300, 900, 7);
+            C(near.Warnings.Count == 0 && n.Count == 1 && Near(OptPt(n[0], "clone_point"), (clone.X, clone.Y), 1e-12) && NearAngle(Num(n[0], "horizontal_direction_deg"), 40) && NearAngle(Num(n[0], "text_rotation_deg"), 20),
+                "P6-117: under a near +Z extrusion the clone point 12 (with its z 32) goes through the arbitrary-axis OCS; 51 and 53 are kept like 50", State(near) + " " + (n.Count == 1 ? Extra(n[0]) : ""));
+            var overflow = Read(Dim("Q", "0", "10 0|20 0|12 1.7976931348623157e308|22 0|32 1.7976931348623157e308|210 5e-7|220 0|230 1") + Line("L"));
+            C(Handles(overflow.Entities) == "L" && Codes(overflow.Warnings) == "dimension-non-finite", "P6-117: a clone point that overflows through a near +Z extrusion skips the DIMENSION with dimension-non-finite", State(overflow));
+        }
+        catch (Exception error) { C(false, "p6-117 ocs unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // Explode: 12 through the map, 51 like 50, 53 relative to the placed 50; 40, 41, 71, 72 kept as read.
+        try
+        {
+            var block = G("0 BLOCK|5 B0|8 0|2 PD|70 0|10 5|20 5|30 0")
+                + Dim("BD", "0", "2 *D7|10 110|20 60|11 60|21 70|12 40|22 50|70 0|50 25|51 35|53 10|40 7|41 0.8|71 2|72 1")
+                + G("0 ENDBLK|5 B1|8 0");
+            var drawing = Read(G("0 INSERT|5 I1|8 A|2 PD|10 1000|20 2000|41 2|42 -0.5|50 30") + G("0 INSERT|5 I2|8 A|2 PD|10 0|20 5000|41 -1.5|42 1.5")
+                + G("0 INSERT|5 I3|8 A|2 PD|10 0|20 9000|41 1|42 3|50 90|70 2|71 3|44 400|45 -700") + G("0 INSERT|5 I4|8 A|2 PD|10 300|20 400|41 2|42 1|50 20|210 0|220 0|230 -1"), block);
+            var x = drawing.Explode();
+            var placed = Objs(x.Entities);
+            var misses = new List<string>();
+            void Expect(string path, Func<(double X, double Y), (double X, double Y)> map)
+            {
+                var m = placed.Where(item => PathOf(item) == path).ToList();
+                if (m.Count != 1) { misses.Add(path + " count " + I(m.Count)); return; }
+                var e = m[0];
+                var rotation = MapAngle(map, 25);
+                var text = Norm(MapAngle(map, 35) - rotation);
+                if (!Near(OptPt(e, "clone_point"), map((40, 50))) || !NearAngle(Num(e, "horizontal_direction_deg"), MapAngle(map, 35)) || !NearAngle(Num(e, "text_rotation_deg"), text)
+                    || Num(e, "leader_length") != 7 || Num(e, "line_spacing_factor") != 0.8 || Num(e, "attachment_point") != 2 || Num(e, "line_spacing_style") != 1)
+                    misses.Add(path + " " + Extra(e) + " expected clone " + P(new[] { map((40, 50)).X, map((40, 50)).Y }) + " h " + F(MapAngle(map, 35)) + " t " + F(text));
+            }
+            Expect("I1", c => Place(c, (1000, 2000), 2, -0.5, 30, (5, 5)));
+            Expect("I2", c => Place(c, (0, 5000), -1.5, 1.5, 0, (5, 5)));
+            for (var row = 0; row < 3; row++)
+                for (var column = 0; column < 2; column++)
+                {
+                    var (rr, cc) = (row, column);
+                    Expect("I3[" + I(rr) + "," + I(cc) + "]", c => Place(c, (0, 9000), 1, 3, 90, (5, 5), (cc * 400.0, rr * -700.0)));
+                }
+            Expect("I4", c => { var o = Place(c, (300, 400), 2, 1, 20, (5, 5)); return (-o.X, o.Y); });
+            C(x.Warnings.Count == 0 && misses.Count == 0,
+                "P6-117: placed copies carry the clone point through each INSERT and MINSERT cell, the horizontal direction like the rotation, the text rotation relative to the placed rotation, and the leader length, spacing factor, attachment point and spacing style as read",
+                string.Join("; ", misses) + " warnings " + Codes(x.Warnings));
+            var huge = Read(G("0 INSERT|5 X1|8 0|2 BIG|10 0|20 0|41 1e200|42 1e200") + Line("L"),
+                G("0 BLOCK|5 B0|8 0|2 BIG|70 0|10 0|20 0|30 0") + Dim("XD", "0", "10 0|20 0|12 1e200|22 0") + G("0 ENDBLK|5 B1|8 0"));
+            var hx = huge.Explode();
+            C(Handles(hx.Entities) == "L" && Codes(hx.Warnings) == "dimension-non-finite", "P6-117: a placed DIMENSION whose clone point overflows is dropped with dimension-non-finite", Handles(hx.Entities) + " " + Codes(hx.Warnings));
+        }
+        catch (Exception error) { C(false, "p6-117 explode unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // Malformed values skip the dimension with dimension-non-finite.
+        try
+        {
+            var misses = new List<string>();
+            foreach (var groups in new[] { "10 0|20 0|12 x|22 0", "10 0|20 0|12 0|22 1e999", "10 0|20 0|12 0|22 0|32 q", "10 0|20 0|32 q", "10 0|20 0|40 x", "10 0|20 0|41 inf", "10 0|20 0|51 q", "10 0|20 0|53 nan", "10 0|20 0|71 1.5", "10 0|20 0|72 x" })
+            {
+                string got;
+                try
+                {
+                    var d = DxfReader.Parse(Doc(Dim("Q", "0", groups) + Line("L")), "bad.dxf");
+                    got = Handles(d.Entities) + " " + Codes(d.Warnings) + " " + Unsupported(d);
+                }
+                catch (DxfFormatException error) { got = "E-" + error.Code; }
+                if (got != "L dimension-non-finite ") misses.Add(groups + " gave " + got);
+            }
+            C(misses.Count == 0, "P6-117: a group 12, 22, 32, 40, 41, 51, 53 that is not a finite number, or 71/72 that is not an integer, skips that DIMENSION with dimension-non-finite", string.Join("; ", misses));
+        }
+        catch (Exception error) { C(false, "p6-117 malformed unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
+        // Determinism with the new groups.
+        try
+        {
+            var text = Doc(Dim("D1", "A", "2 *D1|10 0.1|20 0.2|11 0.3|21 0.4|12 0.5|22 0.6|70 3|15 1|25 1|40 0.25|41 1.25|51 12.5|53 7.5|71 8|72 2"));
+            var lf = DxfJson.Serialize(DxfReader.Parse(text, "det.dxf"));
+            var crlf = DxfJson.Serialize(DxfReader.Parse(text.Replace("\n", "\r\n", StringComparison.Ordinal), "det.dxf"));
+            var previous = CultureInfo.CurrentCulture;
+            string de;
+            try { CultureInfo.CurrentCulture = new CultureInfo("de-DE"); de = DxfJson.Serialize(DxfReader.Parse(text, "det.dxf")); }
+            finally { CultureInfo.CurrentCulture = previous; }
+            C(lf == crlf && lf == de && lf.Contains("\"defpoint4\":[1,1],\"clone_point\":[0.5,0.6],\"rotation_deg\":0,\"horizontal_direction_deg\":12.5,\"text_rotation_deg\":7.5,\"leader_length\":0.25,\"line_spacing_factor\":1.25,\"attachment_point\":8,\"line_spacing_style\":2,\"elevation\":0", StringComparison.Ordinal),
+                "P6-117: model JSON with the new groups is the same for LF, CRLF and de-DE, with fixed member order", lf);
+        }
+        catch (Exception error) { C(false, "p6-117 determinism unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
     }
 }
