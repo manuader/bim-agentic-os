@@ -11,7 +11,7 @@ using Bim.Core;
 // verb caught InvalidOperationException), but an InvalidOperationException reaching Program's outer catch would print
 // its raw message as the code, so every project read catches both with one refusal (oracle 4) and the envelopes are
 // pinned whichever is thrown. Oracles, all against real Release CLI processes, for every typed verb that reads a BIM-IR project (export-obj, export-stl,
-// export-gltf, plan-commands, graph-query, skill-qa, diff-edits, diff-intent, doc-realized, and the store head read by
+// export-gltf, plan-commands, graph-query, skill-qa, diff-edits, diff-intent, validate-change, doc-realized, and the store head read by
 // apply-edits and apply-intent):
 //   1. The verb's malformed-JSON envelope (project text "{") is pinned exactly: one {"status":"failed","code":<the verb's
 //      BIM-IR JSON code>[,"detail"]} line, exit 1.
@@ -90,6 +90,8 @@ internal static class LoneSurrogateProjectTests
             new("skill-qa", false, null, (p, _) => ["skill-qa", p], Envelope("skill_qa_project_invalid")),
             new("diff-edits", false, null, (p, _) => ["diff-edits", "--project", p, "--edits", junk], Envelope("diff_edits_project_invalid")),
             new("diff-intent", false, null, (p, _) => ["diff-intent", "--project", p, "--intent", junk], Envelope("diff_intent_project_invalid")),
+            // P3-95: the same project as before and after; before is read first, so its refusal names it.
+            new("validate-change", false, ".json", (p, o) => ["validate-change", p, p, o], Envelope("validate_change_project_invalid", "before")),
             new("doc-realized", false, ".json", (p, o) => ["doc-realized", "--record", junk, "--fixture", p, "--assignments", junk, "--document", Document, "--output", o],
                 Envelope("realized_fixture_invalid", "json")),
             new("apply-edits", true, null, (s, _) => ["apply-edits", "--store", s, "--edits", junk], Envelope("apply_edits_store_invalid")),
@@ -203,7 +205,7 @@ internal static class LoneSurrogateProjectTests
         }
         var siteFiles = sites.Select(s => s[..s.IndexOf(':')]).Distinct().Order(StringComparer.Ordinal).ToArray();
         string[] expectedFiles = ["ApplyEditsCommand.cs", "DiffEditsCommand.cs", "DiffIntentCommand.cs", "DocRealizedCommand.cs", "GltfExportCommand.cs", "GraphQueryCommand.cs",
-            "ObjExportCommand.cs", "PlanCommandsCommand.cs", "SkillQaCommand.cs", "StlExportCommand.cs"];
+            "ObjExportCommand.cs", "PlanCommandsCommand.cs", "SkillQaCommand.cs", "StlExportCommand.cs", "ValidateChangeCommand.cs"];
         Check(siteFiles.SequenceEqual(expectedFiles) && sites.Count == expectedFiles.Length,
             "static: the project reads in interfaces/cli (outside Program.cs and DocUpdateDryPlan.cs) are exactly the covered verbs' (one each)", string.Join(", ", sites));
         Check(problems.Count == 0, "static: every project read catches InvalidOperationException with its JsonException refusal", string.Join("; ", problems));
