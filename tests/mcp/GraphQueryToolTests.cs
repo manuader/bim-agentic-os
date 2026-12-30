@@ -62,7 +62,7 @@ internal static class GraphQueryToolTests
         var fixtures = Path.Combine(scratch, "fixtures");
         Directory.CreateDirectory(fixtures);
         var example = Path.GetFullPath(Path.Combine(root, "examples", "after.json"));
-        var exampleBytes = File.Exists(example) ? File.ReadAllBytes(example) : [];
+        byte[] exampleBytes = File.Exists(example) ? File.ReadAllBytes(example) : [];
 
         (int Exit, string Out, string Err) Cli(params string[] arguments)
         {

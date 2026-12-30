@@ -44,7 +44,7 @@ internal static class GraphQueryCommand
     static readonly (string Name, GraphEdgeKind Value)[] Kinds =
         [("bounds", GraphEdgeKind.Bounds), ("depends_on", GraphEdgeKind.DependsOn), ("hosted_by", GraphEdgeKind.HostedBy), ("on_level", GraphEdgeKind.OnLevel)];
 
-    sealed record Query(string Project, Guid Id, string Direction, GraphDirection DirectionValue, string[] KindNames, HashSet<GraphEdgeKind> KindValues, bool Closure);
+    sealed record ParsedQuery(string Project, Guid Id, string Direction, GraphDirection DirectionValue, string[] KindNames, HashSet<GraphEdgeKind> KindValues, bool Closure);
 
     // Prints Query's envelope: a defect as IntentPlan.Internal's (stderr detail, line, exit 1), else exit 1 on a refusal,
     // then the line (P2-86: the bytes of the pre-P2-86 Run, now through the shared handler).
@@ -85,7 +85,7 @@ internal static class GraphQueryCommand
         return Describe(graph, query);
     }
 
-    static string Describe(SemanticGraph graph, Query query)
+    static string Describe(SemanticGraph graph, ParsedQuery query)
     {
         var id = query.Id;
         object Node(Guid node) => new { id = Text(node), kind = graph.KindOf(node) };
@@ -127,7 +127,7 @@ internal static class GraphQueryCommand
     static string KindName(GraphEdgeKind kind) => Kinds.First(entry => entry.Value == kind).Name;
 
     // The project path first, then options in any order; every value is the next argument.
-    static Query? Parse(string[] args, out string problem)
+    static ParsedQuery? Parse(string[] args, out string problem)
     {
         problem = "";
         if (args.Length < 2 || args[1].StartsWith("--", StringComparison.Ordinal)) { problem = "missing project.json"; return null; }
@@ -170,7 +170,7 @@ internal static class GraphQueryCommand
         direction ??= "both";
         var names = (kinds.Count == 0 ? Kinds.Select(entry => entry.Name) : kinds).Order(StringComparer.Ordinal).ToArray();
         var values = new HashSet<GraphEdgeKind>(names.Select(name => Kinds.First(entry => entry.Name == name).Value));
-        return new Query(args[1], id.Value, direction, Directions.First(entry => entry.Name == direction).Value, names, values, closure);
+        return new ParsedQuery(args[1], id.Value, direction, Directions.First(entry => entry.Name == direction).Value, names, values, closure);
     }
 
     static Project? ParseProject(string text)
