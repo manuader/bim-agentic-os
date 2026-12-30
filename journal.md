@@ -4156,3 +4156,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay498
 - 2026-12-30T23:52:48Z lock taken (session_014pxpsVNjA relay498; was FREE, relay497 released 2026-12-30T22:56:09Z).
+- 2026-12-30T23:54:10Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (3 and 8 relay495, 6 relay496): P3-96 diff-edits --max-affected, P6-117 DXF DIMENSION groups 12/40/41/51/53/71/72, P8-75 macOS timing pin of test_ids_unit_followups16 (min of repeats, bound unchanged). OWNER.md: no answer to P1-89/relay412/relay478. main f930809e. Heartbeat loop started right after the lock.
