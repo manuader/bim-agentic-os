@@ -4147,3 +4147,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay497
 - 2026-12-30T20:52:49Z lock taken (session_014pxpsU6eAe3toxaLohCekf relay497; was FREE, relay496 released 2026-12-30T20:19:57Z).
+- 2026-12-30T20:55:00Z board dry (no ⏳); per rule 3 loaded three real rows for the oldest-touched phases (2 and 5 relay493, 7 relay495): P2-87 graph-query --path, P5-83 MCP skill_qa (read-only, SkillQaReport split), P7-98 shared generative plan reader. OWNER.md: no answer to P1-89/relay412/relay478. main 2c41a6d0. Heartbeat loop started right after the lock.
+- 2026-12-30T22:10:53Z workers green: P2-87 0a15fcf4 (red 52838405405: 28 --path checks; green 52843540272 10/10; 0 failed), P5-83 bbf45911 (red 52839288294: tools/list pin; green 52842464249 10/10; 0 failed; touched LoneSurrogateProjectTests/UsageCatalogueTests file-name pins outside Files), P7-98 67ce4a68 (red 52838719080: 3 static pins; green 52841926266 10/10; 0 failed). Independent review next.
