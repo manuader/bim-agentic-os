@@ -77,6 +77,7 @@ namespace Bim.Mcp;
 // verb's package-first default), from the verb's shared handler (SkillListTool.cs runs SkillListCommand.List); listed with
 // permission level read (readOnlyHint true). A usage-equivalent skills value is -32602 (McpInvalidParamsException).
 // graph_query (P2-86) is read-only: its text is the CLI graph-query stdout line for the same project file, id, direction, kinds and closure flag, from the verb's shared handler (GraphQueryTool.cs runs GraphQueryCommand.Query); listed with permission level read (readOnlyHint true). A graph_query_usage refusal is -32602 carrying the CLI detail (McpInvalidParamsException).
+// skill_qa (P5-83) is read-only: its text is the CLI skill-qa stdout line (without --bcf) for the same project file, skills directory and packs, from the verb's shared read-only handler (SkillQaTool.cs runs SkillQaReport.Query; Bim.Mcp links SkillQaReport.cs, never SkillQaCommand.cs with its BCF writer); isError when the CLI exits 1, a report that did not pass included; listed with permission level read (readOnlyHint true). A skill_qa_usage refusal is -32602 carrying the CLI detail (McpInvalidParamsException).
 // ADR0009/P9-05: one revit_<command> tool per RevitCommandCatalogue.All entry (v1, v2 and any later entry) is generated
 // from the catalogue at construction; there is no hardcoded tool list. Each lists the P10-03 permission level it needs on
 // a test copy, derived from PermissionPolicy.RequiredLevel, as _meta "bim-agentic-os/permission_level" (read or
@@ -195,6 +196,11 @@ public sealed class McpServer
              new ParameterSpec(GraphQueryTool.KindParameter, "array", "Edge kinds to follow, each once: depends_on, on_level, hosted_by, bounds; default every kind", false),
              new ParameterSpec(GraphQueryTool.ClosureParameter, "boolean", "true returns the transitive closure (seed excluded, no edges) instead of the direct neighbours; default false", false)],
             GraphQueryTool.Execute, Permission: PermissionLevel.Read),
+        new ToolSpec(SkillQaTool.Name, "Read-only QA (P5-81) of a BIM-IR Project file against the QA skill packs (kind qa) of a skills directory (default: the release package's skills first, else the repository's): every qa pack, or exactly the given pack ids; returns {status succeeded, skills_path, packs, checked, findings, not_evaluable, errors, warnings, passed} (isError when passed is false, as the CLI exits 1) or the typed refusal (input_*, skill_qa_project_invalid, the loader's code, skill_qa_pack_unknown, skill_qa_pack_not_qa, skill_qa_no_packs, skill_qa_unresolved), byte-equal to the CLI stdout; writes nothing, no BCF (CLI: skill-qa project.json [--skills skills-directory] [--pack id]...).",
+            [new ParameterSpec(SkillQaTool.ProjectParameter, "string", "BIM-IR Project file (project.json), read only"),
+             new ParameterSpec(SkillQaTool.SkillsParameter, "string", "Skills directory, read only; default the package-first skills directory", false),
+             new ParameterSpec(SkillQaTool.PackParameter, "array", "QA pack ids to run, each once; default every qa pack of the directory", false)],
+            SkillQaTool.Execute, Permission: PermissionLevel.Read),
     ];
 
     const string AuditInputSchema = """{"type":"object","properties":{"log_path":{"type":"string","description":"Audit log (JSONL), read only"},"anchor_path":{"type":"string","description":"Head anchor file {kind audit-anchor, version 1, sequence, hash}, read only"},"actors":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Known actor ids; an entry by any other actor is audit_actor_unknown"},"summary":{"type":"boolean","description":"Return the decision summary instead of the report"}},"required":["log_path"],"additionalProperties":false}""";
