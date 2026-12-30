@@ -1566,6 +1566,7 @@ try {
     DeletedCwdPathTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail),(name,why)=>Skip(name,why)); // P10-30 CLI path checks under a deleted cwd (tests/cli/DeletedCwdPathTests.cs)
     PlanCommandsTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-94 plan-commands --project --bindings --output (tests/cli/PlanCommandsTests.cs)
     ValidateChangeTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-95 validate-change before.json after.json output.json (tests/cli/ValidateChangeTests.cs)
+    DiffEditsMaxAffectedTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-96 diff-edits --max-affected n (tests/cli/DiffEditsMaxAffectedTests.cs)
     LoneSurrogateProjectTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P1-88 typed refusal for lone-surrogate project text (tests/cli/LoneSurrogateProjectTests.cs)
     UsageCatalogueTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P1-90 the default usage lists every dispatched verb once with its own usage shape (tests/cli/UsageCatalogueTests.cs)
 
