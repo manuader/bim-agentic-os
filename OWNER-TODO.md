@@ -1229,3 +1229,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Hecho en la nube: (1) `validate-change antes.json despues.json salida.json`: revisa solo lo que cambió entre dos versiones del modelo (puertas fuera de su muro, locales despegados de sus muros) y da el mismo resultado que revisar todo. (2) `plan-facade`: ubica las ventanas de una planta generada usando las reglas de un paquete (por ejemplo CABA). (3) `export-stl` y `export-obj` aceptan `--z-up` para que el archivo entre "parado" en Rhino o en un programa de impresión 3D.
 - Opcional, cuando quieras: abrir en Rhino un .obj exportado con `--z-up` y decir si queda bien orientado (no bloquea nada).
 - Sigue pendiente tu decisión P1-89 (opción 1, 2 o 3, sección Relay494). Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
+
+## Relay496 (2026-12-30, cloud)
+- No new Revit steps (catalogue run still 231 steps). Still open: P1-89 choice (relay494 options 1/2/3), relay412/relay478 questions, ADR0010/ADR0011, N21 run 3.
+- Optional cleanup: the cloud relay could not delete the check-only branch `relay496-P4-82-pincheck` (push --delete was cut off); delete it on GitHub together with the other probe branches.
