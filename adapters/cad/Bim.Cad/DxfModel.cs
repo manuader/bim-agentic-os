@@ -33,8 +33,8 @@ public sealed record DxfProvenance(string SourceFile, string? Handle, string Lay
     // POLYLINE (P6-96), "polyline-mesh", "polyline-polyface" or "polyline-3d" (vertices at different heights), or, for
     // an ELLIPSE (P6-97), "ellipse-tilted" (its major axis is not in the plane its extrusion direction gives), or, for a
     // SPLINE (P6-98), "spline-non-planar" (control points at different heights) or "spline-fit-only" (fit points without
-    // control points, which would have to be re-fitted). Null for entities of unmodelled types and for every modelled
-    // entity.
+    // control points, which would have to be re-fitted). A HATCH (P6-114) is typed unsupported only for its extrusion
+    // (ocs-non-planar, ocs-invalid). Null for entities of unmodelled types and for every modelled entity.
     public string? Reason { get; init; }
 }
 
@@ -132,6 +132,72 @@ public sealed record DxfSpline(DxfProvenance Provenance, int Degree, IReadOnlyLi
     // curve) and spline-ends-apart (the closed flag with ends apart), and after it region-area-non-finite (finite points
     // whose area is not a finite number).
     public IReadOnlyList<Point2>? Flatten(double distance, int maxPoints, out string? failure) => DxfGeometry.FlattenSpline(this, distance, maxPoints, out failure);
+}
+
+// P6-114: a HATCH: its pattern name (group 2), solid fill flag (70 = 1), associativity (71 != 0), hatch style (75: 0
+// normal, odd parity; 1 outer; 2 ignore), pattern type (76) and seed point count (98; the points are read past, never
+// used), with its closed boundary loops in plan. Elevation is the world z of the hatch plane (group 30 of the elevation
+// point taken through the OCS: negated under an exact -Z extrusion), used only under an enclosing near +-Z insert like
+// DxfPolyline.Elevation, 0 on every placed copy; ExtrusionX/Y/Z are the groups 210/220/230 as read (default (0, 0, 1)),
+// kept on placed copies as the source OCS. Loops holds only the loops that close: open, degenerate and spline-edged ones
+// are reader warnings and are not kept. Pattern definition lines (53/43/44/45/46/79/49), gradient and pixel-size groups
+// are read past.
+public sealed record DxfHatch(DxfProvenance Provenance, string PatternName, bool Solid, bool Associative, IReadOnlyList<DxfHatchLoop> Loops) : DxfEntity(Provenance)
+{
+    public int Style { get; init; }
+    public int PatternType { get; init; }
+    public int SeedPointCount { get; init; }
+    public double Elevation { get; init; }
+    public double ExtrusionX { get; init; }
+    public double ExtrusionY { get; init; }
+    public double ExtrusionZ { get; init; } = 1;
+}
+
+// P6-114: one closed boundary loop of a HATCH: its path type flags (group 92: 1 external, 2 polyline, 4 derived, 8
+// textbox, 16 outermost), its edges in order (each ending within DxfGeometry.HatchClosure of the loop's extent where the
+// next one starts, the last returning to the first) and the declared count of its source boundary objects (97; the
+// 330 handles are read past, never used).
+public sealed record DxfHatchLoop(int Flags, IReadOnlyList<DxfHatchEdge> Edges)
+{
+    public int SourceBoundaryCount { get; init; }
+    public bool IsExternal => (Flags & 1) != 0;
+    public bool IsPolyline => (Flags & 2) != 0;
+    public bool IsOutermost => (Flags & 16) != 0;
+
+    // The exact signed area (positive counter-clockwise), by Green's theorem over the edges relative to the first start:
+    // chords, bulge segments (DxfGeometry.SegmentArea) and arcs in closed form.
+    public double SignedArea => DxfHatchGeometry.Area(Edges);
+
+    // The loop as a polygon: every edge's start, and arcs and bulges at up to 16 points a quarter turn (on the curve).
+    public IReadOnlyList<Point2> Flatten() => DxfHatchGeometry.Flatten(Edges);
+}
+
+// P6-114: Line: a straight edge Start -> End (an edge-path line, 72 = 1, or a straight polyline-path segment). Bulge:
+// a polyline-path segment Start -> End with Bulge as in DxfVertex. Arc: the points Center + AxisU cos t + AxisV sin t for
+// t from StartParameter up to EndParameter (radians, EndParameter - StartParameter in (0, 2 pi]); Start and End are its
+// ends. A circular-arc edge (72 = 2) has AxisU = (r, 0) and AxisV = (0, r), or (0, -r) when clockwise (73 = 0), and
+// t = its angles 50/51 in radians; an elliptic-arc edge (72 = 3) has AxisU = its major axis (11/21) and AxisV = its minor
+// axis (the major axis turned a quarter counter-clockwise, times the ratio 40), negated when clockwise, and t the
+// parameters of its angles 50/51 (atan2(sin a / ratio, cos a), as ezdxf reads them). Under an affine map the axes map as
+// vectors, so the form stays exact through non-uniform and mirrored inserts; a bulge placed by a non-uniform insert
+// becomes an Arc. SourceType is the edge type of the file (1, 2 or 3; 0 for a polyline-path segment).
+public enum DxfHatchEdgeKind
+{
+    Line,
+    Bulge,
+    Arc,
+}
+
+public sealed record DxfHatchEdge(DxfHatchEdgeKind Kind, int SourceType, Point2 Start, Point2 End)
+{
+    public double Bulge { get; init; }
+    public Point2 Center { get; init; }
+    public Point2 AxisU { get; init; }
+    public Point2 AxisV { get; init; }
+    public double StartParameter { get; init; }
+    public double EndParameter { get; init; }
+
+    public Point2 PointAt(double parameter) => Center + AxisU * Math.Cos(parameter) + AxisV * Math.Sin(parameter);
 }
 
 // LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
@@ -291,7 +357,8 @@ public sealed record DxfDrawing(
 
 // MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
 // every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count. An ELLIPSE (P6-97) counts one,
-// like a LINE; a SPLINE (P6-98) placed by an INSERT counts one plus its control and fit points.
+// like a LINE; a SPLINE (P6-98) placed by an INSERT counts one plus its control and fit points; a HATCH (P6-114) placed
+// by an INSERT counts one plus its edges.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.

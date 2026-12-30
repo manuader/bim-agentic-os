@@ -20,7 +20,9 @@ namespace Bim.Cad;
 // ellipse-non-finite. P6-98: a SPLINE is placed by its control and fit points (an affine map of the control points
 // maps a B-spline, rational or not, so non-uniform and mirrored transforms stay exact; knots, weights and flags are
 // kept, the curve is never re-fitted); a placed copy counts one unit plus its control and fit points, and one that is
-// not finite is dropped with the warning spline-non-finite.
+// not finite is dropped with the warning spline-non-finite. P6-114: a HATCH is placed edge by edge (points and arc axes
+// through the affine map, exact under non-uniform and mirrored transforms; a bulge becomes an arc edge under a non-uniform
+// one); a placed copy counts one unit plus its edges, and one that is not finite is dropped with hatch-non-finite.
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -85,6 +87,7 @@ public static class DxfExploder
             Spend(source.Line);
             if (depth > 0 && entity is DxfPolyline { Provenance.EntityType: "POLYLINE" } classic) Spend(source.Line, classic.Vertices.Count);
             if (depth > 0 && entity is DxfSpline placedSpline) Spend(source.Line, placedSpline.ControlPoints.Count + placedSpline.FitPoints.Count);
+            if (depth > 0 && entity is DxfHatch placedHatch) Spend(source.Line, placedHatch.Loops.Sum(l => l.Edges.Count));
             var layer = inheritedLayer is not null && source.Layer == "0" ? inheritedLayer : source.Layer;
             var paper = source.PaperSpace || inheritedPaper;
             var invisible = source.Invisible || inheritedInvisible;
@@ -158,6 +161,7 @@ public static class DxfExploder
             DxfArc arc => arc.Elevation,
             DxfEllipse ellipse => ellipse.Elevation,
             DxfSpline spline => spline.Elevation,
+            DxfHatch hatch => hatch.Elevation,
             DxfText text => text.Elevation,
             DxfAttribute attribute => attribute.Elevation,
             _ => 0,
@@ -223,6 +227,7 @@ public static class DxfExploder
             DxfArc arc => arc with { Provenance = provenance, Elevation = 0 },
             DxfEllipse ellipse => ellipse with { Provenance = provenance, Elevation = 0 },
             DxfSpline spline => spline with { Provenance = provenance, Elevation = 0 },
+            DxfHatch hatch => hatch with { Provenance = provenance, Elevation = 0 },
             DxfPolyline polyline => polyline with { Provenance = provenance, Elevation = 0 },
             DxfText text => text with { Provenance = provenance, Elevation = 0 },
             DxfAttribute attribute => attribute with { Provenance = provenance, Elevation = 0 },
@@ -266,6 +271,29 @@ public static class DxfExploder
                         };
                         if (DxfGeometry.SplineFinite(placed)) return placed;
                         Warn("spline-non-finite", p.Line, "SPLINE placed by an insert has control or fit points that are not finite numbers; entity skipped");
+                        return null;
+                    }
+                case DxfHatch hatch:
+                    {
+                        // P6-114: every edge through the map, exactly (DxfHatchReader.MapEdge); a bulge without a finite
+                        // centre under a non-uniform scale is drawn straight and reported, like a polyline's.
+                        var loops = new DxfHatchLoop[hatch.Loops.Count];
+                        for (var i = 0; i < loops.Length; i++)
+                        {
+                            var source = hatch.Loops[i].Edges;
+                            var edges = new DxfHatchEdge[source.Count];
+                            for (var k = 0; k < edges.Length; k++)
+                            {
+                                edges[k] = DxfHatchReader.MapEdge(source[k], m, out var straight);
+                                if (straight)
+                                    Warn("arc-drawn-straight", p.Line, "HATCH loop " + i.ToString(CultureInfo.InvariantCulture) + " bulged edge " + k.ToString(CultureInfo.InvariantCulture)
+                                        + " has no arc: its chord, centre or radius is not finite, so it is drawn straight under a non-uniform insert scale");
+                            }
+                            loops[i] = hatch.Loops[i] with { Edges = edges };
+                        }
+                        var placed = hatch with { Provenance = p, Loops = loops, Elevation = 0 };
+                        if (DxfHatchGeometry.Finite(placed)) return placed;
+                        Warn("hatch-non-finite", p.Line, "HATCH placed by an insert has boundary points that are not finite numbers; entity skipped");
                         return null;
                     }
                 case DxfPolyline polyline:

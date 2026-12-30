@@ -49,6 +49,9 @@ public static class WallPairDetector
                         if (!segment.IsArc) AddSegment(segments, new WallSide(polyline.Provenance, segment.Index, segment.Start, segment.End), order, segment.Index, options);
                     }
                     break;
+                case DxfHatch:
+                    // P6-114: a hatch is a fill, never a wall side, even when its boundary has parallel straight edges.
+                    break;
                 default:
                     break;
             }

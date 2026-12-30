@@ -20,7 +20,8 @@ namespace Bim.Cad;
 //    a label (the rest, minus an area prefix Sup., Superficie, Surface, Área/Area or S:, that has a letter other than
 //    units, at most MaxLabelLength characters and MaxLabelWords words). Areas outside (0, MaxAreaSquareMetres] are
 //    area-invalid.
-// 2. Regions. Closed LWPOLYLINEs and POLYLINEs and full ELLIPSEs (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
+// 2. Regions. Closed LWPOLYLINEs and POLYLINEs, full ELLIPSEs and (P6-114) HATCHes (their outer loop, the area of the
+//    filled part; see HatchRegion; a hatch without loops is reported hatch-no-loop) (DXF) or closed subpaths (PDF), filtered by RegionLayers, paper space and visibility,
 //    and, unless IncludeBlockRegions, not drawn through a block insert or Form XObject; bulges tessellated for
 //    containment and integrated exactly for area (gross: holes are not subtracted); an ellipse is tessellated into 64
 //    points for containment and has the area pi a b (P6-97); an open elliptical arc that would otherwise be read is
@@ -376,6 +377,7 @@ public static class BriefExtract
             if (entity is DxfPolyline { Closed: true } closedPolyline) (provenance, count) = (closedPolyline.Provenance, closedPolyline.Vertices.Count);
             else if (entity is DxfEllipse ellipseEntity) (provenance, count) = (ellipseEntity.Provenance, EllipseSteps);
             else if (entity is DxfSpline splineEntity) (provenance, count) = (splineEntity.Provenance, 0);
+            else if (entity is DxfHatch hatchEntity) (provenance, count) = (hatchEntity.Provenance, 0);
             else continue;
             if (!Visible(provenance) || (regionLayers is not null && !regionLayers.Contains(provenance.Layer))) continue;
             if (provenance.InsertPath.Count > 0 && !options.IncludeBlockRegions) continue;
@@ -415,6 +417,21 @@ public static class BriefExtract
                 if (!budget.Spend(flattened.Count)) break;
                 count = flattened.Count;
             }
+            // P6-114: a hatch's outline is its outer loop and its area that of the filled part (see HatchRegion).
+            (List<Point2> Points, double AreaUnits)? hatchOutline = null;
+            if (entity is DxfHatch hatch)
+            {
+                if (!budget.Spend()) break;
+                if (hatch.Loops.Count == 0)
+                {
+                    report.Add("hatch-no-loop", "a hatch has no closed boundary loop (its open, degenerate, truncated or spline-edged loops were skipped by the reader), so it is not a region", null, null, Source(provenance, default, null));
+                    continue;
+                }
+                hatchOutline = HatchRegion(hatch, budget);
+                if (budget.Exhausted) break;
+                if (hatchOutline is not { } outlined) continue;
+                count = outlined.Points.Count;
+            }
             if (count < 2) continue;
             var outlineFailure = OutlineFailure.None;
             (List<Point2> Points, double AreaUnits)? Outline(Budget work)
@@ -424,6 +441,7 @@ public static class BriefExtract
                 {
                     DxfEllipse whole => EllipseRegion(whole, work),
                     DxfSpline => SplineRegion(flattened!),
+                    DxfHatch => hatchOutline,
                     _ => BuildRegion((DxfPolyline)entity, regions.Count, work, out outlineFailure),
                 };
             }
@@ -687,6 +705,72 @@ public static class BriefExtract
         if (!double.IsFinite(area)) return (points, area);
         if (!(area > 0)) return null;
         return (points, area);
+    }
+
+    // P6-114: a hatch as a region. The outer loop is the largest by area of the loops flagged outermost (92 bit 16), else
+    // of those flagged external (bit 1), else of all; its flattening (DxfHatchLoop.Flatten) is the polygon for containment.
+    // The area is the filled part: the outer loop's exact area minus or plus every other loop whose first point lies
+    // inside the outer polygon, by its depth (1 + the other such loops holding that point): style 0 (normal, odd parity)
+    // subtracts odd depths and adds even ones, style 1 (outer) subtracts depth 1 only, style 2 (ignore) none. Null when
+    // the polygon is not usable or the area is not positive; an area that is not finite is returned for the caller to
+    // report (region-area-non-finite). Every loop's edges and every containment test's polygon points count as work.
+    private static (List<Point2> Points, double AreaUnits)? HatchRegion(DxfHatch hatch, Budget budget)
+    {
+        var loops = hatch.Loops;
+        var polygons = new List<List<Point2>>(loops.Count);
+        var areas = new double[loops.Count];
+        for (var i = 0; i < loops.Count; i++)
+        {
+            if (!budget.Spend(loops[i].Edges.Count + 1)) return null;
+            polygons.Add(loops[i].Flatten().ToList());
+            areas[i] = Math.Abs(loops[i].SignedArea);
+        }
+        var outer = -1;
+        foreach (var pick in new Func<DxfHatchLoop, bool>[] { l => l.IsOutermost, l => l.IsExternal, _ => true })
+        {
+            for (var i = 0; i < loops.Count; i++)
+                if (pick(loops[i]) && (outer < 0 || areas[i] > areas[outer])) outer = i;
+            if (outer >= 0) break;
+        }
+        if (outer < 0) return null;
+        var points = polygons[outer];
+        if (points.Count < 3 || points.Any(p => !Finite(p))) return null;
+        var area = areas[outer];
+        if (hatch.Style != 2)
+        {
+            var inside = new List<int>();
+            for (var i = 0; i < loops.Count; i++)
+            {
+                if (i == outer || polygons[i].Count == 0) continue;
+                if (InPolygon(points, polygons[i][0], budget)) inside.Add(i);
+                if (budget.Exhausted) return null;
+            }
+            foreach (var i in inside)
+            {
+                var depth = 1;
+                foreach (var j in inside)
+                    if (j != i && InPolygon(polygons[j], polygons[i][0], budget)) depth++;
+                if (budget.Exhausted) return null;
+                if (hatch.Style == 1 && depth > 1) continue;
+                area += depth % 2 == 1 ? -areas[i] : areas[i];
+            }
+        }
+        if (!double.IsFinite(area)) return (points, area);
+        if (!(area > 0)) return null;
+        return (points, area);
+    }
+
+    // P6-114: even-odd test of a point against a polygon (its vertices count as work).
+    private static bool InPolygon(List<Point2> polygon, Point2 point, Budget budget)
+    {
+        if (!budget.Spend(polygon.Count)) return false;
+        var inside = false;
+        for (int i = 0, j = polygon.Count - 1; i < polygon.Count; j = i++)
+        {
+            Point2 a = polygon[i], b = polygon[j];
+            if ((a.Y > point.Y) != (b.Y > point.Y) && point.X < (b.X - a.X) * (point.Y - a.Y) / (b.Y - a.Y) + a.X) inside = !inside;
+        }
+        return inside;
     }
 
     // P6-98: a closed spline as a region: its flattening (the last point dropped when it repeats the first; otherwise the

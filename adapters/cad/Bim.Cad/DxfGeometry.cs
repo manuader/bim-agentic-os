@@ -187,6 +187,10 @@ public static class DxfGeometry
     internal static DxfEllipse Normalised(DxfProvenance provenance, Point2 center, Point2 major, double ratio, double start, double end, bool full) =>
         full ? new DxfEllipse(provenance, center, major, ratio, 0, 0) : new DxfEllipse(provenance, center, major, ratio, NormaliseRadians(start), NormaliseRadians(end));
 
+    // P6-114: relative distance (of a hatch loop's extent) within which an edge's end meets the next edge's start (and the
+    // last edge's end the first one's start), so that the loop is closed.
+    public const double HatchClosure = 1e-6;
+
     // P6-98: relative distance (of the control points' extent) within which a spline's ends meet, so that it bounds a region.
     public const double SplineClosure = 1e-9;
 
