@@ -118,8 +118,9 @@ internal static class ObjExportTests
         return "";
     }
 
-    static void Checks(string root, string scratch, string dotnet, string cliDll, byte[] overCap, Action<bool, string, string> Check)
+    static void Checks(string root, string scratch, string dotnet, string cliDll, byte[] overCap, Action<bool, string, string> report)
     {
+        void Check(bool condition, string name, string detail = "") => report(condition, name, detail);
         (int Exit, string Out, string Err) Cli(params string[] arguments)
         {
             var start = new ProcessStartInfo(dotnet) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = new UTF8Encoding(false) };
