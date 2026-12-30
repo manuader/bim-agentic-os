@@ -6,7 +6,8 @@ namespace Bim.Core;
 // BIM-IR before and after, the realized map (source -> Revit UniqueId, as DocReplace: "doc:<key>" for a realized
 // documentation item, "element:<BIM-IR id D>" for a realized model element) and the dry-run dependents (per regenerated
 // key, as DocReplace.Plan), and:
-//   1. derives the default documentation of both states (DocDefaults.From before and after);
+//   1. derives the default documentation of both states (DocDefaults.From before and after, under the options of the
+//      P4-80 overload when given);
 //   2. regenerates the affected items of the after set (DocRegeneration.Affected on Compiler.Diff(before, after));
 //   3. forces the items whose default definition changed or appeared (a level inserted or raised renumbers plan names
 //      and sheet numbers without changing any BIM-IR element those items read, so Affected cannot see it) together with
@@ -43,14 +44,24 @@ public static class DocUpdateCodes
 
 public static class DocUpdate
 {
-    public static DocUpdatePlan Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized, IReadOnlyDictionary<string, IReadOnlyList<string>>? dependents = null)
+    public static DocUpdatePlan Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized, IReadOnlyDictionary<string, IReadOnlyList<string>>? dependents = null) =>
+        Plan(before, after, bindings, realized, dependents, new DocDefaultsOptions());
+
+    // P4-80: the same pipeline with both default sets derived under options (DocDefaults.From(before, options) and
+    // DocDefaults.From(after, options)), e.g. Sections = true adds the P4-79 building sections to both states, so a wall
+    // edit that changes a building's box regenerates its section-<id> view (DocRegeneration.Affected compares the cut)
+    // and an edit outside every building regenerates none. The default options give exactly the overload above. Null
+    // options are refused with ArgumentNullException; every other refusal is unchanged.
+    public static DocUpdatePlan Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? dependents, DocDefaultsOptions options)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(realized);
-        var setBefore = DocDefaults.From(before);
-        var setAfter = DocDefaults.From(after);
+        ArgumentNullException.ThrowIfNull(options);
+        var setBefore = DocDefaults.From(before, options);
+        var setAfter = DocDefaults.From(after, options);
 
         // A model element that is not in after is gone from the model: its realization is not kept.
         var live = after.Elements.Select(element => DocRegeneration.ElementSource(element.Id)).ToHashSet(StringComparer.Ordinal);
