@@ -1,6 +1,6 @@
-# Status (2026-12-29T23:40:03Z, relay490)
-- LOCK FREE (relay490 released). main = 4fd8342a (CI 52632636552 10/10 green on relay490-integration, first try).
-- Relay490 loaded two real capability rows for the oldest-touched phases (rule 3, relay412) and merged them: P2-85 graph-query (read-only CLI verb over the semantic graph; unit-tested) and P5-81 skill-qa (read-only CLI verb running the QA skill packs over a BIM-IR project; unit-tested, one review fix round); plus P10-125 placeholder refusal follow-ups 2 (test-only).
-- Phases (board rows): P1 100 % (87/87) · P2 ~99 % (84/85, P2-11 ⛔ ADR0010) · P3 100 % (93/93) · P4 100 % (79/79) · P5 100 % (81/81) · P6 100 % (113/113) · P7 100 % (95/95) · P8 ~99 % (70/71, 🔒 Blender) · P9 ~99 % (79/80) · P10 100 % (182/182). Total 985/990 (99.5 %). Rows are not coverage: the parity census still has 42 unsupported Revit functions.
-- Owner: one -Catalogue run (231 steps, group aberturas); delete probe branches; relay412 and relay478 questions; ADR0010/ADR0011; N21 run 3.
-- Next: board is dry (no ⏳). Load real rows: MCP graph_query and skill_qa tools, CLI usage text for both verbs, a real phase 8 row, one catalogue command (phase 9), P4-79 sections wired into DocUpdate/CLI.
+# Status (2026-12-30T02:49:59Z, relay491)
+- LOCK FREE (relay491 released). main = d8b18680 (CI 52660605789 10/10 green on relay491-integration, first try).
+- Relay491 loaded three real capability rows for the oldest-touched phases 8, 3 and 7 (rule 3, relay412) and merged them: P8-72 export-obj (Wavefront OBJ from the glTF triangles), P3-94 plan-commands (compiler→command plan as a read-only CLI verb), P7-96 analyze-circulation (circulation analysis CLI verb); CLI usage text now lists them plus graph-query and skill-qa. All unit-tested.
+- Phases (board rows): P1 100 % (87/87) · P2 ~99 % (84/85, P2-11 ⛔ ADR0010) · P3 100 % (94/94) · P4 100 % (79/79) · P5 100 % (81/81) · P6 100 % (113/113) · P7 100 % (96/96) · P8 ~99 % (71/72, 🔒 Blender) · P9 ~99 % (79/80) · P10 100 % (182/182). Total 988/993 (99.5 %). Rows are not coverage: the parity census still has 42 unsupported Revit functions.
+- Owner: one -Catalogue run (231 steps, group aberturas); delete probe branches; relay412 and relay478 questions; ADR0010/ADR0011; N21 run 3; optional Blender look at an export-obj file.
+- Next: board is dry (no ⏳). Load real rows for phases 1 and 6 (relay488), then 4 and 9 (relay489): MCP tools for the new verbs, P4-80 sections in DocUpdate, one census catalogue command, a typed lone-surrogate refusal.

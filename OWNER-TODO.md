@@ -1199,3 +1199,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay490 (2026-12-29, cloud)
 - Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos, pendiente de relay489).
 - Hecho en la nube: dos comandos nuevos de solo lectura en la línea de comandos. `graph-query` responde qué depende de qué en el modelo (por ejemplo, qué puertas están en un muro o qué muros cierran un local). `skill-qa` revisa un proyecto con los paquetes de control de calidad (espesores de muro, anchos de puertas y ventanas, locales) y dice si pasa; si una regla importante no se pudo revisar, no lo da por aprobado. Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
+
+## Relay491 (2026-12-30, cloud)
+- Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
+- Hecho en la nube: tres comandos nuevos en la línea de comandos. `export-obj` guarda el modelo como archivo OBJ, que Blender y Rhino abren sin instalar nada nuestro (en Rhino conviene marcar "Y hacia arriba" al importar). `plan-commands` muestra, sin tocar Revit, la lista exacta de comandos que se mandarían a Revit para construir un proyecto compilado. `analyze-circulation` revisa la circulación (puertas, recorridos, locales alcanzables) de una distribución generada. La ayuda de la línea de comandos ahora lista también `graph-query` y `skill-qa`.
+- Opcional, cuando quieras: abrir en Blender un .obj generado con `export-obj` y decir si se ve bien (no bloquea nada).
+- Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
