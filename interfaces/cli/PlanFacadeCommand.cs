@@ -22,8 +22,9 @@ namespace Bim.Cli;
 //                refused):
 //                - an alternatives set (AlternativeSetSerializer, alternatives_version 1, as plan-layouts writes): without
 //                  --plan-index the plan of its rank-1 alternative (status "ranked", rank 1; none is plan_facade_plan_none),
-//                  with --plan-index i the plan of alternatives[i] (0-based array position, any status; i >= the count is
-//                  plan_facade_plan_index_out_of_range);
+//                  with --plan-index i the plan of alternatives[i] (0-based array position; i >= the count is
+//                  plan_facade_plan_index_out_of_range; a duplicate or infeasible alternative is written with a null plan,
+//                  so selecting one is plan_facade_plan_none, detail "alternatives[i] is <status> and carries no plan");
 //                - a bare space plan (SpacePlanSerializer, plan_version 1), a set of one: --plan-index may only be 0.
 //                Numbers are read back bit for bit; a null number (the serializer's non-finite) is NaN. area_m2 is derived
 //                and only type-checked.
@@ -234,6 +235,7 @@ internal static class PlanFacadeCommand
             var count = 0;
             int? chosen = null;
             JsonElement chosenPlan = default;
+            var chosenStatus = "";
             foreach (var alternative in alternatives.EnumerateArray())
             {
                 var position = count++;
@@ -242,13 +244,15 @@ internal static class PlanFacadeCommand
                 var status = Str(alternative.GetProperty("status"), path + ".status");
                 var rank = Int(alternative.GetProperty("rank"), path + ".rank");
                 var wanted = planIndex is { } asked ? asked == position : status == "ranked" && rank == 1;
-                if (chosen is null && wanted) (chosen, chosenPlan) = (position, alternative.GetProperty("plan"));
+                if (chosen is null && wanted) (chosen, chosenPlan, chosenStatus) = (position, alternative.GetProperty("plan"), status);
             }
             if (chosen is not { } index)
             {
                 if (planIndex is { } asked) throw new Refusal(PlanIndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of " + count.ToString(CultureInfo.InvariantCulture));
                 throw new Refusal(PlanNone, "no rank-1 ranked alternative");
             }
+            if (chosenPlan.ValueKind == JsonValueKind.Null)
+                throw new Refusal(PlanNone, "alternatives[" + index.ToString(CultureInfo.InvariantCulture) + "] is " + chosenStatus + " and carries no plan");
             return (Plan(chosenPlan, "$.alternatives[" + index.ToString(CultureInfo.InvariantCulture) + "].plan"), "alternatives", index);
         }
         catch (Malformed error) { throw new Refusal(PlanInvalid, error.Path); }

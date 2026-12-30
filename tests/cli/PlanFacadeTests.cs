@@ -11,13 +11,13 @@ using Bim.Generative;
 //   1. The example brief (examples/brief/apartment-2br.json) is planned by the real plan-layouts verb; plan-facade on that
 //      alternatives file with --pack ar.caba.codigo-edificacion (the generate-prototypes default pack) writes exactly
 //      FacadeSerializer.Serialize(FacadePlanner.Place(plan, pack)) of the rank-1 plan computed in process (UTF-8, no BOM),
-//      with at least one window, byte-identical over two runs; --plan-index 0 and a bare canonical space plan
+//      with at least one window, byte-identical over two runs; --plan-index of a ranked alternative and a bare canonical space plan
 //      (SpacePlanSerializer) give the in-process bytes of their plans. stdout is one succeeded line with the output path,
 //      the layout's status and counts, the byte count and the SHA-256 of the written bytes.
 //   2. Refusals, exit 1, one {"status":"failed","code":...} line, no output file: usage, unknown / duplicate / value-less
 //      options, an invalid pack id or plan index, no --pack, output path problems (existing output left byte-identical,
 //      unsupported extension, missing directory), missing inputs, a malformed brief or plan, an alternatives set without a
-//      ranked plan, an index out of range, a plan of another brief, an unknown pack, and the planner's own refusal (an
+//      ranked plan or an indexed alternative without a plan, an index out of range, a plan of another brief, an unknown pack, and the planner's own refusal (an
 //      infeasible plan: plan_facade_refused with facade_plan_invalid, in layout order).
 //   3. Static: Program.cs dispatches the verb directly after analyze-circulation; the command reads through BoundedInput,
 //      loads the pack through SkillPackLookup and writes with GltfExporter.WriteNew after GltfExportCommand.OutputProblem.
@@ -124,13 +124,22 @@ internal static class PlanFacadeTests
             "a second run writes byte-identical output and the same stdout (but the JSON-escaped path)", D(run2));
 
         var last = set.Alternatives.Count - 1;
-        var lastLayout = FacadePlanner.Place(set.Alternatives[last].Plan, pack);
         var out3 = Output();
         var run3 = Cli("plan-facade", briefPath, setPath, out3, "--plan-index", last.ToString(CultureInfo.InvariantCulture), "--pack", Pack);
-        Check(lastLayout.Status == FacadeStatus.Refused
-                ? run3.Exit == 1 && Str(Parse(run3.Out), "code") == "plan_facade_refused" && !File.Exists(out3)
-                : run3.Exit == 0 && Written(out3).SequenceEqual(Utf8(FacadeSerializer.Serialize(lastLayout))) && Int(Parse(run3.Out), "plan_index") == last,
-            "--plan-index (options in any order) selects alternatives[i] by array position, equal to the in-process layout of that plan", D(run3));
+        var lastRanked = set.Alternatives[last].Status == AlternativeStatus.Ranked;
+        Check(lastRanked
+                ? run3.Exit == 0 && Written(out3).SequenceEqual(Utf8(FacadeSerializer.Serialize(FacadePlanner.Place(set.Alternatives[last].Plan, pack)))) && Int(Parse(run3.Out), "plan_index") == last
+                : run3.Exit == 1 && Str(Parse(run3.Out), "code") == "plan_facade_plan_none" && !File.Exists(out3),
+            "--plan-index (options in any order) of the last alternative: its in-process layout when ranked, else plan_facade_plan_none (no plan is written for it)", D(run3));
+        var otherRanked = Enumerable.Range(1, last).LastOrDefault(i => set.Alternatives[i].Status == AlternativeStatus.Ranked);
+        if (otherRanked > 0)
+        {
+            var out5 = Output();
+            var run5 = Cli("plan-facade", briefPath, setPath, out5, "--pack", Pack, "--plan-index", otherRanked.ToString(CultureInfo.InvariantCulture));
+            Check(run5.Exit == 0 && Written(out5).SequenceEqual(Utf8(FacadeSerializer.Serialize(FacadePlanner.Place(set.Alternatives[otherRanked].Plan, pack))))
+                && Int(Parse(run5.Out), "plan_index") == otherRanked,
+                "--plan-index of a ranked alternative other than rank 1 writes the in-process layout of that plan", D(run5));
+        }
 
         var barePath = Input("plan.json", SpacePlanSerializer.Serialize(plan));
         var out4 = Output();
@@ -207,8 +216,8 @@ internal static class PlanFacadeTests
             ? list.EnumerateArray().Select(item => item.TryGetProperty("code", out var code) ? code.GetString() ?? "" : "").ToArray() : [];
         Check(refusedLayout.Status == FacadeStatus.Refused && Codes(refused).SequenceEqual(refusedLayout.Checks.Select(c => c.Code)) && Codes(refused).Contains(FacadeCodes.PlanInvalid),
             "the planner's refusal is surfaced with its codes in layout order (facade_plan_invalid)", refused?.ToString() ?? "");
-        var crampedIndexed = Fail("the infeasible alternative of a cramped set by --plan-index", "plan_facade_refused", "plan-facade", crampedBrief, crampedSet, Output(), "--pack", Pack, "--plan-index", "0");
-        Check(Codes(crampedIndexed).Contains(FacadeCodes.PlanInvalid), "an infeasible plan-layouts alternative is refused with facade_plan_invalid", crampedIndexed?.ToString() ?? "");
+        var crampedIndexed = Fail("the infeasible alternative of a cramped set by --plan-index", "plan_facade_plan_none", "plan-facade", crampedBrief, crampedSet, Output(), "--pack", Pack, "--plan-index", "0");
+        Check(Str(crampedIndexed, "detail") == "alternatives[0] is infeasible and carries no plan", "an infeasible alternative selected by index says it carries no plan", crampedIndexed?.ToString() ?? "");
 
         // ---- 3. static ----
         var program = File.ReadAllText(Path.Combine(root, "interfaces", "cli", "Program.cs"));
