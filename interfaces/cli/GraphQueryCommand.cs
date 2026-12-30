@@ -184,7 +184,8 @@ internal static class GraphQueryCommand
         return project;
     }
 
+    // P2-86: the detail-less refusal is IntentPlan.Failed's line (the one copy of that envelope, same bytes).
     static string Refusal(string code, string? detail) => detail is null
-        ? JsonSerializer.Serialize(new { status = "failed", code })
+        ? IntentPlan.Failed(code).Line
         : JsonSerializer.Serialize(new { status = "failed", code, detail });
 }
