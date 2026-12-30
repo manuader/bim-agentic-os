@@ -1558,6 +1558,7 @@ try {
     // ---- P5-21 skill-list [--skills dir] (tests/cli/SkillListTests.cs) ----
     SkillListTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail));
     AnalyzeCirculationTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P7-96 analyze-circulation brief.json plan.json output.json (tests/cli/AnalyzeCirculationTests.cs)
+    PlanFacadeTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P7-97 plan-facade brief.json plan.json output.json --pack id [--plan-index i] (tests/cli/PlanFacadeTests.cs)
     SkillQaTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P5-81 skill-qa project.json [--skills dir] [--pack id]... (tests/cli/SkillQaTests.cs)
     SkillQaBcfTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P5-82 skill-qa --bcf out.bcfzip|out.bcf --bcf-timestamp (tests/cli/SkillQaBcfTests.cs)
     DeletedCwdPathTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail),(name,why)=>Skip(name,why)); // P10-30 CLI path checks under a deleted cwd (tests/cli/DeletedCwdPathTests.cs)
