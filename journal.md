@@ -4130,3 +4130,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay495
 - 2026-12-30T13:52:59Z lock taken (session_014pxpsVNe5XEc9xh9VWVtCA relay495; was FREE, relay494 released 2026-12-30T13:11:44Z).
+- 2026-12-30T13:54:37Z board dry (no ⏳); per rule 3 loaded three real rows for the oldest-touched phases (3 and 7 relay491, 8 relay493): P3-95 validate-change CLI verb (P3-04 LocalValidation over a before/after pair), P7-97 plan-facade CLI verb (FacadePlanner.Place on a plan with a skill pack), P8-74 export-stl/export-obj --z-up. OWNER.md: no answer to P1-89/relay412/relay478. main 7804dc20. Heartbeat loop pid 10082 started right after the lock.
