@@ -2556,6 +2556,29 @@
       "scope": "P8-73: export-stl project.json output.stl writes binary STL (80-byte header, unit normals, float32 metres) from the glTF triangles, bit-equal to glTF positions and matching export-obj faces on examples/after.json and the walls/openings fixtures; deterministic bytes; typed refusals as export-obj write nothing. relay493, CI red 52698917063, green 52702344452."
     },
     {
+      "id": "doc-update-sections-probe",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/DocUpdateCommand.cs",
+        "interfaces/cli/DocUpdateProbe.cs",
+        "core/Bim.Core/DocUpdateDependents.cs",
+        "tests/cli/DocUpdateSectionsProbeTests.cs"
+      ],
+      "blocker": "No Revit run of the sections probe/execute path; MCP doc_update has no sections option.",
+      "scope": "P4-81: doc-update --sections now combines with --probe-dependents and --execute --expected-document: plan bytes equal DocUpdate.Plan with probed dependents and Sections = true, execute checks the sections plan sha and sends exactly DocUpdate.Run writes; without --sections bytes unchanged. relay494, CI red 52735589731, green 52738671919."
+    },
+    {
+      "id": "dxf-point-solid-trace",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/cad/Bim.Cad/DxfReader.cs",
+        "adapters/cad/Bim.Cad/DxfExploder.cs",
+        "tests/cad/PointSolidTests.cs"
+      ],
+      "blocker": "POINT group 50 not read; no ezdxf cross-check; no real CAD office drawing run.",
+      "scope": "P6-115: DXF POINT, SOLID and TRACE read with provenance in ENTITIES and BLOCKS, SOLID/TRACE corners OCS-transformed into closed 1-2-4-3 loops (triangle when 3 = 4), placed through INSERT/MINSERT; malformed values skip the entity with a warning; cad-draft, cad-brief and wall-pair bytes unchanged on every fixture. relay494, CI red 52735911549, green 52742080895."
+    },
+    {
       "id": "plan-commands-cli",
       "status": "unit-tested",
       "evidence": [
