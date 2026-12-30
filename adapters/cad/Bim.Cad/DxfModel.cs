@@ -34,7 +34,8 @@ public sealed record DxfProvenance(string SourceFile, string? Handle, string Lay
     // an ELLIPSE (P6-97), "ellipse-tilted" (its major axis is not in the plane its extrusion direction gives), or, for a
     // SPLINE (P6-98), "spline-non-planar" (control points at different heights) or "spline-fit-only" (fit points without
     // control points, which would have to be re-fitted). A HATCH (P6-114) is typed unsupported only for its extrusion
-    // (ocs-non-planar, ocs-invalid), and so is a SOLID or TRACE (P6-115; a POINT never is: its location is WCS). Null for
+    // (ocs-non-planar, ocs-invalid), and so is a SOLID or TRACE (P6-115; a POINT never is: its location is WCS) and a
+    // DIMENSION (P6-116). Null for
     // entities of unmodelled types and for every modelled entity.
     public string? Reason { get; init; }
 }
@@ -232,6 +233,70 @@ public sealed record DxfSolid(DxfProvenance Provenance, IReadOnlyList<Point2> Co
     public IReadOnlyList<Point2> Loop => IsTriangle ? new[] { Corners[0], Corners[1], Corners[2] } : new[] { Corners[0], Corners[1], Corners[3], Corners[2] };
 }
 
+// P6-116: a DIMENSION, kept as a typed annotation (never a wall, region or label). BlockName is group 2 (the anonymous
+// *D block holding its drawn lines and text, which is never exploded into plan entities; null when absent), Style 3
+// (null when absent), DimensionType 70 as read (Kind its low three bits; flags 32 block used by this dimension only, 64
+// ordinate X type, 128 user-positioned text). DefinitionPoint 10/20 (required), DefinitionPoint2..4 13/23, 14/24 and
+// 15/25 are WCS points, so no extrusion moves them; TextMidpoint 11/21 and ArcPoint 16/26 are OCS points (x mirrored
+// under an exact -Z extrusion, through the arbitrary axes with their own z 31/36 under a near +-Z one); each optional
+// point is null when absent. Measurement 42 and TextOverride 1 are as read (null when absent; a placed copy keeps the
+// measurement as read, it is not rescaled). RotationDegrees 50 is the direction of a linear dimension's line (180 - r
+// under an exact -Z extrusion; through the insert map on placed copies). Elevation is the z of the definition point
+// (30), used for every point only under an enclosing near +-Z insert (like DxfSolid.Elevation) and 0 on placed copies;
+// ExtrusionX/Y/Z are the groups 210/220/230 as read (default (0, 0, 1)), kept as the source's on placed copies.
+public enum DxfDimensionKind
+{
+    Linear = 0,
+    Aligned = 1,
+    Angular = 2,
+    Diameter = 3,
+    Radius = 4,
+    Angular3Point = 5,
+    Ordinate = 6,
+    Unknown = 7,
+}
+
+public sealed record DxfDimension(DxfProvenance Provenance, string? BlockName, int DimensionType, Point2 DefinitionPoint) : DxfEntity(Provenance)
+{
+    public string? Style { get; init; }
+    public Point2? TextMidpoint { get; init; }
+    public Point2? DefinitionPoint2 { get; init; }
+    public Point2? DefinitionPoint3 { get; init; }
+    public Point2? DefinitionPoint4 { get; init; }
+    public Point2? ArcPoint { get; init; }
+    public double? Measurement { get; init; }
+    public string? TextOverride { get; init; }
+    public double RotationDegrees { get; init; }
+    public double Elevation { get; init; }
+    public double ExtrusionX { get; init; }
+    public double ExtrusionY { get; init; }
+    public double ExtrusionZ { get; init; } = 1;
+
+    public DxfDimensionKind Kind => (DxfDimensionKind)(DimensionType & 7);
+    public bool IsBlockExclusive => (DimensionType & 32) != 0;
+    public bool IsOrdinateX => (DimensionType & 64) != 0;
+    public bool HasUserTextPosition => (DimensionType & 128) != 0;
+
+    // Every point that is set, in the order 10, 11, 13, 14, 15, 16.
+    public IEnumerable<Point2> Points()
+    {
+        yield return DefinitionPoint;
+        foreach (var point in new[] { TextMidpoint, DefinitionPoint2, DefinitionPoint3, DefinitionPoint4, ArcPoint })
+            if (point is { } p) yield return p;
+    }
+
+    // A copy with every point mapped (absent ones stay absent).
+    public DxfDimension Map(Func<Point2, Point2> map) => this with
+    {
+        DefinitionPoint = map(DefinitionPoint),
+        TextMidpoint = TextMidpoint is { } t ? (Point2?)map(t) : null,
+        DefinitionPoint2 = DefinitionPoint2 is { } a ? (Point2?)map(a) : null,
+        DefinitionPoint3 = DefinitionPoint3 is { } b ? (Point2?)map(b) : null,
+        DefinitionPoint4 = DefinitionPoint4 is { } c ? (Point2?)map(c) : null,
+        ArcPoint = ArcPoint is { } d ? (Point2?)map(d) : null,
+    };
+}
+
 // LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
 // this vertex (0 straight, positive counter-clockwise, 1 a semicircle).
 public readonly record struct DxfVertex(Point2 Point, double Bulge);
@@ -390,7 +455,8 @@ public sealed record DxfDrawing(
 // MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
 // every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count. An ELLIPSE (P6-97) counts one,
 // like a LINE; a SPLINE (P6-98) placed by an INSERT counts one plus its control and fit points; a HATCH (P6-114) placed
-// by an INSERT counts one plus its edges; a POINT, SOLID or TRACE (P6-115) counts one, like a LINE.
+// by an INSERT counts one plus its edges; a POINT, SOLID or TRACE (P6-115) and a DIMENSION (P6-116) count one, like a
+// LINE.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.

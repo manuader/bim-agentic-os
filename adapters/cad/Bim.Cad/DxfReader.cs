@@ -9,7 +9,8 @@ namespace Bim.Cad;
 // plan by it are listed in Unsupported with a reason. A classic POLYLINE (P6-96, the only polyline of R12) is read with
 // its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. An ELLIPSE (P6-97) is read as a
 // DxfEllipse, a SPLINE (P6-98) as a DxfSpline and a HATCH (P6-114) as a DxfHatch with its closed boundary loops. A POINT
-// (P6-115) is read as a DxfPoint and a SOLID or TRACE as a DxfSolid. MINSERT counts and spacings are kept on the DxfInsert.
+// (P6-115) is read as a DxfPoint and a SOLID or TRACE as a DxfSolid. A DIMENSION (P6-116) is read as a DxfDimension (its
+// *D block is read as any block, but nothing places it). MINSERT counts and spacings are kept on the DxfInsert.
 // Every refusal is a DxfFormatException with a stable code; every step is linear in the input, so it never hangs.
 // Text is decoded as UTF-8 (AutoCAD 2007+), falling back to Latin-1 when the bytes are not valid UTF-8.
 public static class DxfReader
@@ -271,12 +272,13 @@ public static class DxfReader
                 return null;
             }
             if (record.Type == "POLYLINE") return NextPolyline(records, ref i);
-            if (record.Type is "ELLIPSE" or "SPLINE" or "HATCH" or "POINT" or "SOLID" or "TRACE")
+            if (record.Type is "ELLIPSE" or "SPLINE" or "HATCH" or "POINT" or "SOLID" or "TRACE" or "DIMENSION")
             {
                 // P6-97: an ELLIPSE was skipped as unsupported before, so a group of it that is not a finite number does
                 // not refuse the file: the ellipse alone is skipped with ellipse-non-finite. P6-98: so is a SPLINE, with
                 // spline-non-finite. P6-114: so is a HATCH, with hatch-non-finite. P6-115: so are a POINT, a SOLID and a
-                // TRACE, with point-non-finite, solid-non-finite and trace-non-finite.
+                // TRACE, with point-non-finite, solid-non-finite and trace-non-finite. P6-116: so is a DIMENSION, with
+                // dimension-non-finite.
                 try { return Build(record); }
                 catch (DxfFormatException error) when (error.Code == "bad-number")
                 {
@@ -380,7 +382,7 @@ public static class DxfReader
 
     private static class DxfEntityBuilder
     {
-        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "HATCH" or "POINT" or "SOLID" or "TRACE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
+        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "HATCH" or "POINT" or "SOLID" or "TRACE" or "DIMENSION" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
 
         public static DxfEntity? Build(DxfRecord r, DxfProvenance p, ParseState state)
         {
@@ -431,6 +433,8 @@ public static class DxfReader
                 case "SOLID":
                 case "TRACE":
                     return BuildSolid(r, p, state);
+                case "DIMENSION":
+                    return BuildDimension(r, p, state);
                 case "LWPOLYLINE":
                     {
                         var vertices = new List<DxfVertex>();
@@ -771,6 +775,60 @@ public static class DxfReader
             {
                 Elevation = frame.ToWorld(raw[0].X, raw[0].Y, raw[0].Z).Z,
                 Thickness = thickness,
+                ExtrusionX = Optional(r, 210, 0),
+                ExtrusionY = Optional(r, 220, 0),
+                ExtrusionZ = Optional(r, 230, 1),
+            };
+        }
+
+        // P6-116: the numeric groups of a DIMENSION that are read; each one present must be a finite number (70 an integer).
+        private static readonly int[] DimensionNumbers = { 10, 20, 30, 11, 21, 31, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 42, 50, 210, 220, 230 };
+
+        // P6-116: a DIMENSION. 10/20 (required), 13/23, 14/24 and 15/25 are WCS points (their z 30..35 checked, 30 kept as
+        // the elevation); 11/21 (text midpoint) and 16/26 are OCS points placed through the frame with their own z 31/36;
+        // 2 block name, 3 style, 70 type, 42 measurement, 1 text override and 50 rotation are kept. Every group of
+        // DimensionNumbers and 70 that is present is checked first (dimension-non-finite otherwise, see Next), so a bad
+        // value is reported whatever the extrusion; then a tilted or zero extrusion is typed unsupported like other
+        // entities; an OCS point that is not finite in plan (overflow) skips the dimension with dimension-non-finite.
+        private static DxfEntity? BuildDimension(DxfRecord r, DxfProvenance p, ParseState state)
+        {
+            foreach (var g in r.Groups)
+            {
+                if (g.Code == 70) DxfValues.Int(g);
+                else if (Array.IndexOf(DimensionNumbers, g.Code) >= 0) DxfValues.Number(g);
+            }
+            if (r.First(10) is not { } x || r.First(20) is not { } y) return Invalid(r, state, "DIMENSION without a definition point (10/20)");
+            var frame = OcsFrame.Read(r);
+            if (!frame.IsHorizontal) return NotPlanar(p, state, frame);
+            Point2? Wcs(int code) => r.First(code) is { } gx && r.First(code + 10) is { } gy ? (Point2?)new Point2(DxfValues.Number(gx), DxfValues.Number(gy)) : null;
+            Point2? OcsPoint(int code)
+            {
+                if (r.First(code) is not { } gx || r.First(code + 10) is not { } gy) return null;
+                double ox = DxfValues.Number(gx), oy = DxfValues.Number(gy);
+                if (frame.Exact) return frame.Kind == OcsKind.Mirrored ? new Point2(-ox, oy) : new Point2(ox, oy);
+                var w = frame.ToWorld(ox, oy, Optional(r, code + 20, 0));
+                return new Point2(w.X, w.Y);
+            }
+            var text = OcsPoint(11);
+            var arc = OcsPoint(16);
+            if ((text is { } t && !(double.IsFinite(t.X) && double.IsFinite(t.Y))) || (arc is { } a && !(double.IsFinite(a.X) && double.IsFinite(a.Y))))
+                return Skip(r, state, "dimension-non-finite", "text midpoint (11/21) or arc point (16/26) is not finite in plan");
+            var rotation = Optional(r, 50, 0);
+            if (frame.Kind == OcsKind.Mirrored) rotation = 180 - rotation;
+            var name = r.First(2)?.Value.Trim();
+            var style = r.First(3)?.Value.Trim();
+            return new DxfDimension(p, string.IsNullOrEmpty(name) ? null : name, r.First(70) is { } type ? DxfValues.Int(type) : 0, new Point2(DxfValues.Number(x), DxfValues.Number(y)))
+            {
+                Style = string.IsNullOrEmpty(style) ? null : style,
+                TextMidpoint = text,
+                DefinitionPoint2 = Wcs(13),
+                DefinitionPoint3 = Wcs(14),
+                DefinitionPoint4 = Wcs(15),
+                ArcPoint = arc,
+                Measurement = r.First(42) is { } m ? (double?)DxfValues.Number(m) : null,
+                TextOverride = r.First(1)?.Value,
+                RotationDegrees = DxfValues.NormaliseDegrees(rotation),
+                Elevation = Optional(r, 30, 0),
                 ExtrusionX = Optional(r, 210, 0),
                 ExtrusionY = Optional(r, 220, 0),
                 ExtrusionZ = Optional(r, 230, 1),
