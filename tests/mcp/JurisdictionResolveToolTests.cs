@@ -34,7 +34,7 @@ using Bim.Core;
 //      interfaces/**/*.cs (comments and literals stripped) WorkProbe is only its initializer-free declaration and one
 //      WorkProbe?.Invoke(); in Execute before Parse(, never assigned; McpInvalidParamsException is constructed only in
 //      interfaces/mcp/JurisdictionResolveTool.cs (and, since P5-22, interfaces/mcp/SkillListTool.cs; since P2-86,
-//      interfaces/mcp/GraphQueryTool.cs).
+//      interfaces/mcp/GraphQueryTool.cs; since P5-83, interfaces/mcp/SkillQaTool.cs).
 //   9. P5-35 a throwing stderr: with WorkProbe throwing and a Console.Error whose every write throws (IOException,
 //      ObjectDisposedException, InvalidOperationException; the shared tests/cli/RejectingWriter.cs), tools/call and
 //      JurisdictionResolveTool.Execute give isError with exactly the typed internal-error line (never McpServer's generic
@@ -335,20 +335,23 @@ internal static class JurisdictionResolveToolTests
                 Check(SeamProblems(files).Count > 0, "self-test: the seam checker flags " + label);
 
             var raisers = ExceptionProblems(sources);
-            Check(raisers.Count == 0, "McpInvalidParamsException is constructed only in interfaces/mcp/JurisdictionResolveTool.cs, interfaces/mcp/SkillListTool.cs and (P2-86) interfaces/mcp/GraphQueryTool.cs, at least once in each [" + string.Join("; ", raisers) + "]");
+            Check(raisers.Count == 0, "McpInvalidParamsException is constructed only in interfaces/mcp/JurisdictionResolveTool.cs, interfaces/mcp/SkillListTool.cs, (P2-86) interfaces/mcp/GraphQueryTool.cs and (P5-83) interfaces/mcp/SkillQaTool.cs, at least once in each [" + string.Join("; ", raisers) + "]");
             const string ToolFile = "interfaces/mcp/JurisdictionResolveTool.cs";
             const string SkillFile = "interfaces/mcp/SkillListTool.cs";
             const string GraphFile = "interfaces/mcp/GraphQueryTool.cs";
+            const string QaFile = "interfaces/mcp/SkillQaTool.cs";
             const string Throws = "class T { void X() { throw new McpInvalidParamsException(M); } }";
-            Check(ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), ("interfaces/mcp/McpServer.cs", "class S { void X() { try { } catch (McpInvalidParamsException e) { } var s = \"new McpInvalidParamsException(x)\"; } }")]).Count == 0
-                && ExceptionProblems([(ToolFile, "class T { }"), (SkillFile, Throws), (GraphFile, Throws)]).Count > 0
-                && ExceptionProblems([(ToolFile, Throws), (SkillFile, "class S { }"), (GraphFile, Throws)]).Count > 0
-                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, "class G { }")]).Count > 0
+            Check(ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), (QaFile, Throws), ("interfaces/mcp/McpServer.cs", "class S { void X() { try { } catch (McpInvalidParamsException e) { } var s = \"new McpInvalidParamsException(x)\"; } }")]).Count == 0
+                && ExceptionProblems([(ToolFile, "class T { }"), (SkillFile, Throws), (GraphFile, Throws), (QaFile, Throws)]).Count > 0
+                && ExceptionProblems([(ToolFile, Throws), (SkillFile, "class S { }"), (GraphFile, Throws), (QaFile, Throws)]).Count > 0
+                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, "class G { }"), (QaFile, Throws)]).Count > 0
+                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), (QaFile, "class Q { }")]).Count > 0
+                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws)]).Count > 0
                 && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws)]).Count > 0
                 && ExceptionProblems([(ToolFile, Throws)]).Count > 0
-                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), ("interfaces/mcp/DocUpdateTool.cs", "class D { void X() { throw new Bim.Mcp.McpInvalidParamsException ( M ); } }")]).Count > 0
-                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), ("interfaces/mcp/DocUpdateTool.cs", "class D { void X() { McpInvalidParamsException e = new(M); } }")]).Count > 0,
-                "self-test: the constructor checker accepts the three allowed tools' throws and a catch, and flags another file's new (qualified or target-typed) and an allowed tool without one or missing");
+                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), (QaFile, Throws), ("interfaces/mcp/DocUpdateTool.cs", "class D { void X() { throw new Bim.Mcp.McpInvalidParamsException ( M ); } }")]).Count > 0
+                && ExceptionProblems([(ToolFile, Throws), (SkillFile, Throws), (GraphFile, Throws), (QaFile, Throws), ("interfaces/mcp/DocUpdateTool.cs", "class D { void X() { McpInvalidParamsException e = new(M); } }")]).Count > 0,
+                "self-test: the constructor checker accepts the four allowed tools' throws and a catch, and flags another file's new (qualified or target-typed) and an allowed tool without one or missing");
         }
 
         // ---- 9. P5-35 a throwing stderr on the internal-error path ----
@@ -463,12 +466,12 @@ internal static class JurisdictionResolveToolTests
 
     // Over (relative path, source) pairs under interfaces/, comments and literals stripped: McpInvalidParamsException is
     // constructed (new McpInvalidParamsException(, qualified or not, or a target-typed new( of a variable of that type)
-    // only in the allowed files interfaces/mcp/JurisdictionResolveTool.cs, (P5-22) interfaces/mcp/SkillListTool.cs and
-    // (P2-86) interfaces/mcp/GraphQueryTool.cs, and at least once in each of them (an allowed file missing from the set is
+    // only in the allowed files interfaces/mcp/JurisdictionResolveTool.cs, (P5-22) interfaces/mcp/SkillListTool.cs,
+    // (P2-86) interfaces/mcp/GraphQueryTool.cs and (P5-83) interfaces/mcp/SkillQaTool.cs, and at least once in each of them (an allowed file missing from the set is
     // flagged too).
     static List<string> ExceptionProblems(IEnumerable<(string Name, string Source)> files)
     {
-        string[] allowed = ["interfaces/mcp/JurisdictionResolveTool.cs", "interfaces/mcp/SkillListTool.cs", "interfaces/mcp/GraphQueryTool.cs"];
+        string[] allowed = ["interfaces/mcp/JurisdictionResolveTool.cs", "interfaces/mcp/SkillListTool.cs", "interfaces/mcp/GraphQueryTool.cs", "interfaces/mcp/SkillQaTool.cs"];
         var problems = new List<string>();
         var constructions = allowed.ToDictionary(file => file, _ => 0, StringComparer.Ordinal);
         foreach (var (name, source) in files)
