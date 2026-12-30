@@ -1233,3 +1233,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay496 (2026-12-30, cloud)
 - No new Revit steps (catalogue run still 231 steps). Still open: P1-89 choice (relay494 options 1/2/3), relay412/relay478 questions, ADR0010/ADR0011, N21 run 3.
 - Optional cleanup: the cloud relay could not delete the check-only branch `relay496-P4-82-pincheck` (push --delete was cut off); delete it on GitHub together with the other probe branches.
+
+## Relay497 (2026-12-30, cloud)
+- No new Revit steps (catalogue run still 231 steps). Still open: P1-89 choice (relay494 options 1/2/3), relay412/relay478 questions, ADR0010/ADR0011, N21 run 3, probe-branch cleanup (incl. relay496-P4-82-pincheck).
+- Optional: if you use MCP in Claude Desktop, after `git pull` re-run `scripts/install-mcp.ps1 -Build` to get the new read-only tool skill_qa (QA of a project against its skill packs).
