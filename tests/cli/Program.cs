@@ -1552,6 +1552,7 @@ try {
     SkillListTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail));
     SkillQaTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P5-81 skill-qa project.json [--skills dir] [--pack id]... (tests/cli/SkillQaTests.cs)
     DeletedCwdPathTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail),(name,why)=>Skip(name,why)); // P10-30 CLI path checks under a deleted cwd (tests/cli/DeletedCwdPathTests.cs)
+    PlanCommandsTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-94 plan-commands --project --bindings --output (tests/cli/PlanCommandsTests.cs)
 
     Console.WriteLine(JsonSerializer.Serialize(new {passed,failed,skipped,cli_inputs=failed==0}));
     if(failed>0) Environment.ExitCode=1;
