@@ -4139,3 +4139,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay496
 - 2026-12-30T17:52:54Z lock taken (session_014pxpsXoyCXozVvThctTWqB relay496; was FREE, relay495 released 2026-12-30T17:16:33Z).
+- 2026-12-30T17:54:06Z board dry (no ⏳); per rule 3 loaded three real rows for the oldest-touched phases (1, 4, 6 — relay494): P1-90 top-level CLI usage string catch-up, P4-82 MCP doc_update sections option, P6-116 DXF DIMENSION entities. OWNER.md: no answer to P1-89/relay412/relay478. main 44ef76a5. Heartbeat loop started right after the lock.
