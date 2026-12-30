@@ -27,9 +27,15 @@ using Bim.Gltf;
 //   4. In process: StlExporter.FacetNormal gives the right-hand unit normal, +0 components, and the zero vector for
 //      coincident and collinear vertices.
 //   5. Static: Program.cs dispatches the verb on the line right after export-obj; the command reads through BoundedInput.
+//   6. P8-74 `--z-up` (last argument only): for the same three projects the file has the default's length, header and
+//      count; triangle k's float32 vertex (x, y, z) equals the default's (x', y', z') as BIM-native x = x', y = -z',
+//      z = y' (no -0), its normal equals the default's normal rotated the same way (within 1e-6) and the unit
+//      (b - a) x (c - a) of its own vertices (winding kept), attributes 0; the default bytes equal StlExporter.Export in
+//      process; stdout is the default line plus a final "up":"z". Refused with the usage: a repeated --z-up, an unknown
+//      option, --z-up before or between the paths, and a case variant.
 internal static class StlExportTests
 {
-    const string Usage = "usage: export-stl project.json output.stl";
+    const string Usage = "usage: export-stl project.json output.stl [--z-up]";
 
     public static void Run(string root, string work, string dotnet, string cliDll, byte[] overCap, Action<bool, string, string> check)
     {
@@ -132,6 +138,41 @@ internal static class StlExportTests
         return "";
     }
 
+    // P8-74: compares a --z-up STL with the default STL of the same project; "" when every vertex is the default's
+    // rotated back to BIM Z-up (x, y, z) = (x', -z', y') and every normal matches, else the first difference.
+    static string CompareZUp(byte[] zUp, byte[] baseline)
+    {
+        if (baseline.Length < 84) return "default shorter than header and count";
+        if (zUp.Length != baseline.Length) return "length " + zUp.Length + " != default " + baseline.Length;
+        if (!zUp.AsSpan(0, 84).SequenceEqual(baseline.AsSpan(0, 84))) return "header or count differs from the default";
+        var count = BinaryPrimitives.ReadUInt32LittleEndian(baseline.AsSpan(80));
+        if (baseline.Length != 84 + 50L * count) return "default length " + baseline.Length + " != 84 + 50 * " + count;
+        for (var k = 0; k < count; k++)
+        {
+            var start = 84 + 50 * k;
+            float Z(int i) => BinaryPrimitives.ReadSingleLittleEndian(zUp.AsSpan(start + i * 4, 4));
+            float B(int i) => BinaryPrimitives.ReadSingleLittleEndian(baseline.AsSpan(start + i * 4, 4));
+            var vertex = new float[9];
+            for (var c = 0; c < 3; c++)
+            {
+                int o = 3 + c * 3;
+                float x = Z(o), y = Z(o + 1), z = Z(o + 2);
+                if (NegativeZero(x) || NegativeZero(y) || NegativeZero(z)) return "triangle " + k + " vertex " + c + " has -0";
+                if (!(x == B(o) && y == -B(o + 2) && z == B(o + 1))) return "triangle " + k + " vertex " + c + " (" + x + "," + y + "," + z + ") is not the default (" + B(o) + "," + B(o + 1) + "," + B(o + 2) + ") in BIM Z-up";
+                vertex[c * 3] = x; vertex[c * 3 + 1] = y; vertex[c * 3 + 2] = z;
+            }
+            float gx = Z(0), gy = Z(1), gz = Z(2);
+            if (NegativeZero(gx) || NegativeZero(gy) || NegativeZero(gz)) return "triangle " + k + " normal has -0";
+            if (Math.Abs(gx - B(0)) > 1e-6 || Math.Abs(gy + B(2)) > 1e-6 || Math.Abs(gz - B(1)) > 1e-6) return "triangle " + k + " normal (" + gx + "," + gy + "," + gz + ") is not the default normal rotated";
+            var (nx, ny, nz, degenerate) = ExpectedNormal(vertex);
+            if (Math.Abs(gx - nx) > 1e-6 || Math.Abs(gy - ny) > 1e-6 || Math.Abs(gz - nz) > 1e-6) return "triangle " + k + " normal is not the winding normal of its vertices";
+            var length = Math.Sqrt((double)gx * gx + (double)gy * gy + (double)gz * gz);
+            if (degenerate ? length != 0 : Math.Abs(length - 1) > 1e-6) return "triangle " + k + " normal length " + length;
+            if (BinaryPrimitives.ReadUInt16LittleEndian(zUp.AsSpan(start + 48, 2)) != 0) return "triangle " + k + " attribute not 0";
+        }
+        return "";
+    }
+
     static void Checks(string root, string scratch, string dotnet, string cliDll, byte[] overCap, Action<bool, string, string> report)
     {
         void Check(bool condition, string name, string detail = "") => report(condition, name, detail);
@@ -199,6 +240,19 @@ internal static class StlExportTests
             var again = File.Exists(second) ? File.ReadAllBytes(second) : [];
             Check(rerun.Exit == 0 && bytes.Length > 0 && Convert.ToHexString(SHA256.HashData(again)) == Convert.ToHexString(SHA256.HashData(bytes)) && again.SequenceEqual(bytes),
                 label + ": a second run writes identical bytes (sha256 equal)", D(rerun));
+            // 6. P8-74 --z-up.
+            Check(bytes.Length > 0 && StlExporter.Export(project).Bytes.SequenceEqual(bytes), label + ": the default file equals StlExporter.Export in process (default unchanged by --z-up)");
+            var zPath = Next(Path.ChangeExtension(label, ".zup.stl"));
+            var zRun = Cli("export-stl", fixture, zPath, "--z-up");
+            var zBytes = File.Exists(zPath) ? File.ReadAllBytes(zPath) : [];
+            var zExpected = JsonSerializer.Serialize(new
+            {
+                status = "succeeded", format = "stl", output = zPath, bytes = (long)zBytes.Length, sha256 = Convert.ToHexString(SHA256.HashData(zBytes)),
+                elements = project.Elements.Length, groups = meshes.Count, triangles, up = "z",
+            });
+            Check(zRun.Exit == 0 && zRun.Out == zExpected, label + ": --z-up prints the default line plus \"up\":\"z\"", D(zRun) + " expected " + zExpected);
+            var zProblem = zBytes.Length > 0 ? CompareZUp(zBytes, bytes) : "no --z-up output file";
+            Check(zProblem == "", label + ": --z-up vertices are the default's in BIM Z-up (x, -z', y'), normals rotated, counts and header equal", zProblem);
         }
         var upper = Next("upper.STL");
         var upperRun = Cli("export-stl", fixtures[0], upper);
@@ -210,6 +264,12 @@ internal static class StlExportTests
         ExpectFailure("two arguments print the usage", Usage, null, "export-stl", input);
         ExpectFailure("one argument prints the usage", Usage, null, "export-stl");
         ExpectFailure("four arguments print the usage", Usage, null, "export-stl", input, fresh, "extra");
+        ExpectFailure("a repeated --z-up prints the usage", Usage, null, "export-stl", input, fresh, "--z-up", "--z-up");
+        ExpectFailure("an unknown option prints the usage", Usage, null, "export-stl", input, fresh, "--y-up");
+        ExpectFailure("an upper-case --Z-UP prints the usage", Usage, null, "export-stl", input, fresh, "--Z-UP");
+        ExpectFailure("--z-up before the paths prints the usage", Usage, null, "export-stl", "--z-up", input, fresh);
+        ExpectFailure("--z-up between the paths prints the usage", Usage, null, "export-stl", input, "--z-up", fresh);
+        ExpectFailure("--z-up alone after the input prints the usage", Usage, null, "export-stl", input, "--z-up");
         ExpectFailure("refuses an .obj output", "output_extension_unsupported", null, "export-stl", input, Path.Combine(scratch, "model.obj"));
         ExpectFailure("refuses an .stlx output", "output_extension_unsupported", null, "export-stl", input, Path.Combine(scratch, "model.stlx"));
         ExpectFailure("refuses an output without extension", "output_extension_unsupported", null, "export-stl", input, Path.Combine(scratch, "model"));
