@@ -56,7 +56,7 @@ namespace Bim.Mcp;
 // doc_update (P4-20) is read-only: its text is the dry DocUpdatePlan file the CLI doc-update verb writes for the same input
 // files (without --probe-dependents), or that verb's plain refusal line, from the verb's own reader, parser and plan path
 // (DocUpdateTool.cs runs DocUpdateCommand.DryPlan); listed with permission level read (readOnlyHint true); no output path,
-// pipe, --accept or --execute.
+// pipe, --accept or --execute. P4-82: the optional boolean sections is the CLI --sections (P4-80 building sections).
 // plan_layouts (P7-20) is read-only: its text is the AlternativeSet file the CLI plan-layouts verb writes for the same brief
 // file and options, or that verb's refusal line, from the verb's own option validation, brief reader, pack lookup
 // (package first) and planner path (PlanLayoutsTool.cs runs PlanLayoutsCommand.DryPlan); listed with permission level read
@@ -156,11 +156,12 @@ public sealed class McpServer
         new ToolSpec(GenerateTypologyTool.Name, "Read-only typology prototypes (P7-14/P5-16) for a generate-typology request file (pack, family_size, lot, alternatives, seed, project_id, optional weights, skills and precedence, the last two running the composed pack rules): returns the canonical document the CLI writes, byte for byte, or the typed generate_typology_* / input_* refusal; writes nothing (CLI: generate-typology request.json output.json).",
             [new ParameterSpec(GenerateTypologyTool.RequestParameter, "string", "generate-typology request JSON file, read only")],
             GenerateTypologyTool.Execute, Permission: PermissionLevel.Read),
-        new ToolSpec(DocUpdateTool.Name, "Read-only documentation update dry plan (P4-07/P4-08) of a BIM-IR edit: the canonical DocUpdatePlan JSON (regeneration, stale replacement steps, forced and retired keys) for before/after Project files, the realized map, the after-state Revit bindings and optional dry-run dependents, byte-equal to the file the CLI writes, or its typed refusal; never writes, probes or runs anything (CLI: doc-update --before before.json --after after.json --realized realized.json --bindings bindings.json --output plan.json [--dependents dependents.json]).",
+        new ToolSpec(DocUpdateTool.Name, "Read-only documentation update dry plan (P4-07/P4-08) of a BIM-IR edit: the canonical DocUpdatePlan JSON (regeneration, stale replacement steps, forced and retired keys) for before/after Project files, the realized map, the after-state Revit bindings and optional dry-run dependents, byte-equal to the file the CLI writes, or its typed refusal; never writes, probes or runs anything (CLI: doc-update --before before.json --after after.json --realized realized.json --bindings bindings.json --output plan.json [--sections] [--dependents dependents.json]).",
             [new ParameterSpec("before", "string", "Project IR file before the edit, read only"), new ParameterSpec("after", "string", "Project IR file after the edit, read only"),
              new ParameterSpec("realized", "string", "Realized map file {\"doc:<key>\"|\"element:<id>\": UniqueId}, read only"),
              new ParameterSpec("bindings", "string", "Revit bindings file {document {path, unique_id}, levels, optional wall_types, door_symbol, window_symbol}, read only"),
-             new ParameterSpec(DocUpdateTool.DependentsParameter, "string", "Optional dry-run dependents file {regenerated key: [UniqueId, ...]}, read only", false)],
+             new ParameterSpec(DocUpdateTool.DependentsParameter, "string", "Optional dry-run dependents file {regenerated key: [UniqueId, ...]}, read only", false),
+             new ParameterSpec(DocUpdateTool.SectionsParameter, "boolean", "true adds the default building sections to both states (CLI --sections); default false", false)],
             DocUpdateTool.Execute, Permission: PermissionLevel.Read),
         new ToolSpec(PlanLayoutsTool.Name, "Read-only space-plan alternatives (P7-11/P7-13) for a P6-03 brief file: the canonical AlternativeSet JSON (n plans from seeds s+i, ranked, or infeasible with the planner's reasons; with pack, the pack's error-severity area_m2/min_side_m room minimums as planner rules, found in the release package first, else the repository), byte-equal to the file the CLI writes, or its typed plan_layouts_* / input_* refusal; writes nothing (CLI: plan-layouts brief.json output.json [--alternatives n] [--seed s] [--pack id]).",
             [new ParameterSpec(PlanLayoutsTool.BriefParameter, "string", "Project brief JSON file (brief_version 1, constraints.site required), read only"),
