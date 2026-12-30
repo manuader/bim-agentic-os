@@ -72,9 +72,14 @@ namespace Bim.Cli;
 // probe and run hand-off); interfaces/cli/DocUpdateDryPlan.cs holds the input reading and parsing, the library-code filter,
 // the refusal envelope and DryPlan, which the read-only MCP server compiles without this file, DocUpdateProbe.cs or
 // DocUpdateExecute.cs.
+// P4-80 --sections (no value, at most once, any position; not with --probe-dependents; anything else is doc_update_usage):
+// both states' default documentation adds the P4-79 building sections, and the file holds exactly
+// JsonSerializer.Serialize(DocUpdate.Plan(before, after, bindings, realized, dependents, new DocDefaultsOptions
+// { Sections = true })), the library options call, byte for byte; inputs, bounds, refusals, precedence and summary are
+// those above. Without --sections nothing changes: the existing DocUpdate.Plan overload, its bytes and its summary.
 internal static partial class DocUpdateCommand
 {
-    public const string Usage = "usage: doc-update --before before.json --after after.json --realized realized.json --bindings bindings.json --output plan.json [--dependents dependents.json | --probe-dependents process-pipe-name [--accept uid]... [--execute --expected-document plan-sha256]] (--output: a new file, never overwritten; plan-sha256: the sha256 a dry run printed)";
+    public const string Usage = "usage: doc-update --before before.json --after after.json --realized realized.json --bindings bindings.json --output plan.json [--sections] [--dependents dependents.json | --probe-dependents process-pipe-name [--accept uid]... [--execute --expected-document plan-sha256]] (--output: a new file, never overwritten; plan-sha256: the sha256 a dry run printed)";
     public const string UsageCode = "doc_update_usage";
     // At most this many --accept values (P4-10).
     public const int MaxAccepted = 10_000;
@@ -108,7 +113,7 @@ internal static partial class DocUpdateCommand
             stdout.WriteLine(envelope.ToJsonString());
             return 1;
         }
-        if (!TryParse(args, out var paths, out var accepted, out var execute)) return Fail(UsageCode, null, null);
+        if (!TryParse(args, out var paths, out var accepted, out var execute, out var sections)) return Fail(UsageCode, null, null);
         var output = paths["--output"];
         if (GltfExportCommand.OutputProblem(output, [".json"], out _) is string refused) return Fail(refused, null, null);
         pipe = paths.TryGetValue("--probe-dependents", out var pipeName) ? pipeName : null;
@@ -122,7 +127,10 @@ internal static partial class DocUpdateCommand
                 paths.TryGetValue("--dependents", out var dependentsPath) ? dependentsPath : null);
             DocUpdatePlan plan;
             DocUpdateDependentsResult? probed = null;
-            if (channel is not { } probeChannel) plan = Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents));
+            if (channel is not { } probeChannel)
+                plan = sections
+                    ? Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents, new DocDefaultsOptions { Sections = true }))
+                    : Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents));
             else
             {
                 probed = Library(() => DocUpdateProbe.Plan(before, after, bindings, realized, accepted, probeChannel));
@@ -176,16 +184,25 @@ internal static partial class DocUpdateCommand
     // The five required flags and either the optional --dependents or the optional --probe-dependents (never both), each
     // once, plus any number of --accept only with --probe-dependents, and --execute (no value) with --expected-document
     // (64 hex digits) once each, both or neither, only with --probe-dependents; every other flag with a non-empty value
-    // that is not flag-shaped ("--..."), in any order; nothing else.
-    static bool TryParse(string[] args, out Dictionary<string, string> paths, out List<string> accepted, out bool execute)
+    // that is not flag-shaped ("--..."), in any order; --sections (P4-80, no value) at most once, never with
+    // --probe-dependents; nothing else.
+    static bool TryParse(string[] args, out Dictionary<string, string> paths, out List<string> accepted, out bool execute, out bool sections)
     {
         paths = new Dictionary<string, string>(StringComparer.Ordinal);
         accepted = new List<string>();
         execute = false;
+        sections = false;
         if (args.Length < 11) return false;
         var i = 1;
         while (i < args.Length)
         {
+            if (args[i] == "--sections")
+            {
+                if (sections) return false;
+                sections = true;
+                i++;
+                continue;
+            }
             if (args[i] == "--execute")
             {
                 if (execute) return false;
@@ -201,6 +218,7 @@ internal static partial class DocUpdateCommand
             i += 2;
         }
         if (paths.ContainsKey("--dependents") && paths.ContainsKey("--probe-dependents")) return false;
+        if (sections && paths.ContainsKey("--probe-dependents")) return false;
         if (accepted.Count > 0 && !paths.ContainsKey("--probe-dependents")) return false;
         if (execute != paths.TryGetValue("--expected-document", out var expected)) return false;
         if (execute && (!paths.ContainsKey("--probe-dependents") || expected is null || expected.Length != 64 || !expected.All(char.IsAsciiHexDigit))) return false;
