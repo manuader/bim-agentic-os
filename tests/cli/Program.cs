@@ -1562,6 +1562,7 @@ try {
     SkillQaBcfTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P5-82 skill-qa --bcf out.bcfzip|out.bcf --bcf-timestamp (tests/cli/SkillQaBcfTests.cs)
     DeletedCwdPathTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail),(name,why)=>Skip(name,why)); // P10-30 CLI path checks under a deleted cwd (tests/cli/DeletedCwdPathTests.cs)
     PlanCommandsTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-94 plan-commands --project --bindings --output (tests/cli/PlanCommandsTests.cs)
+    ValidateChangeTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-95 validate-change before.json after.json output.json (tests/cli/ValidateChangeTests.cs)
     LoneSurrogateProjectTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P1-88 typed refusal for lone-surrogate project text (tests/cli/LoneSurrogateProjectTests.cs)
 
     Console.WriteLine(JsonSerializer.Serialize(new {passed,failed,skipped,cli_inputs=failed==0}));

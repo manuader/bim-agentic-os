@@ -66,6 +66,7 @@ try {
             break;
         case "diff": var a=JsonSerializer.Deserialize<Project>(BoundedInput.ReadText(args[1]))!; var b=JsonSerializer.Deserialize<Project>(BoundedInput.ReadText(args[2]))!; Console.WriteLine(JsonSerializer.Serialize(Compiler.Diff(a,b)));break;
         case "validate": var issues=Compiler.Validate(JsonSerializer.Deserialize<Project>(BoundedInput.ReadText(args[1]))!); Console.WriteLine(JsonSerializer.Serialize(issues)); if(issues.Length>0)Environment.ExitCode=1;break;
+        case "validate-change": ValidateChangeCommand.Run(args); break;
         case "native":
             if(args.Length != 3 || !System.Text.RegularExpressions.Regex.IsMatch(args[2], @"\Abim-agentic-os-2025-[1-9][0-9]*\z")) throw new ArgumentException("explicit_process_pipe_required");
             var nativeRequest=BoundedInput.ReadText(args[1]);
