@@ -2674,6 +2674,37 @@
       ],
       "blocker": "No slicer, Rhino or Blender import run; no MCP tool (P1-89 owner decision).",
       "scope": "P8-74: export-stl and export-obj --z-up write BIM-native Z-up vertices (x', -z', y') of the glTF frame, STL normals rotated with winding kept, counts equal; default bytes and summary line unchanged; success line adds \"up\":\"z\". relay495, CI red 52764613040, green 52768095125."
+    },
+    {
+      "id": "graph-query-path",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/GraphQueryCommand.cs",
+        "tests/cli/GraphQueryPathTests.cs"
+      ],
+      "blocker": "No MCP path parameter; dependent-id tie-break and self-loop edges untested.",
+      "scope": "P2-87: graph-query --path B prints the deterministic BFS shortest path A to B over the chosen direction and kinds (found true/false, exit 0 when unreachable); output without --path byte-identical. relay497, CI red 52838405405, green 52843540272."
+    },
+    {
+      "id": "skill-qa-mcp",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/SkillQaReport.cs",
+        "interfaces/mcp/SkillQaTool.cs",
+        "tests/mcp/SkillQaToolTests.cs"
+      ],
+      "blocker": "No --bcf over MCP (writer tools await P1-89); repository_not_found/unresolved refusals untested via MCP.",
+      "scope": "P5-83: read-only MCP skill_qa (project_path, skills_path, pack[]) returns the CLI skill-qa line byte for byte, isError when the CLI exits 1; skill-qa split into read-only SkillQaReport (linked into Bim.Mcp) and the CLI --bcf writer; CLI bytes unchanged. relay497, CI red 52839288294, green 52842464249."
+    },
+    {
+      "id": "generative-plan-reader",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/GenerativePlanReader.cs",
+        "tests/cli/GenerativePlanReaderTests.cs"
+      ],
+      "blocker": "Invalid-escape json path not pinned by a case.",
+      "scope": "P7-98: analyze-circulation and plan-facade read plan.json through one shared reader; stdout bytes, codes and details identical on a pinned input matrix. relay497, CI red 52838719080, green 52841926266."
     }
   ]
 }
