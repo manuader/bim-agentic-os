@@ -137,7 +137,7 @@ try
     {
         var root = doc.RootElement;
         Check(root.GetProperty("dxf_model_version").GetInt32() == 1 && root.GetProperty("units").GetString() == "millimetres" && root.GetProperty("insunits").GetInt32() == 4
-            && root.GetProperty("entities").GetArrayLength() == 11 && root.GetProperty("entities")[0].GetProperty("handle").GetString() == "100"
+            && root.GetProperty("entities").GetArrayLength() == 12 && root.GetProperty("entities")[0].GetProperty("handle").GetString() == "100"
             && root.GetProperty("entities")[0].GetProperty("line").GetInt32() == 149 && root.GetProperty("entities")[0].GetProperty("type").GetString() == "LINE",
             "simple canonical JSON carries provenance", jsonLf.Length > 300 ? jsonLf[..300] : jsonLf);
     }
