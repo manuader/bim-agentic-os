@@ -2579,6 +2579,38 @@
       "scope": "P6-115: DXF POINT, SOLID and TRACE read with provenance in ENTITIES and BLOCKS, SOLID/TRACE corners OCS-transformed into closed 1-2-4-3 loops (triangle when 3 = 4), placed through INSERT/MINSERT; malformed values skip the entity with a warning; cad-draft, cad-brief and wall-pair bytes unchanged on every fixture. relay494, CI red 52735911549, green 52742080895."
     },
     {
+      "id": "cli-usage-catalogue",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/Program.cs",
+        "tests/cli/UsageCatalogueTests.cs"
+      ],
+      "blocker": "diff-intent, init, plan, commit-intent and evaluate have no usage text of their own (presence checked only).",
+      "scope": "P1-90: the top-level CLI usage lists every dispatched verb exactly once with the shape of its own usage text (validate-change, plan-facade, export-stl, [--z-up], skill-qa --bcf, doc-update [--sections] added); pinned against the dispatch switch with planted negatives. relay496, CI red 52807956996, green 52812005066."
+    },
+    {
+      "id": "mcp-doc-update-sections",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/mcp/DocUpdateTool.cs",
+        "interfaces/cli/DocUpdateDryPlan.cs",
+        "tests/mcp/DocUpdateSectionsToolTests.cs"
+      ],
+      "blocker": "MCP stays read-only: no probe/execute with sections; no Revit run.",
+      "scope": "P4-82: MCP doc_update optional boolean sections returns bytes equal to CLI doc-update --sections (with and without dependents); absent/false unchanged; non-boolean -32602. relay496, CI red 52807632614, green 52811726893 (with the P4-20 schema pin update)."
+    },
+    {
+      "id": "dxf-dimension",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/cad/Bim.Cad/DxfReader.cs",
+        "adapters/cad/Bim.Cad/DxfExploder.cs",
+        "tests/cad/DimensionTests.cs"
+      ],
+      "blocker": "Groups 12, 40, 41, 51, 53, 71, 72 and XDATA style overrides not read; no ezdxf cross-check; no real office drawing run.",
+      "scope": "P6-116: DXF DIMENSION read as typed annotations with provenance in ENTITIES and BLOCKS (type/kind, definition, text and extension points, measurement, override, rotation), OCS handled, placed through INSERT/MINSERT, *D blocks not exploded; cad-draft, cad-brief and wall-pair bytes unchanged. relay496, CI red 52808081964, green 52808448227."
+    },
+    {
       "id": "plan-commands-cli",
       "status": "unit-tested",
       "evidence": [
