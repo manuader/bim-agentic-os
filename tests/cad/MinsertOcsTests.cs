@@ -93,6 +93,39 @@ internal static class MinsertOcsTests
 
     private static string Digest(string json) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Round(JsonNode.Parse(json))!.ToJsonString())))[..16];
 
+    // P6-115: POINT, SOLID and TRACE were listed in "unsupported" before they were read. The model JSON as it was then:
+    // every such entity of the ENTITIES section or of a block becomes an unsupported entry (its provenance members only),
+    // merged by line into the file-ordered list; a placed copy (non-empty insert path) is dropped.
+    private static string Legacy(string json)
+    {
+        var root = JsonNode.Parse(json)!.AsObject();
+        static bool IsNew(JsonNode? e) => e?["kind"]?.GetValue<string>() is "point" or "solid" or "trace";
+        var moved = new List<JsonNode>();
+        JsonObject Entry(JsonNode e)
+        {
+            var entry = new JsonObject();
+            foreach (var key in new[] { "type", "handle", "layer", "line", "paper_space", "invisible", "insert_path" }) entry[key] = e[key]?.DeepClone();
+            return entry;
+        }
+        void Strip(JsonArray entities, bool top)
+        {
+            for (var k = entities.Count - 1; k >= 0; k--)
+            {
+                var e = entities[k];
+                if (!IsNew(e)) continue;
+                if (!top || e!["insert_path"]!.AsArray().Count == 0) moved.Add(Entry(e!));
+                entities.RemoveAt(k);
+            }
+        }
+        foreach (var block in root["blocks"]!.AsArray()) Strip(block!["entities"]!.AsArray(), false);
+        Strip(root["entities"]!.AsArray(), true);
+        var unsupported = root["unsupported"]!.AsArray();
+        var merged = unsupported.Select(u => u!.DeepClone()).Concat(moved).OrderBy(u => u["line"]!.GetValue<int>()).ToList();
+        unsupported.Clear();
+        foreach (var u in merged) unsupported.Add(u);
+        return root.ToJsonString();
+    }
+
     // Reader and exploder digests of every DXF fixture that existed before P6-09, captured in CI from the
     // P6-01..P6-06 code (origin/main before P6-09; identical on Linux and Windows).
     private static readonly (string File, string Read, string Exploded)[] Baseline =
@@ -153,8 +186,8 @@ internal static class MinsertOcsTests
             {
                 var d = DxfReader.ReadFile(Path.Combine(fixtures, file));
                 var x = d.Explode();
-                var r = Digest(DxfJson.Serialize(d));
-                var e = Digest(DxfJson.Serialize(d with { Entities = x.Entities, Warnings = x.Warnings }));
+                var r = Digest(Legacy(DxfJson.Serialize(d)));
+                var e = Digest(Legacy(DxfJson.Serialize(d with { Entities = x.Entities, Warnings = x.Warnings })));
                 actual.Add(file + "=" + r + "/" + e);
                 same &= r == read && e == exploded;
             }

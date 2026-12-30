@@ -63,15 +63,15 @@ try
     var walls = d.Layers.Single(l => l.Name == "WALLS");
     Check(walls.Declared && !walls.Frozen && !walls.Off && walls.Color == 1 && walls.LineType == "CONTINUOUS", "simple WALLS layer", walls.ToString());
     Check(!d.Layers.Single(l => l.Name == "NOTES").Declared, "simple NOTES layer referenced but undeclared");
-    Check(d.Entities.Count == 11, "simple 11 modelled entities", d.Entities.Count.ToString(CultureInfo.InvariantCulture));
-    Check(string.Join(",", d.Entities.Select(e => e.Provenance.Handle)) == "100,101,102,103,104,105,106,107,108,109,10A", "simple entities keep file order", string.Join(",", d.Entities.Select(e => e.Provenance.Handle)));
-    Check(d.Unsupported.Count == 1 && d.Unsupported[0].EntityType == "POINT" && d.Unsupported[0].Handle == "10B" && d.Unsupported[0].Line == 351 && d.Unsupported[0].Layer == "ANNO", "simple unsupported POINT keeps provenance", string.Join(";", d.Unsupported));
+    Check(d.Entities.Count == 12, "simple 12 modelled entities (P6-115: with the POINT)", d.Entities.Count.ToString(CultureInfo.InvariantCulture));
+    Check(string.Join(",", d.Entities.Select(e => e.Provenance.Handle)) == "100,101,102,103,104,105,106,107,108,109,10A,10B", "simple entities keep file order", string.Join(",", d.Entities.Select(e => e.Provenance.Handle)));
+    Check(d.Unsupported.Count == 0 && d.Entities.ElementAtOrDefault(11)?.Provenance is { EntityType: "POINT", Handle: "10B", Line: 351, Layer: "ANNO" }, "simple POINT (P6-115: read, no longer unsupported) keeps provenance", string.Join(";", d.Unsupported) + " " + d.Entities.ElementAtOrDefault(11)?.Provenance);
 
     var line = d.Entities[0] as DxfLine;
     Check(line is not null && line.Provenance.SourceFile == "simple-plan.dxf" && line.Provenance.Handle == "100" && line.Provenance.Layer == "WALLS"
         && line.Provenance.EntityType == "LINE" && line.Provenance.Line == 149 && line.Provenance.InsertPath.Count == 0 && NearP(line.Start, 0, 0) && NearP(line.End, 5000, 0),
         "simple LINE 100 geometry and provenance", line?.ToString() ?? "null");
-    Check(d.Entities.Select(e => e.Provenance.Line).SequenceEqual(new[] { 149, 167, 185, 203, 221, 239, 263, 281, 293, 311, 329 }), "simple entity line numbers", string.Join(",", d.Entities.Select(e => e.Provenance.Line)));
+    Check(d.Entities.Select(e => e.Provenance.Line).SequenceEqual(new[] { 149, 167, 185, 203, 221, 239, 263, 281, 293, 311, 329, 351 }), "simple entity line numbers", string.Join(",", d.Entities.Select(e => e.Provenance.Line)));
 
     var poly = d.Entities[5] as DxfPolyline;
     Check(poly is not null && poly.Vertices.Count == 3 && !poly.Closed && poly.Vertices[1].Bulge == 1.0 && poly.Vertices[0].Bulge == 0 && poly.Provenance.EntityType == "LWPOLYLINE" && poly.Provenance.Layer == "DOORS",
@@ -100,7 +100,7 @@ try
         && d.Blocks[0].Entities[0].Provenance.Layer == "0" && d.Blocks[0].Entities[1].Provenance.Layer == "DOORS", "simple DOOR block definition", string.Join(";", d.Blocks));
 
     var x = d.Explode();
-    Check(x.Entities.Count == 12 && !x.Entities.OfType<DxfInsert>().Any(), "simple explode replaces INSERT by its 2 block entities", x.Entities.Count.ToString(CultureInfo.InvariantCulture));
+    Check(x.Entities.Count == 13 && !x.Entities.OfType<DxfInsert>().Any(), "simple explode replaces INSERT by its 2 block entities", x.Entities.Count.ToString(CultureInfo.InvariantCulture));
     var xl = x.Entities.OfType<DxfLine>().SingleOrDefault(e => e.Provenance.InsertPath.Count > 0);
     Check(xl is not null && NearP(xl.Start, 5000, 500, 1e-9) && NearP(xl.End, 5000, 2300, 1e-9) && xl.Provenance.Layer == "DOORS" && xl.Provenance.Handle == "21" && Path0(xl.Provenance) == "10A" && xl.Provenance.Line == 101,
         "simple exploded door leaf: rotated 90, scaled 2, layer 0 inherits DOORS", xl?.ToString() ?? "null");
@@ -356,7 +356,7 @@ try
         return done ? task.Result ?? "no error" : "timeout";
     }
     var timedOut = false;
-    foreach (var (label, leaf) in new[] { ("empty leaf", ""), ("unsupported-only leaf", G("0 POINT|10 0|20 0")), ("missing-block leaf", G("0 INSERT|2 NOPE|10 0|20 0")) })
+    foreach (var (label, leaf) in new[] { ("empty leaf", ""), ("unsupported-only leaf", G("0 RAY|10 0|20 0")), ("missing-block leaf", G("0 INSERT|2 NOPE|10 0|20 0")) })
     {
         if (timedOut) { Check(false, "review insert bomb with " + label, "not run after an earlier timeout"); continue; }
         var bomb = DxfReader.Parse(Bomb(leaf), "bomb.dxf");
@@ -503,6 +503,9 @@ SplineTests.Run(Check, fixtures);
 
 // P6-114 HATCH boundary paths (tests/cad/HatchTests.cs).
 HatchTests.Run(Check, fixtures);
+
+// P6-115 POINT, SOLID and TRACE entities (tests/cad/PointSolidTests.cs).
+PointSolidTests.Run(Check, fixtures);
 
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, cad_dxf = failed == 0 }));
 Environment.ExitCode = failed == 0 && passed > 0 ? 0 : 1;
