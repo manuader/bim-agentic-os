@@ -1205,3 +1205,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Hecho en la nube: tres comandos nuevos en la línea de comandos. `export-obj` guarda el modelo como archivo OBJ, que Blender y Rhino abren sin instalar nada nuestro (en Rhino conviene marcar "Y hacia arriba" al importar). `plan-commands` muestra, sin tocar Revit, la lista exacta de comandos que se mandarían a Revit para construir un proyecto compilado. `analyze-circulation` revisa la circulación (puertas, recorridos, locales alcanzables) de una distribución generada. La ayuda de la línea de comandos ahora lista también `graph-query` y `skill-qa`.
 - Opcional, cuando quieras: abrir en Blender un .obj generado con `export-obj` y decir si se ve bien (no bloquea nada).
 - Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
+
+## Relay492 (2026-12-30, cloud)
+- Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
+- Hecho en la nube: (1) el lector de DXF ahora entiende los sombreados (HATCH): si un local está dibujado como sombreado en la capa de locales, `cad-brief` lo toma como ambiente con su área exacta, descontando islas. (2) `doc-update --sections` agrega los cortes de edificio por defecto al plan de actualización de documentación. (3) Todos los comandos que leen un proyecto responden con un error claro si el archivo tiene texto mal formado.
+- Opcional, cuando quieras: pasar por `cad-brief` un DXF real de la oficina con locales sombreados y decir si las áreas coinciden (sería la primera prueba con un archivo real; no bloquea nada).
+- Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
