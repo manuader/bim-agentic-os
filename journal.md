@@ -4103,3 +4103,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay492
 - 2026-12-30T02:52:45Z lock taken (session_014pxpsPtmRX5uaoPgiwcMgd relay492; was FREE, relay491 released 2026-12-30T02:49:59Z).
+- 2026-12-30T02:54:32Z board dry (no ⏳); per rule 3 and relay412 loaded three real capability rows for the oldest-touched phases (1 and 6 relay488, 4 relay489): P1-88 typed refusal for lone-surrogate project text in typed CLI verbs, P4-80 doc-update --sections (P4-79 sections through DocUpdate), P6-114 DXF HATCH boundary paths. Files disjoint (P1-88 excludes DocUpdateDryPlan.cs, owned by P4-80). OWNER.md: no answer to relay412/relay478. main d8b18680. Heartbeat loop pid 4004.
