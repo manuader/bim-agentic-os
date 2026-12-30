@@ -8,7 +8,8 @@ namespace Bim.Cad;
 // Entities with a non-default extrusion direction are placed through their OCS (OcsFrame); those left out of the
 // plan by it are listed in Unsupported with a reason. A classic POLYLINE (P6-96, the only polyline of R12) is read with
 // its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. An ELLIPSE (P6-97) is read as a
-// DxfEllipse, a SPLINE (P6-98) as a DxfSpline and a HATCH (P6-114) as a DxfHatch with its closed boundary loops. MINSERT counts and spacings are kept on the DxfInsert.
+// DxfEllipse, a SPLINE (P6-98) as a DxfSpline and a HATCH (P6-114) as a DxfHatch with its closed boundary loops. A POINT
+// (P6-115) is read as a DxfPoint and a SOLID or TRACE as a DxfSolid. MINSERT counts and spacings are kept on the DxfInsert.
 // Every refusal is a DxfFormatException with a stable code; every step is linear in the input, so it never hangs.
 // Text is decoded as UTF-8 (AutoCAD 2007+), falling back to Latin-1 when the bytes are not valid UTF-8.
 public static class DxfReader
@@ -270,15 +271,16 @@ public static class DxfReader
                 return null;
             }
             if (record.Type == "POLYLINE") return NextPolyline(records, ref i);
-            if (record.Type is "ELLIPSE" or "SPLINE" or "HATCH")
+            if (record.Type is "ELLIPSE" or "SPLINE" or "HATCH" or "POINT" or "SOLID" or "TRACE")
             {
                 // P6-97: an ELLIPSE was skipped as unsupported before, so a group of it that is not a finite number does
                 // not refuse the file: the ellipse alone is skipped with ellipse-non-finite. P6-98: so is a SPLINE, with
-                // spline-non-finite. P6-114: so is a HATCH, with hatch-non-finite.
+                // spline-non-finite. P6-114: so is a HATCH, with hatch-non-finite. P6-115: so are a POINT, a SOLID and a
+                // TRACE, with point-non-finite, solid-non-finite and trace-non-finite.
                 try { return Build(record); }
                 catch (DxfFormatException error) when (error.Code == "bad-number")
                 {
-                    Warn(record.Type == "SPLINE" ? "spline-non-finite" : record.Type == "HATCH" ? "hatch-non-finite" : "ellipse-non-finite", record.Line, record.Type + " " + error.Message + "; entity skipped");
+                    Warn(record.Type.ToLowerInvariant() + "-non-finite", record.Line, record.Type + " " + error.Message + "; entity skipped");
                     return null;
                 }
             }
@@ -378,7 +380,7 @@ public static class DxfReader
 
     private static class DxfEntityBuilder
     {
-        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "HATCH" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
+        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "HATCH" or "POINT" or "SOLID" or "TRACE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
 
         public static DxfEntity? Build(DxfRecord r, DxfProvenance p, ParseState state)
         {
@@ -424,6 +426,11 @@ public static class DxfReader
                         if (!frame.IsHorizontal) return NotPlanar(p, state, frame);
                         return DxfHatchReader.Read(r, p, frame, state.Warn);
                     }
+                case "POINT":
+                    return BuildPoint(r, p, state);
+                case "SOLID":
+                case "TRACE":
+                    return BuildSolid(r, p, state);
                 case "LWPOLYLINE":
                     {
                         var vertices = new List<DxfVertex>();
@@ -713,6 +720,64 @@ public static class DxfReader
             }
             return ellipse with { Elevation = center.Z };
         }
+
+        // P6-115: a POINT. 10/20 (required) and 30 are its WCS location, so the extrusion 210/220/230 does not move it; 39
+        // is its thickness. Every one of these groups is read as a finite number (point-non-finite otherwise, see Next).
+        private static DxfEntity? BuildPoint(DxfRecord r, DxfProvenance p, ParseState state)
+        {
+            if (r.First(10) is not { } x || r.First(20) is not { } y) return Invalid(r, state, "POINT without a location");
+            var location = new Point2(DxfValues.Number(x), DxfValues.Number(y));
+            return new DxfPoint(p, location)
+            {
+                Elevation = Optional(r, 30, 0),
+                Thickness = Optional(r, 39, 0),
+                ExtrusionX = Optional(r, 210, 0),
+                ExtrusionY = Optional(r, 220, 0),
+                ExtrusionZ = Optional(r, 230, 1),
+            };
+        }
+
+        // P6-115: a SOLID or TRACE. Corners 1-3 (10/20, 11/21, 12/22) are required, corner 4 (13/23) is optional (corner 3
+        // again when both are absent; one without the other is entity-invalid); each corner's z (30..33, default 0), the
+        // thickness 39 and the extrusion 210/220/230 are read as finite numbers (solid-/trace-non-finite otherwise, see
+        // Next). The corners are OCS points: a tilted or zero extrusion is typed unsupported like other entities; under
+        // an exact +-Z one their x and y are kept (x mirrored for -Z), under a near +-Z one each corner with its own z goes
+        // through the frame. A corner that is not finite in plan (overflow) skips the entity with solid-/trace-non-finite.
+        private static DxfEntity? BuildSolid(DxfRecord r, DxfProvenance p, ParseState state)
+        {
+            if (r.First(10) is not { } x1 || r.First(20) is not { } y1 || r.First(11) is not { } x2 || r.First(21) is not { } y2 || r.First(12) is not { } x3 || r.First(22) is not { } y3)
+                return Invalid(r, state, r.Type + " without its first three corners (10/20, 11/21, 12/22)");
+            var x4 = r.First(13);
+            var y4 = r.First(23);
+            if ((x4 is null) != (y4 is null)) return Invalid(r, state, r.Type + " corner 4 needs both 13 and 23");
+            var raw = new List<OcsVector>(4)
+            {
+                new(DxfValues.Number(x1), DxfValues.Number(y1), Optional(r, 30, 0)),
+                new(DxfValues.Number(x2), DxfValues.Number(y2), Optional(r, 31, 0)),
+                new(DxfValues.Number(x3), DxfValues.Number(y3), Optional(r, 32, 0)),
+            };
+            raw.Add(x4 is { } gx && y4 is { } gy ? new OcsVector(DxfValues.Number(gx), DxfValues.Number(gy), Optional(r, 33, 0)) : raw[2]);
+            var thickness = Optional(r, 39, 0);
+            var frame = OcsFrame.Read(r);
+            if (!frame.IsHorizontal) return NotPlanar(p, state, frame);
+            var corners = raw.Select(c =>
+            {
+                if (frame.Exact) return frame.Kind == OcsKind.Mirrored ? new Point2(-c.X, c.Y) : new Point2(c.X, c.Y);
+                var w = frame.ToWorld(c.X, c.Y, c.Z);
+                return new Point2(w.X, w.Y);
+            }).ToArray();
+            if (corners.Any(c => !double.IsFinite(c.X) || !double.IsFinite(c.Y))) return Skip(r, state, r.Type.ToLowerInvariant() + "-non-finite", "corners are not finite in plan");
+            return new DxfSolid(p, corners)
+            {
+                Elevation = frame.ToWorld(raw[0].X, raw[0].Y, raw[0].Z).Z,
+                Thickness = thickness,
+                ExtrusionX = Optional(r, 210, 0),
+                ExtrusionY = Optional(r, 220, 0),
+                ExtrusionZ = Optional(r, 230, 1),
+            };
+        }
+
+        private static double Optional(DxfRecord r, int code, double fallback) => r.First(code) is { } g ? DxfValues.Number(g) : fallback;
 
         // P6-98: the highest degree a SPLINE may have (ObjectARX: 11).
         private const int MaxSplineDegree = 11;
