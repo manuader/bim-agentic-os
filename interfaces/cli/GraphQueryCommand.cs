@@ -164,6 +164,8 @@ internal static class GraphQueryCommand
         Project? project;
         try { project = JsonSerializer.Deserialize<Project>(text); }
         catch (JsonException) { return null; }
+        // A lone surrogate escape ("\ud800") is valid JSON but not text; if reading it throws InvalidOperationException, the same refusal.
+        catch (InvalidOperationException) { return null; }
         if (project?.Elements is null || project.Elements.Any(e => e is null || e.Kind is null || e.Dependencies is null)) return null;
         return project;
     }
