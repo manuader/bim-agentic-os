@@ -984,7 +984,7 @@
         "tests/doc-regeneration/DefaultsSections.cs"
       ],
       "blocker": "Never run against Revit; Revit level bindings still caller-owned (unbound level → P4-03 level_unbound); no dimensions, sections, 3D views or window tags; schedules on a separate sheet A900; plan names and sheet numbers follow elevation order (inserting a lower level renumbers, keys unchanged); first BIM-IR plan/schedule by id wins. Sections (P4-79) are opt-in and unit-tested only (CI red 52558495222, green 52563363664): not wired into DocUpdate or the CLI; L-shaped or concave buildings are cut through the box middle and may miss the building; touching buildings merge; a lone wall gets no section; a section view of two or more walls is now accepted instead of refused doc_view_elements_invalid; fixed-row sheet placements.",
-      "scope": "P4-04: DocDefaults.From(project) → deterministic DocumentationSet: one plan per level (scale 100), space and door tags in the plan of the host wall's level (hosted doors only with exactly one host wall), door and room schedules, one sheet per level with its plan placed plus A900 schedules sheet; bound to BIM-IR plan/sheet/schedule elements (each BIM-IR sheet bound once); keys from BIM-IR ids only; DocRegeneration.Full on it yields no unsupported entries and every step validates against the catalogue args schema; byte-identical under reorder and unrelated edits; typed InvalidOperationException refusals (invalid_ir, doc_defaults_level_invalid, doc_defaults_no_level). CI 41809487719. P4-79: DocDefaults.From(project, new DocDefaultsOptions { Sections = true }) adds per building (walls joined as P4-06 joins them, over the whole project, at least two walls) one section view section-<first wall id:N> named Section i (i by key), placed on sheet A300 Sections (sheet-sections, place-section-<id:N>); DocRegeneration cuts a section of two or more walls through the middle of their plan box across the longer side (ties along x), depth half the short extent plus DepthMetres, bottom/top from the lowest wall base and highest wall top; From(project) and Sections = false byte-identical to a frozen copy; one-wall sections and 3D views unchanged."
+      "scope": "P4-04: DocDefaults.From(project) → deterministic DocumentationSet: one plan per level (scale 100), space and door tags in the plan of the host wall's level (hosted doors only with exactly one host wall), door and room schedules, one sheet per level with its plan placed plus A900 schedules sheet; bound to BIM-IR plan/sheet/schedule elements (each BIM-IR sheet bound once); keys from BIM-IR ids only; DocRegeneration.Full on it yields no unsupported entries and every step validates against the catalogue args schema; byte-identical under reorder and unrelated edits; typed InvalidOperationException refusals (invalid_ir, doc_defaults_level_invalid, doc_defaults_no_level). CI 41809487719. P4-79: DocDefaults.From(project, new DocDefaultsOptions { Sections = true }) adds per building (walls joined as P4-06 joins them, over the whole project, at least two walls) one section view section-<first wall id:N> named Section i (i by key), placed on sheet A300 Sections (sheet-sections, place-section-<id:N>); DocRegeneration cuts a section of two or more walls through the middle of their plan box across the longer side (ties along x), depth half the short extent plus DepthMetres, bottom/top from the lowest wall base and highest wall top; From(project) and Sections = false byte-identical to a frozen copy; one-wall sections and 3D views unchanged. P4-80: DocUpdate.Plan options overload and doc-update --sections (a wall edit that changes a building box regenerates its section; plain verb byte-identical to a frozen copy; --sections refused with --probe-dependents). relay492, CI red 52667302709, green 52669355729."
     },
     {
       "id": "dxf-attributes-mtext",
@@ -2521,7 +2521,7 @@
         "interfaces/cli/ObjExportCommand.cs",
         "tests/cli/ObjExportTests.cs"
       ],
-      "blocker": "No Blender or Rhino import run; vertices in the glTF Y-up frame; no normals, UVs or materials; vertices not shared; no MCP tool; a lone-surrogate JSON escape surfaces as an untyped code.",
+      "blocker": "No Blender or Rhino import run; vertices in the glTF Y-up frame; no normals, UVs or materials; vertices not shared; no MCP tool.",
       "scope": "P8-72: export-obj project.json output.obj writes the glTF exporter's triangles as Wavefront OBJ (one o/g group per meshed element, 1-based faces, fixed-point numbers, deterministic bytes); equal to the glTF accessors on examples/after.json and the walls/openings fixtures; glTF bytes unchanged; typed refusals write nothing. relay491, CI red 52643219870, green 52653376352."
     },
     {
@@ -2543,6 +2543,17 @@
       ],
       "blocker": "Only the rank-1 alternative; default circulation options only; plan reader needs canonical member order; no MCP tool; input_too_large untested.",
       "scope": "P7-96: analyze-circulation brief.json plan.json output.json writes CirculationSerializer of CirculationAnalyzer.Analyze for a plan-layouts set (rank-1) or a bare space plan, byte-equal to the in-process result on the real plan-layouts output, deterministic; plan/brief mismatch and analyzer refusals typed; nothing written on refusal. relay491, CI red 52641529534, green 52649132953."
+    },
+    {
+      "id": "dxf-hatch",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/cad/Bim.Cad/DxfHatch.cs",
+        "adapters/cad/Bim.Cad/BriefExtract.cs",
+        "tests/cad/HatchTests.cs"
+      ],
+      "blocker": "Never checked against a real AutoCAD file or ezdxf; elliptic-edge angles tested only at multiples of 90 degrees; spline-edge loops dropped; disjoint loops outside the outer loop add no area; an island can become the outer loop when the true outer loop is dropped; reader warnings do not reach cad-brief/cad-draft output; source boundaries not used to merge a hatch with its outline.",
+      "scope": "P6-114: HATCH polyline paths (bulges) and line, circular-arc and elliptic-arc edge paths read with provenance in ENTITIES and BLOCKS, placed exactly through INSERT/MINSERT (non-uniform, mirrored); the outer loop of a hatch on a region layer becomes a cad-brief room region with exact Green's-theorem area and style-based islands; typed hatch-* warnings never swallow later entities; kept out of cad-draft wall pairs; drawings without HATCH unchanged. relay492, CI red 52668393243, green 52676133573."
     }
   ]
 }
