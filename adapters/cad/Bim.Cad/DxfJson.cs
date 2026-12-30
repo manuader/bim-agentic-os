@@ -8,7 +8,10 @@ namespace Bim.Cad;
 // members appear only when set: an insert's columns/rows/column_spacing/row_spacing for a MINSERT array and an
 // unsupported entry's reason; without them the output is the same as before they existed. P6-97: an ellipse is kind
 // "ellipse" with center, major_axis, ratio, start_param and end_param (radians). P6-98: a spline is kind "spline" with
-// degree, closed, periodic, knots, control_points and, only when present, weights and fit_points.
+// degree, closed, periodic, knots, control_points and, only when present, weights and fit_points. P6-114: a hatch is kind
+// "hatch" with pattern, solid, associative, style, pattern_type, elevation, extrusion, seed_points and loops (flags,
+// source_boundaries, edges: type line/bulge/arc, source edge type, start, end, and bulge or center, axis_u, axis_v,
+// start_param, end_param).
 public static class DxfJson
 {
     public const int ModelVersion = 1;
@@ -171,6 +174,50 @@ public static class DxfJson
                 Points(writer, "control_points", spline.ControlPoints);
                 if (spline.Weights.Count > 0) Numbers(writer, "weights", spline.Weights);
                 if (spline.FitPoints.Count > 0) Points(writer, "fit_points", spline.FitPoints);
+                break;
+            case DxfHatch hatch:
+                writer.WriteString("kind", "hatch");
+                writer.WriteString("pattern", hatch.PatternName);
+                writer.WriteBoolean("solid", hatch.Solid);
+                writer.WriteBoolean("associative", hatch.Associative);
+                writer.WriteNumber("style", hatch.Style);
+                writer.WriteNumber("pattern_type", hatch.PatternType);
+                Number(writer, "elevation", hatch.Elevation);
+                writer.WriteStartArray("extrusion");
+                Value(writer, hatch.ExtrusionX);
+                Value(writer, hatch.ExtrusionY);
+                Value(writer, hatch.ExtrusionZ);
+                writer.WriteEndArray();
+                writer.WriteNumber("seed_points", hatch.SeedPointCount);
+                writer.WriteStartArray("loops");
+                foreach (var loop in hatch.Loops)
+                {
+                    writer.WriteStartObject();
+                    writer.WriteNumber("flags", loop.Flags);
+                    writer.WriteNumber("source_boundaries", loop.SourceBoundaryCount);
+                    writer.WriteStartArray("edges");
+                    foreach (var edge in loop.Edges)
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteString("type", edge.Kind switch { DxfHatchEdgeKind.Line => "line", DxfHatchEdgeKind.Bulge => "bulge", _ => "arc" });
+                        writer.WriteNumber("source", edge.SourceType);
+                        Point(writer, "start", edge.Start);
+                        Point(writer, "end", edge.End);
+                        if (edge.Kind == DxfHatchEdgeKind.Bulge) Number(writer, "bulge", edge.Bulge);
+                        if (edge.Kind == DxfHatchEdgeKind.Arc)
+                        {
+                            Point(writer, "center", edge.Center);
+                            Point(writer, "axis_u", edge.AxisU);
+                            Point(writer, "axis_v", edge.AxisV);
+                            Number(writer, "start_param", edge.StartParameter);
+                            Number(writer, "end_param", edge.EndParameter);
+                        }
+                        writer.WriteEndObject();
+                    }
+                    writer.WriteEndArray();
+                    writer.WriteEndObject();
+                }
+                writer.WriteEndArray();
                 break;
             case DxfPolyline polyline:
                 writer.WriteString("kind", "polyline");

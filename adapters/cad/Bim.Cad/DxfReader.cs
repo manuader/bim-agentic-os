@@ -8,7 +8,7 @@ namespace Bim.Cad;
 // Entities with a non-default extrusion direction are placed through their OCS (OcsFrame); those left out of the
 // plan by it are listed in Unsupported with a reason. A classic POLYLINE (P6-96, the only polyline of R12) is read with
 // its VERTEX records up to SEQEND as the DxfPolyline an equivalent LWPOLYLINE gives. An ELLIPSE (P6-97) is read as a
-// DxfEllipse and a SPLINE (P6-98) as a DxfSpline. MINSERT counts and spacings are kept on the DxfInsert.
+// DxfEllipse, a SPLINE (P6-98) as a DxfSpline and a HATCH (P6-114) as a DxfHatch with its closed boundary loops. MINSERT counts and spacings are kept on the DxfInsert.
 // Every refusal is a DxfFormatException with a stable code; every step is linear in the input, so it never hangs.
 // Text is decoded as UTF-8 (AutoCAD 2007+), falling back to Latin-1 when the bytes are not valid UTF-8.
 public static class DxfReader
@@ -270,15 +270,15 @@ public static class DxfReader
                 return null;
             }
             if (record.Type == "POLYLINE") return NextPolyline(records, ref i);
-            if (record.Type is "ELLIPSE" or "SPLINE")
+            if (record.Type is "ELLIPSE" or "SPLINE" or "HATCH")
             {
                 // P6-97: an ELLIPSE was skipped as unsupported before, so a group of it that is not a finite number does
                 // not refuse the file: the ellipse alone is skipped with ellipse-non-finite. P6-98: so is a SPLINE, with
-                // spline-non-finite.
+                // spline-non-finite. P6-114: so is a HATCH, with hatch-non-finite.
                 try { return Build(record); }
                 catch (DxfFormatException error) when (error.Code == "bad-number")
                 {
-                    Warn(record.Type == "SPLINE" ? "spline-non-finite" : "ellipse-non-finite", record.Line, record.Type + " " + error.Message + "; entity skipped");
+                    Warn(record.Type == "SPLINE" ? "spline-non-finite" : record.Type == "HATCH" ? "hatch-non-finite" : "ellipse-non-finite", record.Line, record.Type + " " + error.Message + "; entity skipped");
                     return null;
                 }
             }
@@ -378,7 +378,7 @@ public static class DxfReader
 
     private static class DxfEntityBuilder
     {
-        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
+        public static bool IsModelled(string type) => type is "LINE" or "ARC" or "CIRCLE" or "ELLIPSE" or "SPLINE" or "HATCH" or "LWPOLYLINE" or "POLYLINE" or "TEXT" or "MTEXT" or "INSERT" or "ATTRIB" or "ATTDEF";
 
         public static DxfEntity? Build(DxfRecord r, DxfProvenance p, ParseState state)
         {
@@ -416,6 +416,14 @@ public static class DxfReader
                     return BuildEllipse(r, p, state);
                 case "SPLINE":
                     return BuildSpline(r, p, state);
+                case "HATCH":
+                    {
+                        // P6-114: boundary paths in the hatch's OCS (see DxfHatchReader); a tilted or zero extrusion is
+                        // typed unsupported like other entities.
+                        var frame = OcsFrame.Read(r);
+                        if (!frame.IsHorizontal) return NotPlanar(p, state, frame);
+                        return DxfHatchReader.Read(r, p, frame, state.Warn);
+                    }
                 case "LWPOLYLINE":
                     {
                         var vertices = new List<DxfVertex>();
