@@ -17,9 +17,9 @@ namespace Bim.Cli;
 // only read. The plan input is taken exactly as analyze-circulation (P7-96) takes it, brief included:
 //   brief.json   read through BoundedInput (8 MiB, input_* codes), BriefParser.Parse (strict), no BriefValidator error.
 //                FacadePlanner does not read the brief; it is required so the plan is checked against its programme.
-//   plan.json    read through BoundedInput, then one of the two canonical shapes the generative verbs write (the reader
-//                accepts exactly the serializers' member sets in their order; an unknown, missing or repeated member is
-//                refused):
+//   plan.json    read through BoundedInput, then one of the two canonical shapes the generative verbs write, read by the
+//                shared GenerativePlanReader (P7-98, also analyze-circulation's; it accepts exactly the serializers' member
+//                sets in their order; an unknown, missing or repeated member is refused):
 //                - an alternatives set (AlternativeSetSerializer, alternatives_version 1, as plan-layouts writes): without
 //                  --plan-index the plan of its rank-1 alternative (status "ranked", rank 1; none is plan_facade_plan_none),
 //                  with --plan-index i the plan of alternatives[i] (0-based array position; i >= the count is
@@ -73,25 +73,13 @@ internal static class PlanFacadeCommand
     public const string PackUnavailable = "plan_facade_pack_unavailable";
     public const string PackInvalid = "plan_facade_pack_invalid";
     public const string Refused = "plan_facade_refused";
-    const int MaxDepth = 64;
 
     static readonly Regex Digits = new(@"\A[0-9]{1,10}\z", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-    static readonly string[] SetMembers = ["alternatives_version", "status", "brief", "requested", "weights", "summary", "refusals", "alternatives"];
-    static readonly string[] AlternativeMembers = ["index", "seed", "status", "rank", "total", "duplicate_of_index", "criteria", "reasons", "plan"];
-    static readonly string[] PlanMembers = ["plan_version", "status", "brief", "seed", "levels", "footprint", "door_width_m", "score", "rooms", "constraints"];
-    static readonly string[] FootprintMembers = ["width_m", "depth_m"];
-    static readonly string[] RoomMembers = ["instance", "room", "name", "index", "level", "x_m", "y_m", "width_m", "depth_m", "area_m2"];
-    static readonly string[] ConstraintMembers = ["code", "subject", "hard", "satisfied", "detail"];
 
     sealed class Refusal(string code, string? detail = null) : Exception(code)
     {
         public string Code { get; } = code;
         public string? Detail { get; } = detail;
-    }
-
-    sealed class Malformed(string path) : Exception(path)
-    {
-        public string Path { get; } = path;
     }
 
     public static void Run(string[] args)
@@ -213,120 +201,32 @@ internal static class PlanFacadeCommand
         }
     }
 
+    // The shared P7-98 reader (GenerativePlanReader), with --plan-index on top: a bare plan is a set of one; in a set the
+    // indexed alternative (or, without --plan-index, the first rank-1 ranked one), refused when it carries no plan.
     static (SpacePlan Plan, string Source, int Index) ReadPlan(string text, int? planIndex)
     {
         try
         {
-            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = MaxDepth });
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object) throw new Malformed("$");
-            var first = root.EnumerateObject().Select(member => member.Name).FirstOrDefault();
-            if (first == "plan_version")
+            var input = GenerativePlanReader.Read(text, PlanInvalid);
+            if (input.Plan is { } bare)
             {
-                var bare = Plan(root, "$");
                 if (planIndex is { } asked && asked != 0) throw new Refusal(PlanIndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of 1");
-                return (bare, "plan", 0);
+                return (bare, input.Source, 0);
             }
-            if (first != "alternatives_version") throw new Malformed("$");
-            Members(root, SetMembers, "$");
-            if (Int(root.GetProperty("alternatives_version"), "$.alternatives_version") != AlternativeSet.CurrentVersion) throw new Malformed("$.alternatives_version");
-            var alternatives = root.GetProperty("alternatives");
-            if (alternatives.ValueKind != JsonValueKind.Array) throw new Malformed("$.alternatives");
-            var count = 0;
-            int? chosen = null;
-            JsonElement chosenPlan = default;
-            var chosenStatus = "";
-            foreach (var alternative in alternatives.EnumerateArray())
+            var alternatives = input.Alternatives;
+            var chosen = planIndex is { } index
+                ? index < alternatives.Count ? alternatives[index] : null
+                : alternatives.FirstOrDefault(alternative => alternative.Status == "ranked" && alternative.Rank == 1);
+            if (chosen is null)
             {
-                var position = count++;
-                var path = "$.alternatives[" + position.ToString(CultureInfo.InvariantCulture) + "]";
-                Members(alternative, AlternativeMembers, path);
-                var status = Str(alternative.GetProperty("status"), path + ".status");
-                var rank = Int(alternative.GetProperty("rank"), path + ".rank");
-                var wanted = planIndex is { } asked ? asked == position : status == "ranked" && rank == 1;
-                if (chosen is null && wanted) (chosen, chosenPlan, chosenStatus) = (position, alternative.GetProperty("plan"), status);
-            }
-            if (chosen is not { } index)
-            {
-                if (planIndex is { } asked) throw new Refusal(PlanIndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of " + count.ToString(CultureInfo.InvariantCulture));
+                if (planIndex is { } asked) throw new Refusal(PlanIndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of " + alternatives.Count.ToString(CultureInfo.InvariantCulture));
                 throw new Refusal(PlanNone, "no rank-1 ranked alternative");
             }
-            if (chosenPlan.ValueKind == JsonValueKind.Null)
-                throw new Refusal(PlanNone, "alternatives[" + index.ToString(CultureInfo.InvariantCulture) + "] is " + chosenStatus + " and carries no plan");
-            return (Plan(chosenPlan, "$.alternatives[" + index.ToString(CultureInfo.InvariantCulture) + "].plan"), "alternatives", index);
+            if (chosen.Plan.ValueKind == JsonValueKind.Null)
+                throw new Refusal(PlanNone, "alternatives[" + chosen.Position.ToString(CultureInfo.InvariantCulture) + "] is " + chosen.Status + " and carries no plan");
+            return (GenerativePlanReader.Plan(chosen, PlanInvalid), input.Source, chosen.Position);
         }
-        catch (Malformed error) { throw new Refusal(PlanInvalid, error.Path); }
-        catch (JsonException) { throw new Refusal(PlanInvalid, "json"); }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or FormatException) { throw new Refusal(PlanInvalid, "json"); }
-    }
-
-    static SpacePlan Plan(JsonElement element, string path)
-    {
-        Members(element, PlanMembers, path);
-        if (Int(element.GetProperty("plan_version"), path + ".plan_version") != SpacePlan.CurrentVersion) throw new Malformed(path + ".plan_version");
-        var status = Str(element.GetProperty("status"), path + ".status") switch
-        {
-            "feasible" => SpacePlanStatus.Feasible,
-            "infeasible" => SpacePlanStatus.Infeasible,
-            _ => throw new Malformed(path + ".status"),
-        };
-        PlanFootprint? footprint = null;
-        var footprintElement = element.GetProperty("footprint");
-        if (footprintElement.ValueKind != JsonValueKind.Null)
-        {
-            Members(footprintElement, FootprintMembers, path + ".footprint");
-            footprint = new PlanFootprint(Num(footprintElement.GetProperty("width_m"), path + ".footprint.width_m"), Num(footprintElement.GetProperty("depth_m"), path + ".footprint.depth_m"));
-        }
-        var rooms = new List<PlannedRoom>();
-        var roomArray = element.GetProperty("rooms");
-        if (roomArray.ValueKind != JsonValueKind.Array) throw new Malformed(path + ".rooms");
-        foreach (var room in roomArray.EnumerateArray())
-        {
-            var at = path + ".rooms[" + rooms.Count.ToString(CultureInfo.InvariantCulture) + "]";
-            Members(room, RoomMembers, at);
-            Num(room.GetProperty("area_m2"), at + ".area_m2");
-            rooms.Add(new PlannedRoom(Str(room.GetProperty("instance"), at + ".instance"), Str(room.GetProperty("room"), at + ".room"), Str(room.GetProperty("name"), at + ".name"),
-                Int(room.GetProperty("index"), at + ".index"), Int(room.GetProperty("level"), at + ".level"),
-                new PlanRect(Num(room.GetProperty("x_m"), at + ".x_m"), Num(room.GetProperty("y_m"), at + ".y_m"), Num(room.GetProperty("width_m"), at + ".width_m"), Num(room.GetProperty("depth_m"), at + ".depth_m"))));
-        }
-        var constraints = new List<PlanConstraint>();
-        var constraintArray = element.GetProperty("constraints");
-        if (constraintArray.ValueKind != JsonValueKind.Array) throw new Malformed(path + ".constraints");
-        foreach (var constraint in constraintArray.EnumerateArray())
-        {
-            var at = path + ".constraints[" + constraints.Count.ToString(CultureInfo.InvariantCulture) + "]";
-            Members(constraint, ConstraintMembers, at);
-            constraints.Add(new PlanConstraint(Str(constraint.GetProperty("code"), at + ".code"), Str(constraint.GetProperty("subject"), at + ".subject"),
-                Bool(constraint.GetProperty("hard"), at + ".hard"), Bool(constraint.GetProperty("satisfied"), at + ".satisfied"), Str(constraint.GetProperty("detail"), at + ".detail")));
-        }
-        return new SpacePlan(status, Str(element.GetProperty("brief"), path + ".brief"), Int(element.GetProperty("seed"), path + ".seed"), Int(element.GetProperty("levels"), path + ".levels"),
-            footprint, Num(element.GetProperty("door_width_m"), path + ".door_width_m"), rooms, constraints, Num(element.GetProperty("score"), path + ".score"));
-    }
-
-    // Exactly the serializer's members, in its order (no unknown, missing or repeated member).
-    static void Members(JsonElement element, string[] names, string path)
-    {
-        if (element.ValueKind != JsonValueKind.Object || !element.EnumerateObject().Select(member => member.Name).SequenceEqual(names, StringComparer.Ordinal))
-            throw new Malformed(path);
-    }
-
-    static string Str(JsonElement element, string path) => element.ValueKind == JsonValueKind.String ? element.GetString()! : throw new Malformed(path);
-
-    static int Int(JsonElement element, string path) =>
-        element.ValueKind == JsonValueKind.Number && element.TryGetInt32(out var value) ? value : throw new Malformed(path);
-
-    static bool Bool(JsonElement element, string path) => element.ValueKind switch
-    {
-        JsonValueKind.True => true,
-        JsonValueKind.False => false,
-        _ => throw new Malformed(path),
-    };
-
-    // A null number is the serializer's non-finite value (NaN here); a number must be finite.
-    static double Num(JsonElement element, string path)
-    {
-        if (element.ValueKind == JsonValueKind.Null) return double.NaN;
-        return element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out var value) && double.IsFinite(value) ? value : throw new Malformed(path);
+        catch (GenerativePlanException error) { throw new Refusal(error.Code, error.Detail); }
     }
 
     static void Fail(string code, string? detail)
