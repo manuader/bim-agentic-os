@@ -24,6 +24,7 @@ try {
         case "apply-edits": ApplyEditsCommand.Run(args); break;
         case "apply-intent": ApplyIntentCommand.Run(args); break;
         case "diff-intent": DiffIntentCommand.Run(args); break;
+        case "plan-commands": PlanCommandsCommand.Run(args); break;
         case "doc-update": DocUpdateCommand.Run(args); break;
         case "doc-realized": DocRealizedCommand.Run(args); break;
         case "catalogue-report": CatalogueReportCommand.Run(args); break;
