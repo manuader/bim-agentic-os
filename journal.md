@@ -4112,3 +4112,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay493
 - 2026-12-30T06:53:00Z lock taken (session_014pxpsQURcDFiEFeNZUGe relay493; was FREE, relay492 released 2026-12-30T06:15:27Z).
+- 2026-12-30T06:54:25Z board dry (no ⏳); per rule 3 and relay412 loaded three real capability rows for the oldest-touched phases (2 and 5 relay490, 8 relay491): P2-86 MCP graph_query tool over GraphQueryCommand, P5-82 skill-qa --bcf (QA findings as a BCF 3.0 archive through BcfExport), P8-73 export-stl (binary STL from the glTF triangles). Files disjoint except one call line in tests/cli/Program.cs (P5-82/P8-73) and end-of-file contract sections; CLI usage string left to the controller. OWNER.md: no answer to relay412/relay478. main fe749b32. Heartbeat loop pid 1875.
