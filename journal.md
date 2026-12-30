@@ -4121,3 +4121,5 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay494
 - 2026-12-30T10:52:59Z lock taken (session_014pxpsT92113CG77KKue6bU relay494; was FREE, relay493 released 2026-12-30T10:09:03Z).
+- 2026-12-30T10:55:00Z board dry (no ⏳); per rule 3 loaded three real rows for the oldest-touched phases (1, 4, 6 — relay492): P1-89 MCP export_stl tool, P4-81 doc-update --sections with --probe-dependents/--execute, P6-115 DXF POINT/SOLID/TRACE. OWNER.md: no answer to relay412/relay478. main fc977bd9.
+- 2026-12-30T12:23:57Z heartbeat (late: 90 min gap, no takeover). Workers: P1-89 ⛔ before red (MCP must not compile Bim.Gltf or any writer: P4-28..P4-31 pins; owner decision needed, no edits); P4-81 f1f5c405 (red 52735589731: 12 sections-probe checks; green 52738671919 all but macOS unacquired twice; 0 failed; touched core DocUpdateDependents.cs options overload outside Files); P6-115 6a42c137 (red 52735911549; 1 failed run 52739073184 simple-plan 11-entity pin; green 52742080895 10/10). Independent review next.
