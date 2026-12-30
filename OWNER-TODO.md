@@ -1211,3 +1211,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Hecho en la nube: (1) el lector de DXF ahora entiende los sombreados (HATCH): si un local está dibujado como sombreado en la capa de locales, `cad-brief` lo toma como ambiente con su área exacta, descontando islas. (2) `doc-update --sections` agrega los cortes de edificio por defecto al plan de actualización de documentación. (3) Todos los comandos que leen un proyecto responden con un error claro si el archivo tiene texto mal formado.
 - Opcional, cuando quieras: pasar por `cad-brief` un DXF real de la oficina con locales sombreados y decir si las áreas coinciden (sería la primera prueba con un archivo real; no bloquea nada).
 - Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
+
+## Relay493 (2026-12-30, cloud)
+- Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
+- Hecho en la nube: (1) Claude ya puede consultar el grafo del modelo desde la app (herramienta MCP `graph_query`: qué depende de qué elemento, en qué nivel está, qué lo hospeda). (2) `skill-qa ... --bcf archivo.bcfzip --bcf-timestamp 2026-12-30T00:00:00Z` guarda los problemas del control de calidad como un archivo BCF que se abre en Revit (con un plugin BCF), BIMcollab, Solibri, etc. (3) `export-stl proyecto.json modelo.stl` exporta el modelo para impresión 3D o para abrir en Rhino/Blender (viene "acostado": eje Y hacia arriba).
+- Opcional, cuando quieras: abrir un .bcfzip de skill-qa en tu visor BCF y un .stl en un visor 3D, y decir si se ven bien (no bloquea nada).
+- Siguen abiertos: N21 run 3, ADR0010/ADR0011, las ramas de prueba de relay482 para borrar y las preguntas de relay412 / relay478.
