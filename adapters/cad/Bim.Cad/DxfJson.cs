@@ -11,7 +11,9 @@ namespace Bim.Cad;
 // degree, closed, periodic, knots, control_points and, only when present, weights and fit_points. P6-114: a hatch is kind
 // "hatch" with pattern, solid, associative, style, pattern_type, elevation, extrusion, seed_points and loops (flags,
 // source_boundaries, edges: type line/bulge/arc, source edge type, start, end, and bulge or center, axis_u, axis_v,
-// start_param, end_param).
+// start_param, end_param). P6-115: a point is kind "point" with location, elevation, thickness and extrusion; a SOLID or
+// TRACE is kind "solid" or "trace" with corners (four, file order), loop (drawing order 1-2-4-3, or three points for a
+// triangle), closed (always true), elevation, thickness and extrusion.
 public static class DxfJson
 {
     public const int ModelVersion = 1;
@@ -219,6 +221,22 @@ public static class DxfJson
                 }
                 writer.WriteEndArray();
                 break;
+            case DxfPoint point:
+                writer.WriteString("kind", "point");
+                Point(writer, "location", point.Location);
+                Number(writer, "elevation", point.Elevation);
+                Number(writer, "thickness", point.Thickness);
+                Extrusion(writer, point.ExtrusionX, point.ExtrusionY, point.ExtrusionZ);
+                break;
+            case DxfSolid solid:
+                writer.WriteString("kind", solid.IsTrace ? "trace" : "solid");
+                Points(writer, "corners", solid.Corners);
+                Points(writer, "loop", solid.Loop);
+                writer.WriteBoolean("closed", true);
+                Number(writer, "elevation", solid.Elevation);
+                Number(writer, "thickness", solid.Thickness);
+                Extrusion(writer, solid.ExtrusionX, solid.ExtrusionY, solid.ExtrusionZ);
+                break;
             case DxfPolyline polyline:
                 writer.WriteString("kind", "polyline");
                 writer.WriteBoolean("closed", polyline.Closed);
@@ -283,6 +301,15 @@ public static class DxfJson
         writer.WriteStartArray(name);
         Value(writer, point.X);
         Value(writer, point.Y);
+        writer.WriteEndArray();
+    }
+
+    private static void Extrusion(Utf8JsonWriter writer, double x, double y, double z)
+    {
+        writer.WriteStartArray("extrusion");
+        Value(writer, x);
+        Value(writer, y);
+        Value(writer, z);
         writer.WriteEndArray();
     }
 

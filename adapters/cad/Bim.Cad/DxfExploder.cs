@@ -23,6 +23,9 @@ namespace Bim.Cad;
 // not finite is dropped with the warning spline-non-finite. P6-114: a HATCH is placed edge by edge (points and arc axes
 // through the affine map, exact under non-uniform and mirrored transforms; a bulge becomes an arc edge under a non-uniform
 // one); a placed copy counts one unit plus its edges, and one that is not finite is dropped with hatch-non-finite.
+// P6-115: a POINT is placed by its location and a SOLID or TRACE corner by corner (exact under every affine map; corner
+// and loop order are kept, so a mirror reverses the loop's turning sense); each counts one unit, and a placed copy that
+// is not finite is dropped with point-non-finite, solid-non-finite or trace-non-finite.
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -162,6 +165,8 @@ public static class DxfExploder
             DxfEllipse ellipse => ellipse.Elevation,
             DxfSpline spline => spline.Elevation,
             DxfHatch hatch => hatch.Elevation,
+            DxfPoint point => point.Elevation,
+            DxfSolid solid => solid.Elevation,
             DxfText text => text.Elevation,
             DxfAttribute attribute => attribute.Elevation,
             _ => 0,
@@ -228,6 +233,8 @@ public static class DxfExploder
             DxfEllipse ellipse => ellipse with { Provenance = provenance, Elevation = 0 },
             DxfSpline spline => spline with { Provenance = provenance, Elevation = 0 },
             DxfHatch hatch => hatch with { Provenance = provenance, Elevation = 0 },
+            DxfPoint point => point with { Provenance = provenance, Elevation = 0 },
+            DxfSolid solid => solid with { Provenance = provenance, Elevation = 0 },
             DxfPolyline polyline => polyline with { Provenance = provenance, Elevation = 0 },
             DxfText text => text with { Provenance = provenance, Elevation = 0 },
             DxfAttribute attribute => attribute with { Provenance = provenance, Elevation = 0 },
@@ -294,6 +301,20 @@ public static class DxfExploder
                         var placed = hatch with { Provenance = p, Loops = loops, Elevation = 0 };
                         if (DxfHatchGeometry.Finite(placed)) return placed;
                         Warn("hatch-non-finite", p.Line, "HATCH placed by an insert has boundary points that are not finite numbers; entity skipped");
+                        return null;
+                    }
+                case DxfPoint point:
+                    {
+                        var placed = point with { Provenance = p, Location = m.Apply(point.Location), Elevation = 0 };
+                        if (double.IsFinite(placed.Location.X) && double.IsFinite(placed.Location.Y)) return placed;
+                        Warn("point-non-finite", p.Line, "POINT placed by an insert has a location that is not finite; entity skipped");
+                        return null;
+                    }
+                case DxfSolid solid:
+                    {
+                        var placed = solid with { Provenance = p, Corners = solid.Corners.Select(m.Apply).ToArray(), Elevation = 0 };
+                        if (placed.Corners.All(c => double.IsFinite(c.X) && double.IsFinite(c.Y))) return placed;
+                        Warn(solid.IsTrace ? "trace-non-finite" : "solid-non-finite", p.Line, p.EntityType + " placed by an insert has corners that are not finite; entity skipped");
                         return null;
                     }
                 case DxfPolyline polyline:

@@ -34,7 +34,8 @@ public sealed record DxfProvenance(string SourceFile, string? Handle, string Lay
     // an ELLIPSE (P6-97), "ellipse-tilted" (its major axis is not in the plane its extrusion direction gives), or, for a
     // SPLINE (P6-98), "spline-non-planar" (control points at different heights) or "spline-fit-only" (fit points without
     // control points, which would have to be re-fitted). A HATCH (P6-114) is typed unsupported only for its extrusion
-    // (ocs-non-planar, ocs-invalid). Null for entities of unmodelled types and for every modelled entity.
+    // (ocs-non-planar, ocs-invalid), and so is a SOLID or TRACE (P6-115; a POINT never is: its location is WCS). Null for
+    // entities of unmodelled types and for every modelled entity.
     public string? Reason { get; init; }
 }
 
@@ -200,6 +201,37 @@ public sealed record DxfHatchEdge(DxfHatchEdgeKind Kind, int SourceType, Point2 
     public Point2 PointAt(double parameter) => Center + AxisU * Math.Cos(parameter) + AxisV * Math.Sin(parameter);
 }
 
+// P6-115: a POINT: its location (10/20, a WCS point, so no extrusion moves it), Elevation its z (30), Thickness 39 and
+// ExtrusionX/Y/Z the groups 210/220/230 as read (default (0, 0, 1); they orient only the point's display symbol and
+// are kept as the source's on placed copies). Elevation is used only under an enclosing near +-Z insert like
+// DxfLine.StartZ and is 0 on every placed copy. The x-axis angle 50 is not read.
+public sealed record DxfPoint(DxfProvenance Provenance, Point2 Location) : DxfEntity(Provenance)
+{
+    public double Elevation { get; init; }
+    public double Thickness { get; init; }
+    public double ExtrusionX { get; init; }
+    public double ExtrusionY { get; init; }
+    public double ExtrusionZ { get; init; } = 1;
+}
+
+// P6-115: a SOLID or TRACE (Provenance.EntityType says which): Corners are its four corners in file order (10/20,
+// 11/21, 12/22, 13/23; an absent 13/23 is corner 3 again), OCS points with their z (30..33) taken through the frame
+// (x mirrored under an exact -Z extrusion, through the arbitrary axes under a near +-Z one). Loop is the closed outline
+// in drawing order 1-2-4-3, or the triangle 1-2-3 when corners 3 and 4 are equal. Elevation is the world z of corner 1
+// (used only under an enclosing near +-Z insert, 0 on every placed copy); Thickness 39; ExtrusionX/Y/Z as read.
+public sealed record DxfSolid(DxfProvenance Provenance, IReadOnlyList<Point2> Corners) : DxfEntity(Provenance)
+{
+    public double Elevation { get; init; }
+    public double Thickness { get; init; }
+    public double ExtrusionX { get; init; }
+    public double ExtrusionY { get; init; }
+    public double ExtrusionZ { get; init; } = 1;
+
+    public bool IsTrace => Provenance.EntityType == "TRACE";
+    public bool IsTriangle => Corners[2] == Corners[3];
+    public IReadOnlyList<Point2> Loop => IsTriangle ? new[] { Corners[0], Corners[1], Corners[2] } : new[] { Corners[0], Corners[1], Corners[3], Corners[2] };
+}
+
 // LWPOLYLINE or POLYLINE vertex; Bulge is the tangent of a quarter of the included angle of the segment that starts at
 // this vertex (0 straight, positive counter-clockwise, 1 a semicircle).
 public readonly record struct DxfVertex(Point2 Point, double Bulge);
@@ -358,7 +390,7 @@ public sealed record DxfDrawing(
 // MaxWork bounds the total work of one explode: emitted entities, visited INSERTs, warnings and (P6-96) the vertices of
 // every classic POLYLINE placed by an INSERT (each a VERTEX entity in the file) all count. An ELLIPSE (P6-97) counts one,
 // like a LINE; a SPLINE (P6-98) placed by an INSERT counts one plus its control and fit points; a HATCH (P6-114) placed
-// by an INSERT counts one plus its edges.
+// by an INSERT counts one plus its edges; a POINT, SOLID or TRACE (P6-115) counts one, like a LINE.
 public sealed record DxfExplodeOptions(int MaxDepth = 32, int MaxEntities = 1_000_000, int ArcTessellationSegments = 32, int MaxWork = 2_000_000);
 
 // Model-space entities with every INSERT replaced, recursively, by its block's entities in world coordinates.
