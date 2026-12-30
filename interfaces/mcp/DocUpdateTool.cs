@@ -13,7 +13,11 @@ namespace Bim.Mcp;
 // the verb's own ReadInputs (BoundedInput, strict members, duplicate keys refused, the entry bounds) and plans with
 // DocUpdate.Plan behind the verb's library-code filter, exactly as the verb does before it writes its file.
 //   before, after  Project JSON files; realized  the realized map file; bindings  the RevitBindings file;
-//   dependents     optional dry-run dependents file (the CLI --dependents).
+//   dependents     optional dry-run dependents file (the CLI --dependents);
+//   sections       optional boolean (P4-82, the CLI --sections of P4-80): true plans with the P4-79 default building
+//                  sections, so the text's UTF-8 bytes are the file `doc-update ... --sections` writes for the same input
+//                  files; false or absent is the plan without --sections, unchanged byte for byte. A sections that is not
+//                  a JSON boolean (string, number, null, array, object) is -32602 from McpServer's typed argument check.
 // Success: the text is JsonSerializer.Serialize(DocUpdate.Plan(...)), whose UTF-8 bytes are exactly the file the CLI writes
 // (isError false). Nothing is written and nothing is sent: there is no output path, no --probe-dependents pipe, no --accept
 // and no --execute (any such argument is -32602), so the CLI's doc_update_usage, output_* and probe refusals do not arise.
@@ -35,17 +39,24 @@ internal static class DocUpdateTool
     public const int MaxPathChars = 4096;
     public static readonly string[] Required = ["before", "after", "realized", "bindings"];
     public const string DependentsParameter = "dependents";
+    public const string SectionsParameter = "sections";
 
     // McpServer's handler: the string arguments (checked present and typed by CallTool) to the shared path.
     public static (string Text, bool IsError) Execute(JsonElement arguments)
     {
         var dependents = arguments.TryGetProperty(DependentsParameter, out var element) ? Text(element) ?? "" : null;
+        // CallTool has checked that a present sections is a JSON boolean.
+        var sections = arguments.TryGetProperty(SectionsParameter, out var flag) && flag.ValueKind == JsonValueKind.True;
         var (succeeded, text) = Run(Text(arguments.GetProperty("before")) ?? "", Text(arguments.GetProperty("after")) ?? "", Text(arguments.GetProperty("realized")) ?? "",
-            Text(arguments.GetProperty("bindings")) ?? "", dependents);
+            Text(arguments.GetProperty("bindings")) ?? "", dependents, sections);
         return (text, !succeeded);
     }
 
-    public static (bool Succeeded, string Text) Run(string before, string after, string realized, string bindings, string? dependents)
+    public static (bool Succeeded, string Text) Run(string before, string after, string realized, string bindings, string? dependents) =>
+        Run(before, after, realized, bindings, dependents, false);
+
+    // P4-82: the path guard first, then DryPlan with the sections choice.
+    public static (bool Succeeded, string Text) Run(string before, string after, string realized, string bindings, string? dependents, bool sections)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
@@ -53,7 +64,7 @@ internal static class DocUpdateTool
         ArgumentNullException.ThrowIfNull(bindings);
         foreach (var (name, path) in new[] { ("before", before), ("after", after), ("realized", realized), ("bindings", bindings), (DependentsParameter, dependents) })
             if (path is not null && PathProblem(path)) return (false, Failure(PathInvalid, name));
-        return DocUpdateCommand.DryPlan(before, after, realized, bindings, dependents);
+        return DocUpdateCommand.DryPlan(before, after, realized, bindings, dependents, sections);
     }
 
     static bool PathProblem(string path)

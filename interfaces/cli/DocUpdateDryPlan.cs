@@ -72,12 +72,21 @@ internal static partial class DocUpdateCommand
     // the file the verb writes for the same input files without --probe-dependents. Otherwise Text is the verb's plain-mode
     // refusal line without its newline (input_*, doc_update_*_invalid, doc_update_input_bound_exceeded, the library codes,
     // doc_update_internal_error with the detail on stderr), in the verb's precedence after the output path.
-    internal static (bool Succeeded, string Text) DryPlan(string beforePath, string afterPath, string realizedPath, string bindingsPath, string? dependentsPath)
+    internal static (bool Succeeded, string Text) DryPlan(string beforePath, string afterPath, string realizedPath, string bindingsPath, string? dependentsPath) =>
+        DryPlan(beforePath, afterPath, realizedPath, bindingsPath, dependentsPath, false);
+
+    // P4-82: the same dry plan with the P4-80 --sections choice. sections true plans exactly as the verb does with
+    // --sections (DocUpdate.Plan's options overload with new DocDefaultsOptions { Sections = true }), so the text's UTF-8
+    // bytes are the file `doc-update ... --sections` writes; false is the existing overload, byte for byte the 5-argument
+    // DryPlan. Inputs, refusals and precedence are the same in both.
+    internal static (bool Succeeded, string Text) DryPlan(string beforePath, string afterPath, string realizedPath, string bindingsPath, string? dependentsPath, bool sections)
     {
         try
         {
             var (before, after, realized, bindings, dependents) = ReadInputs(beforePath, afterPath, realizedPath, bindingsPath, dependentsPath);
-            return (true, JsonSerializer.Serialize(Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents))));
+            return (true, JsonSerializer.Serialize(sections
+                ? Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents, new DocDefaultsOptions { Sections = true }))
+                : Library(() => DocUpdate.Plan(before, after, bindings, realized, dependents))));
         }
         catch (Refusal refusal) { return (false, PlainFailure(refusal.Code, refusal.Field)); }
     }
