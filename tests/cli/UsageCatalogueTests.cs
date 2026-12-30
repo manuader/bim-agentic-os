@@ -50,7 +50,7 @@ internal static class UsageCatalogueTests
         ("bcf-export", "BcfExportCommand.cs", "Usage"),
         ("jurisdiction-resolve", "JurisdictionResolveCommand.cs", "Usage"),
         ("skill-list", "SkillListCommand.cs", "Usage"),
-        ("skill-qa", "SkillQaCommand.cs", "Usage"),
+        ("skill-qa", "SkillQaReport.cs", "Usage"), // P5-83: the usage text lives in the shared read-only half
     };
     static readonly string[] InlineUsage = { "ifc-export", "reconcile", "open-project-check" };
     static readonly string[] NoOwnUsage = { "room", "init", "plan", "commit-intent", "diff", "validate", "native", "evaluate", "diff-intent" };

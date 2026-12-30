@@ -2181,12 +2181,12 @@ try {
                 # core-windows) and equal to the P5-12 in-process pin (TypologyPipelineTests.PinnedAcceptedSha256).
                 $p737RankedSha256 = 'eb8720c1a98a749048df6ac69f1794b965e833efc963eb9ddfe58db0ae886f4e'
                 $p737RankedLength = 92013
-                # The full tools/list name catalogue of the packaged server, in listed order: the 18 core tools (P2-86 adds graph_query), then one revit_<command>
+                # The full tools/list name catalogue of the packaged server, in listed order: the 19 core tools (P2-86 adds graph_query, P5-83 skill_qa), then one revit_<command>
                 # per RevitCommandCatalogue entry (97 names; the P9-10 ceiling commands, the P9-11 separator and shaft commands, the P9-12 PDF export, the P9-14 elevation views, the P9-15 view duplicate, the P9-16 detail items, the P9-18 drafting views and callouts, the P9-19 slab edges, the P9-21 arrays, the P9-20 / P9-24 railings and the P9-80 wall openings precede command.batch).
                 $p733Catalogue = [string[]]@(
                     'diff', 'validate', 'room', 'plan', 'mirror_drift', 'mirror_drift_select',
                     'mirror_drift_adopt', 'skills_lock_verify', 'audit_verify', 'diff_intent', 'generate_typology', 'doc_update',
-                    'plan_layouts', 'doc_realized', 'generate_prototypes', 'jurisdiction_resolve', 'skill_list', 'graph_query',
+                    'plan_layouts', 'doc_realized', 'generate_prototypes', 'jurisdiction_resolve', 'skill_list', 'graph_query', 'skill_qa',
                     'revit_query_levels',
                     'revit_query_wall_types', 'revit_query_floor_types', 'revit_query_family_symbols', 'revit_wall_create', 'revit_opening_place', 'revit_floor_create',
                     'revit_room_create', 'revit_query_roof_types', 'revit_roof_create_footprint', 'revit_stair_create', 'revit_curtain_wall_create', 'revit_floor_create_opening',

@@ -105,7 +105,7 @@ internal static class RepeatedArgumentToolTests
         var summary = string.Join(" ", measured);
         if (summary.Length > 12000) summary = summary[..12000] + "...";
         string[] expectedTools = ["diff", "validate", "room", "plan", "mirror_drift", "mirror_drift_select", "mirror_drift_adopt", "skills_lock_verify", "audit_verify", "diff_intent",
-            "generate_typology", "doc_update", "plan_layouts", "doc_realized", "generate_prototypes", "jurisdiction_resolve", "skill_list", "graph_query", .. RevitCommandCatalogue.All.Select(c => c.ToolName)];
+            "generate_typology", "doc_update", "plan_layouts", "doc_realized", "generate_prototypes", "jurisdiction_resolve", "skill_list", "graph_query", "skill_qa", .. RevitCommandCatalogue.All.Select(c => c.ToolName)];
         var listedNames = listed.Select(t => t!["name"]!.GetValue<string>()).ToArray();
         Check(listedNames.SequenceEqual(expectedTools), "the probed tools are exactly the pinned tools/list, in order | " + string.Join(",", listedNames));
         Check(bad.Count == 0,

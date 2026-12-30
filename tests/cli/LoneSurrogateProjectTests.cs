@@ -205,7 +205,7 @@ internal static class LoneSurrogateProjectTests
         }
         var siteFiles = sites.Select(s => s[..s.IndexOf(':')]).Distinct().Order(StringComparer.Ordinal).ToArray();
         string[] expectedFiles = ["ApplyEditsCommand.cs", "DiffEditsCommand.cs", "DiffIntentCommand.cs", "DocRealizedCommand.cs", "GltfExportCommand.cs", "GraphQueryCommand.cs",
-            "ObjExportCommand.cs", "PlanCommandsCommand.cs", "SkillQaCommand.cs", "StlExportCommand.cs", "ValidateChangeCommand.cs"];
+            "ObjExportCommand.cs", "PlanCommandsCommand.cs", "SkillQaReport.cs", "StlExportCommand.cs", "ValidateChangeCommand.cs"];
         Check(siteFiles.SequenceEqual(expectedFiles) && sites.Count == expectedFiles.Length,
             "static: the project reads in interfaces/cli (outside Program.cs and DocUpdateDryPlan.cs) are exactly the covered verbs' (one each)", string.Join(", ", sites));
         Check(problems.Count == 0, "static: every project read catches InvalidOperationException with its JsonException refusal", string.Join("; ", problems));
