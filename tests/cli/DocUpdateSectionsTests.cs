@@ -11,8 +11,8 @@ using Bim.Core;
 //      realized, dependents, new DocDefaultsOptions { Sections = true }))), with or without --dependents, the flag in any
 //      position; the summary counts are that plan's; the same input twice gives the same bytes. Without --sections the
 //      bytes are the existing overload's (no section item), so a plain run is unchanged.
-//   2. --sections given twice, with a value, as --sections=..., or with --probe-dependents is doc_update_usage (exit 1, no
-//      file).
+//   2. --sections given twice, with a value, or as --sections=... is doc_update_usage (exit 1, no file); with
+//      --probe-dependents it is accepted since P4-81 (tests/cli/DocUpdateSectionsProbeTests.cs).
 //   3. A before or after file holding a lone surrogate escape (\ud800, \udc00) is the typed
 //      {"status":"failed","code":"doc_update_project_invalid","detail":"before"|"after"} (never Program's outer catch,
 //      nothing on stderr, no file); a well-formed pair (\ud83d\ude00) still reads.
@@ -185,8 +185,6 @@ internal static class DocUpdateSectionsTests
             ("--sections=true", Args(usageOutput, "--sections=true")),
             ("--sections with an empty value", Args(usageOutput, "--sections", "")),
             ("--sections as a flag's value", new[] { "doc-update", "--before", "--sections", "--after", after, "--realized", realizedPath, "--bindings", bindingsPath, "--output", usageOutput }),
-            ("--sections with --probe-dependents", Args(usageOutput, "--sections", "--probe-dependents", "bim-agentic-os-2025-4242")),
-            ("--sections with --probe-dependents --execute", Args(usageOutput, "--probe-dependents", "bim-agentic-os-2025-4242", "--execute", "--expected-document", new string('a', 64), "--sections")),
             ("--sections without the required flags", new[] { "doc-update", "--sections", "--before", before, "--after", after, "--realized", realizedPath, "--bindings", bindingsPath }),
         })
         {
