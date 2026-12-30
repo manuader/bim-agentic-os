@@ -23,6 +23,8 @@ internal static class ObjExportCommand
         Project? project;
         try { project = JsonSerializer.Deserialize<Project>(text); }
         catch (JsonException) { Fail("bim_ir_json_invalid", null); return; }
+        // A lone surrogate escape ("\ud800") is valid JSON but not text; if reading it throws InvalidOperationException, the same refusal.
+        catch (InvalidOperationException) { Fail("bim_ir_json_invalid", null); return; }
         ObjExporter.Result obj;
         try { obj = ObjExporter.Export(project!); }
         catch (GltfExportException e) { Fail(e.Code, e.Detail); return; }

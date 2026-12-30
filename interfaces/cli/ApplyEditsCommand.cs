@@ -133,6 +133,8 @@ internal static class ApplyEditsCommand
         ProjectStore.State? state;
         try { state = JsonSerializer.Deserialize<ProjectStore.State>(text); }
         catch (JsonException) { return null; }
+        // A lone surrogate escape ("\ud800") is valid JSON but not text; if reading it throws InvalidOperationException, the same refusal.
+        catch (InvalidOperationException) { return null; }
         var project = state?.Project;
         // Commit dereferences the receipts and the index dereferences these; a null one is a malformed store, not a crash.
         if (state?.Receipts is null || project?.Elements is null || project.Elements.Any(e => e is null || e.GeometryMetres is null || e.Dependencies is null)) return null;

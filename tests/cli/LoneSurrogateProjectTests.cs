@@ -5,10 +5,12 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Bim.Core;
 
-// P1-88 typed refusal for project text that is valid JSON but not text. System.Text.Json's Deserialize<Project> throws
-// InvalidOperationException (not JsonException) for a string holding a lone UTF-16 surrogate escape ("\ud800", "\udc00");
-// a verb catching only JsonException let it reach Program's outer catch, which printed the raw exception message as the
-// code. Oracles, all against real Release CLI processes, for every typed verb that reads a BIM-IR project (export-obj,
+// P1-88 typed refusal for project text that is valid JSON but not text: a string holding a lone UTF-16 surrogate escape
+// ("\ud800", "\udc00"). Reading such a string throws InvalidOperationException (JsonElement.GetString does); on .NET 8
+// Deserialize<Project> rethrows it as JsonException (the red run of this file passed every process check before any
+// verb caught InvalidOperationException), but an InvalidOperationException reaching Program's outer catch would print
+// its raw message as the code, so every project read catches both with one refusal (oracle 4) and the envelopes are
+// pinned whichever is thrown. Oracles, all against real Release CLI processes, for every typed verb that reads a BIM-IR project (export-obj,
 // export-gltf, plan-commands, graph-query, skill-qa, diff-edits, diff-intent, doc-realized, and the store head read by
 // apply-edits and apply-intent):
 //   1. The verb's malformed-JSON envelope (project text "{") is pinned exactly: one {"status":"failed","code":<the verb's
@@ -124,7 +126,9 @@ internal static class LoneSurrogateProjectTests
         foreach (var (name, bytes) in refused)
         {
             var text = new UTF8Encoding(false).GetString(bytes(projectText));
-            Check(Thrown(text) != "no exception", "in process: " + name + " is refused by Deserialize<Project>", Thrown(text));
+            var thrown = Thrown(text);
+            Check(thrown.StartsWith("JsonException:", StringComparison.Ordinal) || thrown.StartsWith("InvalidOperationException:", StringComparison.Ordinal),
+                "in process: " + name + " is refused by Deserialize<Project> with JsonException or InvalidOperationException", thrown);
         }
 
         string Prepare(Verb verb, byte[] bytes)

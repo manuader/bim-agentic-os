@@ -27,6 +27,8 @@ internal static partial class GltfExportCommand
         Project? project;
         try { project = JsonSerializer.Deserialize<Project>(text); }
         catch (JsonException) { Fail("bim_ir_json_invalid", null); return; }
+        // A lone surrogate escape ("\ud800") is valid JSON but not text; if reading it throws InvalidOperationException, the same refusal.
+        catch (InvalidOperationException) { Fail("bim_ir_json_invalid", null); return; }
         byte[] written;
         try { written = format == "glb" ? GltfExporter.ExportGlb(project!) : new UTF8Encoding(false).GetBytes(GltfExporter.ExportGltf(project!)); }
         catch (GltfExportException e) { Fail(e.Code, e.Detail); return; }

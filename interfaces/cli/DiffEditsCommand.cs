@@ -87,6 +87,8 @@ internal static class DiffEditsCommand
         Project? project;
         try { project = JsonSerializer.Deserialize<Project>(text); }
         catch (JsonException) { return null; }
+        // A lone surrogate escape ("\ud800") is valid JSON but not text; if reading it throws InvalidOperationException, the same refusal.
+        catch (InvalidOperationException) { return null; }
         // Compiler.Validate and the index dereference these; a null one is a malformed project, not a crash.
         if (project?.Elements is null || project.Elements.Any(e => e is null || e.GeometryMetres is null || e.Dependencies is null)) return null;
         return project;

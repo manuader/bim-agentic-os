@@ -93,7 +93,7 @@ internal static partial class DocRealizedCommand
     {
         Project? project;
         try { project = JsonSerializer.Deserialize<Project>(text); }
-        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException) { throw new Refusal(DocRealizedCodes.FixtureInvalid, "json"); }
+        catch (Exception e) when (e is JsonException or NotSupportedException or ArgumentException or InvalidOperationException) { throw new Refusal(DocRealizedCodes.FixtureInvalid, "json"); }
         if (project is null) throw new Refusal(DocRealizedCodes.FixtureInvalid, "json");
         if (project.Elements is null || project.Elements.Any(e => e is null || e.GeometryMetres is null || e.Dependencies is null))
             throw new Refusal(DocRealizedCodes.FixtureInvalid, "fixture");
