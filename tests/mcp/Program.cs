@@ -2087,6 +2087,8 @@ GenerateTypologyToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin
 DocUpdateLinkTests.Run(root,Check);
 // P4-20 doc_update (tests/mcp/DocUpdateToolTests.cs).
 DocUpdateToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P4-82 doc_update sections (tests/mcp/DocUpdateSectionsToolTests.cs).
+DocUpdateSectionsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P7-20 plan_layouts (tests/mcp/PlanLayoutsToolTests.cs).
 PlanLayoutsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P4-21 doc_realized (tests/mcp/DocRealizedToolTests.cs).
