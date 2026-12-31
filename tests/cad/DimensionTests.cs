@@ -355,6 +355,7 @@ internal static class DimensionTests
         catch (Exception error) { C(false, "draft unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
         RunP6117(C);
+        RunP6119(C);
     }
 
     // ---------- P6-117: groups 12, 40, 41, 51, 53, 71, 72 ----------
@@ -556,5 +557,50 @@ internal static class DimensionTests
                 "P6-117: model JSON with the new groups is the same for LF, CRLF and de-DE, with fixed member order", lf);
         }
         catch (Exception error) { C(false, "p6-117 determinism unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+    }
+
+    // ---------- P6-119: measurement 42 and text override 1 kept as read on placed copies ----------
+    // A block DIMENSION with 42 1234.5 and 1 "<> mm" (and one without either) is placed through a uniform INSERT scaled 2
+    // rotated 30, a non-uniform INSERT (2, 3), both cells of a uniform MINSERT scaled 1.5 and an exact -Z INSERT scaled 2
+    // rotated 20: every placed copy carries 1234.5 and "<> mm" literally (not rescaled by any scale), and the one without
+    // 42/1 stays without them.
+    private static void RunP6119(Action<bool, string, string> C)
+    {
+        try
+        {
+            var block = G("0 BLOCK|5 M0|8 0|2 PM|70 0|10 0|20 0|30 0")
+                + Dim("M1", "0", "2 *D5|10 100|20 50|11 50|21 60|70 0|1 <> mm|13 0|23 0|14 100|24 0|42 1234.5|50 0")
+                + Dim("M2", "0", "10 10|20 20|11 5|21 5|70 1")
+                + G("0 ENDBLK|5 M9|8 0");
+            var drawing = Read(G("0 INSERT|5 U1|8 A|2 PM|10 1000|20 2000|41 2|42 2|50 30")
+                + G("0 INSERT|5 N1|8 A|2 PM|10 0|20 5000|41 2|42 3")
+                + G("0 INSERT|5 A1|8 A|2 PM|10 0|20 9000|41 1.5|42 1.5|70 2|71 1|44 400")
+                + G("0 INSERT|5 Z1|8 A|2 PM|10 300|20 400|41 2|42 2|50 20|210 0|220 0|230 -1"), block);
+            var x = drawing.Explode();
+            var dims = Dims(x.Entities);
+            var typed = x.Entities.OfType<DxfDimension>().ToList();
+            var order = string.Join(" ", dims.Select(e => e.Path + ":" + (e.Handle ?? "-")));
+            var misses = new List<string>();
+            foreach (var copy in dims.Where(item => item.Handle == "M1"))
+                if (copy.Measurement != 1234.5 || copy.Override != "<> mm") misses.Add(copy.Path + " m " + (copy.Measurement is { } mv ? F(mv) : "-") + " o " + (copy.Override ?? "-"));
+            foreach (var t in typed.Where(item => item.Provenance.Handle == "M1"))
+                if (t.Measurement != 1234.5 || t.TextOverride != "<> mm")
+                    misses.Add("typed " + string.Join(">", t.Provenance.InsertPath) + " m " + (t.Measurement is { } tv ? F(tv) : "-") + " o " + (t.TextOverride ?? "-"));
+            C(x.Warnings.Count == 0 && order == "U1:M1 U1:M2 N1:M1 N1:M2 A1[0,0]:M1 A1[0,0]:M2 A1[0,1]:M1 A1[0,1]:M2 Z1:M1 Z1:M2"
+                && typed.Count(t => t.Provenance.Handle == "M1") == 5 && misses.Count == 0,
+                "P6-119: placed copies through a uniform INSERT scaled 2 rotated 30, a non-uniform INSERT (2, 3), both cells of a MINSERT scaled 1.5 and an exact -Z INSERT keep the measurement 42 1234.5 and the text override 1 \"<> mm\" literally (not rescaled)",
+                order + " | " + string.Join("; ", misses) + " warnings " + Codes(x.Warnings));
+            var bare = dims.Where(e => e.Handle == "M2").ToList();
+            var bareTyped = typed.Where(t => t.Provenance.Handle == "M2").ToList();
+            C(bare.Count == 5 && bare.All(e => e.Measurement is null && e.Override is null && !e.Members.Contains("measurement", StringComparison.Ordinal) && !e.Members.Contains("text_override", StringComparison.Ordinal))
+                && bareTyped.Count == 5 && bareTyped.All(t => t.Measurement is null && t.TextOverride is null),
+                "P6-119: a block DIMENSION without 42 and 1 has a null measurement and text override (and no such JSON members) on every placed copy",
+                string.Join("; ", bare.Select(e => e.Path + " " + e.Members)));
+            var u1 = Objs(x.Entities).Where(e => PathOf(e) == "U1" && e.GetProperty("handle").GetString() == "M1").Select(e => e.GetRawText()).ToList();
+            C(u1.Count == 1 && u1[0].Contains("\"measurement\":1234.5,\"text_override\":\"\\u003C\\u003E mm\",\"rotation_deg\":", StringComparison.Ordinal),
+                "P6-119: the model JSON of the copy placed by the uniform INSERT scaled 2 carries \"measurement\":1234.5 and the text override as read",
+                string.Join(" | ", u1));
+        }
+        catch (Exception error) { C(false, "p6-119 explode unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
     }
 }
