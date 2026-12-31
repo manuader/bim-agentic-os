@@ -2825,6 +2825,36 @@
       ],
       "blocker": "Per-case samples reset not pinned by the ast check.",
       "scope": "P8-76: far-from-boundary 0.25 s pin held on the least of 3 perf_counter samples per case, words checked every call, bound unchanged; ast shape checks. relay501, CI red 52927038617, green 52928792576."
+    },
+    {
+      "id": "mcp-diff-edits-tool",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/mcp/DiffEditsTool.cs",
+        "tests/mcp/DiffEditsToolTests.cs"
+      ],
+      "blocker": "edit_invalid/invalid_ir/internal_error not exercised through the tool; no apply_edits MCP tool.",
+      "scope": "P1-92: read-only MCP diff_edits, text byte-equal to diff-edits CLI stdout incl. max_affected, -32602 diff_edits_usage, diff_edits_path_invalid. relay502, CI red 52952804932, green 52953091235."
+    },
+    {
+      "id": "apply-intent-max-affected",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/ApplyIntentCommand.cs",
+        "interfaces/cli/IntentPlan.cs",
+        "tests/cli/ApplyIntentMaxAffectedTests.cs"
+      ],
+      "blocker": "Bound runs after the intent compile; no MCP bound for apply-intent.",
+      "scope": "P3-98: apply-intent --max-affected n before commit, edit_bound_exceeded with store unchanged, bytes unchanged without the flag. relay502, CI red 52953861587, green 52957500653."
+    },
+    {
+      "id": "doc-update-dependents-options-literal-pins",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/doc-regeneration/UpdateDependentsOptionsPins.cs"
+      ],
+      "blocker": "Literals captured from the library and hand-checked; only Update mutated.",
+      "scope": "P4-84: literal pins of DocUpdateDependents Plan/Update with Sections true/false and null options; mutation red 52956386810, green 52959359007. relay502."
     }
   ]
 }
