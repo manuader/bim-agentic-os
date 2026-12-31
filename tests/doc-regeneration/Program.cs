@@ -538,10 +538,10 @@ catch (Exception error)
     failed++;
 }
 
-// ---- P4-84 literal pins of the options overloads (tests/doc-regeneration/UpdateDependentsOptionsPins.cs) ----
+// ---- P4-83 two-pass dependents under DocDefaultsOptions (tests/doc-regeneration/UpdateDependentsOptions.cs) ----
 try
 {
-    UpdateDependentsOptionsPinsTests.Run(Check);
+    UpdateDependentsOptionsTests.Run(Check);
 }
 catch (Exception error)
 {
@@ -549,10 +549,10 @@ catch (Exception error)
     failed++;
 }
 
-// ---- P4-83 two-pass dependents under DocDefaultsOptions (tests/doc-regeneration/UpdateDependentsOptions.cs) ----
+// ---- P4-84 literal pins of the options overloads (tests/doc-regeneration/UpdateDependentsOptionsPins.cs) ----
 try
 {
-    UpdateDependentsOptionsTests.Run(Check);
+    UpdateDependentsOptionsPinsTests.Run(Check);
 }
 catch (Exception error)
 {

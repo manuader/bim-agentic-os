@@ -103,7 +103,7 @@ public static class DocUpdateDependents
                 allowed.Add(uid);
             }
 
-        var first = DocUpdate.Plan(before, after, bindings, realized, null, new DocDefaultsOptions());
+        var first = DocUpdate.Plan(before, after, bindings, realized, null, options);
         var document = first.Replacement.Commands.Document;
         var stale = new HashSet<string>(first.Replacement.Replacements.Where(item => item.StaleUniqueId is not null).Select(item => item.StaleUniqueId!), StringComparer.OrdinalIgnoreCase);
         var kept = new HashSet<string>(first.Realized.Values.Where(uid => !stale.Contains(uid)), StringComparer.OrdinalIgnoreCase);
@@ -148,7 +148,7 @@ public static class DocUpdateDependents
         }
 
         DocUpdatePlan second;
-        try { second = DocUpdate.Plan(before, after, bindings, realized, Copy(dependents), new DocDefaultsOptions()); }
+        try { second = DocUpdate.Plan(before, after, bindings, realized, Copy(dependents), options); }
         catch (ArgumentException error)
         {
             return ReplanCodes.Contains(error.Message, StringComparer.Ordinal) ? Fail(error.Message, null, null, null, null)
