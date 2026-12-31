@@ -1571,6 +1571,7 @@ try {
     ValidateChangeTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-95 validate-change before.json after.json output.json (tests/cli/ValidateChangeTests.cs)
     DiffEditsMaxAffectedTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-96 diff-edits --max-affected n (tests/cli/DiffEditsMaxAffectedTests.cs)
     ApplyEditsMaxAffectedTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-97 apply-edits --max-affected n (tests/cli/ApplyEditsMaxAffectedTests.cs)
+    ApplyIntentMaxAffectedTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P3-98 apply-intent --max-affected n (tests/cli/ApplyIntentMaxAffectedTests.cs)
     LoneSurrogateProjectTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P1-88 typed refusal for lone-surrogate project text (tests/cli/LoneSurrogateProjectTests.cs)
     UsageCatalogueTests.Run(root,work,dotnet,cliDll,(condition,name,detail)=>Check(condition,name,detail)); // P1-90 the default usage lists every dispatched verb once with its own usage shape (tests/cli/UsageCatalogueTests.cs)
 
