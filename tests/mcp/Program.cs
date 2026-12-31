@@ -2115,6 +2115,8 @@ DeletedCwdPathToolTests.Run(cliDir,Call,Check);
 JurisdictionResolveToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P5-22 skill_list (tests/mcp/SkillListToolTests.cs).
 SkillListToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P2-89 graph_query whole-text literal success pins (tests/mcp/GraphQueryLiteralToolTests.cs).
+GraphQueryLiteralToolTests.Run(cliDir,Call,stdin=>RunMcp(stdin).Out,Check);
 // P2-86 graph_query (tests/mcp/GraphQueryToolTests.cs).
 GraphQueryToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P1-91 graph_query path (tests/mcp/GraphQueryPathToolTests.cs).
