@@ -5,7 +5,7 @@ using Bim.Core;
 
 namespace Bim.Cli;
 
-// P3-08 `apply-edits --store store-directory --edits edits.json [--expected-revision n]`: the P3-05 incremental diff of
+// P3-08 `apply-edits --store store-directory --edits edits.json [--expected-revision n] [--max-affected n]`: the P3-05 incremental diff of
 // the store head, committed through ProjectStore.Commit (core/Bim.Core/Model.cs) with the plan's expected head.
 //   store-directory  an initialized ProjectStore; its project.json (the persisted {Project, Receipts} state) is read
 //                    through BoundedInput.ReadText with FileShare.ReadWrite | FileShare.Delete (the store replaces it by
@@ -16,7 +16,14 @@ namespace Bim.Cli;
 //   --expected-revision n  optional; the head revision the caller planned against (a non-negative decimal integer). A
 //                    store at any other revision is refused before anything is diffed. Passing it makes a retry safe:
 //                    a retry of a commit that already landed is refused as stale instead of applying the edits again.
-// The plan is IncrementalDiff.Diff(head, edits).Plan, so its ExpectedRevision and BeforeHash are the head that was read;
+//   --max-affected n  optional (P3-97, as diff-edits' P3-96 flag), at most once, in any position: n is decimal ASCII
+//                    digits only (no sign, space, separator or exponent; invariant culture), within int32, passed to
+//                    IncrementalDiff.Diff as maxAffected; a dirty closure larger than n is the library's
+//                    edit_bound_exceeded (exit 1), refused before ProjectStore.Commit, so nothing is written. One within n
+//                    commits and prints exactly what the run without the flag does. Absent, the library default
+//                    int.MaxValue is passed (P3-08 behaviour). A missing, malformed or overflowing value or a repeated
+//                    flag is apply_edits_usage. apply-intent does not take it (its parse passes allowBound false).
+// The plan is IncrementalDiff.Diff(head, edits, maxAffected).Plan, so its ExpectedRevision and BeforeHash are the head that was read;
 // ProjectStore.Commit re-checks both under its file lock, so a store that moved between the read and the commit is
 // refused as stale too. The idempotency key is unique per run ("apply-edits:<rev>:<random guid>"): two runs racing on
 // the same head with the same edits never share a receipt, so exactly one commits and the other is refused as stale
@@ -42,7 +49,7 @@ namespace Bim.Cli;
 internal static class ApplyEditsCommand
 {
     public const string Verb = "apply-edits";
-    public const string Usage = "usage: apply-edits --store store-directory --edits edits.json [--expected-revision n]";
+    public const string Usage = "usage: apply-edits --store store-directory --edits edits.json [--expected-revision n] [--max-affected n]";
     public const string UsageCode = "apply_edits_usage";
     public const string StoreInvalid = "apply_edits_store_invalid";
     public const string EditsInvalid = "apply_edits_edits_invalid";
@@ -55,7 +62,7 @@ internal static class ApplyEditsCommand
     // The apply-edits verb without writing Console or setting Environment.ExitCode (the store is still committed).
     internal static IntentEnvelope Execute(string[] args)
     {
-        if (!TryParse(args, "--edits", out var storePath, out var editsPath, out var expectedRevision)) return Fail(UsageCode);
+        if (!TryParse(args, "--edits", true, out var storePath, out var editsPath, out var expectedRevision, out var maxAffected)) return Fail(UsageCode);
         string stateText, editsText;
         try
         {
@@ -67,7 +74,7 @@ internal static class ApplyEditsCommand
         if (EditsInput.Parse(editsText) is not { } edits) return Fail(EditsInvalid);
         if (expectedRevision is { } expected && expected != head.Revision) return Fail(StaleHead);
         IncrementalDiffResult result;
-        try { result = IncrementalDiff.Diff(head, edits); }
+        try { result = IncrementalDiff.Diff(head, edits, maxAffected); }
         catch (ArgumentException error) when (EditsInput.LibraryCodes.Contains(error.Message, StringComparer.Ordinal)) { return Fail(error.Message); }
         catch (InvalidOperationException error) when (error.Message == "invalid_ir") { return Fail("invalid_ir"); }
         catch (Exception error) { return Internal(Verb, error); }
@@ -103,12 +110,17 @@ internal static class ApplyEditsCommand
 
     // --store <s> and <inputFlag> <e> (--edits here, --intent for apply-intent) once each, optional --expected-revision <n>
     // once, each with a non-empty value that is not flag-shaped ("--..."), in any order; nothing else. n is decimal digits
-    // only, within int.
-    internal static bool TryParse(string[] args, string inputFlag, out string storePath, out string editsPath, out int? expectedRevision)
+    // only, within int. apply-intent's shape: no --max-affected.
+    internal static bool TryParse(string[] args, string inputFlag, out string storePath, out string editsPath, out int? expectedRevision) =>
+        TryParse(args, inputFlag, false, out storePath, out editsPath, out expectedRevision, out _);
+
+    // The same, plus (allowBound, apply-edits only) an optional --max-affected <n> once; n is decimal digits only, within
+    // int; absent, int.MaxValue.
+    static bool TryParse(string[] args, string inputFlag, bool allowBound, out string storePath, out string editsPath, out int? expectedRevision, out int maxAffected)
     {
-        storePath = ""; editsPath = ""; expectedRevision = null;
-        if (args.Length != 5 && args.Length != 7) return false;
-        string? store = null, edits = null, revision = null;
+        storePath = ""; editsPath = ""; expectedRevision = null; maxAffected = int.MaxValue;
+        if (args.Length != 5 && args.Length != 7 && !(allowBound && args.Length == 9)) return false;
+        string? store = null, edits = null, revision = null, bound = null;
         for (var i = 1; i < args.Length; i += 2)
         {
             var value = args[i + 1];
@@ -116,6 +128,7 @@ internal static class ApplyEditsCommand
             if (args[i] == "--store" && store is null) store = value;
             else if (args[i] == inputFlag && edits is null) edits = value;
             else if (args[i] == "--expected-revision" && revision is null) revision = value;
+            else if (allowBound && args[i] == "--max-affected" && bound is null) bound = value;
             else return false;
         }
         if (store is null || edits is null) return false;
@@ -124,6 +137,7 @@ internal static class ApplyEditsCommand
             if (!int.TryParse(revision, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed)) return false;
             expectedRevision = parsed;
         }
+        if (bound is not null && !int.TryParse(bound, NumberStyles.None, CultureInfo.InvariantCulture, out maxAffected)) return false;
         storePath = store; editsPath = edits;
         return true;
     }
