@@ -108,17 +108,59 @@ static class UpdateDependentsOptionsPinsTests
         + "\n--\n" + string.Join("\n", fake.Inner.Sent.Select(envelope => envelope.CanonicalJson)) + "\n--\n" + string.Join("\n", fake.Inner.Log);
 
     // ---- Literal expectations (written once; never recomputed by Bim.Core) ----
-    const string OnPlanRequests = "TODO";
-    const string OnPlan = "TODO";
-    const string OnPlanSha = "TODO";
-    const string OnUpdateRequests = "TODO";
-    const string OnUpdateResults = "TODO";
-    const string OnUpdateSha = "TODO";
-    const string OffPlanRequests = "TODO";
-    const string OffPlan = "TODO";
-    const string OffUpdateRequests = "TODO";
-    const string OffUpdateResults = "TODO";
-    const string OffUpdateSha = "TODO";
+    const string OnPlanRequests = 
+        "dry docdry.0ee5aa2ba38043f63cd142bad8db7a6b stale:place-section-{a1}" + " ; "
+        + "dry docdry.98d8da36a646e5d08e55c0eb2c996d87 stale:section-{a1}" + " ; "
+        + "dry docdry.6b1455a0c2b36491fb99749473393d26 stale:place-section-{a1}" + " ; "
+        + "dry docdry.6b439a96034879a9255f9b0c876d50bc stale:section-{a1} ;; ";
+    const string OnPlan = 
+        "forced=[]" + " ; "
+        + "retired=[]" + " ; "
+        + "gone=[]" + " ; "
+        + "dependents={place-section-{a1}:[],section-{a1}:[note,stale:place-section-{a1}]}" + " ; "
+        + "replace place-section-{a1} placement stale:place-section-{a1} docdel.e85b8371ac95b661c025982c9938b69a docnew.dce284c55087d63e1a54c30b95c11f03" + " ; "
+        + "replace section-{a1} view stale:section-{a1} docdel.411899511827ce01f267ea243f2d0476 docnew.f11b841c574050fb2505fc7ff6f91d16" + " ; "
+        + "step element.delete docdel.e85b8371ac95b661c025982c9938b69a {\"element_uids\":[\"stale:place-section-{a1}\"]}" + " ; "
+        + "step element.delete docdel.411899511827ce01f267ea243f2d0476 {\"confirm_dependents\":[\"note\"],\"element_uids\":[\"stale:section-{a1}\"]}" + " ; "
+        + "step view.create_section docnew.f11b841c574050fb2505fc7ff6f91d16 {\"bottom_elevation_mm\":0,\"depth_mm\":2600,\"line\":{\"end\":[10100,2500],\"start\":[-100,2500]},\"name\":\"Section 1\",\"scale\":100,\"top_elevation_mm\":3000}" + " ; "
+        + "step sheet.place_view docnew.dce284c55087d63e1a54c30b95c11f03 {\"center\":[150,300],\"sheet_uid\":\"stale:sheet-sections\",\"view_uid\":\"00000000-0000-0000-0000-000000000000-00000002\"}";
+    const string OnPlanSha = "37c3b03461103e84c01d1c8b9800e9a22a6ed26cc4e0bca25db759fe32f570c8";
+    const string OnUpdateRequests = 
+        "dry docdry.0ee5aa2ba38043f63cd142bad8db7a6b stale:place-section-{a1}" + " ; "
+        + "dry docdry.98d8da36a646e5d08e55c0eb2c996d87 stale:section-{a1}" + " ; "
+        + "dry docdry.6b1455a0c2b36491fb99749473393d26 stale:place-section-{a1}" + " ; "
+        + "dry docdry.6b439a96034879a9255f9b0c876d50bc stale:section-{a1}" + " ; "
+        + "write element.delete docdel.e85b8371ac95b661c025982c9938b69a" + " ; "
+        + "write element.delete docdel.411899511827ce01f267ea243f2d0476" + " ; "
+        + "write view.create_section docnew.f11b841c574050fb2505fc7ff6f91d16" + " ; "
+        + "write sheet.place_view docnew.dce284c55087d63e1a54c30b95c11f03 ;; delete stale:place-section-{a1}" + " ; "
+        + "delete stale:section-{a1}" + " ; "
+        + "delete note" + " ; "
+        + "create docnew.f11b841c574050fb2505fc7ff6f91d16" + " ; "
+        + "create docnew.dce284c55087d63e1a54c30b95c11f03";
+    const string OnUpdateResults = 
+        "status completed" + " ; "
+        + "failed none" + " ; "
+        + "pending 0" + " ; "
+        + "done element.delete docdel.e85b8371ac95b661c025982c9938b69a []" + " ; "
+        + "done element.delete docdel.411899511827ce01f267ea243f2d0476 []" + " ; "
+        + "done view.create_section docnew.f11b841c574050fb2505fc7ff6f91d16 [new:00000900]" + " ; "
+        + "done sheet.place_view docnew.dce284c55087d63e1a54c30b95c11f03 [new:00000901]" + " ; "
+        + "realized doc:place-section-{a1}=new:00000901" + " ; "
+        + "realized doc:section-{a1}=new:00000900";
+    const string OnUpdateSha = "effbd20a91e749212ba0a624c336e7ff52ebe5879291d6aba9dd0d2f29e5917f";
+    const string OffPlanRequests = " ;; ";
+    const string OffPlan = 
+        "forced=[]" + " ; "
+        + "retired=[]" + " ; "
+        + "gone=[]" + " ; "
+        + "dependents={}";
+    const string OffUpdateRequests = " ;; ";
+    const string OffUpdateResults = 
+        "status completed" + " ; "
+        + "failed none" + " ; "
+        + "pending 0";
+    const string OffUpdateSha = "c77cd6816df9f976d3272cdaad4044e1d8c5ca605de521424d93bf5657c898a6";
     const string NullOptions = "plan ArgumentNullException options sends 0 ; update ArgumentNullException options sends 0 writes 0";
 
     public static void Run(Checker check)
