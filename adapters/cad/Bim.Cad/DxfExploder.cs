@@ -338,7 +338,7 @@ public static class DxfExploder
                             RotationDegrees = rotation,
                             HorizontalDirectionDegrees = horizontal is { } hv ? DxfGeometry.Degrees(hv) : null,
                             TextRotationDegrees = textDirection is { } tv ? DxfValues.NormaliseDegrees(DxfGeometry.Degrees(tv) - rotation) : null,
-                            Measurement = m.IsConformal ? dimension.Measurement * m.UniformScale : dimension.Measurement,
+                            Measurement = m.IsConformal && !m.IsMirrored ? dimension.Measurement * m.UniformScale : dimension.Measurement,
                             Elevation = 0,
                         };
                         static bool Finite(Point2 v) => double.IsFinite(v.X) && double.IsFinite(v.Y);
