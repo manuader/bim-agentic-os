@@ -19,7 +19,8 @@ namespace Bim.Cli;
 //                FacadePlanner does not read the brief; it is required so the plan is checked against its programme.
 //   plan.json    read through BoundedInput, then one of the two canonical shapes the generative verbs write, read by the
 //                shared GenerativePlanReader (P7-98, also analyze-circulation's; it accepts exactly the serializers' member
-//                sets in their order; an unknown, missing or repeated member is refused):
+//                sets in their order; an unknown, missing or repeated member is refused), the plan selected by its one
+//                GenerativePlanReader.Select (P7-100, analyze-circulation's too) under this verb's codes:
 //                - an alternatives set (AlternativeSetSerializer, alternatives_version 1, as plan-layouts writes): without
 //                  --plan-index the plan of its rank-1 alternative (status "ranked", rank 1; none is plan_facade_plan_none),
 //                  with --plan-index i the plan of alternatives[i] (0-based array position; i >= the count is
@@ -201,30 +202,16 @@ internal static class PlanFacadeCommand
         }
     }
 
-    // The shared P7-98 reader (GenerativePlanReader), with --plan-index on top: a bare plan is a set of one; in a set the
-    // indexed alternative (or, without --plan-index, the first rank-1 ranked one), refused when it carries no plan.
+    // The shared P7-98 reader and P7-100 selection (GenerativePlanReader.Read / Select) under this verb's codes; only the
+    // selected alternative's plan is parsed.
+    static readonly GenerativePlanCodes Codes = new GenerativePlanCodes(PlanNone, PlanIndexOutOfRange, RefuseNullRankedPlan: true);
+
     static (SpacePlan Plan, string Source, int Index) ReadPlan(string text, int? planIndex)
     {
         try
         {
-            var input = GenerativePlanReader.Read(text, PlanInvalid);
-            if (input.Plan is { } bare)
-            {
-                if (planIndex is { } asked && asked != 0) throw new Refusal(PlanIndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of 1");
-                return (bare, input.Source, 0);
-            }
-            var alternatives = input.Alternatives;
-            var chosen = planIndex is { } index
-                ? index < alternatives.Count ? alternatives[index] : null
-                : alternatives.FirstOrDefault(alternative => alternative.Status == "ranked" && alternative.Rank == 1);
-            if (chosen is null)
-            {
-                if (planIndex is { } asked) throw new Refusal(PlanIndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of " + alternatives.Count.ToString(CultureInfo.InvariantCulture));
-                throw new Refusal(PlanNone, "no rank-1 ranked alternative");
-            }
-            if (chosen.Plan.ValueKind == JsonValueKind.Null)
-                throw new Refusal(PlanNone, "alternatives[" + chosen.Position.ToString(CultureInfo.InvariantCulture) + "] is " + chosen.Status + " and carries no plan");
-            return (GenerativePlanReader.Plan(chosen, PlanInvalid), input.Source, chosen.Position);
+            var selected = GenerativePlanReader.Select(GenerativePlanReader.Read(text, PlanInvalid), planIndex, Codes);
+            return (selected.Bare ?? GenerativePlanReader.Plan(selected.Alternative!, PlanInvalid), selected.Source, selected.Position);
         }
         catch (GenerativePlanException error) { throw new Refusal(error.Code, error.Detail); }
     }

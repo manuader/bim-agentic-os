@@ -1,0 +1,239 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bim.Cli;
+using Bim.Core;
+using Bim.Generative;
+
+// P7-100 the one --plan-index selection (GenerativePlanReader.Select in interfaces/cli/GenerativePlanReader.cs, compiled
+// into this test project) for plan-facade (P7-97) and analyze-circulation (P7-99). A behaviour-preserving extraction: the
+// PlanFacade*, AnalyzeCirculation* and GenerativePlanReader* oracles stay unchanged. Oracles:
+//   1. Direct, in process, for both verbs' code sets (plan-facade: plan_facade_plan_none / plan_facade_plan_index_out_of_range,
+//      a null rank-1 plan without --plan-index refused as plan_none; analyze-circulation: the analyze_circulation_ codes, a
+//      null rank-1 plan without --plan-index handed back so the verb's GenerativePlanReader.Plan refuses it as
+//      analyze_circulation_plan_invalid at its path): a bare plan is a set of one (no index and 0 select it, any other index
+//      is "<i> of 1"); in a set without --plan-index the first rank-1 "ranked" alternative, else plan_none "no rank-1 ranked
+//      alternative"; with --plan-index i alternatives[i], i >= the count "<i> of <count>" (0 on an empty set "0 of 0"), a
+//      null plan "alternatives[i] is <status> and carries no plan". Each outcome is compared as one literal string.
+//   2. Whole-stdout literal success lines of real Release CLI processes: plan-facade and analyze-circulation with
+//      --plan-index i on the set (a ranked alternative, preferably not rank 1) and --plan-index 0 on the bare plan, and
+//      both verbs without --plan-index (plan-facade keeps "plan_index", analyze-circulation has none): every member name,
+//      order and literal value is written out here; only the output path (JSON-escaped), the counts and the bytes / SHA-256
+//      of the in-process layout or model are filled in, and the written file is those bytes.
+//   3. Static: GenerativePlanReader.cs declares Select once and holds the selection's refusal texts; neither command keeps
+//      the selection (" of 1", " of ", "carries no plan", "no rank-1 ranked alternative", a "ranked" / Rank == 1 test or a
+//      null-plan test) and each calls GenerativePlanReader.Select with its own codes record.
+internal static class GenerativePlanSelectTests
+{
+    const string Pack = "ar.caba.codigo-edificacion";
+
+    public static void Run(string root, string work, string dotnet, string cliDll, Action<bool, string, string> check)
+    {
+        var scratch = Path.Combine(work, "generative-plan-select");
+        Directory.CreateDirectory(scratch);
+        void Check(bool condition, string name, string detail = "") => check(condition, "generative-plan-select: " + name, detail);
+        try { Checks(root, scratch, dotnet, cliDll, Check); }
+        catch (Exception error) { Check(false, "oracle threw", error.GetType().Name + ": " + error.Message); }
+    }
+
+    static byte[] Utf8(string text) => new UTF8Encoding(false).GetBytes(text);
+    static string Hex(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    static string I(int value) => value.ToString(CultureInfo.InvariantCulture);
+    static string L(long value) => value.ToString(CultureInfo.InvariantCulture);
+    static string Cut(string text) => text.Length > 600 ? text[..600] + "..." : text;
+
+    // One selection as a string: "bare <source> <position>", "alternative <source> <position> <alternative position>"
+    // or "refused <code> <detail>".
+    static string Outcome(Func<GenerativePlanSelection> select)
+    {
+        try
+        {
+            var selected = select();
+            return selected.Bare is not null && selected.Alternative is null ? "bare " + selected.Source + " " + I(selected.Position)
+                : selected.Bare is null && selected.Alternative is { } alternative ? "alternative " + selected.Source + " " + I(selected.Position) + " " + I(alternative.Position)
+                : "both or neither " + selected.Source;
+        }
+        catch (GenerativePlanException error) { return "refused " + error.Code + " " + error.Detail; }
+    }
+
+    static void Checks(string root, string scratch, string dotnet, string cliDll, Action<bool, string, string> report)
+    {
+        void Check(bool condition, string name, string detail = "") => report(condition, name, detail);
+        (int Exit, string Out, string Err) Cli(params string[] arguments)
+        {
+            var start = new ProcessStartInfo(dotnet) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, StandardOutputEncoding = new UTF8Encoding(false) };
+            start.ArgumentList.Add(cliDll);
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start) ?? throw new InvalidOperationException("CLI process did not start: " + dotnet);
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(180000)) { process.Kill(true); return (-1, "<timed out>", ""); }
+            process.WaitForExit();
+            return (process.ExitCode, stdout.Result, stderr.Result);
+        }
+        var counter = 0;
+        string Input(string name, string content)
+        {
+            var path = Path.Combine(scratch, I(++counter) + "-" + name);
+            File.WriteAllText(path, content, new UTF8Encoding(false));
+            return path;
+        }
+        string Output() => Path.Combine(scratch, I(++counter) + "-out.json");
+        string Mutate(string text, Action<JsonObject> change)
+        {
+            var node = JsonNode.Parse(text)!.AsObject();
+            change(node);
+            return node.ToJsonString();
+        }
+
+        // Fixture: the example brief, its in-process alternatives set (as plan-layouts writes it), the bare rank-1 plan.
+        var briefText = File.ReadAllText(Path.Combine(root, "examples", "brief", "apartment-2br.json"));
+        var brief = BriefParser.Parse(briefText);
+        var briefPath = Input("apartment-2br.json", briefText);
+        var pack = SkillParser.Parse(File.ReadAllText(Path.Combine(root, "skills", Pack, "skill.json")));
+        var set = AlternativeGenerator.Generate(brief, new AlternativeOptions(4, 0));
+        var setText = AlternativeSetSerializer.Serialize(set);
+        var count = set.Alternatives.Count;
+        var rank1 = Enumerable.Range(0, count).FirstOrDefault(i => set.Alternatives[i].Status == AlternativeStatus.Ranked && set.Alternatives[i].Rank == 1, -1);
+        Check(rank1 >= 0 && count >= 2, "fixture: the example set has a rank-1 alternative and at least two alternatives", I(rank1) + " of " + I(count));
+        if (rank1 < 0 || count < 2) return;
+        var plan = set.Alternatives[rank1].Plan;
+        var bareText = SpacePlanSerializer.Serialize(plan);
+        var setPath = Input("alternatives.json", setText);
+        var barePath = Input("plan.json", bareText);
+        string StatusOf(int position) => JsonNode.Parse(setText)!["alternatives"]![position]!["status"]!.GetValue<string>();
+        var emptyText = Mutate(setText, node => node["alternatives"] = new JsonArray());
+        var unrankedText = Mutate(setText, node => { foreach (var alternative in node["alternatives"]!.AsArray()) alternative!["rank"] = 0; });
+        var nullPlanText = Mutate(setText, node => node["alternatives"]![rank1]!["plan"] = null);
+
+        // ---- 1. GenerativePlanReader.Select, directly, for both verbs' code sets ----
+        foreach (var (verb, prefix, refuseNull) in new[] { ("plan-facade", "plan_facade_", true), ("analyze-circulation", "analyze_circulation_", false) })
+        {
+            var invalid = prefix + "plan_invalid";
+            var none = prefix + "plan_none";
+            var range = prefix + "plan_index_out_of_range";
+            var codes = new GenerativePlanCodes(none, range, RefuseNullRankedPlan: refuseNull);
+            void Pin(string label, string text, int? index, string expected)
+            {
+                var actual = Outcome(() => GenerativePlanReader.Select(GenerativePlanReader.Read(text, invalid), index, codes));
+                Check(actual == expected, verb + " codes, " + label + (index is { } at ? " --plan-index " + I(at) : " without --plan-index") + ": " + expected, "got " + actual);
+            }
+            Check(codes.None == none && codes.IndexOutOfRange == range && codes.RefuseNullRankedPlan == refuseNull, verb + " codes record carries its codes and null-plan rule");
+            Pin("a bare plan", bareText, null, "bare plan 0");
+            Pin("a bare plan", bareText, 0, "bare plan 0");
+            Pin("a bare plan", bareText, 1, "refused " + range + " 1 of 1");
+            Pin("a bare plan", bareText, int.MaxValue, "refused " + range + " 2147483647 of 1");
+            Pin("the set", setText, null, "alternative alternatives " + I(rank1) + " " + I(rank1));
+            for (var position = 0; position < count; position++)
+                Pin("the set (" + StatusOf(position) + ")", setText, position, set.Alternatives[position].Status == AlternativeStatus.Ranked
+                    ? "alternative alternatives " + I(position) + " " + I(position)
+                    : "refused " + none + " alternatives[" + I(position) + "] is " + StatusOf(position) + " and carries no plan");
+            Pin("the set, the count", setText, count, "refused " + range + " " + I(count) + " of " + I(count));
+            Pin("the set, int32 max", setText, int.MaxValue, "refused " + range + " 2147483647 of " + I(count));
+            Pin("an empty set", emptyText, null, "refused " + none + " no rank-1 ranked alternative");
+            Pin("an empty set", emptyText, 0, "refused " + range + " 0 of 0");
+            Pin("a set without rank 1", unrankedText, null, "refused " + none + " no rank-1 ranked alternative");
+            Pin("a set without rank 1", unrankedText, rank1, "alternative alternatives " + I(rank1) + " " + I(rank1));
+            Pin("a null rank-1 plan", nullPlanText, rank1, "refused " + none + " alternatives[" + I(rank1) + "] is ranked and carries no plan");
+            Pin("a null rank-1 plan", nullPlanText, null, refuseNull
+                ? "refused " + none + " alternatives[" + I(rank1) + "] is ranked and carries no plan"
+                : "alternative alternatives " + I(rank1) + " " + I(rank1));
+            if (!refuseNull)
+            {
+                string Parsed()
+                {
+                    try
+                    {
+                        var selected = GenerativePlanReader.Select(GenerativePlanReader.Read(nullPlanText, invalid), null, codes);
+                        GenerativePlanReader.Plan(selected.Alternative!, invalid);
+                        return "parsed";
+                    }
+                    catch (GenerativePlanException error) { return "refused " + error.Code + " " + error.Detail; }
+                }
+                var parsed = Parsed();
+                Check(parsed == "refused " + invalid + " $.alternatives[" + I(rank1) + "].plan",
+                    verb + " codes, a null rank-1 plan handed back without --plan-index is plan_invalid at its path when parsed", parsed);
+            }
+            var selectedPlan = GenerativePlanReader.Select(GenerativePlanReader.Read(bareText, invalid), 0, codes).Bare;
+            Check(selectedPlan is not null && SpacePlanSerializer.Serialize(selectedPlan) == bareText, verb + " codes: the selected bare plan is the parsed plan (round-trips to its text)");
+        }
+
+        // ---- 2. whole-stdout literal success lines ----
+        static string Json(string text) => JsonSerializer.Serialize(text);
+        (string Line, byte[] Bytes)? Facade(SpacePlan chosen, string source, int index, string output)
+        {
+            var layout = FacadePlanner.Place(chosen, pack);
+            if (layout.Status == FacadeStatus.Refused) return null;
+            var bytes = Utf8(FacadeSerializer.Serialize(layout));
+            return ("{\"status\":\"succeeded\",\"kind\":\"plan-facade\",\"scope\":\"diagnostic\",\"persisted\":false,\"output\":" + Json(output)
+                + ",\"source\":\"" + source + "\",\"plan_index\":" + I(index) + ",\"pack\":\"ar.caba.codigo-edificacion\",\"facade_status\":\"" + (layout.IsComplete ? "complete" : "incomplete")
+                + "\",\"rooms\":" + I(layout.Rooms.Count) + ",\"windows\":" + I(layout.Windows.Count) + ",\"failed_rooms\":" + I(layout.Rooms.Count(room => room.Status == FacadeRoomStatus.Failed))
+                + ",\"bytes\":" + L(bytes.LongLength) + ",\"sha256\":\"" + Hex(bytes) + "\"}", bytes);
+        }
+        (string Line, byte[] Bytes)? Circulation(SpacePlan chosen, string source, int? index, string output)
+        {
+            var model = CirculationAnalyzer.Analyze(brief, chosen);
+            if (model.Status == CirculationStatus.Refused) return null;
+            var bytes = Utf8(CirculationSerializer.Serialize(model));
+            return ("{\"status\":\"succeeded\",\"kind\":\"analyze-circulation\",\"scope\":\"diagnostic\",\"persisted\":false,\"output\":" + Json(output)
+                + ",\"source\":\"" + source + "\"" + (index is { } at ? ",\"plan_index\":" + I(at) : "") + ",\"circulation_status\":\"" + (model.IsValid ? "valid" : "invalid")
+                + "\",\"doors\":" + I(model.Doors.Count) + ",\"routes\":" + I(model.Routes.Count) + ",\"reachable\":" + I(model.Routes.Count(route => route.Reachable))
+                + ",\"violations\":" + I(model.Violations.Count) + ",\"bytes\":" + L(bytes.LongLength) + ",\"sha256\":\"" + Hex(bytes) + "\"}", bytes);
+        }
+        void Literal(string label, Func<string, (string Line, byte[] Bytes)?> expectedFor, string verb, string planPath, params string[] options)
+        {
+            var output = Output();
+            var expected = expectedFor(output);
+            if (expected is not { } pinned) { Check(false, label + ": fixture: the in-process result is not refused"); return; }
+            var result = Cli(new[] { verb, briefPath, planPath, output }.Concat(options).ToArray());
+            var written = File.Exists(output) ? File.ReadAllBytes(output) : null;
+            Check(result.Out == pinned.Line + Environment.NewLine && result.Exit == 0 && result.Err.Length == 0 && written is not null && written.SequenceEqual(pinned.Bytes),
+                label + ": the whole stdout is the literal success line, exit 0, stderr empty, the expected bytes written",
+                "exit " + I(result.Exit) + " out " + Cut(result.Out) + " expected " + Cut(pinned.Line) + (result.Err.Length > 0 ? " stderr " + Cut(result.Err) : "") + " file " + (written is null ? "absent" : I(written.Length)));
+        }
+        int Pick(Func<SpacePlan, bool> succeeds)
+        {
+            var ranked = Enumerable.Range(0, count).Where(i => set.Alternatives[i].Status == AlternativeStatus.Ranked && succeeds(set.Alternatives[i].Plan)).ToArray();
+            return ranked.Where(i => i != rank1).DefaultIfEmpty(ranked.Length > 0 ? ranked[0] : -1).First();
+        }
+        var facadeIndex = Pick(chosen => FacadePlanner.Place(chosen, pack).Status != FacadeStatus.Refused);
+        var circulationIndex = Pick(chosen => CirculationAnalyzer.Analyze(brief, chosen).Status != CirculationStatus.Refused);
+        Check(facadeIndex >= 0 && circulationIndex >= 0, "fixture: a ranked alternative with a facade layout and one with a circulation model", I(facadeIndex) + " " + I(circulationIndex));
+        if (facadeIndex >= 0)
+            Literal("plan-facade --plan-index " + I(facadeIndex) + " on the set", output => Facade(set.Alternatives[facadeIndex].Plan, "alternatives", facadeIndex, output),
+                "plan-facade", setPath, "--pack", Pack, "--plan-index", I(facadeIndex));
+        if (circulationIndex >= 0)
+            Literal("analyze-circulation --plan-index " + I(circulationIndex) + " on the set", output => Circulation(set.Alternatives[circulationIndex].Plan, "alternatives", circulationIndex, output),
+                "analyze-circulation", setPath, "--plan-index", I(circulationIndex));
+        Literal("plan-facade --plan-index 0 on the bare plan", output => Facade(plan, "plan", 0, output), "plan-facade", barePath, "--plan-index", "0", "--pack", Pack);
+        Literal("analyze-circulation --plan-index 0 on the bare plan", output => Circulation(plan, "plan", 0, output), "analyze-circulation", barePath, "--plan-index", "0");
+        Literal("plan-facade without --plan-index on the set (plan_index of the rank-1 alternative)", output => Facade(plan, "alternatives", rank1, output), "plan-facade", setPath, "--pack", Pack);
+        Literal("analyze-circulation without --plan-index on the set (no plan_index)", output => Circulation(plan, "alternatives", null, output), "analyze-circulation", setPath);
+
+        // ---- 3. static: the selection lives only in GenerativePlanReader ----
+        var cli = Path.Combine(root, "interfaces", "cli");
+        string CodeOf(string name)
+        {
+            var path = Path.Combine(cli, name);
+            return File.Exists(path) ? ApplyIntentTests.CodeOf(File.ReadAllText(path), blankStrings: false) : "";
+        }
+        var reader = CodeOf("GenerativePlanReader.cs");
+        Check(reader.Split("static GenerativePlanSelection Select(").Length - 1 == 1
+            && reader.Contains("public static GenerativePlanSelection Select(GenerativePlanInput input, int? planIndex, GenerativePlanCodes codes)", StringComparison.Ordinal)
+            && new[] { "\" of 1\"", "\" of \"", "\" and carries no plan\"", "\"no rank-1 ranked alternative\"" }.All(text => reader.Contains(text, StringComparison.Ordinal)),
+            "GenerativePlanReader.cs declares Select(GenerativePlanInput input, int? planIndex, GenerativePlanCodes codes) once and holds the selection's refusal texts");
+        foreach (var (name, refuseNull) in new[] { ("PlanFacadeCommand.cs", "true"), ("AnalyzeCirculationCommand.cs", "false") })
+        {
+            var code = CodeOf(name);
+            var kept = new[] { "\" of 1\"", "\" of \"", "carries no plan", "no rank-1 ranked alternative", "\"ranked\"", "Rank == 1", "JsonValueKind", "Alternatives.Count", "alternatives.Count" }
+                .Where(text => code.Contains(text, StringComparison.Ordinal)).ToArray();
+            Check(code.Length > 0 && kept.Length == 0, name + " keeps no --plan-index selection of its own", "kept [" + string.Join(", ", kept) + "]");
+            Check(code.Split("GenerativePlanReader.Select(GenerativePlanReader.Read(text, PlanInvalid), planIndex, Codes)").Length - 1 == 1
+                && code.Contains("new GenerativePlanCodes(PlanNone, PlanIndexOutOfRange, RefuseNullRankedPlan: " + refuseNull + ")", StringComparison.Ordinal),
+                name + " selects once through GenerativePlanReader.Select with its own codes (RefuseNullRankedPlan: " + refuseNull + ")");
+        }
+    }
+}
