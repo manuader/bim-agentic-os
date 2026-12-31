@@ -2121,6 +2121,8 @@ GraphQueryToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,
 GraphQueryPathToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P5-83 skill_qa (tests/mcp/SkillQaToolTests.cs).
 SkillQaToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P5-84 skill_qa refusal coverage and the MCP usage detail (tests/mcp/SkillQaRefusalToolTests.cs).
+SkillQaRefusalToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 TwiceReadToolTests.Run(root,cliDir,dotnet,cliDll,mcpDll,Call,Check); // P5-30 twice-read bytes through skill_list and jurisdiction_resolve (tests/mcp/TwiceReadToolTests.cs).
 // P5-37 a failing server stdout during a jurisdiction_resolve or skill_list reply (tests/mcp/StdoutFailureToolTests.cs).
 StdoutFailureToolTests.Run(root,dotnet,mcpDll,Check);

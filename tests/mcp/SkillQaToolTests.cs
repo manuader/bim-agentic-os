@@ -23,7 +23,7 @@ using Bim.Core;
 //      element ids, a missing skills directory, an empty skills directory) the tool text equals the CLI stdout line
 //      without its newline and isError equals (CLI exit 1); each pinned code and exit is checked.
 //   3. What the CLI refuses as skill_qa_usage is JSON-RPC -32602 (never a tool result) with the message
-//      "invalid_params: skill_qa_usage: " + the CLI's detail for the same argument list (a blank or flag-shaped project,
+//      "invalid_params: skill_qa_usage: " + the MCP usage detail (P5-84; formerly the CLI's detail) for the same argument list (a blank or flag-shaped project,
 //      "--bcf" as project, a blank or flag-shaped skills path, a repeated pack, a blank or flag-shaped pack); MCP-only
 //      shapes are -32602 too (a NUL project path or pack with the usage detail, an empty or non-string pack array, a
 //      lone-surrogate string, a missing project_path, null or wrongly typed values, the unknown arguments bcf and
@@ -42,6 +42,8 @@ internal static class SkillQaToolTests
 {
     const string ToolName = "skill_qa";
     const string UsagePrefix = "invalid_params: skill_qa_usage: ";
+    // P5-84: the -32602 usage detail is the MCP tool's own (tests/mcp/SkillQaRefusalToolTests.cs pins it), not the CLI's --bcf usage text.
+    const string McpUsage = "usage: skill_qa {project_path, skills_path?, pack?}: project_path and skills_path are paths, pack a non-empty array of distinct pack ids; every value is non-blank text without NUL that does not start with --";
     const string ElementPack = "bim.qa.element-basics";
     const string RoomPack = "bim.qa.room-basics";
     static readonly Provenance Origin = new("skill-qa-tool-tests", "unit");
@@ -208,8 +210,8 @@ internal static class SkillQaToolTests
                 "fixture: the CLI refuses " + label + " as skill_qa_usage | exit " + cli.Exit.ToString(CultureInfo.InvariantCulture) + " " + Short(cli.Out));
             usageDetail ??= detail;
             var response = call(Line(arguments));
-            Check(ErrorCode(response) == -32602 && response["result"] is null && ErrorMessage(response) == UsagePrefix + detail,
-                label + " is -32602 \"" + UsagePrefix + "<the CLI detail>\" | " + Short(response.ToJsonString()) + " | cli " + Short(cli.Out));
+            Check(ErrorCode(response) == -32602 && response["result"] is null && ErrorMessage(response) == UsagePrefix + McpUsage,
+                label + " is -32602 \"" + UsagePrefix + "<the MCP usage detail>\" | " + Short(response.ToJsonString()) + " | cli " + Short(cli.Out));
         }
         foreach (var (label, arguments) in new (string, JsonObject)[]
         {
@@ -218,8 +220,8 @@ internal static class SkillQaToolTests
         })
         {
             var response = call(Line(arguments));
-            Check(usageDetail is not null && ErrorCode(response) == -32602 && response["result"] is null && ErrorMessage(response) == UsagePrefix + usageDetail,
-                label + " (no CLI argument carries NUL) is -32602 with the CLI usage detail | " + Short(response.ToJsonString()));
+            Check(ErrorCode(response) == -32602 && response["result"] is null && ErrorMessage(response) == UsagePrefix + McpUsage,
+                label + " (no CLI argument carries NUL) is -32602 with the MCP usage detail | " + Short(response.ToJsonString()));
         }
         var project = JsonSerializer.Serialize(clean);
         var mcpOnly = new (string Label, string Arguments)[]
@@ -262,7 +264,7 @@ internal static class SkillQaToolTests
                 var parsed = lines.Select(l => JsonNode.Parse(l)!.AsObject()).ToArray();
                 Check(successLine is not null && IsResult(parsed[0]) && !IsError(parsed[0]) && Text(parsed[0]) == successLine, "real server: a clean report equals the CLI stdout | " + Short(lines[0]));
                 Check(refusalLine is not null && IsResult(parsed[1]) && IsError(parsed[1]) && Text(parsed[1]) == refusalLine, "real server: skill_qa_pack_unknown equals the CLI stdout | " + Short(lines[1]));
-                Check(usageDetail is not null && ErrorCode(parsed[2]) == -32602 && ErrorMessage(parsed[2]) == UsagePrefix + usageDetail, "real server: a repeated pack is -32602 with the CLI detail | " + Short(lines[2]));
+                Check(usageDetail is not null && ErrorCode(parsed[2]) == -32602 && ErrorMessage(parsed[2]) == UsagePrefix + McpUsage, "real server: a repeated pack is -32602 with the MCP usage detail | " + Short(lines[2]));
             }
             Check(TreeDigest(fixtures) == fixtureDigest, "the fixture directory is unchanged after the real server ran");
         }
