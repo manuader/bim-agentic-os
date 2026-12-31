@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-30",
+  "updated": "2026-12-31",
   "features": [
     {
       "id": "semantic-ir-and-diff",
@@ -2737,6 +2737,36 @@
       ],
       "blocker": "The 0.25 s far-from-boundary pin still times a single call.",
       "scope": "P8-75: the exact-path timing pin of IDS unit follow-ups 16 keeps BOUND (2.0 s darwin, 1.0 s elsewhere) and compares the least of REPEATS=3 perf_counter samples, words checked on every call; an ast check pins the shape. relay498, CI red 52866076545, green 52867863309 (macOS 1.04-1.28 s)."
+    },
+    {
+      "id": "mcp-graph-query-path",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/mcp/GraphQueryTool.cs",
+        "tests/mcp/GraphQueryPathToolTests.cs"
+      ],
+      "blocker": "Raw repeated path key covered only by the generic P10-31 refusal; non-string path has no CLI detail.",
+      "scope": "P1-91: MCP graph_query takes optional string path; with it the tool appends --path and returns the CLI graph-query --path line byte for byte (found, unreachable, A==B); usage refusals -32602 with the CLI detail; unknown target is the CLI graph_query_id_unknown line (isError); calls without path byte-identical. relay499, CI red 52890223256, green 52892260147."
+    },
+    {
+      "id": "doc-update-dependents-update-options",
+      "status": "unit-tested",
+      "evidence": [
+        "core/Bim.Core/DocUpdateDependents.cs",
+        "tests/doc-regeneration/UpdateDependentsOptions.cs"
+      ],
+      "blocker": "CLI doc-update --sections --execute keeps Plan + DocUpdateExecute.Run; no Revit run.",
+      "scope": "P4-83: DocUpdateDependents.Update(..., accepted, DocDefaultsOptions) runs DocUpdate.Run of Plan(..., options) only when both passes succeed; 6-argument Update delegates with default options (unchanged); Sections=true dry runs are exactly the deletes of DocUpdate.Plan(..., options); null options throws with zero sends. relay499, CI red 52890233874, green 52891855617."
+    },
+    {
+      "id": "analyze-circulation-plan-index",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/AnalyzeCirculationCommand.cs",
+        "tests/cli/AnalyzeCirculationPlanIndexTests.cs"
+      ],
+      "blocker": "Index selection duplicated from plan-facade; no MCP tool; success line not pinned literally.",
+      "scope": "P7-99: analyze-circulation [--plan-index i] analyses alternatives[i] with plan-facade's P7-97 semantics under the analyze_circulation_ prefix (option_unknown/duplicate/value_missing, plan_index_invalid/out_of_range, plan_none); bare plan is a set of one; without the flag bytes unchanged; a fifth argument is now option_unknown. relay499, CI red 52890251895, green 52893051603."
     }
   ]
 }
