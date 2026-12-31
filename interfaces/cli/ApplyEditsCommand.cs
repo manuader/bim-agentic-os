@@ -22,7 +22,7 @@ namespace Bim.Cli;
 //                    edit_bound_exceeded (exit 1), refused before ProjectStore.Commit, so nothing is written. One within n
 //                    commits and prints exactly what the run without the flag does. Absent, the library default
 //                    int.MaxValue is passed (P3-08 behaviour). A missing, malformed or overflowing value or a repeated
-//                    flag is apply_edits_usage. apply-intent does not take it (its parse passes allowBound false).
+//                    flag is apply_edits_usage. apply-intent takes it too since P3-98 (its parse passes allowBound true).
 // The plan is IncrementalDiff.Diff(head, edits, maxAffected).Plan, so its ExpectedRevision and BeforeHash are the head that was read;
 // ProjectStore.Commit re-checks both under its file lock, so a store that moved between the read and the commit is
 // refused as stale too. The idempotency key is unique per run ("apply-edits:<rev>:<random guid>"): two runs racing on
@@ -114,9 +114,9 @@ internal static class ApplyEditsCommand
     internal static bool TryParse(string[] args, string inputFlag, out string storePath, out string editsPath, out int? expectedRevision) =>
         TryParse(args, inputFlag, false, out storePath, out editsPath, out expectedRevision, out _);
 
-    // The same, plus (allowBound, apply-edits only) an optional --max-affected <n> once; n is decimal digits only, within
-    // int; absent, int.MaxValue.
-    static bool TryParse(string[] args, string inputFlag, bool allowBound, out string storePath, out string editsPath, out int? expectedRevision, out int maxAffected)
+    // The same, plus (allowBound: apply-edits, and apply-intent since P3-98) an optional --max-affected <n> once; n is
+    // decimal digits only, within int; absent, int.MaxValue.
+    internal static bool TryParse(string[] args, string inputFlag, bool allowBound, out string storePath, out string editsPath, out int? expectedRevision, out int maxAffected)
     {
         storePath = ""; editsPath = ""; expectedRevision = null; maxAffected = int.MaxValue;
         if (args.Length != 5 && args.Length != 7 && !(allowBound && args.Length == 9)) return false;

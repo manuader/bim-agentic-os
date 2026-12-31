@@ -3,8 +3,8 @@ using Bim.Core;
 
 namespace Bim.Cli;
 
-// P3-11 `apply-intent --store store-directory --intent after.json [--expected-revision n]`: the store head moved to a
-// layout intent through the P3-09 edit set and the P3-05 incremental diff, committed like apply-edits.
+// P3-11 `apply-intent --store store-directory --intent after.json [--expected-revision n] [--max-affected n]`: the store
+// head moved to a layout intent through the P3-09 edit set and the P3-05 incremental diff, committed like apply-edits.
 //   store-directory  an initialized ProjectStore, read and checked exactly as apply-edits reads it
 //                    (ApplyEditsCommand.ParseHead; apply_intent_store_invalid).
 //   after.json       a canonical layout intent v1 (core/Bim.Core/IntentJson.cs): read through BoundedInput.ReadText (8 MiB,
@@ -12,6 +12,15 @@ namespace Bim.Cli;
 //                    bounds, unknown and duplicate members refused).
 //   --expected-revision n  as apply-edits: a store at any other revision is refused before anything is compiled; a retry
 //                    of a commit that already landed is refused as stale instead of applying the intent again.
+//   --max-affected n  optional (P3-98, as apply-edits' P3-97 flag and parsed by the same ApplyEditsCommand.TryParse with
+//                    the bound allowed): at most once, in any position; n is decimal ASCII digits only (NumberStyles.None,
+//                    invariant culture), within int32. IntentPlan.Build passes it to IncrementalDiff.Diff as maxAffected,
+//                    after the --expected-revision check and before ProjectStore.Commit: a dirty closure larger than n is
+//                    the library's edit_bound_exceeded (exit 1) with nothing written. One within n commits and prints
+//                    exactly what the run without the flag does; absent, int.MaxValue is passed (P3-11 behaviour). A
+//                    missing, malformed or overflowing value or a repeated flag is apply_intent_usage, before any read.
+//                    The bound counts the dirty closure of the diff only: the compile and the edit set are built first,
+//                    still bounded by the intent caps and IncrementalDiff.MaxEdits (below). diff-intent does not take it.
 // Edits: IntentEdits.FromStored(head, intent) compiles the intent with the head's project id and revision and returns
 // one update per element whose compiled form changed, one create per new element and one delete per head element the
 // intent no longer produces (every head element absent from the compile, intent-made or not). The plan is
@@ -30,7 +39,8 @@ namespace Bim.Cli;
 //     apply_intent_stale_head, apply_intent_store_unavailable, apply_intent_commit_incomplete (the ADR0007 crash case, see
 //     ApplyEditsCommand), apply_intent_internal_error (a defect; stderr gets its type and message), invalid_ir (the head
 //     is not Compiler.Validate-clean, or the diff or commit refuses the result), invalid_project_identity (the head's
-//     project id is empty or its revision negative) and edit_bound_exceeded (more than IncrementalDiff.MaxEdits edits);
+//     project id is empty or its revision negative) and edit_bound_exceeded (more than IncrementalDiff.MaxEdits edits,
+//     or a dirty closure larger than --max-affected n);
 //   {"status":"failed","code":"apply_intent_intent_invalid","reason":r,"field":f} when IntentJson.Parse refuses the file:
 //     r is its IntentCodes code (json_invalid, input_too_large, version_unsupported, member_*, type_invalid, value_invalid,
 //     limit_exceeded), f its JSON path or null;
@@ -51,7 +61,7 @@ namespace Bim.Cli;
 internal static class ApplyIntentCommand
 {
     public const string Verb = "apply-intent";
-    public const string Usage = "usage: apply-intent --store store-directory --intent after.json [--expected-revision n]";
+    public const string Usage = "usage: apply-intent --store store-directory --intent after.json [--expected-revision n] [--max-affected n]";
     public const string UsageCode = "apply_intent_usage";
     public const string StoreInvalid = "apply_intent_store_invalid";
     public const string IntentInvalid = "apply_intent_intent_invalid";
@@ -66,7 +76,7 @@ internal static class ApplyIntentCommand
     // The apply-intent verb without writing Console or setting Environment.ExitCode (the store is still committed).
     internal static IntentEnvelope Plan(string[] args)
     {
-        if (!ApplyEditsCommand.TryParse(args, "--intent", out var storePath, out var intentPath, out var expectedRevision)) return ApplyEditsCommand.Fail(UsageCode);
+        if (!ApplyEditsCommand.TryParse(args, "--intent", true, out var storePath, out var intentPath, out var expectedRevision, out var maxAffected)) return ApplyEditsCommand.Fail(UsageCode);
         string stateText, intentText;
         try
         {
@@ -77,7 +87,7 @@ internal static class ApplyIntentCommand
         if (ApplyEditsCommand.ParseHead(stateText) is not { } head) return ApplyEditsCommand.Fail(StoreInvalid);
         if (!IntentPlan.ParseIntent(intentText, Verb, IntentInvalid).TryGet(out var intent, out var refused)) return refused;
         if (expectedRevision is { } expected && expected != head.Revision) return ApplyEditsCommand.Fail(StaleHead);
-        if (!IntentPlan.Build(head, intent, Verb, IntentRefused).TryGet(out var result, out refused)) return refused;
+        if (!IntentPlan.Build(head, intent, Verb, IntentRefused, maxAffected).TryGet(out var result, out refused)) return refused;
         return ApplyEditsCommand.Commit(storePath, result, Verb);
     }
 }

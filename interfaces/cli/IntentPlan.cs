@@ -18,6 +18,10 @@ namespace Bim.Cli;
 //                the library's edit_bound_exceeded, invalid_project_identity, invalid_ir and the diff's
 //                EditsInput.LibraryCodes are {"status":"failed","code":c}; anything else is <verb>_internal_error
 //                (Internal below).
+// P3-98: Build has a bounded form, Build(..., maxAffected), passing maxAffected to IncrementalDiff.Diff (a dirty closure
+// larger than it is the library's edit_bound_exceeded, mapped above); apply-intent passes its --max-affected n. The
+// four-argument Build (diff-intent and the MCP diff_intent tool) passes int.MaxValue, the library default, so its plans
+// and refusals are the bytes they were.
 // They are two calls, not one, because apply-intent checks --expected-revision between parsing the intent and
 // compiling it (its documented precedence). Every refusal is exit 1.
 // P3-15: nothing here writes Console or sets Environment.ExitCode. Each call returns an IntentStep: the value, or the
@@ -41,7 +45,10 @@ internal static class IntentPlan
         catch (Exception error) { return IntentStep<LayoutIntent>.Refused(Internal(verb, error)); }
     }
 
-    public static IntentStep<IncrementalDiffResult> Build(Project head, LayoutIntent intent, string verb, string refusedCode)
+    public static IntentStep<IncrementalDiffResult> Build(Project head, LayoutIntent intent, string verb, string refusedCode) =>
+        Build(head, intent, verb, refusedCode, int.MaxValue);
+
+    public static IntentStep<IncrementalDiffResult> Build(Project head, LayoutIntent intent, string verb, string refusedCode, int maxAffected)
     {
         IntentEditSet set;
         try { set = IntentEdits.FromStored(head, intent); }
@@ -53,7 +60,7 @@ internal static class IntentPlan
         catch (ArgumentException error) when (error.Message is IncrementalDiff.BoundExceeded or InvalidIdentity) { return IntentStep<IncrementalDiffResult>.Refused(Failed(error.Message)); }
         catch (InvalidOperationException error) when (error.Message == "invalid_ir") { return IntentStep<IncrementalDiffResult>.Refused(Failed("invalid_ir")); }
         catch (Exception error) { return IntentStep<IncrementalDiffResult>.Refused(Internal(verb, error)); }
-        try { return IntentStep<IncrementalDiffResult>.Ok(IncrementalDiff.Diff(head, set.Edits, createOrder: IncrementalDiff.OrderOf(set.After))); }
+        try { return IntentStep<IncrementalDiffResult>.Ok(IncrementalDiff.Diff(head, set.Edits, maxAffected, createOrder: IncrementalDiff.OrderOf(set.After))); }
         catch (ArgumentException error) when (EditsInput.LibraryCodes.Contains(error.Message, StringComparer.Ordinal)) { return IntentStep<IncrementalDiffResult>.Refused(Failed(error.Message)); }
         catch (InvalidOperationException error) when (error.Message == "invalid_ir") { return IntentStep<IncrementalDiffResult>.Refused(Failed("invalid_ir")); }
         catch (Exception error) { return IntentStep<IncrementalDiffResult>.Refused(Internal(verb, error)); }
