@@ -2125,6 +2125,8 @@ GraphQueryPathToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).
 SkillQaToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P5-84 skill_qa refusal coverage and the MCP usage detail (tests/mcp/SkillQaRefusalToolTests.cs).
 SkillQaRefusalToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P5-85 skill_qa lone-surrogate string arguments (tests/mcp/SkillQaSurrogateToolTests.cs).
+SkillQaSurrogateToolTests.Run(root,Call,stdin=>RunMcp(stdin).Out,Check);
 // P1-92 diff_edits (tests/mcp/DiffEditsToolTests.cs).
 DiffEditsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 TwiceReadToolTests.Run(root,cliDir,dotnet,cliDll,mcpDll,Call,Check); // P5-30 twice-read bytes through skill_list and jurisdiction_resolve (tests/mcp/TwiceReadToolTests.cs).
