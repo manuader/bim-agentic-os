@@ -1268,3 +1268,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay503 (2026-12-31)
 - [ ] No new Revit steps (catalogue run still 231 steps). Optional: reinstall the MCP server to pick up the new skill_qa description (lone-surrogate clause). Branches relay503-* can be deleted after review.
+
+## Relay504 (2026-12-31)
+- [ ] No new Revit steps (catalogue run still 231 steps); no MCP reinstall needed (test-only rows). Branches relay504-* can be deleted after review. Still open: P1-89 choice (1/2/3, relay494), relay412 and relay478 questions, ADR0010/ADR0011, N21 run 3.
