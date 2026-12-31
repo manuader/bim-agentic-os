@@ -4165,3 +4165,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay499
 - 2026-12-31T02:53:02Z lock taken (session_014pxpsTBnCet33Js9GkP4Vy relay499; was FREE, relay498 released 2026-12-31T02:52:35Z).
+- 2026-12-31T02:55:03Z board dry (no ⏳); per rule 3 loaded three real rows for the oldest-touched phases (1 and 4 relay496, 7 relay497): P1-91 MCP graph_query path parameter, P4-83 DocUpdateDependents.Update options overload + core tests, P7-99 analyze-circulation --plan-index. OWNER.md: no answer to P1-89/relay412/relay478. main 39371b5c. Heartbeat loop started right after the lock.
