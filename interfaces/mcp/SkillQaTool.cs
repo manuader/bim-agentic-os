@@ -20,8 +20,10 @@ namespace Bim.Mcp;
 // server's stderr, as on the CLI, written guarded: a Console.Error that throws is ignored).
 // Usage-equivalent arguments are JSON-RPC -32602, never a tool result: whatever the verb's own parser refuses as
 // skill_qa_usage (a blank, NUL-holding or "--"-prefixed value, the same pack twice) is "invalid_params: skill_qa_usage: " +
-// the CLI's detail (its usage text); an empty pack array, a pack entry that is not a string and a string that is not valid
-// text (a lone surrogate escape, which no CLI argument can carry) are -32602 with that prefix too. Null, wrongly typed,
+// Usage, the tool's own usage text in its argument names (P5-84; before, the CLI usage text, which names --bcf and
+// --bcf-timestamp that the tool does not take); an empty pack array ("pack, when given, lists at least one pack id"), a pack
+// entry that is not a string and a string that is not valid text (a lone surrogate escape, which no CLI argument can carry)
+// are -32602 with that prefix too. The CLI usage line and exit code are unchanged. Null, wrongly typed,
 // missing, unknown (bcf included) and repeated arguments are -32602 from McpServer.CallTool before this tool runs.
 internal static class SkillQaTool
 {
@@ -30,6 +32,7 @@ internal static class SkillQaTool
     public const string SkillsParameter = "skills_path";
     public const string PackParameter = "pack";
     public const string UsagePrefix = "invalid_params: skill_qa_usage: ";
+    public const string Usage = "usage: skill_qa {project_path, skills_path?, pack?}: project_path and skills_path are paths, pack a non-empty array of distinct pack ids; every value is non-blank text without NUL that does not start with --";
 
     // McpServer's handler: the arguments (checked present and typed by CallTool) to the verb's shared handler.
     public static (string Text, bool IsError) Execute(JsonElement arguments)
@@ -47,7 +50,7 @@ internal static class SkillQaTool
             }
         }
         var envelope = SkillQaReport.Query([.. args], out var usage);
-        if (usage is not null) throw new McpInvalidParamsException(UsagePrefix + usage);
+        if (usage is not null) throw new McpInvalidParamsException(UsagePrefix + Usage);
         if (envelope.Diagnostic is { } detail)
         {
             try { Console.Error.WriteLine(detail); }
