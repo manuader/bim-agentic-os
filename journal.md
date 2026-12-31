@@ -4220,3 +4220,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay505
 - 2026-12-31T20:52:42Z lock taken (session_014pxpsUMmzjLMiSxQhhUSmi relay505; was FREE, relay504 released 2026-12-31T20:25:56Z).
+- 2026-12-31T20:53:38Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (1 and 3 relay502, 2 relay503): P1-93 MCP diff_edits precedence for a flag-shaped path with a bad max_affected (pinned + contract sentence, mutation red), P2-90 MCP graph_query literals for kind filter + closure/path (mutation red), P3-99 apply-intent --max-affected hand-counted closure boundary + stale ApplyEditsMaxAffectedTests header (red first). OWNER.md: no answer to P1-89/relay412/relay478. main 411648d0. Heartbeat loop started right after the lock.
