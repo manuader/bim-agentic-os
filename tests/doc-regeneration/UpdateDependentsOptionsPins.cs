@@ -15,7 +15,8 @@ using System.Text.Json;
 //     byte;
 //   - Update with Sections = true: every request in order (dry runs, then writes), the executed writes, the report and the
 //     final realized entries that changed, and a SHA-256 of every result byte;
-//   - the same pins with Sections = false over the same input: no section request or step at all;
+//   - the same pins with Sections = false over the same input: no section request or step at all (P4-85: plus the Plan's
+//     failure, probes, dependents and first plan as a literal and a SHA-256 of every Plan result byte);
 //   - null options: ArgumentNullException (parameter options) with zero sends.
 // UniqueIds and keys are printed through labels the test assigns (stale:<key>, element:<name>, note, new:<n>; every BIM-IR
 // id as {name}), so a literal stays readable; the SHA-256 pins cover the raw bytes.
@@ -155,6 +156,8 @@ static class UpdateDependentsOptionsPinsTests
         + "retired=[]" + " ; "
         + "gone=[]" + " ; "
         + "dependents={}";
+    const string OffPlanShape = "P4-85 placeholder shape";
+    const string OffPlanSha = "P4-85 placeholder sha";
     const string OffUpdateRequests = " ;; ";
     const string OffUpdateResults = 
         "status completed" + " ; "
@@ -226,6 +229,14 @@ static class UpdateDependentsOptionsPinsTests
         var offPlanText = (offPlan.Failed is null ? "" : "failed " + offPlan.Failed.Code + " ; ") + Plan(offPlan.Plan, labels);
         Check(offPlanRequests == OffPlanRequests && offPlanText == OffPlan, "Plan without sections: the dry-run requests and the replanned plan (no section request or step)",
             Pin(offPlanRequests, OffPlanRequests) + " || " + Pin(offPlanText, OffPlan));
+        // P4-85: the rest of the Sections = false Plan result as literals: the failure, every probe, the dependents and the
+        // first plan, then a SHA-256 of every result byte and every request (the analogue of OnPlanSha).
+        var offPlanShape = labels.Of("failed " + (offPlan.Failed?.Code ?? "none") + " ; probes [" + string.Join(",", offPlan.Probes.Select(probe => probe.Key + " " + probe.StaleUniqueId
+            + " " + probe.OperationId + " [" + string.Join(",", probe.Dependents) + "] " + probe.Missing)) + "] ; dependents " + offPlan.Dependents.Count)
+            + " ; first " + Plan(offPlan.First, labels);
+        Check(offPlanShape == OffPlanShape, "Plan without sections: no failure, no probe, no dependent and the first plan (no section)", Pin(offPlanShape, OffPlanShape));
+        var offPlanSha = Sha(Bytes(offPlan) + "\n" + Traffic(offPlanFake));
+        Check(offPlanSha == OffPlanSha, "Plan without sections: SHA-256 of every result byte and every request", Pin(offPlanSha, OffPlanSha));
         var offRunFake = Revit();
         var offRun = DocUpdateDependents.Update(before, after, bindings, realized, offRunFake, accepted, Off);
         var offRunRequests = Requests(offRunFake, labels);
