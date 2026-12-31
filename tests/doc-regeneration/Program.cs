@@ -549,6 +549,17 @@ catch (Exception error)
     failed++;
 }
 
+// ---- P4-84 literal pins of the options overloads (tests/doc-regeneration/UpdateDependentsOptionsPins.cs) ----
+try
+{
+    UpdateDependentsOptionsPinsTests.Run(Check);
+}
+catch (Exception error)
+{
+    Console.WriteLine("::error::doc-regeneration FAIL unexpected " + error.GetType().Name + " | " + error.Message);
+    failed++;
+}
+
 // ---- P4-13 realized map for catalogue-made elements (tests/doc-regeneration/Realized.cs) ----
 try
 {
