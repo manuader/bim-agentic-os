@@ -4175,3 +4175,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay500
 - 2026-12-31T05:52:55Z lock taken (session_014pxpsQpPNHFLLzUUurqQAp relay500; was FREE, relay499 released 2026-12-31T05:06:44Z).
+- 2026-12-31T05:53:54Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (2 and 5 relay497, 3 relay498): P2-88 graph-query --path dependent-id tie-break and self-loop pins (mutation red), P3-97 apply-edits --max-affected n, P5-84 MCP skill_qa refusal list in description, MCP-specific usage detail and pinned empty-pack refusal. OWNER.md: no answer to P1-89/relay412/relay478. main 4f4dd20c. Heartbeat loop started right after the lock.
