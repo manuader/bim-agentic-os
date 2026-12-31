@@ -2910,6 +2910,34 @@
       ],
       "blocker": "Text match, not compiler binding.",
       "scope": "P7-101: none of the eight usings of plan-facade/analyze-circulation unused; exact using lists pinned with usage witnesses; mutation red 53012492423, green 53019498152. relay504."
+    },
+    {
+      "id": "mcp-diff-edits-flag-path-bound-precedence",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DiffEditsToolTests.cs"
+      ],
+      "blocker": "In process only; no exponent case.",
+      "scope": "P1-93: flag-shaped path beside a bad max_affected is the CLI usage tool result (non-number still -32602); contract sentence pinned; mutation red 53036976256, green 53040906908. relay505."
+    },
+    {
+      "id": "mcp-graph-query-kind-closure-path-literals",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/GraphQueryLiteralToolTests.cs"
+      ],
+      "blocker": "Found B->W path pin not discriminated; in process only.",
+      "scope": "P2-90: kind filter + closure prerequisites/dependents and path pinned as whole literals; mutation reds 53036944151/53036948960/53036952834, green 53040410376. relay505."
+    },
+    {
+      "id": "apply-intent-max-affected-hand-counted",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/ApplyIntentMaxAffectedTests.cs",
+        "tests/cli/ApplyEditsMaxAffectedTests.cs"
+      ],
+      "blocker": "Only the accepting side shown red by a mutation.",
+      "scope": "P3-99: hand-counted closure 5 refused at 4, accepted at 5; stale header fixed and pinned; mutation red 53039762144, green 53050126013. relay505."
     }
   ]
 }
