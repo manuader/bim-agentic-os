@@ -105,7 +105,7 @@ internal static class GraphQueryCommand
             .OrderBy(edge => Text(edge.Dependent), StringComparer.Ordinal).ThenBy(edge => Text(edge.Prerequisite), StringComparer.Ordinal)
             .ThenBy(edge => KindName(edge.Kind), StringComparer.Ordinal).ToList();
         IEnumerable<Guid> nodes;
-        if (query.Closure) nodes = graph.Closure([id], query.DirectionValue, query.KindValues, includeSeeds: false);
+        if (query.Closure) nodes = graph.Closure([id], query.DirectionValue, null, includeSeeds: false);
         else
         {
             var direct = new List<Guid>();
@@ -147,7 +147,6 @@ internal static class GraphQueryCommand
             var steps = new List<(Guid Other, GraphEdge Edge)>();
             foreach (var edge in graph.EdgesOf(current, query.DirectionValue))
             {
-                if (!query.KindValues.Contains(edge.Kind)) continue;
                 if (query.DirectionValue != GraphDirection.Dependents && edge.Dependent == current) steps.Add((edge.Prerequisite, edge));
                 if (query.DirectionValue != GraphDirection.Prerequisites && edge.Prerequisite == current) steps.Add((edge.Dependent, edge));
             }
