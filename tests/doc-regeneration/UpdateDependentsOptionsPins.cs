@@ -156,8 +156,15 @@ static class UpdateDependentsOptionsPinsTests
         + "retired=[]" + " ; "
         + "gone=[]" + " ; "
         + "dependents={}";
-    const string OffPlanShape = "P4-85 placeholder shape";
-    const string OffPlanSha = "P4-85 placeholder sha";
+    const string OffPlanShape = 
+        "failed none" + " ; "
+        + "probes []" + " ; "
+        + "dependents 0" + " ; "
+        + "first forced=[]" + " ; "
+        + "retired=[]" + " ; "
+        + "gone=[]" + " ; "
+        + "dependents={}";
+    const string OffPlanSha = "5d02364815c534972ba8e011f19594963568cb69659515eade2be35605b73943";
     const string OffUpdateRequests = " ;; ";
     const string OffUpdateResults = 
         "status completed" + " ; "
