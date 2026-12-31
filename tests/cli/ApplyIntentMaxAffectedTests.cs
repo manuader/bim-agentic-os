@@ -235,10 +235,10 @@ internal static class ApplyIntentMaxAffectedTests
             "the default usage lists apply-intent with [--max-affected n] and diff-intent without it");
         var command = File.ReadAllText(Path.Combine(root, "interfaces", "cli", "ApplyIntentCommand.cs"));
         var parse = "ApplyEditsCommand.TryParse(args, \"--intent\", true, out var storePath, out var intentPath, out var expectedRevision, out var maxAffected)";
-        var stale = "expected != head.Revision";
+        var staleCheck = "expected != head.Revision";
         var build = "IntentPlan.Build(head, intent, Verb, IntentRefused, maxAffected)";
         var commit = "ApplyEditsCommand.Commit(storePath, result, Verb)";
-        var order = new[] { parse, stale, build, commit }.Select(step => (Step: step, At: command.IndexOf(step, StringComparison.Ordinal))).ToArray();
+        var order = new[] { parse, staleCheck, build, commit }.Select(step => (Step: step, At: command.IndexOf(step, StringComparison.Ordinal))).ToArray();
         Check(order.All(o => o.At >= 0) && order.Zip(order.Skip(1)).All(pair => pair.First.At < pair.Second.At),
             "apply-intent parses the bound with apply-edits' parser, then checks the revision, then builds the plan with the bound, then commits",
             string.Join("; ", order.Select(o => o.Step + " at " + o.At)));
