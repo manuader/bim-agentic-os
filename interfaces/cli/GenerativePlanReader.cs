@@ -16,11 +16,24 @@ namespace Bim.Cli;
 //     - an alternatives set (AlternativeSetSerializer, alternatives_version 1; first member "alternatives_version"):
 //       every alternative's member set, status (string) and rank (int32) is checked in array order and returned as an
 //       Alternative (array position, status, rank, a clone of its plan element, which may be null), Source
-//       "alternatives", Plan null. No alternative's plan is parsed here: the verb selects one (rank 1 by default,
-//       plan-facade's --plan-index on top) and parses only that one with Plan(alternative, invalidCode).
+//       "alternatives", Plan null. No alternative's plan is parsed here: the verb selects one with Select and parses
+//       only that one with Plan(alternative, invalidCode).
 //     Any other root (not an object, no or another first member) is malformed at "$".
+//   Select(input, planIndex, codes)  P7-100, the one --plan-index selection of both verbs (each kept its own copy before;
+//     tests/cli/GenerativePlanSelectTests.cs pins it directly), refusing with the verb's GenerativePlanCodes:
+//     - a bare plan is a set of one: no index or index 0 selects it (Bare, Position 0); any other i is IndexOutOfRange
+//       "<i> of 1";
+//     - in a set without --plan-index the first alternative with status "ranked" and rank 1 (none is None "no rank-1
+//       ranked alternative"); a null plan there is None "alternatives[i] is ranked and carries no plan" when
+//       codes.RefuseNullRankedPlan (plan-facade), else it is handed back and Plan refuses it at its path
+//       (analyze-circulation, as P7-96);
+//     - with --plan-index i alternatives[i] (0-based array position; i >= the count is IndexOutOfRange "<i> of <count>",
+//       "0 of 0" on an empty set); a null plan (a duplicate or infeasible alternative) is None "alternatives[i] is
+//       <status> and carries no plan".
+//     The selection carries the input's Source and the Position (the alternative's array position); the verb decides
+//     whether to print it (analyze-circulation only with --plan-index).
 //   Plan(alternative, invalidCode)  parses the selected alternative's plan at "$.alternatives[i].plan" (a null plan is
-//     malformed at that path; plan-facade refuses a null plan itself before calling this).
+//     malformed at that path).
 // A malformed input throws GenerativePlanException(invalidCode, detail): detail is the JSON path of the first malformed
 // element ("$", "$.alternatives[1].status", "$.rooms[0].x_m", ...), or "json" for text that is not JSON, nests deeper than
 // 64, or trips an ArgumentException / InvalidOperationException / FormatException. Numbers are read back bit for bit; a
@@ -37,6 +50,15 @@ internal sealed record GenerativePlanAlternative(int Position, string Status, in
 
 // The shape read: Source "plan" with the parsed Plan, or Source "alternatives" with the alternatives in array order.
 internal sealed record GenerativePlanInput(string Source, SpacePlan? Plan, IReadOnlyList<GenerativePlanAlternative> Alternatives);
+
+// P7-100 one verb's selection codes: its plan_none and plan_index_out_of_range codes, and whether a null rank-1 plan
+// selected without --plan-index is refused as plan_none (plan-facade) or handed back for Plan to refuse at its path
+// (analyze-circulation, as P7-96).
+internal sealed record GenerativePlanCodes(string None, string IndexOutOfRange, bool RefuseNullRankedPlan);
+
+// P7-100 the selected plan: Bare (a bare space plan, Alternative null) or Alternative (Bare null; the verb parses its plan
+// with Plan), the input's Source, and Position (0 for a bare plan, else the alternative's array position).
+internal sealed record GenerativePlanSelection(SpacePlan? Bare, GenerativePlanAlternative? Alternative, string Source, int Position);
 
 internal static class GenerativePlanReader
 {
@@ -82,6 +104,34 @@ internal static class GenerativePlanReader
 
     public static SpacePlan Plan(GenerativePlanAlternative alternative, string invalidCode) =>
         Guard(invalidCode, () => Parse(alternative.Plan, AlternativePath(alternative.Position) + ".plan"));
+
+    // P7-100 the one --plan-index selection (see the header). Refusals throw GenerativePlanException with the verb's codes.
+    public static GenerativePlanSelection Select(GenerativePlanInput input, int? planIndex, GenerativePlanCodes codes)
+    {
+        if (input.Plan is { } bare)
+        {
+            if (planIndex is { } asked && asked != 0)
+                throw new GenerativePlanException(codes.IndexOutOfRange, asked.ToString(CultureInfo.InvariantCulture) + " of 1");
+            return new GenerativePlanSelection(bare, null, input.Source, 0);
+        }
+        var alternatives = input.Alternatives;
+        GenerativePlanAlternative chosen;
+        if (planIndex is { } index)
+        {
+            if (index >= alternatives.Count)
+                throw new GenerativePlanException(codes.IndexOutOfRange, index.ToString(CultureInfo.InvariantCulture) + " of " + alternatives.Count.ToString(CultureInfo.InvariantCulture));
+            chosen = alternatives[index];
+        }
+        else
+        {
+            chosen = alternatives.FirstOrDefault(alternative => alternative.Status == "ranked" && alternative.Rank == 1)
+                ?? throw new GenerativePlanException(codes.None, "no rank-1 ranked alternative");
+            if (!codes.RefuseNullRankedPlan) return new GenerativePlanSelection(null, chosen, input.Source, chosen.Position);
+        }
+        if (chosen.Plan.ValueKind == JsonValueKind.Null)
+            throw new GenerativePlanException(codes.None, "alternatives[" + chosen.Position.ToString(CultureInfo.InvariantCulture) + "] is " + chosen.Status + " and carries no plan");
+        return new GenerativePlanSelection(null, chosen, input.Source, chosen.Position);
+    }
 
     static string AlternativePath(int position) => "$.alternatives[" + position.ToString(CultureInfo.InvariantCulture) + "]";
 
