@@ -2855,6 +2855,34 @@
       ],
       "blocker": "Literals captured from the library and hand-checked; only Update mutated.",
       "scope": "P4-84: literal pins of DocUpdateDependents Plan/Update with Sections true/false and null options; mutation red 52956386810, green 52959359007. relay502."
+    },
+    {
+      "id": "mcp-graph-query-literal-pins",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/GraphQueryLiteralToolTests.cs"
+      ],
+      "blocker": "Literals hand-derived; no literal for kind filter + closure/path.",
+      "scope": "P2-89: twelve whole-text literal pins of successful MCP graph_query results; mutation red 52986145372, green 52989048432. relay503."
+    },
+    {
+      "id": "mcp-skill-qa-lone-surrogate-description",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/SkillQaSurrogateToolTests.cs",
+        "tests/mcp/SkillQaRefusalToolTests.cs"
+      ],
+      "blocker": "Refusal pins cover pre-existing behaviour; skill_qa_internal_error unreachable by test.",
+      "scope": "P5-85: skill_qa description names lone-surrogate strings; ten -32602 refusal lines pinned in process and over stdio; red 52977106494, green 52980116130. relay503."
+    },
+    {
+      "id": "ids-unit-followups16-samples-reset-pin",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/ifc/test_ids_unit_followups16_timing.py"
+      ],
+      "blocker": "Strict: samples = list() or .clear() refused.",
+      "scope": "P8-77: ast check pins per-case samples = [] reset in both timing tests; mutation red 52977021708, green 52978832588. relay503."
     }
   ]
 }
