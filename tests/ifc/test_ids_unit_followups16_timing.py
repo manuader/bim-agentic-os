@@ -5,7 +5,9 @@ another 2.43 s against the 2 s bound there (relay495, run 52839288294). A stall 
 timed REPEATS (at least 3) times with time.perf_counter and the least of those samples is held to BOUND, which is unchanged:
 2.0 s on macOS, 1.0 s elsewhere. The failure message gives every sample. Since P8-76 the far-from-boundary pin (2**(10**7)
 under every rounding and sign) is held the same way: each case is timed REPEATS times in a `for _ in range(REPEATS)` loop, the
-words are checked on every call, and the least sample is held to 0.25 s, which is unchanged."""
+words are checked on every call, and the least sample is held to 0.25 s, which is unchanged. Since P8-77 both pins also check that
+`samples = []` is assigned in the per-case loop, before the `range(REPEATS)` loop, and nowhere outside that case loop, so the
+least sample is that of one case, not of every case so far."""
 import ast
 import pathlib
 import unittest
@@ -36,6 +38,31 @@ def calls(node, name):
             if (isinstance(function, ast.Attribute) and function.attr == name) or (isinstance(function, ast.Name) and function.id == name):
                 found.append(call)
     return found
+
+
+def samples_reset_per_case(test):
+    """What keeps `samples = []` from being reset per case in `test` (an empty list when it is): the assignment must sit in the
+    loop over cases that encloses the one `for _ in range(REPEATS)` loop, before that loop, and nowhere outside the case loop."""
+    parents = {child: node for node in ast.walk(test) for child in ast.iter_child_nodes(node)}
+    repeats = [node for node in ast.walk(test) if isinstance(node, ast.For) and ast.unparse(node.iter) == 'range(REPEATS)']
+    if len(repeats) != 1:
+        return [f'{len(repeats)} loops over range(REPEATS), not one']
+    repeat = repeats[0]
+    case = parents.get(repeat)
+    while case is not None and not isinstance(case, (ast.For, ast.While)):
+        case = parents.get(case)
+    if case is None:
+        return ['the range(REPEATS) loop is not in a loop over cases']
+    resets = [node for node in ast.walk(test) if isinstance(node, ast.Assign) and [ast.unparse(t) for t in node.targets] == ['samples']
+              and isinstance(node.value, ast.List) and not node.value.elts]
+    inside = {id(node) for node in ast.walk(case)}
+    in_repeat = {id(node) for node in ast.walk(repeat)}
+    problems = []
+    if not any(id(node) in inside and id(node) not in in_repeat and node.lineno < repeat.lineno for node in resets):
+        problems.append('samples = [] is not assigned in the case loop before the range(REPEATS) loop')
+    problems += [f'samples = [] at line {node.lineno} is outside the case loop' for node in resets if id(node) not in inside]
+    problems += [f'samples = [] at line {node.lineno} is inside the range(REPEATS) loop' for node in resets if id(node) in in_repeat]
+    return problems
 
 
 class TimingPin(partof.Reporting):
@@ -116,6 +143,43 @@ class FarTimingPin(partof.Reporting):
         self.assertEqual(1, len(appends), 'each sample is appended to samples')
         self.assertTrue(all(any(append is call for call in calls(loop, 'append')) for loop in self.repeat_loops() for append in appends),
                         'samples are appended in the repeat loop')
+
+
+RESET = '''def test(self):
+    for case in CASES:
+        with self.subTest(case=case):
+            samples = []
+            for _ in range(REPEATS):
+                start = time.perf_counter()
+                self.ids._plain_number(case)
+                samples.append(time.perf_counter() - start)
+            self.assertLess(min(samples), 0.25, f'samples {samples}')
+'''
+HOISTED = RESET.replace('            samples = []\n', '').replace('    for case in CASES:\n', '    samples = []\n    for case in CASES:\n')
+IN_REPEAT = RESET.replace('            samples = []\n', '').replace('                start = ', '                samples = []\n                start = ')
+AFTER = RESET.replace('            samples = []\n', '').replace("            self.assertLess", "            samples = []\n            self.assertLess")
+
+
+class SamplesResetPin(partof.Reporting):
+    """P8-77: `samples = []` is reset per case, before the repeats, in both timed tests; the check rejects a hoisted reset."""
+
+    def test_the_check_accepts_a_reset_per_case_and_rejects_a_hoisted_one(self):
+        def problems(text):
+            return samples_reset_per_case(timed_test(ast.parse(text), 'test'))
+        self.assertEqual([], problems(RESET))
+        self.assertTrue(problems(HOISTED), 'samples = [] once before the case loop')
+        self.assertTrue(problems(IN_REPEAT), 'samples = [] in the repeat loop')
+        self.assertTrue(problems(AFTER), 'samples = [] after the repeat loop')
+        self.assertTrue(problems(RESET.replace('            samples = []\n', '')), 'no samples = [] at all')
+        self.assertTrue(problems(RESET.replace('    for case in CASES:\n', '    samples = []\n    for case in CASES:\n')), 'a reset per case plus one hoisted')
+
+    def test_the_far_from_boundary_samples_are_reset_per_case(self):
+        tree = ast.parse(SOURCE.read_text(encoding='utf-8'))
+        self.assertEqual([], samples_reset_per_case(timed_test(tree, FAR)))
+
+    def test_the_exact_path_samples_are_reset_per_case(self):
+        tree = ast.parse(SOURCE.read_text(encoding='utf-8'))
+        self.assertEqual([], samples_reset_per_case(timed_test(tree, TEST)))
 
 
 if __name__ == '__main__':

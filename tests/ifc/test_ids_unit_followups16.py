@@ -111,6 +111,7 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         case is timed REPEATS times and the least of them is held to 0.25 s (P8-76, as P8-75 for the exact path)."""
         integer = 2 ** (10 ** 7)
         up = (decimal.ROUND_HALF_EVEN, decimal.ROUND_HALF_UP, decimal.ROUND_HALF_DOWN, decimal.ROUND_UP, decimal.ROUND_CEILING)
+        samples = []  # P8-77 mutation: hoisted, not reset per case
         for rounding in ROUNDINGS:
             for sign in (1, -1):
                 away = rounding in up if sign > 0 else rounding in up[:4] + (decimal.ROUND_FLOOR,)
@@ -118,7 +119,6 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 with self.subTest(rounding=rounding, negative=sign < 0), localcontext() as context:
                     context.rounding = rounding
                     signed = sign * integer
-                    samples = []
                     for _ in range(REPEATS):
                         start = time.perf_counter()
                         worded = self.ids._plain_number(signed)
