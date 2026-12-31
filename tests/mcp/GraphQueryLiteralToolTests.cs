@@ -10,6 +10,8 @@ using Bim.Core;
 // envelope's members, their order, the node/edge order or the path order fails.
 // Fixture (written by this test, the E() builder of the other graph_query tests): L (level); W (wall) needs L (on_level);
 // D (door) needs W (hosted_by); B (beam) needs D (depends_on); X (column) has no edges.
+// P2-90 adds the kind filter with closure (prerequisites, dependents) and with path (unreachable through a filtered
+// edge, and found along allowed kinds); kind values are given unsorted and printed sorted in edge_kinds.
 // Each case: a JSON-RPC result (no error), exactly the members content and isError, isError false, one content entry of
 // type text whose text equals the literal. One case also goes through the real Release Bim.Mcp.dll over stdio.
 internal static class GraphQueryLiteralToolTests
@@ -69,6 +71,15 @@ internal static class GraphQueryLiteralToolTests
 
         var cases = new (string Label, JsonObject Arguments, string Expected)[]
         {
+            // (e) P2-90: the kind filter combined with closure and with path (put first: the runner stops at the first failure)
+            ("B, prerequisites closure, kind hosted_by depends_on", A(("id", B), ("direction", "prerequisites"), ("closure", true), ("kind", Kinds("hosted_by", "depends_on"))),
+                """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","hosted_by"],"closure":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"}]}"""),
+            ("L, dependents closure, kind on_level hosted_by", A(("id", L), ("direction", "dependents"), ("closure", true), ("kind", Kinds("on_level", "hosted_by"))),
+                """{"status":"succeeded","id":"10000000-0000-4000-8000-000000000001","kind":"level","direction":"dependents","edge_kinds":["hosted_by","on_level"],"closure":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"}]}"""),
+            ("B -> L, prerequisites path, kind depends_on hosted_by: unreachable", A(("id", B), ("direction", "prerequisites"), ("path", L), ("kind", Kinds("depends_on", "hosted_by"))),
+                """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","hosted_by"],"closure":false,"path":"10000000-0000-4000-8000-000000000001","found":false,"nodes":[],"edges":[]}"""),
+            ("B -> W, prerequisites path, kind depends_on hosted_by", A(("id", B), ("direction", "prerequisites"), ("path", W), ("kind", Kinds("depends_on", "hosted_by"))),
+                """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","hosted_by"],"closure":false,"path":"20000000-0000-4000-8000-000000000002","found":true,"nodes":[{"id":"40000000-0000-4000-8000-000000000004","kind":"beam"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"}],"edges":[{"dependent":"40000000-0000-4000-8000-000000000004","prerequisite":"30000000-0000-4000-8000-000000000003","kind":"depends_on"},{"dependent":"30000000-0000-4000-8000-000000000003","prerequisite":"20000000-0000-4000-8000-000000000002","kind":"hosted_by"}]}"""),
             // (a) plain queries
             ("W, default direction both", A(("id", W)),
                 """{"status":"succeeded","id":"20000000-0000-4000-8000-000000000002","kind":"wall","direction":"both","edge_kinds":["bounds","depends_on","hosted_by","on_level"],"closure":false,"nodes":[{"id":"10000000-0000-4000-8000-000000000001","kind":"level"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"}],"edges":[{"dependent":"20000000-0000-4000-8000-000000000002","prerequisite":"10000000-0000-4000-8000-000000000001","kind":"on_level"},{"dependent":"30000000-0000-4000-8000-000000000003","prerequisite":"20000000-0000-4000-8000-000000000002","kind":"hosted_by"}]}"""),
