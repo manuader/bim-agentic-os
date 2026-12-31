@@ -244,6 +244,14 @@ public sealed record DxfSolid(DxfProvenance Provenance, IReadOnlyList<Point2> Co
 // under an exact -Z extrusion; through the insert map on placed copies). Elevation is the z of the definition point
 // (30), used for every point only under an enclosing near +-Z insert (like DxfSolid.Elevation) and 0 on placed copies;
 // ExtrusionX/Y/Z are the groups 210/220/230 as read (default (0, 0, 1)), kept as the source's on placed copies.
+// P6-117: ClonePoint 12/22 is the insertion point for clones (baseline and continue), an OCS point like TextMidpoint
+// (with its z 32; null unless both 12 and 22 are present) and mapped like every point; HorizontalDirectionDegrees 51 is
+// a direction in the OCS plane, handled exactly like RotationDegrees (180 - r under an exact -Z extrusion, through the
+// insert map on placed copies); TextRotationDegrees 53 is relative to the dimension line direction 50, so it becomes -r
+// under an exact -Z extrusion and, on placed copies, the angle of the placed absolute text direction (50 + 53) minus the
+// placed rotation; all three angles in [0, 360). LeaderLength 40, LineSpacingFactor 41, AttachmentPoint 71 (1..9 per
+// the reference) and LineSpacingStyle 72 (1 at least, 2 exact) are as read, also out of range, and are not rescaled
+// on placed copies. Each is null when its group is absent.
 public enum DxfDimensionKind
 {
     Linear = 0,
@@ -267,6 +275,13 @@ public sealed record DxfDimension(DxfProvenance Provenance, string? BlockName, i
     public double? Measurement { get; init; }
     public string? TextOverride { get; init; }
     public double RotationDegrees { get; init; }
+    public Point2? ClonePoint { get; init; }
+    public double? HorizontalDirectionDegrees { get; init; }
+    public double? TextRotationDegrees { get; init; }
+    public double? LeaderLength { get; init; }
+    public double? LineSpacingFactor { get; init; }
+    public int? AttachmentPoint { get; init; }
+    public int? LineSpacingStyle { get; init; }
     public double Elevation { get; init; }
     public double ExtrusionX { get; init; }
     public double ExtrusionY { get; init; }
@@ -277,11 +292,11 @@ public sealed record DxfDimension(DxfProvenance Provenance, string? BlockName, i
     public bool IsOrdinateX => (DimensionType & 64) != 0;
     public bool HasUserTextPosition => (DimensionType & 128) != 0;
 
-    // Every point that is set, in the order 10, 11, 13, 14, 15, 16.
+    // Every point that is set, in the order 10, 11, 13, 14, 15, 16, 12 (P6-117).
     public IEnumerable<Point2> Points()
     {
         yield return DefinitionPoint;
-        foreach (var point in new[] { TextMidpoint, DefinitionPoint2, DefinitionPoint3, DefinitionPoint4, ArcPoint })
+        foreach (var point in new[] { TextMidpoint, DefinitionPoint2, DefinitionPoint3, DefinitionPoint4, ArcPoint, ClonePoint })
             if (point is { } p) yield return p;
     }
 
@@ -294,6 +309,7 @@ public sealed record DxfDimension(DxfProvenance Provenance, string? BlockName, i
         DefinitionPoint3 = DefinitionPoint3 is { } b ? (Point2?)map(b) : null,
         DefinitionPoint4 = DefinitionPoint4 is { } c ? (Point2?)map(c) : null,
         ArcPoint = ArcPoint is { } d ? (Point2?)map(d) : null,
+        ClonePoint = ClonePoint is { } e ? (Point2?)map(e) : null,
     };
 }
 

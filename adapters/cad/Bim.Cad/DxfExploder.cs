@@ -28,7 +28,8 @@ namespace Bim.Cad;
 // is not finite is dropped with point-non-finite, solid-non-finite or trace-non-finite. P6-116: a DIMENSION is placed
 // point by point (exact under every affine map) with its rotation turned through the map's linear part; it counts one
 // unit, a placed copy that is not finite is dropped with dimension-non-finite, and the *D block it names is never
-// placed (only INSERTs place blocks), so a dimension's drawn lines and text never become plan entities.
+// placed (only INSERTs place blocks), so a dimension's drawn lines and text never become plan entities. P6-117: its clone
+// point 12 is mapped like the other points, 51 like 50, 53 relative to the placed 50; 40, 41, 71, 72 are kept.
 // Paper-space and invisible flags are inherited from enclosing INSERTs. A MINSERT array places the block once per cell
 // (row-major), each cell's insert-path element written "key[row,column]"; every cell counts against MaxWork, its
 // entities against MaxEntities.
@@ -324,10 +325,23 @@ public static class DxfExploder
                     }
                 case DxfDimension dimension:
                     {
-                        var radians = dimension.RotationDegrees * Math.PI / 180;
-                        var direction = m.ApplyVector(new Point2(Math.Cos(radians), Math.Sin(radians)));
-                        var placed = dimension.Map(m.Apply) with { Provenance = p, RotationDegrees = DxfGeometry.Degrees(direction), Elevation = 0 };
-                        if (placed.Points().All(c => double.IsFinite(c.X) && double.IsFinite(c.Y)) && double.IsFinite(direction.X) && double.IsFinite(direction.Y)) return placed;
+                        Point2 Direction(double degrees) => m.ApplyVector(new Point2(Math.Cos(degrees * Math.PI / 180), Math.Sin(degrees * Math.PI / 180)));
+                        var direction = Direction(dimension.RotationDegrees);
+                        var rotation = DxfGeometry.Degrees(direction);
+                        // P6-117: 51 is a direction like 50; 53 is relative to 50, so the placed absolute text direction
+                        // (50 + 53) minus the placed rotation.
+                        var horizontal = dimension.HorizontalDirectionDegrees is { } h ? (Point2?)Direction(h) : null;
+                        var textDirection = dimension.TextRotationDegrees is { } t ? (Point2?)Direction(dimension.RotationDegrees + t) : null;
+                        var placed = dimension.Map(m.Apply) with
+                        {
+                            Provenance = p,
+                            RotationDegrees = rotation,
+                            HorizontalDirectionDegrees = horizontal is { } hv ? DxfGeometry.Degrees(hv) : null,
+                            TextRotationDegrees = textDirection is { } tv ? DxfValues.NormaliseDegrees(DxfGeometry.Degrees(tv) - rotation) : null,
+                            Elevation = 0,
+                        };
+                        static bool Finite(Point2 v) => double.IsFinite(v.X) && double.IsFinite(v.Y);
+                        if (placed.Points().All(Finite) && Finite(direction) && (horizontal is not { } hf || Finite(hf)) && (textDirection is not { } tf || Finite(tf))) return placed;
                         Warn("dimension-non-finite", p.Line, "DIMENSION placed by an insert has points that are not finite; entity skipped");
                         return null;
                     }

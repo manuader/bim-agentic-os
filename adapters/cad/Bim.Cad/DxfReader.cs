@@ -782,7 +782,8 @@ public static class DxfReader
         }
 
         // P6-116: the numeric groups of a DIMENSION that are read; each one present must be a finite number (70 an integer).
-        private static readonly int[] DimensionNumbers = { 10, 20, 30, 11, 21, 31, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 42, 50, 210, 220, 230 };
+        // P6-117: also 12/22/32, 40, 41, 51, 53, and 71/72 as integers.
+        private static readonly int[] DimensionNumbers = { 10, 20, 30, 11, 21, 31, 12, 22, 32, 13, 23, 33, 14, 24, 34, 15, 25, 35, 16, 26, 36, 40, 41, 42, 50, 51, 53, 210, 220, 230 };
 
         // P6-116: a DIMENSION. 10/20 (required), 13/23, 14/24 and 15/25 are WCS points (their z 30..35 checked, 30 kept as
         // the elevation); 11/21 (text midpoint) and 16/26 are OCS points placed through the frame with their own z 31/36;
@@ -790,11 +791,13 @@ public static class DxfReader
         // DimensionNumbers and 70 that is present is checked first (dimension-non-finite otherwise, see Next), so a bad
         // value is reported whatever the extrusion; then a tilted or zero extrusion is typed unsupported like other
         // entities; an OCS point that is not finite in plan (overflow) skips the dimension with dimension-non-finite.
+        // P6-117: 12/22 (clone insertion point, OCS with z 32) like 11; 51 like 50; 53 relative to 50 (-r under exact -Z);
+        // 40, 41, 71 and 72 as read (71/72 must be integers, any value kept).
         private static DxfEntity? BuildDimension(DxfRecord r, DxfProvenance p, ParseState state)
         {
             foreach (var g in r.Groups)
             {
-                if (g.Code == 70) DxfValues.Int(g);
+                if (g.Code is 70 or 71 or 72) DxfValues.Int(g);
                 else if (Array.IndexOf(DimensionNumbers, g.Code) >= 0) DxfValues.Number(g);
             }
             if (r.First(10) is not { } x || r.First(20) is not { } y) return Invalid(r, state, "DIMENSION without a definition point (10/20)");
@@ -813,8 +816,18 @@ public static class DxfReader
             var arc = OcsPoint(16);
             if ((text is { } t && !(double.IsFinite(t.X) && double.IsFinite(t.Y))) || (arc is { } a && !(double.IsFinite(a.X) && double.IsFinite(a.Y))))
                 return Skip(r, state, "dimension-non-finite", "text midpoint (11/21) or arc point (16/26) is not finite in plan");
+            var clone = OcsPoint(12);
+            if (clone is { } c && !(double.IsFinite(c.X) && double.IsFinite(c.Y)))
+                return Skip(r, state, "dimension-non-finite", "clone insertion point (12/22) is not finite in plan");
             var rotation = Optional(r, 50, 0);
             if (frame.Kind == OcsKind.Mirrored) rotation = 180 - rotation;
+            double? horizontal = r.First(51) is { } h ? DxfValues.Number(h) : null;
+            double? textRotation = r.First(53) is { } tr ? DxfValues.Number(tr) : null;
+            if (frame.Kind == OcsKind.Mirrored)
+            {
+                if (horizontal is { } hv) horizontal = 180 - hv;
+                if (textRotation is { } tv) textRotation = -tv;
+            }
             var name = r.First(2)?.Value.Trim();
             var style = r.First(3)?.Value.Trim();
             return new DxfDimension(p, string.IsNullOrEmpty(name) ? null : name, r.First(70) is { } type ? DxfValues.Int(type) : 0, new Point2(DxfValues.Number(x), DxfValues.Number(y)))
@@ -828,6 +841,13 @@ public static class DxfReader
                 Measurement = r.First(42) is { } m ? (double?)DxfValues.Number(m) : null,
                 TextOverride = r.First(1)?.Value,
                 RotationDegrees = DxfValues.NormaliseDegrees(rotation),
+                ClonePoint = clone,
+                HorizontalDirectionDegrees = horizontal is { } hd ? DxfValues.NormaliseDegrees(hd) : null,
+                TextRotationDegrees = textRotation is { } td ? DxfValues.NormaliseDegrees(td) : null,
+                LeaderLength = r.First(40) is { } leader ? DxfValues.Number(leader) : null,
+                LineSpacingFactor = r.First(41) is { } factor ? DxfValues.Number(factor) : null,
+                AttachmentPoint = r.First(71) is { } attachment ? DxfValues.Int(attachment) : null,
+                LineSpacingStyle = r.First(72) is { } spacing ? DxfValues.Int(spacing) : null,
                 Elevation = Optional(r, 30, 0),
                 ExtrusionX = Optional(r, 210, 0),
                 ExtrusionY = Optional(r, 220, 0),
