@@ -37,6 +37,7 @@ EXACT = (('10**(3*10**6)', 0, 0, decimal.ROUND_DOWN, 'about 1e3000000'),  # a th
          ('1225*10**(3*10**6-3)', 1, 0, decimal.ROUND_HALF_EVEN, 'about 1.22e3000000'),  # a tie
          ('1225*10**(3*10**6-3)+1', 1, 1, decimal.ROUND_HALF_EVEN, 'about 1.23e3000000'))
 BOUND = 2.0 if sys.platform == 'darwin' else 1.0  # seconds per exact-path call at 3,000,000 digits; see the test
+REPEATS = 3  # each exact-path case is timed this many times and the least is held to BOUND (P8-75): a stall only adds time
 GET = 'inspect.' + 'getsource'
 # Alias assignments read in order: only the last binding of a name before getsource reads it counts (P10-149).
 REBOUND = f'def test(self):\n    f = self.ids._si_factor\n    f = self.ids._offset_words\n    source = {GET}(f)\n'
@@ -83,8 +84,9 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
         of _plain_number alone is timed and must take under 1 s, except on macOS. The P10-148 code took 1.2 to 1.6 s per such call
         on CI (it built 10**shift; run 51271021894), the P10-149 code 0.52 s on the ubuntu ifc job and 0.54 to 0.64 s on the
         windows ifc-portable job, but 1.08 to 1.45 s on the macOS arm64 ifc-portable job (runs 51271475871, 51275851304 and
-        51321207824), where the 1 s bound is not checked: 5**shift itself takes that long there, and only a 2 s bound is held. The timings are printed
-        as a CI notice."""
+        51321207824), where the 1 s bound is not checked: 5**shift itself takes that long there, and only a 2 s bound is held. Each
+        case is timed REPEATS times and the least of them is held to the bound (P8-75: a stalled shared macOS runner took 2.07 and
+        2.43 s for one call), so only a call that is slow every time fails. The timings are printed as a CI notice."""
         power = 10 ** (3 * 10 ** 6)
         bases = (power, 1225 * power // 1000)
         timings = []
@@ -92,12 +94,15 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
             integer = -bases[base] if name.startswith('-') else bases[base] + add
             with self.subTest(integer=name, rounding=rounding), localcontext() as context:
                 context.rounding = rounding
-                start = time.perf_counter()
-                worded = self.ids._plain_number(integer)
-                elapsed = time.perf_counter() - start
-                timings.append(f'{name} {rounding} {elapsed:.3f} s')
-                self.assertEqual(words, worded)
-                self.assertLess(elapsed, BOUND)
+                samples = []
+                for _ in range(REPEATS):
+                    start = time.perf_counter()
+                    worded = self.ids._plain_number(integer)
+                    samples.append(time.perf_counter() - start)
+                    self.assertEqual(words, worded)
+                elapsed = min(samples)
+                timings.append(f"{name} {rounding} {elapsed:.3f} s (least of {', '.join(f'{sample:.3f}' for sample in samples)})")
+                self.assertLess(elapsed, BOUND, f'least of {REPEATS} timed calls; samples {[round(sample, 3) for sample in samples]} s')
         print(f"\n::notice title=IDS P10-149 exact-path timings::{'; '.join(timings)}", flush=True)
 
     def test_an_integer_far_from_a_boundary_is_read_fast_under_any_rounding(self):
