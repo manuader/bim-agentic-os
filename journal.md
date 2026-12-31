@@ -4193,3 +4193,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay502
 - 2026-12-31T10:53:02Z lock taken (session_014pxpsUosTUN5U relay502; was FREE, relay501 released 2026-12-31T10:05:25Z).
+- 2026-12-31T10:54:56Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (1 and 4 relay499, 3 relay500): P1-92 MCP diff_edits read-only tool (diff-edits parity incl. max_affected), P3-98 apply-intent --max-affected n, P4-84 non-circular absolute pins of the DocUpdateDependents options overload (Sections = true; mutation red). OWNER.md: no answer to P1-89/relay412/relay478. main d7968d52 (its push run 52944862581 only had macOS ifc-portable cancelled; integration run 52939172230 was 10/10). Heartbeat loop started right after the lock.
