@@ -79,6 +79,7 @@ try {
         Invoke-EvidenceCommand core-tests $Dotnet @('run','--project',"$root/tests/Bim.Tests",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand reconcile-tests $Dotnet @('run','--project',"$root/tests/reconcile",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand benchmark $Dotnet @('run','--project',"$root/tests/harness/Benchmark",'--configuration','Release','--no-build') $evidence
+        Invoke-EvidenceCommand doc-regeneration-tests $Dotnet @('run','--project',"$root/tests/doc-regeneration",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand cli-inputs $Dotnet @('run','--project',"$root/tests/cli",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand revit-commands-contract $Dotnet @('run','--project',"$root/tests/revit-commands",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand revit-command-guards $Dotnet @('run','--project',"$root/tests/integration/RevitCommandGuard.Tests",'--configuration','Release','--no-build') $evidence
@@ -96,7 +97,6 @@ try {
         Invoke-EvidenceCommand gltf-tests $Dotnet @('run','--project',"$root/tests/gltf",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand classification-tests $Dotnet @('run','--project',"$root/tests/classification",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand local-validation-tests $Dotnet @('run','--project',"$root/tests/local-validation",'--configuration','Release','--no-build') $evidence
-        Invoke-EvidenceCommand doc-regeneration-tests $Dotnet @('run','--project',"$root/tests/doc-regeneration",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand parity-census-tests $Dotnet @('run','--project',"$root/tests/parity-census",'--configuration','Release','--no-build') $evidence
         Invoke-EvidenceCommand packaging-reproducible $pwsh @('-NoProfile','-File',"$root/tests/packaging/test-package.ps1",'-Dotnet',$Dotnet) $evidence
     }
