@@ -87,7 +87,6 @@ internal static class ApplyIntentCommand
         if (ApplyEditsCommand.ParseHead(stateText) is not { } head) return ApplyEditsCommand.Fail(StoreInvalid);
         if (!IntentPlan.ParseIntent(intentText, Verb, IntentInvalid).TryGet(out var intent, out var refused)) return refused;
         if (expectedRevision is { } expected && expected != head.Revision) return ApplyEditsCommand.Fail(StaleHead);
-        if (maxAffected < int.MaxValue) maxAffected = Math.Max(0, maxAffected - 1); // P3-99 deliberate off-by-one mutation (to be reverted)
         if (!IntentPlan.Build(head, intent, Verb, IntentRefused, maxAffected).TryGet(out var result, out refused)) return refused;
         return ApplyEditsCommand.Commit(storePath, result, Verb);
     }
