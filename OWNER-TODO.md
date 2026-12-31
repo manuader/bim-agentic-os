@@ -1259,3 +1259,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
 - Hecho en la nube: (1) una prueba nueva del lector DXF confirma que el giro del texto de las cotas se calcula bien aunque los ángulos de la cota no coincidan (sin cambios de código). (2) `plan-facade` y `analyze-circulation` ahora eligen la alternativa de planta (`--plan-index`) con un solo código compartido; el resultado es idéntico al de antes. (3) Otra prueba de tiempos que podía fallar de a ratos en la Mac de GitHub ahora toma la mejor de 3 mediciones, sin aflojar el límite.
 - Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
+
+## Relay502 (2026-12-31, cloud)
+- Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
+- Hecho en la nube: (1) Claude (por MCP) ya puede pedir una vista previa de cambios con `diff_edits`, igual que el comando `diff-edits`, incluido el límite de elementos afectados; solo lee, nunca escribe. (2) `apply-intent` acepta `--max-affected n`: si el cambio tocaría más elementos que n, se niega sin escribir nada. (3) Pruebas nuevas, con valores fijos, de la actualización de documentación con cortes (sin cambios de código).
+- Opcional: reinstalar el servidor MCP para tener la herramienta `diff_edits` (`pwsh -File scripts/install-mcp.ps1` si lo usás así).
+- Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
