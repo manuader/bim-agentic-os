@@ -1265,3 +1265,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Hecho en la nube: (1) Claude (por MCP) ya puede pedir una vista previa de cambios con `diff_edits`, igual que el comando `diff-edits`, incluido el límite de elementos afectados; solo lee, nunca escribe. (2) `apply-intent` acepta `--max-affected n`: si el cambio tocaría más elementos que n, se niega sin escribir nada. (3) Pruebas nuevas, con valores fijos, de la actualización de documentación con cortes (sin cambios de código).
 - Opcional: reinstalar el servidor MCP para tener la herramienta `diff_edits` (`pwsh -File scripts/install-mcp.ps1` si lo usás así).
 - Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
+
+## Relay503 (2026-12-31)
+- [ ] No new Revit steps (catalogue run still 231 steps). Optional: reinstall the MCP server to pick up the new skill_qa description (lone-surrogate clause). Branches relay503-* can be deleted after review.
