@@ -2883,6 +2883,33 @@
       ],
       "blocker": "Strict: samples = list() or .clear() refused.",
       "scope": "P8-77: ast check pins per-case samples = [] reset in both timing tests; mutation red 52977021708, green 52978832588. relay503."
+    },
+    {
+      "id": "doc-update-dependents-plan-off-pins",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/doc-regeneration/UpdateDependentsOptionsPins.cs"
+      ],
+      "blocker": "Sections = false Plan pins red only by placeholder; no Revit run.",
+      "scope": "P4-85: literal shape + SHA-256 of DocUpdateDependents.Plan Sections = false; Plan-side mutation red 53019379847, green 53023721364. relay504."
+    },
+    {
+      "id": "dxf-dimension-measurement-placed-pins",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cad/DimensionTests.cs"
+      ],
+      "blocker": "Non-uniform and -Z copies not caught by the counted mutation; text override not mutated.",
+      "scope": "P6-119: DIMENSION 42/1 kept as read on placed copies (uniform, non-uniform, MINSERT, -Z); mutation red 53015763111, green 53019963289. relay504."
+    },
+    {
+      "id": "generative-commands-using-pins",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/GenerativePlanSelectTests.cs"
+      ],
+      "blocker": "Text match, not compiler binding.",
+      "scope": "P7-101: none of the eight usings of plan-facade/analyze-circulation unused; exact using lists pinned with usage witnesses; mutation red 53012492423, green 53019498152. relay504."
     }
   ]
 }
