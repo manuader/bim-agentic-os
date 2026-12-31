@@ -171,7 +171,6 @@ internal static class GraphQueryCommand
                 pathEdges.Add(edge);
                 node = edge.Dependent == node ? edge.Prerequisite : edge.Dependent;
             }
-            pathNodes.Reverse();
             pathEdges.Reverse();
         }
         return JsonSerializer.Serialize(new
