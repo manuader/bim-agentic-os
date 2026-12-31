@@ -190,9 +190,16 @@ public static class DocUpdateDependents
 
     // Plan, then DocUpdate.Run of the second plan when both passes succeeded; nothing is written otherwise.
     public static DocUpdateDependentsRun Update(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
-        IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted = null)
+        IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted = null) =>
+        Update(before, after, bindings, realized, transport, accepted, new DocDefaultsOptions());
+
+    // P4-83: Plan(..., accepted, options), then DocUpdate.Run of its second plan (DocUpdate.Plan(..., collected
+    // dependents, options)) only when both passes succeeded. The default options give exactly the overload above; null
+    // options are refused with ArgumentNullException (by Plan) before anything is sent.
+    public static DocUpdateDependentsRun Update(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
+        IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted, DocDefaultsOptions options)
     {
-        var planned = Plan(before, after, bindings, realized, transport, accepted);
+        var planned = Plan(before, after, bindings, realized, transport, accepted, options);
         return new DocUpdateDependentsRun(planned, planned.Plan is { } plan && planned.Failed is null ? DocUpdate.Run(plan, transport) : null);
     }
 
