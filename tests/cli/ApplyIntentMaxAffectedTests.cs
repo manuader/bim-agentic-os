@@ -28,6 +28,8 @@ using Bim.Core;
 //   5. Static: ApplyIntentCommand.Usage is the new shape, the parse is apply-edits' bound-allowing TryParse, the bound
 //      reaches IncrementalDiff.Diff through IntentPlan.Build after the stale check, and diff-intent still calls the
 //      four-argument IntentPlan.Build.
+//   P3-99: before these, a hand-counted fixture (widening r1, closure the literal 5, listed in the comment there): the
+//      library's closure and dirty ids equal the literal, n = 5 prints the no-flag bytes, n = 4 is edit_bound_exceeded.
 internal static class ApplyIntentMaxAffectedTests
 {
     static readonly Guid ProjectId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
@@ -106,6 +108,50 @@ internal static class ApplyIntentMaxAffectedTests
         var headPath = Fixture("head.json", JsonSerializer.Serialize(head));
         var headRevision = I(head.Revision);
         var missing = Path.Combine(fixtures, "does-not-exist");
+
+        // P3-99: a hand-counted closure, so the boundary below does not rest on the library's own count.
+        // Base: r0 = [0,4] x [0,3], r1 = [4,7] x [0,3] (wall type 0.2 m), on level l0. Widening r1 to 3.5 m moves its east
+        // side from x = 7 to x = 7.5. Compiled elements and dependencies (core/Bim.Core/IntentCompiler.cs): wall -> [level],
+        // space -> [level, its bounding walls], opening -> [level, host wall]; nothing depends on a space or an opening.
+        // Changed by the widening (geometry): wall:r1:south (x 4..7 -> 4..7.5), wall:r1:east (on x = 7 -> 7.5) and
+        // wall:r1:north (x 7..4 -> 7.5..4) = 3, and space:r1 (clear width 2.8 -> 3.3) = 4. Dependents of a changed element:
+        // space:r1 (already counted, bounded by the three walls) and opening:w1 (hosted by wall:r1:north; its geometry may
+        // or may not change, it is dirty either way) = 5. Unchanged and not dependent on a changed element: level:l0,
+        // wall:r0:south, wall:r0:west, wall:r0:north, the shared wall:r0|r1 (x = 4, y 0..3), space:r0 (bounded only by
+        // r0's walls and the shared one), opening:d0 (hosted by the shared wall), opening:w0 (hosted by wall:r0:south).
+        const int WidenedR1Closure = 5;
+        {
+            var widened = Intent(3.5, 1.0);
+            var widenedPath = Fixture("hand-counted-widened-r1.intent.json", IntentJson.Serialize(widened));
+            var set = IntentEdits.FromStored(head, widened);
+            var library = IncrementalDiff.Diff(head, set.Edits, createOrder: IncrementalDiff.OrderOf(set.After));
+            var expectedDirty = new[] { "wall:r1:south", "wall:r1:east", "wall:r1:north", "space:r1", "opening:w1" }
+                .Select(key => IntentCompiler.Id(ProjectId, key)).OrderBy(id => id).ToArray();
+            Check(library.Plan.DirtyIds.Length == WidenedR1Closure, "hand-counted: the library's dirty closure for widening r1 is the literal " + WidenedR1Closure, I(library.Plan.DirtyIds.Length));
+            Check(library.Plan.DirtyIds.OrderBy(id => id).SequenceEqual(expectedDirty), "hand-counted: the library's dirty ids for widening r1 are the five hand-listed elements",
+                string.Join(", ", library.Plan.DirtyIds));
+
+            var baselineStore = NewStore();
+            var baseline = Cli("apply-intent", "--store", baselineStore, "--intent", widenedPath);
+            Check(baseline.Exit == 0 && baseline.Raw.StartsWith("{\"status\":\"succeeded\"", StringComparison.Ordinal) && baseline.Err.Length == 0,
+                "hand-counted: without the flag widening r1 succeeds", R(baseline));
+            var baselineHead = JsonSerializer.Serialize(new ProjectStore(baselineStore).Read());
+
+            var atBound = NewStore();
+            var accepted = Cli("apply-intent", "--store", atBound, "--intent", widenedPath, "--max-affected", I(WidenedR1Closure));
+            Check(accepted.Exit == baseline.Exit && accepted.Raw == baseline.Raw && accepted.Err == baseline.Err,
+                "hand-counted: --max-affected " + WidenedR1Closure + " (= the literal closure) prints the bytes printed without the flag", R(accepted));
+            Check(JsonSerializer.Serialize(new ProjectStore(atBound).Read()) == baselineHead,
+                "hand-counted: --max-affected " + WidenedR1Closure + " commits the head committed without the flag");
+
+            var belowBound = NewStore();
+            var before = Snapshot(belowBound);
+            var refusedRun = Cli("apply-intent", "--store", belowBound, "--intent", widenedPath, "--max-affected", I(WidenedR1Closure - 1));
+            Check(refusedRun.Exit == 1 && refusedRun.Raw == Failed("edit_bound_exceeded") + nl && refusedRun.Err.Length == 0,
+                "hand-counted: --max-affected " + (WidenedR1Closure - 1) + " (= the literal closure - 1) is edit_bound_exceeded", R(refusedRun));
+            Check(Same(before, Snapshot(belowBound)) && new ProjectStore(belowBound).Read().Revision == head.Revision,
+                "hand-counted: --max-affected " + (WidenedR1Closure - 1) + " writes nothing to the store");
+        }
 
         var cases = new (string Name, LayoutIntent Intent, bool Moves)[]
         {

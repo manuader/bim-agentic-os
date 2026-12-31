@@ -20,8 +20,9 @@ using Bim.Core;
 //   4. Usage: malformed values, missing values, repeats, mis-cased and single-dash flags and extra tokens are
 //      apply_edits_usage before any read (usage wins over a missing store); a valid n with a missing store is still
 //      input_not_found; apply-intent parses the flag too since P3-98 (not apply_intent_usage; tests/cli/ApplyIntentMaxAffectedTests.cs).
-//   5. Static: ApplyEditsCommand.Usage is the new shape, ApplyIntentCommand.Usage is unchanged, the value is parsed with
-//      NumberStyles.None in the invariant culture and passed to IncrementalDiff.Diff.
+//   5. Static: ApplyEditsCommand.Usage is the new shape, ApplyIntentCommand.Usage names [--max-affected n] too since
+//      P3-98, the value is parsed with NumberStyles.None in the invariant culture and passed to IncrementalDiff.Diff, and
+//      (P3-99) this header no longer says the apply-intent usage is unchanged.
 internal static class ApplyEditsMaxAffectedTests
 {
     public static void Run(string root, string work, string dotnet, string cliDll, Action<bool, string, string> check)
@@ -219,5 +220,10 @@ internal static class ApplyEditsMaxAffectedTests
         Check(source.Contains("int.TryParse(", StringComparison.Ordinal) && source.Contains("NumberStyles.None, CultureInfo.InvariantCulture", StringComparison.Ordinal),
             "the value is parsed as NumberStyles.None in the invariant culture");
         Check(source.Contains("IncrementalDiff.Diff(head, edits, maxAffected)", StringComparison.Ordinal), "the parsed bound is passed to IncrementalDiff.Diff");
+        var self = File.ReadAllText(Path.Combine(root, "tests", "cli", "ApplyEditsMaxAffectedTests.cs"));
+        var header = self[..Math.Max(0, self.IndexOf("internal static class ApplyEditsMaxAffectedTests", StringComparison.Ordinal))];
+        var stale = "ApplyIntentCommand.Usage is " + "unchanged";
+        Check(header.Length > 0 && !header.Contains(stale, StringComparison.Ordinal) && header.Contains("ApplyIntentCommand.Usage names [--max-affected n] too since", StringComparison.Ordinal),
+            "the header comment no longer claims ApplyIntentCommand.Usage is unchanged (P3-99)");
     }
 }
