@@ -4211,3 +4211,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay504
 - 2026-12-31T17:52:51Z lock taken (session_014pxpsTr9H2nwyoQ4p95SCv relay504; was FREE, relay503 released 2026-12-31T17:27:57Z).
+- 2026-12-31T17:53:43Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (6 and 7 relay501, 4 relay502): P4-85 literal SHA pin for DocUpdateDependents.Plan Sections = false + Plan-side mutation red, P6-119 DXF DIMENSION 42 measurement and 1 text override kept as read on placed copies (mutation red), P7-101 drop unused usings in PlanFacadeCommand/AnalyzeCirculationCommand (+ static pin, red first). OWNER.md: no answer to P1-89/relay412/relay478. main 6aa36522. Heartbeat loop started right after the lock.
