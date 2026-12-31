@@ -12,6 +12,10 @@ namespace Bim.Mcp;
 // handler GraphQueryCommand.Query, compiled into this server from the CLI source (Bim.Mcp.csproj links
 // GraphQueryCommand.cs; the verb is read-only, so no writer code comes with it). A relative project_path resolves against
 // the server's working directory, as on the CLI.
+// P1-91: the optional string path → --path (P2-87, the shortest path from id to path), appended after --closure; the
+// verb's parser then refuses closure true with a path ("conflicting options: --closure and --path"), a malformed,
+// non-hyphenated, blank or "--"-prefixed path as graph_query_usage (so -32602 with that detail, below), and an unknown
+// path id as graph_query_id_unknown (a tool result, isError). Without path the argument list, so every byte, is P2-86's.
 // Success and every typed refusal: the text is the CLI stdout line without its newline, byte for byte (the envelope's
 // Line), isError exactly when the CLI exits 1: input_* (a NUL path is input_path_invalid), graph_query_project_invalid,
 // duplicate_id, missing_dependency, graph_query_id_unknown (detail the id), graph_query_internal_error (its IntentPlan
@@ -30,6 +34,7 @@ internal static class GraphQueryTool
     public const string DirectionParameter = "direction";
     public const string KindParameter = "kind";
     public const string ClosureParameter = "closure";
+    public const string PathParameter = "path";
     public const string UsagePrefix = "invalid_params: graph_query_usage: ";
 
     // McpServer's handler: the arguments (checked present and typed by CallTool) to the verb's shared handler.
@@ -48,6 +53,7 @@ internal static class GraphQueryTool
             }
         }
         if (arguments.TryGetProperty(ClosureParameter, out var closure) && closure.GetBoolean()) args.Add("--closure");
+        if (arguments.TryGetProperty(PathParameter, out var target)) { args.Add("--path"); args.Add(Text(target, PathParameter)); }
         var envelope = GraphQueryCommand.Query([.. args], out var usage);
         if (usage is not null) throw new McpInvalidParamsException(UsagePrefix + usage);
         if (envelope.Diagnostic is { } detail)
