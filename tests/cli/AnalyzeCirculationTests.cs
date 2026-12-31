@@ -128,8 +128,8 @@ internal static class AnalyzeCirculationTests
         Fail("no arguments", "analyze_circulation_usage", "analyze-circulation");
         Fail("two arguments", "analyze_circulation_usage", "analyze-circulation", briefPath, setPath);
         var extraOut = Output();
-        Fail("an extra argument", "analyze_circulation_usage", "analyze-circulation", briefPath, setPath, extraOut, "--seed");
-        Check(!File.Exists(extraOut), "an extra argument writes nothing");
+        var extra = Fail("an extra argument (P7-99: an unknown option)", "analyze_circulation_option_unknown", "analyze-circulation", briefPath, setPath, extraOut, "--seed");
+        Check(!File.Exists(extraOut) && Str(extra, "detail") == "--seed", "an extra argument writes nothing and names the option", extra?.ToString() ?? "");
         Fail("an option in place of the output", "analyze_circulation_usage", "analyze-circulation", briefPath, setPath, "--x");
 
         var existing = Output();
