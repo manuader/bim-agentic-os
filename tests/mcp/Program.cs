@@ -2117,6 +2117,8 @@ JurisdictionResolveToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(st
 SkillListToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P2-86 graph_query (tests/mcp/GraphQueryToolTests.cs).
 GraphQueryToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
+// P1-91 graph_query path (tests/mcp/GraphQueryPathToolTests.cs).
+GraphQueryPathToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 // P5-83 skill_qa (tests/mcp/SkillQaToolTests.cs).
 SkillQaToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 TwiceReadToolTests.Run(root,cliDir,dotnet,cliDll,mcpDll,Call,Check); // P5-30 twice-read bytes through skill_list and jurisdiction_resolve (tests/mcp/TwiceReadToolTests.cs).
