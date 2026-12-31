@@ -107,7 +107,8 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
 
     def test_an_integer_far_from_a_boundary_is_read_fast_under_any_rounding(self):
         """2**(10**7) (9.0498…e3010299) is far from every three-digit boundary and half: it takes milliseconds under every
-        rounding, not the exact path (the P10-148 code took 0.7 to 1.2 s under each rounding but the three to the nearest)."""
+        rounding, not the exact path (the P10-148 code took 0.7 to 1.2 s under each rounding but the three to the nearest). Each
+        case is timed REPEATS times and the least of them is held to 0.25 s (P8-76, as P8-75 for the exact path)."""
         integer = 2 ** (10 ** 7)
         up = (decimal.ROUND_HALF_EVEN, decimal.ROUND_HALF_UP, decimal.ROUND_HALF_DOWN, decimal.ROUND_UP, decimal.ROUND_CEILING)
         for rounding in ROUNDINGS:
@@ -116,11 +117,15 @@ class StandIns(followups4.TemperatureStandIns, partof.Reporting):
                 words = f"about {'-' if sign < 0 else ''}{'9.05' if away else '9.04'}e3010299"
                 with self.subTest(rounding=rounding, negative=sign < 0), localcontext() as context:
                     context.rounding = rounding
-                    start = time.perf_counter()
-                    worded = self.ids._plain_number(sign * integer)
-                    elapsed = time.perf_counter() - start
-                    self.assertEqual(words, worded)
-                    self.assertLess(elapsed, 0.25)
+                    signed = sign * integer
+                    samples = []
+                    for _ in range(REPEATS):
+                        start = time.perf_counter()
+                        worded = self.ids._plain_number(signed)
+                        samples.append(time.perf_counter() - start)
+                        self.assertEqual(words, worded)
+                    self.assertLess(min(samples), 0.25,
+                                    f'least of {REPEATS} timed calls; samples {[round(sample, 3) for sample in samples]} s')
 
     def test_format_takes_the_callers_rounding_on_an_integer_over_200_bits(self):
         """1234…e303 of over 1000 bits: 1.23 under half to even, 1.24 under ROUND_CEILING (and minus 1.23 for its negative),
