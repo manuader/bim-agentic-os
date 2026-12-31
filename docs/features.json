@@ -2767,6 +2767,35 @@
       ],
       "blocker": "Index selection duplicated from plan-facade; no MCP tool; success line not pinned literally.",
       "scope": "P7-99: analyze-circulation [--plan-index i] analyses alternatives[i] with plan-facade's P7-97 semantics under the analyze_circulation_ prefix (option_unknown/duplicate/value_missing, plan_index_invalid/out_of_range, plan_none); bare plan is a set of one; without the flag bytes unchanged; a fifth argument is now option_unknown. relay499, CI red 52890251895, green 52893051603."
+    },
+    {
+      "id": "graph-query-path-tie-break-pins",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/GraphQueryPathTieBreakTests.cs"
+      ],
+      "blocker": "Tie-break decides only in --direction both; self-loop pins not mutation-tested; no MCP-side pins.",
+      "scope": "P2-88: 38 whole-stdout literal pins for graph-query --path dependent-id tie-break, self-loops (never printed, path stays shortest, A==B one node) and multi-edges with --kind; product code unchanged. relay500, mutation red 52912257157, green 52915930277."
+    },
+    {
+      "id": "apply-edits-max-affected",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/ApplyEditsCommand.cs",
+        "tests/cli/ApplyEditsMaxAffectedTests.cs"
+      ],
+      "blocker": "apply-intent has no bound; no MCP exposure; no non-invariant culture run.",
+      "scope": "P3-97: apply-edits --max-affected n passes the bound to IncrementalDiff.Diff before commit; over-bound closure is edit_bound_exceeded exit 1 with the store unchanged; no flag or closure <= n unchanged; bad values apply_edits_usage. relay500, CI red 52912053745, green 52915842564."
+    },
+    {
+      "id": "mcp-skill-qa-refusals",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/mcp/SkillQaTool.cs",
+        "tests/mcp/SkillQaRefusalToolTests.cs"
+      ],
+      "blocker": "skill_qa_internal_error not reached through the tool (no fault seam).",
+      "scope": "P5-84: MCP skill_qa description lists its refusal codes; repository_not_found and unresolved via MCP byte-equal to the CLI; -32602 usage detail is MCP-specific without --bcf; empty pack [] pinned -32602; CLI bytes unchanged. relay500, CI red 52912225927, green 52915009227."
     }
   ]
 }
