@@ -490,6 +490,39 @@ internal static class DimensionTests
         }
         catch (Exception error) { C(false, "p6-117 explode unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
 
+        // P6-118: 51 != 50 + 53 (50 20, 51 70, 53 15), so the placed 53 must come from the placed 50 + 53, not from the
+        // placed 51. Literal expectations: a rotated uniform INSERT turns every direction by 30 (50 50, 51 100, 53 15); a
+        // MINSERT rotated 90 turns them by 90 in each cell (110, 160, 15); a -Z INSERT rotated 20 maps a to 160 - a
+        // (140, 90, and the text at 125 is 345 relative to 140). Deriving 53 from the placed 51 would give 50, 50 and 310.
+        try
+        {
+            var block = G("0 BLOCK|5 C0|8 0|2 PT|70 0|10 5|20 5|30 0")
+                + Dim("CD", "0", "2 *D8|10 110|20 60|11 60|21 70|70 0|50 20|51 70|53 15")
+                + G("0 ENDBLK|5 C1|8 0");
+            var drawing = Read(G("0 INSERT|5 R1|8 A|2 PT|10 1000|20 2000|41 2|42 2|50 30")
+                + G("0 INSERT|5 R2|8 A|2 PT|10 0|20 9000|41 1|42 1|50 90|70 2|71 1|44 400")
+                + G("0 INSERT|5 R3|8 A|2 PT|10 300|20 400|41 1|42 1|50 20|210 0|220 0|230 -1"), block);
+            var x = drawing.Explode();
+            var placed = Objs(x.Entities);
+            var misses = new List<string>();
+            void Expect(string path, double rotation, double horizontal, double text)
+            {
+                var m = placed.Where(item => PathOf(item) == path).ToList();
+                if (m.Count != 1) { misses.Add(path + " count " + I(m.Count)); return; }
+                var e = m[0];
+                if (!NearAngle(Num(e, "rotation_deg"), rotation) || !NearAngle(Num(e, "horizontal_direction_deg"), horizontal) || !NearAngle(Num(e, "text_rotation_deg"), text))
+                    misses.Add(path + " r " + F(Num(e, "rotation_deg")) + " " + Extra(e) + " expected r " + F(rotation) + " h " + F(horizontal) + " t " + F(text));
+            }
+            Expect("R1", 50, 100, 15);
+            Expect("R2[0,0]", 110, 160, 15);
+            Expect("R2[0,1]", 110, 160, 15);
+            Expect("R3", 140, 90, 345);
+            C(x.Warnings.Count == 0 && misses.Count == 0,
+                "P6-118: with 51 different from 50 + 53, placed copies through a rotated INSERT, a rotated MINSERT and a -Z INSERT carry 53 relative to the placed 50, not derived from the placed 51",
+                string.Join("; ", misses) + " warnings " + Codes(x.Warnings));
+        }
+        catch (Exception error) { C(false, "p6-118 explode unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+
         // Malformed values skip the dimension with dimension-non-finite.
         try
         {
