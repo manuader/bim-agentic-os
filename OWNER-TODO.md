@@ -1242,3 +1242,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
 - Hecho en la nube: (1) `diff-edits --max-affected n`: podés ponerle un tope a cuántos elementos puede tocar un cambio; si se pasa, lo rechaza en vez de armar el plan. (2) El lector de DXF ahora lee más datos de las cotas (punto de clones, ángulo horizontal, rotación del texto, interlineado, punto de anclaje). (3) Se arregló una prueba que fallaba de a ratos en la máquina Mac de GitHub (medía el tiempo una sola vez; ahora toma la mejor de 3 sin aflojar el límite).
 - Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
+
+## Relay499 (2026-12-31, cloud)
+- Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
+- Hecho en la nube: (1) la herramienta MCP `graph_query` ahora acepta `path`: te dice el camino más corto de dependencias entre dos elementos (igual que `graph-query --path` en la consola). (2) La actualización de documentación con dependientes ya acepta las opciones (por ejemplo, cortes por defecto) también al ejecutar, no solo al planear. (3) `analyze-circulation` acepta `--plan-index i` para analizar la alternativa que elijas, igual que `plan-facade`.
+- Opcional: si usás MCP en Claude Desktop, después de `git pull` corré `scripts/install-mcp.ps1 -Build` para tener el nuevo parámetro `path` de graph_query.
+- Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
