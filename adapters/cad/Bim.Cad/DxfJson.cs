@@ -17,6 +17,8 @@ namespace Bim.Cad;
 // style (null when absent), dimension_type (group 70 as read), dimension_kind (linear, aligned, angular, diameter,
 // radius, angular3p, ordinate or unknown), defpoint, text_midpoint (null when absent), defpoint2/defpoint3/defpoint4
 // (13, 14, 15) and defpoint5 (16), measurement and text_override only when present, rotation_deg, elevation and extrusion.
+// P6-117: clone_point (12) after defpoint5, and horizontal_direction_deg (51), text_rotation_deg (53), leader_length (40),
+// line_spacing_factor (41), attachment_point (71) and line_spacing_style (72) after rotation_deg, each only when present.
 public static class DxfJson
 {
     public const int ModelVersion = 1;
@@ -252,9 +254,16 @@ public static class DxfJson
                 if (dimension.DefinitionPoint3 is { } p3) Point(writer, "defpoint3", p3);
                 if (dimension.DefinitionPoint4 is { } p4) Point(writer, "defpoint4", p4);
                 if (dimension.ArcPoint is { } p5) Point(writer, "defpoint5", p5);
+                if (dimension.ClonePoint is { } clone) Point(writer, "clone_point", clone);
                 if (dimension.Measurement is { } measurement) Number(writer, "measurement", measurement);
                 if (dimension.TextOverride is { } textOverride) writer.WriteString("text_override", textOverride);
                 Number(writer, "rotation_deg", dimension.RotationDegrees);
+                if (dimension.HorizontalDirectionDegrees is { } horizontal) Number(writer, "horizontal_direction_deg", horizontal);
+                if (dimension.TextRotationDegrees is { } textRotation) Number(writer, "text_rotation_deg", textRotation);
+                if (dimension.LeaderLength is { } leader) Number(writer, "leader_length", leader);
+                if (dimension.LineSpacingFactor is { } factor) Number(writer, "line_spacing_factor", factor);
+                if (dimension.AttachmentPoint is { } attachment) writer.WriteNumber("attachment_point", attachment);
+                if (dimension.LineSpacingStyle is { } spacing) writer.WriteNumber("line_spacing_style", spacing);
                 Number(writer, "elevation", dimension.Elevation);
                 Extrusion(writer, dimension.ExtrusionX, dimension.ExtrusionY, dimension.ExtrusionZ);
                 break;
