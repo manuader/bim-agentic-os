@@ -2796,6 +2796,35 @@
       ],
       "blocker": "skill_qa_internal_error not reached through the tool (no fault seam).",
       "scope": "P5-84: MCP skill_qa description lists its refusal codes; repository_not_found and unresolved via MCP byte-equal to the CLI; -32602 usage detail is MCP-specific without --bcf; empty pack [] pinned -32602; CLI bytes unchanged. relay500, CI red 52912225927, green 52915009227."
+    },
+    {
+      "id": "dxf-dimension-53-discrimination",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cad/DimensionTests.cs"
+      ],
+      "blocker": "40 not rescaled on scaled inserts; no shear model for 53 on non-uniform inserts; no ezdxf cross-check.",
+      "scope": "P6-118: DIMENSION explode with 51 != 50+53 through INSERT, MINSERT and -Z INSERT pins literal placed 50/51/53; a mutation deriving 53 from placed 51 fails; product code unchanged. relay501, mutation red 52927096047, green 52931679569."
+    },
+    {
+      "id": "generative-plan-select-shared",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/GenerativePlanReader.cs",
+        "tests/cli/GenerativePlanSelectTests.cs"
+      ],
+      "blocker": "No MCP tool exposes --plan-index.",
+      "scope": "P7-100: GenerativePlanReader.Select is the one --plan-index selection for plan-facade and analyze-circulation (codes per verb, RefuseNullRankedPlan keeps the P7-96 path); bytes and refusals unchanged; literal success-line pins. relay501, CI red 52927406312, green 52928786666."
+    },
+    {
+      "id": "ids-followups16-far-timing-min-of-repeats",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/ifc/test_ids_unit_followups16.py",
+        "tests/ifc/test_ids_unit_followups16_timing.py"
+      ],
+      "blocker": "Per-case samples reset not pinned by the ast check.",
+      "scope": "P8-76: far-from-boundary 0.25 s pin held on the least of 3 perf_counter samples per case, words checked every call, bound unchanged; ast shape checks. relay501, CI red 52927038617, green 52928792576."
     }
   ]
 }
