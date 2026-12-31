@@ -1,10 +1,11 @@
 #nullable enable
+using System.Globalization;
 using System.Text.Json;
 using Bim.Core;
 
 namespace Bim.Cli;
 
-// P3-07 `diff-edits --project project.json --edits edits.json` over the P3-05 incremental diff
+// P3-07 `diff-edits --project project.json --edits edits.json [--max-affected n]` over the P3-05 incremental diff
 // (core/Bim.Core/IncrementalDiff.cs). Read-only: it prints the ExecutionPlan of the project with the edit set applied
 // and never writes the project, the edits or anything else (callers commit through `commit-intent` themselves).
 //   project.json  a Project, read with the same deserializer and options as the `diff` verb (default System.Text.Json),
@@ -13,6 +14,12 @@ namespace Bim.Cli;
 //   edits.json    a JSON array of ElementEdit {"Action":"create"|"update"|"delete","Id":guid,"Element":Element|null}
 //                 (the record's default serialization); unknown members and duplicate keys are refused in every object,
 //                 including the nested Element and Provenance (interfaces/cli/EditsInput.cs, shared with apply-edits).
+//   --max-affected n  optional (P3-96), at most once, in any position: n is decimal ASCII digits only (no sign, space,
+//                 separator or exponent; invariant culture), within int32, passed to IncrementalDiff.Diff as maxAffected; a
+//                 dirty closure larger than n is the library's edit_bound_exceeded (IntentPlan.Failed, exit 1), one within
+//                 n prints the plan bytes printed without the flag. Absent, the library default int.MaxValue is passed, so
+//                 the output is byte-identical to P3-07. A missing, malformed or overflowing value or a repeated flag is
+//                 diff_edits_usage (so the library's n < 0 edit_invalid is unreachable from the CLI).
 // Bounded input: both files go through BoundedInput.ReadText (8 MiB cap, regular files only, links refused; its input_*
 // codes); at most IncrementalDiff.MaxEdits edits (edit_bound_exceeded, the library's check).
 // Success: stdout is the plan JSON, exit 0. Every refusal prints {"status":"failed","code":<code>} and exits 1 (the CLI
@@ -27,14 +34,14 @@ namespace Bim.Cli;
 // throws (hash_layout) are layout invariants of the default serializer, so no test triggers it.
 internal static class DiffEditsCommand
 {
-    public const string Usage = "usage: diff-edits --project project.json --edits edits.json";
+    public const string Usage = "usage: diff-edits --project project.json --edits edits.json [--max-affected n]";
     public const string UsageCode = "diff_edits_usage";
     public const string ProjectInvalid = "diff_edits_project_invalid";
     public const string EditsInvalid = "diff_edits_edits_invalid";
     public const string InternalError = "diff_edits_internal_error";
     public static void Run(string[] args)
     {
-        if (!TryParse(args, out var projectPath, out var editsPath)) { Fail(UsageCode); return; }
+        if (!TryParse(args, out var projectPath, out var editsPath, out var maxAffected)) { Fail(UsageCode); return; }
         string projectText, editsText;
         try
         {
@@ -44,7 +51,7 @@ internal static class DiffEditsCommand
         catch (InputRejectedException error) { Fail(error.Message); return; }
         if (ParseProject(projectText) is not { } project) { Fail(ProjectInvalid); return; }
         if (EditsInput.Parse(editsText) is not { } edits) { Fail(EditsInvalid); return; }
-        Plan(() => IncrementalDiff.Diff(project, edits).Plan).Print();
+        Plan(() => IncrementalDiff.Diff(project, edits, maxAffected).Plan).Print();
     }
 
     // P3-18: the library call's outcome as one envelope: the plan JSON (exit 0), a library code or invalid_ir as
@@ -62,22 +69,24 @@ internal static class DiffEditsCommand
         return new IntentEnvelope(JsonSerializer.Serialize(plan), 0);
     }
 
-    // Exactly --project <p> and --edits <e>, each once with a non-empty value that is not flag-shaped ("--..."), in either
-    // order; nothing else.
-    static bool TryParse(string[] args, out string projectPath, out string editsPath)
+    // Exactly --project <p> and --edits <e>, plus optionally --max-affected <n>, each once with a non-empty value that is
+    // not flag-shaped ("--..."), in any order; nothing else. n is decimal digits only, within int; absent, int.MaxValue.
+    static bool TryParse(string[] args, out string projectPath, out string editsPath, out int maxAffected)
     {
-        projectPath = ""; editsPath = "";
-        if (args.Length != 5) return false;
-        string? project = null, edits = null;
+        projectPath = ""; editsPath = ""; maxAffected = int.MaxValue;
+        if (args.Length != 5 && args.Length != 7) return false;
+        string? project = null, edits = null, bound = null;
         for (var i = 1; i < args.Length; i += 2)
         {
             var value = args[i + 1];
             if (value.Length == 0 || value.StartsWith("--", StringComparison.Ordinal)) return false;
             if (args[i] == "--project" && project is null) project = value;
             else if (args[i] == "--edits" && edits is null) edits = value;
+            else if (args[i] == "--max-affected" && bound is null) bound = value;
             else return false;
         }
         if (project is null || edits is null) return false;
+        if (bound is not null && !int.TryParse(bound, NumberStyles.None, CultureInfo.InvariantCulture, out maxAffected)) return false;
         projectPath = project; editsPath = edits;
         return true;
     }
