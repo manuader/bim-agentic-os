@@ -4184,3 +4184,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay501
 - 2026-12-31T07:52:45Z lock taken (session_014pxpsT383s2wrGDiHjZcNw relay501; was FREE, relay500 released 2026-12-31T07:51:08Z).
+- 2026-12-31T07:53:39Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (6 and 8 relay498, 7 relay499): P6-118 DXF DIMENSION explode case with 51 ≠ 50+53 (mutation red), P7-100 --plan-index selection moved into GenerativePlanReader for plan-facade and analyze-circulation (+ literal success-line pins), P8-76 the 0.25 s far-from-boundary pin of test_ids_unit_followups16 held on the least of repeats. OWNER.md: no answer to P1-89/relay412/relay478. main f8e2f898. Heartbeat loop started right after the lock.
