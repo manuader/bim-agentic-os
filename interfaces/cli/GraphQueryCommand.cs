@@ -152,7 +152,7 @@ internal static class GraphQueryCommand
                 if (query.DirectionValue != GraphDirection.Prerequisites && edge.Prerequisite == current) steps.Add((edge.Dependent, edge));
             }
             foreach (var (other, edge) in steps.OrderBy(step => Text(step.Other), StringComparer.Ordinal)
-                .ThenBy(step => KindName(step.Edge.Kind), StringComparer.Ordinal).ThenBy(step => Text(step.Edge.Dependent), StringComparer.Ordinal))
+                .ThenBy(step => KindName(step.Edge.Kind), StringComparer.Ordinal).ThenByDescending(step => Text(step.Edge.Dependent), StringComparer.Ordinal))
             {
                 if (predecessor.ContainsKey(other)) continue;
                 predecessor[other] = edge;
