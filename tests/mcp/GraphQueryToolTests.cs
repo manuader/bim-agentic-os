@@ -12,7 +12,8 @@ using Bim.Core;
 // Oracles:
 //   1. tools/list: listed once right after skill_list, read-only (description names the CLI verb graph-query),
 //      _meta permission_level read and annotations readOnlyHint true only; the schema has exactly project_path (string),
-//      id (string), direction (string), kind (array), closure (boolean), required [project_path, id], no other property.
+//      id (string), direction (string), kind (array), closure (boolean) and (P1-91, tests/mcp/GraphQueryPathToolTests.cs)
+//      path (string), required [project_path, id], no other property.
 //   2. Byte equality with the real CLI process: for every pinned argument set (examples/after.json: the wall with the
 //      default direction both, the plan's prerequisites, the wall's dependents with kind [depends_on]; a generated
 //      fixture: the level, wall 1 with two kinds, the door's prerequisites closure with an upper-case id, wall 1's
@@ -110,9 +111,9 @@ internal static class GraphQueryToolTests
             && tool["annotations"]!.AsObject().Count == 1, "lists _meta permission_level read and annotations readOnlyHint true only");
         var schema = tool["inputSchema"]!.AsObject();
         var properties = schema["properties"]!.AsObject();
-        Check(string.Join(",", properties.Select(p => p.Key + ":" + p.Value!["type"]!.GetValue<string>())) == "project_path:string,id:string,direction:string,kind:array,closure:boolean"
+        Check(string.Join(",", properties.Select(p => p.Key + ":" + p.Value!["type"]!.GetValue<string>())) == "project_path:string,id:string,direction:string,kind:array,closure:boolean,path:string"
             && string.Join(",", schema["required"]!.AsArray().Select(r => r!.GetValue<string>())) == "project_path,id" && schema["additionalProperties"]!.GetValue<bool>() == false,
-            "schema: project_path and id (strings) required, optional direction (string), kind (array), closure (boolean), no other property | " + schema.ToJsonString());
+            "schema: project_path and id (strings) required, optional direction (string), kind (array), closure (boolean), path (string), no other property | " + schema.ToJsonString());
 
         // ---- fixtures ----
         var project = new Project(Guid.Parse("6a000000-0000-4000-8000-000000000099"), 1,
