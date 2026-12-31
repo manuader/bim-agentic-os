@@ -437,7 +437,7 @@ internal static class ApplyIntentTests
                 "apply-intent reads through BoundedInput and commits only through apply-edits' shared commit path");
             var parseCall = "IntentPlan.ParseIntent(intentText, Verb, IntentInvalid)";
             var staleCheck = "expected != head.Revision";
-            var buildCall = "IntentPlan.Build(head, intent, Verb, IntentRefused)";
+            var buildCall = "IntentPlan.Build(head, intent, Verb, IntentRefused, maxAffected)"; // P3-98: the bounded form
             var commitCall = "ApplyEditsCommand.Commit(storePath, result, Verb)";
             var missing = new[] { parseCall, buildCall }.Where(call => !source.Contains(call, StringComparison.Ordinal)).ToArray();
             var inlined = planSteps.Where(step => source.Contains(step, StringComparison.Ordinal)).ToArray();

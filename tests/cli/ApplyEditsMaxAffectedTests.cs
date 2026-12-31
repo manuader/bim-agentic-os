@@ -19,7 +19,7 @@ using Bim.Core;
 //      bytes, mtimes) and the revision are unchanged. A stale --expected-revision still wins over the bound.
 //   4. Usage: malformed values, missing values, repeats, mis-cased and single-dash flags and extra tokens are
 //      apply_edits_usage before any read (usage wins over a missing store); a valid n with a missing store is still
-//      input_not_found; apply-intent does not take the flag (apply_intent_usage).
+//      input_not_found; apply-intent parses the flag too since P3-98 (not apply_intent_usage; tests/cli/ApplyIntentMaxAffectedTests.cs).
 //   5. Static: ApplyEditsCommand.Usage is the new shape, ApplyIntentCommand.Usage is unchanged, the value is parsed with
 //      NumberStyles.None in the invariant culture and passed to IncrementalDiff.Diff.
 internal static class ApplyEditsMaxAffectedTests
@@ -209,12 +209,12 @@ internal static class ApplyEditsMaxAffectedTests
         var notFound = Cli("apply-edits", "--store", missing, "--edits", anyEdits, "--max-affected", "5");
         Check(notFound.Exit == 1 && notFound.Raw == Failed("input_not_found") + nl, "a valid --max-affected with a missing store is still input_not_found", R(notFound));
         var intent = Cli("apply-intent", "--store", usageStore, "--intent", headPath, "--max-affected", "5");
-        Check(intent.Exit == 1 && intent.Raw == Failed("apply_intent_usage") + nl && Same(usageBefore, Snapshot(usageStore)), "apply-intent does not take --max-affected (apply_intent_usage)", R(intent));
+        Check(intent.Exit == 1 && intent.Raw != Failed("apply_intent_usage") + nl && Same(usageBefore, Snapshot(usageStore)), "apply-intent parses --max-affected since P3-98 (a non-intent file is refused past usage, nothing written)", R(intent));
         Check(Directory.GetFileSystemEntries(cwd).Length == 0, "nothing is written to the working directory", string.Join(", ", Directory.GetFileSystemEntries(cwd)));
 
         // 5. Static.
         Check(Bim.Cli.ApplyEditsCommand.Usage == "usage: apply-edits --store store-directory --edits edits.json [--expected-revision n] [--max-affected n]", "ApplyEditsCommand.Usage names [--max-affected n]", Bim.Cli.ApplyEditsCommand.Usage);
-        Check(Bim.Cli.ApplyIntentCommand.Usage == "usage: apply-intent --store store-directory --intent after.json [--expected-revision n]", "ApplyIntentCommand.Usage is unchanged", Bim.Cli.ApplyIntentCommand.Usage);
+        Check(Bim.Cli.ApplyIntentCommand.Usage == "usage: apply-intent --store store-directory --intent after.json [--expected-revision n] [--max-affected n]", "ApplyIntentCommand.Usage names [--max-affected n] (P3-98)", Bim.Cli.ApplyIntentCommand.Usage);
         var source = File.ReadAllText(Path.Combine(root, "interfaces", "cli", "ApplyEditsCommand.cs"));
         Check(source.Contains("int.TryParse(", StringComparison.Ordinal) && source.Contains("NumberStyles.None, CultureInfo.InvariantCulture", StringComparison.Ordinal),
             "the value is parsed as NumberStyles.None in the invariant culture");
