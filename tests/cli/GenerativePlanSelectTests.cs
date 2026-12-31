@@ -26,6 +26,10 @@ using Bim.Generative;
 //   3. Static: GenerativePlanReader.cs declares Select once and holds the selection's refusal texts; neither command keeps
 //      the selection (" of 1", " of ", "carries no plan", "no rank-1 ranked alternative", a "ranked" / Rank == 1 test or a
 //      null-plan test) and each calls GenerativePlanReader.Select with its own codes record.
+//   4. Static (P7-101): both commands' using directives are pinned exactly (System.Globalization, System.Security.Cryptography,
+//      System.Text, System.Text.Json, System.Text.RegularExpressions, Bim.Core, Bim.Generative, Bim.Gltf, in that order):
+//      none became unused with P7-100, each has witnesses in the command's code (NumberStyles / CultureInfo, SHA256, UTF8Encoding,
+//      JsonSerializer, the Digits Regex, the Bim.Core brief / skill types, the planner / analyzer and serializer, GltfExporter).
 internal static class GenerativePlanSelectTests
 {
     const string Pack = "ar.caba.codigo-edificacion";
@@ -234,6 +238,51 @@ internal static class GenerativePlanSelectTests
             Check(code.Split("GenerativePlanReader.Select(GenerativePlanReader.Read(text, PlanInvalid), planIndex, Codes)").Length - 1 == 1
                 && code.Contains("new GenerativePlanCodes(PlanNone, PlanIndexOutOfRange, RefuseNullRankedPlan: " + refuseNull + ")", StringComparison.Ordinal),
                 name + " selects once through GenerativePlanReader.Select with its own codes (RefuseNullRankedPlan: " + refuseNull + ")");
+        }
+
+        // ---- 4. static (P7-101): each command's using directives, pinned; every one is still needed ----
+        // After P7-100 no directive of either command became unused: each pinned namespace has a witness in the command's
+        // code (comments removed, string literals kept). The exact using lines are pinned, so a removed, added or reordered
+        // directive is red here (a needed one removed would also be a compile error), and a witness that disappears makes
+        // its directive a candidate for removal, red here until the pin is updated.
+        string[] pinned =
+        [
+            "using System.Globalization;", "using System.Security.Cryptography;", "using System.Text;", "using System.Text.Json;",
+            "using System.Text.RegularExpressions;", "using Bim.Core;", "using Bim.Generative;", "using Bim.Gltf;",
+        ];
+        static string[] Usings(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
+            .TakeWhile(line => !line.StartsWith("namespace ", StringComparison.Ordinal))
+            .Where(line => line.StartsWith("using ", StringComparison.Ordinal) || line.StartsWith("global using ", StringComparison.Ordinal)).ToArray();
+        // The extraction itself: an added, a removed and a reordered directive in a header are each seen.
+        const string header = "#nullable enable\nusing System.Text;\nusing Bim.Core;\n\nnamespace Bim.Cli;\nusing Late;\n";
+        Check(Usings(header).SequenceEqual(new[] { "using System.Text;", "using Bim.Core;" })
+            && !Usings(header.Replace("using Bim.Core;\n", "using Bim.Core;\nusing Bim.Gltf;\n", StringComparison.Ordinal)).SequenceEqual(Usings(header))
+            && !Usings(header.Replace("using System.Text;\n", "", StringComparison.Ordinal)).SequenceEqual(Usings(header))
+            && !Usings(header.Replace("using System.Text;\nusing Bim.Core;\n", "using Bim.Core;\nusing System.Text;\n", StringComparison.Ordinal)).SequenceEqual(Usings(header))
+            && Usings("global using X;\nnamespace N;\n").SequenceEqual(new[] { "global using X;" }),
+            "the using-directive extraction sees an added, a removed, a reordered and a global directive");
+        var witnesses = new (string Using, string[] PlanFacade, string[] AnalyzeCirculation)[]
+        {
+            ("using System.Globalization;", new[] { "NumberStyles.None", "CultureInfo.InvariantCulture" }, new[] { "NumberStyles.None", "CultureInfo.InvariantCulture" }),
+            ("using System.Security.Cryptography;", new[] { "SHA256.HashData(bytes)" }, new[] { "SHA256.HashData(bytes)" }),
+            ("using System.Text;", new[] { "new UTF8Encoding(false)" }, new[] { "new UTF8Encoding(false)" }),
+            ("using System.Text.Json;", new[] { "JsonSerializer.Serialize(" }, new[] { "JsonSerializer.Serialize(" }),
+            ("using System.Text.RegularExpressions;", new[] { "static readonly Regex Digits = new(", "RegexOptions.CultureInvariant" }, new[] { "static readonly Regex Digits = new(", "RegexOptions.CultureInvariant" }),
+            ("using Bim.Core;", new[] { "SkillParser.IsId(", "static SkillManifest LoadPack(", "BriefParser.Parse(", "BriefValidator.Validate(", "ProjectBrief" },
+                new[] { "BriefParser.Parse(", "BriefValidator.Validate(", "ProjectBrief", "BriefSeverity.Error" }),
+            ("using Bim.Generative;", new[] { "FacadePlanner.Place(", "FacadeSerializer.Serialize(", "SpacePlan" }, new[] { "CirculationAnalyzer.Analyze(", "CirculationSerializer.Serialize(", "SpacePlan" }),
+            ("using Bim.Gltf;", new[] { "GltfExporter.WriteNew(", "catch (GltfExportException" }, new[] { "GltfExporter.WriteNew(", "catch (GltfExportException" }),
+        };
+        Check(witnesses.Select(witness => witness.Using).SequenceEqual(pinned), "every pinned using directive has its witnesses");
+        foreach (var (name, facade) in new[] { ("PlanFacadeCommand.cs", true), ("AnalyzeCirculationCommand.cs", false) })
+        {
+            var path = Path.Combine(cli, name);
+            var actual = File.Exists(path) ? Usings(File.ReadAllText(path)) : Array.Empty<string>();
+            Check(actual.SequenceEqual(pinned), name + " has exactly the pinned using directives, in order", "[" + string.Join(" ", actual) + "]");
+            var code = CodeOf(name);
+            var missing = witnesses.SelectMany(witness => (facade ? witness.PlanFacade : witness.AnalyzeCirculation)
+                .Where(text => !code.Contains(text, StringComparison.Ordinal)).Select(text => witness.Using + " " + text)).ToArray();
+            Check(code.Length > 0 && missing.Length == 0, name + " still needs every pinned using directive (each has its witnesses in the code)", "missing [" + string.Join(", ", missing) + "]");
         }
     }
 }
