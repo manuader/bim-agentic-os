@@ -331,7 +331,7 @@ public static class DxfExploder
                         // P6-117: 51 is a direction like 50; 53 is relative to 50, so the placed absolute text direction
                         // (50 + 53) minus the placed rotation.
                         var horizontal = dimension.HorizontalDirectionDegrees is { } h ? (Point2?)Direction(h) : null;
-                        var textDirection = dimension.TextRotationDegrees is { } t ? (Point2?)Direction(dimension.HorizontalDirectionDegrees ?? dimension.RotationDegrees + t) : null;
+                        var textDirection = dimension.TextRotationDegrees is { } t ? (Point2?)Direction(dimension.RotationDegrees + t) : null;
                         var placed = dimension.Map(m.Apply) with
                         {
                             Provenance = p,
