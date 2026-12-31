@@ -199,7 +199,7 @@ public static class DocUpdateDependents
     public static DocUpdateDependentsRun Update(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
         IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted, DocDefaultsOptions options)
     {
-        var planned = Plan(before, after, bindings, realized, transport, accepted, new DocDefaultsOptions()); // P4-84 TEMPORARY MUTATION: options ignored
+        var planned = Plan(before, after, bindings, realized, transport, accepted, options);
         return new DocUpdateDependentsRun(planned, planned.Plan is { } plan && planned.Failed is null ? DocUpdate.Run(plan, transport) : null);
     }
 
