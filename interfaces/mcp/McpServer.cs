@@ -78,6 +78,7 @@ namespace Bim.Mcp;
 // permission level read (readOnlyHint true). A usage-equivalent skills value is -32602 (McpInvalidParamsException).
 // graph_query (P2-86) is read-only: its text is the CLI graph-query stdout line for the same project file, id, direction, kinds, closure flag and (P1-91) path target, from the verb's shared handler (GraphQueryTool.cs runs GraphQueryCommand.Query); listed with permission level read (readOnlyHint true). A graph_query_usage refusal is -32602 carrying the CLI detail (McpInvalidParamsException).
 // skill_qa (P5-83) is read-only: its text is the CLI skill-qa stdout line (without --bcf) for the same project file, skills directory and packs, from the verb's shared read-only handler (SkillQaTool.cs runs SkillQaReport.Query; Bim.Mcp links SkillQaReport.cs, never SkillQaCommand.cs with its BCF writer); isError when the CLI exits 1, a report that did not pass included; listed with permission level read (readOnlyHint true). A skill_qa_usage refusal is -32602 carrying the tool's own usage detail (SkillQaTool.Usage, P5-84: no --bcf), an empty pack array included (McpInvalidParamsException).
+// diff_edits (P1-92) is read-only: its text is the CLI diff-edits stdout line for the same project file, edits file and optional max_affected bound, from the verb's own code (DiffEditsTool.cs runs DiffEditsCommand.Envelope, the envelope DiffEditsCommand.Run prints); isError when the CLI exits 1; listed with permission level read (readOnlyHint true). A max_affected the CLI grammar refuses is -32602 carrying the CLI diff_edits_usage detail (McpInvalidParamsException); a blank, NUL, overlong or non-text path is the MCP-only diff_edits_path_invalid. apply-edits stays CLI-only.
 // ADR0009/P9-05: one revit_<command> tool per RevitCommandCatalogue.All entry (v1, v2 and any later entry) is generated
 // from the catalogue at construction; there is no hardcoded tool list. Each lists the P10-03 permission level it needs on
 // a test copy, derived from PermissionPolicy.RequiredLevel, as _meta "bim-agentic-os/permission_level" (read or
@@ -202,7 +203,17 @@ public sealed class McpServer
              new ParameterSpec(SkillQaTool.SkillsParameter, "string", "Skills directory, read only; default the package-first skills directory", false),
              new ParameterSpec(SkillQaTool.PackParameter, "array", "QA pack ids to run, each once; when given, at least one; default every qa pack of the directory", false)],
             SkillQaTool.Execute, Permission: PermissionLevel.Read),
+        new ToolSpec(DiffEditsTool.Name, "Read-only incremental plan (P3-07/P3-96) of a Project IR file with an edit set applied: the ExecutionPlan JSON (IncrementalDiff over the dirty closure of the edits; with max_affected, a closure larger than it is edit_bound_exceeded) or the typed refusal (input_*, diff_edits_project_invalid, diff_edits_edits_invalid, edit_invalid, edit_unknown_id, edit_duplicate_id, edit_create_exists, edit_bound_exceeded, invalid_ir, diff_edits_internal_error, diff_edits_usage for a flag-shaped path, the MCP-only diff_edits_path_invalid), byte-equal to the CLI stdout, isError when the CLI exits 1; a max_affected the CLI refuses (not a non-negative int32) is JSON-RPC -32602 invalid_params diff_edits_usage; never writes or commits (CLI: diff-edits --project project.json --edits edits.json [--max-affected n]).",
+            [new ParameterSpec(DiffEditsTool.ProjectParameter, "string", "Project IR file (project.json), read only"),
+             new ParameterSpec(DiffEditsTool.EditsParameter, "string", "Edit set file (edits.json, a JSON array of ElementEdit), read only"),
+             new ParameterSpec(DiffEditsTool.MaxAffectedParameter, "any", "Largest dirty closure accepted (CLI --max-affected n), 0..2147483647; default no bound", false)],
+            DiffEditsTool.Execute, DiffEditsInputSchema, PermissionLevel.Read),
     ];
+
+    // P1-92: diff_edits lists max_affected as a JSON Schema integer (0..int32 max); its ParameterSpec type is "any" so that
+    // CallTool's generic type check passes every value to DiffEditsTool, which refuses what the CLI refuses as -32602
+    // diff_edits_usage with the CLI usage detail.
+    const string DiffEditsInputSchema = """{"type":"object","properties":{"project_path":{"type":"string","description":"Project IR file (project.json), read only"},"edits_path":{"type":"string","description":"Edit set file (edits.json, a JSON array of ElementEdit), read only"},"max_affected":{"type":"integer","minimum":0,"maximum":2147483647,"description":"Largest dirty closure accepted (CLI --max-affected n), 0..2147483647; default no bound"}},"required":["project_path","edits_path"],"additionalProperties":false}""";
 
     const string AuditInputSchema = """{"type":"object","properties":{"log_path":{"type":"string","description":"Audit log (JSONL), read only"},"anchor_path":{"type":"string","description":"Head anchor file {kind audit-anchor, version 1, sequence, hash}, read only"},"actors":{"type":"array","items":{"type":"string"},"minItems":1,"description":"Known actor ids; an entry by any other actor is audit_actor_unknown"},"summary":{"type":"boolean","description":"Return the decision summary instead of the report"}},"required":["log_path"],"additionalProperties":false}""";
 
@@ -687,6 +698,8 @@ public sealed class McpServer
         "integer" => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out _),
         "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
         "array" => value.ValueKind == JsonValueKind.Array,
+        // P1-92: a parameter whose tool checks the value itself (diff_edits max_affected); listed through InputSchemaJson.
+        "any" => true,
         _ => false,
     };
 

@@ -32,26 +32,35 @@ namespace Bim.Cli;
 // keeps the envelope. No
 // input reaches it on purpose: every shape the library dereferences is refused above, and the library's remaining
 // throws (hash_layout) are layout invariants of the default serializer, so no test triggers it.
+// Output (P1-92, the P3-15 seam): Envelope returns the stdout line and exit status (IntentEnvelope) instead of printing;
+// Run prints it (IntentEnvelope.Print), the bytes and exit codes Run printed before. The MCP diff_edits tool
+// (interfaces/mcp/DiffEditsTool.cs) returns Envelope's line without touching Console or Environment.ExitCode.
 internal static class DiffEditsCommand
 {
+    public const string Verb = "diff-edits";
     public const string Usage = "usage: diff-edits --project project.json --edits edits.json [--max-affected n]";
     public const string UsageCode = "diff_edits_usage";
     public const string ProjectInvalid = "diff_edits_project_invalid";
     public const string EditsInvalid = "diff_edits_edits_invalid";
     public const string InternalError = "diff_edits_internal_error";
-    public static void Run(string[] args)
+    // The CLI verb: prints the envelope Envelope returns (IntentEnvelope.Print: the line, exit 1 on a refusal).
+    public static void Run(string[] args) => Envelope(args).Print();
+
+    // P1-92: the verb's whole path as one envelope (args[0] is the verb), returned instead of printed, so the MCP
+    // diff_edits tool uses it directly; it writes nothing to Console and leaves Environment.ExitCode.
+    public static IntentEnvelope Envelope(string[] args)
     {
-        if (!TryParse(args, out var projectPath, out var editsPath, out var maxAffected)) { Fail(UsageCode); return; }
+        if (!TryParse(args, out var projectPath, out var editsPath, out var maxAffected)) return IntentPlan.Failed(UsageCode);
         string projectText, editsText;
         try
         {
             projectText = BoundedInput.ReadText(projectPath);
             editsText = BoundedInput.ReadText(editsPath);
         }
-        catch (InputRejectedException error) { Fail(error.Message); return; }
-        if (ParseProject(projectText) is not { } project) { Fail(ProjectInvalid); return; }
-        if (EditsInput.Parse(editsText) is not { } edits) { Fail(EditsInvalid); return; }
-        Plan(() => IncrementalDiff.Diff(project, edits, maxAffected).Plan).Print();
+        catch (InputRejectedException error) { return IntentPlan.Failed(error.Message); }
+        if (ParseProject(projectText) is not { } project) return IntentPlan.Failed(ProjectInvalid);
+        if (EditsInput.Parse(editsText) is not { } edits) return IntentPlan.Failed(EditsInvalid);
+        return Plan(() => IncrementalDiff.Diff(project, edits, maxAffected).Plan);
     }
 
     // P3-18: the library call's outcome as one envelope: the plan JSON (exit 0), a library code or invalid_ir as
@@ -104,6 +113,7 @@ internal static class DiffEditsCommand
     }
 
     // P3-17: the refusal envelope {"status":"failed","code":c}, exit 1, has one copy, IntentPlan.Failed; printed by
-    // IntentEnvelope.Print, the bytes this verb printed before.
+    // IntentEnvelope.Print, the bytes this verb printed before. P1-92: Envelope returns IntentPlan.Failed directly; Fail
+    // stays the printing form of that one envelope (pinned by tests/cli/ApplyIntentEnvelopeTests.cs).
     static void Fail(string code) => IntentPlan.Failed(code).Print();
 }
