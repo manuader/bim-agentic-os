@@ -222,8 +222,8 @@ internal static class ApplyEditsMaxAffectedTests
         Check(source.Contains("IncrementalDiff.Diff(head, edits, maxAffected)", StringComparison.Ordinal), "the parsed bound is passed to IncrementalDiff.Diff");
         var self = File.ReadAllText(Path.Combine(root, "tests", "cli", "ApplyEditsMaxAffectedTests.cs"));
         var header = self[..Math.Max(0, self.IndexOf("internal static class ApplyEditsMaxAffectedTests", StringComparison.Ordinal))];
-        var stale = "ApplyIntentCommand.Usage is " + "unchanged";
-        Check(header.Length > 0 && !header.Contains(stale, StringComparison.Ordinal) && header.Contains("ApplyIntentCommand.Usage names [--max-affected n] too since", StringComparison.Ordinal),
+        var staleClaim = "ApplyIntentCommand.Usage is " + "unchanged";
+        Check(header.Length > 0 && !header.Contains(staleClaim, StringComparison.Ordinal) && header.Contains("ApplyIntentCommand.Usage names [--max-affected n] too since", StringComparison.Ordinal),
             "the header comment no longer claims ApplyIntentCommand.Usage is unchanged (P3-99)");
     }
 }
