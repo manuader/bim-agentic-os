@@ -1202,7 +1202,7 @@
         "interfaces/cli/DiffEditsCommand.cs",
         "tests/cli/Program.cs"
       ],
-      "blocker": "Index rebuilt per invocation (O(project)); no --max-affected option; refusal envelope does not name the failing file; internal-error path covered only by a static scan.",
+      "blocker": "Index rebuilt per invocation (O(project)); --max-affected added by P3-96 (diff-edits-max-affected); refusal envelope does not name the failing file; internal-error path covered only by a static scan.",
       "scope": "P3-07: `diff-edits --project <p> --edits <e>` (BoundedInput 8 MiB, regular files, links refused) prints the IncrementalDiff ExecutionPlan JSON byte-identical to the in-process library plan and to `diff` on the independently applied project; edits refuse unknown members (nested too) and duplicate keys; typed refusals exit 1 with {status:failed,code}; inputs keep bytes/mtime and dir listings unchanged. CI 42095406642."
     },
     {
@@ -2607,7 +2607,7 @@
         "adapters/cad/Bim.Cad/DxfExploder.cs",
         "tests/cad/DimensionTests.cs"
       ],
-      "blocker": "Groups 12, 40, 41, 51, 53, 71, 72 and XDATA style overrides not read; no ezdxf cross-check; no real office drawing run.",
+      "blocker": "XDATA style overrides and group 52 not read (groups 12, 40, 41, 51, 53, 71, 72 read by P6-117, dxf-dimension-groups); no ezdxf cross-check; no real office drawing run.",
       "scope": "P6-116: DXF DIMENSION read as typed annotations with provenance in ENTITIES and BLOCKS (type/kind, definition, text and extension points, measurement, override, rotation), OCS handled, placed through INSERT/MINSERT, *D blocks not exploded; cad-draft, cad-brief and wall-pair bytes unchanged. relay496, CI red 52808081964, green 52808448227."
     },
     {
@@ -2705,6 +2705,38 @@
       ],
       "blocker": "Invalid-escape json path not pinned by a case.",
       "scope": "P7-98: analyze-circulation and plan-facade read plan.json through one shared reader; stdout bytes, codes and details identical on a pinned input matrix. relay497, CI red 52838719080, green 52841926266."
+    },
+    {
+      "id": "diff-edits-max-affected",
+      "status": "unit-tested",
+      "evidence": [
+        "interfaces/cli/DiffEditsCommand.cs",
+        "tests/cli/DiffEditsMaxAffectedTests.cs"
+      ],
+      "blocker": "apply-edits and apply-intent have no bound; no non-invariant process-culture run; no MCP diff_edits tool.",
+      "scope": "P3-96: diff-edits --max-affected n (once, any position, non-negative invariant int32) passes the dirty-closure bound to IncrementalDiff.Diff; a larger closure is edit_bound_exceeded exit 1; closures within n and no flag are byte-identical; bad values are diff_edits_usage before any read. relay498, CI red 52866102631, green 52869505373."
+    },
+    {
+      "id": "dxf-dimension-groups",
+      "status": "unit-tested",
+      "evidence": [
+        "adapters/cad/Bim.Cad/DxfReader.cs",
+        "adapters/cad/Bim.Cad/DxfExploder.cs",
+        "adapters/cad/Bim.Cad/DxfJson.cs",
+        "tests/cad/DimensionTests.cs"
+      ],
+      "blocker": "40 not rescaled on scaled inserts; 53 has no shear model on non-uniform inserts; 52 and XDATA overrides not read; no ezdxf cross-check; no real office drawing run.",
+      "scope": "P6-117: DIMENSION clone point 12/22/32 (OCS like 11, mapped through INSERT/MINSERT), 51 (like 50), 53 (relative to 50), 40, 41, 71, 72 read and emitted additively in the dimension JSON; non-finite values skip with dimension-non-finite; P6-116 bytes and cad-draft/cad-brief/wall-pair bytes unchanged. relay498, CI red 52866273317, green 52869879010."
+    },
+    {
+      "id": "ids-timing-pin-least-of-repeats",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/ifc/test_ids_unit_followups16.py",
+        "tests/ifc/test_ids_unit_followups16_timing.py"
+      ],
+      "blocker": "The 0.25 s far-from-boundary pin still times a single call.",
+      "scope": "P8-75: the exact-path timing pin of IDS unit follow-ups 16 keeps BOUND (2.0 s darwin, 1.0 s elsewhere) and compares the least of REPEATS=3 perf_counter samples, words checked on every call; an ast check pins the shape. relay498, CI red 52866076545, green 52867863309 (macOS 1.04-1.28 s)."
     }
   ]
 }
