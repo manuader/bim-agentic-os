@@ -1248,3 +1248,9 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 - Hecho en la nube: (1) la herramienta MCP `graph_query` ahora acepta `path`: te dice el camino más corto de dependencias entre dos elementos (igual que `graph-query --path` en la consola). (2) La actualización de documentación con dependientes ya acepta las opciones (por ejemplo, cortes por defecto) también al ejecutar, no solo al planear. (3) `analyze-circulation` acepta `--plan-index i` para analizar la alternativa que elijas, igual que `plan-facade`.
 - Opcional: si usás MCP en Claude Desktop, después de `git pull` corré `scripts/install-mcp.ps1 -Build` para tener el nuevo parámetro `path` de graph_query.
 - Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
+
+## Relay500 (2026-12-31, cloud)
+- Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos).
+- Hecho en la nube: (1) `apply-edits --max-affected n`: el mismo tope de `diff-edits`, pero al aplicar; si el cambio toca más elementos que n, lo rechaza sin escribir nada en el proyecto. (2) Pruebas nuevas que fijan cómo `graph-query --path` elige entre caminos empatados y que ignora las autoreferencias (sin cambios de código). (3) La herramienta MCP `skill_qa` ahora explica en su descripción todos sus rechazos y da un mensaje de uso propio (sin mencionar `--bcf`, que no existe en MCP).
+- Opcional: si usás MCP en Claude Desktop, después de `git pull` corré `scripts/install-mcp.ps1 -Build` para tener la nueva descripción de skill_qa.
+- Siguen abiertos: tu decisión P1-89 (opciones 1/2/3 en Relay494), las preguntas de relay412 / relay478, ADR0010/ADR0011, N21 run 3 y borrar las ramas de prueba (incluida relay496-P4-82-pincheck).
