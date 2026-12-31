@@ -134,6 +134,56 @@ internal static class DiffEditsToolTests
         var relative = Path.GetRelativePath(Environment.CurrentDirectory, projectPath);
         var max = int.MaxValue.ToString(CultureInfo.InvariantCulture);
 
+        // ---- P1-93. a flag-shaped path with a bad max_affected (whole-text literals) ----
+        // Before the older checks: the runner stops at the first failed check, and section 3 would also catch a
+        // precedence flip. A number the CLI refuses beside a flag-shaped path is the CLI's usage tool result; a
+        // non-number is still -32602 first; with no flag-shaped path the same number is -32602.
+        {
+            const string usageText = "{\"status\":\"failed\",\"code\":\"diff_edits_usage\"}";
+            string Refusal(int requestId) => "{\"jsonrpc\":\"2.0\",\"id\":" + requestId.ToString(CultureInfo.InvariantCulture)
+                + ",\"error\":{\"code\":-32602,\"message\":\"invalid_params: diff_edits_usage: usage: diff-edits --project project.json --edits edits.json [--max-affected n]\"}}";
+            bool IsUsageResult(JsonObject response) => response.Count == 3 && response["result"] is JsonObject result && result.Count == 2
+                && result["content"] is JsonArray content && content.Count == 1 && content[0] is JsonObject entry && entry.Count == 2
+                && entry["type"]?.GetValue<string>() == "text" && entry["text"]?.GetValue<string>() == usageText && result["isError"]?.GetValue<bool>() == true;
+            var edits = JsonSerializer.Serialize(updateAPath);
+            var proj = JsonSerializer.Serialize(projectPath);
+            foreach (var (label, arguments, cliArguments) in new (string, string, string[])[]
+            {
+                ("a flag-shaped project_path --max-affected with max_affected -1", "{\"project_path\":\"--max-affected\",\"edits_path\":" + edits + ",\"max_affected\":-1}",
+                    ["--project", "--max-affected", "--edits", updateAPath, "--max-affected", "-1"]),
+                ("a flag-shaped edits_path --store with max_affected 5.0", "{\"project_path\":" + proj + ",\"edits_path\":\"--store\",\"max_affected\":5.0}",
+                    ["--project", projectPath, "--edits", "--store", "--max-affected", "5.0"]),
+                ("a flag-shaped project_path --store with max_affected 2147483648", "{\"project_path\":\"--store\",\"edits_path\":" + edits + ",\"max_affected\":2147483648}",
+                    ["--project", "--store", "--edits", updateAPath, "--max-affected", "2147483648"]),
+            })
+            {
+                var cli = Cli(cliArguments);
+                var response = call(RawLine(arguments));
+                Check(IsUsageResult(response) && cli.Exit == 1 && cli.Out == usageText && Text(response) == cli.Out,
+                    "P1-93 " + label + " is exactly the tool result " + usageText + " (isError true), byte-equal to the CLI stdout | " + Short(response.ToJsonString()) + " | cli " + cli.Exit.ToString(CultureInfo.InvariantCulture) + " " + Short(cli.Out));
+            }
+            foreach (var (label, arguments) in new (string, string)[]
+            {
+                ("a flag-shaped project_path --max-affected with max_affected \"5\" (not a number)", "{\"project_path\":\"--max-affected\",\"edits_path\":" + edits + ",\"max_affected\":\"5\"}"),
+                ("a normal path with max_affected -1", "{\"project_path\":" + proj + ",\"edits_path\":" + edits + ",\"max_affected\":-1}"),
+                ("a normal path with max_affected 5.0", "{\"project_path\":" + proj + ",\"edits_path\":" + edits + ",\"max_affected\":5.0}"),
+            })
+            {
+                var response = call(RawLine(arguments));
+                Check(response.ToJsonString() == Refusal(id), "P1-93 " + label + " is exactly " + Refusal(id) + " | " + Short(response.ToJsonString()));
+            }
+            {
+                var cli = Cli("--project", projectPath, "--edits", updateAPath, "--max-affected", "-1");
+                Check(cli.Exit == 1 && cli.Out == usageText, "P1-93 the CLI refuses a normal path with --max-affected -1 as " + usageText + " | " + Short(cli.Out));
+            }
+            var contractPath = Path.Combine(root, "docs", "contracts", "module-contracts.md");
+            var contract = File.Exists(contractPath) ? File.ReadAllText(contractPath).Replace("\r\n", "\n") : "";
+            const string sentence = """- Precedence with a flag-shaped path: a `max_affected` that is not a JSON number (string, boolean, null, array, object) is still -32602 first, whatever the paths; a number the CLI grammar refuses (negative, fractional, exponent, int32-overflowing) beside a flag-shaped `project_path` or `edits_path` (one starting `--`, e.g. `--max-affected` or `--store`) is not -32602 but the CLI's `{"status":"failed","code":"diff_edits_usage"}` tool result, isError true, byte-equal to the CLI stdout for the same argument list (the usage refusal can then come from the path, as on the CLI); with no flag-shaped path the same number is -32602.""";
+            var section = contract.IndexOf("\n## P1-93 ", StringComparison.Ordinal);
+            Check(section >= 0 && contract.IndexOf("\n" + sentence + "\n", section, StringComparison.Ordinal) > section,
+                "P1-93 the contract's P1-93 section states the flag-shaped-path precedence sentence");
+        }
+
         // ---- 2. byte equality with the CLI process ----
         var cases = new (string Label, JsonObject Arguments, string[] CliArguments, string? Code)[]
         {
