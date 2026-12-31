@@ -538,6 +538,17 @@ catch (Exception error)
     failed++;
 }
 
+// ---- P4-83 two-pass dependents under DocDefaultsOptions (tests/doc-regeneration/UpdateDependentsOptions.cs) ----
+try
+{
+    UpdateDependentsOptionsTests.Run(Check);
+}
+catch (Exception error)
+{
+    Console.WriteLine("::error::doc-regeneration FAIL unexpected " + error.GetType().Name + " | " + error.Message);
+    failed++;
+}
+
 // ---- P4-13 realized map for catalogue-made elements (tests/doc-regeneration/Realized.cs) ----
 try
 {
