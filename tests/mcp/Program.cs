@@ -2129,6 +2129,8 @@ SkillQaRefusalToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).
 SkillQaSurrogateToolTests.Run(root,Call,stdin=>RunMcp(stdin).Out,Check);
 // P5-86 skill_qa_internal_error through the tool by a test-only fault seam (tests/mcp/SkillQaInternalErrorToolTests.cs).
 SkillQaInternalErrorToolTests.Run(root,line=>server.Handle(line),Check);
+// P5-87 skill_qa with a relative skills_path under a deleted working directory (tests/mcp/SkillQaDeletedCwdToolTests.cs).
+SkillQaDeletedCwdToolTests.Run(root,line=>server.Handle(line),Check);
 // P1-92 diff_edits (tests/mcp/DiffEditsToolTests.cs).
 DiffEditsToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).Out,Check);
 TwiceReadToolTests.Run(root,cliDir,dotnet,cliDll,mcpDll,Call,Check); // P5-30 twice-read bytes through skill_list and jurisdiction_resolve (tests/mcp/TwiceReadToolTests.cs).
