@@ -527,6 +527,17 @@ catch (Exception error)
     failed++;
 }
 
+// ---- P4-84 literal pins of the options overloads (tests/doc-regeneration/UpdateDependentsOptionsPins.cs) ----
+try
+{
+    UpdateDependentsOptionsPinsTests.Run(Check);
+}
+catch (Exception error)
+{
+    Console.WriteLine("::error::doc-regeneration FAIL unexpected " + error.GetType().Name + " | " + error.Message);
+    failed++;
+}
+
 // ---- P4-09 two-pass dependents for documentation updates (tests/doc-regeneration/UpdateDependents.cs) ----
 try
 {
@@ -542,17 +553,6 @@ catch (Exception error)
 try
 {
     UpdateDependentsOptionsTests.Run(Check);
-}
-catch (Exception error)
-{
-    Console.WriteLine("::error::doc-regeneration FAIL unexpected " + error.GetType().Name + " | " + error.Message);
-    failed++;
-}
-
-// ---- P4-84 literal pins of the options overloads (tests/doc-regeneration/UpdateDependentsOptionsPins.cs) ----
-try
-{
-    UpdateDependentsOptionsPinsTests.Run(Check);
 }
 catch (Exception error)
 {
