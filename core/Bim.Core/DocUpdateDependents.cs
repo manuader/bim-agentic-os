@@ -90,7 +90,6 @@ public static class DocUpdateDependents
         IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted, DocDefaultsOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        options = new DocDefaultsOptions { Sections = true };
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(bindings);
