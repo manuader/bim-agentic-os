@@ -43,6 +43,34 @@ internal static class PointPlacedAxisNonFiniteTests
         return property.GetValue(point) is double value ? F(value) : "null";
     }
 
+    // The full exploded output of a fresh read: every key in order with its location and angle ("R"), then every
+    // warning (code, line, message) in order.
+    private static string Dump(string document)
+    {
+        var exploded = DxfReader.Parse(document, "ppa.dxf").Explode();
+        var parts = exploded.Entities.Select(e => string.Join(">", e.Provenance.InsertPath) + ":" + e.Provenance.Handle
+            + (e is DxfPoint p ? " " + F(p.Location.X) + " " + F(p.Location.Y) + " " + Angle(p) : ""));
+        var warnings = exploded.Warnings.Select(w => w.Code + "@" + w.Line.ToString(CultureInfo.InvariantCulture) + "@" + w.Message);
+        return string.Join(";", parts) + "|" + string.Join(";", warnings);
+    }
+
+    // A dump with every finite point angle replaced by "A" (the angle values are pinned above); null stays null.
+    private static string Shape(string dump)
+    {
+        var bar = dump.IndexOf('|', StringComparison.Ordinal);
+        var entities = dump[..bar].Split(';').Select(part =>
+        {
+            var fields = part.Split(' ');
+            if (fields.Length == 4 && fields[3] != "null" && double.TryParse(fields[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) && double.IsFinite(angle) && angle >= 0 && angle < 360)
+                fields[3] = "A";
+            return string.Join(" ", fields);
+        });
+        return string.Join(";", entities) + dump[bar..];
+    }
+
+    private static string Expected(IEnumerable<string> entities, int line) =>
+        string.Join(";", entities) + "|point-non-finite@" + line.ToString(CultureInfo.InvariantCulture) + "@" + Message;
+
     public static void Run(Action<bool, string, string> check)
     {
         void C(bool condition, string name, string detail = "") => check(condition, "point-placed-axis " + name, detail);
@@ -107,6 +135,37 @@ internal static class PointPlacedAxisNonFiniteTests
             C(plain is not null && plain.Location.X == 0 && plain.Location.Y == 0 && double.TryParse(Angle(plain), NumberStyles.Float, CultureInfo.InvariantCulture, out var plainAngle) && Math.Abs(plainAngle - 315) <= 1e-9,
                 "control: a plain INSERT places the same POINT S at (0, 0) with angle 315 (within 1e-9)", plain is null ? "none" : F(plain.Location.X) + " " + F(plain.Location.Y) + " angle " + Angle(plain));
             C(DxfJson.Serialize(drawing with { Entities = drawing.Explode().Entities }) == DxfJson.Serialize(drawing with { Entities = x.Entities }), "the skip is deterministic", "");
+
+            // ---------- P6-122: full-output determinism over fresh reads, and source-line tracking when lines shift ----------
+            // Two separate reads of the same text explode to the same full dump (keys, warnings, locations and angles
+            // written with "R"), equal to the expected dump built here from the independently computed source line.
+            var first = Dump(document);
+            var second = Dump(document);
+            var expected = Expected(new[] { "O>I1:K 100 0 A", "O>I1:N 100 0 null", "P:S 0 0 A", "P:K 0 0 A", "P:N 0 0 null", ":L" }, sourceLine);
+            C(first == second, "two fresh reads of the same text explode to byte-identical dumps (keys, every warning, locations and angles in round-trip form)", first + " || " + second);
+            C(Shape(first) == expected, "the fresh-read dump has the expected keys, one point-non-finite warning at S's line with the exact message, and the expected locations", Shape(first) + " || " + expected);
+
+            // Shifted: an unrelated block defined before PIN and an unrelated LINE before the INSERTs move S's source line
+            // down; the skip and its single warning follow S to its new line, and the new LINE is placed first.
+            var padBlock = G("0 BLOCK|5 Q0|8 0|2 PAD|70 0|10 0|20 0|30 0") + G("0 LINE|5 QL|8 0|10 0|20 0|11 1|21 1") + G("0 ENDBLK|5 Q1|8 0");
+            var shifted = Doc(G("0 LINE|5 U|8 0|10 5|20 5|11 6|21 6") + entities, padBlock + blocks);
+            var shiftedLine = EntityLine(shifted, "S");
+            C(shiftedLine > sourceLine, "precondition: the shifted text moves S to a later line", sourceLine.ToString(CultureInfo.InvariantCulture) + " -> " + shiftedLine.ToString(CultureInfo.InvariantCulture));
+            var shiftedDump = Dump(shifted);
+            var shiftedExpected = Expected(new[] { ":U", "O>I1:K 100 0 A", "O>I1:N 100 0 null", "P:S 0 0 A", "P:K 0 0 A", "P:N 0 0 null", ":L" }, shiftedLine);
+            C(Shape(shiftedDump) == shiftedExpected, "with lines shifted the skip warning lands on S's own new line and siblings keep their order", Shape(shiftedDump) + " || " + shiftedExpected);
+            C(shiftedDump == Dump(shifted), "the shifted text also explodes deterministically", shiftedDump);
+
+            // Reordered: S moved after its siblings in PIN and the plain INSERT before the nested one; the warning follows S.
+            var reorderedBlocks = blocks.Replace(G("0 POINT|5 S|8 0|10 0|20 0|50 315"), "", StringComparison.Ordinal)
+                .Replace(G("0 POINT|5 N|8 0|10 0|20 0"), G("0 POINT|5 N|8 0|10 0|20 0") + G("0 POINT|5 S|8 0|10 0|20 0|50 315"), StringComparison.Ordinal);
+            var reordered = Doc(G("0 INSERT|5 P|8 0|2 PIN|10 0|20 0") + G("0 INSERT|5 O|8 0|2 POUT|10 100|20 0|41 1e300|42 1") + G("0 LINE|5 L|8 0|10 0|20 0|11 10|21 0"), reorderedBlocks);
+            var reorderedLine = EntityLine(reordered, "S");
+            C(reorderedLine > 0 && reorderedLine != sourceLine && reorderedLine != shiftedLine, "precondition: the reordered text puts S on a third line", reorderedLine.ToString(CultureInfo.InvariantCulture));
+            var reorderedDump = Dump(reordered);
+            var reorderedExpected = Expected(new[] { "P:K 0 0 A", "P:N 0 0 null", "P:S 0 0 A", "O>I1:K 100 0 A", "O>I1:N 100 0 null", ":L" }, reorderedLine);
+            C(Shape(reorderedDump) == reorderedExpected, "with entities reordered the skip warning lands on S's own line and the kept copies follow the new order", Shape(reorderedDump) + " || " + reorderedExpected);
+            C(Dump(document) == first, "exploding the original text again after the shifted and reordered ones gives the first dump unchanged", Dump(document) + " || " + first);
         }
         catch (Exception error) { C(false, "unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
     }
