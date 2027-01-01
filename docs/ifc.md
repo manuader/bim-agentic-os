@@ -413,6 +413,11 @@ parts in `_crossings` (3000 segments: 4179, 4000: 5789) on top of about n for it
 bounded and one of 4000 (bounded before, about 4006 parts) is refused for its work (`too many parts`); the densest
 such ring read falls from about 8190 to about 3390 points. Outlines read as rectangles (walls, spaces, box
 openings, `curve_points`) do not go through `_crossings` and are not checked. The geometry kernel is not used.
+`tests/ifc/test_import_selfintersect_nesting.py` (P8-79, IFC4 in m and mm, IFC2X3 in mm) pins that a declared
+SelfIntersect TRUE is refused before only for a spline that says it or sits in a composite curve that says it; a
+composite curve that says it around a plain IfcPolyline, or an IfcIndexedPolyCurve that says it (alone or beside a
+spline) in a composite curve that does not, is bounded where it does not cross and refused, with what it said, where
+it does.
 
 ## Schema validation of exported IFC (P8-08)
 

@@ -3019,6 +3019,33 @@
       ],
       "blocker": "Linux only (Windows skip, macOS not run); in process only; relative project_path not pinned.",
       "scope": "P5-87: relative skills_path under a deleted cwd is skill_qa_internal_error (whole line + stderr) on Linux, control pinned; mutation red 53112574614, green 53114508890. relay508."
+    },
+    {
+      "id": "mcp-diff-edits-exponent-stdio",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DiffEditsStdioExponentTests.cs"
+      ],
+      "blocker": "macOS compiled, not run; 5E0/5e+0 in process only.",
+      "scope": "P1-95: raw 5e0/1e1 max_affected refused over real stdio by the built server, equal to in-process; liveness and clean exit pinned; mutation red 53128773506, green 53133443407. relay509."
+    },
+    {
+      "id": "dxf-point-placed-axis-non-finite",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cad/PointPlacedAxisNonFiniteTests.cs"
+      ],
+      "blocker": "Reachable only through nested inserts (first-component overflow).",
+      "scope": "P6-121: placed POINT with finite location and +inf X axis skipped with point-non-finite (exact message, line), siblings kept; mutation red 53128700058, green 53137074350. relay509."
+    },
+    {
+      "id": "ifc-import-selfintersect-nesting",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "tests/ifc/test_import_selfintersect_nesting.py"
+      ],
+      "blocker": "Indexed TRUE inside a TRUE composite not pinned; circle/arc crossings unchecked.",
+      "scope": "P8-79: SelfIntersect TRUE nesting cases pinned (accepted boxes, whole refusal details), _crossings docstring corrected and pinned; mutation red 53128761530, green 53134539955. relay509."
     }
   ]
 }

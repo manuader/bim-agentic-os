@@ -1168,8 +1168,10 @@ def _crossings(chain, spend):
     of a touch (P8-27) and the parts and points of a shared stretch looked at (`beyond`, P8-29) charged as a part.
     A straight outline spends the same: a closed ring of n straight segments about 1.4 n parts here (3000: 4179, 4000:
     5789; P8-78), on top of about n for its points, so the densest such ring read is about 3390 points, not 8190.
-    Whatever SelfIntersect says: TRUE is refused before in an outline with a spline; in one of straight segments alone
-    it is refused here where it does cross."""
+    Whatever SelfIntersect says: TRUE is refused before (`_outline`, `_spline`) only for a spline that says it, or that
+    is a segment of a composite curve, at any depth, that says it; any other curve that says it (a composite curve
+    without a spline in it, or an IfcIndexedPolyCurve, also beside a spline in a composite curve that does not say it)
+    is refused here only where the outline does cross, and the detail says what it said."""
     if not any(kind == 'line' or kind == 'spline' for kind, _ in chain):
         return  # only circles, ellipses and their arcs
     says = any(kind == 'says' for kind, _ in chain)
