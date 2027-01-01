@@ -2959,7 +2959,7 @@
     },
     {
       "id": "ifc-import-straight-crossings",
-      "status": "integration-tested",
+      "status": "integration-tested (ifc)",
       "evidence": [
         "tests/ifc/test_import_straight_crossings.py"
       ],
