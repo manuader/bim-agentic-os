@@ -1284,3 +1284,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 ## Relay508 (2027-01-01)
 - [ ] No new Revit steps (catalogue run still 231 steps); no MCP reinstall needed (test-only rows, product unchanged). Branches relay508-* can be deleted after review.
 - [ ] Decision (optional, P5-87): today `skill_qa` with a relative skills_path when the working folder was deleted answers a generic `skill_qa_internal_error`. Proposal: answer a clear `skill_qa_path_invalid` (detail skills_path) instead, like other tools do. Reply in OWNER.md "P5-87: sí" or "P5-87: no"; a yes is a small contract change a relay would make with a test. Still open: P1-89 choice (1/2/3, relay494), relay412 and relay478 questions, ADR0010/ADR0011, N21 run 3.
+
+## Relay509 (2027-01-01)
+- [ ] Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos); no hace falta reinstalar el MCP (solo pruebas; el producto no cambió, salvo un comentario interno del importador IFC). Las ramas relay509-* se pueden borrar después de revisar. Aviso: una confirmación de la rama relay509-P8-79 quedó firmada como "Claude" en vez de a tu nombre; en main entró todo en una sola confirmación a tu nombre, así que main está limpio; al borrar esa rama desaparece. Siguen abiertos: P1-89 (opciones 1/2/3, relay494), P5-87 sí/no, preguntas de relay412 y relay478, ADR0010/ADR0011, N21 run 3.
