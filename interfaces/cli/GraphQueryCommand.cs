@@ -230,6 +230,7 @@ internal static class GraphQueryCommand
                     direction = value; break;
                 default:
                     if (!Kinds.Any(entry => entry.Name == value)) { problem = "invalid kind: " + value; return null; }
+                    if (kinds.Contains(value)) { problem = "duplicate kind: " + value; return null; }
                     kinds.Add(value); break;
             }
         }
