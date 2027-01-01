@@ -30,6 +30,8 @@ using Bim.Core;
 //      four-argument IntentPlan.Build.
 //   P3-99: before these, a hand-counted fixture (widening r1, closure the literal 5, listed in the comment there): the
 //      library's closure and dirty ids equal the literal, n = 5 prints the no-flag bytes, n = 4 is edit_bound_exceeded.
+//   P3-100: there too, w1's geometry is checked unchanged (dirty only as a dependent), n = 4 is refused in two more flag placements (flag first, with
+//      --expected-revision) and n = 3 is refused; a static check pins the hand-counted comment on w1.
 internal static class ApplyIntentMaxAffectedTests
 {
     static readonly Guid ProjectId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
@@ -115,8 +117,10 @@ internal static class ApplyIntentMaxAffectedTests
         // space -> [level, its bounding walls], opening -> [level, host wall]; nothing depends on a space or an opening.
         // Changed by the widening (geometry): wall:r1:south (x 4..7 -> 4..7.5), wall:r1:east (on x = 7 -> 7.5) and
         // wall:r1:north (x 7..4 -> 7.5..4) = 3, and space:r1 (clear width 2.8 -> 3.3) = 4. Dependents of a changed element:
-        // space:r1 (already counted, bounded by the three walls) and opening:w1 (hosted by wall:r1:north; its geometry may
-        // or may not change, it is dirty either way) = 5. Unchanged and not dependent on a changed element: level:l0,
+        // space:r1 (already counted, bounded by the three walls) and opening:w1 (hosted by wall:r1:north) = 5. w1's own
+        // geometry does not change: a room-side offset is measured from the room's west edge (x = 4, fixed), and the
+        // opening stores world endpoints (x 5.8 -> 4.8 at y = 3), so w1 is dirty only as a dependent of its moved host
+        // wall (P3-100, pinned below). Unchanged and not dependent on a changed element: level:l0,
         // wall:r0:south, wall:r0:west, wall:r0:north, the shared wall:r0|r1 (x = 4, y 0..3), space:r0 (bounded only by
         // r0's walls and the shared one), opening:d0 (hosted by the shared wall), opening:w0 (hosted by wall:r0:south).
         const int WidenedR1Closure = 5;
@@ -130,6 +134,14 @@ internal static class ApplyIntentMaxAffectedTests
             Check(library.Plan.DirtyIds.Length == WidenedR1Closure, "hand-counted: the library's dirty closure for widening r1 is the literal " + WidenedR1Closure, I(library.Plan.DirtyIds.Length));
             Check(library.Plan.DirtyIds.OrderBy(id => id).SequenceEqual(expectedDirty), "hand-counted: the library's dirty ids for widening r1 are the five hand-listed elements",
                 string.Join(", ", library.Plan.DirtyIds));
+            // P3-100: w1's geometry does not change (the comment above says so; the comment is pinned in section 5), so it
+            // is in the closure only as a dependent of wall:r1:north.
+            var w1Id = IntentCompiler.Id(ProjectId, "opening:w1");
+            var w1Before = head.Elements.Single(e => e.Id == w1Id).GeometryMetres;
+            var w1After = library.After.Elements.Single(e => e.Id == w1Id).GeometryMetres;
+            Check(w1Before.SequenceEqual(w1After) && w1Before.Length >= 4 && w1Before.Take(4).Zip(new[] { 5.8, 3, 4.8, 3 }).All(pair => Math.Abs(pair.First - pair.Second) < 1e-9),
+                "hand-counted: widening r1 leaves opening:w1's geometry unchanged (world x 5.8 -> 4.8 at y = 3; P3-100)",
+                string.Join(",", w1Before.Select(v => v.ToString("R", CultureInfo.InvariantCulture))) + " -> " + string.Join(",", w1After.Select(v => v.ToString("R", CultureInfo.InvariantCulture))));
 
             var baselineStore = NewStore();
             var baseline = Cli("apply-intent", "--store", baselineStore, "--intent", widenedPath);
@@ -151,6 +163,23 @@ internal static class ApplyIntentMaxAffectedTests
                 "hand-counted: --max-affected " + (WidenedR1Closure - 1) + " (= the literal closure - 1) is edit_bound_exceeded", R(refusedRun));
             Check(Same(before, Snapshot(belowBound)) && new ProjectStore(belowBound).Read().Revision == head.Revision,
                 "hand-counted: --max-affected " + (WidenedR1Closure - 1) + " writes nothing to the store");
+
+            // P3-100: the n = 4 refusal in two more flag placements (flag first; with --expected-revision), and n = 3.
+            var belowPlacements = new (string Value, Func<string, string[]> Args, string Shown)[]
+            {
+                (I(WidenedR1Closure - 1), s => new[] { "--max-affected", I(WidenedR1Closure - 1), "--store", s, "--intent", widenedPath }, "flag first"),
+                (I(WidenedR1Closure - 1), s => new[] { "--expected-revision", headRevision, "--store", s, "--max-affected", I(WidenedR1Closure - 1), "--intent", widenedPath }, "with --expected-revision"),
+                (I(WidenedR1Closure - 2), s => new[] { "--store", s, "--intent", widenedPath, "--max-affected", I(WidenedR1Closure - 2) }, "flag last"),
+            };
+            foreach (var (value, args, shown) in belowPlacements)
+            {
+                var store = NewStore();
+                var snapshot = Snapshot(store);
+                var r = Cli("apply-intent", args(store));
+                var label = "hand-counted: --max-affected " + value + " (" + shown + ", < the literal closure " + WidenedR1Closure + ")";
+                Check(r.Exit == 1 && r.Raw == Failed("edit_bound_exceeded") + nl && r.Err.Length == 0, label + " is edit_bound_exceeded (P3-100)", R(r));
+                Check(Same(snapshot, Snapshot(store)) && new ProjectStore(store).Read().Revision == head.Revision, label + " writes nothing to the store (P3-100)");
+            }
         }
 
         var cases = new (string Name, LayoutIntent Intent, bool Moves)[]
@@ -294,6 +323,10 @@ internal static class ApplyIntentMaxAffectedTests
         Check(helper.Contains("IncrementalDiff.Diff(head, set.Edits, maxAffected, createOrder: IncrementalDiff.OrderOf(set.After))", StringComparison.Ordinal)
             && helper.Contains("Build(head, intent, verb, refusedCode, int.MaxValue)", StringComparison.Ordinal),
             "IntentPlan.Build passes the bound to IncrementalDiff.Diff and its four-argument form passes int.MaxValue");
+        var self = File.ReadAllText(Path.Combine(root, "tests", "cli", "ApplyIntentMaxAffectedTests.cs"));
+        Check(self.Contains("// geometry does not change: a room-side offset is measured from the room's west edge (x = 4, fixed)", StringComparison.Ordinal)
+            && !self.Contains("may or may " + "not change", StringComparison.Ordinal) && !self.Contains("// or may " + "not change", StringComparison.Ordinal),
+            "the hand-counted comment states that opening:w1's geometry does not change (P3-100)");
         var diffIntent = File.ReadAllText(Path.Combine(root, "interfaces", "cli", "DiffIntentCommand.cs"));
         Check(diffIntent.Contains("IntentPlan.Build(head, intent, Verb, IntentRefused)", StringComparison.Ordinal) && !diffIntent.Contains("max-affected", StringComparison.Ordinal),
             "diff-intent (and the MCP diff_intent tool running it) still calls the unbounded IntentPlan.Build");
