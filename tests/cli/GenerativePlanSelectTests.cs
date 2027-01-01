@@ -353,10 +353,10 @@ internal static class GenerativePlanSelectTests
         try { _ = BriefParser.Parse(text); return "parsed"; }
         catch (Exception error) when (error is BriefException) { return error.Message; }
     }
-    static string TypeParameterBriefCatch<BriefException>(string text) where BriefException : Bim.Core.BriefException
+    static string TypeParameterBriefCatch<BriefException>(string text) where BriefException : FormatException
     {
         try { _ = BriefParser.Parse(text); return "parsed"; }
-        catch (BriefException error) { return error.Code; }
+        catch (BriefException error) { return error.Message; }
     }
     static string BoundBriefCatch(string text)
     {
