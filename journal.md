@@ -4229,3 +4229,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay506
 - 2027-01-01T00:52:50Z lock taken (session_014pxpsTVofER4pEJaCGGKLf relay506; was FREE, relay505 released 2027-01-01T00:14:37Z).
+- 2027-01-01T00:54:27Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (5 and 8 relay503, 6 relay504): P5-86 MCP skill_qa_internal_error via a test-only fault seam (mutation red), P6-120 DXF POINT group 50 angle read and carried onto placed copies, P8-78 IFC import refuses straight-segment crossings in outlines without a spline (red first). OWNER.md: no answer to P1-89/relay412/relay478. main 4de0031f. Heartbeat loop started right after the lock.
