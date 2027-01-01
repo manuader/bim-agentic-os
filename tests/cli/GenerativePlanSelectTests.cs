@@ -30,6 +30,8 @@ using Bim.Generative;
 //      System.Text, System.Text.Json, System.Text.RegularExpressions, Bim.Core, Bim.Generative, Bim.Gltf, in that order):
 //      none became unused with P7-100, each has witnesses in the command's code (NumberStyles / CultureInfo, SHA256, UTF8Encoding,
 //      JsonSerializer, the Digits Regex, the Bim.Core brief / skill types, the planner / analyzer and serializer, GltfExporter).
+//      P7-102: the Bim.Core witnesses include BriefSeverity.Error and the catch (BriefException error) of both commands; a
+//      self-test shows the witness check sees that catch fully qualified (the BriefException usage no longer a witness).
 internal static class GenerativePlanSelectTests
 {
     const string Pack = "ar.caba.codigo-edificacion";
@@ -268,20 +270,30 @@ internal static class GenerativePlanSelectTests
             ("using System.Text;", new[] { "new UTF8Encoding(false)" }, new[] { "new UTF8Encoding(false)" }),
             ("using System.Text.Json;", new[] { "JsonSerializer.Serialize(" }, new[] { "JsonSerializer.Serialize(" }),
             ("using System.Text.RegularExpressions;", new[] { "static readonly Regex Digits = new(", "RegexOptions.CultureInvariant" }, new[] { "static readonly Regex Digits = new(", "RegexOptions.CultureInvariant" }),
-            ("using Bim.Core;", new[] { "SkillParser.IsId(", "static SkillManifest LoadPack(", "BriefParser.Parse(", "BriefValidator.Validate(", "ProjectBrief" },
-                new[] { "BriefParser.Parse(", "BriefValidator.Validate(", "ProjectBrief", "BriefSeverity.Error" }),
+            ("using Bim.Core;", new[] { "SkillParser.IsId(", "static SkillManifest LoadPack(", "BriefParser.Parse(", "BriefValidator.Validate(", "ProjectBrief", "BriefSeverity.Error", "catch (BriefException error)" },
+                new[] { "BriefParser.Parse(", "BriefValidator.Validate(", "ProjectBrief", "BriefSeverity.Error", "catch (BriefException error)" }),
             ("using Bim.Generative;", new[] { "FacadePlanner.Place(", "FacadeSerializer.Serialize(", "SpacePlan" }, new[] { "CirculationAnalyzer.Analyze(", "CirculationSerializer.Serialize(", "SpacePlan" }),
             ("using Bim.Gltf;", new[] { "GltfExporter.WriteNew(", "catch (GltfExportException" }, new[] { "GltfExporter.WriteNew(", "catch (GltfExportException" }),
         };
         Check(witnesses.Select(witness => witness.Using).SequenceEqual(pinned), "every pinned using directive has its witnesses");
+        string[] Missing(string code, bool facade) => witnesses.SelectMany(witness => (facade ? witness.PlanFacade : witness.AnalyzeCirculation)
+            .Where(text => !code.Contains(text, StringComparison.Ordinal)).Select(text => witness.Using + " " + text)).ToArray();
+        // P7-102: the witness check sees a removed BriefException usage (the catch fully qualified as Bim.Core.BriefException,
+        // which still compiles without the directive's witness) in each command's real code.
+        foreach (var (name, facade) in new[] { ("PlanFacadeCommand.cs", true), ("AnalyzeCirculationCommand.cs", false) })
+        {
+            var code = CodeOf(name);
+            var mutated = code.Replace("catch (BriefException error)", "catch (Bim.Core.BriefException error)", StringComparison.Ordinal);
+            Check(code.Length > 0 && mutated != code && Missing(mutated, facade).SequenceEqual(new[] { "using Bim.Core; catch (BriefException error)" }),
+                "the witness check of " + name + " sees a removed BriefException usage (P7-102)", "[" + string.Join(", ", Missing(mutated, facade)) + "]");
+        }
         foreach (var (name, facade) in new[] { ("PlanFacadeCommand.cs", true), ("AnalyzeCirculationCommand.cs", false) })
         {
             var path = Path.Combine(cli, name);
             var actual = File.Exists(path) ? Usings(File.ReadAllText(path)) : Array.Empty<string>();
             Check(actual.SequenceEqual(pinned), name + " has exactly the pinned using directives, in order", "[" + string.Join(" ", actual) + "]");
             var code = CodeOf(name);
-            var missing = witnesses.SelectMany(witness => (facade ? witness.PlanFacade : witness.AnalyzeCirculation)
-                .Where(text => !code.Contains(text, StringComparison.Ordinal)).Select(text => witness.Using + " " + text)).ToArray();
+            var missing = Missing(code, facade);
             Check(code.Length > 0 && missing.Length == 0, name + " still needs every pinned using directive (each has its witnesses in the code)", "missing [" + string.Join(", ", missing) + "]");
         }
     }
