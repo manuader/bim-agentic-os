@@ -77,10 +77,11 @@ MAX_ARC_RADIUS = 100
 # Bezier curves are B-splines whose knots are implied.
 BEZIERS = ('IfcBezierCurve', 'IfcRationalBezierCurve')
 SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZIERS
-# An outline is refused when a spline or a straight segment crosses itself or another of its segments (`_crossings`,
-# outlines without a spline too since P8-78; circles, ellipses and their arcs are not read there); curves
-# farther apart than this share of the size of the outline (the diagonal of the box of its points) never are, and a
-# crossing shallower than it may pass: its splines are flattened within half of it.
+# An outline is refused when a spline, a straight segment or an arc of a circle crosses itself or another of its segments
+# (`_crossings`, outlines without a spline too since P8-78, arcs of trimmed circles since P8-80; whole circles, ellipses
+# and their arcs and IfcArcIndex arcs are not read there); curves farther apart than this share of the size of the
+# outline (the diagonal of the box of its points) never are, and a crossing shallower than it may pass: its splines and
+# arcs are flattened within half of it.
 CROSSING_TOLERANCE = 1e-4
 # Pieces of an outline whose ends are this share of its size apart meet: they are joined there, and a crossing near the
 # join passes only where moving an end that far could make one (P8-22), never farther from it than this; the angle that
@@ -603,9 +604,10 @@ class Reader:
     def _outline(self, curve, frame, depth, spend, crossing=False, chain=None):
         """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing. `crossing`: it is a
         segment of a composite curve that says it intersects itself. `chain` gets its straight lines ('line', points)
-        and its splines ('spline', clamped spline), whose crossings `_crossings` looks for, and ('says', None) for each
-        composite or indexed curve in it that says it intersects itself (SelfIntersect TRUE); circles, ellipses and
-        their arcs are not added."""
+        and its splines ('spline', clamped spline), whose crossings `_crossings` looks for, its arcs of trimmed circles
+        in the plane of the profile ('arc', `_trimmed_conic`; P8-80), and ('says', None) for each composite or indexed
+        curve in it that says it intersects itself (SelfIntersect TRUE); whole circles, ellipses and their arcs and
+        IfcArcIndex arcs are not added."""
         chain = [] if chain is None else chain
         if depth > 16:
             _refuse('it nests more than 16 curves')
@@ -659,7 +661,7 @@ class Reader:
             trims = [trim for side in (curve.Trim1, curve.Trim2) for trim in side]
             points = [trim for trim in trims if trim.is_a('IfcCartesianPoint')]
             if curve.BasisCurve.is_a() in ('IfcCircle', 'IfcEllipse'):
-                yield from self._trimmed_conic(curve, frame, spend)
+                yield from self._trimmed_conic(curve, frame, spend, chain)
             elif curve.BasisCurve.is_a() in SPLINES:
                 if crossing:
                     _refuse(f'it has a trimmed {curve.BasisCurve.is_a()} in an outline that intersects itself (SelfIntersect TRUE)')
@@ -692,9 +694,12 @@ class Reader:
         else:
             _refuse(f'it has an {kind}, which is not bounded')
 
-    def _trimmed_conic(self, curve, frame, spend):
+    def _trimmed_conic(self, curve, frame, spend, chain):
         """The pieces of `_outline` for an IfcTrimmedCurve on an IfcCircle or an IfcEllipse: its arc, extreme points
-        included, between its trims. A trim is a point on the curve or a parameter, an angle in the project plane angle
+        included, between its trims. An arc of a circle in the plane of its profile (its axis that of the profile) also
+        goes to `chain` as ('arc', (centre, radius, x axis, y axis, start, sweep)), in the plane of the profile, drawn
+        anticlockwise from `start` over `sweep` radians, for `_crossings` (P8-80); the whole curve, an ellipse and its
+        arcs do not. A trim is a point on the curve or a parameter, an angle in the project plane angle
         unit from the x axis of the curve (on an ellipse its eccentric angle: the point (a cos t, b sin t));
         SenseAgreement FALSE draws the arc clockwise from Trim1 to Trim2. Trims that meet give the whole curve. Refused
         when the trims can be read more than one way, so that no reading draws more than the bound."""
@@ -758,6 +763,8 @@ class Reader:
             size = math.hypot(*side)
             pieces += [(placed, end, (0.0, 0.0), None) for end in ends]
             pieces.append((placed, IDENTITY[3], (a, b), (ends[0], (side[0] / size, side[1] / size))))
+            if name == 'circle' and own[2][2] >= 1 - 1e-12:
+                chain.append(('arc', (own[3][:2], a, own[0][:2], own[1][:2], start, sweep)))
         spend(len(pieces))
         yield from pieces
 
@@ -1123,6 +1130,34 @@ def _flatten(part, tolerance, spend, depth=0):
     return [segment for half in _halves(part) for segment in _flatten(half, tolerance, spend, depth + 1)]
 
 
+def _arc_at(arc, t):
+    """The point at angle t of an arc of a circle ('arc' in the chain of `_crossings`)."""
+    (cx, cy), radius, (xx, xy), (yx, yy), _, _ = arc
+    c, s = math.cos(t), math.sin(t)
+    return cx + radius * (c * xx + s * yx), cy + radius * (c * xy + s * yy)
+
+
+def _arc_corners(arc):
+    """The ends of an arc of a circle and its points farthest along the axes of the profile: its box is theirs."""
+    start, sweep = arc[4], arc[5]
+    angles = [start, start + sweep]
+    for e in (0, 1):
+        towards = math.atan2(arc[3][e], arc[2][e])
+        angles += [t for t in (towards, towards + math.pi) if (t - start) % math.tau <= sweep]
+    return [_arc_at(arc, t) for t in angles]
+
+
+def _arc_chords(arc, tolerance, spend):
+    """Points along an arc of a circle from its start to its end, its ends included, whose chords stay within
+    `tolerance` of it: each spans at most 4 asin(sqrt(tolerance / (2 r))) (its sagitta r (1 - cos(half of it)) is then
+    at most `tolerance`) and never more than a right angle; each chord is charged as a part (P8-80)."""
+    radius, sweep = arc[1], arc[5]
+    step = min(math.pi / 2, 4 * math.asin(min(1.0, math.sqrt(tolerance / (2 * radius)))))
+    count = max(1, math.ceil(sweep / step)) if step > 0 else 1
+    spend(count)
+    return [_arc_at(arc, arc[4] + sweep * i / count) for i in range(count + 1)]
+
+
 def _off(p, a, b):
     """Distance from p to the segment ab."""
     d = (b[0] - a[0], b[1] - a[1])
@@ -1143,8 +1178,11 @@ def _closing_join(start, end, kept, count):
 def _crossings(chain, spend):
     """Refused when two segments of an outline cross: a spline crosses itself or another segment, or a straight segment
     crosses another straight segment (P8-33; since P8-78 also in an outline without a spline, whose straight segments
-    are read by the same rules, and whose detail says so; an outline of circles, ellipses and arcs alone has nothing
-    here). The detail says when a curve of it says it intersects itself ('says' in `chain`). Its pieces are
+    are read by the same rules, and whose detail says so; an outline of whole circles, ellipses, their arcs and
+    IfcArcIndex arcs alone has nothing here). Since P8-80 an arc of a trimmed circle is read too: flattened into chords
+    within half of CROSSING_TOLERANCE of the size (`_arc_chords`, each charged as a part), its box (`_arc_corners`) in
+    that size, and read as the flattened segments of a spline are; a crossing at one of its chords is refused as an arc
+    of a circle crossing a straight segment, a spline or another arc. The detail says when a curve of it says it intersects itself ('says' in `chain`). Its pieces are
     joined end to end into polylines where their ends are within END_TOLERANCE of the size of the outline (the diagonal
     of the box of its points and control points), the start of each moved onto the end before it; each spline is
     flattened within half of CROSSING_TOLERANCE of that size. A pair of segments crosses when each has its ends on both
@@ -1172,12 +1210,12 @@ def _crossings(chain, spend):
     is a segment of a composite curve, at any depth, that says it; any other curve that says it (a composite curve
     without a spline in it, or an IfcIndexedPolyCurve, also beside a spline in a composite curve that does not say it)
     is refused here only where the outline does cross, and the detail says what it said."""
-    if not any(kind == 'line' or kind == 'spline' for kind, _ in chain):
-        return  # only circles, ellipses and their arcs
+    if not any(kind == 'line' or kind == 'spline' or kind == 'arc' for kind, _ in chain):
+        return  # only whole circles, ellipses and their arcs, IfcArcIndex arcs
     says = any(kind == 'says' for kind, _ in chain)
     chain = [(kind, part) for kind, part in chain if kind != 'says']
     spline = any(kind == 'spline' for kind, _ in chain)
-    corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
+    corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _arc_corners(part) if kind == 'arc' else _flat(part[2]))]
     if not corners:
         return  # straight lines without points
     size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
@@ -1208,9 +1246,11 @@ def _crossings(chain, spend):
     for kind, part in chain:
         if kind == 'line':
             points, curved = [p[:2] for p in part], False
+        elif kind == 'arc':
+            points, curved = _arc_chords(part, tolerance / 2, spend), 'arc'
         else:
             flat = _flatten(part, tolerance / 2, spend)
-            points, curved = [flat[0][0]] + [q for _, q in flat], True
+            points, curved = [flat[0][0]] + [q for _, q in flat], 'spline'
         if lines:
             line = lines[-1]
             end = line[0][-1]
@@ -1609,9 +1649,13 @@ def _crossings(chain, spend):
                 where = meeting(i, j)
                 if where and not any(near(where, point, radius) for point, radius in excused):
                     curved = [segments[n][0][1][segments[n][1]] for n in (i, j)]
-                    said = ('whose spline crosses itself or another spline' if all(curved) else 'whose spline crosses another segment' if any(curved)
-                            else 'with a spline in which a straight segment crosses another segment' if spline
-                            else 'in which a straight segment crosses another segment')
+                    if 'arc' in curved:
+                        other = curved[1] if curved[0] == 'arc' else curved[0]
+                        said = {'arc': 'whose arc of a circle crosses another arc of a circle', 'spline': 'whose spline crosses an arc of a circle'}.get(other, 'whose arc of a circle crosses a straight segment')
+                    else:
+                        said = ('whose spline crosses itself or another spline' if all(curved) else 'whose spline crosses another segment' if any(curved)
+                                else 'with a spline in which a straight segment crosses another segment' if spline
+                                else 'in which a straight segment crosses another segment')
                     told = ('; it says it intersects itself (SelfIntersect TRUE), which the outline of a profile may not' if says
                             else ', though it does not say it intersects itself')
                     _refuse(f'it has an outline {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile{told}')
