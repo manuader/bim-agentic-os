@@ -237,7 +237,7 @@ internal static class GraphQueryCommand
         if (id is null) { problem = "missing option: --id"; return null; }
         if (closure && path is not null) { problem = "conflicting options: --closure and --path"; return null; }
         direction ??= "both";
-        var names = (kinds.Count == 0 ? Kinds.Select(entry => entry.Name) : kinds).ToArray();
+        var names = (kinds.Count == 0 ? Kinds.Select(entry => entry.Name) : kinds).Order(StringComparer.Ordinal).ToArray();
         var values = new HashSet<GraphEdgeKind>(names.Select(name => Kinds.First(entry => entry.Name == name).Value));
         return new ParsedQuery(args[1], id.Value, direction, Directions.First(entry => entry.Name == direction).Value, names, values, closure, path);
     }
