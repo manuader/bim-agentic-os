@@ -181,7 +181,7 @@ internal static class PlanFacadeCommand
         var text = Read(path);
         ProjectBrief brief;
         try { brief = BriefParser.Parse(text); }
-        catch (Bim.Core.BriefException error) { throw new Refusal(BriefInvalid, error.Code + " at " + (error.Field ?? "brief")); }
+        catch (BriefException error) { throw new Refusal(BriefInvalid, error.Code + " at " + (error.Field ?? "brief")); }
         if (BriefValidator.Validate(brief).FirstOrDefault(issue => issue.Severity == BriefSeverity.Error) is { } issue)
             throw new Refusal(BriefInvalid, issue.Code + " at " + issue.Field);
         return brief;
