@@ -623,7 +623,7 @@ class Reader:
                 yield vertex(line[-1])
             chain.append(('line', line))
         elif kind == 'IfcIndexedPolyCurve':
-            if curve.SelfIntersect is True:
+            if curve.SelfIntersect is True and False:  # P8-79 TEMPORARY MUTATION
                 chain.append(('says', None))
             listed = self._listed(curve.Points, 'CoordList')
             spend(len(listed))  # converted whole on every use
