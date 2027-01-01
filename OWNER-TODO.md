@@ -1290,3 +1290,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay510 (2027-01-01)
 - [ ] Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos); no hace falta reinstalar el MCP (solo pruebas; el producto no cambió). Las ramas relay510-* se pueden borrar después de revisar, incluidas las cuatro ramas temporales relay510-P2-92-mut-sort-path, relay510-P2-92-mut-sort-closure, relay510-P2-92-mut-dup-path y relay510-P2-92-mut-dup-closure (la nube no pudo borrarlas: el proxy lo rechazó). Siguen abiertos: P1-89 (opciones 1/2/3, relay494), P5-87 sí/no, preguntas de relay412 y relay478, ADR0010/ADR0011, N21 run 3.
+
+## Relay511 (2027-01-01)
+- [ ] Sin pasos nuevos en Revit (la corrida -Catalogue sigue en 231 pasos). Cambió el importador IFC (ahora rechaza contornos de aberturas donde un arco de círculo cruza otro tramo); si usás el MCP con IFC, conviene reinstalarlo cuando quieras: `git pull` y `pwsh -NoProfile -File scripts/install-mcp.ps1 -Build`. Las ramas relay511-* se pueden borrar después de revisar. Dato para P5-87: con project_path relativo y carpeta de trabajo borrada la respuesta ya es un rechazo tipado (input_io_error), solo skills_path relativo da error interno. Siguen abiertos: P1-89 (opciones 1/2/3, relay494), P5-87 sí/no, preguntas de relay412 y relay478, ADR0010/ADR0011, N21 run 3.
