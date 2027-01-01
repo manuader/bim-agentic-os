@@ -4257,3 +4257,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay509
 - 2027-01-01T10:52:52Z lock taken (session_014pxpsT6ZRcRqs8jJ2WD8vm relay509; was FREE, relay508 released 2027-01-01T10:40:46Z).
+- 2027-01-01T10:53:43Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (6 and 8 relay506, 1 relay507): P6-121 DXF POINT non-finite placed X-axis path (point-non-finite) pinned or shown unreachable (mutation red), P8-79 IFC SelfIntersect TRUE plain IfcPolyline inside a TRUE composite pinned alone + docstring overstatement corrected and pinned, P1-95 MCP diff_edits exponent max_affected refused through the real built server over stdio (out of process). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main b78d04cd. Heartbeat loop started.
