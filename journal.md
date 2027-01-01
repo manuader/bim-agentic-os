@@ -4294,3 +4294,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay513
 - 2027-01-01T22:53:00Z lock taken (session_014pxpsKxaobqWb9uJKo6 relay513; was FREE, relay512 released 2027-01-01T22:37:21Z).
+- 2027-01-01T22:53:44Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (2 and 4 relay510, 3 relay511): P2-93 MCP graph_query unsorted and duplicate edge_kinds through the real built server over stdio (byte-equal to in-process, sort mutation red), P4-88 MCP doc_update sections true/false through the real built server over stdio (byte-equal to in-process, sections-ignored mutation red), P3-102 apply-intent --max-affected new values with the flag first and in the middle (byte-equal to flag last) + overflow line via the Failed("apply_intent_usage") helper (bytes unchanged). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main f41ec7f2.
