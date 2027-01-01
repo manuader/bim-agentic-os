@@ -56,7 +56,7 @@ internal static class SkillQaTool
             }
         }
         string[] query = [.. args];
-        var envelope = SkillQaReport.Query(QueryArgumentsProbe is { } probe ? probe(query) : query, out var usage);
+        var envelope = SkillQaReport.Query((QueryArgumentsProbe is { } probe ? probe(query) : query) ?? query, out var usage);
         if (usage is not null) throw new McpInvalidParamsException(UsagePrefix + Usage);
         if (envelope.Diagnostic is { } detail)
         {
