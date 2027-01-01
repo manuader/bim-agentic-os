@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-31",
+  "updated": "2027-01-01",
   "features": [
     {
       "id": "semantic-ir-and-diff",
@@ -2965,6 +2965,33 @@
       ],
       "blocker": "Circles, ellipses and arcs unchecked; rectangle-read outlines never reach the check; dense straight openings above about 3390 points now refused for work.",
       "scope": "P8-78: opening outlines without a spline whose straight segments cross are refused near the crossing; red 53066075929, green 53069656366 (ifc, ifc-portable). relay506."
+    },
+    {
+      "id": "doc-update-dependents-sections-false-mutation",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/doc-regeneration/UpdateDependentsOptionsPins.cs"
+      ],
+      "blocker": "Mutation not selective: the default overload delegates with Sections = false, so it breaks too.",
+      "scope": "P4-86: Sections = false Plan/Update pins red under a real Plan mutation forcing Sections = true (red 53091187010), revert green 53093320908. relay507."
+    },
+    {
+      "id": "generative-plan-brief-exception-witness",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/GenerativePlanSelectTests.cs"
+      ],
+      "blocker": "Witnesses are text matches, not compiler bindings.",
+      "scope": "P7-102: catch (BriefException error) witness for using Bim.Core in plan-facade and analyze-circulation, BriefSeverity.Error in plan-facade, self-test; red 53091152807, green 53093405776. relay507."
+    },
+    {
+      "id": "mcp-diff-edits-exponent-max-affected",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DiffEditsToolTests.cs"
+      ],
+      "blocker": "In process only; the flag-shaped exponent case is a precedence pin, not discriminated by the mutation.",
+      "scope": "P1-94: max_affected 5e0/5E0/5e+0/1e1 pinned whole-text as -32602 diff_edits_usage, equal to the CLI refusal; red 53091183288, green 53093305977. relay507."
     }
   ]
 }
