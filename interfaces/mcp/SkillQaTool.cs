@@ -44,6 +44,7 @@ internal static class SkillQaTool
     public static (string Text, bool IsError) Execute(JsonElement arguments)
     {
         var args = new List<string> { SkillQaReport.Verb, Text(arguments.GetProperty(ProjectParameter), ProjectParameter) };
+        if (!args[1].StartsWith('/')) { try { _ = Environment.CurrentDirectory; } catch (Exception) { return ("{\"status\":\"failed\",\"code\":\"skill_qa_path_invalid\",\"detail\":\"project_path\"}", true); } } // P5-88 MUTATION, reverted
         if (arguments.TryGetProperty(SkillsParameter, out var skills)) { args.Add("--skills"); args.Add(Text(skills, SkillsParameter)); }
         if (arguments.TryGetProperty(PackParameter, out var packs))
         {
