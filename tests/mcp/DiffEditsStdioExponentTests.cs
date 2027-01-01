@@ -1,25 +1,19 @@
-using System.Diagnostics;
-using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using System.Text.Json.Nodes;
-using Bim.Core;
-
-// P1-95: the P1-94 exponent-form max_affected pins, over the real Release Bim.Mcp.dll process (stdio), not in process only.
-// One server process (no DOTNET_STARTUP_HOOKS, none of the StartupHook variables passed on, as section 9's launch helper)
-// is driven one request line at a time, each response line read as raw bytes up to its '\n' before the next request is
-// written:
+// P1-95 / P1-96: the P1-94 exponent-form max_affected pins, over the real Release Bim.Mcp.dll process (stdio), not in process
+// only. One server process (no DOTNET_STARTUP_HOOKS, none of the StartupHook variables passed on, as section 9's launch
+// helper) is driven one request line at a time, each response line read as raw bytes up to its '\n' before the next request
+// is written:
 //   1. initialize (id 9501): one JSON-RPC result line echoing the id.
 //   2. notifications/initialized: no line.
-//   3. tools/call diff_edits with max_affected written as the raw JSON number 5e0 (id 9502), then 1e1 (id 9503): the
-//      request bytes hold "max_affected":5e0 / 1e1 verbatim (not re-serialised); each response line is exactly
-//      {"jsonrpc":"2.0","id":<id>,"error":{"code":-32602,"message":"invalid_params: diff_edits_usage: usage: diff-edits
-//      --project project.json --edits edits.json [--max-affected n]"}} (the P1-94 in-process expected text) and the
-//      process has not exited; then (checked after the stdio pins) the in-process McpServer.Handle line for the same
-//      request equals it.
-//   4. The server stays alive: a valid diff_edits with max_affected 5 (id 9504) answers the success plan line, equal to the
-//      in-process line (text = the library plan of the P1-94 fixture: wall A with three plans, wall D with one, dirty
-//      closure 4); tools/list (id 9505) answers one result listing diff_edits once.
+//   3. For each raw exponent form, in order 5e0, 1e1 (P1-95), 5E0, 5e+0, 5.0e0, 1E+1 (P1-96): tools/call diff_edits with
+//      max_affected written as that raw JSON number (refusal id 9510 + 2k): the request bytes hold "max_affected":<form>
+//      verbatim (not re-serialised); the response line is exactly {"jsonrpc":"2.0","id":<id>,"error":{"code":-32602,
+//      "message":"invalid_params: diff_edits_usage: usage: diff-edits --project project.json --edits edits.json
+//      [--max-affected n]"}} (the P1-94 in-process expected text). Liveness is shown by the next answer, not by sampling
+//      HasExited: right after each refusal a valid diff_edits with max_affected 5 (id 9511 + 2k) answers the success plan
+//      line, byte-equal to the in-process McpServer.Handle line (text = the library plan of the P1-94 fixture: wall A with
+//      three plans, wall D with one, dirty closure 4). Then (checked after all stdio pins) the in-process McpServer.Handle
+//      line for every refused request equals its stdio line.
+//   4. tools/list (id 9530) answers one result listing diff_edits once.
 //   5. stdin closed: the process exits by itself with exit code 0, nothing more on stdout, stderr exactly empty (the
 //      section 9 convention for a case with no forced diagnostic).
 // Registered in tests/mcp/Program.cs right before the P1-92 DiffEditsToolTests block: the runner stops at the first failed
@@ -63,19 +57,19 @@ internal static class DiffEditsStdioExponentTests
             + ",\"edits_path\":" + JsonSerializer.Serialize(editsPath) + ",\"max_affected\":" + bound + "}}}";
         const string Initialize = "{\"jsonrpc\":\"2.0\",\"id\":9501,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"p1-95\",\"version\":\"0\"}}}";
         const string Initialized = "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}";
-        const string ToolsList = "{\"jsonrpc\":\"2.0\",\"id\":9505,\"method\":\"tools/list\"}";
-        var e0 = Call(9502, "5e0");
-        var e1 = Call(9503, "1e1");
-        var valid = Call(9504, "5");
-        Check(e0.Contains(",\"max_affected\":5e0}}}", StringComparison.Ordinal) && e1.Contains(",\"max_affected\":1e1}}}", StringComparison.Ordinal),
-            "the request lines hold the raw JSON numbers 5e0 and 1e1 verbatim (not re-serialised) | " + Short(e0));
+        const string ToolsList = "{\"jsonrpc\":\"2.0\",\"id\":9530,\"method\":\"tools/list\"}";
+        var forms = new[] { "5e0", "1e1", "5E0", "5e+0", "5.0e0", "1E+1" };
+        var refusals = forms.Select((form, k) => Call(9510 + 2 * k, form)).ToArray();
+        var valids = forms.Select((_, k) => Call(9511 + 2 * k, "5")).ToArray();
+        for (var k = 0; k < forms.Length; k++)
+            Check(refusals[k].Contains(",\"max_affected\":" + forms[k] + "}}}", StringComparison.Ordinal),
+                "the request line holds the raw JSON number " + forms[k] + " verbatim (not re-serialised) | " + Short(refusals[k]));
 
         // In-process lines for the very same requests (the P1-94 path); checked after the stdio pins, so a red run names
         // the stdio pin first.
-        var inE0 = handle(e0);
-        var inE1 = handle(e1);
-        var inValid = handle(valid);
-        var validText = inValid is null ? null : JsonNode.Parse(inValid)?["result"]?["content"]?[0]?["text"]?.GetValue<string>();
+        var inRefusals = refusals.Select(handle).ToArray();
+        var inValids = valids.Select(handle).ToArray();
+        var validTexts = inValids.Select(v => v is null ? null : JsonNode.Parse(v)?["result"]?["content"]?[0]?["text"]?.GetValue<string>()).ToArray();
 
         // ---- the real process ----
         var start = new ProcessStartInfo(dotnet)
@@ -91,7 +85,6 @@ internal static class DiffEditsStdioExponentTests
         var stderr = process.StandardError.ReadToEndAsync();
         var stdout = process.StandardOutput.BaseStream;
         var lines = new List<string>();
-        var exited = new List<bool>();
         var problem = "";
         int? exitCode = null;
         var rest = "";
@@ -120,14 +113,16 @@ internal static class DiffEditsStdioExponentTests
                 });
                 return read.Wait(LineMs) ? read.Result : null;
             }
-            foreach (var (request, answers) in new (string, bool)[] { (Initialize, true), (Initialized, false), (e0, true), (e1, true), (valid, true), (ToolsList, true) })
+            var script = new List<(string, bool)> { (Initialize, true), (Initialized, false) };
+            for (var k = 0; k < forms.Length; k++) { script.Add((refusals[k], true)); script.Add((valids[k], true)); }
+            script.Add((ToolsList, true));
+            foreach (var (request, answers) in script)
             {
                 Send(request);
                 if (!answers) continue;
                 var line = Receive();
                 if (line is null) { problem = "no response line within " + LineMs.ToString(CultureInfo.InvariantCulture) + " ms to " + Short(request); break; }
                 lines.Add(line);
-                exited.Add(process.HasExited);
             }
             process.StandardInput.Close();
             // After a missed line a reader task may still hold stdout: the exit is not awaited then (the process is killed).
@@ -158,23 +153,31 @@ internal static class DiffEditsStdioExponentTests
         }
         clock.Stop();
         var seen = string.Join(" / ", lines.Select(l => Short(l))) + " | problem [" + problem.Trim() + "]";
-        Check(problem.Length == 0 && lines.Count == 5, "the real process answered five lines, one per request (the notification none) | " + seen);
-        if (lines.Count != 5) return;
+        var expected = 2 + 2 * forms.Length;
+        Check(problem.Length == 0 && lines.Count == expected,
+            "the real process answered " + expected.ToString(CultureInfo.InvariantCulture) + " lines, one per request (the notification none) | " + seen);
+        if (lines.Count != expected) return;
 
         var init = JsonNode.Parse(lines[0]) as JsonObject;
         Check(init is not null && init["id"]?.GetValue<int>() == 9501 && init["result"]?["protocolVersion"]?.GetValue<string>() == "2024-11-05" && !init.ContainsKey("error"),
             "initialize: one result line echoing id 9501 | " + Short(lines[0]));
-        Check(lines[1] == Refusal(9502) && !exited[1],
-            "max_affected 5e0 over stdio is exactly the whole line " + Refusal(9502) + " (the P1-94 expected text); the server is still running | " + Short(lines[1]));
-        Check(lines[2] == Refusal(9503) && !exited[2],
-            "max_affected 1e1 over stdio is exactly the whole line " + Refusal(9503) + " (the P1-94 expected text); the server is still running | " + Short(lines[2]));
-        Check(inE0 == lines[1] && inE1 == lines[2], "the in-process McpServer.Handle lines for the same 5e0 and 1e1 requests equal the stdio lines | " + Short(inE0) + " / " + Short(inE1));
-        Check(lines[3] == inValid && validText == library && !exited[3],
-            "the server stays alive: a following valid diff_edits with max_affected 5 answers the in-process line byte for byte (the library plan) | " + Short(lines[3]));
-        var listed = (JsonNode.Parse(lines[4]) as JsonObject)?["result"]?["tools"] as JsonArray;
-        Check(listed is not null && (JsonNode.Parse(lines[4]) as JsonObject)?["id"]?.GetValue<int>() == 9505
+        for (var k = 0; k < forms.Length; k++)
+        {
+            var refusalId = 9510 + 2 * k;
+            Check(lines[1 + 2 * k] == Refusal(refusalId),
+                "max_affected " + forms[k] + " over stdio is exactly the whole line " + Refusal(refusalId) + " (the P1-94 expected text) | " + Short(lines[1 + 2 * k]));
+            Check(lines[2 + 2 * k] == inValids[k] && validTexts[k] == library,
+                "the server stays alive after max_affected " + forms[k] + ": the next valid diff_edits with max_affected 5 (id "
+                + (refusalId + 1).ToString(CultureInfo.InvariantCulture) + ") answers the in-process line byte for byte (the library plan) | " + Short(lines[2 + 2 * k]));
+        }
+        for (var k = 0; k < forms.Length; k++)
+            Check(inRefusals[k] == lines[1 + 2 * k],
+                "the in-process McpServer.Handle line for the same max_affected " + forms[k] + " request equals the stdio line | " + Short(inRefusals[k]));
+        var last = JsonNode.Parse(lines[^1]) as JsonObject;
+        var listed = last?["result"]?["tools"] as JsonArray;
+        Check(listed is not null && last?["id"]?.GetValue<int>() == 9530
             && listed.Count(t => t?["name"]?.GetValue<string>() == "diff_edits") == 1,
-            "the server stays alive: tools/list (id 9505) answers and lists diff_edits once | " + Short(lines[4]));
+            "the server stays alive: tools/list (id 9530) answers and lists diff_edits once | " + Short(lines[^1]));
         Check(exitCode == 0 && rest.Length == 0 && stderrText.Length == 0,
             "stdin closed: the process exits by itself with code 0, nothing more on stdout, stderr exactly empty | exit "
             + (exitCode?.ToString(CultureInfo.InvariantCulture) ?? "<none>") + " rest [" + Short(rest) + "] stderr [" + Short(stderrText) + "] in "
