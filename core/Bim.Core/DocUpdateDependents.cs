@@ -79,8 +79,7 @@ public static class DocUpdateDependents
 
     public static DocUpdateDependentsResult Plan(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
         IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted = null) =>
-        Plan(before, after, bindings, realized, transport, accepted, MutationDefault);
-    static readonly DocDefaultsOptions MutationDefault = new();
+        Plan(before, after, bindings, realized, transport, accepted, new DocDefaultsOptions());
 
     // P4-81: the same two passes with both plans made by DocUpdate.Plan under options (the P4-80 overload: both states'
     // default documentation derived with them, e.g. Sections = true adds the P4-79 building sections), so the dry runs are
@@ -91,7 +90,6 @@ public static class DocUpdateDependents
         IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted, DocDefaultsOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (!ReferenceEquals(options, MutationDefault) && !options.Sections) options = options with { Sections = true };
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
         ArgumentNullException.ThrowIfNull(bindings);
@@ -193,7 +191,7 @@ public static class DocUpdateDependents
     // Plan, then DocUpdate.Run of the second plan when both passes succeeded; nothing is written otherwise.
     public static DocUpdateDependentsRun Update(Project before, Project after, RevitBindings bindings, IReadOnlyDictionary<string, string> realized,
         IRevitCommandTransport transport, IReadOnlyCollection<string>? accepted = null) =>
-        Update(before, after, bindings, realized, transport, accepted, MutationDefault);
+        Update(before, after, bindings, realized, transport, accepted, new DocDefaultsOptions());
 
     // P4-83: Plan(..., accepted, options), then DocUpdate.Run of its second plan (DocUpdate.Plan(..., collected
     // dependents, options)) only when both passes succeeded. The default options give exactly the overload above; null
