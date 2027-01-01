@@ -184,6 +184,41 @@ internal static class DiffEditsToolTests
                 "P1-93 the contract's P1-93 section states the flag-shaped-path precedence sentence");
         }
 
+        // ---- P1-94. exponent-form max_affected (whole-text literals) ----
+        // Before section 4: the runner stops at the first failed check, and its 1e3 case would also catch a tool that
+        // accepts an integral exponent. The CLI's --max-affected grammar is decimal digits only, so 5e0, 5E0, 5e+0 and
+        // 1e1 (integral values within the closure bound or not) are its diff_edits_usage; the tool answers exactly the
+        // -32602 line. Beside a flag-shaped path the same number is the CLI's usage tool result (the P1-93 precedence).
+        {
+            const string usageText = "{\"status\":\"failed\",\"code\":\"diff_edits_usage\"}";
+            string Refusal(int requestId) => "{\"jsonrpc\":\"2.0\",\"id\":" + requestId.ToString(CultureInfo.InvariantCulture)
+                + ",\"error\":{\"code\":-32602,\"message\":\"invalid_params: diff_edits_usage: usage: diff-edits --project project.json --edits edits.json [--max-affected n]\"}}";
+            var edits = JsonSerializer.Serialize(updateAPath);
+            var proj = JsonSerializer.Serialize(projectPath);
+            {
+                var cli = Cli("--project", projectPath, "--edits", updateAPath, "--max-affected", "5e0");
+                Check(cli.Exit == 1 && cli.Out == usageText, "P1-94 the CLI refuses --max-affected 5e0 as " + usageText + " | " + cli.Exit.ToString(CultureInfo.InvariantCulture) + " " + Short(cli.Out));
+            }
+            foreach (var raw in new[] { "5e0", "5E0", "5e+0", "1e1" })
+            {
+                var cli = Cli("--project", projectPath, "--edits", updateAPath, "--max-affected", raw);
+                var response = call(RawLine("{\"project_path\":" + proj + ",\"edits_path\":" + edits + ",\"max_affected\":" + raw + "}"));
+                Check(response.ToJsonString() == Refusal(id) && cli.Exit == 1 && cli.Out == usageText,
+                    "P1-94 max_affected " + raw + " is exactly " + Refusal(id) + ", as the CLI refuses --max-affected " + raw + " with " + usageText + " | " + Short(response.ToJsonString())
+                    + " | cli " + cli.Exit.ToString(CultureInfo.InvariantCulture) + " " + Short(cli.Out));
+            }
+            {
+                var cli = Cli("--project", "--store", "--edits", updateAPath, "--max-affected", "5e0");
+                var response = call(RawLine("{\"project_path\":\"--store\",\"edits_path\":" + edits + ",\"max_affected\":5e0}"));
+                var exact = response.Count == 3 && response["id"]?.GetValue<int>() == id && response["result"] is JsonObject result && result.Count == 2
+                    && result["content"] is JsonArray content && content.Count == 1 && content[0] is JsonObject entry && entry.Count == 2
+                    && entry["type"]?.GetValue<string>() == "text" && entry["text"]?.GetValue<string>() == usageText && result["isError"]?.GetValue<bool>() == true;
+                Check(exact && cli.Exit == 1 && cli.Out == usageText && Text(response) == cli.Out,
+                    "P1-94 a flag-shaped project_path --store with max_affected 5e0 is exactly the tool result " + usageText + " (isError true), byte-equal to the CLI stdout | "
+                    + Short(response.ToJsonString()) + " | cli " + cli.Exit.ToString(CultureInfo.InvariantCulture) + " " + Short(cli.Out));
+            }
+        }
+
         // ---- 2. byte equality with the CLI process ----
         var cases = new (string Label, JsonObject Arguments, string[] CliArguments, string? Code)[]
         {
