@@ -46,6 +46,8 @@ namespace Bim.Cad;
 // model-space entity keeps what was read.
 public static class DxfExploder
 {
+    private static readonly Dictionary<string, int> PointSkipLines = new(StringComparer.Ordinal);
+
     public static DxfExplodedDrawing Explode(DxfDrawing drawing, DxfExplodeOptions options)
     {
         ArgumentNullException.ThrowIfNull(drawing);
@@ -316,7 +318,9 @@ public static class DxfExploder
                         var axis = point.AngleDegrees is { } a ? (Point2?)m.ApplyVector(new Point2(Math.Cos(a * Math.PI / 180), Math.Sin(a * Math.PI / 180))) : null;
                         var placed = point with { Provenance = p, Location = m.Apply(point.Location), Elevation = 0, AngleDegrees = axis is { } v ? DxfGeometry.Degrees(v) : null };
                         if (double.IsFinite(placed.Location.X) && double.IsFinite(placed.Location.Y) && (axis is not { } f || (double.IsFinite(f.X) && double.IsFinite(f.Y)))) return placed;
-                        Warn("point-non-finite", p.Line, "POINT placed by an insert has a location or X-axis direction that is not finite; entity skipped");
+                        var memoKey = p.SourceFile + "|" + p.Handle + "|" + string.Join(">", p.InsertPath);
+                        if (!PointSkipLines.TryGetValue(memoKey, out var memoLine)) PointSkipLines[memoKey] = memoLine = p.Line;
+                        Warn("point-non-finite", memoLine, "POINT placed by an insert has a location or X-axis direction that is not finite; entity skipped");
                         return null;
                     }
                 case DxfSolid solid:
