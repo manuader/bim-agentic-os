@@ -34,6 +34,8 @@ using Bim.Core;
 //      --expected-revision) and n = 3 is refused; a static check pins the hand-counted comment on w1.
 //   P3-101: there too, n = 1 and n = 2 are refused, n = 6 and int.MaxValue print the no-flag bytes and head, and
 //      2147483648 (int32 overflow) is apply_intent_usage before any read.
+//   P3-102: there too, the P3-101 values with the flag first and in the middle print the flag-last bytes and leave its
+//      store files; 2147483648 is apply_intent_usage before any read in every placement.
 internal static class ApplyIntentMaxAffectedTests
 {
     static readonly Guid ProjectId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
@@ -220,6 +222,54 @@ internal static class ApplyIntentMaxAffectedTests
                 var beforeRead = Cli("apply-intent", "--store", missing, "--intent", missing, "--max-affected", Overflow);
                 Check(beforeRead.Exit == 1 && beforeRead.Raw == "{\"status\":\"failed\",\"code\":\"apply_intent_usage\"}" + nl && beforeRead.Err.Length == 0,
                     "hand-counted: --max-affected 2147483648 is apply_intent_usage before any read (missing store and intent; P3-101)", R(beforeRead));
+            }
+
+            // P3-102: the P3-101 values with the flag first and in the middle. Each run is compared with a flag-last run of
+            // the same value on its own fresh store: the same stdout, stderr and exit, and the same store files (names,
+            // bytes and mtimes; a committed store's bytes are compared with the per-run random idempotency key
+            // "apply-intent:<rev>:<guid>" replaced, the only per-run difference). Fresh stores are byte-identical
+            // (ProjectStore.Initialize of one project, mtimes set by NewStore), so a refused run's store also equals the
+            // untouched flag-last one. 2147483648 is the whole line apply_intent_usage in every placement, also with a
+            // missing store and intent (before any read).
+            static SortedDictionary<string, (byte[] Bytes, DateTime Time)> Keyless(SortedDictionary<string, (byte[] Bytes, DateTime Time)> files)
+            {
+                var result = new SortedDictionary<string, (byte[] Bytes, DateTime Time)>(StringComparer.Ordinal);
+                foreach (var (name, file) in files)
+                    result[name] = (Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(file.Bytes), "apply-intent:[0-9]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "apply-intent:<key>")), default);
+                return result;
+            }
+            var placed = new (string Shown, Func<string, string, string[]> Args)[]
+            {
+                ("flag first", (s, v) => new[] { "--max-affected", v, "--store", s, "--intent", widenedPath }),
+                ("flag in the middle", (s, v) => new[] { "--store", s, "--max-affected", v, "--intent", widenedPath }),
+            };
+            foreach (var (value, refuses) in new[] { (I(1), true), (I(2), true), (I(WidenedR1Closure + 1), false), (I(int.MaxValue), false), ("2147483648", true) })
+            {
+                var lastStore = NewStore();
+                var lastBefore = Snapshot(lastStore);
+                var last = Cli("apply-intent", "--store", lastStore, "--intent", widenedPath, "--max-affected", value);
+                var lastAfter = Snapshot(lastStore);
+                var lastHead = JsonSerializer.Serialize(new ProjectStore(lastStore).Read());
+                var expectedLast = value == "2147483648" ? (1, Failed("apply_intent_usage") + nl) : refuses ? (1, Failed("edit_bound_exceeded") + nl) : (baseline.Exit, baseline.Raw);
+                Check(last.Exit == expectedLast.Item1 && last.Raw == expectedLast.Item2 && last.Err.Length == 0 && (!refuses || Same(lastBefore, lastAfter)),
+                    "hand-counted: --max-affected " + value + " (flag last) is the P3-101 result (P3-102)", R(last));
+                foreach (var (shown, args) in placed)
+                {
+                    var store = NewStore();
+                    var r = Cli("apply-intent", args(store, value));
+                    var after = Snapshot(store);
+                    var label = "hand-counted: --max-affected " + value + " (" + shown + ")";
+                    Check(r.Exit == last.Exit && r.Raw == last.Raw && r.Err == last.Err, label + " prints the stdout, stderr and exit of the flag-last run (P3-102)", R(r) + " vs " + R(last));
+                    Check(refuses ? Same(after, lastAfter) : Keyless(after).Keys.SequenceEqual(Keyless(lastAfter).Keys) && Keyless(after).All(kv => kv.Value.Bytes.AsSpan().SequenceEqual(Keyless(lastAfter)[kv.Key].Bytes)),
+                        label + " leaves the store files of the flag-last run (P3-102)", string.Join(", ", after.Keys) + " vs " + string.Join(", ", lastAfter.Keys));
+                    Check(JsonSerializer.Serialize(new ProjectStore(store).Read()) == lastHead, label + " leaves the head of the flag-last run (P3-102)");
+                }
+            }
+            foreach (var (shown, args) in placed)
+            {
+                var r = Cli("apply-intent", args(missing, "2147483648").Select(x => x == widenedPath ? missing : x).ToArray());
+                Check(r.Exit == 1 && r.Raw == Failed("apply_intent_usage") + nl && r.Err.Length == 0,
+                    "hand-counted: --max-affected 2147483648 (" + shown + ") is apply_intent_usage before any read (missing store and intent; P3-102)", R(r));
             }
         }
 
