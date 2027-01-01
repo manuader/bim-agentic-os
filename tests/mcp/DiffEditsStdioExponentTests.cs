@@ -14,8 +14,9 @@ using Bim.Core;
 //   3. tools/call diff_edits with max_affected written as the raw JSON number 5e0 (id 9502), then 1e1 (id 9503): the
 //      request bytes hold "max_affected":5e0 / 1e1 verbatim (not re-serialised); each response line is exactly
 //      {"jsonrpc":"2.0","id":<id>,"error":{"code":-32602,"message":"invalid_params: diff_edits_usage: usage: diff-edits
-//      --project project.json --edits edits.json [--max-affected n]"}} (the P1-94 in-process expected text), equal to the
-//      in-process McpServer.Handle line for the same request, and the process has not exited.
+//      --project project.json --edits edits.json [--max-affected n]"}} (the P1-94 in-process expected text) and the
+//      process has not exited; then (checked after the stdio pins) the in-process McpServer.Handle line for the same
+//      request equals it.
 //   4. The server stays alive: a valid diff_edits with max_affected 5 (id 9504) answers the success plan line, equal to the
 //      in-process line (text = the library plan of the P1-94 fixture: wall A with three plans, wall D with one, dirty
 //      closure 4); tools/list (id 9505) answers one result listing diff_edits once.
@@ -69,13 +70,12 @@ internal static class DiffEditsStdioExponentTests
         Check(e0.Contains(",\"max_affected\":5e0}}}", StringComparison.Ordinal) && e1.Contains(",\"max_affected\":1e1}}}", StringComparison.Ordinal),
             "the request lines hold the raw JSON numbers 5e0 and 1e1 verbatim (not re-serialised) | " + Short(e0));
 
-        // In-process expectations for the very same request lines (the P1-94 path).
+        // In-process lines for the very same requests (the P1-94 path); checked after the stdio pins, so a red run names
+        // the stdio pin first.
         var inE0 = handle(e0);
         var inE1 = handle(e1);
         var inValid = handle(valid);
-        Check(inE0 == Refusal(9502) && inE1 == Refusal(9503), "in process: max_affected 5e0 and 1e1 are exactly the P1-94 -32602 lines | " + Short(inE0) + " / " + Short(inE1));
         var validText = inValid is null ? null : JsonNode.Parse(inValid)?["result"]?["content"]?[0]?["text"]?.GetValue<string>();
-        Check(validText == library, "in process: max_affected 5 answers the library plan | " + Short(inValid));
 
         // ---- the real process ----
         var start = new ProcessStartInfo(dotnet)
@@ -164,10 +164,11 @@ internal static class DiffEditsStdioExponentTests
         var init = JsonNode.Parse(lines[0]) as JsonObject;
         Check(init is not null && init["id"]?.GetValue<int>() == 9501 && init["result"]?["protocolVersion"]?.GetValue<string>() == "2024-11-05" && !init.ContainsKey("error"),
             "initialize: one result line echoing id 9501 | " + Short(lines[0]));
-        Check(lines[1] == Refusal(9502) && lines[1] == inE0 && !exited[1],
-            "max_affected 5e0 over stdio is exactly the whole line " + Refusal(9502) + " (the in-process P1-94 text); the server is still running | " + Short(lines[1]));
-        Check(lines[2] == Refusal(9503) && lines[2] == inE1 && !exited[2],
-            "max_affected 1e1 over stdio is exactly the whole line " + Refusal(9503) + " (the in-process P1-94 text); the server is still running | " + Short(lines[2]));
+        Check(lines[1] == Refusal(9502) && !exited[1],
+            "max_affected 5e0 over stdio is exactly the whole line " + Refusal(9502) + " (the P1-94 expected text); the server is still running | " + Short(lines[1]));
+        Check(lines[2] == Refusal(9503) && !exited[2],
+            "max_affected 1e1 over stdio is exactly the whole line " + Refusal(9503) + " (the P1-94 expected text); the server is still running | " + Short(lines[2]));
+        Check(inE0 == lines[1] && inE1 == lines[2], "the in-process McpServer.Handle lines for the same 5e0 and 1e1 requests equal the stdio lines | " + Short(inE0) + " / " + Short(inE1));
         Check(lines[3] == inValid && validText == library && !exited[3],
             "the server stays alive: a following valid diff_edits with max_affected 5 answers the in-process line byte for byte (the library plan) | " + Short(lines[3]));
         var listed = (JsonNode.Parse(lines[4]) as JsonObject)?["result"]?["tools"] as JsonArray;
