@@ -349,7 +349,10 @@ internal static class GenerativePlanSelectTests
     const BindingFlags Declared = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
     static MethodInfo? BodyOf(Type type, string method)
     {
-        return type.GetMethod(method, Declared);
+        var declared = type.GetMethod(method, Declared);
+        if (declared?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>() is { } machine)
+            return machine.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+        return declared;
     }
     static (List<ExceptionHandlingClause> Clauses, string? Problem) Clauses(Type type, string method, bool raw)
     {
