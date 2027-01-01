@@ -136,10 +136,10 @@ internal static class GraphQueryLiteralToolTests
                 label + ": exactly a JSON-RPC error, the literal | got " + Short(response.ToJsonString()) + " | want " + Short(expected));
         }
         const string DuplicateHostedBy = """{"code":-32602,"message":"invalid_params: graph_query_usage: duplicate kind: hosted_by"}""";
-        ErrorPin("B -> W, prerequisites path, kind hosted_by depends_on hosted_by: duplicate refused",
-            call(Line(A(("id", B), ("direction", "prerequisites"), ("path", W), ("kind", Kinds("hosted_by", "depends_on", "hosted_by"))))), DuplicateHostedBy);
         ErrorPin("B, prerequisites closure, kind hosted_by depends_on hosted_by: duplicate refused",
             call(Line(A(("id", B), ("direction", "prerequisites"), ("closure", true), ("kind", Kinds("hosted_by", "depends_on", "hosted_by"))))), DuplicateHostedBy);
+        ErrorPin("B -> W, prerequisites path, kind hosted_by depends_on hosted_by: duplicate refused",
+            call(Line(A(("id", B), ("direction", "prerequisites"), ("path", W), ("kind", Kinds("hosted_by", "depends_on", "hosted_by"))))), DuplicateHostedBy);
 
         // The real Release Bim.Mcp.dll over stdio: the prerequisites path, the same literal.
         var stdin = Line(A(("id", B), ("direction", "prerequisites"), ("path", L))) + "\n";
