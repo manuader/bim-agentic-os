@@ -4266,3 +4266,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay510
 - 2027-01-01T13:52:59Z lock taken (session_014pxpsRKvHivtSFQRrMxxP9 relay510; was FREE, relay509 released 2027-01-01T13:40:30Z).
+- 2027-01-01T13:53:47Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (4 and 7 relay507, 2 relay508): P4-87 selective Sections mutation for DocUpdateDependents.Plan (explicit Sections = false options forced to true while the default overload stays false), P7-103 compiler-bound BriefException witness (catch clause type read from IL ExceptionHandlingClauses by reflection, mutation red), P2-92 dedicated kind-sort mutation for MCP graph_query (edge_kinds/closure-unsorted and duplicate-kind pins shown red). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 1265de6d. Heartbeat loop started.
