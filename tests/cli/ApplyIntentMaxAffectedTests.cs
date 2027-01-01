@@ -32,6 +32,8 @@ using Bim.Core;
 //      library's closure and dirty ids equal the literal, n = 5 prints the no-flag bytes, n = 4 is edit_bound_exceeded.
 //   P3-100: there too, w1's geometry is checked unchanged (dirty only as a dependent), n = 4 is refused in two more flag placements (flag first, with
 //      --expected-revision) and n = 3 is refused; a static check pins the hand-counted comment on w1.
+//   P3-101: there too, n = 1 and n = 2 are refused, n = 6 and int.MaxValue print the no-flag bytes and head, and
+//      2147483648 (int32 overflow) is apply_intent_usage before any read.
 internal static class ApplyIntentMaxAffectedTests
 {
     static readonly Guid ProjectId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
@@ -179,6 +181,45 @@ internal static class ApplyIntentMaxAffectedTests
                 var label = "hand-counted: --max-affected " + value + " (" + shown + ", < the literal closure " + WidenedR1Closure + ")";
                 Check(r.Exit == 1 && r.Raw == Failed("edit_bound_exceeded") + nl && r.Err.Length == 0, label + " is edit_bound_exceeded (P3-100)", R(r));
                 Check(Same(snapshot, Snapshot(store)) && new ProjectStore(store).Read().Revision == head.Revision, label + " writes nothing to the store (P3-100)");
+            }
+
+            // P3-101: the rest of the value range on the same literal closure. n = 1 and n = 2 are refused like n = 4 (flag
+            // last); n = 6 and int.MaxValue are accepted with the no-flag bytes, head and file names; 2147483648 overflows
+            // int32, so ApplyEditsCommand.TryParse (int.TryParse, NumberStyles.None) fails and the run is apply_intent_usage
+            // before any read, also with a missing store.
+            var baselineFiles = Snapshot(baselineStore).Keys.ToArray();
+            foreach (var value in new[] { 1, 2 })
+            {
+                var store = NewStore();
+                var snapshot = Snapshot(store);
+                var r = Cli("apply-intent", "--store", store, "--intent", widenedPath, "--max-affected", I(value));
+                var label = "hand-counted: --max-affected " + I(value) + " (flag last, < the literal closure " + WidenedR1Closure + ")";
+                Check(r.Exit == 1 && r.Raw == Failed("edit_bound_exceeded") + nl && r.Err.Length == 0, label + " is edit_bound_exceeded (P3-101)", R(r));
+                Check(Same(snapshot, Snapshot(store)) && new ProjectStore(store).Read().Revision == head.Revision, label + " writes nothing to the store (P3-101)");
+            }
+            foreach (var value in new[] { I(WidenedR1Closure + 1), I(int.MaxValue) })
+            {
+                var store = NewStore();
+                var r = Cli("apply-intent", "--store", store, "--intent", widenedPath, "--max-affected", value);
+                var label = "hand-counted: --max-affected " + value + " (> the literal closure " + WidenedR1Closure + ")";
+                Check(r.Exit == baseline.Exit && r.Raw == baseline.Raw && r.Err == baseline.Err, label + " prints the bytes printed without the flag (P3-101)", R(r));
+                Check(JsonSerializer.Serialize(new ProjectStore(store).Read()) == baselineHead && Snapshot(store).Keys.SequenceEqual(baselineFiles),
+                    label + " commits the head and files committed without the flag (P3-101)");
+            }
+            {
+                const string Overflow = "2147483648";
+                Check(!int.TryParse(Overflow, NumberStyles.None, CultureInfo.InvariantCulture, out _) && long.Parse(Overflow, CultureInfo.InvariantCulture) == (long)int.MaxValue + 1,
+                    "hand-counted: 2147483648 is int.MaxValue + 1 and does not parse as int32 (P3-101)");
+                var store = NewStore();
+                var snapshot = Snapshot(store);
+                var r = Cli("apply-intent", "--store", store, "--intent", widenedPath, "--max-affected", Overflow);
+                Check(r.Exit == 1 && r.Raw == "{\"status\":\"failed\",\"code\":\"apply_intent_usage\"}" + nl && r.Err.Length == 0,
+                    "hand-counted: --max-affected 2147483648 (int32 overflow) is the whole line apply_intent_usage (P3-101)", R(r));
+                Check(Same(snapshot, Snapshot(store)) && new ProjectStore(store).Read().Revision == head.Revision,
+                    "hand-counted: --max-affected 2147483648 writes nothing to the store (P3-101)");
+                var beforeRead = Cli("apply-intent", "--store", missing, "--intent", missing, "--max-affected", Overflow);
+                Check(beforeRead.Exit == 1 && beforeRead.Raw == "{\"status\":\"failed\",\"code\":\"apply_intent_usage\"}" + nl && beforeRead.Err.Length == 0,
+                    "hand-counted: --max-affected 2147483648 is apply_intent_usage before any read (missing store and intent; P3-101)", R(beforeRead));
             }
         }
 
