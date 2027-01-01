@@ -4239,3 +4239,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay507
 - 2027-01-01T04:52:43Z lock taken (session_014pxpsTSfQbvJ6EWYMihouR relay507; was FREE, relay506 released 2027-01-01T04:41:56Z).
+- 2027-01-01T04:53:26Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (4 and 7 relay504, 1 relay505): P4-86 DocUpdateDependents.Plan Sections = false pins shown red by a real mutation (Plan forcing Sections = true), not only by placeholder; P7-102 BriefException named in the P7-101 contract gets a witness in the using-directive pin (red first) + contract fix; P1-94 MCP diff_edits exponent max_affected (5e0) refused like the CLI, pinned whole-text (mutation red). OWNER.md: no answer to P1-89/relay412/relay478. main 5646f76b. Heartbeat loop started right after the lock.
