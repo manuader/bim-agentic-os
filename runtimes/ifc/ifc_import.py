@@ -1170,12 +1170,14 @@ def _crossings(chain, spend):
     5789; P8-78), on top of about n for its points, so the densest such ring read is about 3390 points, not 8190.
     Whatever SelfIntersect says: TRUE is refused before in an outline with a spline; in one of straight segments alone
     it is refused here where it does cross."""
+    if not any(kind == 'line' or kind == 'spline' for kind, _ in chain):
+        return  # only circles, ellipses and their arcs
     says = any(kind == 'says' for kind, _ in chain)
     chain = [(kind, part) for kind, part in chain if kind != 'says']
     spline = any(kind == 'spline' for kind, _ in chain)
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
     if not corners:
-        return  # only circles, ellipses and their arcs
+        return  # straight lines without points
     size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
     tolerance, eps, join = CROSSING_TOLERANCE * size, 1e-9 * size, END_TOLERANCE * size
     # [line, index of its vertex, how far apart the ends were, where its angle is read from (None: that vertex)] where
