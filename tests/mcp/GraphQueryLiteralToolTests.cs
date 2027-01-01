@@ -12,6 +12,8 @@ using Bim.Core;
 // D (door) needs W (hosted_by); B (beam) needs D (depends_on); X (column) has no edges.
 // P2-90 adds the kind filter with closure (prerequisites, dependents) and with path (unreachable through a filtered
 // edge, and found along allowed kinds); kind values are given unsorted and printed sorted in edge_kinds.
+// P2-91 adds path and closure with unsorted kinds, a B -> W path made unreachable by its kinds, and a duplicate kind
+// (refused, JSON-RPC -32602, pinned whole after the success cases).
 // Each case: a JSON-RPC result (no error), exactly the members content and isError, isError false, one content entry of
 // type text whose text equals the literal. One case also goes through the real Release Bim.Mcp.dll over stdio.
 internal static class GraphQueryLiteralToolTests
@@ -71,6 +73,21 @@ internal static class GraphQueryLiteralToolTests
 
         var cases = new (string Label, JsonObject Arguments, string Expected)[]
         {
+            // (f) P2-91: path and closure with kinds given unsorted (edge_kinds printed sorted, the same literal as sorted
+            // input), and a kinds set under which B -> W is unreachable (discriminates the found B -> W pin). First: the runner
+            // stops at the first failure.
+            ("B -> W, prerequisites path, kind on_level depends_on: unreachable (B -> W needs hosted_by)", A(("id", B), ("direction", "prerequisites"), ("path", W), ("kind", Kinds("on_level", "depends_on"))),
+                """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","on_level"],"closure":false,"path":"20000000-0000-4000-8000-000000000002","found":false,"nodes":[],"edges":[]}"""),
+            ("B -> W, prerequisites path, kind hosted_by depends_on (unsorted)", A(("id", B), ("direction", "prerequisites"), ("path", W), ("kind", Kinds("hosted_by", "depends_on"))),
+                """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","hosted_by"],"closure":false,"path":"20000000-0000-4000-8000-000000000002","found":true,"nodes":[{"id":"40000000-0000-4000-8000-000000000004","kind":"beam"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"}],"edges":[{"dependent":"40000000-0000-4000-8000-000000000004","prerequisite":"30000000-0000-4000-8000-000000000003","kind":"depends_on"},{"dependent":"30000000-0000-4000-8000-000000000003","prerequisite":"20000000-0000-4000-8000-000000000002","kind":"hosted_by"}]}"""),
+            ("W -> B, dependents path, kind hosted_by depends_on (unsorted)", A(("id", W), ("direction", "dependents"), ("path", B), ("kind", Kinds("hosted_by", "depends_on"))),
+                """{"status":"succeeded","id":"20000000-0000-4000-8000-000000000002","kind":"wall","direction":"dependents","edge_kinds":["depends_on","hosted_by"],"closure":false,"path":"40000000-0000-4000-8000-000000000004","found":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"40000000-0000-4000-8000-000000000004","kind":"beam"}],"edges":[{"dependent":"30000000-0000-4000-8000-000000000003","prerequisite":"20000000-0000-4000-8000-000000000002","kind":"hosted_by"},{"dependent":"40000000-0000-4000-8000-000000000004","prerequisite":"30000000-0000-4000-8000-000000000003","kind":"depends_on"}]}"""),
+            ("D -> L, both path, kind on_level hosted_by depends_on (unsorted)", A(("id", D), ("path", L), ("kind", Kinds("on_level", "hosted_by", "depends_on"))),
+                """{"status":"succeeded","id":"30000000-0000-4000-8000-000000000003","kind":"door","direction":"both","edge_kinds":["depends_on","hosted_by","on_level"],"closure":false,"path":"10000000-0000-4000-8000-000000000001","found":true,"nodes":[{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"10000000-0000-4000-8000-000000000001","kind":"level"}],"edges":[{"dependent":"30000000-0000-4000-8000-000000000003","prerequisite":"20000000-0000-4000-8000-000000000002","kind":"hosted_by"},{"dependent":"20000000-0000-4000-8000-000000000002","prerequisite":"10000000-0000-4000-8000-000000000001","kind":"on_level"}]}"""),
+            ("L, dependents closure, kind on_level depends_on hosted_by (unsorted)", A(("id", L), ("direction", "dependents"), ("closure", true), ("kind", Kinds("on_level", "depends_on", "hosted_by"))),
+                """{"status":"succeeded","id":"10000000-0000-4000-8000-000000000001","kind":"level","direction":"dependents","edge_kinds":["depends_on","hosted_by","on_level"],"closure":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"},{"id":"40000000-0000-4000-8000-000000000004","kind":"beam"}]}"""),
+            ("L, dependents closure, kind on_level depends_on (unsorted): D needs hosted_by", A(("id", L), ("direction", "dependents"), ("closure", true), ("kind", Kinds("on_level", "depends_on"))),
+                """{"status":"succeeded","id":"10000000-0000-4000-8000-000000000001","kind":"level","direction":"dependents","edge_kinds":["depends_on","on_level"],"closure":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"}]}"""),
             // (e) P2-90: the kind filter combined with closure and with path (put first: the runner stops at the first failure)
             ("B, prerequisites closure, kind hosted_by depends_on", A(("id", B), ("direction", "prerequisites"), ("closure", true), ("kind", Kinds("hosted_by", "depends_on"))),
                 """{"status":"succeeded","id":"40000000-0000-4000-8000-000000000004","kind":"beam","direction":"prerequisites","edge_kinds":["depends_on","hosted_by"],"closure":true,"nodes":[{"id":"20000000-0000-4000-8000-000000000002","kind":"wall"},{"id":"30000000-0000-4000-8000-000000000003","kind":"door"}]}"""),
@@ -110,6 +127,19 @@ internal static class GraphQueryLiteralToolTests
                 """{"status":"succeeded","id":"50000000-0000-4000-8000-000000000005","kind":"column","direction":"both","edge_kinds":["bounds","depends_on","hosted_by","on_level"],"closure":false,"path":"50000000-0000-4000-8000-000000000005","found":true,"nodes":[{"id":"50000000-0000-4000-8000-000000000005","kind":"column"}],"edges":[]}"""),
         };
         foreach (var (label, arguments, expected) in cases) Pin(label, call(Line(arguments)), expected);
+        // P2-91: a kind given twice (unsorted, with path and with closure) is not normalized away: the verb's parser refuses it,
+        // so the tool answers JSON-RPC -32602, never a tool result. Pinned whole: exactly jsonrpc, id and error.
+        void ErrorPin(string label, JsonObject response, string expected)
+        {
+            Check(response.Count == 3 && response["jsonrpc"]?.GetValue<string>() == "2.0" && response.ContainsKey("id") && !response.ContainsKey("result")
+                && response["error"] is JsonObject error && error.ToJsonString() == expected,
+                label + ": exactly a JSON-RPC error, the literal | got " + Short(response.ToJsonString()) + " | want " + Short(expected));
+        }
+        const string DuplicateHostedBy = """{"code":-32602,"message":"invalid_params: graph_query_usage: duplicate kind: hosted_by"}""";
+        ErrorPin("B -> W, prerequisites path, kind hosted_by depends_on hosted_by: duplicate refused",
+            call(Line(A(("id", B), ("direction", "prerequisites"), ("path", W), ("kind", Kinds("hosted_by", "depends_on", "hosted_by"))))), DuplicateHostedBy);
+        ErrorPin("B, prerequisites closure, kind hosted_by depends_on hosted_by: duplicate refused",
+            call(Line(A(("id", B), ("direction", "prerequisites"), ("closure", true), ("kind", Kinds("hosted_by", "depends_on", "hosted_by"))))), DuplicateHostedBy);
 
         // The real Release Bim.Mcp.dll over stdio: the prerequisites path, the same literal.
         var stdin = Line(A(("id", B), ("direction", "prerequisites"), ("path", L))) + "\n";
