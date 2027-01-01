@@ -1277,3 +1277,6 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay506 (2027-01-01)
 - [ ] No new Revit steps (catalogue run still 231 steps); optional MCP reinstall (scripts/install-mcp.ps1 -Build) only picks up the test-only skill_qa seam, no behaviour change. Branches relay506-* can be deleted after review, including the temporary mutation branch relay506-P5-86-mutation (the cloud relay could not delete it: proxy refused). FYI (P8-78): IFC import now refuses opening outlines without a spline whose straight segments cross; as a side effect very dense straight openings (more than about 3400 points) are now refused for work instead of read. Still open: P1-89 choice (1/2/3, relay494), relay412 and relay478 questions, ADR0010/ADR0011, N21 run 3.
+
+## Relay507 (2027-01-01)
+- [ ] No new Revit steps (catalogue run still 231 steps); no MCP reinstall needed (test-only rows, product unchanged). Branches relay507-* can be deleted after review. Still open: P1-89 choice (1/2/3, relay494), relay412 and relay478 questions, ADR0010/ADR0011, N21 run 3.
