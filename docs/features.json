@@ -3046,6 +3046,33 @@
       ],
       "blocker": "Indexed TRUE inside a TRUE composite not pinned; circle/arc crossings unchecked.",
       "scope": "P8-79: SelfIntersect TRUE nesting cases pinned (accepted boxes, whole refusal details), _crossings docstring corrected and pinned; mutation red 53128761530, green 53134539955. relay509."
+    },
+    {
+      "id": "doc-update-sections-false-selective-mutation",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/doc-regeneration/UpdateDependentsOptionsPins.cs"
+      ],
+      "blocker": "Split by object identity; a value-equal explicit new DocDefaultsOptions() counts as explicit.",
+      "scope": "P4-87: explicit Sections = false pins red under an explicit-options-only mutation while default overloads, P4-09 and macOS cli-inputs stay green; red 53148115683, green 53152025446. relay510."
+    },
+    {
+      "id": "generative-brief-catch-compiled-binding",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/GenerativePlanSelectTests.cs"
+      ],
+      "blocker": "Only ReadBrief is read (pinned by name); handler body not checked.",
+      "scope": "P7-103: compiled catch clause of ReadBrief in plan-facade and analyze-circulation is exactly Bim.Core.BriefException (reflection); mutation keeping the text witness red 53154470819, green 53156703732. relay510."
+    },
+    {
+      "id": "mcp-graph-query-kind-mutations",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/GraphQueryLiteralToolTests.cs"
+      ],
+      "blocker": "Ordinal comparer and default all-kinds order are equivalent mutants.",
+      "scope": "P2-92: kind-sort and duplicate-kind refusal each shown red by a dedicated mutation (path and closure); red 53148207679/53148207564/53148208303/53148207975, green 53148207842. relay510."
     }
   ]
 }
