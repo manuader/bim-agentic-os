@@ -34,6 +34,12 @@ internal static class SkillQaTool
     public const string UsagePrefix = "invalid_params: skill_qa_usage: ";
     public const string Usage = "usage: skill_qa {project_path, skills_path?, pack?}: project_path and skills_path are paths, pack a non-empty array of distinct pack ids; every value is non-blank text without NUL that does not start with --";
 
+    // P5-86: a test-only fault seam, null in production and assigned only under tests/. When set it is given the verb's
+    // argument list and what it returns is what SkillQaReport.Query receives, so a test can hand the shared handler an
+    // argument list it fails on (a null list) and reach the handler's own catch-all, skill_qa_internal_error, through this
+    // tool. Unset, the handler receives the argument list itself and every result is unchanged.
+    internal static Func<string[], string[]>? QueryArgumentsProbe { get; set; }
+
     // McpServer's handler: the arguments (checked present and typed by CallTool) to the verb's shared handler.
     public static (string Text, bool IsError) Execute(JsonElement arguments)
     {
@@ -49,7 +55,8 @@ internal static class SkillQaTool
                 args.Add(Text(pack, PackParameter));
             }
         }
-        var envelope = SkillQaReport.Query([.. args], out var usage);
+        string[] query = [.. args];
+        var envelope = SkillQaReport.Query(QueryArgumentsProbe is { } probe ? probe(query) : query, out var usage);
         if (usage is not null) throw new McpInvalidParamsException(UsagePrefix + Usage);
         if (envelope.Diagnostic is { } detail)
         {
