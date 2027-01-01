@@ -727,6 +727,8 @@ public static class DxfReader
 
         // P6-115: a POINT. 10/20 (required) and 30 are its WCS location, so the extrusion 210/220/230 does not move it; 39
         // is its thickness. Every one of these groups is read as a finite number (point-non-finite otherwise, see Next).
+        // P6-120: 50 (optional) is the X-axis angle, read as a finite number too and normalised to [0, 360); it is kept
+        // as read whatever the extrusion (which is kept as read as well).
         private static DxfEntity? BuildPoint(DxfRecord r, DxfProvenance p, ParseState state)
         {
             if (r.First(10) is not { } x || r.First(20) is not { } y) return Invalid(r, state, "POINT without a location");
@@ -735,6 +737,7 @@ public static class DxfReader
             {
                 Elevation = Optional(r, 30, 0),
                 Thickness = Optional(r, 39, 0),
+                AngleDegrees = r.First(50) is { } angle ? DxfValues.NormaliseDegrees(DxfValues.Number(angle)) : null,
                 ExtrusionX = Optional(r, 210, 0),
                 ExtrusionY = Optional(r, 220, 0),
                 ExtrusionZ = Optional(r, 230, 1),

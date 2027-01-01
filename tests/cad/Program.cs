@@ -510,5 +510,8 @@ PointSolidTests.Run(Check, fixtures);
 // P6-116 DIMENSION entities as typed annotations (tests/cad/DimensionTests.cs).
 DimensionTests.Run(Check, fixtures);
 
+// P6-120 POINT group 50 read and carried onto placed copies (tests/cad/PointAngleTests.cs).
+PointAngleTests.Run(Check);
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, cad_dxf = failed == 0 }));
 Environment.ExitCode = failed == 0 && passed > 0 ? 0 : 1;

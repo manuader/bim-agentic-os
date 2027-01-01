@@ -231,6 +231,7 @@ public static class DxfJson
                 Point(writer, "location", point.Location);
                 Number(writer, "elevation", point.Elevation);
                 Number(writer, "thickness", point.Thickness);
+                if (point.AngleDegrees is { } angle) Number(writer, "angle_deg", angle);
                 Extrusion(writer, point.ExtrusionX, point.ExtrusionY, point.ExtrusionZ);
                 break;
             case DxfSolid solid:

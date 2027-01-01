@@ -205,11 +205,14 @@ public sealed record DxfHatchEdge(DxfHatchEdgeKind Kind, int SourceType, Point2 
 // P6-115: a POINT: its location (10/20, a WCS point, so no extrusion moves it), Elevation its z (30), Thickness 39 and
 // ExtrusionX/Y/Z the groups 210/220/230 as read (default (0, 0, 1); they orient only the point's display symbol and
 // are kept as the source's on placed copies). Elevation is used only under an enclosing near +-Z insert like
-// DxfLine.StartZ and is 0 on every placed copy. The x-axis angle 50 is not read.
+// DxfLine.StartZ and is 0 on every placed copy. P6-120: AngleDegrees is 50 (the angle of the X axis of the UCS in
+// effect when the point was drawn; it orients only the display symbol), normalised to [0, 360), null when absent; a
+// placed copy carries the direction of that X axis mapped by the insert (as a DIMENSION's 50), null stays null.
 public sealed record DxfPoint(DxfProvenance Provenance, Point2 Location) : DxfEntity(Provenance)
 {
     public double Elevation { get; init; }
     public double Thickness { get; init; }
+    public double? AngleDegrees { get; init; }
     public double ExtrusionX { get; init; }
     public double ExtrusionY { get; init; }
     public double ExtrusionZ { get; init; } = 1;
