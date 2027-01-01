@@ -77,7 +77,8 @@ MAX_ARC_RADIUS = 100
 # Bezier curves are B-splines whose knots are implied.
 BEZIERS = ('IfcBezierCurve', 'IfcRationalBezierCurve')
 SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZIERS
-# An outline with a spline is refused when a spline crosses itself or another of its segments (`_crossings`); curves
+# An outline is refused when a spline or a straight segment crosses itself or another of its segments (`_crossings`,
+# outlines without a spline too since P8-78; circles, ellipses and their arcs are not read there); curves
 # farther apart than this share of the size of the outline (the diagonal of the box of its points) never are, and a
 # crossing shallower than it may pass: its splines are flattened within half of it.
 CROSSING_TOLERANCE = 1e-4
@@ -602,8 +603,9 @@ class Reader:
     def _outline(self, curve, frame, depth, spend, crossing=False, chain=None):
         """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing. `crossing`: it is a
         segment of a composite curve that says it intersects itself. `chain` gets its straight lines ('line', points)
-        and its splines ('spline', clamped spline), whose crossings `_crossings` looks for; circles, ellipses and their
-        arcs are not added."""
+        and its splines ('spline', clamped spline), whose crossings `_crossings` looks for, and ('says', None) for each
+        composite or indexed curve in it that says it intersects itself (SelfIntersect TRUE); circles, ellipses and
+        their arcs are not added."""
         chain = [] if chain is None else chain
         if depth > 16:
             _refuse('it nests more than 16 curves')
@@ -621,6 +623,8 @@ class Reader:
                 yield vertex(line[-1])
             chain.append(('line', line))
         elif kind == 'IfcIndexedPolyCurve':
+            if curve.SelfIntersect is True:
+                chain.append(('says', None))
             listed = self._listed(curve.Points, 'CoordList')
             spend(len(listed))  # converted whole on every use
 
@@ -679,6 +683,8 @@ class Reader:
         elif kind == 'IfcCompositeCurve':
             segments = self._listed(curve, 'Segments')
             spend(len(segments))
+            if curve.SelfIntersect is True:
+                chain.append(('says', None))
             for segment in segments:
                 if segment.is_a() != 'IfcCompositeCurveSegment':
                     _refuse(f'it has an {segment.is_a()}, which is not bounded')
@@ -1135,8 +1141,10 @@ def _closing_join(start, end, kept, count):
 
 
 def _crossings(chain, spend):
-    """Refused when, in an outline with a spline, two of its segments cross: a spline crosses itself or another segment,
-    or a straight segment crosses another straight segment (P8-33; an outline without a spline is not read). Its pieces are
+    """Refused when two segments of an outline cross: a spline crosses itself or another segment, or a straight segment
+    crosses another straight segment (P8-33; since P8-78 also in an outline without a spline, whose straight segments
+    are read by the same rules, and whose detail says so; an outline of circles, ellipses and arcs alone has nothing
+    here). The detail says when a curve of it says it intersects itself ('says' in `chain`). Its pieces are
     joined end to end into polylines where their ends are within END_TOLERANCE of the size of the outline (the diagonal
     of the box of its points and control points), the start of each moved onto the end before it; each spline is
     flattened within half of CROSSING_TOLERANCE of that size. A pair of segments crosses when each has its ends on both
@@ -1158,10 +1166,18 @@ def _crossings(chain, spend):
     excused only within an allowance. Pairs are found through a tree of boxes over the segments in their order, every 16
     boxes or pairs compared, vertices walked past to read the angle of a join (P8-26), vertices walked past to the side
     of a touch (P8-27) and the parts and points of a shared stretch looked at (`beyond`, P8-29) charged as a part.
-    Whatever SelfIntersect says: TRUE is refused before."""
-    if not any(kind == 'spline' for kind, _ in chain):
-        return
+    A straight outline spends the same: a closed ring of n straight segments about 1.4 n parts here (3000: 4179, 4000:
+    5789; P8-78), on top of about n for its points, so the densest such ring read is about 3390 points, not 8190.
+    Whatever SelfIntersect says: TRUE is refused before in an outline with a spline; in one of straight segments alone
+    it is refused here where it does cross."""
+    if not any(kind == 'line' or kind == 'spline' for kind, _ in chain):
+        return  # only circles, ellipses and their arcs
+    says = any(kind == 'says' for kind, _ in chain)
+    chain = [(kind, part) for kind, part in chain if kind != 'says']
+    spline = any(kind == 'spline' for kind, _ in chain)
     corners = [p[:2] for kind, part in chain for p in (part if kind == 'line' else _flat(part[2]))]
+    if not corners:
+        return  # straight lines without points
     size = math.dist(*zip(*((min(c), max(c)) for c in zip(*corners))))
     tolerance, eps, join = CROSSING_TOLERANCE * size, 1e-9 * size, END_TOLERANCE * size
     # [line, index of its vertex, how far apart the ends were, where its angle is read from (None: that vertex)] where
@@ -1592,8 +1608,11 @@ def _crossings(chain, spend):
                 if where and not any(near(where, point, radius) for point, radius in excused):
                     curved = [segments[n][0][1][segments[n][1]] for n in (i, j)]
                     said = ('whose spline crosses itself or another spline' if all(curved) else 'whose spline crosses another segment' if any(curved)
-                            else 'with a spline in which a straight segment crosses another segment')
-                    _refuse(f'it has an outline {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile, though it does not say it intersects itself')
+                            else 'with a spline in which a straight segment crosses another segment' if spline
+                            else 'in which a straight segment crosses another segment')
+                    told = ('; it says it intersects itself (SelfIntersect TRUE), which the outline of a profile may not' if says
+                            else ', though it does not say it intersects itself')
+                    _refuse(f'it has an outline {said} near ({where[0]:.6g}, {where[1]:.6g}) m of its profile{told}')
         elif a is b:
             stack += [(a[3][0], a[3][0]), (a[3][0], a[3][1]), (a[3][1], a[3][1])]
         elif b[3] is None or (a[3] is not None and a[2] - a[1] >= b[2] - b[1]):
