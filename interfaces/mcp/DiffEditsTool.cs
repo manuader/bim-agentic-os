@@ -54,8 +54,6 @@ internal static class DiffEditsTool
         {
             if (value.ValueKind != JsonValueKind.Number) throw new McpInvalidParamsException(UsagePrefix + DiffEditsCommand.Usage);
             bound = value.GetRawText();
-            if (bound.IndexOfAny(['e', 'E']) >= 0 && value.TryGetDouble(out var whole) && whole == Math.Floor(whole) && whole >= 0 && whole <= int.MaxValue)
-                bound = ((int)whole).ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
         var projectPath = Text(arguments.GetProperty(ProjectParameter)) ?? "";
         var editsPath = Text(arguments.GetProperty(EditsParameter)) ?? "";
