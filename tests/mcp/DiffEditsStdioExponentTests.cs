@@ -1,3 +1,10 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Bim.Core;
+
 // P1-95 / P1-96: the P1-94 exponent-form max_affected pins, over the real Release Bim.Mcp.dll process (stdio), not in process
 // only. One server process (no DOTNET_STARTUP_HOOKS, none of the StartupHook variables passed on, as section 9's launch
 // helper) is driven one request line at a time, each response line read as raw bytes up to its '\n' before the next request
