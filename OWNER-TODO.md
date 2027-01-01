@@ -1280,3 +1280,7 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay507 (2027-01-01)
 - [ ] No new Revit steps (catalogue run still 231 steps); no MCP reinstall needed (test-only rows, product unchanged). Branches relay507-* can be deleted after review. Still open: P1-89 choice (1/2/3, relay494), relay412 and relay478 questions, ADR0010/ADR0011, N21 run 3.
+
+## Relay508 (2027-01-01)
+- [ ] No new Revit steps (catalogue run still 231 steps); no MCP reinstall needed (test-only rows, product unchanged). Branches relay508-* can be deleted after review.
+- [ ] Decision (optional, P5-87): today `skill_qa` with a relative skills_path when the working folder was deleted answers a generic `skill_qa_internal_error`. Proposal: answer a clear `skill_qa_path_invalid` (detail skills_path) instead, like other tools do. Reply in OWNER.md "P5-87: sí" or "P5-87: no"; a yes is a small contract change a relay would make with a test. Still open: P1-89 choice (1/2/3, relay494), relay412 and relay478 questions, ADR0010/ADR0011, N21 run 3.
