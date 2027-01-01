@@ -38,6 +38,11 @@ using Bim.Generative;
 //      state machine's MoveNext) has exactly one exception handler, a typed catch Clause (not a filter) whose CatchType is
 //      typeof(Bim.Core.BriefException), the very type this test binds. A self-test shows the reader sees a filter
 //      (catch (Exception) when (error is BriefException)) and a type parameter named BriefException as not that binding.
+//      P7-104: self-tests for the state-machine branch. An async method's MoveNext compiles the method's own handlers plus the
+//      async builder's catch (System.Exception, last, around the whole MoveNext, calling SetException); the reader pins that
+//      raw list exactly, then identifies and drops only that builder catch, so an async subject with one catch (BriefException)
+//      reads as exactly "Clause Bim.Core.BriefException" (an async method without that builder catch reads as a visible
+//      problem). An iterator (try/catch around non-yield code, a yield after it) has no builder catch and reads the same.
 internal static class GenerativePlanSelectTests
 {
     const string Pack = "ar.caba.codigo-edificacion";
@@ -302,10 +307,22 @@ internal static class GenerativePlanSelectTests
             "[" + string.Join(", ", Handlers(typeof(GenerativePlanSelectTests), nameof(FilteredBriefCatch))) + "] ["
                 + string.Join(", ", Handlers(typeof(GenerativePlanSelectTests), nameof(TypeParameterBriefCatch))) + "] ["
                 + string.Join(", ", Handlers(typeof(GenerativePlanSelectTests), nameof(BoundBriefCatch))) + "]");
+        // P7-104: the state-machine branch. Raw, the async MoveNext has the own catch then the builder's catch (System.Exception);
+        // read, only the builder's catch is dropped; the iterator's MoveNext has just its own catch.
+        var asyncRaw = Handlers(typeof(GenerativePlanSelectTests), nameof(AsyncBoundBriefCatch), raw: true);
+        var asyncRead = Handlers(typeof(GenerativePlanSelectTests), nameof(AsyncBoundBriefCatch));
+        var iteratorRead = Handlers(typeof(GenerativePlanSelectTests), nameof(IteratorBoundBriefCatch));
+        Check(asyncRaw.SequenceEqual(new[] { "Clause Bim.Core.BriefException", "Clause System.Exception" })
+            && asyncRead.SequenceEqual(new[] { "Clause Bim.Core.BriefException" })
+            && BriefCatchType(typeof(GenerativePlanSelectTests), nameof(AsyncBoundBriefCatch)) == typeof(BriefException)
+            && iteratorRead.SequenceEqual(new[] { "Clause Bim.Core.BriefException" })
+            && BriefCatchType(typeof(GenerativePlanSelectTests), nameof(IteratorBoundBriefCatch)) == typeof(BriefException),
+            "the compiled-handler reader reads an async method's and an iterator's catch from the state machine's MoveNext, dropping only the async builder's catch (P7-104)",
+            "async raw [" + string.Join(", ", asyncRaw) + "] async [" + string.Join(", ", asyncRead) + "] iterator [" + string.Join(", ", iteratorRead) + "]");
         Assembly? built = null;
         var loadProblem = "";
         try { built = Assembly.LoadFrom(cliDll); }
-        catch (Exception error) when (error is IOException or BadImageFormatException or FileLoadException) { loadProblem = error.GetType().Name + ": " + error.Message; }
+        catch (Exception error) when (error is IOException or BadImageFormatException) { loadProblem = error.GetType().Name + ": " + error.Message; }
         foreach (var type in new[] { "Bim.Cli.PlanFacadeCommand", "Bim.Cli.AnalyzeCirculationCommand" })
         {
             var command = built?.GetType(type, throwOnError: false);
@@ -327,6 +344,8 @@ internal static class GenerativePlanSelectTests
     // P7-103: the compiled exception handlers of one static method (DeclaredOnly, public or not). An async or iterator
     // method keeps its body in the compiler-generated state machine, so its handlers are read from that MoveNext. Each
     // handler is "Clause <catch type full name>" (or "Clause type parameter <name>"), "Filter", "Finally" or "Fault".
+    // P7-104: an async MoveNext also holds the builder's catch (System.Exception, the last clause, whose try encloses every
+    // other clause); unless raw, exactly that clause is dropped, and an async method without it reads as a visible problem.
     const BindingFlags Declared = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
     static MethodInfo? BodyOf(Type type, string method)
     {
@@ -335,19 +354,34 @@ internal static class GenerativePlanSelectTests
             return machine.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
         return declared;
     }
-    static string[] Handlers(Type type, string method)
+    static (List<ExceptionHandlingClause> Clauses, string? Problem) Clauses(Type type, string method, bool raw)
     {
         var body = BodyOf(type, method);
-        if (body is null) return new[] { "method " + type.FullName + "." + method + " missing" };
-        return (body.GetMethodBody()?.ExceptionHandlingClauses ?? Array.Empty<ExceptionHandlingClause>()).Select(clause => clause.Flags switch
+        if (body is null) return (new List<ExceptionHandlingClause>(), "method " + type.FullName + "." + method + " missing");
+        var clauses = (body.GetMethodBody()?.ExceptionHandlingClauses ?? Array.Empty<ExceptionHandlingClause>()).ToList();
+        if (raw || type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.AsyncStateMachineAttribute>() is null)
+            return (clauses, null);
+        var builder = clauses.LastOrDefault();
+        if (builder is not null && builder.Flags == ExceptionHandlingClauseOptions.Clause && builder.CatchType == typeof(Exception)
+            && clauses.All(clause => ReferenceEquals(clause, builder) || (clause.TryOffset >= builder.TryOffset
+                && clause.HandlerOffset + clause.HandlerLength <= builder.TryOffset + builder.TryLength)))
+            return (clauses.Take(clauses.Count - 1).ToList(), null);
+        return (clauses, "async " + type.FullName + "." + method + " has no builder catch (System.Exception around the whole MoveNext) last");
+    }
+    static string[] Handlers(Type type, string method, bool raw = false)
+    {
+        var (clauses, problem) = Clauses(type, method, raw);
+        return clauses.Select(clause => clause.Flags switch
         {
             ExceptionHandlingClauseOptions.Clause => "Clause " + (clause.CatchType is not { } caught ? "?" : caught.IsGenericParameter ? "type parameter " + caught.Name : caught.FullName),
             var other => other.ToString(),
-        }).ToArray();
+        }).Concat(problem is null ? Array.Empty<string>() : new[] { problem }).ToArray();
     }
-    static Type? BriefCatchType(Type type, string method) => BodyOf(type, method)?.GetMethodBody()?.ExceptionHandlingClauses
-        .Where(clause => clause.Flags == ExceptionHandlingClauseOptions.Clause).Select(clause => clause.CatchType).SingleOrDefault();
-    // Reader self-test subjects (never called): a filter, a type parameter named BriefException and the bound catch.
+    static Type? BriefCatchType(Type type, string method) => Clauses(type, method, raw: false) is var (clauses, problem) && problem is null
+        ? clauses.Where(clause => clause.Flags == ExceptionHandlingClauseOptions.Clause).Select(clause => clause.CatchType).SingleOrDefault()
+        : null;
+    // Reader self-test subjects (only inspected by reflection): a filter, a type parameter named BriefException, the bound
+    // catch and (P7-104) the bound catch in an async method and in an iterator.
     static string FilteredBriefCatch(string text)
     {
         try { _ = BriefParser.Parse(text); return "parsed"; }
@@ -362,5 +396,19 @@ internal static class GenerativePlanSelectTests
     {
         try { _ = BriefParser.Parse(text); return "parsed"; }
         catch (BriefException error) { return error.Code; }
+    }
+    static async Task<string> AsyncBoundBriefCatch(string text)
+    {
+        await Task.Yield();
+        try { _ = BriefParser.Parse(text); return "parsed"; }
+        catch (BriefException error) { return error.Code; }
+    }
+    // A yield cannot sit in a try that has a catch, so the catch guards the non-yield code and the yield follows it.
+    static IEnumerable<string> IteratorBoundBriefCatch(string text)
+    {
+        string result;
+        try { _ = BriefParser.Parse(text); result = "parsed"; }
+        catch (BriefException error) { result = error.Code; }
+        yield return result;
     }
 }
