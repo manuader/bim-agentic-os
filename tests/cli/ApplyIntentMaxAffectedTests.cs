@@ -227,7 +227,7 @@ internal static class ApplyIntentMaxAffectedTests
             // P3-102: the P3-101 values with the flag first and in the middle. Each run is compared with a flag-last run of
             // the same value on its own fresh store: the same stdout, stderr and exit, and the same store files (names,
             // bytes and mtimes; a committed store's bytes are compared with the per-run random idempotency key
-            // "apply-intent:<rev>:<guid>" replaced, the only per-run difference). Fresh stores are byte-identical
+            // "apply-intent:<rev>:<guid, format N>" replaced, the only per-run difference). Fresh stores are byte-identical
             // (ProjectStore.Initialize of one project, mtimes set by NewStore), so a refused run's store also equals the
             // untouched flag-last one. 2147483648 is the whole line apply_intent_usage in every placement, also with a
             // missing store and intent (before any read).
@@ -235,7 +235,7 @@ internal static class ApplyIntentMaxAffectedTests
             {
                 var result = new SortedDictionary<string, (byte[] Bytes, DateTime Time)>(StringComparer.Ordinal);
                 foreach (var (name, file) in files)
-                    result[name] = (Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(file.Bytes), "apply-intent:[0-9]+:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", "apply-intent:<key>")), default);
+                    result[name] = (Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(file.Bytes), "apply-intent:[0-9]+:[0-9a-f]{32}", "apply-intent:<key>")), default);
                 return result;
             }
             var placed = new (string Shown, Func<string, string, string[]> Args)[]
@@ -261,7 +261,8 @@ internal static class ApplyIntentMaxAffectedTests
                     var label = "hand-counted: --max-affected " + value + " (" + shown + ")";
                     Check(r.Exit == last.Exit && r.Raw == last.Raw && r.Err == last.Err, label + " prints the stdout, stderr and exit of the flag-last run (P3-102)", R(r) + " vs " + R(last));
                     Check(refuses ? Same(after, lastAfter) : Keyless(after).Keys.SequenceEqual(Keyless(lastAfter).Keys) && Keyless(after).All(kv => kv.Value.Bytes.AsSpan().SequenceEqual(Keyless(lastAfter)[kv.Key].Bytes)),
-                        label + " leaves the store files of the flag-last run (P3-102)", string.Join(", ", after.Keys) + " vs " + string.Join(", ", lastAfter.Keys));
+                        label + " leaves the store files of the flag-last run (P3-102)", string.Join(", ", after.Keys) + " vs " + string.Join(", ", lastAfter.Keys)
+                        + "; differing: " + string.Join(", ", Keyless(after).Where(kv => !Keyless(lastAfter).TryGetValue(kv.Key, out var other) || !kv.Value.Bytes.AsSpan().SequenceEqual(other.Bytes)).Select(kv => kv.Key)));
                     Check(JsonSerializer.Serialize(new ProjectStore(store).Read()) == lastHead, label + " leaves the head of the flag-last run (P3-102)");
                 }
             }
