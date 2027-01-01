@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -32,6 +33,11 @@ using Bim.Generative;
 //      JsonSerializer, the Digits Regex, the Bim.Core brief / skill types, the planner / analyzer and serializer, GltfExporter).
 //      P7-102: the Bim.Core witnesses include BriefSeverity.Error and the catch (BriefException error) of both commands; a
 //      self-test shows the witness check sees that catch fully qualified (the BriefException usage no longer a witness).
+//   5. Compiled (P7-103): the text witness catch (BriefException error) is also checked as a compiler binding. The built
+//      Release CLI (Bim.Cli.dll) is loaded by reflection; each command's ReadBrief (or, were it async / an iterator, its
+//      state machine's MoveNext) has exactly one exception handler, a typed catch Clause (not a filter) whose CatchType is
+//      typeof(Bim.Core.BriefException), the very type this test binds. A self-test shows the reader sees a filter
+//      (catch (Exception) when (error is BriefException)) and a type parameter named BriefException as not that binding.
 internal static class GenerativePlanSelectTests
 {
     const string Pack = "ar.caba.codigo-edificacion";
@@ -287,6 +293,26 @@ internal static class GenerativePlanSelectTests
             Check(code.Length > 0 && mutated != code && Missing(mutated, facade).SequenceEqual(new[] { "using Bim.Core; catch (BriefException error)" }),
                 "the witness check of " + name + " sees a removed BriefException usage (P7-102)", "[" + string.Join(", ", Missing(mutated, facade)) + "]");
         }
+        // ---- 5. compiled (P7-103): the catch (BriefException error) of each command binds Bim.Core.BriefException ----
+        // The reader itself: a filter and a type parameter named BriefException are each seen as not that binding.
+        Check(Handlers(typeof(GenerativePlanSelectTests), nameof(FilteredBriefCatch)).SequenceEqual(new[] { "Filter" })
+            && Handlers(typeof(GenerativePlanSelectTests), nameof(TypeParameterBriefCatch)).SequenceEqual(new[] { "Clause type parameter BriefException" })
+            && Handlers(typeof(GenerativePlanSelectTests), nameof(BoundBriefCatch)).SequenceEqual(new[] { "Clause Bim.Core.BriefException" }),
+            "the compiled-handler reader sees a filter and a type parameter named BriefException as not the Bim.Core.BriefException catch (P7-103)",
+            "[" + string.Join(", ", Handlers(typeof(GenerativePlanSelectTests), nameof(FilteredBriefCatch))) + "] ["
+                + string.Join(", ", Handlers(typeof(GenerativePlanSelectTests), nameof(TypeParameterBriefCatch))) + "] ["
+                + string.Join(", ", Handlers(typeof(GenerativePlanSelectTests), nameof(BoundBriefCatch))) + "]");
+        Assembly? built = null;
+        var loadProblem = "";
+        try { built = Assembly.LoadFrom(cliDll); }
+        catch (Exception error) when (error is IOException or BadImageFormatException or FileLoadException) { loadProblem = error.GetType().Name + ": " + error.Message; }
+        foreach (var type in new[] { "Bim.Cli.PlanFacadeCommand", "Bim.Cli.AnalyzeCirculationCommand" })
+        {
+            var command = built?.GetType(type, throwOnError: false);
+            var handlers = command is null ? new[] { "type " + type + " missing " + loadProblem } : Handlers(command, "ReadBrief");
+            Check(handlers.SequenceEqual(new[] { "Clause Bim.Core.BriefException" }) && BriefCatchType(command!, "ReadBrief") == typeof(BriefException),
+                type + ".ReadBrief compiles exactly one catch, of type Bim.Core.BriefException (P7-103)", "[" + string.Join(", ", handlers) + "]");
+        }
         foreach (var (name, facade) in new[] { ("PlanFacadeCommand.cs", true), ("AnalyzeCirculationCommand.cs", false) })
         {
             var path = Path.Combine(cli, name);
@@ -296,5 +322,45 @@ internal static class GenerativePlanSelectTests
             var missing = Missing(code, facade);
             Check(code.Length > 0 && missing.Length == 0, name + " still needs every pinned using directive (each has its witnesses in the code)", "missing [" + string.Join(", ", missing) + "]");
         }
+    }
+
+    // P7-103: the compiled exception handlers of one static method (DeclaredOnly, public or not). An async or iterator
+    // method keeps its body in the compiler-generated state machine, so its handlers are read from that MoveNext. Each
+    // handler is "Clause <catch type full name>" (or "Clause type parameter <name>"), "Filter", "Finally" or "Fault".
+    const BindingFlags Declared = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+    static MethodInfo? BodyOf(Type type, string method)
+    {
+        var declared = type.GetMethod(method, Declared);
+        if (declared?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>() is { } machine)
+            return machine.StateMachineType.GetMethod("MoveNext", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly);
+        return declared;
+    }
+    static string[] Handlers(Type type, string method)
+    {
+        var body = BodyOf(type, method);
+        if (body is null) return new[] { "method " + type.FullName + "." + method + " missing" };
+        return (body.GetMethodBody()?.ExceptionHandlingClauses ?? Array.Empty<ExceptionHandlingClause>()).Select(clause => clause.Flags switch
+        {
+            ExceptionHandlingClauseOptions.Clause => "Clause " + (clause.CatchType is not { } caught ? "?" : caught.IsGenericParameter ? "type parameter " + caught.Name : caught.FullName),
+            var other => other.ToString(),
+        }).ToArray();
+    }
+    static Type? BriefCatchType(Type type, string method) => BodyOf(type, method)?.GetMethodBody()?.ExceptionHandlingClauses
+        .Where(clause => clause.Flags == ExceptionHandlingClauseOptions.Clause).Select(clause => clause.CatchType).SingleOrDefault();
+    // Reader self-test subjects (never called): a filter, a type parameter named BriefException and the bound catch.
+    static string FilteredBriefCatch(string text)
+    {
+        try { _ = BriefParser.Parse(text); return "parsed"; }
+        catch (Exception error) when (error is BriefException) { return error.Message; }
+    }
+    static string TypeParameterBriefCatch<BriefException>(string text) where BriefException : FormatException
+    {
+        try { _ = BriefParser.Parse(text); return "parsed"; }
+        catch (BriefException error) { return error.Message; }
+    }
+    static string BoundBriefCatch(string text)
+    {
+        try { _ = BriefParser.Parse(text); return "parsed"; }
+        catch (BriefException error) { return error.Code; }
     }
 }
