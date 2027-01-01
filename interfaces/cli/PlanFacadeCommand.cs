@@ -99,7 +99,7 @@ internal static class PlanFacadeCommand
         if (packId is null) throw new Refusal(PackRequired);
         if (GltfExportCommand.OutputProblem(output, [".json"], out _) is string badOutput) throw new Refusal(badOutput);
 
-        var brief = ReadBrief<FormatException>(briefPath);
+        var brief = ReadBrief(briefPath);
         var (plan, source, index) = ReadPlan(Read(planPath), planIndex);
         Match(brief, plan);
         var pack = LoadPack(packId);
@@ -176,12 +176,12 @@ internal static class PlanFacadeCommand
         catch (InputRejectedException error) { throw new Refusal(error.Message); }
     }
 
-    static ProjectBrief ReadBrief<BriefException>(string path) where BriefException : FormatException
+    static ProjectBrief ReadBrief(string path)
     {
         var text = Read(path);
         ProjectBrief brief;
         try { brief = BriefParser.Parse(text); }
-        catch (BriefException error) { var parsed = (Bim.Core.BriefException)(FormatException)error; throw new Refusal(BriefInvalid, parsed.Code + " at " + (parsed.Field ?? "brief")); }
+        catch (BriefException error) { throw new Refusal(BriefInvalid, error.Code + " at " + (error.Field ?? "brief")); }
         if (BriefValidator.Validate(brief).FirstOrDefault(issue => issue.Severity == BriefSeverity.Error) is { } issue)
             throw new Refusal(BriefInvalid, issue.Code + " at " + issue.Field);
         return brief;
