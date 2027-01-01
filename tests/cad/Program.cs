@@ -513,5 +513,8 @@ DimensionTests.Run(Check, fixtures);
 // P6-120 POINT group 50 read and carried onto placed copies (tests/cad/PointAngleTests.cs).
 PointAngleTests.Run(Check);
 
+// P6-121 placed POINT copy whose mapped X-axis direction is not finite (tests/cad/PointPlacedAxisNonFiniteTests.cs).
+PointPlacedAxisNonFiniteTests.Run(Check);
+
 Console.WriteLine(JsonSerializer.Serialize(new { passed, failed, cad_dxf = failed == 0 }));
 Environment.ExitCode = failed == 0 && passed > 0 ? 0 : 1;

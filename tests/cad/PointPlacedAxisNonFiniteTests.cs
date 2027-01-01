@@ -1,0 +1,113 @@
+using Bim.Cad;
+using System.Globalization;
+
+// P6-121 oracle: the placed-copy point-non-finite path of a POINT whose mapped X-axis direction is not finite while its
+// placed location is. P6-120 skips such a copy in DxfExploder (the POINT case of Transform) with point-non-finite, but
+// only the source value (a non-finite 50) was pinned. One INSERT cannot reach this path: a single insert maps a unit
+// direction to at most max(|sx|, |sy|), so the mapped axis is finite whenever the scales are. Two nested inserts can:
+// an outer INSERT scaled (1e300, 1) around an inner INSERT scaled 2e8 and rotated 45 give a composed map whose first
+// row is about (1.414e308, -1.414e308), both finite, so a block POINT at the origin lands at the outer insertion
+// (100, 0) (every entry times zero), while its X axis at 50 = 315, (cos 315, sin 315), has first component about
+// 1e308 + 1e308, which overflows to +infinity. Without the axis check the copy would be kept with the angle of
+// (inf, ~0), that is 0. The same block POINT with 50 = 45 (first component about 1e308 - 1e308) and without 50 is
+// kept, and a plain INSERT of the block places all three. Preconditions (finite composed entries, finite location,
+// infinite axis) are computed independently here. Unit-tested evidence only.
+internal static class PointPlacedAxisNonFiniteTests
+{
+    private const string Message = "POINT placed by an insert has a location or X-axis direction that is not finite; entity skipped";
+
+    private static string F(double value) => value.ToString("R", CultureInfo.InvariantCulture);
+    private static string G(string spec) => string.Concat(spec.Split('|').Select(item => { var space = item.IndexOf(' ', StringComparison.Ordinal); return item[..space] + "\n" + item[(space + 1)..] + "\n"; }));
+    private static string Doc(string entities, string blocks) =>
+        G("0 SECTION|2 HEADER|9 $INSUNITS|70 4|0 ENDSEC")
+        + G("0 SECTION|2 BLOCKS") + blocks + G("0 ENDSEC")
+        + G("0 SECTION|2 ENTITIES") + entities + G("0 ENDSEC|0 EOF");
+    private static string Codes(IEnumerable<DxfWarning> warnings) => string.Join(",", warnings.Select(w => w.Code));
+    private static string Keys(IEnumerable<DxfEntity> entities) => string.Join(",", entities.Select(e => string.Join(">", e.Provenance.InsertPath) + ":" + e.Provenance.Handle));
+
+    // 1-based line of the "0" group code that starts the entity whose handle 5 is the given one (independent of the reader).
+    private static int EntityLine(string document, string handle)
+    {
+        var lines = document.Split('\n');
+        for (var i = 0; i + 1 < lines.Length; i++)
+            if (lines[i] == "5" && lines[i + 1] == handle) return i - 1;
+        return -1;
+    }
+
+    // The typed AngleDegrees of a point, by reflection ("null" when absent, "missing" without the member).
+    private static string Angle(DxfEntity? entity)
+    {
+        if (entity is not DxfPoint point) return "not a point";
+        var property = typeof(DxfPoint).GetProperty("AngleDegrees");
+        if (property is null) return "missing";
+        return property.GetValue(point) is double value ? F(value) : "null";
+    }
+
+    public static void Run(Action<bool, string, string> check)
+    {
+        void C(bool condition, string name, string detail = "") => check(condition, "point-placed-axis " + name, detail);
+
+        try
+        {
+            // ---------- independent preconditions: the composed map of the nested inserts, as written out here ----------
+            var r = 45 * Math.PI / 180;
+            double ia = 2e8 * Math.Cos(r), ib = 2e8 * Math.Sin(r), ic = -2e8 * Math.Sin(r), id = 2e8 * Math.Cos(r);
+            double a = 1e300 * ia, b = ib, c = 1e300 * ic, d = id;
+            double locationX = a * 0 + c * 0 + 100, locationY = b * 0 + d * 0 + 0;
+            var t = 315 * Math.PI / 180;
+            double axisX = a * Math.Cos(t) + c * Math.Sin(t), axisY = b * Math.Cos(t) + d * Math.Sin(t);
+            var k = 45 * Math.PI / 180;
+            double keptX = a * Math.Cos(k) + c * Math.Sin(k), keptY = b * Math.Cos(k) + d * Math.Sin(k);
+            C(double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(d) && Math.Abs(a) > 1e308 && Math.Abs(c) > 1e308,
+                "precondition: the composed map of (1e300, 1) around (2e8, 45 degrees) has finite entries above 1e308",
+                F(a) + " " + F(b) + " " + F(c) + " " + F(d));
+            C(locationX == 100 && locationY == 0, "precondition: a block POINT at the origin is placed at the finite (100, 0)", F(locationX) + " " + F(locationY));
+            C(double.IsPositiveInfinity(axisX) && double.IsFinite(axisY), "precondition: the mapped X axis of 50 = 315 has an infinite first component", F(axisX) + " " + F(axisY));
+            C(double.IsFinite(keptX) && double.IsFinite(keptY), "precondition: the mapped X axis of 50 = 45 is finite", F(keptX) + " " + F(keptY));
+
+            // ---------- the exploder: only the 315 copy under the nested inserts is skipped, with one exact warning ----------
+            var blocks =
+                G("0 BLOCK|5 B0|8 0|2 PIN|70 0|10 0|20 0|30 0")
+                + G("0 POINT|5 S|8 0|10 0|20 0|50 315")
+                + G("0 POINT|5 K|8 0|10 0|20 0|50 45")
+                + G("0 POINT|5 N|8 0|10 0|20 0")
+                + G("0 ENDBLK|5 B1|8 0")
+                + G("0 BLOCK|5 B2|8 0|2 POUT|70 0|10 0|20 0|30 0")
+                + G("0 INSERT|5 I1|8 0|2 PIN|10 0|20 0|41 2e8|42 2e8|50 45")
+                + G("0 ENDBLK|5 B3|8 0");
+            var entities =
+                G("0 INSERT|5 O|8 0|2 POUT|10 100|20 0|41 1e300|42 1")
+                + G("0 INSERT|5 P|8 0|2 PIN|10 0|20 0")
+                + G("0 LINE|5 L|8 0|10 0|20 0|11 10|21 0");
+            var document = Doc(entities, blocks);
+            var drawing = DxfReader.Parse(document, "ppa.dxf");
+            var sourceLine = EntityLine(document, "S");
+            var source = drawing.Blocks.SelectMany(block => block.Entities).FirstOrDefault(e => e.Provenance.Handle == "S");
+            C(drawing.Warnings.Count == 0 && source is DxfPoint && source.Provenance.Line == sourceLine && sourceLine > 0 && Angle(source) == "315",
+                "the block POINT S (50 = 315) is read without warnings at its own line", Codes(drawing.Warnings) + " line " + sourceLine.ToString(CultureInfo.InvariantCulture) + " read " + (source?.Provenance.Line.ToString(CultureInfo.InvariantCulture) ?? "none") + " angle " + Angle(source));
+
+            var x = drawing.Explode();
+            C(Keys(x.Entities) == "O>I1:K,O>I1:N,P:S,P:K,P:N,:L",
+                "under the nested inserts the 315 copy alone is skipped; its block siblings, the plain insert's three copies and the next entity are kept in order", Keys(x.Entities));
+            C(x.Warnings.Count == 1, "exactly one warning", x.Warnings.Count.ToString(CultureInfo.InvariantCulture) + " " + Codes(x.Warnings));
+            var warning = x.Warnings.FirstOrDefault();
+            C(warning is not null && warning.Code == "point-non-finite" && warning.Line == sourceLine && warning.Message == Message,
+                "the warning is point-non-finite at the block POINT's line with the exact message",
+                warning is null ? "none" : warning.Code + " " + warning.Line.ToString(CultureInfo.InvariantCulture) + " " + warning.Message);
+
+            var placed = x.Entities.ToDictionary(e => string.Join(">", e.Provenance.InsertPath) + ":" + e.Provenance.Handle);
+            var kept = placed.GetValueOrDefault("O>I1:K") as DxfPoint;
+            C(kept is not null && kept.Location.X == 100 && kept.Location.Y == 0 && double.TryParse(Angle(kept), NumberStyles.Float, CultureInfo.InvariantCulture, out var keptAngle) && keptAngle >= 0 && keptAngle < 360,
+                "the 50 = 45 copy under the nested inserts is placed at (100, 0) with a finite angle in [0, 360)",
+                kept is null ? "none" : F(kept.Location.X) + " " + F(kept.Location.Y) + " angle " + Angle(kept));
+            var bare = placed.GetValueOrDefault("O>I1:N") as DxfPoint;
+            C(bare is not null && bare.Location.X == 100 && bare.Location.Y == 0 && Angle(bare) == "null",
+                "the copy without 50 under the nested inserts is placed at (100, 0) with no angle", bare is null ? "none" : F(bare.Location.X) + " " + F(bare.Location.Y) + " angle " + Angle(bare));
+            var plain = placed.GetValueOrDefault("P:S") as DxfPoint;
+            C(plain is not null && plain.Location.X == 0 && plain.Location.Y == 0 && double.TryParse(Angle(plain), NumberStyles.Float, CultureInfo.InvariantCulture, out var plainAngle) && Math.Abs(plainAngle - 315) <= 1e-9,
+                "control: a plain INSERT places the same POINT S at (0, 0) with angle 315 (within 1e-9)", plain is null ? "none" : F(plain.Location.X) + " " + F(plain.Location.Y) + " angle " + Angle(plain));
+            C(DxfJson.Serialize(drawing with { Entities = drawing.Explode().Entities }) == DxfJson.Serialize(drawing with { Entities = x.Entities }), "the skip is deterministic", "");
+        }
+        catch (Exception error) { C(false, "unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
+    }
+}
