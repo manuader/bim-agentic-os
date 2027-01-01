@@ -2938,6 +2938,33 @@
       ],
       "blocker": "Only the accepting side shown red by a mutation.",
       "scope": "P3-99: hand-counted closure 5 refused at 4, accepted at 5; stale header fixed and pinned; mutation red 53039762144, green 53050126013. relay505."
+    },
+    {
+      "id": "mcp-skill-qa-internal-error-seam",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/SkillQaInternalErrorToolTests.cs"
+      ],
+      "blocker": "Forced fault is a null argument list (NullReferenceException); in process only.",
+      "scope": "P5-86: skill_qa_internal_error reached via the test-only QueryArgumentsProbe seam; whole tool result line and stderr pinned; mutation red 53068632344, green 53073623559. relay506."
+    },
+    {
+      "id": "dxf-point-angle",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cad/PointAngleTests.cs"
+      ],
+      "blocker": "Angle not combined with the point's own extrusion; non-uniform keeps only the X-axis direction; no ezdxf cross-check.",
+      "scope": "P6-120: POINT group 50 read (angle_deg), carried onto placed copies by the insert's X-axis mapping; mutation red 53073294742 (core-windows), green 53077720788. relay506."
+    },
+    {
+      "id": "ifc-import-straight-crossings",
+      "status": "integration-tested",
+      "evidence": [
+        "tests/ifc/test_import_straight_crossings.py"
+      ],
+      "blocker": "Circles, ellipses and arcs unchecked; rectangle-read outlines never reach the check; dense straight openings above about 3390 points now refused for work.",
+      "scope": "P8-78: opening outlines without a spline whose straight segments cross are refused near the crossing; red 53066075929, green 53069656366 (ifc, ifc-portable). relay506."
     }
   ]
 }
