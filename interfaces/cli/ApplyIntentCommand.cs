@@ -77,7 +77,6 @@ internal static class ApplyIntentCommand
     internal static IntentEnvelope Plan(string[] args)
     {
         if (!ApplyEditsCommand.TryParse(args, "--intent", true, out var storePath, out var intentPath, out var expectedRevision, out var maxAffected)) return ApplyEditsCommand.Fail(UsageCode);
-        if (maxAffected is > 0 and < int.MaxValue) maxAffected++;
         string stateText, intentText;
         try
         {
