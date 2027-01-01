@@ -45,7 +45,7 @@ internal static class SkillQaTool
     {
         var args = new List<string> { SkillQaReport.Verb, Text(arguments.GetProperty(ProjectParameter), ProjectParameter) };
         if (arguments.TryGetProperty(SkillsParameter, out var skills)) { args.Add("--skills"); args.Add(Text(skills, SkillsParameter)); }
-        if (skills.ValueKind == JsonValueKind.String) { try { _ = Path.GetFullPath(args[3]); } catch (FileNotFoundException) { return ("{\"status\":\"failed\",\"code\":\"skill_qa_path_invalid\",\"detail\":\"skills_path\"}", true); } } // P5-87 MUTATION, reverted
+        if (skills.ValueKind == JsonValueKind.String) { try { _ = Path.GetFullPath(args[3]); } catch (FileNotFoundException) { return ("{\"status\":\"failed\",\"code\":\"skill_qa_path_invalid\",\"detail\":\"skills_path\"}", true); } catch (Exception) { } } // P5-87 MUTATION, reverted
         if (arguments.TryGetProperty(PackParameter, out var packs))
         {
             if (packs.GetArrayLength() == 0) throw new McpInvalidParamsException(UsagePrefix + "pack, when given, lists at least one pack id");
