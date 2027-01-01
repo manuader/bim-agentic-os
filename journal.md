@@ -4285,3 +4285,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay512
 - 2027-01-01T19:52:52Z lock taken (session_014pxpsTK3ztFkTSDW4rsSzw relay512; was FREE, relay511 released 2027-01-01T19:38:28Z).
+- 2027-01-01T19:53:35Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (6 and 1 relay509, 7 relay510): P6-122 DXF POINT placed-axis skip determinism pinned strongly (two runs byte-equal on keys, warnings and placements, plus a reordered-entity run; mutation red), P1-96 MCP diff_edits 5E0 / 5e+0 max_affected refused through the real built server over stdio (equal to in-process, mutation red), P7-104 BriefException reflection reader self-test for the async MoveNext branch (async and iterator subjects, mutation red). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 344a61b8. Heartbeat loop started.
