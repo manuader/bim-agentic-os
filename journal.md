@@ -4275,3 +4275,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay511
 - 2027-01-01T16:53:05Z lock taken (session_014pxpsTgWb788wb9HtdXUK4 relay511; was FREE, relay510 released 2027-01-01T16:38:50Z).
+- 2027-01-01T16:53:57Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (3 and 5 relay508, 8 relay509): P3-101 apply-intent --max-affected values beyond 3/4/5 (1, 2, 6, int.MaxValue) + a selective too-lenient mutation red only on the n = 4 pins, P5-88 MCP skill_qa relative project_path under a deleted cwd pinned (Unix, mutation red), P8-80 IFC import crossings of a trimmed IfcCircle arc with a straight segment in a composite outline refused (or pinned). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 1b1d032a. Heartbeat loop started.
