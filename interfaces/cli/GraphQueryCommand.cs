@@ -147,6 +147,7 @@ internal static class GraphQueryCommand
             var steps = new List<(Guid Other, GraphEdge Edge)>();
             foreach (var edge in graph.EdgesOf(current, query.DirectionValue))
             {
+                if (!query.KindValues.Contains(edge.Kind)) continue;
                 if (query.DirectionValue != GraphDirection.Dependents && edge.Dependent == current) steps.Add((edge.Prerequisite, edge));
                 if (query.DirectionValue != GraphDirection.Prerequisites && edge.Prerequisite == current) steps.Add((edge.Dependent, edge));
             }
