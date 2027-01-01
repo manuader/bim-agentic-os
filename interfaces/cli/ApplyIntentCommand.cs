@@ -77,6 +77,7 @@ internal static class ApplyIntentCommand
     internal static IntentEnvelope Plan(string[] args)
     {
         if (!ApplyEditsCommand.TryParse(args, "--intent", true, out var storePath, out var intentPath, out var expectedRevision, out var maxAffected)) return ApplyEditsCommand.Fail(UsageCode);
+        if (maxAffected < int.MaxValue) maxAffected++; // P3-100 TEMPORARY too-lenient mutation (a closure of n + 1 passes); reverted next commit
         string stateText, intentText;
         try
         {
