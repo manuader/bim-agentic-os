@@ -1,6 +1,6 @@
-# Status (2027-01-01T07:28:31Z, relay507)
-- LOCK FREE (relay507 released). main = 4ebb44b6 (CI 53103195821 10/10 green on relay507-integration, first try).
-- Relay507 loaded three real rows for the oldest-touched phases 4, 7 and 1 (rule 3): merged P4-86 DocUpdateDependents.Plan Sections = false pins shown red by a real product mutation, P7-102 BriefException and plan-facade BriefSeverity pinned as using Bim.Core witnesses (mutation red), P1-94 MCP diff_edits exponent-form max_affected pinned against the CLI grammar (mutation red). All unit-tested, product net unchanged; review approved round 1.
-- Phases (board rows): P1 ~99 % (93/94, P1-89 ⛔ owner decision) · P2 ~99 % (89/90, P2-11 ⛔ ADR0010) · P3 100 % (99/99) · P4 100 % (86/86) · P5 100 % (86/86) · P6 100 % (120/120) · P7 100 % (102/102) · P8 ~99 % (77/78, 🔒 Blender) · P9 ~99 % (79/80) · P10 100 % (182/182). Total 1035/1041 (99.4 %). Rows are not coverage: the parity census still has 42 unsupported Revit functions.
-- Owner: P1-89 choice (1/2/3 in OWNER-TODO relay494); one -Catalogue run (231 steps); delete probe branches; relay412 and relay478 questions; ADR0010/ADR0011; N21 run 3.
-- Next: board dry. Load real rows for phases 2 and 3 (relay505), then 5/6/8 (relay506).
+# Status (2027-01-01T10:40:46Z, relay508)
+- LOCK FREE (relay508 released). main = b78d04cd (CI 53123491176 10/10 green on relay508-integration, first try).
+- Relay508 loaded three real rows for the oldest-touched phases 2, 3 and 5 (rule 3): merged P2-91 MCP graph_query unsorted kinds pinned as literals + discriminating B->W pin + duplicate-kind refusal (mutation red), P3-100 apply-intent --max-affected n = 4 refusals red under a too-lenient mutation (w1 geometry shown unchanged), P5-87 MCP skill_qa relative skills_path under a deleted cwd pinned (Linux skill_qa_internal_error). All unit-tested, product net unchanged; review approved round 1.
+- Phases (board rows): P1 ~99 % (93/94, P1-89 ⛔ owner decision) · P2 ~99 % (90/91, P2-11 ⛔ ADR0010) · P3 100 % (100/100) · P4 100 % (86/86) · P5 100 % (87/87) · P6 100 % (120/120) · P7 100 % (102/102) · P8 ~99 % (77/78, 🔒 Blender) · P9 ~99 % (79/80) · P10 100 % (182/182). Total 1038/1044 (99.4 %). Rows are not coverage: the parity census still has 42 unsupported Revit functions.
+- Owner: P1-89 choice (1/2/3 in OWNER-TODO relay494); optional P5-87 sí/no; one -Catalogue run (231 steps); delete probe branches; relay412 and relay478 questions; ADR0010/ADR0011; N21 run 3.
+- Next: board dry. Load real rows for phases 6 and 8 (relay506), then 1/4/7 (relay507).
