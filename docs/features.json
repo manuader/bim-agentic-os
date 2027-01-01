@@ -2992,6 +2992,33 @@
       ],
       "blocker": "In process only; the flag-shaped exponent case is a precedence pin, not discriminated by the mutation.",
       "scope": "P1-94: max_affected 5e0/5E0/5e+0/1e1 pinned whole-text as -32602 diff_edits_usage, equal to the CLI refusal; red 53091183288, green 53093305977. relay507."
+    },
+    {
+      "id": "mcp-graph-query-unsorted-kinds",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/GraphQueryLiteralToolTests.cs"
+      ],
+      "blocker": "Kind sorting has no dedicated mutation; in process only.",
+      "scope": "P2-91: unsorted kinds in path/closure pinned as whole literals (edge_kinds sorted), discriminating B->W unreachable pin, duplicate kind refusal pinned; red 53109709704, green 53111725610. relay508."
+    },
+    {
+      "id": "apply-intent-max-affected-lenient-mutation",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/ApplyIntentMaxAffectedTests.cs"
+      ],
+      "blocker": "Mutation not selective (P3-98 refusals fail too); values 3/4/5 only.",
+      "scope": "P3-100: n = 4 refusals (three placements) and n = 3 red under a too-lenient maxAffected++ mutation (red 53109795871), revert green 53113852927; w1 geometry unchanged pinned. relay508."
+    },
+    {
+      "id": "mcp-skill-qa-deleted-cwd",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/SkillQaDeletedCwdToolTests.cs"
+      ],
+      "blocker": "Linux only (Windows skip, macOS not run); in process only; relative project_path not pinned.",
+      "scope": "P5-87: relative skills_path under a deleted cwd is skill_qa_internal_error (whole line + stderr) on Linux, control pinned; mutation red 53112574614, green 53114508890. relay508."
     }
   ]
 }
