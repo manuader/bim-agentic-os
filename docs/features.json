@@ -3073,6 +3073,33 @@
       ],
       "blocker": "Ordinal comparer and default all-kinds order are equivalent mutants.",
       "scope": "P2-92: kind-sort and duplicate-kind refusal each shown red by a dedicated mutation (path and closure); red 53148207679/53148207564/53148208303/53148207975, green 53148207842. relay510."
+    },
+    {
+      "id": "apply-intent-max-affected-value-range",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/ApplyIntentMaxAffectedTests.cs"
+      ],
+      "blocker": "Full selectivity impossible (P3-98 widened-room is the same intent, head and n = 4); new values in one placement only.",
+      "scope": "P3-101: hand-counted closure 5: n = 1/2 refused, n = 6/int.MaxValue equal to the run without the flag, 2147483648 apply_intent_usage before any read; selective n > 0 lenient mutation red 53169403514 (26 cli-inputs: n = 4 pins + P3-98 widened-room only), revert/head green 53173178762 10/10. relay511."
+    },
+    {
+      "id": "mcp-skill-qa-deleted-cwd-project-path",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/SkillQaDeletedCwdProjectPathToolTests.cs"
+      ],
+      "blocker": "Linux only (Windows skip, macOS not run); in process only.",
+      "scope": "P5-88: relative project_path under a deleted cwd is input_io_error (whole line, stderr empty) on Linux, with absolute or relative skills_path (differs from P5-87 when both are relative), controls pinned; mutation red 53174184875, green 53176600020. relay511."
+    },
+    {
+      "id": "ifc-import-arc-crossings",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "tests/ifc/test_import_arc_crossings.py"
+      ],
+      "blocker": "Whole circles, trimmed ellipse arcs and IfcArcIndex arcs still unchecked (pinned bounded); circle arcs off the profile axis not read.",
+      "scope": "P8-80: opening outlines whose trimmed IfcCircle arc crosses a straight segment (or an arc or a spline) are refused near the crossing; non-crossing arcs keep their boxes; red 53169957236, green 53170148391 (ifc, ifc-portable). relay511."
     }
   ]
 }
