@@ -54,18 +54,14 @@ internal static class PointPlacedAxisNonFiniteTests
         return string.Join(";", parts) + "|" + string.Join(";", warnings);
     }
 
-    // A dump with every finite point angle replaced by "A" (the angle values are pinned above); null stays null.
-    private static string Shape(string dump)
+    // P6-123: the angle a placed copy is expected to carry, written out here as the exploder's rule (the direction of the
+    // mapped X axis, atan2 in degrees, normalised to [0, 360)) so the expected dumps compare exact "R" angles.
+    private static string Degrees(double x, double y)
     {
-        var bar = dump.IndexOf('|', StringComparison.Ordinal);
-        var entities = dump[..bar].Split(';').Select(part =>
-        {
-            var fields = part.Split(' ');
-            if (fields.Length == 4 && fields[3] != "null" && double.TryParse(fields[3], NumberStyles.Float, CultureInfo.InvariantCulture, out var angle) && double.IsFinite(angle) && angle >= 0 && angle < 360)
-                fields[3] = "A";
-            return string.Join(" ", fields);
-        });
-        return string.Join(";", entities) + dump[bar..];
+        var value = Math.Atan2(y, x) * 180 / Math.PI % 360;
+        if (value < 0) value += 360;
+        if (value >= 360 || value == 0) value = 0;
+        return F(value);
     }
 
     private static string Expected(IEnumerable<string> entities, int line) =>
@@ -92,6 +88,12 @@ internal static class PointPlacedAxisNonFiniteTests
             C(locationX == 100 && locationY == 0, "precondition: a block POINT at the origin is placed at the finite (100, 0)", F(locationX) + " " + F(locationY));
             C(double.IsPositiveInfinity(axisX) && double.IsFinite(axisY), "precondition: the mapped X axis of 50 = 315 has an infinite first component", F(axisX) + " " + F(axisY));
             C(double.IsFinite(keptX) && double.IsFinite(keptY), "precondition: the mapped X axis of 50 = 45 is finite", F(keptX) + " " + F(keptY));
+            // The exact expected angles: the nested 45 copy from the composed map above, the plain copies from the unit axis.
+            var nestedK = Degrees(keptX, keptY);
+            var plainS = Degrees(Math.Cos(t), Math.Sin(t));
+            var plainK = Degrees(Math.Cos(k), Math.Sin(k));
+            C(double.Parse(nestedK, CultureInfo.InvariantCulture) is >= 0 and < 360 && Math.Abs(double.Parse(plainS, CultureInfo.InvariantCulture) - 315) <= 1e-9 && Math.Abs(double.Parse(plainK, CultureInfo.InvariantCulture) - 45) <= 1e-9,
+                "precondition: the expected angles are the nested 45 copy in [0, 360) and the plain 315 and 45 within 1e-9", nestedK + " " + plainS + " " + plainK);
 
             // ---------- the exploder: only the 315 copy under the nested inserts is skipped, with one exact warning ----------
             var blocks =
@@ -139,11 +141,14 @@ internal static class PointPlacedAxisNonFiniteTests
             // ---------- P6-122: full-output determinism over fresh reads, and source-line tracking when lines shift ----------
             // Two separate reads of the same text explode to the same full dump (keys, warnings, locations and angles
             // written with "R"), equal to the expected dump built here from the independently computed source line.
+            // P6-123: the expected dumps carry the exact "R" angles computed above (no longer masked), and the same-text
+            // equality is its own check: only the first dump is compared with the expected one, so a difference that
+            // appears only on a repeat read is caught by the same-text checks alone.
             var first = Dump(document);
             var second = Dump(document);
-            var expected = Expected(new[] { "O>I1:K 100 0 A", "O>I1:N 100 0 null", "P:S 0 0 A", "P:K 0 0 A", "P:N 0 0 null", ":L" }, sourceLine);
-            C(first == second, "two fresh reads of the same text explode to byte-identical dumps (keys, every warning, locations and angles in round-trip form)", first + " || " + second);
-            C(Shape(first) == expected, "the fresh-read dump has the expected keys, one point-non-finite warning at S's line with the exact message, and the expected locations", Shape(first) + " || " + expected);
+            var expected = Expected(new[] { "O>I1:K 100 0 " + nestedK, "O>I1:N 100 0 null", "P:S 0 0 " + plainS, "P:K 0 0 " + plainK, "P:N 0 0 null", ":L" }, sourceLine);
+            C(first == second, "same text: two fresh reads explode to string-identical full dumps (keys, every warning with line and message, locations and angles in round-trip form)", first + " || " + second);
+            C(first == expected, "the fresh-read dump has the expected keys, one point-non-finite warning at S's line with the exact message, and the exact expected locations and angles", first + " || " + expected);
 
             // Shifted: an unrelated block defined before PIN and an unrelated LINE before the INSERTs move S's source line
             // down; the skip and its single warning follow S to its new line, and the new LINE is placed first.
@@ -152,9 +157,9 @@ internal static class PointPlacedAxisNonFiniteTests
             var shiftedLine = EntityLine(shifted, "S");
             C(shiftedLine > sourceLine, "precondition: the shifted text moves S to a later line", sourceLine.ToString(CultureInfo.InvariantCulture) + " -> " + shiftedLine.ToString(CultureInfo.InvariantCulture));
             var shiftedDump = Dump(shifted);
-            var shiftedExpected = Expected(new[] { ":U", "O>I1:K 100 0 A", "O>I1:N 100 0 null", "P:S 0 0 A", "P:K 0 0 A", "P:N 0 0 null", ":L" }, shiftedLine);
-            C(Shape(shiftedDump) == shiftedExpected, "with lines shifted the skip warning lands on S's own new line and siblings keep their order", Shape(shiftedDump) + " || " + shiftedExpected);
-            C(shiftedDump == Dump(shifted), "the shifted text also explodes deterministically", shiftedDump);
+            var shiftedExpected = Expected(new[] { ":U", "O>I1:K 100 0 " + nestedK, "O>I1:N 100 0 null", "P:S 0 0 " + plainS, "P:K 0 0 " + plainK, "P:N 0 0 null", ":L" }, shiftedLine);
+            C(shiftedDump == shiftedExpected, "with lines shifted the skip warning lands on S's own new line and siblings keep their order", shiftedDump + " || " + shiftedExpected);
+            C(shiftedDump == Dump(shifted), "same text (shifted): a second fresh read of the shifted text gives the string-identical full dump", shiftedDump);
 
             // Reordered: S moved after its siblings in PIN and the plain INSERT before the nested one; the warning follows S.
             var reorderedBlocks = blocks.Replace(G("0 POINT|5 S|8 0|10 0|20 0|50 315"), "", StringComparison.Ordinal)
@@ -163,8 +168,8 @@ internal static class PointPlacedAxisNonFiniteTests
             var reorderedLine = EntityLine(reordered, "S");
             C(reorderedLine > 0 && reorderedLine != sourceLine && reorderedLine != shiftedLine, "precondition: the reordered text puts S on a third line", reorderedLine.ToString(CultureInfo.InvariantCulture));
             var reorderedDump = Dump(reordered);
-            var reorderedExpected = Expected(new[] { "P:K 0 0 A", "P:N 0 0 null", "P:S 0 0 A", "O>I1:K 100 0 A", "O>I1:N 100 0 null", ":L" }, reorderedLine);
-            C(Shape(reorderedDump) == reorderedExpected, "with entities reordered the skip warning lands on S's own line and the kept copies follow the new order", Shape(reorderedDump) + " || " + reorderedExpected);
+            var reorderedExpected = Expected(new[] { "P:K 0 0 " + plainK, "P:N 0 0 null", "P:S 0 0 " + plainS, "O>I1:K 100 0 " + nestedK, "O>I1:N 100 0 null", ":L" }, reorderedLine);
+            C(reorderedDump == reorderedExpected, "with entities reordered the skip warning lands on S's own line and the kept copies follow the new order", reorderedDump + " || " + reorderedExpected);
             C(Dump(document) == first, "exploding the original text again after the shifted and reordered ones gives the first dump unchanged", Dump(document) + " || " + first);
         }
         catch (Exception error) { C(false, "unexpected", error.GetType().Name + ": " + error.Message + " " + error.StackTrace); }
