@@ -4330,3 +4330,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay518
 - 2027-01-02T09:52:54Z lock taken (session_014pxpsRWFu3VDQKDw67r5p3 relay518; was FREE, relay517 released 2027-01-02T09:08:20Z).
+- 2027-01-02T09:54:07Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (5, 6, 8 relay514): P5-90 MCP skill_qa relative skills_path (absolute project_path) under a deleted cwd through the real built server over stdio (P5-87 stdio gap, mutation red), P6-124 DXF POINT placed-axis nested angle pinned to an independently derived value (P6-123 nit, formula mutation red), P8-82 IFC import crossings of whole IfcCircle and trimmed IfcEllipse arcs in opening outlines refused (or pinned) + P8-81 doc nit. OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 0a7699b6. Heartbeat loop in background (20 min).
