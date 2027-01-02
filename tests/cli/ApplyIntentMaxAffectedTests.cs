@@ -215,12 +215,12 @@ internal static class ApplyIntentMaxAffectedTests
                 var store = NewStore();
                 var snapshot = Snapshot(store);
                 var r = Cli("apply-intent", "--store", store, "--intent", widenedPath, "--max-affected", Overflow);
-                Check(r.Exit == 1 && r.Raw == "{\"status\":\"failed\",\"code\":\"apply_intent_usage\"}" + nl && r.Err.Length == 0,
+                Check(r.Exit == 1 && r.Raw == Failed("apply_intent_usage") + nl && r.Err.Length == 0,
                     "hand-counted: --max-affected 2147483648 (int32 overflow) is the whole line apply_intent_usage (P3-101)", R(r));
                 Check(Same(snapshot, Snapshot(store)) && new ProjectStore(store).Read().Revision == head.Revision,
                     "hand-counted: --max-affected 2147483648 writes nothing to the store (P3-101)");
                 var beforeRead = Cli("apply-intent", "--store", missing, "--intent", missing, "--max-affected", Overflow);
-                Check(beforeRead.Exit == 1 && beforeRead.Raw == "{\"status\":\"failed\",\"code\":\"apply_intent_usage\"}" + nl && beforeRead.Err.Length == 0,
+                Check(beforeRead.Exit == 1 && beforeRead.Raw == Failed("apply_intent_usage") + nl && beforeRead.Err.Length == 0,
                     "hand-counted: --max-affected 2147483648 is apply_intent_usage before any read (missing store and intent; P3-101)", R(beforeRead));
             }
 
