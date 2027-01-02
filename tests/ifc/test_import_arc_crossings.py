@@ -10,9 +10,9 @@
   bounded by the same box as before.
 - An arc crossing another arc, or a spline, is refused with its own wording (read through `_crossings` directly).
 - The work: each chord is charged as a part; a D of a half circle over a chord of 1 spends 257 parts in `_crossings`.
-- Still not read (pinned as bounded, a known gap): an arc of a trimmed IfcEllipse bulging through a straight segment
-  the same way; whole circles are not read either. (An IfcArcIndex arc, pinned here as bounded before, is read since
-  P8-81: tests/ifc/test_import_arc_index_crossings.py.)
+- An IfcArcIndex arc, pinned here as bounded before, is read since P8-81 (tests/ifc/test_import_arc_index_crossings.py);
+  an arc of a trimmed IfcEllipse bulging through a straight segment the same way, and a whole circle or ellipse, pinned
+  here as bounded before, are read since P8-82 (tests/ifc/test_import_ellipse_arc_crossings.py).
 
 Fixtures are authored with IfcOpenShell (IFC4 in m with degrees and in mm with radians, IFC2X3 in mm with degrees); the
 geometry kernel is not used. Each outline is placed at s 2, h 1 beside a wall, as in the straight crossings tests.
@@ -79,18 +79,6 @@ def clear(unit):
     }
 
 
-def ellipse(m, centre, semi, first, second):
-    """An IfcEllipse around `centre` with semi-axes `semi`, trimmed from point `first` to point `second`."""
-    position = m.f.create_entity('IfcAxis2Placement2D', Location=m.pt(*centre))
-    basis = m.f.create_entity('IfcEllipse', Position=position, SemiAxis1=semi[0] * m.scale, SemiAxis2=semi[1] * m.scale)
-    return m.f.create_entity('IfcTrimmedCurve', BasisCurve=basis, Trim1=[m.pt(*first)], Trim2=[m.pt(*second)], SenseAgreement=True, MasterRepresentation='CARTESIAN')
-
-
-GAPS = {  # crossing the same way, still bounded (not read by `_crossings`); IfcArcIndex arcs are read since P8-81
-    'an arc of a trimmed ellipse': (lambda m: composite(m, ellipse(m, CENTRE, (0.5, 0.6), (1, 0), (0, 0)), m.polyline(BACK, closed=False)), ((2, 3.2), (1, 1.6))),
-}
-
-
 class ArcCrossings(Annotated):
     maxDiff = None
     setUpClass = trims.SplineTrims.__dict__['setUpClass']
@@ -150,11 +138,6 @@ class ArcCrossings(Annotated):
             cases = clear(units(schema, scale))
             got = self.read_with_unit(schema, scale, {name: make for name, (make, _) in cases.items()})
             self.assertEqual({}, self.boxes_wrong({name: box for name, (_, box) in cases.items()}, got), (schema, scale))
-
-    def test_arcs_of_ellipses_are_still_not_read(self):
-        for schema, scale in self.schemas():
-            got = self.extents(schema, scale, {name: make for name, (make, _) in GAPS.items()})
-            self.assertEqual({}, self.boxes_wrong({name: box for name, (_, box) in GAPS.items()}, got), (schema, scale))
 
     def crossings_of(self, chain):
         """(detail or None, parts spent) of `_crossings` given `chain` directly; anything else it raises, as text."""
