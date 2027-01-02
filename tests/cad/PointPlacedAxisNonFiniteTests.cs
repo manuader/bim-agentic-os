@@ -54,8 +54,9 @@ internal static class PointPlacedAxisNonFiniteTests
         return string.Join(";", parts) + "|" + string.Join(";", warnings);
     }
 
-    // P6-123: the angle a placed copy is expected to carry, written out here as the exploder's rule (the direction of the
-    // mapped X axis, atan2 in degrees, normalised to [0, 360)) so the expected dumps compare exact "R" angles.
+    // P6-123: the exploder's angle rule written out here (the direction of the mapped X axis, atan2 in degrees,
+    // normalised to [0, 360)). Since P6-124 it is only a consistency check: the expected dumps use the hand-derived
+    // literals below.
     private static string Degrees(double x, double y)
     {
         var value = Math.Atan2(y, x) * 180 / Math.PI % 360;
@@ -63,6 +64,34 @@ internal static class PointPlacedAxisNonFiniteTests
         if (value >= 360 || value == 0) value = 0;
         return F(value);
     }
+
+    // P6-124: the expected angles pinned as literals derived by hand, not by the exploder's atan2 rule above.
+    // Nested 45 copy. In exact arithmetic the composed map (1e300, 1) o rotate 45 o 2e8 sends the axis (cos 45, sin 45)
+    // to (1e300, 1) o 2e8 (cos 90, sin 90) = (0, 2e8), angle 90. In doubles the result hangs on the two math-library
+    // values c = Math.Cos(45 pi / 180) and s = Math.Sin(45 pi / 180), which both the exploder and this test take as
+    // inputs (the reader's 50 and Affine.Rotate(45) use that same expression); .NET does not promise them correctly
+    // rounded, and CI sees two libraries:
+    // - Correctly rounded (glibc, Linux): c = 0.7071067811865476 and s = 0.7071067811865475 differ by one ulp (2^-53).
+    //   The composed first row is a = 1e300 * (2e8 c) = 1.4142135623730951e308 and -1e300 * (2e8 s) =
+    //   -1.414213562373095e308; a c = 1.0000000000000002e308 and the other product -9.999999999999998e307 sit two ulps of
+    //   1e308 (ulp 2^971) apart, so the mapped X is exactly 2 * 2^971 = 2^972 (Sterbenz: the sum is exact). The second
+    //   row 141421356.2373095 c + 141421356.23730952 s rounds to exactly 2e8. The direction (2^972, 2e8) is in the first
+    //   quadrant with slope t = 2e8 * 2^-972 = 5.010420900022432e-285 (exact: a power-of-two scaling well above the
+    //   subnormal range), and atan t = t to the last bit for |t| < 1e-8 (t^3 / 3 is far below half an ulp), so the angle
+    //   is t * 180 / pi = 2.8707597115542475e-283 degrees (bits 0x05455826BDF4EE85), not 90: the one-ulp cos/sin
+    //   residue, times 1e308, dominates 2e8.
+    // - Equal values (Windows CRT, c = s = 0.7071067811865476): both first-row terms are fl(a c) with opposite signs, so
+    //   the mapped X is exactly 0 and the mapped Y is 2 fl(141421356.23730952 c) = 200000000.00000003 > 0: the axis
+    //   points straight up, atan2 gives exactly fl(pi / 2) and fl(pi / 2) * 180 / pi = 90 exactly.
+    // Computed with Python IEEE doubles, independent of the product. Any other library pair fails the precondition.
+    private const string NestedKeptAngle = "2.8707597115542475E-283";
+    private const long NestedKeptAngleBits = 0x05455826BDF4EE85;
+    private const string NestedKeptAngleEqualCosSin = "90";
+    // Plain copies: the plain INSERT has no scale or rotation (identity linear part), so the placed axis of 50 = 315 is
+    // (cos 315, sin 315) = (0.7071067811865474, -0.7071067811865477), whose direction is -45 exactly in doubles, i.e.
+    // 315; of 50 = 45 it is 45 exactly.
+    private const string PlainSkippedAngle = "315";
+    private const string PlainKeptAngle = "45";
 
     private static string Expected(IEnumerable<string> entities, int line) =>
         string.Join(";", entities) + "|point-non-finite@" + line.ToString(CultureInfo.InvariantCulture) + "@" + Message;
@@ -88,10 +117,33 @@ internal static class PointPlacedAxisNonFiniteTests
             C(locationX == 100 && locationY == 0, "precondition: a block POINT at the origin is placed at the finite (100, 0)", F(locationX) + " " + F(locationY));
             C(double.IsPositiveInfinity(axisX) && double.IsFinite(axisY), "precondition: the mapped X axis of 50 = 315 has an infinite first component", F(axisX) + " " + F(axisY));
             C(double.IsFinite(keptX) && double.IsFinite(keptY), "precondition: the mapped X axis of 50 = 45 is finite", F(keptX) + " " + F(keptY));
-            // The exact expected angles: the nested 45 copy from the composed map above, the plain copies from the unit axis.
-            var nestedK = Degrees(keptX, keptY);
-            var plainS = Degrees(Math.Cos(t), Math.Sin(t));
-            var plainK = Degrees(Math.Cos(k), Math.Sin(k));
+            // P6-124: the exact expected angles are the hand-derived literals above. A second independent method checks the
+            // nested one: the mapped axis is exactly (2^972, 2e8), and the small-angle closed form (2e8 * 2^-972) * 180 / pi
+            // gives the same bits. The exploder's own rule (Degrees, atan2 of the mapped axis) is only a consistency check.
+            var c45 = Math.Cos(45 * Math.PI / 180);
+            var s45 = Math.Sin(45 * Math.PI / 180);
+            var roundedLibrary = c45 == 0.7071067811865476 && s45 == 0.7071067811865475;
+            var equalLibrary = c45 == 0.7071067811865476 && s45 == 0.7071067811865476;
+            C(roundedLibrary || equalLibrary, "P6-124 precondition: Math.Cos and Math.Sin of 45 degrees are one of the two hand-derived library pairs", F(c45) + " " + F(s45));
+            var nestedK = equalLibrary ? NestedKeptAngleEqualCosSin : NestedKeptAngle;
+            var plainS = PlainSkippedAngle;
+            var plainK = PlainKeptAngle;
+            if (roundedLibrary)
+            {
+                C(keptX == Math.ScaleB(1.0, 972) && keptY == 2e8, "P6-124 precondition (rounded cos/sin): the mapped X axis of 50 = 45 under the nested inserts is exactly (2^972, 2e8)", F(keptX) + " " + F(keptY));
+                var smallAngle = Math.ScaleB(2e8, -972) * 180 / Math.PI;
+                C(F(smallAngle) == NestedKeptAngle && BitConverter.DoubleToInt64Bits(smallAngle) == NestedKeptAngleBits
+                    && BitConverter.DoubleToInt64Bits(double.Parse(NestedKeptAngle, CultureInfo.InvariantCulture)) == NestedKeptAngleBits,
+                    "P6-124 precondition (rounded cos/sin): the small-angle closed form (2e8 * 2^-972) * 180 / pi has the bits of the hand-derived literal", F(smallAngle) + " " + NestedKeptAngle);
+            }
+            if (equalLibrary)
+            {
+                C(keptX == 0 && keptY == 200000000.00000003, "P6-124 precondition (equal cos/sin): the mapped X axis of 50 = 45 under the nested inserts is exactly (0, 200000000.00000003)", F(keptX) + " " + F(keptY));
+                C(Math.PI / 2 * 180 / Math.PI == 90, "P6-124 precondition (equal cos/sin): a straight-up axis, fl(pi / 2) in degrees, is exactly 90", F(Math.PI / 2 * 180 / Math.PI));
+            }
+            C(Degrees(keptX, keptY) == nestedK && Degrees(Math.Cos(t), Math.Sin(t)) == PlainSkippedAngle && Degrees(Math.Cos(k), Math.Sin(k)) == PlainKeptAngle,
+                "P6-124 consistency: the exploder's atan2 rule applied here agrees with the hand-derived literals",
+                Degrees(keptX, keptY) + " " + Degrees(Math.Cos(t), Math.Sin(t)) + " " + Degrees(Math.Cos(k), Math.Sin(k)));
             C(double.Parse(nestedK, CultureInfo.InvariantCulture) is >= 0 and < 360 && Math.Abs(double.Parse(plainS, CultureInfo.InvariantCulture) - 315) <= 1e-9 && Math.Abs(double.Parse(plainK, CultureInfo.InvariantCulture) - 45) <= 1e-9,
                 "precondition: the expected angles are the nested 45 copy in [0, 360) and the plain 315 and 45 within 1e-9", nestedK + " " + plainS + " " + plainK);
 
@@ -130,6 +182,12 @@ internal static class PointPlacedAxisNonFiniteTests
             C(kept is not null && kept.Location.X == 100 && kept.Location.Y == 0 && double.TryParse(Angle(kept), NumberStyles.Float, CultureInfo.InvariantCulture, out var keptAngle) && keptAngle >= 0 && keptAngle < 360,
                 "the 50 = 45 copy under the nested inserts is placed at (100, 0) with a finite angle in [0, 360)",
                 kept is null ? "none" : F(kept.Location.X) + " " + F(kept.Location.Y) + " angle " + Angle(kept));
+            C(kept is not null && Angle(kept) == nestedK && kept.AngleDegrees is { } nestedBits
+                && BitConverter.DoubleToInt64Bits(nestedBits) == (equalLibrary ? BitConverter.DoubleToInt64Bits(90.0) : NestedKeptAngleBits),
+                "P6-124 independent pin: the nested 50 = 45 copy carries exactly the hand-derived angle for this math library (2.8707597115542475E-283 with rounded cos/sin, 90 with equal ones; never 45)",
+                kept is null ? "none" : Angle(kept) + " expected " + nestedK);
+            C(placed.GetValueOrDefault("P:S") is DxfPoint { AngleDegrees: 315.0 } && placed.GetValueOrDefault("P:K") is DxfPoint { AngleDegrees: 45.0 },
+                "P6-124 independent pin: the plain copies carry exactly 315 and 45", Angle(placed.GetValueOrDefault("P:S")) + " " + Angle(placed.GetValueOrDefault("P:K")));
             var bare = placed.GetValueOrDefault("O>I1:N") as DxfPoint;
             C(bare is not null && bare.Location.X == 100 && bare.Location.Y == 0 && Angle(bare) == "null",
                 "the copy without 50 under the nested inserts is placed at (100, 0) with no angle", bare is null ? "none" : F(bare.Location.X) + " " + F(bare.Location.Y) + " angle " + Angle(bare));
