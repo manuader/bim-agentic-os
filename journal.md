@@ -4311,3 +4311,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay516
 - 2027-01-02T03:52:43Z lock taken (session_014pxpsTTr6YC6U1XQ1BeZJ7 relay516; was FREE, relay515 released 2027-01-02T03:33:50Z).
+- 2027-01-02T03:53:31Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (7 and 1 relay512, 9 relay489): P7-105 BriefException reader self-test for async iterator (IAsyncEnumerable) state machines (mutation red), P1-97 MCP diff_edits flag-shaped project_path/edits_path beside a bad max_affected through the real built server over stdio (byte-equal to in-process, mutation red), P9-81 wall.attach (Wall.AddAttachment top/base to a roof or floor; census arch.wall.attach_top_base → compiled). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 46f6b551. Heartbeat ≤30 min; integrate by ~90 min.
