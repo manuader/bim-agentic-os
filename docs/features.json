@@ -3134,17 +3134,18 @@
       "evidence": [
         "tests/mcp/GraphQueryStdioKindsTests.cs"
       ],
-      "blocker": "Duplicate-refusal mutation not run over stdio; macOS compiles only.",
-      "scope": "P2-93: real stdio Bim.Mcp.dll graph_query unsorted kinds byte-equal to in-process, duplicate kinds exact -32602; sort mutation red 53216901667, head green 53219157498 10/10. relay513 worker, integrated relay515."
+      "blocker": "New P2-94 duplicate shapes not shown red on their own (runner stops at the first failed check); macOS compiles only.",
+      "scope": "P2-93: real stdio Bim.Mcp.dll graph_query unsorted kinds byte-equal to in-process, duplicate kinds exact -32602; sort mutation red 53216901667, head green 53219157498 10/10. relay513 worker, integrated relay515. P2-94: late and adjacent duplicate kinds exact -32602 over stdio; duplicate-check mutation red over stdio 53262965445, head 357616bd green 53263017200 10/10 (relay517)."
     },
     {
       "id": "mcp-doc-update-stdio-sections",
       "status": "unit-tested",
       "evidence": [
-        "tests/mcp/DocUpdateStdioSectionsTests.cs"
+        "tests/mcp/DocUpdateStdioSectionsTests.cs",
+        "tests/mcp/DocUpdateStdioDependentsTests.cs"
       ],
-      "blocker": "Dependents variants not over stdio; macOS compiles only.",
-      "scope": "P4-88: real stdio doc_update sections true/false/omitted/string byte-equal to in-process; sections-ignored mutation red 53216597194, head green 53218856984 10/10. relay513 worker, integrated relay515."
+      "blocker": "Dependents library refusals, missing dependents file and path guard not over stdio; macOS compiles only.",
+      "scope": "P4-88: real stdio doc_update sections true/false/omitted/string byte-equal to in-process; sections-ignored mutation red 53216597194, head green 53218856984 10/10. relay513 worker, integrated relay515. P4-89: dependents with sections true/false/omitted and invalid dependents over real stdio byte-equal to in-process; dependents-ignored mutation red 53267654797, head 4f2642e0 (relay517)."
     },
     {
       "id": "cli-apply-intent-max-affected-placements",
@@ -3152,8 +3153,8 @@
       "evidence": [
         "tests/cli/ApplyIntentMaxAffectedTests.cs"
       ],
-      "blocker": "Mutation not selective; committed-run mtimes not compared.",
-      "scope": "P3-102: P3-101 --max-affected values first and middle equal flag-last (outputs and store files); flag-last-only mutation red 53220987058, head green 53221127078 10/10. relay513 worker, integrated relay515."
+      "blocker": "Mutation not selective; which files a commit rewrites is not hard-coded.",
+      "scope": "P3-102: P3-101 --max-affected values first and middle equal flag-last (outputs and store files); flag-last-only mutation red 53220987058, head green 53221127078 10/10. relay513 worker, integrated relay515. P3-103: committed-run mtimes: untouched files keep the fresh stamp, written ones within the run window, same non-empty untouched set across placements; mutation red 53263060441, head 436b2a10 green 53267438195 10/10 (relay517)."
     },
     {
       "id": "mcp-skill-qa-deleted-cwd-stdio",

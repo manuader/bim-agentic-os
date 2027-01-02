@@ -271,8 +271,8 @@ internal static class ApplyIntentMaxAffectedTests
                 var lastAfter = Snapshot(lastStore);
                 var lastUntouched = refuses ? null : Untouched(lastBefore, lastAfter, lastStart, lastEnd);
                 if (!refuses)
-                    Check(lastUntouched is not null && !lastUntouched.Contains("project.json") && lastBefore.Values.All(f => f.Time == freshStamp),
-                        "hand-counted: --max-affected " + value + " (flag last) keeps freshStamp on the files it does not write and writes the others during the run (P3-103)",
+                    Check(lastUntouched is not null && lastUntouched.Length > 0 && !lastUntouched.Contains("project.json") && lastBefore.Values.All(f => f.Time == freshStamp),
+                        "hand-counted: --max-affected " + value + " (flag last) keeps freshStamp on at least one file it does not write and writes the others during the run (P3-103)",
                         Times(lastBefore) + " -> " + Times(lastAfter) + " (run " + lastStart.ToString("O", CultureInfo.InvariantCulture) + " .. " + lastEnd.ToString("O", CultureInfo.InvariantCulture) + ")");
                 var lastHead = JsonSerializer.Serialize(new ProjectStore(lastStore).Read());
                 var expectedLast = value == "2147483648" ? (1, Failed("apply_intent_usage") + nl) : refuses ? (1, Failed("edit_bound_exceeded") + nl) : (baseline.Exit, baseline.Raw);
