@@ -4338,3 +4338,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay519
 - 2027-01-02T12:52:52Z lock taken (session_014pxpsQuFUo8WZDEiwb38PM relay519; was FREE, relay518 released 2027-01-02T12:00:17Z).
+- 2027-01-02T12:53:40Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (1, 7, 9 relay516): P9-82 foundation slab (census struct.foundation.slab → compiled; structural Floor with an IsFoundationSlab type), P7-106 reader 'async iterator' problem prefix asserted (P7-105 gap, mutation red), P1-98 MCP diff_edits max_affected boundary values (0, int.MaxValue, leading zeros / -0) through the real built server over stdio (byte-equal to in-process, mutation red). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 35ef7eaa. Heartbeat loop in background (20 min).
