@@ -1261,7 +1261,7 @@ def _crossings(chain, spend):
     is a segment of a composite curve, at any depth, that says it; any other curve that says it (a composite curve
     without a spline in it, or an IfcIndexedPolyCurve, also beside a spline in a composite curve that does not say it)
     is refused here only where the outline does cross, and the detail says what it said."""
-    if not any(kind in ('line', 'spline', 'arc', 'ellipse') for kind, _ in chain):
+    if not any(kind == 'line' or kind == 'spline' or kind in CONICS for kind, _ in chain):
         return  # only curves out of the plane of the profile
     says = any(kind == 'says' for kind, _ in chain)
     chain = [(kind, part) for kind, part in chain if kind != 'says']
