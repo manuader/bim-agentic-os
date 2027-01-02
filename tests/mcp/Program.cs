@@ -2156,6 +2156,8 @@ SkillQaRefusalToolTests.Run(root,cliDir,dotnet,cliDll,Call,stdin=>RunMcp(stdin).
 SkillQaSurrogateToolTests.Run(root,Call,stdin=>RunMcp(stdin).Out,Check);
 // P5-86 skill_qa_internal_error through the tool by a test-only fault seam (tests/mcp/SkillQaInternalErrorToolTests.cs).
 SkillQaInternalErrorToolTests.Run(root,line=>server.Handle(line),Check);
+// P5-90 the P5-87 case over the real Release Bim.Mcp.dll stdio, before the P5-87 in-process pins (tests/mcp/SkillQaDeletedCwdSkillsPathStdioTests.cs).
+SkillQaDeletedCwdSkillsPathStdioTests.Run(root,dotnet,mcpDll,line=>server.Handle(line),Check);
 // P5-87 skill_qa with a relative skills_path under a deleted working directory (tests/mcp/SkillQaDeletedCwdToolTests.cs).
 SkillQaDeletedCwdToolTests.Run(root,line=>server.Handle(line),Check);
 // P5-89 the P5-88 case over the real Release Bim.Mcp.dll stdio, before the P5-88 in-process pins (tests/mcp/SkillQaDeletedCwdStdioTests.cs).
