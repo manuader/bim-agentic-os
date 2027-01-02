@@ -10,8 +10,9 @@
   bounded by the same box as before.
 - An arc crossing another arc, or a spline, is refused with its own wording (read through `_crossings` directly).
 - The work: each chord is charged as a part; a D of a half circle over a chord of 1 spends 257 parts in `_crossings`.
-- Still not read (pinned as bounded, a known gap): an IfcArcIndex arc of an IfcIndexedPolyCurve and an arc of a trimmed
-  IfcEllipse, each bulging through a straight segment the same way; whole circles are not read either.
+- Still not read (pinned as bounded, a known gap): an arc of a trimmed IfcEllipse bulging through a straight segment
+  the same way; whole circles are not read either. (An IfcArcIndex arc, pinned here as bounded before, is read since
+  P8-81: tests/ifc/test_import_arc_index_crossings.py.)
 
 Fixtures are authored with IfcOpenShell (IFC4 in m with degrees and in mm with radians, IFC2X3 in mm with degrees); the
 geometry kernel is not used. Each outline is placed at s 2, h 1 beside a wall, as in the straight crossings tests.
@@ -20,7 +21,7 @@ import math
 import re
 import unittest
 
-from test_import_arched_openings import arc_index, composite, line
+from test_import_arched_openings import composite, line
 from test_import_trimmed_arches import angle_unit, arc
 import test_import_spline_trims as trims
 import test_import_straight_crossings as straight
@@ -85,8 +86,7 @@ def ellipse(m, centre, semi, first, second):
     return m.f.create_entity('IfcTrimmedCurve', BasisCurve=basis, Trim1=[m.pt(*first)], Trim2=[m.pt(*second)], SenseAgreement=True, MasterRepresentation='CARTESIAN')
 
 
-GAPS = {  # crossing the same way, still bounded (not read by `_crossings`)
-    'an IfcArcIndex arc': (lambda m: arc_index(m, [(1, 0), (0.5, 0.5), (0, 0), (1.2, 0.3)], (1, 2, 3), [3, 4, 1]), BULGE_BOX),
+GAPS = {  # crossing the same way, still bounded (not read by `_crossings`); IfcArcIndex arcs are read since P8-81
     'an arc of a trimmed ellipse': (lambda m: composite(m, ellipse(m, CENTRE, (0.5, 0.6), (1, 0), (0, 0)), m.polyline(BACK, closed=False)), ((2, 3.2), (1, 1.6))),
 }
 
@@ -151,11 +151,10 @@ class ArcCrossings(Annotated):
             got = self.read_with_unit(schema, scale, {name: make for name, (make, _) in cases.items()})
             self.assertEqual({}, self.boxes_wrong({name: box for name, (_, box) in cases.items()}, got), (schema, scale))
 
-    def test_arcs_of_ellipses_and_arc_indices_are_still_not_read(self):
+    def test_arcs_of_ellipses_are_still_not_read(self):
         for schema, scale in self.schemas():
-            gaps = {name: made for name, made in GAPS.items() if schema != 'IFC2X3' or 'IfcArcIndex' not in name}
-            got = self.extents(schema, scale, {name: make for name, (make, _) in gaps.items()})
-            self.assertEqual({}, self.boxes_wrong({name: box for name, (_, box) in gaps.items()}, got), (schema, scale))
+            got = self.extents(schema, scale, {name: make for name, (make, _) in GAPS.items()})
+            self.assertEqual({}, self.boxes_wrong({name: box for name, (_, box) in GAPS.items()}, got), (schema, scale))
 
     def crossings_of(self, chain):
         """(detail or None, parts spent) of `_crossings` given `chain` directly; anything else it raises, as text."""

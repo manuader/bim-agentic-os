@@ -78,8 +78,8 @@ MAX_ARC_RADIUS = 100
 BEZIERS = ('IfcBezierCurve', 'IfcRationalBezierCurve')
 SPLINES = ('IfcBSplineCurveWithKnots', 'IfcRationalBSplineCurveWithKnots') + BEZIERS
 # An outline is refused when a spline, a straight segment or an arc of a circle crosses itself or another of its segments
-# (`_crossings`, outlines without a spline too since P8-78, arcs of trimmed circles since P8-80; whole circles, ellipses
-# and their arcs and IfcArcIndex arcs are not read there); curves farther apart than this share of the size of the
+# (`_crossings`, outlines without a spline too since P8-78, arcs of trimmed circles since P8-80, IfcArcIndex arcs since
+# P8-81; whole circles, ellipses and their arcs are not read there); curves farther apart than this share of the size of the
 # outline (the diagonal of the box of its points) never are, and a crossing shallower than it may pass: its splines and
 # arcs are flattened within half of it.
 CROSSING_TOLERANCE = 1e-4
@@ -605,9 +605,9 @@ class Reader:
         """The pieces of `_profile` for a curve; gaps in it, or between its ends, change nothing. `crossing`: it is a
         segment of a composite curve that says it intersects itself. `chain` gets its straight lines ('line', points)
         and its splines ('spline', clamped spline), whose crossings `_crossings` looks for, its arcs of trimmed circles
-        in the plane of the profile ('arc', `_trimmed_conic`; P8-80), and ('says', None) for each composite or indexed
-        curve in it that says it intersects itself (SelfIntersect TRUE); whole circles, ellipses and their arcs and
-        IfcArcIndex arcs are not added."""
+        in the plane of the profile ('arc', `_trimmed_conic`; P8-80), its IfcArcIndex arcs (the same 'arc', from
+        `_arc_index_arc`; P8-81), and ('says', None) for each composite or indexed curve in it that says it intersects
+        itself (SelfIntersect TRUE); whole circles, ellipses and their arcs are not added."""
         chain = [] if chain is None else chain
         if depth > 16:
             _refuse('it nests more than 16 curves')
@@ -647,7 +647,9 @@ class Reader:
                     points.append(at(index))
                     yield vertex(points[-1])
                 if segment.is_a('IfcArcIndex'):
-                    yield frame, *_arc(*points)
+                    centre, radii, bulge = _arc(*points)
+                    chain.append(('arc', _arc_index_arc(points, centre, radii[0])))
+                    yield frame, centre, radii, bulge
                 else:
                     chain.append(('line', points))
             if not segments:
@@ -1052,6 +1054,17 @@ def _arc(a, through, b):
     return (a[0] + x, a[1] + y, 0.0), (radius, radius), (a, side)
 
 
+def _arc_index_arc(points, centre, radius):
+    """The arc of an IfcArcIndex from its first point through its second to its third, on the circle `_arc` found, as an
+    arc of a circle in the chain of `_crossings` ('arc', `Reader._trimmed_conic`): anticlockwise from the angle of the
+    first over the sweep to the third when the second lies on that side, else from the third to the first (P8-81)."""
+    a, through, b = (math.atan2(p[1] - centre[1], p[0] - centre[0]) for p in points)
+    sweep = (b - a) % math.tau
+    if (through - a) % math.tau > sweep:
+        a, sweep = b, (a - b) % math.tau
+    return (centre[:2], radius, (1.0, 0.0), (0.0, 1.0), a, sweep)
+
+
 def _spline_part(form, a, b):
     """The spline `form` (`Reader._spline`) over [a, b] within its domain, as a clamped spline of its own: a and b are
     inserted as knots (Boehm) up to its degree, and its control points are those whose basis functions are not 0 between
@@ -1178,8 +1191,8 @@ def _closing_join(start, end, kept, count):
 def _crossings(chain, spend):
     """Refused when two segments of an outline cross: a spline crosses itself or another segment, or a straight segment
     crosses another straight segment (P8-33; since P8-78 also in an outline without a spline, whose straight segments
-    are read by the same rules, and whose detail says so; an outline of whole circles, ellipses, their arcs and
-    IfcArcIndex arcs alone has nothing here). Since P8-80 an arc of a trimmed circle is read too: flattened into chords
+    are read by the same rules, and whose detail says so; an outline of whole circles, ellipses and their arcs alone
+    has nothing here). Since P8-80 an arc of a trimmed circle is read too (an IfcArcIndex arc since P8-81): flattened into chords
     within half of CROSSING_TOLERANCE of the size (`_arc_chords`, each charged as a part), its box (`_arc_corners`) in
     that size, and read as the flattened segments of a spline are; a crossing at one of its chords is refused as an arc
     of a circle crossing a straight segment, a spline or another arc. The detail says when a curve of it says it intersects itself ('says' in `chain`). Its pieces are
@@ -1211,7 +1224,7 @@ def _crossings(chain, spend):
     without a spline in it, or an IfcIndexedPolyCurve, also beside a spline in a composite curve that does not say it)
     is refused here only where the outline does cross, and the detail says what it said."""
     if not any(kind == 'line' or kind == 'spline' or kind == 'arc' for kind, _ in chain):
-        return  # only whole circles, ellipses and their arcs, IfcArcIndex arcs
+        return  # only whole circles, ellipses and their arcs
     says = any(kind == 'says' for kind, _ in chain)
     chain = [(kind, part) for kind, part in chain if kind != 'says']
     spline = any(kind == 'spline' for kind, _ in chain)
