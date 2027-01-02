@@ -457,6 +457,8 @@ try
     CatalogueRailingChecks.Run((condition, name, detail) => Check(condition, name, detail));
     // ---- wall_opening.create (P9-80) ----
     CatalogueWallOpeningChecks.Run((condition, name, detail) => Check(condition, name, detail));
+    // ---- wall.attach (P9-81) ----
+    CatalogueWallAttachChecks.Run((condition, name, detail) => Check(condition, name, detail));
 
     // ---- Link guard (injected probe) ----
     var probed = new List<string>();

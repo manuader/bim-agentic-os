@@ -107,7 +107,7 @@ static class CatalogueWallOpeningChecks
             "wall_opening.create says how the box is measured, what is refused and how close it is read back, with a worked example");
         var all = RevitCommandCatalogue.All.ToList();
         var onHostAt = all.FindIndex(candidate => candidate.Name == "railing.create_on_host");
-        Check(onHostAt >= 0 && all.Skip(onHostAt + 1).SequenceEqual(RevitCommandCatalogue.WallOpenings.Concat(RevitCommandCatalogue.Batch)), "All lists wall_opening.create after railing.create_on_host (P9-24), before command.batch");
+        Check(onHostAt >= 0 && all.Skip(onHostAt + 1).SequenceEqual(RevitCommandCatalogue.WallOpenings.Concat(RevitCommandCatalogue.WallAttaches).Concat(RevitCommandCatalogue.Batch)), "All lists wall_opening.create after railing.create_on_host (P9-24), before command.batch");
         Check(RevitWallOpeningCodes.HostNotWall == "host_not_wall" && RevitWallOpeningCodes.HostWallCurved == "host_wall_curved" && RevitWallOpeningCodes.OpeningOutsideWall == "opening_outside_wall"
             && RevitWallOpeningCodes.All.SequenceEqual(new[] { "host_not_wall", "host_wall_curved", "opening_outside_wall" })
             && RevitWallOpeningCodes.All.All(code => !RevitCommandCodes.ClientSide.Contains(code) && !RevitCommandCodes.ExecutorReserved.Contains(code) && !RevitRailingCodes.All.Contains(code) && code != RevitSlabEdgeCodes.EdgeNotFloorTopEdge),

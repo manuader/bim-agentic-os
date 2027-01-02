@@ -221,10 +221,16 @@
       "id": "arch.wall.attach_top_base",
       "area": "architecture",
       "revit_function": "Wall Attach Top/Base (to roof, floor, ceiling)",
-      "commands": [],
-      "state": "unsupported",
+      "commands": [
+        "wall.attach"
+      ],
+      "state": "compiled",
       "features": [],
-      "evidence": []
+      "evidence": [
+        "tests/revit-commands/CatalogueWallAttach.cs",
+        "runtimes/revit-native/CommandsExecutorWallAttach.cs"
+      ],
+      "notes": "P9-81; attaches a wall's top or base to a roof or a floor through Wall.AddAttachment(ElementId, AttachmentLocation), found by reflection because it only exists from Revit 2025.3 (the CI reference assemblies are 2025.0.2 and the owner has 2025.2, where the command answers attach_api_unavailable before any write); a wall_uid that is not a wall (attach_not_wall) and a target that is neither a roof nor a floor (target_not_roof_or_floor) are refused before any write; the readback requires the target among Wall.GetAttachmentIds at that end (else the Top/Base is Attached flag); ceilings are not targets; not run in Revit yet (owner -Catalogue group enlazar)."
     },
     {
       "id": "arch.wall.sweep_reveal",

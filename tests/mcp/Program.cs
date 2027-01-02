@@ -224,6 +224,7 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["element.array"]=()=>new JsonObject{["element_uids"]=new JsonArray(McpUid),["count"]=4,["grouped"]=false,["radial"]=new JsonObject{["center"]=new JsonArray(0,0),["angle_deg"]=90}},
     ["slab_edge.create"]=()=>new JsonObject{["type"]="Slab Edge: Thickened 300",["edges"]=new JsonArray(new JsonObject{["floor_uid"]=McpUid,["index"]=0},new JsonObject{["floor_uid"]=McpUid,["line"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(4000,0))}),["vertical_offset_mm"]=-50},
     ["wall_opening.create"]=()=>new JsonObject{["wall_uid"]=McpUid,["offset_mm"]=1000,["width_mm"]=1200,["bottom_mm"]=900,["top_mm"]=2100},
+    ["wall.attach"]=()=>new JsonObject{["wall_uid"]=McpUid,["target_uid"]="60f91daf-3dd7-4283-a86d-24137b73f3da-00000e01",["location"]="top"},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -1039,6 +1040,26 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Guarded(tool,sampleArgs["wall_opening.create"](),McpCopy);
     var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
     Check(sent?["command"]?.GetValue<string>()=="wall_opening.create" && sent?["args"]?["wall_uid"]?.GetValue<string>()==McpUid && sent?["args"]?["top_mm"]?.GetValue<double>()==2100,tool+" on an enabled copy forwards the command with its wall and box");
+}
+// P9-81 wall.attach: a generated additive write tool taking the wall and the roof or floor by UniqueId and location top or
+// base; the wall as its own target and another location are refused before the pipe.
+{
+    const string tool="revit_wall_attach";
+    var listed=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool);
+    var hints=listed?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var properties=listed?["inputSchema"]?["properties"]?["args"]?["properties"];
+    Check(properties?.AsObject().Select(member=>member.Key).SequenceEqual(new[]{"wall_uid","target_uid","location"})==true && properties?["location"]?["enum"]?.AsArray().Count==2 && properties?["target_uid"]?["type"]?.GetValue<string>()=="string",tool+" takes the wall's and the target's UniqueIds and location top or base, nothing else");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs["wall.attach"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    foreach(var (what,member,value) in new (string,string,JsonNode)[]{("the wall as its own target","target_uid",McpUid),("location middle","location","middle")}) {
+        var bad=sampleArgs["wall.attach"]().AsObject();
+        bad[member]=value;
+        Check(FailureCode(Guarded(tool,bad,McpCopy))==RevitCommandCodes.ArgsInvalid && forwardedLines.Count==before,tool+": "+what+" is args_invalid before the pipe");
+    }
+    Guarded(tool,sampleArgs["wall.attach"](),McpCopy);
+    var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
+    Check(sent?["command"]?.GetValue<string>()=="wall.attach" && sent?["args"]?["wall_uid"]?.GetValue<string>()==McpUid && sent?["args"]?["location"]?.GetValue<string>()=="top",tool+" on an enabled copy forwards the command with its wall, target and location");
 }
 // P9-21 element.array: a generated additive write tool; a count under 2, a zero step or angle and a full turn are refused
 // before the pipe.

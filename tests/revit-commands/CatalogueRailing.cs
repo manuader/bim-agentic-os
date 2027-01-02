@@ -142,7 +142,7 @@ static class CatalogueRailingChecks
             "railing.create takes flipped, the side of its path, as a boolean");
         var all = RevitCommandCatalogue.All.ToList();
         var arrayAt = all.FindIndex(candidate => candidate.Name == "element.array");
-        Check(arrayAt >= 0 && all.Skip(arrayAt + 1).SequenceEqual(RevitCommandCatalogue.Railings.Concat(RevitCommandCatalogue.WallOpenings).Concat(RevitCommandCatalogue.Batch)), "All lists railing.create after element.array (P9-21), then wall_opening.create (P9-80), before command.batch");
+        Check(arrayAt >= 0 && all.Skip(arrayAt + 1).SequenceEqual(RevitCommandCatalogue.Railings.Concat(RevitCommandCatalogue.WallOpenings).Concat(RevitCommandCatalogue.WallAttaches).Concat(RevitCommandCatalogue.Batch)), "All lists railing.create after element.array (P9-21), then wall_opening.create (P9-80), before command.batch");
         Check(RevitRailingCodes.TypeNotRailing == "type_not_railing" && RevitRailingCodes.HostNotFloor == "host_not_floor" && RevitRailingCodes.HostLevelMismatch == "host_level_mismatch"
             && RevitRailingCodes.HostNotStairOrRamp == "host_not_stair_or_ramp" && RevitRailingCodes.HostRefused == "railing_host_refused" && RevitRailingCodes.HostHasRailings == "host_has_railings"
             && RevitRailingCodes.All.SequenceEqual(new[] { "type_not_railing", "host_not_floor", "host_level_mismatch", "host_not_stair_or_ramp", "railing_host_refused", "host_has_railings" })
