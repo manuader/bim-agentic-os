@@ -1308,3 +1308,8 @@ Progress: 627/647 done (96.9 %; new P3-78, P7-81, P1-73).
 
 ## Relay518 (2027-01-02, cloud)
 - No new Revit steps (241 unchanged). Optional: the IFC import change P8-82 is picked up by the next `git pull`; no MCP reinstall needed for it. Still open from earlier relays: 🔒 `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/owner-native-session.ps1 -Catalogue` (Load Once; wall.attach steps need Revit 2025.3+), MCP reinstall for revit_wall_attach, P1-89 choice, relay412/relay478, P5-87, ADR0010/ADR0011, N21 run 3.
+
+## Relay519 (2027-01-02)
+- [ ] 🔒 New Revit command foundation.create_slab (losa de fundación). Run it with the usual catalogue session on a test copy: `pwsh -File scripts/owner-native-session.ps1 -Catalogue` (now 247 steps; new group `platea`, 6 steps). The template needs at least one Foundation Slab floor type, otherwise pl-slab answers foundation_slab_type_missing (by design). Report the result file.
+- [ ] Reinstall the MCP so Claude Desktop sees revit_foundation_create_slab (and revit_wall_attach from relay516): `pwsh -File scripts/install-mcp.ps1 -Build`, then restart Claude Desktop.
+- P1-98 and P7-106 are test-only; nothing to do.
