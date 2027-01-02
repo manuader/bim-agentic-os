@@ -371,7 +371,7 @@ internal static class GenerativePlanSelectTests
         // P7-105: an async iterator's MoveNext (AsyncIteratorStateMachineAttribute, not an AsyncStateMachineAttribute) ends
         // with the same compiler catch (System.Exception, completing the promise), dropped the same way.
         var machine = type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>();
-        if (raw || machine is not (System.Runtime.CompilerServices.AsyncStateMachineAttribute or System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute))
+        if (raw || machine is not (System.Runtime.CompilerServices.AsyncStateMachineAttribute))
             return (clauses, null);
         var builder = clauses.LastOrDefault();
         if (builder is not null && builder.Flags == ExceptionHandlingClauseOptions.Clause && builder.CatchType == typeof(Exception)
