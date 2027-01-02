@@ -541,3 +541,8 @@ No individual case exhausted3failed attempts. Syntax-only unmatched brace and wh
 
 ### Relay514 (2027-01-02, cloud; recorded by relay515)
 - P5-89, P6-123, P8-81: no failed attempts recorded (relay514 ended without notes); red runs 53231071452, 53230325116, 53226093333.
+
+### Relay518 (2027-01-02, cloud)
+- P6-124: 1 failed attempt — hypothesis: .NET Math.Cos/Math.Sin of 45° are correctly rounded (one ulp apart) on every runner; Windows .NET returns both 0.7071067811865476 (fd925783, run 53281354428 core-windows) → test reads the runtime pair and pins the matching derivation → green 53284584907 (0f6d35f6).
+- P8-82: 1 failed attempt — hypothesis: rewriting the `_crossings` early return as `kind in (...)` is harmless; two docs tests slice the docstring on `    if not any(kind ==` (d86322ac, run 53283391349) → marker restored → green 53285518680 (188b8c5c).
+- P5-90: no failed attempts.

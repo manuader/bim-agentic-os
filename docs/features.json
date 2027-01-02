@@ -3166,13 +3166,22 @@
       "scope": "P5-89: real stdio skill_qa relative project_path under a deleted cwd → exact input_io_error line, live after, byte-equal in-process; mutation red 53231071452, head green 53233166907 10/10. relay514 worker, integrated relay515."
     },
     {
+      "id": "mcp-skill-qa-deleted-cwd-skills-path-stdio",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/SkillQaDeletedCwdSkillsPathStdioTests.cs"
+      ],
+      "blocker": "Windows skips (cannot delete a process cwd); macOS compiles only; stderr pin not shown red by its own mutation.",
+      "scope": "P5-90: real stdio skill_qa relative skills_path under a deleted cwd → exact skill_qa_internal_error line and exact stderr line, live after, byte-equal in-process; mutation red 53284208512, test green 53281306936 10/10. relay518."
+    },
+    {
       "id": "dxf-point-placed-axis-exact-angles",
       "status": "unit-tested",
       "evidence": [
         "tests/cad/PointPlacedAxisNonFiniteTests.cs"
       ],
-      "blocker": "Expected angle computed with the product's own formula (consistency pin).",
-      "scope": "P6-123: exact R angles in expected dumps; same-text check red by its own repeat-read mutation 53230325116, head green 53233601875 10/10. relay514 worker, integrated relay515."
+      "blocker": "Independent literal assumes the exploder's composition order; only the two CI cos/sin library pairs derived.",
+      "scope": "P6-123: exact R angles in expected dumps; same-text check red by its own repeat-read mutation 53230325116. P6-124: nested angle pinned to hand-derived literals (Linux 2.8707597115542475E-283 from the exact axis (2^972, 2e8); Windows 90), plain 315/45; non-uniform-scale mutation red 53285572458, green 53284584907 10/10. relay518."
     },
     {
       "id": "ifc-import-arc-index-crossings",
@@ -3180,8 +3189,17 @@
       "evidence": [
         "tests/ifc/test_import_arc_index_crossings.py"
       ],
-      "blocker": "Whole circles and trimmed ellipse arcs still unchecked; off-axis circle arcs not read.",
+      "blocker": "Off-axis circle arcs not read (trimmed ellipse arcs and whole circles checked since P8-82).",
       "scope": "P8-81: IfcArcIndex arcs fed to _crossings; crossing outlines refused near the crossing, non-crossing keep boxes; red 53226093333, green 53228483953 10/10 (ifc, ifc-portable). relay514 worker, integrated relay515."
+    },
+    {
+      "id": "ifc-import-ellipse-arc-crossings",
+      "status": "integration-tested (ifc)",
+      "evidence": [
+        "tests/ifc/test_import_ellipse_arc_crossings.py"
+      ],
+      "blocker": "Circles/ellipses off the profile axis not read; an ellipse whose trims meet has no fixture; crossings shallower than 0.01% of the size may pass.",
+      "scope": "P8-82: trimmed IfcEllipse arcs and whole IfcCircle/IfcEllipse segments fed to _crossings; crossing outlines refused near the chord crossing, non-crossing keep boxes; red 53281609225, head green 53285518680 10/10 (ifc, ifc-portable). relay518."
     },
     {
       "id": "mcp-diff-edits-stdio-flag-precedence",
