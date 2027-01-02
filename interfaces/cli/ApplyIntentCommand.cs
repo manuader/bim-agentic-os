@@ -76,7 +76,6 @@ internal static class ApplyIntentCommand
     // The apply-intent verb without writing Console or setting Environment.ExitCode (the store is still committed).
     internal static IntentEnvelope Plan(string[] args)
     {
-        if (Array.IndexOf(args, "--max-affected") is var at && at >= 0 && at != args.Length - 2) return ApplyEditsCommand.Fail(UsageCode);
         if (!ApplyEditsCommand.TryParse(args, "--intent", true, out var storePath, out var intentPath, out var expectedRevision, out var maxAffected)) return ApplyEditsCommand.Fail(UsageCode);
         string stateText, intentText;
         try
