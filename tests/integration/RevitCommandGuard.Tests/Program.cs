@@ -341,6 +341,12 @@ try
     Check(boundWallAttach is { Args: WallAttachArgs { WallUid: WallUid, Location: "base" }, Spec.Writes: true } && Admit(boundWallAttach, Facts()) is null
         && Parsed(Envelope("wall.attach", wallAttachArgs.DeepClone(), RealPath)) is { } realWallAttach && Admit(realWallAttach, Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled },
         "executor re-binds wall.attach on an enabled copy and refuses it on a production document");
+    // P9-82: the executor re-binds a foundation slab as a write under the same copies-only admission.
+    var foundationSlabArgs = new JsonObject { ["level"] = "Level 1", ["boundary"] = new JsonArray(Pair(0, 0), Pair(4000, 0), Pair(4000, 3000), Pair(0, 3000)), ["height_offset_mm"] = -300 };
+    var boundFoundationSlab = Rebound(Envelope("foundation.create_slab", foundationSlabArgs.DeepClone()));
+    Check(boundFoundationSlab is { Args: FoundationSlabCreateArgs { Level: "Level 1", Type: null } foundationSlab, Spec.Writes: true } && foundationSlab.Boundary.Count == 4 && foundationSlab.HeightOffset is { Millimetres: -300 } && Admit(boundFoundationSlab, Facts()) is null
+        && Parsed(Envelope("foundation.create_slab", foundationSlabArgs.DeepClone(), RealPath)) is { } realFoundationSlab && Admit(realFoundationSlab, Facts(RealPath)) is { Code: RevitCommandCodes.DocumentNotEnabled },
+        "executor re-binds foundation.create_slab on an enabled copy and refuses it on a production document");
     var placeEnvelope = Envelope("family_instance.place", new JsonObject { ["category"] = "generic_model", ["symbol"] = SymbolUid, ["level"] = LevelUid, ["point"] = Pair(4000, 15000), ["offset_mm"] = 1200 });
     Check(CommandWire.Bind(FixturePath, Uid, null, false, Canonical(placeEnvelope)).Envelope.Args is FamilyInstancePlaceArgs { Category: "generic_model", Symbol: SymbolUid } placeArgs && placeArgs.Offset.Millimetres == 1200, "executor re-binds family_instance.place with the offset in millimetres");
 

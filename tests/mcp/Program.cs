@@ -225,6 +225,7 @@ var sampleArgs=new Dictionary<string,Func<JsonNode>>{
     ["slab_edge.create"]=()=>new JsonObject{["type"]="Slab Edge: Thickened 300",["edges"]=new JsonArray(new JsonObject{["floor_uid"]=McpUid,["index"]=0},new JsonObject{["floor_uid"]=McpUid,["line"]=new JsonArray(new JsonArray(4000,3000),new JsonArray(4000,0))}),["vertical_offset_mm"]=-50},
     ["wall_opening.create"]=()=>new JsonObject{["wall_uid"]=McpUid,["offset_mm"]=1000,["width_mm"]=1200,["bottom_mm"]=900,["top_mm"]=2100},
     ["wall.attach"]=()=>new JsonObject{["wall_uid"]=McpUid,["target_uid"]="60f91daf-3dd7-4283-a86d-24137b73f3da-00000e01",["location"]="top"},
+    ["foundation.create_slab"]=()=>new JsonObject{["level"]="Level 1",["boundary"]=Outline(),["height_offset_mm"]=-300},
 };
 foreach(var (tool,makeArgs) in v2Writes) sampleArgs[RevitCommandCatalogue.All.Single(spec=>spec.ToolName==tool).Name]=makeArgs;
 Check(RevitCommandCatalogue.V1.Concat(RevitCommandCatalogue.V2).All(spec=>sampleArgs.ContainsKey(spec.Name)),"sample arguments cover every v1 and v2 command");
@@ -1060,6 +1061,26 @@ foreach(var (tool,command,member,value,code) in new (string,string,string,JsonNo
     Guarded(tool,sampleArgs["wall.attach"](),McpCopy);
     var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
     Check(sent?["command"]?.GetValue<string>()=="wall.attach" && sent?["args"]?["wall_uid"]?.GetValue<string>()==McpUid && sent?["args"]?["location"]?.GetValue<string>()=="top",tool+" on an enabled copy forwards the command with its wall, target and location");
+}
+// P9-82 foundation.create_slab: a generated additive write tool taking a level, an outline, an optional foundation slab
+// type and an optional height offset; a crossed outline and two points are refused before the pipe.
+{
+    const string tool="revit_foundation_create_slab";
+    var listed=tools.SingleOrDefault(t=>t!["name"]!.GetValue<string>()==tool);
+    var hints=listed?["annotations"];
+    Check(hints?["readOnlyHint"]?.GetValue<bool>()==false && hints?["destructiveHint"]?.GetValue<bool>()==false,tool+" is an additive write tool");
+    var properties=listed?["inputSchema"]?["properties"]?["args"]?["properties"];
+    Check(properties?.AsObject().Select(member=>member.Key).SequenceEqual(new[]{"level","type","boundary","height_offset_mm"})==true && properties?["boundary"]?["minItems"]?.GetValue<int>()==3,tool+" takes a level, an optional type, an outline of at least 3 points and an optional height offset, nothing else");
+    var before=forwardedLines.Count;
+    Check(FailureCode(Guarded(tool,sampleArgs["foundation.create_slab"](),McpReal))==RevitCommandCodes.DocumentNotEnabled && forwardedLines.Count==before,tool+" on a real project is refused document_not_enabled before the pipe");
+    foreach(var (what,value,code) in new (string,JsonNode,string)[]{("a crossed outline",new JsonArray(new JsonArray(0,0),new JsonArray(4000,3000),new JsonArray(4000,0),new JsonArray(0,3000)),RevitCommandCodes.BoundarySelfIntersecting),("two points",new JsonArray(new JsonArray(0,0),new JsonArray(4000,0)),RevitCommandCodes.ArgsInvalid)}) {
+        var bad=sampleArgs["foundation.create_slab"]().AsObject();
+        bad["boundary"]=value;
+        Check(FailureCode(Guarded(tool,bad,McpCopy))==code && forwardedLines.Count==before,tool+": "+what+" is "+code+" before the pipe");
+    }
+    Guarded(tool,sampleArgs["foundation.create_slab"](),McpCopy);
+    var sent=forwardedLines.Count==before+1 ? Node(forwardedLines[^1])["Command"] : null;
+    Check(sent?["command"]?.GetValue<string>()=="foundation.create_slab" && sent?["args"]?["level"]?.GetValue<string>()=="Level 1" && sent?["args"]?["height_offset_mm"]?.GetValue<double>()==-300,tool+" on an enabled copy forwards the command with its level, outline and offset");
 }
 // P9-21 element.array: a generated additive write tool; a count under 2, a zero step or angle and a full turn are refused
 // before the pipe.
