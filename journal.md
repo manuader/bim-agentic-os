@@ -4322,3 +4322,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay517
 - 2027-01-02T06:52:48Z lock taken (session_014pxpsXDMET4Ek relay517; was FREE, relay516 released 2027-01-02T06:04:44Z).
+- 2027-01-02T06:53:21Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (2, 3, 4 relay513): P2-94 MCP graph_query duplicate-kind refusal mutation shown red over real stdio, P3-103 apply-intent --max-affected committed-run store mtimes compared (P3-102 nit), P4-89 MCP doc_update dependents variants through the real built server over stdio (byte-equal to in-process, mutation red). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main a03bab4a. Heartbeat loop in background (20 min).
