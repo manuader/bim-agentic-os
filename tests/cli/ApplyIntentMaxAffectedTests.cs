@@ -36,6 +36,8 @@ using Bim.Core;
 //      2147483648 (int32 overflow) is apply_intent_usage before any read.
 //   P3-102: there too, the P3-101 values with the flag first and in the middle print the flag-last bytes and leave its
 //      store files; 2147483648 is apply_intent_usage before any read in every placement.
+//   P3-103: there too, a committed run's store mtimes: the files keeping NewStore's stamp are the same set with the flag
+//      first, in the middle and last, and every other file was written during its own run.
 internal static class ApplyIntentMaxAffectedTests
 {
     static readonly Guid ProjectId = Guid.Parse("00000000-0000-0000-0000-0000000000c1");
@@ -103,11 +105,12 @@ internal static class ApplyIntentMaxAffectedTests
         // 1. Fixture.
         var baseIntent = Intent(3, 1.0);
         var project = IntentCompiler.Compile(ProjectId, 0, baseIntent);
+        var freshStamp = new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
         string NewStore()
         {
             var directory = Path.Combine(stores, "store-" + I(++counter));
             new ProjectStore(directory).Initialize(project);
-            foreach (var file in Directory.GetFiles(directory)) File.SetLastWriteTimeUtc(file, new DateTime(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc));
+            foreach (var file in Directory.GetFiles(directory)) File.SetLastWriteTimeUtc(file, freshStamp);
             return directory;
         }
         var head = new ProjectStore(NewStore()).Read();
@@ -225,12 +228,17 @@ internal static class ApplyIntentMaxAffectedTests
             }
 
             // P3-102: the P3-101 values with the flag first and in the middle. Each run is compared with a flag-last run of
-            // the same value on its own fresh store: the same stdout, stderr and exit, and the same store files (names,
-            // bytes and mtimes; a committed store's bytes are compared with the per-run random idempotency key
-            // "apply-intent:<rev>:<guid, format N>" replaced, the only per-run difference). Fresh stores are byte-identical
-            // (ProjectStore.Initialize of one project, mtimes set by NewStore), so a refused run's store also equals the
-            // untouched flag-last one. 2147483648 is the whole line apply_intent_usage in every placement, also with a
-            // missing store and intent (before any read).
+            // the same value on its own fresh store: the same stdout, stderr and exit, and the same store file names and
+            // bytes. A refused run's store files are compared exactly (names, bytes and mtimes): fresh stores are
+            // byte-identical (ProjectStore.Initialize of one project) with every mtime set to freshStamp by NewStore, so a
+            // refused run's store equals the untouched flag-last one. A committed run's bytes are compared with the per-run
+            // random idempotency key "apply-intent:<rev>:<guid, format N>" replaced, the only per-run byte difference; its
+            // mtimes are wall-clock write times, not equal between two runs, so they are not compared for equality
+            // (Keyless drops them). P3-103 compares them instead as: every file of a committed store either was in the fresh
+            // store and still has freshStamp (not written by the run), or has an mtime within that run's wall-clock window
+            // (start - 2 s .. end + 2 s; written by it), and the set of freshStamp files is the same with the flag first, in
+            // the middle and last (and does not hold project.json, which every commit rewrites). 2147483648 is the whole line
+            // apply_intent_usage in every placement, also with a missing store and intent (before any read).
             static SortedDictionary<string, (byte[] Bytes, DateTime Time)> Keyless(SortedDictionary<string, (byte[] Bytes, DateTime Time)> files)
             {
                 var result = new SortedDictionary<string, (byte[] Bytes, DateTime Time)>(StringComparer.Ordinal);
@@ -238,6 +246,16 @@ internal static class ApplyIntentMaxAffectedTests
                     result[name] = (Encoding.UTF8.GetBytes(System.Text.RegularExpressions.Regex.Replace(Encoding.UTF8.GetString(file.Bytes), "apply-intent:[0-9]+:[0-9a-f]{32}", "apply-intent:<key>")), default);
                 return result;
             }
+            // P3-103: null when a file's mtime is neither freshStamp on a file of the fresh store nor within [start - 2 s,
+            // end + 2 s]; otherwise the names still at freshStamp.
+            string[]? Untouched(SortedDictionary<string, (byte[] Bytes, DateTime Time)> fresh, SortedDictionary<string, (byte[] Bytes, DateTime Time)> after, DateTime start, DateTime end)
+            {
+                var slack = TimeSpan.FromSeconds(2);
+                if (!after.All(kv => (fresh.ContainsKey(kv.Key) && kv.Value.Time == freshStamp) || (kv.Value.Time >= start - slack && kv.Value.Time <= end + slack))) return null;
+                return after.Where(kv => kv.Value.Time == freshStamp).Select(kv => kv.Key).ToArray();
+            }
+            static string Times(SortedDictionary<string, (byte[] Bytes, DateTime Time)> files) =>
+                string.Join(", ", files.Select(kv => kv.Key + " " + kv.Value.Time.ToString("O", CultureInfo.InvariantCulture)));
             var placed = new (string Shown, Func<string, string, string[]> Args)[]
             {
                 ("flag first", (s, v) => new[] { "--max-affected", v, "--store", s, "--intent", widenedPath }),
@@ -247,8 +265,15 @@ internal static class ApplyIntentMaxAffectedTests
             {
                 var lastStore = NewStore();
                 var lastBefore = Snapshot(lastStore);
+                var lastStart = DateTime.UtcNow;
                 var last = Cli("apply-intent", "--store", lastStore, "--intent", widenedPath, "--max-affected", value);
+                var lastEnd = DateTime.UtcNow;
                 var lastAfter = Snapshot(lastStore);
+                var lastUntouched = refuses ? null : Untouched(lastBefore, lastAfter, lastStart, lastEnd);
+                if (!refuses)
+                    Check(lastUntouched is not null && !lastUntouched.Contains("project.json") && lastBefore.Values.All(f => f.Time == freshStamp),
+                        "hand-counted: --max-affected " + value + " (flag last) keeps freshStamp on the files it does not write and writes the others during the run (P3-103)",
+                        Times(lastBefore) + " -> " + Times(lastAfter) + " (run " + lastStart.ToString("O", CultureInfo.InvariantCulture) + " .. " + lastEnd.ToString("O", CultureInfo.InvariantCulture) + ")");
                 var lastHead = JsonSerializer.Serialize(new ProjectStore(lastStore).Read());
                 var expectedLast = value == "2147483648" ? (1, Failed("apply_intent_usage") + nl) : refuses ? (1, Failed("edit_bound_exceeded") + nl) : (baseline.Exit, baseline.Raw);
                 Check(last.Exit == expectedLast.Item1 && last.Raw == expectedLast.Item2 && last.Err.Length == 0 && (!refuses || Same(lastBefore, lastAfter)),
@@ -256,7 +281,10 @@ internal static class ApplyIntentMaxAffectedTests
                 foreach (var (shown, args) in placed)
                 {
                     var store = NewStore();
+                    var fresh = Snapshot(store);
+                    var start = DateTime.UtcNow;
                     var r = Cli("apply-intent", args(store, value));
+                    var end = DateTime.UtcNow;
                     var after = Snapshot(store);
                     var label = "hand-counted: --max-affected " + value + " (" + shown + ")";
                     Check(r.Exit == last.Exit && r.Raw == last.Raw && r.Err == last.Err, label + " prints the stdout, stderr and exit of the flag-last run (P3-102)", R(r) + " vs " + R(last));
@@ -264,6 +292,13 @@ internal static class ApplyIntentMaxAffectedTests
                         label + " leaves the store files of the flag-last run (P3-102)", string.Join(", ", after.Keys) + " vs " + string.Join(", ", lastAfter.Keys)
                         + "; differing: " + string.Join(", ", Keyless(after).Where(kv => !Keyless(lastAfter).TryGetValue(kv.Key, out var other) || !kv.Value.Bytes.AsSpan().SequenceEqual(other.Bytes)).Select(kv => kv.Key)));
                     Check(JsonSerializer.Serialize(new ProjectStore(store).Read()) == lastHead, label + " leaves the head of the flag-last run (P3-102)");
+                    if (!refuses)
+                    {
+                        var untouched = Untouched(fresh, after, start, end);
+                        Check(untouched is not null && lastUntouched is not null && untouched.SequenceEqual(lastUntouched),
+                            label + " keeps freshStamp on the same store files as the flag-last run and writes the others during the run (P3-103)",
+                            Times(after) + " (run " + start.ToString("O", CultureInfo.InvariantCulture) + " .. " + end.ToString("O", CultureInfo.InvariantCulture) + ") vs flag last " + Times(lastAfter));
+                    }
                 }
             }
             foreach (var (shown, args) in placed)
