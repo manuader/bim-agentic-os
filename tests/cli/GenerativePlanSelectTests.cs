@@ -319,6 +319,15 @@ internal static class GenerativePlanSelectTests
             && BriefCatchType(typeof(GenerativePlanSelectTests), nameof(IteratorBoundBriefCatch)) == typeof(BriefException),
             "the compiled-handler reader reads an async method's and an iterator's catch from the state machine's MoveNext, dropping only the async builder's catch (P7-104)",
             "async raw [" + string.Join(", ", asyncRaw) + "] async [" + string.Join(", ", asyncRead) + "] iterator [" + string.Join(", ", iteratorRead) + "]");
+        // P7-105: an async iterator's MoveNext (AsyncIteratorStateMachine) holds, raw, the own catch then the compiler's catch
+        // (System.Exception, which completes the promise with SetException); read, only that compiler clause is dropped.
+        var asyncIteratorRaw = Handlers(typeof(GenerativePlanSelectTests), nameof(AsyncIteratorBoundBriefCatch), raw: true);
+        var asyncIteratorRead = Handlers(typeof(GenerativePlanSelectTests), nameof(AsyncIteratorBoundBriefCatch));
+        Check(asyncIteratorRaw.SequenceEqual(new[] { "Clause Bim.Core.BriefException", "Clause System.Exception" })
+            && asyncIteratorRead.SequenceEqual(new[] { "Clause Bim.Core.BriefException" })
+            && BriefCatchType(typeof(GenerativePlanSelectTests), nameof(AsyncIteratorBoundBriefCatch)) == typeof(BriefException),
+            "the compiled-handler reader reads an async iterator's catch from its MoveNext, dropping only the compiler's own catch (P7-105)",
+            "async iterator raw [" + string.Join(", ", asyncIteratorRaw) + "] read [" + string.Join(", ", asyncIteratorRead) + "]");
         Assembly? built = null;
         var loadProblem = "";
         try { built = Assembly.LoadFrom(cliDll); }
@@ -359,14 +368,17 @@ internal static class GenerativePlanSelectTests
         var body = BodyOf(type, method);
         if (body is null) return (new List<ExceptionHandlingClause>(), "method " + type.FullName + "." + method + " missing");
         var clauses = (body.GetMethodBody()?.ExceptionHandlingClauses ?? Array.Empty<ExceptionHandlingClause>()).ToList();
-        if (raw || type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.AsyncStateMachineAttribute>() is null)
+        // P7-105: an async iterator's MoveNext (AsyncIteratorStateMachineAttribute, not an AsyncStateMachineAttribute) ends
+        // with the same compiler catch (System.Exception, completing the promise), dropped the same way.
+        var machine = type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>();
+        if (raw || machine is not (System.Runtime.CompilerServices.AsyncStateMachineAttribute or System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute))
             return (clauses, null);
         var builder = clauses.LastOrDefault();
         if (builder is not null && builder.Flags == ExceptionHandlingClauseOptions.Clause && builder.CatchType == typeof(Exception)
             && clauses.All(clause => ReferenceEquals(clause, builder) || (clause.TryOffset >= builder.TryOffset
                 && clause.HandlerOffset + clause.HandlerLength <= builder.TryOffset + builder.TryLength)))
             return (clauses.Take(clauses.Count - 1).ToList(), null);
-        return (clauses, "async " + type.FullName + "." + method + " has no builder catch (System.Exception around the whole MoveNext) last");
+        return (clauses, (machine is System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute ? "async iterator " : "async ") + type.FullName + "." + method + " has no builder catch (System.Exception around the whole MoveNext) last");
     }
     static string[] Handlers(Type type, string method, bool raw = false)
     {
@@ -381,7 +393,7 @@ internal static class GenerativePlanSelectTests
         ? clauses.Where(clause => clause.Flags == ExceptionHandlingClauseOptions.Clause).Select(clause => clause.CatchType).SingleOrDefault()
         : null;
     // Reader self-test subjects (only inspected by reflection): a filter, a type parameter named BriefException, the bound
-    // catch and (P7-104) the bound catch in an async method and in an iterator.
+    // catch, (P7-104) the bound catch in an async method and in an iterator and (P7-105) in an async iterator.
     static string FilteredBriefCatch(string text)
     {
         try { _ = BriefParser.Parse(text); return "parsed"; }
@@ -408,6 +420,14 @@ internal static class GenerativePlanSelectTests
     {
         string result;
         try { _ = BriefParser.Parse(text); result = "parsed"; }
+        catch (BriefException error) { result = error.Code; }
+        yield return result;
+    }
+    // P7-105: an async iterator; the await sits in the try (a yield cannot), the yield follows the catch.
+    static async IAsyncEnumerable<string> AsyncIteratorBoundBriefCatch(string text)
+    {
+        string result;
+        try { await Task.Yield(); _ = BriefParser.Parse(text); result = "parsed"; }
         catch (BriefException error) { result = error.Code; }
         yield return result;
     }
