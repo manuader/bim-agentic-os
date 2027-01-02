@@ -53,7 +53,7 @@ internal static class DiffEditsTool
         if (arguments.TryGetProperty(MaxAffectedParameter, out var value))
         {
             if (value.ValueKind != JsonValueKind.Number) throw new McpInvalidParamsException(UsagePrefix + DiffEditsCommand.Usage);
-            bound = value.GetRawText();
+            bound = value.TryGetInt32(out var given) && given < int.MaxValue ? (given + 1).ToString(System.Globalization.CultureInfo.InvariantCulture) : value.GetRawText();
         }
         var projectPath = Text(arguments.GetProperty(ProjectParameter)) ?? "";
         var editsPath = Text(arguments.GetProperty(EditsParameter)) ?? "";
