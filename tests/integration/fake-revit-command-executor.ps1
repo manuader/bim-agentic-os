@@ -82,6 +82,10 @@
 # or above its height opening_outside_wall); WallOpeningShifted reads every box 5 mm further along the wall,
 # WallOpeningTopIgnored reads every top at the wall's height, WallOpeningHostOff reads no host, WallOpeningUnchecked cuts
 # any box in any element;
+# P9-81: wall.attach (a wall of the element table attached at its top or base to a roof or a floor, the target added to
+# the wall's attachments at that end and read back; a non-wall is attach_not_wall, a target that is neither a roof nor a
+# floor target_not_roof_or_floor); WallAttachTargetOff reads no attachment, WallAttachWrongEnd reads the other end,
+# WallAttachApiMissing answers attach_api_unavailable (a Revit before 2025.3), WallAttachUnchecked attaches anything;
 # SaveAsWrittenElsewhere re-points it and answers the post-save "written elsewhere ... do not continue" failure; with BehindCli a client-side case answers fake_client_side_leak. It also answers direct_shape.create,
 # roof.create_extrusion, element.move/copy/rotate/mirror and document.save_copy (which writes a small file at the
 # target, re-points the state's DocumentPath to it and keeps no receipt), document.save_as (the same: a new file at the
@@ -492,6 +496,11 @@ function Get-FakeClientRefusal($State, [string]$Command, $Arguments, [string]$Do
                     if ($same) { return New-FakeFailure 'args_invalid' "args.edges[$j]" "the same floor edge as args.edges[$i]; name each edge once" }
                 }
             }
+        }
+        'wall.attach' {
+            # The wall.attach schema enum and RevitCommandCatalogue.BindWallAttach, as the CLI checks the cases the owner sequence sends.
+            if ([string]$Arguments.location -cnotin 'top', 'base') { return New-FakeFailure 'args_invalid' 'args.location' 'expected one of "top", "base"' }
+            if ([string]::Equals([string]$Arguments.wall_uid, [string]$Arguments.target_uid, [StringComparison]::OrdinalIgnoreCase)) { return New-FakeFailure 'args_invalid' 'args.target_uid' 'the target is the wall itself (the same UniqueId as wall_uid); attach the wall to a roof or a floor' }
         }
         'wall_opening.create' {
             # RevitCommandCatalogue.BindWallOpening, as the CLI checks the cases the owner sequence sends.
@@ -1103,6 +1112,28 @@ function Invoke-FakeRevitCommand($State, [string]$CommandText) {
             Add-FakeElement $State $uid 'wall_opening' @{ Host = $wallUid }
             $hostRead = if ($State.Faults.ContainsKey('WallOpeningHostOff')) { $null } else { $wallUid }
             [ordered]@{ wall_opening = [ordered]@{ unique_id = $uid; host_wall_unique_id = $hostRead; rect_boundary = $true; box_source = 'boundary_rect'; offset_mm = $u0; width_mm = $u1 - $u0; bottom_mm = $z0; top_mm = $z1; wall_length_mm = $wallLength; wall_height_mm = $wallHeight } }
+        }
+        # --- P9-81 wall attach: the wall_uid must be a wall of the element table and the target a roof or a floor; the
+        # target is then listed among the wall's attachments at that end and read back. ---
+        'wall.attach' {
+            $wallUid = [string]$a.wall_uid; $targetUid = [string]$a.target_uid; $location = [string]$a.location
+            if (!$State.Elements.Contains($wallUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.wall_uid' $wallUid) }
+            if (!$State.Elements.Contains($targetUid)) { return ConvertTo-FakeResponseJson (New-FakeMissing 'args.target_uid' $targetUid) }
+            $attachWall = $State.Elements[$wallUid]; $attachTarget = $State.Elements[$targetUid]
+            if (!$State.Faults.ContainsKey('WallAttachUnchecked')) {
+                if ($attachWall.Category -ne 'wall') { return ConvertTo-FakeResponseJson (New-FakeFailure 'attach_not_wall' 'args.wall_uid' "the element is a $(if ($attachWall.Category -eq 'floor') { 'Floor (Floors)' } else { [string]$attachWall.Category }), not a wall; wall.attach attaches the top or base of a wall") }
+                if ($attachTarget.Category -notin 'roof', 'floor') { return ConvertTo-FakeResponseJson (New-FakeFailure 'target_not_roof_or_floor' 'args.target_uid' "the element $targetUid is a $(if ($attachTarget.Category -eq 'wall') { 'Wall (Walls)' } else { [string]$attachTarget.Category }), neither a roof nor a floor; a wall attaches to a roof or a floor") }
+            }
+            if ($State.Faults.ContainsKey('WallAttachApiMissing')) { return ConvertTo-FakeResponseJson (New-FakeFailure 'attach_api_unavailable' $null 'this Revit has no Wall.AddAttachment (Wall.AddAttachment exists from Revit 2025.3); nothing was changed') }
+            $member = if ($location -eq 'top') { 'AttachedTop' } else { 'AttachedBase' }
+            $attachments = [Collections.Generic.List[string]]::new()
+            if ($attachWall.Contains($member)) { foreach ($id in @($attachWall[$member])) { $attachments.Add([string]$id) } }
+            if (!$attachments.Contains($targetUid)) { $attachments.Add($targetUid) }
+            $attachWall[$member] = @($attachments)
+            $read = @(if (!$State.Faults.ContainsKey('WallAttachTargetOff')) { $attachments | ForEach-Object { [string]$_ } })
+            if ($State.Faults.ContainsKey('WallAttachWrongEnd')) { $location = if ($location -eq 'top') { 'base' } else { 'top' } }
+            $created = @(); $modified = @($wallUid)
+            [ordered]@{ wall_attach = [ordered]@{ wall_unique_id = $wallUid; target_unique_id = $targetUid; location = $location; attachment_source = 'attachment_ids'; attachment_unique_ids = @($read); attached = ($read.Count -gt 0); target_attached = ($read -contains $targetUid) } }
         }
         # --- P9-20 railings: a listed railing type by UniqueId or Family: Type; a floor type by UniqueId is refused as such; a
         # host must be a floor. The path is read back as asked (lines, centre arcs with their midpoint). ---

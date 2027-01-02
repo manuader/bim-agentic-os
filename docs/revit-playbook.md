@@ -16,7 +16,8 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
 ## Lessons (2026-11-03, cabin "Zona Sur")
 - **Gable end walls**: in the UI the owner closes them with *Attach Top/Base* to the roof. API `Wall.AddAttachment`
   only exists from Revit 2025.3; the owner has 25.2 → use `wall.set_profile` (edit the wall's elevation profile:
-  rectangle + triangle up to the ridge) or ask the owner to attach by hand. Command `wall.attach` exists for 2025.3+.
+  rectangle + triangle up to the ridge) or ask the owner to attach by hand. Command `wall.attach` (P9-81) works
+  only on 2025.3+ (older Revit answers `attach_api_unavailable`).
 - **Gable roof**: `roof.create_footprint` with `slope_deg` and `sloped_edges` = the two long edges. Base offset is at
   the footprint (eave) line: base = wall top − overhang × tan(slope). Layered roof: `roof_type.create`
   (finish1 → membrane 0 mm → insulation → structure); the core must be the structure layer(s).
@@ -160,6 +161,14 @@ code, a task on the board. Goal: each lesson becomes a tested command usable in 
   `opening_outside_wall`, all before anything is written. The reply reads the box back from Revit's own rectangle
   (`box_source`) within 1 mm. For a door or a window with a frame use `opening.place`; this is the bare hole. The owner
   `-Catalogue` session tries it in its group `aberturas`.
+- **Wall attach**: `wall.attach {wall_uid, target_uid, location}` (P9-81, unit-tested, executor compiled only, not yet
+  run in Revit) is Attach Top/Base: `location` `top` or `base`, the target a roof or a floor (not a ceiling). It calls
+  `Wall.AddAttachment`, which only exists from Revit 2025.3: on an older Revit (the owner's 2025.2) the add-in answers
+  `attach_api_unavailable` and writes nothing, so a gable end wall still needs `wall.set_profile` or a manual attach
+  there. The wall as its own target and another location are refused before Revit; an element that is not a wall is
+  `attach_not_wall` and a target that is neither a roof nor a floor `target_not_roof_or_floor`, before anything is
+  written. The reply lists the wall's attachments at that end (`attachment_unique_ids`) and must contain the target.
+  The owner `-Catalogue` session tries it in its group `enlazar`.
 - **Sheets to PDF**: `view.export_pdf {views, output_name}` (P9-12, unit-tested, executor compiled only, never run in
   Revit) prints 1 to 50 sheets and views into ONE PDF under `<repo>/.bim/exports/<utc>/`, asked
   for in the order given; the page order Revit writes is unverified and the reply cannot tell it, so look at the PDF

@@ -1,7 +1,7 @@
 # C04 owner smoke of Revit command catalogue v1 and, after it, the P1-06 one-run verification groups (catalogue v2,
 # views, snapshot, element queries, structure, documentation (ending with the P4-14 documentation update of a moved wall
 # through the CLI doc-update verb: a dry run, then --execute of that plan's sha256, twice), journal, then the
-# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), slab edges (P9-19), arrays (P9-21), railings (P9-20), wall openings (P9-80), move/copy/rotate/mirror, document.save_copy and document.save_as, and
+# P1-11 groups: DirectShapes, extrusion roofs, raised and sloped floors and ceilings (P9-13), room separators and shafts (P9-11), sheets and views to PDF (P9-12), elevation views (P9-14), view duplicates (P9-15), text notes, detail lines and filled regions (P9-16), architectural columns (P9-17), slab edges (P9-19), arrays (P9-21), railings (P9-20), wall openings (P9-80), wall attach top/base (P9-81), move/copy/rotate/mirror, document.save_copy and document.save_as, and
 # last modify/delete): the scripted step lists, envelope
 # building, picking references from query results and checking each response with requested vs observed rows.
 # Dot-sourced by scripts/owner-native-session.ps1 -Catalogue (which passes an invoker that runs the CLI
@@ -2816,6 +2816,70 @@ function Get-CatalogueWallOpeningSteps {
     return , $steps.ToArray()
 }
 
+# --- P9-81: Attach Top/Base (wall.attach) of a wall of this group, (170000,0)-(174000,0), 3000 mm high on the level of
+# v1, clear of every other group: its top to a slab of this group 3500 mm above the level (a floor with a height offset,
+# P9-10), replayed once, and its base to a floor of this group under it, both (169500,-500)-(174500,500). Targets of its
+# own (no v2 roof, no extrusion roof), so a failing roof elsewhere leaves this group running; a roof target is covered
+# by the unit tests only. Refused by the add-in before any write: the floor as the wall (attach_not_wall) and the curved
+# v1 wall as the target
+# (target_not_roof_or_floor); by the CLI: the wall as its own target and location middle (args_invalid). Each attach
+# reads back the wall's attachments at that end and must list the target. Wall.AddAttachment only exists from Revit
+# 2025.3: on an older Revit at-top, at-top-retry and at-base answer attach_api_unavailable (nothing written). ---
+$script:CatalogueWallAttachSlab = @(@(169500, -500), @(174500, -500), @(174500, 500), @(169500, 500))
+
+function New-CatalogueWallAttach([string]$Wall, [string]$Target, [string]$Location) {
+    [ordered]@{ wall_uid = $Wall; target_uid = $Target; location = $Location }
+}
+
+# The attach read back on the wall of the group: the wall, the target, the end, the target among the wall's attachments
+# at that end, the wall among the modified elements.
+function Test-CatalogueWallAttach($Response, [string]$TargetKey, [string]$Location) {
+    $attach = Get-CataloguePath $Response 'readback.wall_attach'
+    $wall = Created 'at-wall'
+    $target = Created $TargetKey
+    return Join-CatalogueReasons @(
+        (Test-CatalogueSame 'muro enlazado' $wall (Get-CatalogueMember $attach 'wall_unique_id')),
+        (Test-CatalogueSame 'destino del enlace' $target (Get-CatalogueMember $attach 'target_unique_id')),
+        (Test-CatalogueSame 'extremo enlazado' $Location (Get-CatalogueMember $attach 'location')),
+        (Test-CatalogueContains 'enlaces del muro incluyen el destino' $target (Get-CatalogueList $attach 'attachment_unique_ids')),
+        (Test-CatalogueContains 'modified incluye el muro' $wall (Get-CatalogueList $Response 'modified')))
+}
+
+function Get-CatalogueWallAttachSteps {
+    $steps = [Collections.Generic.List[hashtable]]::new()
+    $steps.Add(@{ Key = 'at-wall'; Es = 'Muro propio para enlazar, de (170000,0) a (174000,0), 3000 mm de alto'; Command = 'wall.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'wall_type'; New-CatalogueLineWall $picked['level'] $picked['wall_type'] @(170000, 0) @(174000, 0) }
+        Check = { param($r) Test-CatalogueSame 'muro = primer elemento creado' (Get-CatalogueFirstCreated $r) (Get-CataloguePath $r 'readback.wall.unique_id') } })
+    $steps.Add(@{ Key = 'at-floor'; Es = 'Suelo propio bajo el muro, de (169500,-500) a (174500,500)'; Command = 'floor.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'floor_type'; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; boundary = $script:CatalogueWallAttachSlab } }
+        Check = { param($r) Test-CatalogueSame 'suelo = primer elemento creado' (Get-CatalogueFirstCreated $r) (Get-CataloguePath $r 'readback.floor.unique_id') } })
+    $steps.Add(@{ Key = 'at-slab'; Es = 'Losa propia sobre el muro, el mismo contorno 3500 mm sobre el nivel'; Command = 'floor.create'; Expect = @{ Status = 'succeeded'; Created = 1 }
+        Build = { Need 'level', 'floor_type'; [ordered]@{ level = $picked['level']; type = $picked['floor_type']; boundary = $script:CatalogueWallAttachSlab; height_offset_mm = 3500 } }
+        Check = { param($r) Test-CatalogueSame 'losa = primer elemento creado' (Get-CatalogueFirstCreated $r) (Get-CataloguePath $r 'readback.floor.unique_id') } })
+    $top = { New-CatalogueWallAttach (Created 'at-wall') (Created 'at-slab') 'top' }
+    $topCheck = { param($r) Test-CatalogueWallAttach $r 'at-slab' 'top' }
+    $steps.Add(@{ Key = 'at-top'; Es = 'Enlazar la parte superior del muro a la losa propia (necesita Revit 2025.3 o posterior)'; Command = 'wall.attach'; Expect = @{ Status = 'succeeded'; Created = 0 }
+        Build = $top; Check = $topCheck })
+    $steps.Add(@{ Key = 'at-top-retry'; Es = 'Repetir el enlace superior con el mismo identificador (no debe hacer otro)'; Command = 'wall.attach'; ReuseOf = 'at-top'; Expect = @{ Status = 'succeeded'; Replayed = $true; Created = 0 }
+        Build = $top; Check = $topCheck })
+    $steps.Add(@{ Key = 'at-base'; Es = 'Enlazar la base del muro al suelo propio'; Command = 'wall.attach'; Expect = @{ Status = 'succeeded'; Created = 0 }
+        Build = { New-CatalogueWallAttach (Created 'at-wall') (Created 'at-floor') 'base' }
+        Check = { param($r) Test-CatalogueWallAttach $r 'at-floor' 'base' } })
+    $steps.Add(@{ Key = 'at-not-wall'; Es = 'Enlazar el suelo propio como si fuera un muro: debe rechazarse sin cambiar nada'; Command = 'wall.attach'; Expect = @{ Status = 'failed'; Code = 'attach_not_wall' }
+        Build = { New-CatalogueWallAttach (Created 'at-floor') (Created 'at-slab') 'top' }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.wall_uid' '*not a wall*' } })
+    $steps.Add(@{ Key = 'at-target-wall'; Es = 'Enlazar el muro al muro curvo de v1: no es techo ni suelo; debe rechazarse sin cambiar nada'; Command = 'wall.attach'; Expect = @{ Status = 'failed'; Code = 'target_not_roof_or_floor' }
+        Build = { New-CatalogueWallAttach (Created 'at-wall') (Created 'wall-arc') 'top' }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.target_uid' '*neither a roof nor a floor*' } })
+    $steps.Add(@{ Key = 'at-self'; Es = 'Pedido inválido: el muro enlazado a sí mismo; debe rechazarse sin tocar Revit'; Command = 'wall.attach'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { New-CatalogueWallAttach (Created 'at-wall') (Created 'at-wall') 'top' }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.target_uid' '*the wall itself*' } })
+    $steps.Add(@{ Key = 'at-middle'; Es = 'Pedido inválido: extremo "middle" (solo top o base); debe rechazarse sin tocar Revit'; Command = 'wall.attach'; ClientSide = $true; Expect = @{ Status = 'failed'; Code = 'args_invalid' }
+        Build = { New-CatalogueWallAttach (Created 'at-wall') (Created 'at-slab') 'middle' }
+        Check = { param($r) Test-CatalogueRefusal $r 'args.location' '*expected one of*' } })
+    return , $steps.ToArray()
+}
+
 # P1-09 element.move / element.copy and P1-10 element.rotate / element.mirror on a wall of this group: (0,15000)-(3000,15000)
 # moved by (1000, 500, 0) to (1000,15500)-(4000,15500); the move replayed by operation_id; a copy 2000 mm north at
 # (1000,17500)-(4000,17500) turned 90 degrees about its start to (1000,17500)-(1000,20500); the moved wall mirrored
@@ -3257,6 +3321,7 @@ function Get-CatalogueGroups([switch]$V1Only) {
         $groups.Add(@{ Key = 'matrices'; Es = 'Matrices (P9-21): lineal y radial de un muro propio, su repetición y una lineal agrupada; muro ya agrupado, puerta sin su muro, un solo miembro y ángulo cero rechazados'; Steps = (Get-CatalogueArraySteps) })
         $groups.Add(@{ Key = 'barandas'; Es = 'Barandas por recorrido (P9-20, P9-24): abierta con arco y desfase, su repetición, cerrada alojada en un suelo propio y girada; una escalera propia (sus barandas se reemplazan en modificar); tipo de suelo, muro como anfitrión, suelo de otro nivel, suelo como escalera, salto, cruce y tramo corto rechazados'; Steps = (Get-CatalogueRailingSteps) })
         $groups.Add(@{ Key = 'aberturas'; Es = 'Huecos en muros (P9-80): dos huecos rectangulares en un muro propio y la repetición del primero; muro curvo, suelo, hueco que se sale por el extremo y por arriba, ancho y alto de 1 mm rechazados'; Steps = (Get-CatalogueWallOpeningSteps) })
+        $groups.Add(@{ Key = 'enlazar'; Es = 'Enlazar muros (P9-81): parte superior de un muro propio a una losa propia y su repetición, base a un suelo propio; suelo como muro, muro curvo como destino, el muro a sí mismo y extremo inválido rechazados (Revit 2025.3 o posterior)'; Steps = (Get-CatalogueWallAttachSteps) })
         $groups.Add(@{ Key = 'transformar'; Es = 'Mover, copiar, rotar y reflejar (P1-09, P1-10) sobre un muro propio'; Steps = (Get-CatalogueTransformSteps) })
         $groups.Add(@{ Key = 'copia'; Es = 'Guardar copia (P1-08) y guardar como (P9-08): copia y archivo nuevo con hash, rechazos fuera de la carpeta y por archivo existente; después todo va al archivo nuevo'; Steps = (Get-CatalogueSaveCopySteps) })
         $groups.Add(@{ Key = 'modificar'; Es = 'Modificar y borrar (P1-05, destructivo, al final); barandas de la escalera propia borradas y Colocar en anfitrión (P9-24)'; Steps = (Get-CatalogueModifySteps) })

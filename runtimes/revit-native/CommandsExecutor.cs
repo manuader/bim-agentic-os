@@ -44,7 +44,7 @@ namespace Bim.Revit;
 // view.create_drafting and view.create_callout are in CommandsExecutorCallout.cs; slab_edge.create and the slab edge
 // types of query.family_symbols are in CommandsExecutorSlabEdge.cs; element.array is in CommandsExecutorArray.cs;
 // railing.create, railing.create_on_host and the railing types of query.family_symbols are in CommandsExecutorRailing.cs;
-// wall_opening.create is in CommandsExecutorWallOpening.cs.
+// wall_opening.create is in CommandsExecutorWallOpening.cs; wall.attach is in CommandsExecutorWallAttach.cs.
 internal static partial class CommandExecutor
 {
     public static string Run(UIApplication app, Request request)
@@ -107,6 +107,7 @@ internal static partial class CommandExecutor
             RailingCreateArgs railing => RailingWrite(d, railing),
             RailingOnHostArgs onHost => RailingOnHostWrite(d, onHost),
             WallOpeningCreateArgs wallOpening => WallOpeningWrite(d, wallOpening),
+            WallAttachArgs wallAttach => WallAttachWrite(d, wallAttach),
             CurtainWallCreateArgs curtain => CurtainWallPlan(d, curtain),
             FloorOpeningCreateArgs opening => FloorOpeningPlan(d, opening),
             ViewPlanCreateArgs view => ViewPlanWrite(d, view),
