@@ -427,7 +427,7 @@ internal static class GenerativePlanSelectTests
             && clauses.All(clause => ReferenceEquals(clause, builder) || (clause.TryOffset >= builder.TryOffset
                 && clause.HandlerOffset + clause.HandlerLength <= builder.TryOffset + builder.TryLength)))
             return (clauses.Take(clauses.Count - 1).ToList(), null);
-        return (clauses, "async " + name + " has no builder catch (System.Exception around the whole MoveNext) last");
+        return (clauses, (machine is System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute ? "async iterator " : "async ") + name + " has no builder catch (System.Exception around the whole MoveNext) last");
     }
     static string[] Handlers(Type type, string method, bool raw = false)
     {
