@@ -48,7 +48,7 @@ internal static class DocUpdateTool
         // CallTool has checked that a present sections is a JSON boolean.
         var sections = arguments.TryGetProperty(SectionsParameter, out var flag) && flag.ValueKind == JsonValueKind.True;
         var (succeeded, text) = Run(Text(arguments.GetProperty("before")) ?? "", Text(arguments.GetProperty("after")) ?? "", Text(arguments.GetProperty("realized")) ?? "",
-            Text(arguments.GetProperty("bindings")) ?? "", null, sections);
+            Text(arguments.GetProperty("bindings")) ?? "", dependents, sections);
         return (text, !succeeded);
     }
 
