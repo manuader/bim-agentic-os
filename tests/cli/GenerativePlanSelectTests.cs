@@ -43,6 +43,8 @@ using Bim.Generative;
 //      raw list exactly, then identifies and drops only that builder catch, so an async subject with one catch (BriefException)
 //      reads as exactly "Clause Bim.Core.BriefException" (an async method without that builder catch reads as a visible
 //      problem). An iterator (try/catch around non-yield code, a yield after it) has no builder catch and reads the same.
+//      P7-106: the missing-compiler-catch problem text is pinned exactly, prefix included, for the async ("async "), async
+//      iterator ("async iterator ") and iterator / plain (no problem) kinds, on each subject's real clauses without that catch.
 internal static class GenerativePlanSelectTests
 {
     const string Pack = "ar.caba.codigo-edificacion";
@@ -328,6 +330,47 @@ internal static class GenerativePlanSelectTests
             && BriefCatchType(typeof(GenerativePlanSelectTests), nameof(AsyncIteratorBoundBriefCatch)) == typeof(BriefException),
             "the compiled-handler reader reads an async iterator's catch from its MoveNext, dropping only the compiler's own catch (P7-105)",
             "async iterator raw [" + string.Join(", ", asyncIteratorRaw) + "] read [" + string.Join(", ", asyncIteratorRead) + "]");
+        // P7-106: the problem text, prefix included, for each state-machine kind. Each subject's real raw clauses are read
+        // without the compiler catch (typed System.Exception) and, second, with no catch at all (so no BriefException catch
+        // either); the async and async-iterator kinds each report the missing compiler catch with their own prefix, the
+        // iterator and plain kinds report nothing.
+        string[] Without(string method, bool keepOwn)
+        {
+            var (raw, _) = Clauses(typeof(GenerativePlanSelectTests), method, raw: true);
+            var kept = keepOwn ? raw.Where(clause => !(clause.Flags == ExceptionHandlingClauseOptions.Clause && clause.CatchType == typeof(Exception))).ToList()
+                : new List<ExceptionHandlingClause>();
+            var machine = typeof(GenerativePlanSelectTests).GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>();
+            var (clauses, problem) = DropCompilerCatch(machine, kept, "GenerativePlanSelectTests." + method);
+            return Describe(clauses, problem);
+        }
+        const string NoBuilder = " has no builder catch (System.Exception around the whole MoveNext) last";
+        var problemCases = new (string Kind, string Method, bool KeepOwn, string[] Expected)[]
+        {
+            ("async", nameof(AsyncBoundBriefCatch), true, new[] { "Clause Bim.Core.BriefException", "async GenerativePlanSelectTests.AsyncBoundBriefCatch" + NoBuilder }),
+            ("async", nameof(AsyncBoundBriefCatch), false, new[] { "async GenerativePlanSelectTests.AsyncBoundBriefCatch" + NoBuilder }),
+            ("async iterator", nameof(AsyncIteratorBoundBriefCatch), true, new[] { "Clause Bim.Core.BriefException", "async iterator GenerativePlanSelectTests.AsyncIteratorBoundBriefCatch" + NoBuilder }),
+            ("async iterator", nameof(AsyncIteratorBoundBriefCatch), false, new[] { "async iterator GenerativePlanSelectTests.AsyncIteratorBoundBriefCatch" + NoBuilder }),
+            ("iterator", nameof(IteratorBoundBriefCatch), true, new[] { "Clause Bim.Core.BriefException" }),
+            ("iterator", nameof(IteratorBoundBriefCatch), false, Array.Empty<string>()),
+            ("plain", nameof(BoundBriefCatch), true, new[] { "Clause Bim.Core.BriefException" }),
+            ("plain", nameof(BoundBriefCatch), false, Array.Empty<string>()),
+        };
+        foreach (var (kind, method, keepOwn, expected) in problemCases)
+        {
+            var actual = Without(method, keepOwn);
+            Check(actual.SequenceEqual(expected),
+                "the compiled-handler reader reports a " + kind + " subject " + (keepOwn ? "without the compiler catch" : "with no catch at all") + " with its exact problem text (P7-106)",
+                "[" + string.Join(", ", actual) + "]");
+        }
+        var asyncProblem = "async GenerativePlanSelectTests.AsyncBoundBriefCatch" + NoBuilder;
+        var asyncIteratorProblem = "async iterator GenerativePlanSelectTests.AsyncIteratorBoundBriefCatch" + NoBuilder;
+        Check(Without(nameof(AsyncBoundBriefCatch), false).SequenceEqual(new[] { asyncProblem })
+            && Without(nameof(AsyncIteratorBoundBriefCatch), false).SequenceEqual(new[] { asyncIteratorProblem })
+            && asyncProblem.StartsWith("async GenerativePlanSelectTests.", StringComparison.Ordinal)
+            && asyncIteratorProblem.StartsWith("async iterator GenerativePlanSelectTests.", StringComparison.Ordinal)
+            && !asyncIteratorProblem.StartsWith("async GenerativePlanSelectTests.", StringComparison.Ordinal),
+            "the compiled-handler reader's problem prefixes distinguish async, async iterator and iterator (P7-106)",
+            "[" + string.Join(", ", Without(nameof(AsyncBoundBriefCatch), false)) + "] [" + string.Join(", ", Without(nameof(AsyncIteratorBoundBriefCatch), false)) + "]");
         Assembly? built = null;
         var loadProblem = "";
         try { built = Assembly.LoadFrom(cliDll); }
@@ -371,18 +414,28 @@ internal static class GenerativePlanSelectTests
         // P7-105: an async iterator's MoveNext (AsyncIteratorStateMachineAttribute, not an AsyncStateMachineAttribute) ends
         // with the same compiler catch (System.Exception, completing the promise), dropped the same way.
         var machine = type.GetMethod(method, Declared)?.GetCustomAttribute<System.Runtime.CompilerServices.StateMachineAttribute>();
-        if (raw || machine is not (System.Runtime.CompilerServices.AsyncStateMachineAttribute or System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute))
+        return raw ? (clauses, null) : DropCompilerCatch(machine, clauses, type.FullName + "." + method);
+    }
+    // P7-106: the drop itself, on a given clause list, so its problem text can be pinned for every state-machine kind.
+    static (List<ExceptionHandlingClause> Clauses, string? Problem) DropCompilerCatch(System.Runtime.CompilerServices.StateMachineAttribute? machine,
+        List<ExceptionHandlingClause> clauses, string name)
+    {
+        if (machine is not (System.Runtime.CompilerServices.AsyncStateMachineAttribute or System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute))
             return (clauses, null);
         var builder = clauses.LastOrDefault();
         if (builder is not null && builder.Flags == ExceptionHandlingClauseOptions.Clause && builder.CatchType == typeof(Exception)
             && clauses.All(clause => ReferenceEquals(clause, builder) || (clause.TryOffset >= builder.TryOffset
                 && clause.HandlerOffset + clause.HandlerLength <= builder.TryOffset + builder.TryLength)))
             return (clauses.Take(clauses.Count - 1).ToList(), null);
-        return (clauses, (machine is System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute ? "async iterator " : "async ") + type.FullName + "." + method + " has no builder catch (System.Exception around the whole MoveNext) last");
+        return (clauses, (machine is System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute ? "async iterator " : "async ") + name + " has no builder catch (System.Exception around the whole MoveNext) last");
     }
     static string[] Handlers(Type type, string method, bool raw = false)
     {
         var (clauses, problem) = Clauses(type, method, raw);
+        return Describe(clauses, problem);
+    }
+    static string[] Describe(List<ExceptionHandlingClause> clauses, string? problem)
+    {
         return clauses.Select(clause => clause.Flags switch
         {
             ExceptionHandlingClauseOptions.Clause => "Clause " + (clause.CatchType is not { } caught ? "?" : caught.IsGenericParameter ? "type parameter " + caught.Name : caught.FullName),
