@@ -1597,3 +1597,25 @@ The compiled-handler reader in `tests/cli/GenerativePlanSelectTests.cs` reads as
 - Pinned (`tests/ifc/test_import_ellipse_arc_crossings.py`, IFC4 m/mm and IFC2X3 mm): an ellipse arc bulging through a straight segment is refused `whose arc of an ellipse crosses a straight segment near (0.958376, 0.239594)` (chord crossing; exact ≈ (576/601, 144/601)) in every trim form, both senses, turned and after trimmed lines, with the SelfIntersect TRUE ending kept; a straight segment through a whole circle or ellipse is refused; ellipse/circle, ellipse/ellipse and spline/ellipse wordings; elliptic D (276 parts), segmental arch, elliptic rounded top and a whole curve alone keep their boxes. The P8-80 ellipse gap pin was removed. docs/ifc.md now calls (0.941124, 0.235281) the approximate chord crossing of (16/17, 4/17).
 - Evidence: red 7cc4a079 53281609225 (ifc, ifc-portable, new tests only); 1 failed attempt (docstring marker); head 188b8c5c green 53285518680 10/10.
 - Gaps: circles/ellipses off the profile axis not read; an ellipse whose trims meet has no fixture; crossings shallower than 0.01 % of the size may pass.
+
+## P1-98 — MCP diff_edits max_affected boundary values over the real stdio server
+
+- Test only (`tests/mcp/DiffEditsStdioBoundaryTests.cs`, registered in `tests/mcp/Program.cs` before the P1-97 block); `interfaces/mcp/DiffEditsTool.cs` net unchanged. Fixture edit sets with dirty closures 0 (empty), 1 (E), 2 (D) and 4 (A), checked before use.
+- Over the real Release Bim.Mcp.dll: max_affected 0 on the empty set → plan; 0 on E → `{"status":"failed","code":"edit_bound_exceeded"}` isError; 1 on E → plan; 1 on D → edit_bound_exceeded; 2 on D → plan; 2147483647 on A → plan; 2147483648, -1, -0, 0.0 and 1.0 → whole -32602 diff_edits_usage line (the grammar is decimal digits within int32, no sign, no fraction). Every line byte-equal to McpServer.Handle in process; a valid call after each; tools/list lists diff_edits once; stdin closed → exit 0, empty stderr.
+- Evidence: test dfa87f4c green 53300372421; off-by-one mutation 15e95053 red 53301045401 core/core-windows; revert fe6671eb green 53304726790 10/10.
+- Gaps: macOS compiles only; -0/0.0/1.0 refusals not shown red by their own mutation.
+
+## P7-106 — Compiled-handler reader: exact problem text with async / async iterator prefixes
+
+- Test only (`tests/cli/GenerativePlanSelectTests.cs` part 5). The builder-catch drop is factored into `DropCompilerCatch(machine, clauses, name)` and clause formatting into `Describe`; behaviour unchanged (P7-103..105 self-tests green).
+- Each subject's real raw clauses are read without the compiler catch and with no catch at all: async → `[Clause Bim.Core.BriefException, "async <name> has no builder catch (System.Exception around the whole MoveNext) last"]` (and the problem line alone with no catch); async iterator → the same with the `async iterator ` prefix; iterator and plain → `[Clause Bim.Core.BriefException]` and `[]`, no problem.
+- Evidence: test c07013e9 green 53300339289; mutation c909bb03 (always `async `) red 53300351001 core/core-windows/macOS on the three new pins only; revert 94e0edaf (tree identical to c07013e9) green 53300429786 10/10.
+- Gaps: the missing catch is simulated by deleting the real clause; compiler catch recognised structurally; the `type.FullName` part is not pinned separately.
+
+## P9-82 — foundation.create_slab (Foundation: Slab)
+
+- Command `foundation.create_slab {level, boundary (3..1000 [x,y] mm points), type?, height_offset_mm?}`; MCP tool `revit_foundation_create_slab`; batch step; catalogue part `FoundationSlabs` before `Batch`.
+- Admission: copies-only write (document_not_enabled on a real project). Before any write: level resolved; type chosen (none given → first IsFoundationSlab FloorType by ordinal name; `foundation_slab_type_missing` if none; a non-foundation floor type → `type_not_foundation_slab` with the foundation types listed; unknown → `reference_not_found`); outline through the floor checks (`boundary_too_few_points`, `boundary_self_intersecting`, `length_invalid`; schema < 3 points → `args_invalid`).
+- Write: `Floor.Create(doc, loops, typeId, levelId, true, null, 0.0)` in one transaction, optional height offset. Readback: level, type UniqueId, `IsFoundationSlab`, area (1 mm² + 1e-9 relative) and offset (0.5 mm); mismatch rolls back `transaction_failed`.
+- -Catalogue group `platea` (6 steps: pl-slab, pl-slab-retry, pl-slab-lowered, pl-floor-type, pl-bowtie, pl-two-points); 241 → 247 steps. Census struct.foundation.slab → compiled (40 unsupported left).
+- Evidence: red 53301213696 (catalogue-session group missing), green 53302074055 (765813fc) 10/10, native-build compiles the add-in. Never run in Revit 🔒.

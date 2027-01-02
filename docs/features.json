@@ -3232,6 +3232,38 @@
       ],
       "blocker": "Never run in Revit: Wall.AddAttachment/GetAttachmentIds/AttachmentLocation exist only from Revit 2025.3 and are found by reflection (names unverified); on 2025.2 the attach steps answer attach_api_unavailable; the flag fallback readback does not confirm the specific target. Owner -Catalogue run (241 steps, group enlazar) pending 🔒.",
       "scope": "P9-81: wall.attach {wall_uid, target_uid, location top|base} with contract, binder (args_invalid), guarded copies-only executor (attach_not_wall, target_not_roof_or_floor, attach_api_unavailable before the write; one transaction; readback mismatch rolls back transaction_failed), batch step, MCP tool revit_wall_attach, census arch.wall.attach_top_base compiled, -Catalogue group enlazar (10 steps, 4 refusals). CI red 53246612300, green 53248914579 10/10; native-build compiles the add-in."
+    },
+    {
+      "id": "revit-foundation-slab",
+      "status": "compiled",
+      "evidence": [
+        "core/Bim.Core/RevitCommandsFoundationSlab.cs",
+        "runtimes/revit-native/CommandsFoundationSlab.cs",
+        "runtimes/revit-native/CommandsExecutorFoundationSlab.cs",
+        "tests/revit-commands/CatalogueFoundationSlab.cs",
+        "scripts/owner-catalogue-steps.ps1",
+        "tests/integration/test-catalogue-session.ps1"
+      ],
+      "blocker": "Never run in Revit: Floor.Create with an IsFoundationSlab type, the height offset right after Create and HOST_AREA_COMPUTED unverified; query.floor_types still hides foundation slab types; isStructural not read back. Owner -Catalogue run (247 steps, group platea) pending 🔒.",
+      "scope": "P9-82: foundation.create_slab {level, boundary, type?, height_offset_mm?} with contract, binder, guarded copies-only executor (foundation_slab_type_missing, type_not_foundation_slab, reference_not_found before the write; floor outline refusals; one transaction; readback level/type/IsFoundationSlab/area/offset, mismatch rolls back transaction_failed), batch step, MCP tool revit_foundation_create_slab, census struct.foundation.slab compiled, -Catalogue group platea (6 steps). CI red 53301213696, green 53302074055 10/10; native-build compiles the add-in. relay519."
+    },
+    {
+      "id": "cli-brief-catch-reader-problem-prefixes",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/cli/GenerativePlanSelectTests.cs"
+      ],
+      "blocker": "The missing-builder-catch case is built by deleting the clause from real clauses; compiler catch still recognised structurally; type.FullName part not pinned separately.",
+      "scope": "P7-106: exact problem text (async / async iterator prefixes) for subjects without the compiler catch and with no catch; iterator and plain report none; prefix mutation red 53300351001 core/core-windows/macOS on the 3 new pins only, head green 53300429786 10/10. relay519."
+    },
+    {
+      "id": "mcp-diff-edits-stdio-max-affected-boundaries",
+      "status": "unit-tested",
+      "evidence": [
+        "tests/mcp/DiffEditsStdioBoundaryTests.cs"
+      ],
+      "blocker": "macOS compiles but does not run it; -0, 0.0, 1.0 refusals not shown red by their own mutation.",
+      "scope": "P1-98: real stdio Bim.Mcp.dll with max_affected 0/1/2/2147483647 on closures 0/1/2/4 (plan or edit_bound_exceeded on both sides), 2147483648, -1, -0, 0.0, 1.0 → whole -32602 line; every line byte-equal in-process; off-by-one mutation red 53301045401, head green 53304726790 10/10. relay519."
     }
   ]
 }

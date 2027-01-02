@@ -2884,7 +2884,7 @@ function Get-CatalogueWallAttachSteps {
 # a slab (180000,0)-(184000,3000) on the level of v1 of the first foundation slab type (no type given), replayed once,
 # and a second one (186000,0)-(190000,3000) of the type the first read back, 500 mm below the level: two outlines and one
 # offset, so a readback that repeats the request or a fixed offset cannot pass both. Refused by the add-in before any
-# write: the v1 floor type, an ordinary floor type (type_not_foundation_slab); by the CLI: a crossed outline
+# write: the v1 floor type (type_not_foundation_slab); by the CLI: a crossed outline
 # (boundary_self_intersecting) and an outline of two points (args_invalid). Each slab reads back its level, a foundation
 # slab type, its area within 1 mm2 and its height offset within 0.5 mm. A template without a foundation slab type answers
 # foundation_slab_type_missing on pl-slab (nothing written): load one (Structure > Foundation: Slab) and run again. ---
