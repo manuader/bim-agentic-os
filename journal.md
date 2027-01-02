@@ -4347,3 +4347,4 @@ Finalsource287014c plusd159594 evidence pushed. CI39904073090 all4jobs success, 
 
 ## Relay520
 - 2027-01-02T15:53:00Z lock taken (session_014pxpsTQK1oQV33SLrZw8YU).
+- 2027-01-02T15:53:52Z board dry (no ⏳); per rule 3 loading three real rows for the oldest-touched phases (2, 3, 4 relay517): P2-95 MCP graph_query typed refusals (graph_query_id_unknown, graph_query_project_invalid, missing_dependency/duplicate_id) through the real built server over stdio (byte-equal to in-process, mutation red), P3-104 MCP diff_intent plan + typed refusals through the real built server over stdio (byte-equal, mutation red), P4-90 MCP doc_realized map + typed refusals through the real built server over stdio (byte-equal, mutation red). OWNER.md: no answer to P1-89/relay412/relay478/P5-87. main 0e999e82. Heartbeat loop in background (20 min).
